@@ -10,6 +10,21 @@ REP = HERE.parent
 RES = REP / "results"
 
 
+def scrub_results():
+    """Local paths (the account name, the session's scratch folder) never reach the published results."""
+    for f in list(RES.glob("*.json")) + list((REP / "research").rglob("*.json")):
+        t = f.read_text(errors="replace")
+        t2 = re.sub(r'[^"\s\\]*claude-501/[^"\s\\]*?/scratchpad/', "<scratch>/", t)
+        t2 = re.sub(r"-Users-[A-Za-z0-9]+-[A-Za-z0-9-]*", "<path>", t2)
+        t2 = re.sub(r"/Users/[^/\s\"]+/", "~/", t2)
+        t2 = re.sub(r"/var/folders/[^\"\s]*", "<tmp>", t2)
+        if t2 != t:
+            f.write_text(t2)
+
+
+scrub_results()
+
+
 def load(name, default=None):
     p = RES / name
     return json.load(open(p)) if p.exists() else default
@@ -183,42 +198,82 @@ def quality_html():
             esc(r.get("stopped", "") or "–"), "this Mac, 27–28 Nov" + (" (rerun after a launch-flag fix)" if r.get("rerun") else "")]})
     out.append("<h3>2. Each app on its own plan (not the same model)</h3>" + T["quality_subs_intro"]
                + table(["App", "Exercises solved", "Unit tests passed", "Median time", "Model reported", "Stopped early", "Source"], rows, "data nums"))
-    # 3. same local model
+    # 3. same model, five harnesses (OpenRouter)
     runs3 = tbo.get("runs", []) if isinstance(tbo, dict) else []
     def tests(x):
         t = x.get("tests") or ""
         return tuple(int(v) for v in t.split("/")) if "/" in t else None
     base = {x["task"]: tests(x) for x in runs3 if x["harness"] == "nop" and tests(x)}
-    by = {}
+    HN = {"trek-direct": "Trek (Direct harness)", "droid": "Factory Droid (BYOK)", "opencode": "OpenCode", "codex": "Codex", "claude-code": "Claude Code (via LiteLLM)"}
+    order_h = ["trek-direct", "droid", "opencode", "codex", "claude-code"]
+    trek_cost = {}
+    jobs_or = Path.home() / "Developer/trek-bench-study/jobs-or-2026-11-27"
+    for f in jobs_or.glob("trek-direct__*/*/agent/trek-result.json"):
+        try:
+            trek_cost[f.parts[-4].split("__", 1)[1]] = json.load(open(f)).get("cost_usd") or 0
+        except (OSError, ValueError):
+            pass
+    agg, per = {}, {}
     for x in runs3:
-        if x["harness"] != "nop":
-            by.setdefault(x["harness"], []).append(x)
-    rows = []
-    for h in ["trek-direct", "opencode", "droid", "claude-code", "codex"]:
-        rs = [x for x in by.get(h, []) if x["task"] in base]
-        if not rs:
+        if x["harness"] == "nop" or x["task"] not in base:
             continue
-        solved = sum(1 for x in rs if (x.get("reward") or 0) >= 1)
-        gained = lost = tp = tt = 0
-        for x in rs:
-            t = tests(x)
-            b = base[x["task"]]
-            if t:
-                tp += t[0]; tt += t[1]
-                d = t[0] - b[0]
-                gained += max(d, 0); lost += max(-d, 0)
-        better = sum(1 for x in rs if tests(x) and tests(x)[0] > base[x["task"]][0])
-        capped = sum(1 for x in rs if "timed out" in (x.get("exception") or ""))
-        errs = sum(1 for x in rs if x.get("exception") and "timed out" not in x["exception"])
-        name = {"trek-direct": "Trek (Direct harness)", "opencode": "OpenCode", "droid": "Factory Droid (BYOK)", "claude-code": "Claude Code (via LiteLLM)", "codex": "Codex"}[h]
-        rows.append({"cls": "trek" if h.startswith("trek") else "", "cells": [esc(name), str(len(rs)), f"<b>{solved}</b>", f"{better}", f"+{gained} / −{lost}", f"{tp} / {tt}", str(capped), str(errs)]})
+        a2 = agg.setdefault(x["harness"], dict(n=0, verdicts=0, passed=0, gained=0, lost=0, improved=0, capped=0, secs=[], tin=0, tout=0, after=0, total=0))
+        a2["n"] += 1
+        t = tests(x)
+        per.setdefault(x["task"], {})[x["harness"]] = t
+        if t:
+            a2["verdicts"] += 1
+            d0 = t[0] - base[x["task"]][0]
+            a2["gained"] += max(d0, 0); a2["lost"] += max(-d0, 0); a2["improved"] += d0 > 0
+            a2["after"] += t[0]; a2["total"] += t[1]
+            a2["passed"] += (x.get("reward") or 0) >= 1 or t[0] == t[1]
+        a2["capped"] += "timed out" in (x.get("exception") or "")
+        a2["secs"].append(x.get("agent_secs") or 0)
+        a2["tin"] += x.get("tokens_in") or 0; a2["tout"] += x.get("tokens_out") or 0
+    rows = []
+    spent_total = (tbo.get("spend_end") or {}).get("spent_usd", tbo.get("spent_usd")) if isinstance(tbo, dict) else None
+    trek_billed = sum(trek_cost.values())
+    est = {h: agg[h]["tin"] * 0.09 / 1e6 + agg[h]["tout"] * 0.18 / 1e6 for h in agg if h != "trek-direct"}
+    for h in sorted(agg, key=lambda k: -(agg[k]["gained"] - agg[k]["lost"])):
+        a2 = agg[h]
+        secs = sorted(a2["secs"]); med = secs[len(secs) // 2] if secs else 0
+        if h == "trek-direct":
+            cost = f"${trek_billed:.2f} (billed, per run)"
+        elif isinstance(spent_total, (int, float)) and sum(est.values()):
+            cost = f"≈${(spent_total - trek_billed) * est[h] / sum(est.values()):.2f} (share of the bill)"
+        else:
+            cost = "–"
+        rows.append({"cls": "trek" if h.startswith("trek") else "", "cells": [esc(HN[h]), f"{a2['verdicts']} / {a2['n']}", f"<b>+{a2['gained']}</b> / −{a2['lost']}",
+                     f"{a2['improved']}", f"{a2['passed']}", f"{a2['after']} / {a2['total']}", f"{a2['tin'] / 1e6:.1f}M / {a2['tout'] / 1e3:.0f}k", cost,
+                     f"{med // 60}m {med % 60:02d}s", str(a2["capped"])]})
     bt = sum(v[0] for v in base.values()); btt = sum(v[1] for v in base.values())
     spent = (tbo.get("spend_end") or {}).get("spent_usd", tbo.get("spent_usd")) if isinstance(tbo, dict) else None
-    out.append("<h3>3. One model, five harnesses (the same-model head-to-head)</h3>" + T["quality_local_intro"]
-               + table(["Harness (source: this Mac, DeepSeek V4 Flash via OpenRouter)", "Tasks run", "Tasks passed", "Tasks improved", "Tests gained / lost vs the untouched task", "Tests passing after", "Hit the 8-min cap", "Errors"], rows, "data nums")
-               + f"<p class='sub'>The untouched tasks (Harbor's nop agent, no model) already pass {bt} of {btt} verifier tests across the {len(base)} tasks; a harness that makes no change scores exactly that. "
-               + (f"Spent on OpenRouter: ${spent:.2f}." if isinstance(spent, (int, float)) else "") + "</p>"
-               + T["quality_local_after"])
+    chart = hbar([(HN[h], agg[h]["gained"] - agg[h]["lost"], f"{agg[h]['improved']} tasks improved") for h in agg],
+                 "Verifier tests gained over the untouched tasks, same model (higher is better)", "", lower_is_better=False,
+                 note="Sum over the 15 tasks of (tests passing after the run − tests passing on the untouched task). DeepSeek V4 Flash via OpenRouter, one trial, 25-minute cap.")
+    ptrows = []
+    for task in [t for t in dict.fromkeys(x["task"] for x in runs3) if t in base]:
+        b0 = base[task]
+        cells = [esc(task), f"{b0[0]}/{b0[1]}"]
+        best = max(((per.get(task, {}).get(h) or (0, 0))[0] for h in order_h), default=0)
+        for h in order_h:
+            t = per.get(task, {}).get(h)
+            if t is None:
+                cells.append("no verdict")
+            else:
+                mark = "<b>" if t[0] == best and t[0] > b0[0] else ""
+                cells.append(f"{mark}{t[0]}/{t[1]}{'</b>' if mark else ''}")
+        ptrows.append(cells)
+    out.append("<h3>3. One model, five harnesses (the same-model head-to-head)</h3>" + T["quality_local_intro"] + chart
+               + table(["Harness (DeepSeek V4 Flash via OpenRouter, this Mac)", "Runs with a verdict", "Tests gained / lost", "Tasks improved", "Tasks fully passed",
+                        "Tests passing after", "Tokens in / out", "Cost", "Median time", "Hit the 25-min cap"], rows, "data nums")
+               + f"<p class='sub'>The 15 untouched tasks (Harbor's nop agent, no model) already pass {bt} of {btt} verifier tests; a harness that changes nothing scores exactly that. "
+               + (f"Billed on OpenRouter for the whole head-to-head: <b>${spent:.2f}</b>. " if isinstance(spent, (int, float)) else "")
+               + "Only Trek's adapter records each run's billed cost. The others' are the rest of the bill split by their reported tokens at DeepSeek V4 Flash's list price "
+               + "($0.09 / $0.18 per million): an allocation, not a measurement, since cache discounts differ by harness.</p>"
+               + "<details><summary>Tests passing per task, per harness (bold: the best on that task, when it beat the untouched state)</summary>"
+               + table(["Task", "Untouched", *[HN[h] for h in order_h]], ptrows, "data nums") + "</details>"
+               + T["quality_or_scoring"] + T["quality_local_after"])
     return "\n".join(out)
 
 
@@ -279,7 +334,7 @@ def section(id_, title, body):
     return f'<section id="{id_}"><h2>{title}</h2>\n{body}\n</section>'
 
 
-T = make_text(dict(real10=real10, apps=apps, perf=perf, stress=stress, tokens=tokens, real=real, tb=tb, ax_pass=ax_pass, design_a=design_a, design_b=design_b, ls_floor=ls_floor, trek_hi=trek_hi))
+T = make_text(dict(tbo=tbo, subs=subs, real10=real10, apps=apps, perf=perf, stress=stress, tokens=tokens, real=real, tb=tb, ax_pass=ax_pass, design_a=design_a, design_b=design_b, ls_floor=ls_floor, trek_hi=trek_hi))
 html_out = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Trek vs the field</title>

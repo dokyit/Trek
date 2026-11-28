@@ -142,6 +142,22 @@ def main():
         for i, task in enumerate(TASKS):
             if stop.is_set():
                 break
+            free_gb = __import__("shutil").disk_usage("/").free / 1e9
+            if free_gb < 30:  # the night of 27-28 Nov a full disk killed the run mid-task
+                res["stopped_by_guard"] = f"before {task}: only {free_gb:.0f} GB free"
+                print("GUARD: " + res["stopped_by_guard"], flush=True)
+                break
+            # The key is checked again before every task, not only by the guard's polling.
+            try:
+                bal, rem, use = credits(or_key)
+                if use - start_use >= cap or bal < 0.3 or (rem is not None and rem < 0.3):
+                    res["stopped_by_guard"] = f"before {task}: spent {use - start_use:.2f}, balance {bal:.2f}, key remaining {rem}"
+                    print("GUARD: " + res["stopped_by_guard"], flush=True)
+                    break
+                print(f"before {task}: spent {use - start_use:.3f} of {cap}, key remaining {rem:.2f}", flush=True)
+            except Exception as e:
+                print(f"pre-task check failed ({e}); not starting {task}", flush=True)
+                break
             order = ["nop"] + HARNESSES[i % 5:] + HARNESSES[:i % 5]
             todo = [h for h in order if (task, h) not in done]
             list(pool.map(lambda h: one(task, h), todo))  # every harness finishes this task before the next task

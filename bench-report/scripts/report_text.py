@@ -93,6 +93,23 @@ def make_text(d):
                 ("quality", "Agent quality"), ("tokens", "Tokens and harness"), ("features", "Features"), ("ux", "UX and accessibility"), ("design", "Design"),
                 ("posts", "Your posts"), ("method", "Method and limits")]
 
+    # Same-model head-to-head (OpenRouter) and the apps on their own plans, summarised for the verdict.
+    h2h = {}
+    tbo_runs = (d.get("tbo") or {}).get("runs", [])
+    tt = lambda r: tuple(map(int, r["tests"].split("/"))) if r.get("tests") and "/" in r["tests"] else None
+    base_t = {r["task"]: tt(r) for r in tbo_runs if r["harness"] == "nop" and tt(r)}
+    for r in tbo_runs:
+        if r["harness"] != "nop" and r["task"] in base_t and tt(r):
+            h2h[r["harness"]] = h2h.get(r["harness"], 0) + tt(r)[0] - base_t[r["task"]][0]
+    rank = sorted(h2h, key=lambda k: -h2h[k])
+    hn = {"trek-direct": "Trek's own loop", "droid": "Droid", "codex": "Codex", "opencode": "OpenCode", "claude-code": "Claude Code"}
+    h2h_line = ", ".join(f"{hn[k]} +{h2h[k]}" for k in rank)
+    subs = d.get("subs") or {}
+    solved = lambda app: sum(1 for x in (subs.get(app) or {}).get("runs", []) if x.get("passed"))
+    trek_rank = rank.index("trek-direct") + 1 if "trek-direct" in rank else None
+    d.setdefault("tb_sentence", (f"On agent quality it holds up: inside Trek, Claude Code solved {solved('Trek (Claude Code inside Trek)')} of 10 exercises on the owner's plan, as it did alone ({solved('Claude Code')}), "
+        f"and on one model (DeepSeek V4 Flash, 15 Terminal-Bench tasks) Trek's own loop gained the most verifier tests of five harnesses ({h2h_line}), "
+        "though no harness fully passed a task and one trial each can't separate the top two") if h2h else None)
     tb_sentence = d.get("tb_sentence") or "its own agent loop, used for API and local models, passed 0 of 19 Terminal-Bench tasks with a cheap model on 30 Oct, and today's build abandoned a task on a reasoning-only reply"
     T["verdict"] = d.get("verdict") or (
         f"No: Trek is not the best by far. It is the best at two things. It is the lightest app measured at idle "
@@ -103,7 +120,8 @@ def make_text(d):
         f"It falls short in five places. Once real agents run, the lead is gone: 10 threads with 4 streaming took {_n(pk.get('total_mb'))} MB, the same as Synara, because Trek keeps every "
         "Claude Code process alive where super.engineering and Synara park idle ones. VoiceOver can read almost nothing in it (2 of 13 controls named, no text), while the Electron rivals name 88–99% of 25–440 controls. "
         "Its first screen was rated the best of 8 in a blind test, but the 8 steps after it ask for 7 macOS permissions and an agent CLI you install yourself. "
-        f"{tb_sentence[0].upper() + tb_sentence[1:]}. And no one outside measures it: Trek is not in ADEMark, though its docs quote ADEMark ranks. "
+        "Its Browser keeps every tab's page alive: 200 tabs took 4.2 GB in 204 WebKit processes. And no one outside measures it: Trek is not in ADEMark, though its docs quote ADEMark ranks. "
+        f"{tb_sentence[0].upper() + tb_sentence[1:]}. "
         "In a blind review of makers' screenshots it came 2nd of 8, behind T3 Code. Use Trek if you are a developer who runs several vendors' agents and values speed and tools. "
         "Look elsewhere if you rely on a screen reader, want one vendor's supported app, or want a one-click start.")
 
@@ -121,7 +139,7 @@ def make_text(d):
                             "Numbers marked <i>here</i> were measured on this Mac today; <i>ADEMark</i> numbers are theirs (Mac mini M4, 12 Nov); others link to their source in "
                             "the sections below. Memory is all of an app's processes at idle, as installed.</p>")
     T["scorecard_headers"] = ["App", "Performance", "Scale / stress", "Swarming", "Features", "Beginner UX", "Developer power", "Design", "Helpfulness", "Cost", "Platforms"]
-    tb_line = "own harness 0/19 tasks (30 Oct, DeepSeek V4 Flash), unranked"
+    tb_line = (f"with Claude Code 10/10 on the plan (here); own loop {'1st' if trek_rank == 1 else str(trek_rank) + 'th'} of 5 on one model, +{h2h.get('trek-direct')} tests (OpenRouter, here)" if h2h else "unranked")
     T["scorecard_rows"] = [
         ["<b>Trek</b>", f"{_n(idle.get('footprint_mb'))} MB, {_n(idle.get('cpu_percent'), '%', 2)} CPU idle, {_n(launch)} ms to frame (here). Real use: {real.get('trek_main_footprint_mb', '–')} MB after 4.7 h",
          f"{_n(big)} threads: {_n(bigr.get('launch_ms'))} ms launch, {_n(bigr.get('footprint_mb'))} MB, scroll p95 {_g(bigr, 'sidebar_scroll', 'frame_p95', default='–')} ms (here)",
@@ -129,14 +147,14 @@ def make_text(d):
          "Widest: any vendor CLI + API/local models, Browser + extensions + ad blocker, computer use, iOS Simulator, real iPhone, video, study, notes, machines, plugins",
          "7 permission prompts in onboarding, CLI must be installed, VoiceOver sees 2/13 controls, iPhone app from source",
          "Strong: worktrees, per-turn diffs and rewind, PR cards, editor, terminal, MCP, plugins, ⌘K",
-         "2nd of 8 blind (7.0/10): best hierarchy, too many accents", f"= the vendor CLI; {tb_line}",
+         "2nd of 8 blind (7.0/10): best hierarchy, too many accents", f"{tb_line}",
          "Free, Apache-2.0; “hi” ≈ bare CLI (39.1K vs 40.1K)", "macOS, Windows, Linux (partial); iPhone app built from source; any phone via the web remote"],
         ["Claude desktop", f"{BEHIND} {_n(m('Claude', 'footprint_mb'))} MB idle signed out (here); ADEMark 1,696 MB at rest", NA, f"{PAR} parallel sessions, sub-agents",
          f"{BEHIND} browser, computer use, remote; Anthropic models only", f"{AHEAD} sign in, pick a folder; one vendor's defaults", f"{BEHIND} one vendor",
-         f"{NA}", f"{PAR} Claude Code: 65.8% Terminal-Bench 4.1", f"{BEHIND} paid plan; ADEMark “hi” 75.5K", f"{PAR} Mac, Windows, Linux beta, phones"],
+         f"{NA}", f"{PAR} Claude Code: 10/10 on its plan, same as inside Trek (here); 65.8% Terminal-Bench 4.1", f"{BEHIND} paid plan; ADEMark “hi” 75.5K", f"{PAR} Mac, Windows, Linux beta, phones"],
         ["Codex app", f"{BEHIND} {_n(m('Codex app', 'footprint_mb'))} MB, {_n(m('Codex app', 'processes'))} processes, {_n(m('Codex app', 'idle_cpu_pct'), '%', 1)} CPU idle (here)", NA,
          f"{PAR} parallel threads, automations", f"{BEHIND} in-app browser, computer use; OpenAI only", f"{AHEAD} ChatGPT sign-in, free tier; 129/131 controls named (here)",
-         f"{BEHIND} one vendor", NA, f"{PAR} Codex: 62.1% Terminal-Bench 4.1", f"{PAR} free tier, then $20+", f"{PAR} Mac, Windows, phone via ChatGPT"],
+         f"{BEHIND} one vendor", NA, f"{BEHIND} Codex: 8/10 on its plan (here), +{h2h.get('codex', '–')} vs Trek's +{h2h.get('trek-direct', '–')} on one model (here); 62.1% Terminal-Bench 4.1", f"{PAR} free tier, then $20+", f"{PAR} Mac, Windows, phone via ChatGPT"],
         ["Cursor", f"{BEHIND} {_n(m('Cursor', 'footprint_mb'))} MB, {_n(m('Cursor', 'idle_cpu_pct'), '%', 0)} CPU idle (here)", NA, f"{PAR} coordinator + sub-agents, cloud agents",
          f"{BEHIND} agent browser, iOS app; mostly own models", f"{AHEAD} 44/46 controls named (here); account sign-in", f"{PAR} full IDE, own agent",
          NA, f"{PAR} 62.1% (Factory's TB4, Opus 5.5)", f"{BEHIND} free, then $8–200", f"{PAR} Mac (others unverified), iOS"],
@@ -159,8 +177,8 @@ def make_text(d):
          f"{_g(d, 'synara_scale', default=PAR + ' its own post: 1,784 MB at 10 threads, 4 streaming')}", f"{AHEAD} ADEMark build 5/5 in 5.2 min (fastest)",
          f"{BEHIND} agent browser, Kanban, canvas coming; Mac only", NA, f"{PAR} many vendors, delegation", f"{BEHIND} 7th of 8 blind (5.5)", NA, f"{AHEAD} “hi” 30.6K (ADEMark)", f"{BEHIND} Mac, iOS (TestFlight)"],
     ]
-    T["scorecard_after"] = ("<p class='sub'>“no data” means nothing measurable or published was found; it is not a judgement. Helpfulness is mostly the agent CLI's, "
-                            "and Trek runs the same CLIs, so on helpfulness Trek can only tie the vendor apps when it runs their agent, and is behind when it runs its own loop.</p>")
+    T["scorecard_after"] = ("<p class='sub'>“no data” means nothing measurable or published was found; it is not a judgement. Helpfulness is mostly the agent CLI's: "
+                            "when Trek runs Claude Code it scored exactly what Claude Code scored alone (10/10 here), and on one shared model its own loop led five harnesses, narrowly.</p>")
 
     # ------------------------------------------------------------------ why / why not
     T["why"] = [
@@ -171,13 +189,15 @@ def make_text(d):
         "<b>It runs everyone's agents, not one vendor's.</b> Claude Code, Codex, OpenCode, Cursor, Copilot, Droid, any ACP agent, plus API keys and local models, with the logins you already have.",
         "<b>The tool set is unmatched.</b> No competitor found has the iOS Simulator and a real-iPhone tool, video watching, study mode, notes and connected machines together, on top of a Browser with extensions and ad blocking and background computer use.",
         f"<b>It costs nothing and doesn't bloat your prompts.</b> Free and Apache-2.0; with Trek's exact flags a “hi” is {_n(d.get('trek_hi'))} tokens against 40,120 for bare Claude Code (measured here), so Trek's tools cost you no extra tokens.",
+        (f"<b>Its own agent loop is as good as any on the same model.</b> DeepSeek V4 Flash on 15 Terminal-Bench tasks: {h2h_line} verifier tests gained, "
+         "with no run hitting the 25-minute cap ($1.80 billed for all 15, mid-pack on cost). And inside Trek, Claude Code solved all 10 exercises on the owner's plan, as it did alone: Trek costs it no quality." if h2h else ""),
         "<b>It looks good and it welcomes newcomers well.</b> Blind, its screenshot came 2nd of 8 with the top hierarchy score (9/10), and its first screen came 1st of 8: it says what the app is, that setup can wait, and that data stays on the Mac, with no account.",
     ]
     T["why_not"] = [
         f"<b>With real agents, its memory lead disappears.</b> 10 threads open and 4 streaming with Claude Code: {_n(pk.get('total_mb'))} MB, the same as Synara's 1,784. Trek kept all 10 CLIs alive after their turns ended ({_n(_g(r10, 'after', 'total_mb'))} MB at rest), where Synara cut its count to 4 and super.engineering measures 134 MB with 5 idle threads.",
         "<b>Screen-reader users can't use it.</b> Trek's window exposes 16 accessibility nodes: 2 of 13 controls have a name and no text is readable (here, current main). Codex, Orca and Cursor expose 46–146 controls with 95%+ named. This is a GPUI gap Zed shares.",
         "<b>After a good first screen, the setup is heavy.</b> An intro and 8 steps, 7 of them macOS permission prompts (Accessibility, Screen Recording, Microphone, Speech, Notifications, Full Disk Access, Local Network); you must already have, or install, an agent CLI and sign in to it. T3 Code opens straight to a composer; the Codex app needs one sign-in.",
-        "<b>Its own agent loop is weak and unranked.</b> On Terminal-Bench 4 with DeepSeek V4 Flash, Trek's Direct harness passed 0 of 19 tasks on 30 Oct; today's build gave up a task after two reasoning-only replies instead of lowering the effort. No same-model comparison with another harness exists yet (today's was stopped by an empty OpenRouter account). Trek is only as good as the vendor CLI you run in it.",
+        f"<b>Its Browser never lets a tab go.</b> Every tab keeps its own live WebKit page: 50 / 100 / 200 tabs took {_n(_g(tabs, '50', 'total_footprint_mb'))} / {_n(_g(tabs, '100', 'total_footprint_mb'))} / {_n(_g(t200, 'total_footprint_mb'))} MB in {_g(t200, 'webkit_processes', default='–')} processes at 200 (here). It stayed responsive (typing p95 19 ms), but nothing was suspended; the owner's own Trek holds 37 saved tabs.",
         "<b>No one outside has measured it, and its docs overclaim.</b> Trek is not in ADEMark; docs/PLUGINS.md says “Trek is first on ADEMark's speed and weight tests” with no source. The lab numbers (55–65 MB) also differ from real use: 520 MB after a 4.7-hour day with 782 threads.",
         "<b>It is small and little known.</b> T3 Code (82k stars) and Orca (142k) win the polls in the posts you sent; Trek wasn't an option in either. The iPhone app isn't on the App Store or TestFlight (any phone gets a web remote instead).",
         "<b>Its design has fixable faults.</b> The blind reviewer counted seven accent hues on one screen, uniformly heavy sidebar titles, a dead gap above the plan card, identical tab icons and a red Stop button while it waits for approval. T3 Code's restraint won.",
@@ -218,7 +238,7 @@ def make_text(d):
                         "starting a sub-agent (`mock:delegate implement …`, a child thread). The frame times and typing latency are taken during the load. "
                         "A real-agent run follows, replicating Synara's post exactly.</p>")
     T["swarm_after"] = d.get("real10_html", "")
-    T["quality_boards_intro"] = ("<p>No paid model calls were made for this report. These are other people's measurements, quoted with the page and date they came from; "
+    T["quality_boards_intro"] = ("<p>These are other people's measurements, quoted with the page and date they came from; "
         "“Checked” says whether the number was seen on the page itself or only in a search result. Trek appears on none of them: "
         "when Trek runs Claude Code or Codex, those rows are its numbers too, since Trek drives the vendor's own CLI.</p>")
     T["quality_subs_intro"] = ("<p>The way people really use these apps: each on the plan the owner is already signed in with, default model, full auto, "
@@ -230,6 +250,13 @@ def make_text(d):
         "since it only speaks Anthropic's API), on 15 Terminal-Bench CPU-only tasks, one trial each, a 25-minute hard cap for every harness, two runs at a time, task by task with "
         "the harness order rotated. Paid for by the owner's OpenRouter credit, with a guard that stops at $18. The scores are on the verifier's own tests, against each task's "
         "untouched state.</p>")
+    T["quality_or_scoring"] = ("<p class='sub'><b>How every run was scored.</b> From the task's own verifier: its test report (<code>verifier/ctrf.json</code>) and reward, "
+        "read from each trial's folder. In 35 trials Harbor logged “could not find the file … in container” while collecting artifacts afterwards "
+        "(<code>/app/ordering.txt</code> on sound-change-cascade, <code>/app/cracker.py</code> on interleaved-vigenere, <code>/app/AGENTS.md</code> and <code>CLAUDE.md</code> "
+        "that Trek's adapter looks for, and others). Those are files an agent may write, not inputs: the verifier had already run, and 34 of the 35 have its full test report, "
+        "so they are scored like any other run. A missing deliverable simply fails the tests that check it, for every harness alike, the untouched baseline included. "
+        "The 35th, Claude Code on foodstuff-beta-activity, never started: Harbor could not install Claude Code in the container (<code>apt-get install nodejs npm</code> exited 100), "
+        "so it was run again on 28 Nov under the same rules, and the rerun is the one counted. Timeouts are scored by the verifier too, on whatever the agent left.</p>")
     T["quality_local_after"] = ("<p class='sub'>A free attempt came first: qwen3:14b on this Mac through Ollama. It was stopped after 2 of 15 tasks because no harness gained a single test in 8 minutes "
         "at 12 tokens a second, so it couldn't tell harnesses apart; those runs are kept in results/tb-local.json. The model (9.3 GB) was deleted afterwards. "
         "It did show one thing: Claude Code's 19K-token opening prompt took about 2 minutes to read locally, against about 450 tokens for Trek's Direct harness.</p>")
@@ -300,7 +327,7 @@ def make_text(d):
 <li><b>Tokens</b>: <code>claude -p "hi" --output-format json --strict-mcp-config</code>, bare and with Trek's exact flags read from a running Trek session's argv (<code>results/tokens-hi.json</code>).</li>
 <li><b>Accessibility</b>: <code>scripts/axprobe.swift</code> walks the tree VoiceOver reads; for Chromium apps it sets <code>AXManualAccessibility</code> and walks twice.</li>
 <li><b>Design</b>: a separate read-only sub-agent judged anonymised images; the key was opened only after its verdict (<code>results/design-blind-*.json</code>).</li>
-<li><b>Agent quality, no paid API</b>: (1) published boards, each number with its link and date (<code>research/field/leaderboards-verified.json</code>, checked by a separate read-only agent); (2) each app on the plan already signed in on this Mac, 10 Aider polyglot Python exercises, one late batch (<code>scripts/subs_run.py</code>); (3) one local model, qwen3:14b through Ollama and a LiteLLM proxy, for Trek\'s Direct harness, OpenCode, Droid (BYOK) and Claude Code on 15 Terminal-Bench tasks, one at a time (<code>scripts/tb_local.py</code>, <code>scripts/litellm-local.yaml</code>, <code>scripts/qwen3-nothink.Modelfile</code>).</li>
+<li><b>Agent quality, no paid API</b>: (1) published boards, each number with its link and date (<code>research/field/leaderboards-verified.json</code>, checked by a separate read-only agent); (2) each app on the plan already signed in on this Mac, 10 Aider polyglot Python exercises, one late batch (<code>scripts/subs_run.py</code>); (3) one model for every harness: DeepSeek V4 Flash through OpenRouter for Trek\'s Direct harness, OpenCode, Droid (BYOK), Codex and Claude Code (through LiteLLM) on 15 Terminal-Bench tasks, two at a time, with a spend guard (<code>scripts/tb_or.py</code>, <code>scripts/litellm-openrouter.yaml</code>); a free local-model attempt came first (<code>scripts/tb_local.py</code>) and was stopped after 2 tasks.</li>
 <li><b>Spend</b>: OpenRouter credit read from <code>GET /api/v1/key</code> before and after; Claude Code turns on the owner's subscription; everything else free.</li>
 </ul>
 <h3>Limits — what this could not do</h3>
@@ -313,7 +340,7 @@ def make_text(d):
 <li><b>Only macOS.</b> Windows and Linux builds of Trek and the rest were not measured; nor Trek's iPhone app (no phone connected; it isn't distributed).</li>
 <li><b>Accessibility is structural.</b> Counting named controls is not a VoiceOver user test; a fuller audit would also check contrast and focus order by hand.</li>
 <li><b>One judge.</b> The design review is one model's blind reading of marketing screenshots; Trek's image is its own curated README shot, as everyone else's is theirs.</li>
-<li><b>No paid model calls.</b> The owner ruled out paid API use; the OpenRouter account was empty anyway ($40.20 of $40 used; a first attempt cost $0.008 before 402s stopped it, because the pre-check read the key\'s cap, not the balance). So agent quality comes from public boards (other people\'s runs, different dates and models), from the apps on their own plans (different models: a product comparison, not a harness one), and from a small local model (a fair same-model comparison, but at a scale far below what these harnesses are built for: scores are low and an 8-minute cap at 12 tokens a second favours harnesses with small prompts).</li>
+<li><b>Paid model calls: one run, $8.40 in all.</b> The owner first ruled out paid API use, then allowed the OpenRouter head-to-head and topped up the key. Everything else cost nothing: published boards, the apps on the plans already signed in, and a local model. The head-to-head is one trial per task on a cheap model (DeepSeek V4 Flash); its top two (Trek +163, Droid +160) are within what a second trial could swap. Claude Code ran through a LiteLLM proxy on a non-Anthropic model, which is not how it is normally used. A disk-full night stopped the run after 9 tasks; it was resumed on a fresh Colima VM, and one trial whose setup failed (Claude Code could not be installed in the container) was rerun.</li>
 <li><b>A rule was broken once:</b> the field-research sub-agent started four worker agents of its own, beyond the two-at-a-time limit set for this study. Its notes were kept; nothing else ran that way.</li>
 </ul>""")
     T["footer"] = ("Scripts and raw results: bench-report/scripts and bench-report/results on branch bench/competitors-2026-11. Built by scripts/build_report.py. "
