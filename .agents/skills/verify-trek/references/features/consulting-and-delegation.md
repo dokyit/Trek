@@ -45,3 +45,21 @@ The mock path exercises child-thread presentation without launching another vend
 ## Verify
 
 The child appears once with agent identity and live state, its answer returns to the parent, stop propagates, and advisory work remains read-only. A started thread shows in the sidebar, both transcripts show their lineage rows and each opens the other, the completion toast appears when the user is elsewhere, and a handoff opens the new thread when the user was on the old one.
+
+## Google's agents on a personal plan
+
+Gemini CLI and Antigravity signed in with a Google account (Antigravity always; Gemini CLI unless every settings file that says how it signs in says `gemini-api-key` or `vertex-ai`) run only in threads the user drives (`trek_core::google`, docs/google-agents.md). These are refused with one line that says why, suggests the Gemini API key path or another agent, and links the doc:
+
+- `delegate_task`, `start_thread`, `handoff` and `send_to_thread` aimed at one;
+- `/consult` naming one (the Consult menu and the arena leave it out);
+- a plugin's `threads:send`.
+- a Trek bot on one: it isn't offered as a bot's agent, making or changing a bot to use it is refused, and a bot that would fall back to it as the default agent doesn't start its conversation and says why.
+
+`list_models` lists it under `not_offered`. Its own thread gets no sub-agent tools (`consult_unavailable` says why), is never resumed by a schedule (Resume at reset, On usage limit › Resume, the wrap-up message) and is offered, not resumed, after a quit or crash. The model menu's panel (`google-note`) and its Settings › Agents row (`google-note-<key>`) carry the line "Personal Google plans: use these yourself, in a thread. …". On an API key none of this applies.
+
+An isolated run has no Google agent signed in, and a check must never sign in to Google. `crates/trek-app/tests/google_agents.rs` drives each path with Antigravity and Gemini CLI marked signed in: one on a personal plan, one on an API key. If `agy` happens to be installed and signed in on the machine, the note shows live:
+
+```sh
+./.agents/skills/verify-trek/scripts/trek-dev route settings:agents
+./.agents/skills/verify-trek/scripts/trek-dev count 'google-note-*' 1+
+```

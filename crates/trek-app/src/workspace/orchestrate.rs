@@ -17,6 +17,7 @@ use std::collections::HashSet;
 use std::time::Duration;
 use trek_agents::{AgentEvent, Command, Decision, McpServer, McpTransport};
 use trek_core::catalog;
+use trek_core::google::{self, Driver};
 use trek_core::limit::LimitScope;
 use trek_core::orchestrate::{
     self as orch, MAX_DEPTH, MAX_PER_REQUEST, MAX_RUNNING, Mode, Outcome, Report,
@@ -197,7 +198,14 @@ impl Workspace {
         // The server carries the transcript tools every session gets, and the sub-agent tools
         // when they're on.
         let transcript = mock || bin.is_some();
-        let orchestrate = self.settings.tools.orchestration && transcript;
+        // A Google agent on a personal plan gets no sub-agent tools: their reports would come back
+        // to it by themselves, Trek driving it (`trek_core::google`).
+        let cwd = thread
+            .and_then(|t| self.thread(t))
+            .and_then(|t| t.cwd.clone());
+        let orchestrate = self.settings.tools.orchestration
+            && transcript
+            && !google::personal(agent, cwd.as_deref());
         let browser = self.browser_tools() && (mock || bin.is_some());
         let phone = self.phone_tools() && bin.is_some();
         // Among Trek's own only: the user's come after them.
@@ -267,6 +275,8 @@ impl Workspace {
                 "{} can't use Trek's tools: pick Claude Code, Codex or an ACP agent to consult",
                 agent.display_name()
             ))
+        } else if google::personal(agent, None) {
+            Some(google::refusal(&agent.display_name(), Driver::Orchestrator))
         } else if !mock && super::trek_mcp_binary().is_none() {
             Some("Trek's tool server (trek-mcp) is missing from this build".into())
         } else {
@@ -407,8 +417,13 @@ impl Workspace {
     /// What `list_models` answers: every agent the user can pick in Trek right now, with its
     /// models and efforts, and where the caller stands among sub-agents.
     pub fn list_models(&self, caller: &str) -> Value {
-        let agents: Vec<Value> = self
-            .ready_agents()
+        let ready = self.ready_agents();
+        let cwd = self.thread(caller).and_then(|t| t.cwd.clone());
+        // Google's agents on a personal plan aren't on offer: only the user may drive them.
+        let (ready, held): (Vec<AgentId>, Vec<AgentId>) = ready
+            .into_iter()
+            .partition(|a| !google::personal(a, cwd.as_deref()));
+        let agents: Vec<Value> = ready
             .iter()
             .map(|a| {
                 let models = self.models_for(a);
@@ -422,8 +437,13 @@ impl Workspace {
             .collect();
         let me = self.thread(caller);
         let depth = self.depth(caller);
+        let not_offered: Vec<Value> = held
+            .iter()
+            .map(|a| json!({ "agent": a.key(), "name": a.display_name(), "why": google::refusal(&a.display_name(), Driver::SubAgent) }))
+            .collect();
         json!({
             "agents": agents,
+            "not_offered": not_offered,
             "you": { "agent": me.map(|t| t.agent.key()), "model": me.and_then(|t| t.model.clone()), "effort": me.map(|t| t.effort.as_str()) },
             "sub_agents": {
                 "depth": depth,
@@ -486,6 +506,7 @@ impl Workspace {
             .thread(caller)
             .cloned()
             .ok_or("This thread isn't in Trek any more.")?;
+        google::check(&parent.agent, parent.cwd.as_deref(), Driver::Orchestrator)?;
         if self.depth(caller) >= MAX_DEPTH {
             return Err(format!(
                 "You're a sub-agent {MAX_DEPTH} levels down, and Trek allows no deeper: do this part yourself."
@@ -524,6 +545,7 @@ impl Workspace {
             return Err("You're advising, read-only, so a sub-agent you start can't change files either: use mode \"advise\".".into());
         }
         let agent = self.resolve_agent(text("agent"), &parent.agent)?;
+        google::check(&agent, parent.cwd.as_deref(), Driver::SubAgent)?;
         let (model, effort) = self.pick_model(&agent, &parent, text("model"), text("effort"))?;
         let account = self.account_after(&parent, &agent);
         if let Some(why) = self.at_limit(&agent, account.as_deref(), model.as_deref()) {

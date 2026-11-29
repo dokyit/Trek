@@ -13,6 +13,7 @@ use super::{Prefs, Route, UndoAction, Workspace, WorkspaceEvent};
 use crate::ipc::{Call, Reply};
 use gpui_kit::Context;
 use serde_json::{Value, json};
+use trek_core::google::{self, Driver};
 use trek_core::lineage::{
     self, Link, MAX_DEPTH, MAX_HANDOFFS_IN_A_ROW, MAX_PER_REQUEST, MAX_RUNNING,
 };
@@ -254,7 +255,13 @@ impl Workspace {
         let prompt = text("prompt")
             .ok_or("start_thread needs a prompt: the thread's whole task, complete on its own.")?;
         let title = text("title").map(|t| t.chars().take(80).collect::<String>());
+        let notify = params.get("notify").and_then(Value::as_bool) != Some(false);
+        // A Google thread on a personal plan would be woken by the thread's news (`trek_core::google`).
+        if notify {
+            google::check(&parent.agent, parent.cwd.as_deref(), Driver::Orchestrator)?;
+        }
         let agent = self.resolve_agent(text("agent"), &parent.agent)?;
+        google::check(&agent, parent.cwd.as_deref(), Driver::StartThread)?;
         let (model, effort) = self.pick_model(&agent, &parent, text("model"), text("effort"))?;
         let account = self.account_after(&parent, &agent);
         if let Some(why) = self.at_limit(&agent, account.as_deref(), model.as_deref()) {
@@ -269,8 +276,7 @@ impl Workspace {
         };
         let elsewhere = folder != own;
         let worktree = params.get("worktree").and_then(Value::as_bool) == Some(true);
-        // Its starter hears when it's done unless it asked not to.
-        let notify = params.get("notify").and_then(Value::as_bool) != Some(false);
+        // Its starter hears when it's done unless it asked not to (`notify`, above).
         if worktree && !super::in_repo(folder.as_deref()) {
             let name = folder
                 .as_deref()
@@ -425,6 +431,7 @@ impl Workspace {
             ));
         }
         let agent = self.resolve_agent(text("agent"), &parent.agent)?;
+        google::check(&agent, parent.cwd.as_deref(), Driver::Handoff)?;
         let (model, effort) = self.pick_model(&agent, &parent, text("model"), text("effort"))?;
         let account = self.account_after(&parent, &agent);
         if let Some(why) = self.at_limit(&agent, account.as_deref(), model.as_deref()) {
@@ -723,6 +730,7 @@ impl Workspace {
         {
             return Err("You can only message threads you started with start_thread.".into());
         }
+        google::check(&t.agent, t.cwd.as_deref(), Driver::SendToThread)?;
         let prompt = prompt.ok_or("send_to_thread needs a prompt: the message.")?;
         if self.thread_state(id) == ThreadState::NeedsApproval {
             return Err("It's waiting on the user (an approval or a question): only they can answer that. Try again once they have.".into());

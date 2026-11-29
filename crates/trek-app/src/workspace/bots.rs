@@ -286,6 +286,20 @@ impl Workspace {
         Ok(id)
     }
 
+    /// The agents a Trek bot can run on: those the user can pick, but Google's on a personal
+    /// plan, which no bot may drive (`trek_core::google`).
+    pub fn bot_agents(&self) -> Vec<AgentId> {
+        self.ready_agents()
+            .into_iter()
+            .filter(|a| !trek_core::google::personal(a, None))
+            .collect()
+    }
+
+    /// Why no bot may run on `agent` in `project`: `None` when one may.
+    fn bot_refusal(agent: &AgentId, project: Option<&std::path::Path>) -> Option<String> {
+        trek_core::google::check(agent, project, trek_core::google::Driver::Bot).err()
+    }
+
     /// Make one of Trek's own bots.
     pub fn bot_add_trek(
         &mut self,
@@ -295,6 +309,9 @@ impl Workspace {
         self.bots_ensure(cx);
         if new.name.trim().is_empty() {
             anyhow::bail!("Give the bot a name.");
+        }
+        if let Some(why) = new.agent.as_ref().and_then(|a| Self::bot_refusal(a, None)) {
+            anyhow::bail!(why);
         }
         let mut bot = Bot::new(Platform::Trek, &new.name);
         bot.trek = Some(TrekBot {
@@ -354,6 +371,14 @@ impl Workspace {
         if bot.platform == Platform::Trek {
             match conversation.filter(|c| self.thread(c).is_some()) {
                 Some(thread) => {
+                    // A thread moved onto a Google agent on a personal plan since.
+                    if let Some(why) = self
+                        .thread(&thread)
+                        .and_then(|t| Self::bot_refusal(&t.agent, t.cwd.as_deref()))
+                    {
+                        self.bot_failed(id, why, cx);
+                        return;
+                    }
                     self.send_to(&thread, text, files, cx);
                     self.navigate(Route::Thread(thread), cx);
                 }
@@ -469,6 +494,12 @@ impl Workspace {
         }
         prefs.worktree = false;
         prefs.plan = false;
+        // Its own agent, or the default one it falls back to: never a Google agent on a personal
+        // plan, which no bot may drive (`trek_core::google`).
+        if let Some(why) = Self::bot_refusal(&prefs.agent, trek.project.as_deref()) {
+            self.bot_failed(id, why, cx);
+            return None;
+        }
         let first = trek.first_message(&bot.name, ask);
         let title = format!("{}: {}", bot.name, trek_core::import_title(ask));
         let made = self.make_thread(
@@ -557,6 +588,12 @@ impl Workspace {
             return Task::ready(Err("That bot is gone.".into()));
         };
         if bot.platform == Platform::Trek {
+            if let Some(why) = trek.as_ref().and_then(|t| {
+                let agent = t.agent.as_deref().map(AgentId::from_key)?;
+                Self::bot_refusal(&agent, t.project.as_deref())
+            }) {
+                return Task::ready(Err(why));
+            }
             if let Some(b) = self.bot_mut(id) {
                 if let Some(n) = name.filter(|n| !n.trim().is_empty()) {
                     b.name = n.trim().to_string();

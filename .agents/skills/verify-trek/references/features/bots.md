@@ -119,3 +119,5 @@ To check against a real platform, use only an account the owner provides, and en
 - Check both themes (`control theme paper`).
 
 The iPhone app doesn't show bots yet; a bot's phone alert opens no thread there. This is a follow-up.
+
+**Google's agents.** A Trek bot never runs on Gemini CLI or Antigravity on a personal Google plan: Google doesn't allow bots to drive them (docs/google-agents.md). The agent menus leave them out (`Workspace::bot_agents`), making or changing a bot to use one is refused, and a bot whose default agent is one doesn't start its conversation and shows why. Covered by `crates/trek-app/tests/google_agents.rs::no_trek_bot_runs_on_a_personal_plan_google_agent`.

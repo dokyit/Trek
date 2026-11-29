@@ -9,6 +9,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 use trek_agents::{AgentStatus, LimitScope};
+use trek_core::google::Driver;
 use trek_core::limit::{Pause, Queued};
 use trek_core::settings::OnUsageLimit;
 use trek_core::store::{Item, now_ms};
@@ -170,8 +171,11 @@ impl Workspace {
             )
         });
         let resets_at = trek_core::limit::reset_ahead(reported, now, tries);
-        let auto =
-            self.settings.general.on_usage_limit == OnUsageLimit::Resume || resuming.is_some();
+        // A Google agent on a personal plan isn't resumed on a schedule: the user sends it
+        // themselves once the limit has reset (`trek_core::google`).
+        let held = self.held_from_schedules(id);
+        let auto = !held
+            && (self.settings.general.on_usage_limit == OnUsageLimit::Resume || resuming.is_some());
         let mut fresh = Pause::new(hit.message, resets_at, hit.scope, now, auto);
         fresh.tries = tries;
         fresh.wrapped = hit.wrapped;
@@ -188,7 +192,13 @@ impl Workspace {
                 .into_iter()
                 .map(|(text, images)| Queued { text, images }),
         );
-        // Something the user typed waits for the reset: that's asking for the resume.
+        // Something the user typed waits for the reset: that's asking for the resume. Not for
+        // one held from schedules: it goes back to the composer instead.
+        let handed_back = if held {
+            std::mem::take(&mut pause.queued)
+        } else {
+            vec![]
+        };
         pause.resume |= !pause.queued.is_empty();
         let notice = match pause.resets_at {
             Some(at) if pause.resume => format!(
@@ -208,6 +218,7 @@ impl Workspace {
             t.paused = Some(pause);
             t.run_state = RunState::Idle;
         });
+        self.hand_back(id, handed_back, cx);
         if let Some(l) = self.live.get_mut(id) {
             l.revision += 1;
         }
@@ -344,6 +355,8 @@ impl Workspace {
         if !self.settings.general.wrap_up_near_limit
             || !trek_core::limit::wrap_up_due(&w.scope, w.percent)
             || w.resets_at.is_some_and(|at| at <= now)
+            // Trek writing to a Google agent on a personal plan by itself is driving it.
+            || self.held_from_schedules(id)
         {
             return;
         }
@@ -519,9 +532,28 @@ impl Workspace {
         self.schedule_limits(cx);
     }
 
-    /// "Resume at reset": send "continue" (or what's queued) shortly after the limit resets.
+    /// "Resume at reset": send "continue" (or what's queued) shortly after the limit resets. Not
+    /// for a Google agent on a personal plan, which only the user may drive: a toast says why.
     pub fn resume_at_reset(&mut self, id: &str, cx: &mut Context<Self>) {
+        if let Some(why) = self.schedule_refusal(id) {
+            cx.emit(WorkspaceEvent::Toast {
+                message: why,
+                undo: None,
+            });
+            return;
+        }
         self.update_pause(id, cx, |p| p.resume = true);
+    }
+
+    /// Whether `id` runs a Google agent on a personal plan, which no schedule may run.
+    pub fn held_from_schedules(&self, id: &str) -> bool {
+        self.schedule_refusal(id).is_some()
+    }
+
+    /// Why no schedule may run `id` (`trek_core::google`): `None` when one may.
+    fn schedule_refusal(&self, id: &str) -> Option<String> {
+        let t = self.thread(id)?;
+        trek_core::google::check(&t.agent, t.cwd.as_deref(), Driver::Schedule).err()
     }
 
     /// Call the scheduled resume off. What was queued for it goes back to the composer.
@@ -627,7 +659,8 @@ impl Workspace {
         let Some(pause) = self.pause(id).cloned() else {
             return Some((text, images));
         };
-        if pause.resets_at.is_some() {
+        // One no schedule may run tries again now, by hand, rather than wait for the reset.
+        if pause.resets_at.is_some() && !self.held_from_schedules(id) {
             self.update_pause(id, cx, |p| {
                 p.queued.push(Queued { text, images });
                 p.resume = true;
@@ -769,6 +802,12 @@ impl Workspace {
         let Some(pause) = self.pause(id).cloned() else {
             return;
         };
+        // Never by itself for one no schedule may run: the pause ends, and what waited goes back
+        // to the composer for the user to send.
+        if self.held_from_schedules(id) {
+            self.end_pause(id, false, cx);
+            return;
+        }
         // A turn running (the user carried on by hand): what's queued follows it.
         self.mutate_thread(id, cx, |t| {
             t.paused = None;

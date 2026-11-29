@@ -158,6 +158,9 @@ impl Workspace {
                     "There's no model called “{query}” to consult."
                 )));
             };
+            if let Some(why) = crate::composer::consult_refusal(&agent) {
+                return Err(tr::HostError::bad_request(why));
+            }
             consult.consultants.push(consultant(agent, &model, effort));
         }
         let options = crate::composer::arena_options(self);

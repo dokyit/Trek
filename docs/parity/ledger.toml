@@ -1065,6 +1065,78 @@ windows = "crates/trek-agents/src/direct.rs::output_capped_by_credit_goes_straig
 linux = "crates/trek-agents/src/direct.rs::output_capped_by_credit_goes_straight_to_less_effort_and_says_why"
 
 [[feature]]
+id = "google-agents-user-driven"
+area = "Agents"
+what = "Gemini CLI and Antigravity on a personal Google plan run only in threads the user drives: no other agent, consult, schedule, bot or plugin drives them (docs/google-agents.md)"
+macos = "yes"
+windows = "yes"
+linux = "yes"
+how = { macos = "The same on every platform: one check (`trek_core::google::check`) on each path, and the line in the model menu and Settings › Agents.", windows = "The same on every platform; Gemini CLI's system settings are read from C:\\ProgramData\\gemini-cli.", linux = "The same; Gemini CLI's system settings are read from /etc/gemini-cli." }
+live_skip = "An isolated run has no Google agent signed in, and Trek never signs in to Google for a check; the headless tests drive every path with Antigravity and Gemini CLI marked signed in, one on a personal plan and one on an API key."
+code = ["crates/trek-core/src/google.rs", "crates/trek-app/src/workspace/orchestrate.rs", "crates/trek-app/src/workspace/lineage.rs", "crates/trek-app/src/workspace/limits.rs", "crates/trek-app/src/workspace/resume.rs", "crates/trek-app/src/plugins/mod.rs", "crates/trek-app/src/composer.rs", "crates/trek-app/src/workspace/bots.rs"]
+tests = ["crates/trek-core/src/google.rs", "crates/trek-app/tests/google_agents.rs"]
+
+[[feature.promise]]
+what = "delegate_task refuses a personal-plan Google agent and takes one on an API key"
+macos = "crates/trek-app/tests/google_agents.rs::delegate_task_refuses_a_personal_plan_google_agent_and_takes_an_api_key_one"
+windows = "crates/trek-app/tests/google_agents.rs::delegate_task_refuses_a_personal_plan_google_agent_and_takes_an_api_key_one"
+linux = "crates/trek-app/tests/google_agents.rs::delegate_task_refuses_a_personal_plan_google_agent_and_takes_an_api_key_one"
+
+[[feature.promise]]
+what = "A personal-plan Google thread starts no sub-agents or threads and can't consult"
+macos = "crates/trek-app/tests/google_agents.rs::a_personal_plan_google_thread_runs_no_sub_agents_or_consults"
+windows = "crates/trek-app/tests/google_agents.rs::a_personal_plan_google_thread_runs_no_sub_agents_or_consults"
+linux = "crates/trek-app/tests/google_agents.rs::a_personal_plan_google_thread_runs_no_sub_agents_or_consults"
+
+[[feature.promise]]
+what = "start_thread and handoff refuse a personal-plan Google agent"
+macos = "crates/trek-app/tests/google_agents.rs::start_thread_and_handoff_refuse_a_personal_plan_google_agent"
+windows = "crates/trek-app/tests/google_agents.rs::start_thread_and_handoff_refuse_a_personal_plan_google_agent"
+linux = "crates/trek-app/tests/google_agents.rs::start_thread_and_handoff_refuse_a_personal_plan_google_agent"
+
+[[feature.promise]]
+what = "send_to_thread refuses a personal-plan Google thread"
+macos = "crates/trek-app/tests/google_agents.rs::send_to_thread_refuses_a_personal_plan_google_thread"
+windows = "crates/trek-app/tests/google_agents.rs::send_to_thread_refuses_a_personal_plan_google_thread"
+linux = "crates/trek-app/tests/google_agents.rs::send_to_thread_refuses_a_personal_plan_google_thread"
+
+[[feature.promise]]
+what = "Consults, arenas and list_models leave personal-plan Google agents out"
+macos = "crates/trek-app/tests/google_agents.rs::consults_and_agents_lists_leave_out_personal_plan_google_agents"
+windows = "crates/trek-app/tests/google_agents.rs::consults_and_agents_lists_leave_out_personal_plan_google_agents"
+linux = "crates/trek-app/tests/google_agents.rs::consults_and_agents_lists_leave_out_personal_plan_google_agents"
+
+[[feature.promise]]
+what = "No schedule resumes a personal-plan Google thread at a usage limit's reset"
+macos = "crates/trek-app/tests/google_agents.rs::no_schedule_resumes_a_personal_plan_google_thread_at_a_limit_reset"
+windows = "crates/trek-app/tests/google_agents.rs::no_schedule_resumes_a_personal_plan_google_thread_at_a_limit_reset"
+linux = "crates/trek-app/tests/google_agents.rs::no_schedule_resumes_a_personal_plan_google_thread_at_a_limit_reset"
+
+[[feature.promise]]
+what = "A plugin can't send to a personal-plan Google thread"
+macos = "crates/trek-app/tests/google_agents.rs::a_plugin_cant_send_to_a_personal_plan_google_thread"
+windows = "crates/trek-app/tests/google_agents.rs::a_plugin_cant_send_to_a_personal_plan_google_thread"
+linux = "crates/trek-app/tests/google_agents.rs::a_plugin_cant_send_to_a_personal_plan_google_thread"
+
+[[feature.promise]]
+what = "No Trek bot runs on a personal-plan Google agent, its default agent included"
+macos = "crates/trek-app/tests/google_agents.rs::no_trek_bot_runs_on_a_personal_plan_google_agent"
+windows = "crates/trek-app/tests/google_agents.rs::no_trek_bot_runs_on_a_personal_plan_google_agent"
+linux = "crates/trek-app/tests/google_agents.rs::no_trek_bot_runs_on_a_personal_plan_google_agent"
+
+[[feature.promise]]
+what = "No code reads, copies or forwards a Google sign-in file"
+macos = "crates/trek-core/src/google.rs::no_code_reads_googles_sign_in_files"
+windows = "crates/trek-core/src/google.rs::no_code_reads_googles_sign_in_files"
+linux = "crates/trek-core/src/google.rs::no_code_reads_googles_sign_in_files"
+
+[[feature.promise]]
+what = "Gemini CLI counts as on an API key only when its settings say so"
+macos = "crates/trek-core/src/google.rs::gemini_cli_is_on_an_api_key_only_when_its_settings_say_so"
+windows = "crates/trek-core/src/google.rs::gemini_cli_is_on_an_api_key_only_when_its_settings_say_so"
+linux = "crates/trek-core/src/google.rs::gemini_cli_is_on_an_api_key_only_when_its_settings_say_so"
+
+[[feature]]
 id = "agent-updates"
 area = "Agents"
 what = "Agent CLIs kept up to date, the way each was installed"

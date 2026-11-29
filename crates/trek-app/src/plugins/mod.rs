@@ -1282,9 +1282,15 @@ pub fn send_to_thread(
     if text.is_empty() {
         return Err("there's nothing to send".into());
     }
-    if ws.read(cx).thread(thread).is_none() {
+    let Some(t) = ws.read(cx).thread(thread) else {
         return Err("there's no such thread".into());
-    }
+    };
+    // Only the user may drive a Google agent on a personal plan (`trek_core::google`).
+    trek_core::google::check(
+        &t.agent,
+        t.cwd.as_deref(),
+        trek_core::google::Driver::Plugin,
+    )?;
     core::log(
         plugin,
         &format!(

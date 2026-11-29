@@ -931,6 +931,10 @@ fn model_panel<H: PickerHost>(
         Rail::Agent(agent) => format!("Models through {}", agent.display_name()),
         Rail::Unready(agent) => agent.display_name(),
     };
+    let google_note = match &rail {
+        Rail::Agent(a) | Rail::Unready(a) => trek_core::google::kind(a).is_some(),
+        Rail::Favorites => false,
+    };
     // What an agent that can't run says, and where to put that right.
     let unready_note = match &rail {
         Rail::Unready(agent) => unready
@@ -1278,6 +1282,17 @@ fn model_panel<H: PickerHost>(
                                     .text_color(theme.muted_foreground)
                                     .child(source),
                             )
+                            // Gemini and Antigravity: who may drive them (`trek_core::google`).
+                            .when(google_note, |el| {
+                                el.child(
+                                    div()
+                                        .id("google-note")
+                                        .test_support()
+                                        .text_size(px(text::LABEL))
+                                        .text_color(theme.muted_foreground)
+                                        .child(trek_core::google::NOTE),
+                                )
+                            })
                             .when(!unready_panel, |el| {
                                 el.child(
                                     Input::new(&search).small().appearance(false).prefix(
