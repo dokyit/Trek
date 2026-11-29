@@ -1,0 +1,144 @@
+{
+ "what": "Set A rerun 29 Nov: the same 8 images and the same prompt as 27 Nov (a fresh read-only sub-agent, not told which product is which), with Trek's image (H) replaced by a new README-style hero of 0.4.72 in Night (the same staged scene, script/capture.sh mac/readme). Scores 1-10.",
+ "key": {
+  "A": "Conductor (og image, app region cropped)",
+  "B": "Synara (README split view dark)",
+  "C": "Zed (og image, app region cropped)",
+  "D": "Orca (README hero)",
+  "E": "OpenCode desktop (docs screenshot)",
+  "F": "Paseo (site hero mockup)",
+  "G": "T3 Code (README hero)",
+  "H": "Trek 0.4.72 (README-style hero, Night, same scene)"
+ },
+ "criteria": [
+  "hierarchy",
+  "typography",
+  "colour",
+  "density",
+  "craft",
+  "calm",
+  "distinct"
+ ],
+ "scores": {
+  "A": [
+   5,
+   7,
+   7,
+   7,
+   7,
+   7,
+   6,
+   6
+  ],
+  "B": [
+   5,
+   5,
+   5,
+   5,
+   5,
+   6,
+   3,
+   4.5
+  ],
+  "C": [
+   4,
+   6,
+   5,
+   5,
+   6,
+   5,
+   4,
+   5
+  ],
+  "D": [
+   6,
+   7,
+   7,
+   6,
+   7,
+   5,
+   5,
+   6
+  ],
+  "E": [
+   7,
+   6,
+   8,
+   7,
+   7,
+   8,
+   6,
+   6.5
+  ],
+  "F": [
+   5,
+   6,
+   6,
+   5,
+   6,
+   4,
+   3,
+   4.5
+  ],
+  "G": [
+   8,
+   8,
+   7,
+   8,
+   8,
+   8,
+   4,
+   7.5
+  ],
+  "H": [
+   8,
+   7,
+   7,
+   7,
+   7,
+   8,
+   5,
+   7
+  ]
+ },
+ "ranking": [
+  "G",
+  "H",
+  "E",
+  "D",
+  "A",
+  "C",
+  "F",
+  "B"
+ ],
+ "on_H_trek": {
+  "best": "An 'Inbox 3' block at the top of the sidebar with 'Waiting: a plan to review' answers what needs me directly, and the orange 'Approve and start' is the one primary action; warm greys and one accent make it calm; the warm palette and inbox concept give it more character than most.",
+  "faults": [
+   "amber is used for both waiting and act, and also on the logo, the tab icon, the '9s' spinner and 'Plan to review', which dilutes it",
+   "a large empty gap between the plan card and the composer",
+   "'Nothing has been changed yet' is small grey text that is hard to read",
+   "in the composer 'Consult' has no pill background while its neighbours do"
+  ]
+ },
+ "previous_H_scores_2026_11_27": [
+  9,
+  7,
+  6,
+  6,
+  7,
+  7,
+  7,
+  7
+ ],
+ "previous_ranking": [
+  "G",
+  "H",
+  "C",
+  "E",
+  "A",
+  "D",
+  "B",
+  "F"
+ ],
+ "caveats": "A and C are partial crops; A is the only light theme; D, F and G composite a phone; G's and H's content is staged. The reviewer noted that B, D and F show their own product names and judged design only. Every image, Trek's included, shows its product's name somewhere, as on 27 Nov."
+}

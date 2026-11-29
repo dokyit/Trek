@@ -7,7 +7,9 @@ A throwaway git project folder is used, so the sessions land in a project key of
 
 Measures: total footprint of Trek and every process under it (Claude Code CLIs, Trek's MCP
 helpers), the CLI count, and Trek's own footprint, (a) with 6 threads idle after one short turn
-each and (b) at the peak while 4 more stream a long answer (10 open).
+each and (b) at the peak while 4 more stream a long answer (10 open), then (c) 15 s and (d) REST
+seconds (default 120) after every turn ended. With LATENCY=1, first-token time in thread 10 on a
+live session, one reopened after an idle stop and one warmed by typing first (three rounds).
 Usage: python3 -I trek_real10.py <trek_bin> <out.json>
 """
 import importlib.machinery, importlib.util, json, os, re, subprocess, sys, tempfile, time
@@ -56,6 +58,19 @@ def snapshot(pid):
             "by_process": {k: {"count": v[0], "mb": round(v[1])} for k, v in sorted(per.items(), key=lambda kv: -kv[1][1])}}
 
 
+def first_tokens(t):
+    return [round(float(l["ms"])) for l in t.lines() if l["kind"] == "first_token"]
+
+
+def turn(t, text):
+    """Send `text` in the thread on screen; its first-token time (ms from Return)."""
+    before = len(first_tokens(t))
+    t.batch([f"send {text}"], timeout=60)
+    t.batch(["wait idle 120000"], timeout=150)
+    got = first_tokens(t)
+    return got[before] if len(got) > before else None
+
+
 def main():
     trek, out_path = sys.argv[1], sys.argv[2]
     work = Path(tempfile.mkdtemp(prefix="trek-real10-"))
@@ -100,10 +115,28 @@ def main():
             t.batch(["wait idle 300000"], timeout=330)
         except Exception as e:
             res["stream_wait"] = str(e)[:200]
+        idle_at = time.time()
         time.sleep(15)
         res["after"] = snapshot(t.proc.pid)
+        rest = int(os.environ.get("REST", "120"))
+        time.sleep(max(0, idle_at + rest - time.time()))
+        res[f"after_rest_{rest}s"] = snapshot(t.proc.pid)
+        json.dump(res, open(out_path, "w"), indent=1)
+        if os.environ.get("LATENCY") == "1":
+            lat = {"live": [], "reopened": [], "typed_first": []}
+            for _ in range(3):
+                lat["reopened"].append(turn(t, "Reply with just the word ok."))
+                lat["live"].append(turn(t, "Reply with just the word ok."))
+                time.sleep(105)
+                t.batch(["perf type 20 warm"], timeout=60)
+                time.sleep(1.5)
+                lat["typed_first"].append(turn(t, "Reply with just the word ok."))
+                time.sleep(105)
+            res["first_token_ms"] = lat
+            res["end"] = snapshot(t.proc.pid)
         log = "\n".join(p.read_text(errors="replace") for p in (t.data / "logs").glob("trek-*.log"))
         res["log_errors"] = [l[-240:] for l in log.splitlines() if " ERROR " in l][:10]
+        res["reaped"] = len([l for l in log.splitlines() if "idle session of thread" in l])
     res["note"] = ("6 threads each ran one short real Claude Code turn; then 4 more threads streamed a long answer at once "
                    "(10 threads open, 4 streaming, as in Synara's post). Footprint summed over Trek and every process under it.")
     json.dump(res, open(out_path, "w"), indent=1)

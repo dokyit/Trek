@@ -11,7 +11,9 @@ Reuses agent-cli's PerfTrek harness (bin/agent-cli). Every run is a release buil
            each starting a sub-agent (mock:delegate): memory, CPU, frame times, typing latency
            and thread-open time during the load, and whether every turn ended
   browser  N in TABS (default 50,100,200) Browser tabs of a local page: time per tab, Trek's
-           footprint plus every WebKit process that appeared, and whether the panel still answers
+           footprint plus every WebKit process that appeared, and whether the panel still answers;
+           with IDLE_WAIT=<secs> the same readings again after that long idle (the Browser's 10-minute
+           suspend window: IDLE_WAIT=660), how many tabs were suspended, and how long one takes to wake
 
 Usage: python3 -I trek_stress.py <trek_bin> <perf_seed_bin> <out.json> [threads|swarm|browser ...]
 Records the 1-minute load average with every number.
@@ -206,7 +208,7 @@ def run_browser(trek, seed_bin, work, say):
             r["new_tab_ms_last10_p50"] = round(statistics.median(per[-10:]))
             time.sleep(10)
             try:
-                st = Path(t.shot / "browser-state.json")
+                st = Path(t.shot / "browser.json")
                 t.batch(["browser state"], timeout=60)
                 r["state_ok"] = True
             except Exception as e:
@@ -222,12 +224,56 @@ def run_browser(trek, seed_bin, work, say):
             r["webkit_footprint_mb"] = footprint_mb(new_wk)
             r["total_footprint_mb"] = round((r["trek_footprint_mb"] or 0) + r["webkit_footprint_mb"])
             r["webkit_rss_mb"] = rss_mb(new_wk)
+            r["trek_rss_mb"] = round(t.sample()[0])
             t.batch(["perf frames 3000 tabs"], timeout=60)
             f = line(t, "frames", "tabs")
             r["frames"] = {k: f.get(k) for k in ("frames", "frame_p50", "frame_p95", "error") if k in f}
             t.batch(["new", "wait 500", "perf type 40 tabs-typing"], timeout=120)
             ty = line(t, "type", "tabs-typing")
             r["typing"] = {k: ty.get(k) for k in ("latency_p50", "latency_p95", "unpainted", "error") if k in ty}
+            # Added for the suspend change: the same readings again after the real idle window
+            # (IDLE_WAIT seconds after the last tab opened), the Browser tool still on show.
+            idle = int(os.environ.get("IDLE_WAIT", "0"))
+            if idle:
+                t.batch(["tools browser", "wait 1000"], timeout=60)
+                time.sleep(idle)
+                a = {}
+                try:
+                    t.batch(["browser state"], timeout=60)
+                    st = json.loads((t.shot / "browser.json").read_text())
+                    a["waiting"] = len(st.get("waiting", []))
+                    a["suspended"] = sum(1 for w in st.get("waiting", []) if w.get("suspended"))
+                    a["pictures"] = sum(1 for w in st.get("waiting", []) if w.get("snapshot"))
+                    a["picture_bytes"] = sum(w.get("snapshot") or 0 for w in st.get("waiting", []))
+                    a["awake"] = st.get("tabs")
+                    a["strip"] = len(st.get("strip", []))
+                except Exception as e:
+                    a["state"] = f"no: {e}"
+                new_wk = sorted(webkit_pids() - wk0)
+                a["webkit_processes"] = len(new_wk)
+                a["trek_footprint_mb"] = t.footprint() and round(t.footprint())
+                a["webkit_footprint_mb"] = footprint_mb(new_wk)
+                a["total_footprint_mb"] = round((a["trek_footprint_mb"] or 0) + a["webkit_footprint_mb"])
+                a["webkit_rss_mb"] = rss_mb(new_wk)
+                a["trek_rss_mb"] = round(t.sample()[0])
+                t.batch(["new", "wait 500", "perf type 40 tabs-typing-idle"], timeout=120)
+                ty = line(t, "type", "tabs-typing-idle")
+                a["typing"] = {k: ty.get(k) for k in ("latency_p50", "latency_p95", "unpainted", "error") if k in ty}
+                # One suspended tab brought back: how long until its page is in front again.
+                try:
+                    s0 = time.time()
+                    t.batch(["tools browser", "wait 300", "browser tab-at 1"], timeout=60)
+                    for _ in range(100):
+                        t.batch(["browser state"], timeout=60)
+                        st = json.loads((t.shot / "browser.json").read_text())
+                        if st.get("ready") and st.get("loading") is False:
+                            break
+                        time.sleep(0.1)
+                    a["wake_ms"] = round((time.time() - s0) * 1000)
+                    a["wake_url"] = st.get("url")
+                except Exception as e:
+                    a["wake"] = f"no: {e}"
+                r["after_idle"] = a
         r["load_after"] = load()
         out[str(n)] = r
         say(f"browser {n}: {json.dumps(r)}")
