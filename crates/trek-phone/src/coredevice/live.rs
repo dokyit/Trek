@@ -545,7 +545,8 @@ impl Decoder {
         let frames = self.frames.clone();
         let decoded = self.decoded.clone();
         let format_desc = self.format_desc.as_ref().map(|f| f.as_format_description());
-        let submitted = session.decode_frame_with_closure(
+        let submitted = decode_frame(
+            session,
             match core_media::sample_buffer::CMSampleBuffer::new_ready(
                 &block,
                 format_desc.as_ref(),
@@ -557,10 +558,11 @@ impl Decoder {
                 Err(_) => return false,
             },
             video_toolbox::errors::VTDecodeFrameFlags::Frame_EnableAsynchronousDecompression,
-            move |status, _flags, image, _pts, _duration| {
-                if status != 0 {
+            move |status, image| {
+                // A failed or dropped frame comes back with no image buffer.
+                let Some(image) = image.filter(|_| status == 0) else {
                     return;
-                }
+                };
                 if let Some(frame) = bgra_frame(&image) {
                     decoded.fetch_add(1, Ordering::Relaxed);
                     let _ = frames.send(frame);
@@ -669,6 +671,58 @@ fn annexb_to_avcc(annexb: &[u8]) -> Option<Vec<u8>> {
 
 /// A decoded image buffer as BGRA rows: VideoToolbox was asked for BGRA; a planar YUV buffer is
 /// converted here if it comes anyway.
+/// Decode one sample, calling `on_frame` with the frame's status and image.
+///
+/// `VTDecompressionSession::decode_frame_with_closure` wraps the image buffer before the
+/// closure sees it, and VideoToolbox passes NULL for a failed or dropped frame, so that
+/// wrapper released NULL and aborted Trek (0.4.72, 29 Nov). This hands the closure `None`
+/// instead.
+fn decode_frame<F>(
+    session: &video_toolbox::decompression_session::VTDecompressionSession,
+    sample: core_media::sample_buffer::CMSampleBuffer,
+    flags: video_toolbox::errors::VTDecodeFrameFlags,
+    on_frame: F,
+) -> Result<(), i32>
+where
+    F: Fn(i32, Option<core_video::image_buffer::CVImageBuffer>) + 'static,
+{
+    use video_toolbox::errors::VTDecodeInfoFlags;
+    let handler = block::ConcreteBlock::new(
+        move |status: i32,
+              _info: VTDecodeInfoFlags,
+              image: core_video::image_buffer::CVImageBufferRef,
+              _pts: core_media::time::CMTime,
+              _duration: core_media::time::CMTime| {
+            on_frame(status, image_from_ref(image));
+        },
+    )
+    .copy();
+    let mut info = VTDecodeInfoFlags::empty();
+    // SAFETY: the session and sample are live CF objects for the call, and VideoToolbox
+    // copies the handler block, which is itself a heap (copied) block.
+    let status = unsafe {
+        video_toolbox::decompression_session::VTDecompressionSessionDecodeFrameWithOutputHandler(
+            session.as_concrete_TypeRef(),
+            sample.as_concrete_TypeRef(),
+            flags,
+            &mut info,
+            &*handler,
+        )
+    };
+    if status == 0 { Ok(()) } else { Err(status) }
+}
+
+/// Retain the decoder's image, or `None` when VideoToolbox handed back NULL.
+fn image_from_ref(
+    image: core_video::image_buffer::CVImageBufferRef,
+) -> Option<core_video::image_buffer::CVImageBuffer> {
+    if image.is_null() {
+        return None;
+    }
+    // SAFETY: non-null and valid for the callback; the get rule retains it.
+    Some(unsafe { core_video::image_buffer::CVImageBuffer::wrap_under_get_rule(image) })
+}
+
 fn bgra_frame(image: &core_video::image_buffer::CVImageBuffer) -> Option<LiveFrame> {
     let pixels: core_video::pixel_buffer::CVPixelBuffer = image.downcast()?;
     let width = pixels.get_width() as u32;
@@ -762,6 +816,27 @@ fn bgra_from_420v(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// VideoToolbox reports a failed or dropped frame with a NULL image; wrapping it aborted
+    /// Trek 0.4.72 (CFRelease of NULL on vtdecoder-callback-queue).
+    #[test]
+    fn a_null_decoded_image_is_none() {
+        assert!(image_from_ref(std::ptr::null_mut()).is_none());
+    }
+
+    /// The decode callback ignores a frame with no image instead of touching it.
+    #[test]
+    fn decode_callback_skips_a_missing_image() {
+        let (tx, rx) = channel::<()>();
+        let on_frame = move |status: i32, image: Option<core_video::image_buffer::CVImageBuffer>| {
+            if image.filter(|_| status == 0).is_some() {
+                let _ = tx.send(());
+            }
+        };
+        on_frame(0, image_from_ref(std::ptr::null_mut()));
+        on_frame(-12909, image_from_ref(std::ptr::null_mut()));
+        assert!(rx.try_recv().is_err());
+    }
 
     /// An AUD as the depacketizer writes it: start code + the 3-byte NAL.
     fn aud() -> Vec<u8> {
