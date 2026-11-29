@@ -572,6 +572,34 @@ pub(crate) fn status_error(r: &http::Response, said: Option<String>) -> Error {
     }
 }
 
+/// Credentials of each platform's shape for tests, built at run time: no provider-token literal
+/// is written in the source (secret scanning would flag it, and Trek's rule forbids them).
+#[cfg(test)]
+pub(crate) mod fake {
+    /// The secret part of each, distinct from the shapes' fixed prefixes.
+    pub const BODY: &str = "x";
+
+    /// A Telegram bot token: `<bot id>:AA` and 33 more characters.
+    pub fn telegram_token() -> String {
+        format!("{}:{}", "123456789", "AA".to_owned() + &BODY.repeat(33))
+    }
+
+    /// An OpenAI project key: `sk-proj-` and 32 characters.
+    pub fn openai_key() -> String {
+        ["sk", "proj", &BODY.repeat(32)].join("-")
+    }
+
+    /// An xAI key: `xai-` and 24 characters.
+    pub fn xai_key() -> String {
+        ["xai", &BODY.repeat(24)].join("-")
+    }
+
+    /// The run of secret characters every one of them carries, to look for in what was said.
+    pub fn secret_run() -> String {
+        BODY.repeat(20)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -579,10 +607,10 @@ mod tests {
     #[test]
     fn a_credential_never_prints_its_secret() {
         let c = Credential {
-            secret: "123456:ABCdefGhIJKlmNoPQRsTUVwxyZ0123456789".into(),
+            secret: fake::telegram_token(),
             endpoint: None,
         };
-        assert!(!format!("{c:?}").contains("ABCdef"));
+        assert!(!format!("{c:?}").contains(&fake::secret_run()));
     }
 
     #[test]
@@ -614,13 +642,11 @@ mod tests {
 
     #[test]
     fn bot_credentials_are_scrubbed_by_their_shape() {
-        let said = crate::scrub::redact_secrets(
-            "getMe with 123456789:AAHfakefakefakefakefakefakefakefake and xai-AbCdEfGhIjKlMnOpQrStUv12",
-        );
-        assert!(
-            !said.contains("AAHfake") && !said.contains("AbCdEf"),
-            "{said}"
-        );
+        for token in [fake::telegram_token(), fake::xai_key(), fake::openai_key()] {
+            let said = crate::scrub::redact_secrets(&format!("getMe with {token} failed"));
+            assert!(!said.contains(&fake::secret_run()), "{said}");
+            assert!(said.contains("[redacted]"), "{said}");
+        }
     }
 
     #[test]
@@ -639,10 +665,10 @@ mod tests {
         };
         let e = status_error(
             &r,
-            Some("Unauthorized: key sk-proj-abcdefghijklmnopqrstuvwxyz".into()),
+            Some(format!("Unauthorized: key {}", fake::openai_key())),
         );
         assert!(matches!(e, Error::Credential(_)));
-        assert!(!e.to_string().contains("abcdefghij"));
+        assert!(!e.to_string().contains(&fake::secret_run()));
         let r = http::Response {
             status: 429,
             body: vec![],

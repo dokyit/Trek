@@ -304,7 +304,7 @@ mod tests {
 
     fn cred() -> Credential {
         Credential {
-            secret: "sk-proj-testtesttesttesttesttest".into(),
+            secret: super::super::fake::openai_key(),
             endpoint: None,
         }
     }
@@ -334,7 +334,7 @@ mod tests {
         assert_eq!(asked.url, "https://api.openai.com/v1/models");
         assert!(asked.headers.contains(&(
             "Authorization".into(),
-            "Bearer sk-proj-testtesttesttesttesttest".into()
+            format!("Bearer {}", super::super::fake::openai_key())
         )));
     }
 
