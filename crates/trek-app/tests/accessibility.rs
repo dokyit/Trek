@@ -10,10 +10,13 @@
 mod common;
 
 use accesskit_consumer::{Node, Tree, common_filter};
-use common::{Trek, open, run};
-use gpui_kit::TestAppContext;
-use gpui_kit::accesskit::{Live, Role};
+use common::{Trek, open, open_with, run};
+use gpui_kit::accesskit::{Action, ActionRequest, Live, NodeId, Role, TreeId};
+use gpui_kit::{TestAppContext, VisualTestContext, px, size};
+use trek_app::settings_view::tint_at;
+use trek_app::workspace::{Route, SettingsPage};
 use trek_core::RunState;
+use trek_core::settings::Settings;
 
 /// The roles the benchmark counts as controls, as AccessKit's macOS adapter maps them (a tab is
 /// a radio button there, a switch a checkbox).
@@ -128,6 +131,174 @@ fn find<'a>(tree: &'a Tree, f: impl Fn(&Node) -> bool) -> Option<Node<'a>> {
     let mut nodes = vec![];
     shown(tree.state().root(), &mut nodes);
     nodes.into_iter().find(|n| f(n))
+}
+
+fn appearance(cx: &mut TestAppContext, glass: bool) -> Trek {
+    let trek = open_with(cx, |settings| {
+        settings.appearance.glass = glass;
+        settings.appearance.glass_tint = tint_at(50.);
+        settings.appearance.reduce_motion = true;
+    });
+    // The Frost row is below the fold in an ordinary-height settings window.
+    cx.simulate_window_resize(trek.window, size(px(1280.), px(2400.)));
+    trek.update(cx, |ws, cx| {
+        ws.navigate(Route::Settings(SettingsPage::Appearance), cx)
+    });
+    trek
+}
+
+fn node_id(node: &Node) -> NodeId {
+    // The consumer's id holds the node's own id in its upper half.
+    NodeId((u128::from(node.id()) >> 64) as u64)
+}
+
+fn a11y_action(trek: &Trek, cx: &mut TestAppContext, target: NodeId, action: Action) {
+    trek.window(cx, |window, cx| {
+        window.dispatch_a11y_action(
+            ActionRequest {
+                action,
+                target_tree: TreeId::ROOT,
+                target_node: target,
+                data: None,
+            },
+            cx,
+        )
+    });
+    cx.run_until_parked();
+}
+
+#[test]
+fn appearance_slider_is_reached_by_tab_and_reports_keyboard_changes() {
+    run(async |cx| {
+        let trek = appearance(cx, true);
+        let mut window = VisualTestContext::from_window(trek.window, cx);
+        let initial = tree(&trek, cx);
+        let slider = find(&initial, |n| n.role() == Role::Slider).expect("the Frost slider");
+        assert_eq!(name(&slider).as_deref(), Some("Frost"));
+        assert!(slider.is_focusable(&common_filter));
+        let target = node_id(&slider);
+        let reading = read(&initial);
+        assert!(reading.unreachable.is_empty(), "{:?}", reading.unreachable);
+
+        let unfocused_ring = window.debug_bounds("slider-ring").expect("the thumb ring");
+        let focus = |cx: &mut TestAppContext| {
+            trek.window(cx, |window, _| window.last_a11y_tree().unwrap().focus)
+        };
+        for _ in 0..=reading.controls {
+            trek.press(cx, "tab");
+            tree(&trek, cx);
+            if focus(cx) == target {
+                break;
+            }
+        }
+        assert_eq!(focus(cx), target, "Tab reaches the slider's own node");
+        let focused_ring = window.debug_bounds("slider-ring").expect("the focus ring");
+        assert!(
+            focused_ring.size.width > unfocused_ring.size.width
+                && focused_ring.size.height > unfocused_ring.size.height,
+            "the ring grows around the thumb on focus"
+        );
+        for (key, expected) in [
+            ("right", 51.),
+            ("up", 52.),
+            ("left", 51.),
+            ("down", 50.),
+            ("pageup", 60.),
+            ("pagedown", 50.),
+            ("home", 0.),
+            ("left", 0.),
+            ("down", 0.),
+            ("pagedown", 0.),
+            ("end", 100.),
+            ("right", 100.),
+            ("up", 100.),
+            ("pageup", 100.),
+            ("ctrl-left", 100.),
+        ] {
+            trek.press(cx, key);
+            let current = tree(&trek, cx);
+            let slider = find(&current, |n| n.role() == Role::Slider).unwrap();
+            assert_eq!(slider.numeric_value(), Some(expected as f64), "{key}");
+            assert_eq!(focus(cx), target, "{key} keeps the slider focused");
+            assert_eq!(
+                trek.read(cx, |ws, _| ws.settings.appearance.glass_tint),
+                tint_at(expected),
+                "{key} updates the appearance"
+            );
+            assert_eq!(
+                Settings::load().appearance.glass_tint,
+                tint_at(expected),
+                "{key} saves the appearance"
+            );
+        }
+
+        for (action, expected) in [(Action::Decrement, 99.), (Action::Increment, 100.)] {
+            a11y_action(&trek, cx, target, action);
+            let current = tree(&trek, cx);
+            let slider = find(&current, |n| n.role() == Role::Slider).unwrap();
+            assert_eq!(slider.numeric_value(), Some(expected as f64));
+            assert_eq!(Settings::load().appearance.glass_tint, tint_at(expected));
+        }
+        trek.press(cx, "tab");
+        tree(&trek, cx);
+        let next = focus(cx);
+        assert_ne!(next, target, "Tab leaves the slider");
+        trek.press(cx, "shift-tab");
+        tree(&trek, cx);
+        assert_eq!(focus(cx), target, "Shift-Tab returns to the slider");
+
+        trek.update(cx, |ws, cx| {
+            ws.settings.appearance.glass = false;
+            cx.notify();
+        });
+        let disabled = tree(&trek, cx);
+        let slider = find(&disabled, |n| node_id(n) == target).expect("the Frost slider");
+        assert!(slider.is_disabled());
+        assert_eq!(focus(cx), target, "the focused slider remains in tab order");
+        assert!(
+            window.debug_bounds("slider-ring").is_none(),
+            "the disabled slider has no ring"
+        );
+        trek.press(cx, "tab");
+        tree(&trek, cx);
+        assert_eq!(focus(cx), next, "Tab moves to the same next control");
+    });
+}
+
+#[test]
+fn disabled_appearance_slider_is_skipped_and_cannot_be_stepped() {
+    run(async |cx| {
+        let trek = appearance(cx, false);
+        let initial = tree(&trek, cx);
+        let slider = find(&initial, |n| n.role() == Role::Slider).expect("the Frost slider");
+        assert!(slider.is_disabled());
+        assert!(!slider.is_focusable(&common_filter));
+        let before = slider.numeric_value();
+        let target = node_id(&slider);
+        for _ in 0..=read(&initial).controls {
+            trek.press(cx, "tab");
+            tree(&trek, cx);
+            assert_ne!(
+                trek.window(cx, |window, _| window.last_a11y_tree().unwrap().focus),
+                target,
+                "Tab skips the disabled slider"
+            );
+        }
+        for action in [Action::Increment, Action::Decrement] {
+            a11y_action(&trek, cx, target, action);
+        }
+        let current = tree(&trek, cx);
+        assert_eq!(
+            find(&current, |n| n.role() == Role::Slider)
+                .unwrap()
+                .numeric_value(),
+            before
+        );
+        assert_eq!(
+            trek.read(cx, |ws, _| ws.settings.appearance.glass_tint),
+            tint_at(50.)
+        );
+    });
 }
 
 /// Nothing is built until assistive technology asks: the tree costs nothing without it.
@@ -274,20 +445,8 @@ fn pressing_a_row_through_assistive_technology_opens_it() {
         })
         .expect("the row");
         assert!(row.is_clickable(&common_filter), "a row can be pressed");
-        // The consumer's id holds the node's own id in its upper half.
-        let target = gpui_kit::accesskit::NodeId((u128::from(row.id()) >> 64) as u64);
-        trek.window(cx, |window, cx| {
-            window.dispatch_a11y_action(
-                gpui_kit::accesskit::ActionRequest {
-                    action: gpui_kit::accesskit::Action::Click,
-                    target_tree: gpui_kit::accesskit::TreeId::ROOT,
-                    target_node: target,
-                    data: None,
-                },
-                cx,
-            )
-        });
-        cx.run_until_parked();
+        let target = node_id(&row);
+        a11y_action(&trek, cx, target, Action::Click);
         assert_eq!(
             trek.read(cx, |ws, _| ws.route.clone()),
             trek_app::workspace::Route::Thread(first),

@@ -40,8 +40,15 @@ impl ThumbInteraction {
 }
 
 impl ThumbRing {
-    /// Samples the ring for the `start` or end thumb of the slider `id`.
-    fn new(id: EntityId, start: bool, color: Hsla, window: &mut Window, cx: &mut App) -> Self {
+    /// Samples the thumb's ring, also shown while that thumb has keyboard focus.
+    fn new(
+        id: EntityId,
+        start: bool,
+        focused: bool,
+        color: Hsla,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self {
         let channel = if start { "start" } else { "end" };
         let interaction = window.use_keyed_state(
             ElementId::NamedChild(Arc::new(("slider-thumb-ring", id).into()), channel.into()),
@@ -50,7 +57,7 @@ impl ThumbRing {
         );
         let progress = spring(
             (("slider-thumb-ring", id), channel),
-            if interaction.read(cx).is_active() {
+            if focused || interaction.read(cx).is_active() {
                 1.
             } else {
                 0.
@@ -89,6 +96,8 @@ pub struct Slider {
     style: StyleRefinement,
     disabled: bool,
     reverse: bool,
+    tab_stop: bool,
+    tab_index: isize,
 }
 
 impl Slider {
@@ -100,6 +109,8 @@ impl Slider {
             style: StyleRefinement::default(),
             disabled: false,
             reverse: false,
+            tab_stop: true,
+            tab_index: 0,
         }
     }
 
@@ -118,6 +129,18 @@ impl Slider {
     /// Set the disabled state of the slider, default: false
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    /// Set participation in Tab navigation, default: true.
+    pub fn tab_stop(mut self, tab_stop: bool) -> Self {
+        self.tab_stop = tab_stop;
+        self
+    }
+
+    /// Set the tab index, default: 0.
+    pub fn tab_index(mut self, tab_index: isize) -> Self {
+        self.tab_index = tab_index;
         self
     }
 
@@ -193,8 +216,22 @@ impl RenderOnce for Slider {
 
         let ring_color = cx.theme().ring;
         let entity_id = self.state.entity_id();
-        let start_ring = is_range.then(|| ThumbRing::new(entity_id, true, ring_color, window, cx));
-        let end_ring = ThumbRing::new(entity_id, false, ring_color, window, cx);
+        let focus_handle = window
+            .use_keyed_state(("slider-focus", entity_id), cx, |_, cx| cx.focus_handle())
+            .read(cx)
+            .clone();
+        let is_focused = focus_handle.is_focused(window);
+        let start_ring =
+            is_range.then(|| ThumbRing::new(entity_id, true, false, ring_color, window, cx));
+        // The keys move the end thumb, so it carries the focus ring.
+        let end_ring = ThumbRing::new(
+            entity_id,
+            false,
+            is_focused && !self.disabled,
+            ring_color,
+            window,
+            cx,
+        );
 
         let thumb = |position: DefiniteLength, start: bool, ring: ThumbRing| {
             SliderThumb::new(&self.state)
@@ -238,6 +275,14 @@ impl RenderOnce for Slider {
                         // its own width so its inner edge sits flush against it.
                         .child(
                             div()
+                                .debug_selector(|| {
+                                    if start {
+                                        "slider-start-ring"
+                                    } else {
+                                        "slider-ring"
+                                    }
+                                    .into()
+                                })
                                 .flex_none()
                                 .absolute()
                                 .top(-ring.width)
@@ -261,6 +306,14 @@ impl RenderOnce for Slider {
         BaseSlider::new(&self.state)
             .axis(axis)
             .disabled(self.disabled)
+            // Retain focused disabled sliders in the dispatch tree so Tab can leave.
+            .when(!self.disabled || is_focused, |this| {
+                this.track_focus(
+                    &focus_handle
+                        .tab_index(self.tab_index)
+                        .tab_stop(self.tab_stop && !self.disabled),
+                )
+            })
             .flex()
             .flex_1()
             .items_center()
@@ -348,6 +401,81 @@ mod tests {
         let (cx, state) = harness(cx, false);
         cx.simulate_click(point(px(50.), px(12.)), Modifiers::default());
         cx.update(|_, cx| assert!((state.read(cx).value().end() - 50.).abs() < 1.));
+    }
+
+    #[gpui::test]
+    fn tab_reaches_the_slider_and_keys_step_it(cx: &mut TestAppContext) {
+        let (cx, state) = harness(cx, false);
+        cx.update(|window, cx| {
+            window.focus_next(cx);
+            window.draw(cx).clear(cx);
+        });
+        cx.simulate_keystrokes("right right");
+        cx.update(|_, cx| assert_eq!(state.read(cx).value(), SliderValue::Single(2.)));
+        cx.simulate_keystrokes("end");
+        cx.update(|_, cx| assert_eq!(state.read(cx).value(), SliderValue::Single(100.)));
+    }
+
+    #[gpui::test]
+    fn tab_skips_a_disabled_slider(cx: &mut TestAppContext) {
+        let (cx, state) = harness(cx, true);
+        cx.update(|window, cx| {
+            window.focus_next(cx);
+            assert!(window.focused(cx).is_none());
+            window.draw(cx).clear(cx);
+        });
+        cx.simulate_keystrokes("right end");
+        cx.update(|_, cx| assert_eq!(state.read(cx).value(), SliderValue::Single(0.)));
+    }
+
+    #[gpui::test]
+    fn tab_can_leave_a_slider_disabled_while_focused(cx: &mut TestAppContext) {
+        struct DynamicHarness {
+            state: Entity<SliderState>,
+            neighbor: gpui::FocusHandle,
+            disabled: bool,
+        }
+
+        impl Render for DynamicHarness {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+                    .id("sliders")
+                    .tab_group()
+                    .child(Slider::new(&self.state).disabled(self.disabled))
+                    .child(div().id("neighbor").size_4().track_focus(&self.neighbor))
+            }
+        }
+
+        cx.update(crate::theme::init);
+        let (view, cx) = cx.add_window_view(|_, cx| DynamicHarness {
+            state: cx.new(|_| SliderState::new()),
+            neighbor: cx.focus_handle().tab_index(1).tab_stop(true),
+            disabled: false,
+        });
+        for forward in [true, false] {
+            view.update(cx, |view, cx| {
+                view.disabled = false;
+                cx.notify();
+            });
+            cx.update(|window, cx| {
+                window.draw(cx).clear(cx);
+                window.focus_next(cx);
+                assert!(window.focused(cx).is_some());
+            });
+            view.update(cx, |view, cx| {
+                view.disabled = true;
+                cx.notify();
+            });
+            cx.update(|window, cx| {
+                window.draw(cx).clear(cx);
+                if forward {
+                    window.focus_next(cx);
+                } else {
+                    window.focus_prev(cx);
+                }
+                assert!(view.read(cx).neighbor.is_focused(window));
+            });
+        }
     }
 
     #[gpui::test]

@@ -3,10 +3,10 @@ use std::ops::Range;
 
 use gpui::{
     AccessibleAction, Along, AnyElement, App, AppContext as _, Axis, Bounds, Context, Div,
-    DragMoveEvent, Empty, Entity, EntityId, EventEmitter, InteractiveElement, IntoElement,
-    MouseButton, MouseDownEvent, Orientation, ParentElement, Pixels, Point, Render, RenderOnce,
-    Role, StatefulInteractiveElement, StyleRefinement, Styled, Window, div,
-    prelude::FluentBuilder as _, px,
+    DragMoveEvent, Empty, Entity, EntityId, EventEmitter, FocusHandle, InteractiveElement,
+    IntoElement, KeyDownEvent, Keystroke, MouseButton, MouseDownEvent, Orientation, ParentElement,
+    Pixels, Point, Render, RenderOnce, Role, StatefulInteractiveElement, StyleRefinement, Styled,
+    Window, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::{element_ext::ElementExt, geometry::AxisExt};
@@ -15,7 +15,7 @@ use crate::{element_ext::ElementExt, geometry::AxisExt};
 pub enum SliderEvent {
     /// Emitted continuously while the slider value is being changed by the user.
     Change(SliderValue),
-    /// Emitted once when the user releases the slider after a drag or click.
+    /// Emitted after a drag or click is released, and after each keyboard or assistive step.
     Release(SliderValue),
 }
 
@@ -289,6 +289,16 @@ impl SliderState {
         self.step
     }
 
+    /// The step reported to assistive technology, or a hundredth of the range for a
+    /// continuous slider.
+    pub fn accessibility_step(&self) -> f32 {
+        if is_step(self.step) {
+            self.step
+        } else {
+            (self.max - self.min) / 100.
+        }
+    }
+
     /// Converts a value between 0.0 and 1.0 to a value between the minimum and maximum value,
     /// depending on the chosen scale.
     fn percentage_to_value(&self, percentage: f32) -> f32 {
@@ -380,6 +390,28 @@ impl SliderState {
         cx.notify();
     }
 
+    /// Moves one thumb on the step grid without passing the other thumb or the ends.
+    /// A keyboard or assistive step is a complete gesture: emit Change, then Release.
+    #[doc(hidden)]
+    pub fn step_thumb(
+        &mut self,
+        start: bool,
+        delta: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // A NaN never equals itself, so it would otherwise report a change.
+        if !steppable(self.value, self.min, self.max) {
+            return;
+        }
+        let value = step_thumb(self.value, start, delta, self.min, self.max, self.step);
+        if value != self.value {
+            self.set_value(value, window, cx);
+            cx.emit(SliderEvent::Change(value));
+            cx.emit(SliderEvent::Release(value));
+        }
+    }
+
     /// Emit [`SliderEvent::Release`] if the user was actively interacting
     /// with the slider. Called on mouse-up both inside and outside the slider.
     #[doc(hidden)]
@@ -390,6 +422,71 @@ impl SliderState {
         self.dragging = false;
         cx.emit(SliderEvent::Release(self.value));
     }
+}
+
+// Trek: port the slider focus and keyboard fixes from GPUI Kit #3824, #3840 and #3919.
+const PAGE_STEPS: f32 = 10.;
+
+fn key_delta(keystroke: &Keystroke, step: f32, range: f32) -> Option<f32> {
+    if keystroke.modifiers.modified() {
+        return None;
+    }
+    match keystroke.key.as_str() {
+        "right" | "up" => Some(step),
+        "left" | "down" => Some(-step),
+        "pageup" => Some(step * PAGE_STEPS),
+        "pagedown" => Some(-step * PAGE_STEPS),
+        "home" => Some(-range),
+        "end" => Some(range),
+        _ => None,
+    }
+}
+
+fn is_step(step: f32) -> bool {
+    step > 0. && step.is_finite()
+}
+
+fn snap_to_step(value: f32, min: f32, max: f32, step: f32) -> f32 {
+    if !is_step(step) {
+        return value;
+    }
+    (min + ((value - min) / step).round() * step)
+        .min(max)
+        .max(min)
+}
+
+fn steppable(value: SliderValue, min: f32, max: f32) -> bool {
+    let (start, end) = (value.start(), value.end());
+    min <= max && !start.is_nan() && !end.is_nan() && (!value.is_range() || start <= end)
+}
+
+fn step_thumb(
+    value: SliderValue,
+    start: bool,
+    delta: f32,
+    min: f32,
+    max: f32,
+    step: f32,
+) -> SliderValue {
+    if !steppable(value, min, max) {
+        return value;
+    }
+    let mut value = value;
+    let moves_start = start && value.is_range();
+    let current = if moves_start {
+        value.start()
+    } else {
+        value.end()
+    };
+    let next = snap_to_step(current + delta, min, max, step)
+        .min(max)
+        .max(min);
+    if moves_start {
+        value.set_start(next);
+    } else {
+        value.set_end(next);
+    }
+    value
 }
 
 #[derive(Clone)]
@@ -418,6 +515,7 @@ pub struct Slider {
     state: Entity<SliderState>,
     axis: Axis,
     disabled: bool,
+    focus: Option<FocusHandle>,
     base: Div,
     children: Vec<AnyElement>,
 }
@@ -428,6 +526,7 @@ impl Slider {
             state: state.clone(),
             axis: Axis::Horizontal,
             disabled: false,
+            focus: None,
             base: div(),
             children: Vec::new(),
         }
@@ -452,6 +551,12 @@ impl Slider {
         self.disabled = disabled;
         self
     }
+
+    /// Binds focus to the slider's own accessibility node.
+    pub fn track_focus(mut self, focus: &FocusHandle) -> Self {
+        self.focus = Some(focus.clone());
+        self
+    }
 }
 
 impl ParentElement for Slider {
@@ -472,42 +577,65 @@ impl RenderOnce for Slider {
         let entity_id = self.state.entity_id();
         let state = self.state.read(cx);
         let slider_state = self.state.clone();
+        let focus = self.focus.clone();
 
         self.base
             .id(("slider", entity_id))
             .test_support()
+            .when_some(self.focus, |this, focus| this.track_focus(&focus))
             .role(Role::Slider)
+            .aria_disabled(self.disabled)
             .aria_numeric_value(state.value().end() as f64)
             .aria_min_numeric_value(state.min_value() as f64)
             .aria_max_numeric_value(state.max_value() as f64)
-            .aria_numeric_value_step(state.step_value() as f64)
+            .aria_numeric_value_step(state.accessibility_step() as f64)
             .aria_orientation(if axis.is_vertical() {
                 Orientation::Vertical
             } else {
                 Orientation::Horizontal
             })
-            .on_a11y_action(AccessibleAction::Increment, {
-                let state = slider_state.clone();
-                move |_, window, cx| {
-                    state.update(cx, |state, cx| {
-                        let value =
-                            (state.value().end() + state.step_value()).min(state.max_value());
-                        state.set_value(value, window, cx);
-                    });
-                }
-            })
-            .on_a11y_action(AccessibleAction::Decrement, {
-                let state = slider_state.clone();
-                move |_, window, cx| {
-                    state.update(cx, |state, cx| {
-                        let value =
-                            (state.value().end() - state.step_value()).max(state.min_value());
-                        state.set_value(value, window, cx);
-                    });
-                }
-            })
             .when(!self.disabled, |this| {
-                this.on_mouse_up(
+                this.on_a11y_action(AccessibleAction::Increment, {
+                    let state = slider_state.clone();
+                    move |_, window, cx| {
+                        state.update(cx, |state, cx| {
+                            state.step_thumb(false, state.accessibility_step(), window, cx);
+                        });
+                    }
+                })
+                .on_a11y_action(AccessibleAction::Decrement, {
+                    let state = slider_state.clone();
+                    move |_, window, cx| {
+                        state.update(cx, |state, cx| {
+                            state.step_thumb(false, -state.accessibility_step(), window, cx);
+                        });
+                    }
+                })
+                .on_key_down({
+                    let state = slider_state.clone();
+                    move |event: &KeyDownEvent, window, cx| {
+                        state.update(cx, |state, cx| {
+                            let Some(delta) = key_delta(
+                                &event.keystroke,
+                                state.accessibility_step(),
+                                state.max - state.min,
+                            ) else {
+                                return;
+                            };
+                            state.step_thumb(false, delta, window, cx);
+                            cx.stop_propagation();
+                        });
+                    }
+                })
+                .when_some(focus, |this, focus| {
+                    // The thumb owns mouse down, so focus before it stops propagation.
+                    this.capture_any_mouse_down(move |event, window, cx| {
+                        if event.button == MouseButton::Left {
+                            focus.focus(window, cx);
+                        }
+                    })
+                })
+                .on_mouse_up(
                     MouseButton::Left,
                     window.listener_for(&self.state, |state, _, _, cx| state.handle_release(cx)),
                 )
@@ -798,6 +926,189 @@ impl SliderState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keys_map_to_steps() {
+        let key = |key| key_delta(&Keystroke::parse(key).unwrap(), 5., 100.);
+        for (keystroke, expected) in [
+            ("right", Some(5.)),
+            ("up", Some(5.)),
+            ("left", Some(-5.)),
+            ("down", Some(-5.)),
+            ("pageup", Some(50.)),
+            ("pagedown", Some(-50.)),
+            ("home", Some(-100.)),
+            ("end", Some(100.)),
+            ("tab", None),
+            ("ctrl-right", None),
+            ("shift-home", None),
+        ] {
+            assert_eq!(key(keystroke), expected, "{keystroke}");
+        }
+    }
+
+    #[test]
+    fn steps_preserve_ranges_and_stop_at_the_other_thumb() {
+        for (value, start, delta, expected) in [
+            (
+                SliderValue::Range(20., 60.),
+                false,
+                1.,
+                SliderValue::Range(20., 61.),
+            ),
+            (
+                SliderValue::Range(20., 20.),
+                false,
+                -1.,
+                SliderValue::Range(20., 20.),
+            ),
+            (
+                SliderValue::Range(20., 60.),
+                true,
+                -1.,
+                SliderValue::Range(19., 60.),
+            ),
+            (
+                SliderValue::Range(60., 60.),
+                true,
+                1.,
+                SliderValue::Range(60., 60.),
+            ),
+            (
+                SliderValue::Single(99.),
+                false,
+                10.,
+                SliderValue::Single(100.),
+            ),
+        ] {
+            assert_eq!(step_thumb(value, start, delta, 0., 100., 1.), expected);
+        }
+        assert_eq!(
+            step_thumb(SliderValue::Single(33.), false, 10., 0., 100., 10.),
+            SliderValue::Single(40.)
+        );
+        assert_eq!(
+            step_thumb(SliderValue::Single(11.), false, 5., 1., 101., 5.),
+            SliderValue::Single(16.),
+            "the grid starts at min"
+        );
+    }
+
+    #[test]
+    fn continuous_sliders_have_an_accessible_step() {
+        let state = SliderState::new().max(200.).step(0.);
+        assert_eq!(state.accessibility_step(), 2.);
+        assert_eq!(
+            step_thumb(
+                state.value(),
+                false,
+                state.accessibility_step(),
+                0.,
+                200.,
+                0.,
+            ),
+            SliderValue::Single(2.)
+        );
+    }
+
+    #[gpui::test]
+    fn focused_keys_report_a_change_then_a_release(cx: &mut gpui::TestAppContext) {
+        struct Focusable {
+            state: Entity<SliderState>,
+            focus: FocusHandle,
+            disabled: bool,
+        }
+
+        impl Render for Focusable {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                Slider::new(&self.state)
+                    .track_focus(&self.focus)
+                    .disabled(self.disabled)
+            }
+        }
+
+        let (view, cx) = cx.add_window_view(|_, cx| Focusable {
+            state: cx.new(|_| SliderState::new().step(5.).default_value(50.)),
+            focus: cx.focus_handle(),
+            disabled: false,
+        });
+        let state = view.read_with(cx, |view, _| view.state.clone());
+        let events = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        cx.update(|window, cx| {
+            let events = events.clone();
+            cx.subscribe(&state, move |_, event: &SliderEvent, _| {
+                events.borrow_mut().push(match event {
+                    SliderEvent::Change(value) => ("change", value.end()),
+                    SliderEvent::Release(value) => ("release", value.end()),
+                });
+            })
+            .detach();
+            let focus = view.read(cx).focus.clone();
+            focus.focus(window, cx);
+            window.draw(cx).clear(cx);
+            let slider = crate::test_support::snapshots(window)
+                .into_iter()
+                .find(|node| node.role() == Some(Role::Slider))
+                .expect("the slider node");
+            assert_eq!(slider.focused(), Some(true));
+        });
+
+        for (key, value) in [
+            ("right", 55.),
+            ("left", 50.),
+            ("up", 55.),
+            ("down", 50.),
+            ("pageup", 100.),
+            ("pagedown", 50.),
+            ("home", 0.),
+            ("end", 100.),
+        ] {
+            cx.simulate_keystrokes(key);
+            assert_eq!(
+                std::mem::take(&mut *events.borrow_mut()),
+                [("change", value), ("release", value)],
+                "{key}"
+            );
+        }
+        cx.simulate_keystrokes("end ctrl-left");
+        view.update(cx, |view, cx| {
+            view.disabled = true;
+            cx.notify();
+        });
+        cx.simulate_keystrokes("home");
+        assert!(events.borrow().is_empty());
+        assert_eq!(state.read_with(cx, |state, _| state.value().end()), 100.);
+    }
+
+    #[gpui::test]
+    fn assistive_steps_report_complete_gestures_and_keep_the_range(cx: &mut gpui::TestAppContext) {
+        let state = cx.new(|_| SliderState::new().default_value((20., 99.)));
+        let events = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        cx.update(|cx| {
+            let events = events.clone();
+            cx.subscribe(&state, move |_, event: &SliderEvent, _| {
+                events.borrow_mut().push(match event {
+                    SliderEvent::Change(value) => ("change", *value),
+                    SliderEvent::Release(value) => ("release", *value),
+                });
+            })
+            .detach();
+        });
+        let entity_id = state.entity_id();
+        let (_, cx) = cx.add_window_view(move |_, _| DragSlider(entity_id));
+        for (delta, expected) in [
+            (1., SliderValue::Range(20., 100.)),
+            (-1., SliderValue::Range(20., 99.)),
+        ] {
+            cx.update(|window, cx| {
+                state.update(cx, |state, cx| state.step_thumb(false, delta, window, cx))
+            });
+            assert_eq!(
+                std::mem::take(&mut *events.borrow_mut()),
+                [("change", expected), ("release", expected)]
+            );
+        }
+    }
 
     #[test]
     fn legacy_value_conversions_and_clamping_are_preserved() {
