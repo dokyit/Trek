@@ -1,0 +1,109 @@
+{
+  "date": "2026-11-29 09:03",
+  "git": "2f331722",
+  "machine": {
+    "model": "Mac17,4",
+    "cpu": "Apple M5",
+    "cores": "10",
+    "memory_gb": 24,
+    "macos": "27.2.1",
+    "load": 4.00830078125
+  },
+  "binary": {
+    "arch": "arm64",
+    "mb": 126
+  },
+  "launch": {
+    "warm_0_threads_ms": 204,
+    "warm_0_threads_runs": [
+      199,
+      219,
+      205,
+      202,
+      204
+    ],
+    "warm_0_threads_phases_ms": {
+      "first_frame": 185.0,
+      "claim": 0.2,
+      "platform": 52.3,
+      "run": 59.5,
+      "kit": 123.2,
+      "fonts": 123.8,
+      "app": 129.0,
+      "workspace": 132.2
+    },
+    "warm_10_threads_ms": 196,
+    "warm_10_threads_runs": [
+      187,
+      195,
+      197,
+      196,
+      209
+    ],
+    "warm_10_threads_phases_ms": {
+      "first_frame": 192.1,
+      "claim": 0.2,
+      "platform": 50.1,
+      "run": 61.6,
+      "kit": 125.9,
+      "fonts": 126.5,
+      "app": 132.1,
+      "workspace": 134.4
+    },
+    "warm_100_threads_ms": 187,
+    "warm_100_threads_runs": [
+      196,
+      187,
+      189,
+      185,
+      186
+    ],
+    "warm_100_threads_phases_ms": {
+      "first_frame": 176.8,
+      "claim": 0.1,
+      "platform": 36.9,
+      "run": 46.5,
+      "kit": 110.1,
+      "fonts": 110.6,
+      "app": 115.9,
+      "workspace": 117.9
+    },
+    "cold_100_threads_ms": 271,
+    "cold_100_threads_runs": [
+      271,
+      271,
+      268
+    ]
+  },
+  "idle": {
+    "0_threads": {
+      "rss_mb": 105,
+      "footprint_mb": 57,
+      "cpu_percent": 0.03,
+      "switches_per_s": 9.6,
+      "rss_after_mb": 103,
+      "secs": 60
+    },
+    "10_threads": {
+      "rss_mb": 128,
+      "footprint_mb": 62,
+      "cpu_percent": 0.03,
+      "switches_per_s": 9.8,
+      "rss_after_mb": 128,
+      "secs": 60
+    },
+    "100_threads": {
+      "rss_mb": 106,
+      "footprint_mb": 59,
+      "cpu_percent": 0.03,
+      "switches_per_s": 10.0,
+      "rss_after_mb": 107,
+      "secs": 60
+    },
+    "drawn": {
+      "threads": 100,
+      "footprint_mb": 59
+    }
+  },
+  "load_after": 2.72998046875
+}

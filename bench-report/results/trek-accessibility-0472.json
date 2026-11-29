@@ -1,0 +1,135 @@
+{
+ "what": "axprobe (scripts/axprobe.swift): the macOS accessibility tree VoiceOver reads, after setting AXManualAccessibility; walked twice",
+ "0.4.72": {
+  "empty_thread": {
+   "unnamed_examples": [],
+   "windows": 1,
+   "nodes": 57,
+   "controls": 28,
+   "trusted": true,
+   "named_controls": 28,
+   "static_texts": 23,
+   "top_roles": [
+    "AXButton:26",
+    "AXStaticText:23",
+    "AXGroup:4",
+    "AXToolbar:1",
+    "AXWindow:1",
+    "AXTextArea:1",
+    "AXTextField:1"
+   ]
+  },
+  "settings_general": {
+   "controls": 54,
+   "windows": 1,
+   "named_controls": 54,
+   "nodes": 170,
+   "trusted": true,
+   "top_roles": [
+    "AXStaticText:92",
+    "AXButton:33",
+    "AXGroup:22",
+    "AXRadioButton:13",
+    "AXCheckBox:7",
+    "AXToolbar:1",
+    "AXTextField:1",
+    "AXWindow:1"
+   ],
+   "static_texts": 92,
+   "unnamed_examples": []
+  },
+  "thread_with_answer": {
+   "unnamed_examples": [],
+   "trusted": true,
+   "controls": 48,
+   "windows": 1,
+   "named_controls": 48,
+   "static_texts": 55,
+   "top_roles": [
+    "AXStaticText:55",
+    "AXButton:46",
+    "AXGroup:12",
+    "AXToolbar:1",
+    "AXTextField:1",
+    "AXWindow:1",
+    "AXTextArea:1"
+   ],
+   "nodes": 117
+  }
+ },
+ "0.4.71": {
+  "empty_thread": {
+   "trusted": true,
+   "static_texts": 0,
+   "windows": 1,
+   "nodes": 17,
+   "named_controls": 2,
+   "unnamed_examples": [
+    "AXButton",
+    "AXButton",
+    "AXButton",
+    "AXButton",
+    "AXButton",
+    "AXButton",
+    "AXButton",
+    "AXButton"
+   ],
+   "controls": 13,
+   "top_roles": [
+    "AXButton:11",
+    "AXGroup:3",
+    "AXWindow:1",
+    "AXTextField:1",
+    "AXTextArea:1"
+   ]
+  },
+  "settings_general": {
+   "unnamed_examples": [
+    "AXButton",
+    "AXButton",
+    "AXButton",
+    "AXCheckBox",
+    "AXCheckBox",
+    "AXCheckBox",
+    "AXCheckBox",
+    "AXButton"
+   ],
+   "trusted": true,
+   "top_roles": [
+    "AXButton:9",
+    "AXCheckBox:7",
+    "AXGroup:3",
+    "AXTextField:1",
+    "AXWindow:1"
+   ],
+   "controls": 17,
+   "windows": 1,
+   "static_texts": 0,
+   "named_controls": 3,
+   "nodes": 21
+  },
+  "thread_with_answer": {
+   "controls": 14,
+   "windows": 1,
+   "static_texts": 0,
+   "trusted": true,
+   "nodes": 19,
+   "unnamed_examples": [
+    "AXButton",
+    "AXButton",
+    "AXButton",
+    "AXButton",
+    "AXButton",
+    "AXButton",
+    "AXButton",
+    "AXButton"
+   ],
+   "named_controls": 0,
+   "top_roles": [
+    "AXButton:14",
+    "AXGroup:4",
+    "AXWindow:1"
+   ]
+  }
+ }
+}

@@ -143,7 +143,7 @@ def main():
             if stop.is_set():
                 break
             free_gb = __import__("shutil").disk_usage("/").free / 1e9
-            if free_gb < 30:  # the night of 27-28 Nov a full disk killed the run mid-task
+            if free_gb < float(os.environ.get("MIN_FREE_GB", "30")):  # the night of 27-28 Nov a full disk killed the run mid-task
                 res["stopped_by_guard"] = f"before {task}: only {free_gb:.0f} GB free"
                 print("GUARD: " + res["stopped_by_guard"], flush=True)
                 break

@@ -84,92 +84,98 @@
   "name": "Cursor",
   "app": "/Applications/Cursor.app",
   "bundle_id": "com.todesktop.230313mzl4w4u92",
-  "version": "3.24.12",
+  "version": "3.32.10",
   "runs": [
    {
-    "load_before": 4.2,
-    "launch_ms": 613,
-    "processes": 12,
+    "load_before": 6.03,
+    "launch_ms": 538,
+    "processes": 10,
     "other_children": [
-     "Cursor Helper (Plugin):",
-     "Cursor Helper: fileWatcher",
+     "Cursor Helper: shared-process",
+     "Cursor Helper: fileWatcher [1:empty-window]",
      "Cursor Helper: mcp-process",
-     "Cursor Helper: shared-process"
+     "Cursor Helper (Plugin): extension-host Agents Window [1-1]",
+     "Cursor Helper (Plugin): extension-host FM26MacEditor [1-2]",
+     "Cursor Helper: fileWatcher [1:f4dd8118c9b29bfa7f0c8539ad22064f]"
     ],
-    "footprint_mb": 900.7,
-    "rss_mb": 1762.9,
-    "idle_cpu_pct": 14.87,
+    "footprint_mb": 909.8,
+    "rss_mb": 979.5,
+    "idle_cpu_pct": 19.37,
     "windows": "1",
     "accessibility": {
+     "named_controls": 43,
+     "nodes": 156,
      "top_roles": [
-      "AXGroup:93",
-      "AXButton:31",
-      "AXStaticText:20",
-      "AXPopUpButton:9",
-      "AXRadioButton:2",
+      "AXGroup:88",
+      "AXButton:30",
+      "AXStaticText:17",
+      "AXPopUpButton:7",
+      "AXComboBox:3",
       "AXSplitter:2",
-      "AXComboBox:1",
-      "AXCheckBox:1"
+      "AXRadioButton:2",
+      "AXHeading:1"
      ],
-     "trusted": true,
      "windows": 1,
-     "named_controls": 44,
-     "controls": 46,
-     "static_texts": 20,
-     "nodes": 166,
+     "controls": 45,
+     "static_texts": 17,
      "unnamed_examples": [
       "AXButton",
       "AXButton"
-     ]
+     ],
+     "trusted": true
     },
-    "screenshot": "shots/cursor.png",
-    "load_after": 4.8,
+    "screenshot": "<scratch>/app-shots/cursor.png",
+    "load_after": 7.28,
     "quit": "quit"
    },
    {
-    "load_before": 5.14,
-    "launch_ms": 730,
-    "processes": 11,
-    "other_children": [
-     "Cursor Helper (Plugin):",
-     "Cursor Helper: conversation-search",
-     "Cursor Helper: fileWatcher",
-     "Cursor Helper: mcp-process",
-     "Cursor Helper: shared-process"
-    ],
-    "footprint_mb": 934.0,
-    "rss_mb": 1944.5,
-    "idle_cpu_pct": 20.0,
-    "windows": "1",
-    "load_after": 4.47,
-    "quit": "quit"
-   },
-   {
-    "load_before": 5.08,
-    "launch_ms": 567,
+    "load_before": 7.28,
+    "launch_ms": 566,
     "processes": 10,
     "other_children": [
-     "Cursor Helper (Plugin):",
-     "Cursor Helper: conversation-search",
-     "Cursor Helper: fileWatcher",
+     "Cursor Helper: shared-process",
+     "Cursor Helper (Plugin): extension-host Agents Window [1-1]",
+     "Cursor Helper: fileWatcher [1:empty-window]",
      "Cursor Helper: mcp-process",
-     "Cursor Helper: shared-process"
+     "Cursor Helper: conversation-search",
+     "Cursor Helper (Plugin): extension-host FM26MacEditor [1-2]",
+     "Cursor Helper: fileWatcher [1:f4dd8118c9b29bfa7f0c8539ad22064f]"
     ],
-    "footprint_mb": 1068.9,
-    "rss_mb": 1795.5,
-    "idle_cpu_pct": 20.37,
+    "footprint_mb": 1070.7,
+    "rss_mb": 665.4,
+    "idle_cpu_pct": 18.57,
     "windows": "1",
-    "load_after": 4.44,
+    "load_after": 5.6,
+    "quit": "quit"
+   },
+   {
+    "load_before": 5.6,
+    "launch_ms": 561,
+    "processes": 10,
+    "other_children": [
+     "Cursor Helper: shared-process",
+     "Cursor Helper (Plugin): extension-host Agents Window [1-1]",
+     "Cursor Helper: fileWatcher [1:empty-window]",
+     "Cursor Helper: mcp-process",
+     "Cursor Helper: conversation-search",
+     "Cursor Helper (Plugin): extension-host FM26MacEditor [1-2]",
+     "Cursor Helper: fileWatcher [1:f4dd8118c9b29bfa7f0c8539ad22064f]"
+    ],
+    "footprint_mb": 1099.8,
+    "rss_mb": 1278.8,
+    "idle_cpu_pct": 20.8,
+    "windows": "1",
+    "load_after": 5.6,
     "quit": "quit"
    }
   ],
-  "warmup_launch_ms": "992",
+  "warmup_launch_ms": "1023",
   "median": {
-   "launch_ms": 613,
-   "footprint_mb": 934.0,
-   "rss_mb": 1795.5,
-   "idle_cpu_pct": 20.0,
-   "processes": 11
+   "launch_ms": 561,
+   "footprint_mb": 1070.7,
+   "rss_mb": 979.5,
+   "idle_cpu_pct": 19.37,
+   "processes": 10
   }
  },
  "Synara": {
@@ -474,74 +480,74 @@
   "name": "Antigravity",
   "app": "/Applications/Antigravity.app",
   "bundle_id": "com.google.antigravity",
-  "version": "2.31.0",
+  "version": "2.36.0",
   "runs": [
    {
-    "load_before": 2.7,
-    "launch_ms": 525,
-    "processes": 15,
+    "load_before": 4.72,
+    "launch_ms": 575,
+    "processes": 13,
     "other_children": [],
-    "footprint_mb": 770.1,
-    "rss_mb": 1613.0,
-    "idle_cpu_pct": 3.27,
+    "footprint_mb": 631.4,
+    "rss_mb": 811.4,
+    "idle_cpu_pct": 1.5,
     "windows": "1",
     "accessibility": {
-     "static_texts": 23,
+     "top_roles": [
+      "AXGroup:75",
+      "AXButton:17",
+      "AXPopUpButton:13",
+      "AXStaticText:8",
+      "AXLink:6",
+      "AXHeading:5",
+      "AXList:2",
+      "AXWebArea:2"
+     ],
+     "nodes": 131,
+     "windows": 1,
+     "trusted": true,
+     "controls": 37,
+     "named_controls": 35,
      "unnamed_examples": [
       "AXButton",
       "AXButton"
      ],
-     "windows": 1,
-     "named_controls": 36,
-     "nodes": 176,
-     "trusted": true,
-     "controls": 38,
-     "top_roles": [
-      "AXGroup:75",
-      "AXImage:33",
-      "AXStaticText:23",
-      "AXButton:20",
-      "AXPopUpButton:11",
-      "AXLink:6",
-      "AXHeading:2",
-      "AXList:2"
-     ]
+     "static_texts": 8
     },
-    "screenshot": "shots/antigravity.png",
-    "load_after": 2.5,
+    "screenshot": "<scratch>/app-shots/antigravity.png",
+    "load_after": 5.69,
     "quit": "quit"
    },
    {
-    "load_before": 2.62,
-    "launch_ms": 745,
+    "load_before": 5.87,
+    "launch_ms": 623,
     "processes": 13,
     "other_children": [],
-    "footprint_mb": 668.7,
-    "rss_mb": 1391.1,
-    "idle_cpu_pct": 3.23,
+    "footprint_mb": 688.7,
+    "rss_mb": 1187.0,
+    "idle_cpu_pct": 2.5,
     "windows": "1",
-    "load_after": 3.18,
+    "load_after": 5.32,
     "quit": "quit"
    },
    {
-    "load_before": 3.16,
-    "launch_ms": 517,
+    "load_before": 5.38,
+    "launch_ms": 577,
     "processes": 13,
     "other_children": [],
-    "footprint_mb": 651.2,
-    "rss_mb": 1391.9,
-    "idle_cpu_pct": 3.23,
+    "footprint_mb": 692.5,
+    "rss_mb": 1203.6,
+    "idle_cpu_pct": 2.73,
     "windows": "1",
-    "load_after": 2.56,
+    "load_after": 4.6,
     "quit": "quit"
    }
   ],
-  "warmup_launch_ms": "889",
+  "warmup_launch_ms": "1058",
   "median": {
-   "launch_ms": 525,
-   "footprint_mb": 668.7,
-   "rss_mb": 1391.9,
-   "idle_cpu_pct": 3.23,
+   "launch_ms": 577,
+   "footprint_mb": 688.7,
+   "rss_mb": 1187.0,
+   "idle_cpu_pct": 2.5,
    "processes": 13
   }
  },
@@ -549,78 +555,86 @@
   "name": "VS Code",
   "app": "/Applications/Visual Studio Code.app",
   "bundle_id": "com.microsoft.VSCode",
-  "version": "1.143.1",
+  "version": "1.148.0",
   "runs": [
    {
-    "load_before": 3.88,
-    "launch_ms": 472,
+    "load_before": 5.52,
+    "launch_ms": 450,
     "processes": 14,
     "other_children": [
-     "dotnet",
-     "zsh"
+     "/opt/homebrew/Cellar/dotnet/11.0.100/libexec/dotnet",
+     "/bin/zsh",
+     "/bin/zsh"
     ],
-    "footprint_mb": 1748.0,
-    "rss_mb": 2788.5,
-    "idle_cpu_pct": 18.3,
+    "footprint_mb": 1684.9,
+    "rss_mb": 1130.8,
+    "idle_cpu_pct": 8.1,
     "windows": "1",
     "accessibility": {
-     "controls": 3,
-     "top_roles": [
-      "AXGroup:8",
-      "AXButton:3",
-      "AXWindow:1"
-     ],
+     "windows": 1,
+     "controls": 143,
+     "named_controls": 141,
+     "nodes": 870,
      "unnamed_examples": [
       "AXButton",
       "AXButton"
      ],
-     "trusted": true,
-     "windows": 1,
-     "nodes": 12,
-     "static_texts": 0,
-     "named_controls": 1
+     "static_texts": 181,
+     "top_roles": [
+      "AXGroup:505",
+      "AXStaticText:181",
+      "AXButton:56",
+      "AXRow:41",
+      "AXToolbar:25",
+      "AXRadioButton:21",
+      "AXPopUpButton:15",
+      "AXCheckBox:6"
+     ],
+     "trusted": true
     },
-    "screenshot": "shots/vs-code.png",
-    "load_after": 3.99,
+    "screenshot": "<scratch>/app-shots/vs-code.png",
+    "load_after": 5.86,
     "quit": "quit"
    },
    {
-    "load_before": 4.15,
-    "launch_ms": 657,
-    "processes": 18,
-    "other_children": [
-     "dotnet",
-     "zsh"
-    ],
-    "footprint_mb": 2007.9,
-    "rss_mb": 3459.1,
-    "idle_cpu_pct": 7.2,
-    "windows": "1",
-    "load_after": 4.2,
-    "quit": "quit"
-   },
-   {
-    "load_before": 4.18,
-    "launch_ms": 458,
+    "load_before": 5.5,
+    "launch_ms": 488,
     "processes": 14,
     "other_children": [
-     "dotnet",
-     "zsh"
+     "/bin/zsh",
+     "/bin/zsh",
+     "/opt/homebrew/Cellar/dotnet/11.0.100/libexec/dotnet"
     ],
-    "footprint_mb": 1864.9,
-    "rss_mb": 3007.5,
-    "idle_cpu_pct": 17.9,
+    "footprint_mb": 1864.1,
+    "rss_mb": 1045.1,
+    "idle_cpu_pct": 8.47,
     "windows": "1",
-    "load_after": 4.34,
+    "load_after": 5.33,
+    "quit": "quit"
+   },
+   {
+    "load_before": 5.3,
+    "launch_ms": 483,
+    "processes": 14,
+    "other_children": [
+     "/bin/zsh",
+     "/bin/zsh",
+     "/opt/homebrew/Cellar/dotnet/11.0.100/libexec/dotnet"
+    ],
+    "footprint_mb": 1807.9,
+    "rss_mb": 2296.9,
+    "idle_cpu_pct": 8.23,
+    "windows": "1",
+    "load_after": 5.21,
     "quit": "quit"
    }
   ],
-  "warmup_launch_ms": "653",
+  "warmup_launch_ms": "693",
   "median": {
-   "launch_ms": 472,
-   "footprint_mb": 1864.9,
-   "rss_mb": 3007.5,
-   "idle_cpu_pct": 17.9,
+   "launch_ms": 483,
+   "footprint_mb": 1807.9,
+   "rss_mb": 1130.8,
+   "idle_cpu_pct": 8.23,
    "processes": 14
   }
  },
@@ -715,74 +729,75 @@
   "name": "Capy",
   "app": "/Applications/Capy.app",
   "bundle_id": "ai.capy.desktop",
-  "version": "0.5.0",
+  "version": "0.10.0",
   "runs": [
    {
-    "load_before": 2.93,
+    "load_before": 5.17,
     "launch_ms": 574,
-    "processes": 7,
+    "processes": 11,
     "other_children": [],
-    "footprint_mb": 549.3,
-    "rss_mb": 876.1,
-    "idle_cpu_pct": 16.8,
+    "footprint_mb": 905.0,
+    "rss_mb": 785.9,
+    "idle_cpu_pct": 21.53,
     "windows": "1",
     "accessibility": {
-     "nodes": 21,
-     "named_controls": 2,
-     "static_texts": 2,
+     "top_roles": [
+      "AXGroup:38",
+      "AXButton:17",
+      "AXPopUpButton:8",
+      "AXLink:8",
+      "AXStaticText:3",
+      "AXImage:2",
+      "AXRadioButton:1",
+      "AXTextArea:1"
+     ],
+     "static_texts": 3,
+     "named_controls": 34,
      "windows": 1,
+     "trusted": true,
+     "nodes": 84,
+     "controls": 36,
      "unnamed_examples": [
       "AXButton",
       "AXButton"
-     ],
-     "controls": 4,
-     "top_roles": [
-      "AXGroup:12",
-      "AXButton:3",
-      "AXStaticText:2",
-      "AXWebArea:1",
-      "AXWindow:1",
-      "AXLink:1",
-      "AXImage:1"
-     ],
-     "trusted": true
+     ]
     },
-    "screenshot": "shots/capy.png",
-    "load_after": 3.69,
-    "quit": "quit"
+    "screenshot": "<scratch>/app-shots/capy.png",
+    "load_after": 5.85,
+    "quit": "sigterm"
    },
    {
-    "load_before": 3.69,
-    "launch_ms": 669,
-    "processes": 7,
+    "load_before": 6.38,
+    "launch_ms": 30,
+    "processes": 11,
     "other_children": [],
-    "footprint_mb": 560.7,
-    "rss_mb": 886.1,
-    "idle_cpu_pct": 15.93,
+    "footprint_mb": 575.9,
+    "rss_mb": 643.6,
+    "idle_cpu_pct": 12.5,
     "windows": "1",
-    "load_after": 3.18,
-    "quit": "quit"
+    "load_after": 6.73,
+    "quit": "sigterm"
    },
    {
-    "load_before": 3.18,
-    "launch_ms": 484,
-    "processes": 6,
+    "load_before": 6.86,
+    "launch_ms": 993,
+    "processes": 8,
     "other_children": [],
-    "footprint_mb": 509.5,
-    "rss_mb": 747.0,
-    "idle_cpu_pct": 16.37,
+    "footprint_mb": 590.6,
+    "rss_mb": 611.1,
+    "idle_cpu_pct": 17.7,
     "windows": "1",
-    "load_after": 3.54,
-    "quit": "quit"
+    "load_after": 8.89,
+    "quit": "sigterm"
    }
   ],
-  "warmup_launch_ms": "816",
+  "warmup_launch_ms": "1027",
   "median": {
    "launch_ms": 574,
-   "footprint_mb": 549.3,
-   "rss_mb": 876.1,
-   "idle_cpu_pct": 16.37,
-   "processes": 7
+   "footprint_mb": 590.6,
+   "rss_mb": 643.6,
+   "idle_cpu_pct": 17.7,
+   "processes": 11
   }
  },
  "Conductor": {

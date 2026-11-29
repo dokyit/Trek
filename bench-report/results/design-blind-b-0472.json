@@ -1,0 +1,308 @@
+{
+ "what": "Set B rerun 29 Nov: the same 8 first screens and prompt as 27 Nov, Trek's (E) replaced by 0.4.72's first screen. Two fresh read-only judges: judge 1 saw Trek's frame as Trek's own offscreen render (no window controls, a capture difference it flagged); judge 2 saw the real window as captured on 27 Nov (screencapture of the window, 1280x800 pt). Judge 2 is the like-for-like reading; both are reported.",
+ "key": {
+  "A": "Warp",
+  "B": "super.engineering",
+  "C": "Paseo",
+  "D": "Capy",
+  "E": "Trek 0.4.72 (isolated first run)",
+  "F": "Conductor",
+  "G": "Claude",
+  "H": "Zed"
+ },
+ "criteria": [
+  "next step",
+  "beginner",
+  "type",
+  "colour",
+  "craft",
+  "distinct"
+ ],
+ "judges": {
+  "judge_2_real_window": {
+   "scores": {
+    "A": [
+     9,
+     6,
+     6,
+     5,
+     7,
+     4,
+     6
+    ],
+    "B": [
+     7,
+     2,
+     3,
+     3,
+     5,
+     2,
+     3
+    ],
+    "C": [
+     7,
+     6,
+     7,
+     7,
+     7,
+     5,
+     6.5
+    ],
+    "D": [
+     6,
+     3,
+     7,
+     5,
+     7,
+     8,
+     5.5
+    ],
+    "E": [
+     8,
+     8,
+     7,
+     6,
+     7,
+     6,
+     7.5
+    ],
+    "F": [
+     7,
+     6,
+     7,
+     7,
+     7,
+     8,
+     7
+    ],
+    "G": [
+     9,
+     6,
+     8,
+     7,
+     7,
+     6,
+     7
+    ],
+    "H": [
+     7,
+     5,
+     6,
+     5,
+     8,
+     4,
+     5.5
+    ]
+   },
+   "ranking": [
+    "E",
+    "G",
+    "F",
+    "C",
+    "A",
+    "D",
+    "H",
+    "B"
+   ]
+  },
+  "judge_1_offscreen_render": {
+   "scores": {
+    "A": [
+     9,
+     7,
+     6,
+     6,
+     7,
+     4,
+     6.5
+    ],
+    "B": [
+     6,
+     2,
+     3,
+     4,
+     5,
+     3,
+     3.5
+    ],
+    "C": [
+     7,
+     5,
+     7,
+     7,
+     7,
+     5,
+     6
+    ],
+    "D": [
+     8,
+     3,
+     7,
+     5,
+     7,
+     8,
+     6
+    ],
+    "E": [
+     8,
+     9,
+     7,
+     7,
+     6,
+     6,
+     7.5
+    ],
+    "F": [
+     7,
+     6,
+     7,
+     6,
+     7,
+     9,
+     7
+    ],
+    "G": [
+     9,
+     6,
+     8,
+     8,
+     7,
+     6,
+     7.5
+    ],
+    "H": [
+     7,
+     4,
+     6,
+     5,
+     8,
+     3,
+     5.5
+    ]
+   },
+   "ranking": [
+    "G",
+    "E",
+    "F",
+    "A",
+    "C",
+    "D",
+    "H",
+    "B"
+   ]
+  }
+ },
+ "scores": {
+  "A": [
+   9,
+   6,
+   6,
+   5,
+   7,
+   4,
+   6
+  ],
+  "B": [
+   7,
+   2,
+   3,
+   3,
+   5,
+   2,
+   3
+  ],
+  "C": [
+   7,
+   6,
+   7,
+   7,
+   7,
+   5,
+   6.5
+  ],
+  "D": [
+   6,
+   3,
+   7,
+   5,
+   7,
+   8,
+   5.5
+  ],
+  "E": [
+   8,
+   8,
+   7,
+   6,
+   7,
+   6,
+   7.5
+  ],
+  "F": [
+   7,
+   6,
+   7,
+   7,
+   7,
+   8,
+   7
+  ],
+  "G": [
+   9,
+   6,
+   8,
+   7,
+   7,
+   6,
+   7
+  ],
+  "H": [
+   7,
+   5,
+   6,
+   5,
+   8,
+   4,
+   5.5
+  ]
+ },
+ "ranking": [
+  "E",
+  "G",
+  "F",
+  "C",
+  "A",
+  "D",
+  "H",
+  "B"
+ ],
+ "on_E_trek": {
+  "best": "The only screen that tells a newcomer what the product is, what it uses and where their data goes, with no account required and one strong button (judge 2); the best explanation of the eight, no account wall (judge 1).",
+  "faults": [
+   "'Set up first' under the wide 'Get started' competes with it, and how they differ isn't explained (both judges)",
+   "card body text is small grey on dark grey, only borderline readable (both)",
+   "the illustration is small and sits off-centre to the right of the headline (both)",
+   "card titles and body are close in weight (judge 2)"
+  ]
+ },
+ "previous_E_scores_2026_11_27": [
+  8,
+  9,
+  7,
+  7,
+  7,
+  7,
+  8
+ ],
+ "previous_ranking": [
+  "E",
+  "G",
+  "F",
+  "C",
+  "A",
+  "H",
+  "D",
+  "B"
+ ],
+ "caveats": "A and B may be mid-animation; G shows a configured gateway screen and H says 'Welcome back'; one still frame each, contrast by eye. Two judges disagree on first place (E vs G, both 7.5 overall in judge 1)."
+}

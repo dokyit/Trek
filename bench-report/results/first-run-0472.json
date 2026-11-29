@@ -1,0 +1,33 @@
+{
+ "real_agents": true,
+ "steps": [
+  {
+   "screen": "first-screen",
+   "note": "what a new user sees first",
+   "permission_words_on_screen": []
+  },
+  {
+   "screen": "after-get-started",
+   "note": "one click on Get started",
+   "permission_words_on_screen": []
+  },
+  {
+   "screen": "first-answer",
+   "note": "the first answer",
+   "permission_words_on_screen": []
+  }
+ ],
+ "clicks": 1,
+ "typed": [
+  "Reply with just the word hi."
+ ],
+ "keys": [
+  "Return"
+ ],
+ "get_started_id": "ob-start",
+ "launch_to_first_token_s": 13.0,
+ "first_token_ms_after_return": 4116,
+ "log_permission_lines": [],
+ "agent_lines": [],
+ "settings_after": "api_providers = []\ncustom_endpoints = []\nadded_agents = []\naccounts = []\nuser_projects = []\ndisabled_agents = []\nhidden_projects = []\n\n[general]\ndefault_agent = \"claude-code\"\ndefault_effort = \"high\"\nhand_holding = \"auto-accept-edits\"\nfollow_up = \"steer\"\nsend_with_cmd_enter = false\nauto_title = true\nprevent_sleep_while_running = true\nkeep_in_tray = true\nfavorite_models = []\non_usage_limit = \"ask\"\ncontinue_on_other_account = false\nwrap_up_near_limit = true\nresume_interrupted = false\nresume_message = \"Resume working\"\nask_recap = true\ninteractive_artifacts = true\nartifact_hosts = []\n\n[appearance]\ntheme = \"system\"\nui_font_size = 14.0\ntranscript_font_size = 14.5\nzoom = 1.0\ncode_font_size = 12.5\nreduce_motion = false\nmotion_scale = 1.0\nbackground_placement = \"new-thread\"\nbackground_dim = 0.35\nglass = false\nglass_tint = 0.6\napp_icon = \"night\"\ntrek_theme = \"trek\"\n\n[inbox]\nauto_settle_days = 3\nauto_settle_on_merge = true\nproject_grouping = \"repository\"\nshow_working_shelf = true\n\n[permissions]\nfull_access_unlocked = false\nrules = []\n\n[import]\nclaude_code = false\ncodex = false\nopencode = false\nmax_age_days = 90\n\n[updates]\nchannel = \"stable\"\nauto_check = false\nauto_download = false\nfeed_url = \"https://github.com/dokyit/Trek/releases\"\nseen_notes = \"\"\ncheck_agents = true\nwhile_closed = false\n\n[notifications]\nmode = \"off\"\nonly_when_unfocused = true\ndock_badge = false\nmenu_bar_icon = false\n\n[onboarding]\ncompleted = true\nversion = 2\nseen = []\ncard_dismissed = false\nasked = []\n\n[tools]\ncomputer"
+}

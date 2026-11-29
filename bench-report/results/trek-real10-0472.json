@@ -1,0 +1,91 @@
+{
+ "load": 4.11,
+ "empty": {
+  "total_mb": 69,
+  "trek_mb": 69,
+  "by_process": {
+   "trek-0472": {
+    "count": 1,
+    "mb": 69
+   }
+  }
+ },
+ "six_idle": {
+  "total_mb": 1032,
+  "trek_mb": 88,
+  "by_process": {
+   "claude": {
+    "count": 6,
+    "mb": 944
+   },
+   "trek-0472": {
+    "count": 1,
+    "mb": 88
+   }
+  }
+ },
+ "ten_open_four_streaming_peak": {
+  "total_mb": 1807,
+  "trek_mb": 161,
+  "by_process": {
+   "claude": {
+    "count": 10,
+    "mb": 1646
+   },
+   "trek-0472": {
+    "count": 1,
+    "mb": 161
+   }
+  }
+ },
+ "after": {
+  "total_mb": 109,
+  "trek_mb": 109,
+  "by_process": {
+   "trek-0472": {
+    "count": 1,
+    "mb": 109
+   }
+  }
+ },
+ "after_rest_120s": {
+  "total_mb": 109,
+  "trek_mb": 109,
+  "by_process": {
+   "trek-0472": {
+    "count": 1,
+    "mb": 109
+   }
+  }
+ },
+ "first_token_ms": {
+  "live": [
+   2418,
+   3209,
+   3128
+  ],
+  "reopened": [
+   2820,
+   6615,
+   10514
+  ],
+  "typed_first": [
+   3267,
+   7003,
+   3460
+  ]
+ },
+ "end": {
+  "total_mb": 113,
+  "trek_mb": 113,
+  "by_process": {
+   "trek-0472": {
+    "count": 1,
+    "mb": 113
+   }
+  }
+ },
+ "log_errors": [],
+ "reaped": 16,
+ "note": "6 threads each ran one short real Claude Code turn; then 4 more threads streamed a long answer at once (10 threads open, 4 streaming, as in Synara's post). Footprint summed over Trek and every process under it."
+}

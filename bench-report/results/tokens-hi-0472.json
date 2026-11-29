@@ -1,0 +1,88 @@
+{
+ "claude_code_version": "2.1.332 (Claude Code)",
+ "date": "2026-11-29",
+ "model": "claude-opus-5-5",
+ "runs": [
+  {
+   "run": "bare-1",
+   "input_total": 39992,
+   "input_tokens": 2,
+   "cache_creation_input_tokens": 15775,
+   "cache_read_input_tokens": 24215,
+   "output_tokens": 14
+  },
+  {
+   "run": "bare-2",
+   "input_total": 39996,
+   "input_tokens": 2,
+   "cache_creation_input_tokens": 13254,
+   "cache_read_input_tokens": 26740,
+   "output_tokens": 14
+  },
+  {
+   "run": "barets-1",
+   "input_total": 39993,
+   "input_tokens": 2,
+   "cache_creation_input_tokens": 13251,
+   "cache_read_input_tokens": 26740,
+   "output_tokens": 13
+  },
+  {
+   "run": "barets-2",
+   "input_total": 39992,
+   "input_tokens": 2,
+   "cache_creation_input_tokens": 13250,
+   "cache_read_input_tokens": 26740,
+   "output_tokens": 13
+  },
+  {
+   "run": "trek-1",
+   "input_total": 38356,
+   "input_tokens": 2,
+   "cache_creation_input_tokens": 38354,
+   "cache_read_input_tokens": 0,
+   "output_tokens": 14
+  },
+  {
+   "run": "trek-2",
+   "input_total": 38363,
+   "input_tokens": 2,
+   "cache_creation_input_tokens": 14981,
+   "cache_read_input_tokens": 23380,
+   "output_tokens": 14
+  }
+ ],
+ "trek_flags": {
+  "--disallowedTools": "Workflow,ScheduleWakeup,EnterWorktree,ExitWorktree,ReportFindings",
+  "--append-system-prompt": 3295,
+  "--add-dir": "<tmp>",
+  "--mcp-config": "<isolated app's MCP config>"
+ },
+ "trek_env": {
+  "CLAUDE_CODE_ENTRYPOINT": "trek",
+  "ENABLE_TOOL_SEARCH": "true"
+ },
+ "trek_argv_flags": [
+  "--input-format",
+  "--output-format",
+  "--verbose",
+  "--include-partial-messages",
+  "--replay-user-messages",
+  "--permission-prompt-tool",
+  "--permission-mode",
+  "--allow-dangerously-skip-permissions",
+  "--effort",
+  "--disallowedTools",
+  "--append-system-prompt",
+  "--add-dir",
+  "--mcp-config"
+ ],
+ "trek_mcp_servers": [
+  "trek-browser",
+  "trek-orchestrate",
+  "trek-phone",
+  "trek-simulator",
+  "trek-video"
+ ],
+ "what": "'hi' with `claude -p --output-format json --strict-mcp-config --model claude-opus-5-5 --effort low` in an empty git repo, the owner's user config the same in every run. bare = no flags; barets = bare with ENABLE_TOOL_SEARCH=true; trek = the flags an isolated Trek gave its Claude Code session (--append-system-prompt, --mcp-config with its own servers, --add-dir, --disallowedTools) and its environment flags."
+}

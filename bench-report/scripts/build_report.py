@@ -50,6 +50,31 @@ for _app, _r in (load("subscriptions-rerun.json", {}) or {}).items():
         subs[_app] = {**_r, "rerun": True}
 tbl = load("tb-local.json", {})
 tbo = load("tb-openrouter.json", {})
+# The 29 Nov rerun against Trek 0.4.72. The 27 Nov files above stay as the "0.4.71" side: they were
+# measured on main 242fdff8, between 0.4.69 and 0.4.71 (0.4.70 and 0.4.71 changed CI, a Browser
+# crash and a machines fix, none of the measured paths); launch, idle and streaming CPU were also
+# measured on a real 0.4.71 build today (trek-perf-0471.json, stream-pairs.json).
+perf72 = load("trek-perf-0472.json", {})
+perf71 = load("trek-perf-0471.json", {})
+stress72 = load("trek-stress-0472.json", {})
+real10_72 = load("trek-real10-0472.json", {})
+ax72 = load("trek-accessibility-0472.json", {})
+first72 = load("first-run-0472.json", {})
+tokens72 = load("tokens-hi-0472.json", {})
+tbo72 = load("tb-openrouter-0472.json", {})
+design_a72 = load("design-blind-a-0472.json", {})
+design_b72 = load("design-blind-b-0472.json", {})
+pairs = load("stream-pairs.json", {})
+apps_old = load("apps-2026-11-27.json", {})
+perf_before, stress_before, real10_before, tokens_before, tbo_before = perf, stress, real10, tokens, tbo
+design_a_before, design_b_before = design_a, design_b
+perf = perf72 or perf
+stress = stress72 or stress
+real10 = real10_72 or real10
+tokens = tokens72 if tokens72.get("runs") else tokens
+tbo = tbo72 if tbo72.get("runs") else tbo
+design_a = design_a72 or design_a
+design_b = design_b72 or design_b
 ademark = list(csv.DictReader(open(REP / "research/field/ademark.csv")))
 features = list(csv.DictReader(open(REP / "research/field/features.csv")))
 from report_text import make_text, SHOTS  # noqa: E402
@@ -135,9 +160,18 @@ def g(d, *ks):
     return d
 
 
+def was(old, new, unit="", digits=0):
+    """`old → new` for a 0.4.71 → 0.4.72 column; just `new` when there is no old number."""
+    if old is None or new is None:
+        return fmt(new, unit, digits) if new is not None else "–"
+    return f"{fmt(old, unit, digits)} → <b>{fmt(new, unit, digits)}</b>"
+
+
+thr_b, swarm_b, tabs_b = stress_before.get("threads", {}), stress_before.get("swarm", {}), stress_before.get("browser", {})
 thread_rows = []
 for n, r in sorted(((k, v) for k, v in thr.items() if k.isdigit()), key=lambda kv: int(kv[0])):
-    thread_rows.append([f"{int(n):,}", fmt(r.get("launch_ms"), " ms"), fmt(r.get("footprint_mb"), " MB"), fmt(r.get("drawn_footprint_mb"), " MB"),
+    b = thr_b.get(n, {})
+    thread_rows.append([f"{int(n):,}", was(b.get("launch_ms"), r.get("launch_ms"), " ms"), was(b.get("footprint_mb"), r.get("footprint_mb"), " MB"), fmt(r.get("drawn_footprint_mb"), " MB"),
                         fmt(r.get("idle_cpu_pct"), "%", 2), f'{g(r, "sidebar_scroll", "frame_p50") or "–"} / {g(r, "sidebar_scroll", "frame_p95") or "–"} ms',
                         f'{g(r, "open_thread", "painted") or "–"} ms', f'{g(r, "typing", "latency_p50") or "–"} / {g(r, "typing", "latency_p95") or "–"} ms',
                         fmt(r.get("load"), "", 1)])
@@ -146,21 +180,32 @@ for k, r in swarm.items():
     if not isinstance(r, dict) or "agents" not in r:
         continue
     kind, n = k.rsplit("-", 1)
+    b = swarm_b.get(k, {})
     swarm_rows.append([("Streaming answers" if kind == "stream" else "Sub-agents (delegate)") + f" × {n}", fmt(r.get("footprint_before_mb"), " MB"),
-                       fmt(r.get("footprint_peak_mb"), " MB"), fmt(r.get("cpu_pct_of_one_core"), "%", 1),
+                       was(b.get("footprint_peak_mb"), r.get("footprint_peak_mb"), " MB"), was(b.get("cpu_pct_of_one_core"), r.get("cpu_pct_of_one_core"), "%", 1),
                        (f'{g(r, "frames", "frame_p50")} / {g(r, "frames", "frame_p95")} ms' if g(r, "frames", "frames") not in (None, "0") else "nothing to draw"), f'{g(r, "typing_during", "latency_p95") or "–"} ms',
                        f'{g(r, "open_thread_during", "painted") or "–"} ms', "yes" if r.get("all_turns_ended") is True else esc(str(r.get("all_turns_ended")))[:60],
                        esc(g(r, "sessions_line", "alive") or "–"), fmt(r.get("load"), "", 1)])
 tab_rows = []
 for n, r in sorted(((k, v) for k, v in tabs.items() if k.isdigit()), key=lambda kv: int(kv[0])):
-    tab_rows.append([n, fmt(r.get("new_tab_ms_p50"), " ms"), fmt(r.get("new_tab_ms_last10_p50"), " ms"), fmt(r.get("trek_footprint_mb"), " MB"),
-                     f'{r.get("webkit_processes", "–")} / {fmt(r.get("webkit_footprint_mb"), " MB")}', fmt(r.get("total_footprint_mb"), " MB"),
-                     f'{g(r, "typing", "latency_p95") or "–"} ms', esc(str(r.get("tabs_kept")))[:60], fmt(r.get("load"), "", 1)])
+    b, a = tabs_b.get(n, {}), r.get("after_idle") or {}
+    tab_rows.append([n, fmt(r.get("new_tab_ms_p50"), " ms"), fmt(r.get("new_tab_ms_last10_p50"), " ms"),
+                     was(b.get("total_footprint_mb"), r.get("total_footprint_mb"), " MB") + f' <span class="sub">({r.get("webkit_processes", "–")} WebKit)</span>',
+                     (fmt(a.get("total_footprint_mb"), " MB") + f' <span class="sub">({a.get("webkit_processes", "–")} WebKit, {a.get("suspended", "–")} suspended)</span>') if a else "–",
+                     f'{g(r, "typing", "latency_p95") or "–"} / {g(a, "typing", "latency_p95") or "–"} ms', fmt(a.get("wake_ms"), " ms") if a else "–",
+                     esc(str(r.get("tabs_kept")))[:40], fmt(r.get("load"), "", 1)])
 
 chart_thr = hbar([(f"Trek, {int(n):,} threads", r.get("footprint_mb"), f"scroll p95 {g(r, 'sidebar_scroll', 'frame_p95')} ms") for n, r in thr.items() if n.isdigit()],
-                 "Trek's memory at idle by threads in the sidebar (footprint, MB)", " MB", note="A thread costs about 9 KB of footprint at idle; the 10,000-thread launch was 221 ms.")
-chart_tabs = hbar([(f"Trek, {int(n)} tabs", r.get("total_footprint_mb"), f"{r.get('webkit_processes')} WebKit processes") for n, r in tabs.items() if n.isdigit()],
-                  "Trek plus its WebKit processes by open Browser tabs (MB)", " MB", note="About 20 MB per live tab; every tab kept its own page process (no tab was suspended).")
+                 "Trek's memory at idle by threads in the sidebar (footprint, MB)", " MB",
+                 note=f"0.4.72. The 10,000-thread launch was {fmt(g(thr, '10000', 'launch_ms'), ' ms')} (0.4.71: {fmt(g(thr_b, '10000', 'launch_ms'), ' ms')}).")
+_tab_bars = []
+for n, r in sorted(((k, v) for k, v in tabs.items() if k.isdigit()), key=lambda kv: int(kv[0])):
+    _tab_bars.append((f"{int(n)} tabs, 0.4.71 (27 Nov)", g(tabs_b, n, "total_footprint_mb"), f"{g(tabs_b, n, 'webkit_processes')} WebKit processes"))
+    _tab_bars.append((f"{int(n)} tabs, 0.4.72 as opened", r.get("total_footprint_mb"), f"{r.get('webkit_processes')} WebKit processes"))
+    if r.get("after_idle"):
+        _tab_bars.append((f"{int(n)} tabs, 0.4.72 after 10 min idle", g(r, "after_idle", "total_footprint_mb"), f"{g(r, 'after_idle', 'webkit_processes')} WebKit processes"))
+chart_tabs = hbar(_tab_bars, "Trek plus its WebKit processes by open Browser tabs (MB)", " MB",
+                  note="0.4.72 suspends a background tab nobody has had in front for 10 minutes: its page and web process go, a picture stays until it is shown again.")
 
 # ---------------------------------------------------------------- agent quality (three free sources)
 def quality_html():
@@ -207,7 +252,7 @@ def quality_html():
     HN = {"trek-direct": "Trek (Direct harness)", "droid": "Factory Droid (BYOK)", "opencode": "OpenCode", "codex": "Codex", "claude-code": "Claude Code (via LiteLLM)"}
     order_h = ["trek-direct", "droid", "opencode", "codex", "claude-code"]
     trek_cost = {}
-    jobs_or = Path.home() / "Developer/trek-bench-study/jobs-or-2026-11-27"
+    jobs_or = Path.home() / ("Developer/trek-bench-study/jobs-or-2026-11-29" if tbo is tbo72 else "Developer/trek-bench-study/jobs-or-2026-11-27")
     for f in jobs_or.glob("trek-direct__*/*/agent/trek-result.json"):
         try:
             trek_cost[f.parts[-4].split("__", 1)[1]] = json.load(open(f)).get("cost_usd") or 0
@@ -230,6 +275,15 @@ def quality_html():
         a2["capped"] += "timed out" in (x.get("exception") or "")
         a2["secs"].append(x.get("agent_secs") or 0)
         a2["tin"] += x.get("tokens_in") or 0; a2["tout"] += x.get("tokens_out") or 0
+    def gained(res):
+        rr = res.get("runs", []) if isinstance(res, dict) else []
+        b0 = {x["task"]: tests(x) for x in rr if x["harness"] == "nop" and tests(x)}
+        out = {}
+        for x in rr:
+            if x["harness"] != "nop" and x["task"] in b0 and tests(x):
+                out[x["harness"]] = out.get(x["harness"], 0) + tests(x)[0] - b0[x["task"]][0]
+        return out
+    before_g = gained(tbo_before) if tbo is not tbo_before else {}
     rows = []
     spent_total = (tbo.get("spend_end") or {}).get("spent_usd", tbo.get("spent_usd")) if isinstance(tbo, dict) else None
     trek_billed = sum(trek_cost.values())
@@ -244,6 +298,7 @@ def quality_html():
         else:
             cost = "–"
         rows.append({"cls": "trek" if h.startswith("trek") else "", "cells": [esc(HN[h]), f"{a2['verdicts']} / {a2['n']}", f"<b>+{a2['gained']}</b> / −{a2['lost']}",
+                     (f"{before_g[h]:+d} → <b>{a2['gained'] - a2['lost']:+d}</b>" if h in before_g else "–"),
                      f"{a2['improved']}", f"{a2['passed']}", f"{a2['after']} / {a2['total']}", f"{a2['tin'] / 1e6:.1f}M / {a2['tout'] / 1e3:.0f}k", cost,
                      f"{med // 60}m {med % 60:02d}s", str(a2["capped"])]})
     bt = sum(v[0] for v in base.values()); btt = sum(v[1] for v in base.values())
@@ -265,7 +320,7 @@ def quality_html():
                 cells.append(f"{mark}{t[0]}/{t[1]}{'</b>' if mark else ''}")
         ptrows.append(cells)
     out.append("<h3>3. One model, five harnesses (the same-model head-to-head)</h3>" + T["quality_local_intro"] + chart
-               + table(["Harness (DeepSeek V4 Flash via OpenRouter, this Mac)", "Runs with a verdict", "Tests gained / lost", "Tasks improved", "Tasks fully passed",
+               + table(["Harness (DeepSeek V4 Flash via OpenRouter, this Mac)", "Runs with a verdict", "Tests gained / lost", "Net: 27 Nov → 29 Nov", "Tasks improved", "Tasks fully passed",
                         "Tests passing after", "Tokens in / out", "Cost", "Median time", "Hit the 25-min cap"], rows, "data nums")
                + f"<p class='sub'>The 15 untouched tasks (Harbor's nop agent, no model) already pass {bt} of {btt} verifier tests; a harness that changes nothing scores exactly that. "
                + (f"Billed on OpenRouter for the whole head-to-head: <b>${spent:.2f}</b>. " if isinstance(spent, (int, float)) else "")
@@ -287,8 +342,18 @@ for a in APP_ORDER + [x for x in ax_pass if x not in APP_ORDER]:
         continue
     c, nc = best.get("controls"), best.get("named_controls")
     ax_rows.append((a, c, nc, best.get("static_texts"), best.get("nodes")))
-t = ax_trek.get("trek_main_isolated_empty_thread", {})
-ax_rows.append(("Trek (main)", t.get("controls"), t.get("named_controls"), t.get("static_texts"), t.get("nodes")))
+t = g(ax72, "0.4.71", "empty_thread") or ax_trek.get("trek_main_isolated_empty_thread", {})
+ax_rows.append(("Trek 0.4.71", t.get("controls"), t.get("named_controls"), t.get("static_texts"), t.get("nodes")))
+t = g(ax72, "0.4.72", "empty_thread") or {}
+if t:
+    ax_rows.append(("Trek 0.4.72", t.get("controls"), t.get("named_controls"), t.get("static_texts"), t.get("nodes")))
+ax_trek_rows = []
+for scr, lab in (("empty_thread", "A new thread (working window)"), ("settings_general", "Settings › General"), ("thread_with_answer", "A thread with an answer")):
+    o, n = g(ax72, "0.4.71", scr) or {}, g(ax72, "0.4.72", scr) or {}
+    if n:
+        ax_trek_rows.append([lab, was(o.get("nodes"), n.get("nodes")), was(o.get("controls"), n.get("controls")),
+                             was(o.get("named_controls"), n.get("named_controls")), was(o.get("static_texts"), n.get("static_texts"))])
+ax_trek_table = table(["Trek screen", "Nodes, 0.4.71 → 0.4.72", "Controls", "Controls with a name", "Readable text"], ax_trek_rows, "data nums") if ax_trek_rows else ""
 FIRST_RUN = {"Claude", "Conductor", "Capy", "Warp", "super.engineering", "Paseo"}
 ax_table = table(["App", "Screen probed", "Accessibility nodes", "Controls", "Controls with a name", "Text a screen reader can read"],
                  [{"cls": "trek" if r[0].startswith("Trek") else "", "cells": [esc(r[0]), "sign-in / first run" if r[0] in FIRST_RUN else "working window", fmt(r[4]), fmt(r[1]), fmt(r[2]), fmt(r[3])]}
@@ -313,28 +378,114 @@ shots_html = ""
 for item in SHOTS:
     shots_html += f'<figure><img src="{esc(item["src"])}" alt="{esc(item["alt"])}" loading="lazy"><figcaption>{item["caption"]}</figcaption></figure>\n'
 
-design_rows = []
-if design_a:
-    for L in design_a["ranking"]:
-        s = design_a["scores"][L]
-        name = design_a["key"][L]
-        design_rows.append({"cls": "trek" if name.startswith("Trek") else "", "cells": [L, esc(name)] + [str(x) for x in s]})
-design_table = table(["Image", "Product (revealed after judging)", "Hierarchy", "Type", "Colour", "Density", "Craft", "Calm", "Distinct", "Overall"], design_rows)
-design_b_table = ""
-if design_b:
+def design_tbl(cur, prev, heads):
     rows = []
-    for L in design_b["ranking"]:
-        s = design_b["scores"][L]
-        name = design_b["key"][L]
-        rows.append({"cls": "trek" if name.startswith("Trek") else "", "cells": [L, esc(name)] + [str(x) for x in s]})
-    design_b_table = table(["Image", "Product (revealed after judging)", "Hierarchy", "Type", "Colour", "Density", "Craft", "Calm", "Distinct", "Overall"], rows)
+    for L in cur.get("ranking", []):
+        sc = cur["scores"][L]
+        name = cur["key"][L]
+        before = (prev.get("scores") or {}).get(L)
+        rank_before = (prev.get("ranking") or []).index(L) + 1 if L in (prev.get("ranking") or []) else None
+        rows.append({"cls": "trek" if name.startswith("Trek") else "", "cells": [L, esc(name)] + [str(x) for x in sc[:-1]]
+                     + [f"<b>{sc[-1]}</b>", (f"{before[-1]} ({rank_before}{'st' if rank_before == 1 else 'nd' if rank_before == 2 else 'rd' if rank_before == 3 else 'th'})" if before else "–")]})
+    return table(["Image", "Product (revealed after judging)", *heads, "Overall", "27 Nov judge (rank)"], rows)
+
+
+design_table = design_tbl(design_a, design_a_before if design_a is not design_a_before else {}, ["Hierarchy", "Type", "Colour", "Density", "Craft", "Calm", "Distinct"]) if design_a else ""
+design_b_table = design_tbl(design_b, design_b_before if design_b is not design_b_before else {}, ["Next step", "Beginner", "Type", "Colour", "Craft", "Distinct"]) if design_b else ""
+_j1 = g(design_b, "judges", "judge_1_offscreen_render")
+if _j1:
+    design_b_table += table(["Second judge (Trek's frame as its offscreen render)", "Ranking", "Trek (E) overall"],
+                            [["Judge 1", " › ".join(_j1["ranking"]), f"{_j1['scores']['E'][-1]} ({_j1['ranking'].index('E') + 1}nd of 8)"]])
+
+
+# ---------------------------------------------------------------- what changed, 0.4.71 → 0.4.72
+def pct(o, n, lower_better=True):
+    if o in (None, 0) or n is None:
+        return ""
+    ch = (n - o) / o * 100
+    good = (ch < 0) == lower_better
+    if abs(ch) < 5:
+        return '<span class="g par">within 5%</span>'
+    # Green (the `ahead` class) when 0.4.72 is better, red when worse.
+    return f'<span class="g {"ahead" if good else "behind"}">{ch:+.0f}%</span>'
+
+
+def tb_net(res, h="trek-direct"):
+    rr = res.get("runs", []) if isinstance(res, dict) else []
+    t = lambda x: tuple(map(int, x["tests"].split("/"))) if x.get("tests") and "/" in x["tests"] else None
+    b0 = {x["task"]: t(x) for x in rr if x["harness"] == "nop" and t(x)}
+    v = [t(x)[0] - b0[x["task"]][0] for x in rr if x["harness"] == h and x["task"] in b0 and t(x)]
+    return sum(v) if v else None
+
+
+def hi_min(res, prefix):
+    v = [r["input_total"] for r in (res or {}).get("runs", []) if r.get("run", "").startswith(prefix) and r.get("input_total")]
+    return min(v) if v else None
+
+
+def ax_named(d):
+    return f"{d.get('named_controls')} / {d.get('controls')} controls named, {d.get('static_texts')} texts" if d else None
+
+
+_pk_b, _pk_n = real10_before.get("ten_open_four_streaming_peak") or {}, real10_72.get("ten_open_four_streaming_peak") or {}
+_rest = next((v for k, v in real10_72.items() if k.startswith("after_rest_")), {}) or {}
+_pairs_s = pairs.get("summary") or {}
+_pruns = [r for r in pairs.get("runs", []) if r.get("cpu_percent") is not None]
+_pmean = {lab: (sum(r["cpu_percent"] for r in _pruns if r["build"] == lab) / max(1, sum(1 for r in _pruns if r["build"] == lab))) for lab in ("0.4.71", "0.4.72")} if _pruns else {}
+_pdiff = [round(next(r["cpu_percent"] for r in _pruns if r["pair"] == p and r["build"] == "0.4.72") - next(r["cpu_percent"] for r in _pruns if r["pair"] == p and r["build"] == "0.4.71"), 1)
+          for p in sorted({r["pair"] for r in _pruns}) if {"0.4.71", "0.4.72"} <= {r["build"] for r in _pruns if r["pair"] == p}]
+_pframes = {lab: sorted(r.get("frames_in_3s") for r in _pruns if r["build"] == lab) for lab in ("0.4.71", "0.4.72")}
+_ax_o = g(ax72, "0.4.71", "empty_thread") or ax_trek.get("trek_main_isolated_empty_thread") or {}
+_ax_n = g(ax72, "0.4.72", "empty_thread") or {}
+_t200b, _t200n = g(tabs_b, "200") or {}, g(tabs, "200") or {}
+_s50b, _s50n = g(swarm_b, "stream-50") or {}, g(swarm, "stream-50") or {}
+_a_rank = lambda d, L: (d.get("ranking") or []).index(L) + 1 if L in (d.get("ranking") or []) else None
+CHANGES = [
+    ("Idle footprint, 100 threads", fmt(g(perf_before, "idle", "100_threads", "footprint_mb"), " MB") + f" (27 Nov); {fmt(g(perf71, 'idle', '100_threads', 'footprint_mb'), ' MB')} today",
+     fmt(g(perf72, "idle", "100_threads", "footprint_mb"), " MB"), pct(g(perf71, "idle", "100_threads", "footprint_mb"), g(perf72, "idle", "100_threads", "footprint_mb")), "Same within a few MB; run to run varies by about 6 MB"),
+    ("Warm launch to first frame, 100 threads", fmt(g(perf_before, "launch", "warm_100_threads_ms"), " ms") + f" (27 Nov); {fmt(g(perf71, 'launch', 'warm_100_threads_ms'), ' ms')} today",
+     fmt(g(perf72, "launch", "warm_100_threads_ms"), " ms"), pct(g(perf71, "launch", "warm_100_threads_ms"), g(perf72, "launch", "warm_100_threads_ms")), "Both builds measured today, minutes apart"),
+    ("Idle CPU", fmt(g(perf71, "idle", "100_threads", "cpu_percent"), "%", 2), fmt(g(perf72, "idle", "100_threads", "cpu_percent"), "%", 2), "", ""),
+    ("Streaming a 2-minute answer, CPU (mean of 4 back-to-back pairs)", fmt(_pmean.get("0.4.71"), "%", 1) + f" (27 Nov, one run: {fmt(g(perf_before, 'stream', 'cpu_percent'), '%', 1)})",
+     fmt(_pmean.get("0.4.72"), "%", 1), pct(_pmean.get("0.4.71"), _pmean.get("0.4.72")),
+     f"PR 119's frame pacing: {(_pframes.get('0.4.72') or ['–'])[0]} frames in 3 s against {(_pframes.get('0.4.71') or ['–'])[0]}; per pair {', '.join(f'{x:+.1f}' for x in _pdiff)} points"),
+    ("10,000 threads: launch / footprint", f"{fmt(g(thr_b, '10000', 'launch_ms'), ' ms')} / {fmt(g(thr_b, '10000', 'footprint_mb'), ' MB')}", f"{fmt(g(thr, '10000', 'launch_ms'), ' ms')} / {fmt(g(thr, '10000', 'footprint_mb'), ' MB')}",
+     pct(g(thr_b, "10000", "launch_ms"), g(thr, "10000", "launch_ms")), ""),
+    ("200 Browser tabs, as opened", f"{fmt(_t200b.get('total_footprint_mb'), ' MB')} in {_t200b.get('webkit_processes', '–')} WebKit processes", f"{fmt(_t200n.get('total_footprint_mb'), ' MB')} in {_t200n.get('webkit_processes', '–')}",
+     pct(_t200b.get("total_footprint_mb"), _t200n.get("total_footprint_mb")), ""),
+    ("200 Browser tabs, after 10 minutes idle", f"{fmt(_t200b.get('total_footprint_mb'), ' MB')} (nothing suspended)", (f"{fmt(g(_t200n, 'after_idle', 'total_footprint_mb'), ' MB')} in {g(_t200n, 'after_idle', 'webkit_processes')} WebKit processes" if _t200n.get("after_idle") else "–"),
+     pct(_t200b.get("total_footprint_mb"), g(_t200n, "after_idle", "total_footprint_mb")), "PR 111's tab suspend"),
+    ("50 mock agents streaming: peak footprint", fmt(_s50b.get("footprint_peak_mb"), " MB"), fmt(_s50n.get("footprint_peak_mb"), " MB"), pct(_s50b.get("footprint_peak_mb"), _s50n.get("footprint_peak_mb")), ""),
+    ("Real Claude Code, 10 threads, 4 streaming: peak", f"{fmt(_pk_b.get('total_mb'), ' MB')} ({g(_pk_b, 'by_process', 'claude', 'count') or '–'} CLIs)", f"{fmt(_pk_n.get('total_mb'), ' MB')} ({g(_pk_n, 'by_process', 'claude', 'count') or 0} CLIs)",
+     pct(_pk_b.get("total_mb"), _pk_n.get("total_mb")), ""),
+    ("Same, 15 s after every turn ended", f"{fmt(g(real10_before, 'after', 'total_mb'), ' MB')} ({g(real10_before, 'after', 'by_process', 'claude', 'count') or 0} CLIs)", f"{fmt(g(real10_72, 'after', 'total_mb'), ' MB')} ({g(real10_72, 'after', 'by_process', 'claude', 'count') or 0} CLIs)",
+     pct(g(real10_before, "after", "total_mb"), g(real10_72, "after", "total_mb")), ""),
+    ("Same, at rest 2 minutes after", "not measured (all 10 CLIs stayed alive)", f"{fmt(_rest.get('total_mb'), ' MB')} ({g(_rest, 'by_process', 'claude', 'count') or 0} CLIs)" if _rest else "–",
+     pct(g(real10_before, "after", "total_mb"), _rest.get("total_mb")), "PR 109's 90-second idle stop"),
+    ("VoiceOver, a new thread", ax_named(_ax_o) or "–", ax_named(_ax_n) or "–", "", "PR 108's accessibility tree"),
+    ("First run to a first answer", "an intro and 8 setup screens, 7 macOS permission prompts on the way",
+     (f"{first72.get('clicks')} click (Get started), then type and Return; {sum(1 for x in first72.get('steps', []) if x.get('permission_words_on_screen'))} permission prompts" if first72.get("steps") else "–"), "", "PR 117's one-click start"),
+    ("Blind design, makers' screenshots (set A)", (f"{_a_rank(design_a_before, 'H')}nd of 8, {design_a_before['scores']['H'][-1]}" if design_a_before.get("scores") else "–"),
+     (f"{_a_rank(design_a72, 'H')}nd of 8, {design_a72['scores']['H'][-1]}" if design_a72.get("scores") else "–"), "", "PR 119's polish"),
+    ("Blind design, first screen (set B)", (f"{_a_rank(design_b_before, 'E')}st of 8, {design_b_before['scores']['E'][-1]}" if design_b_before.get("scores") else "–"),
+     (f"1st and 2nd of 8 (two judges), {design_b72['scores']['E'][-1]}" if design_b72.get("scores") else "–"), "", ""),
+    ("Same-model Terminal-Bench, Trek's Direct harness (tests gained, net)", fmt(tb_net(tbo_before), ""), fmt(tb_net(tbo72), "") if tbo72.get("runs") else "–", "", "PR 118's empty-reply recovery"),
+    ("Tokens for “hi” with Trek's flags", fmt(hi_min(tokens_before, "trek"), ""), fmt(hi_min(tokens72, "trek"), "") if tokens72.get("runs") else "–", pct(hi_min(tokens_before, "trek"), hi_min(tokens72, "trek")), ""),
+]
+changes_table = table(["Measure", "0.4.71", "0.4.72", "Change", "What changed it"], [list(r) for r in CHANGES])
 
 
 def section(id_, title, body):
     return f'<section id="{id_}"><h2>{title}</h2>\n{body}\n</section>'
 
 
-T = make_text(dict(tbo=tbo, subs=subs, real10=real10, apps=apps, perf=perf, stress=stress, tokens=tokens, real=real, tb=tb, ax_pass=ax_pass, design_a=design_a, design_b=design_b, ls_floor=ls_floor, trek_hi=trek_hi))
+T = make_text(dict(tbo=tbo, subs=subs, real10=real10, apps=apps, perf=perf, stress=stress, tokens=tokens, real=real, tb=tb, ax_pass=ax_pass, design_a=design_a, design_b=design_b, ls_floor=ls_floor, trek_hi=trek_hi,
+                   perf71=perf71, perf_before=perf_before, stress_before=stress_before, real10_before=real10_before, tokens_before=tokens_before, tbo_before=tbo_before,
+                   design_a_before=design_a_before, design_b_before=design_b_before, first=first72, ax72=ax72, ax_trek=ax_trek, apps_old=apps_old,
+                   pair_mean=_pmean, pair_diff=_pdiff, pair_frames=_pframes, tb_net_before=tb_net(tbo_before), tb_net_now=tb_net(tbo72) if tbo72.get("runs") else None,
+                   hi_before=hi_min(tokens_before, "trek"), bare_hi=hi_min(tokens, "bare-")))
+from report_verdict import finish  # noqa: E402
+T = finish(T, dict(tbo=tbo, ax_pass=ax_pass, ft_raw=real10.get('first_token_ms')))
 html_out = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Trek vs the field</title>
@@ -348,16 +499,17 @@ html_out = f"""<!doctype html>
 </header>
 <div class="verdict"><p>{T['verdict']}</p></div>
 <div class="tiles">{''.join(f'<div class="tile {c}"><div class="v">{v}</div><div class="k">{k}</div></div>' for v, k, c in T['tiles'])}</div>
+{section('changes', 'What changed from 0.4.71 to 0.4.72', T['changes_intro'] + changes_table + T['changes_after'])}
 {section('scorecard', 'Scorecard', T['scorecard_intro'] + table(T['scorecard_headers'], [{'cls': 'trek' if r[0].startswith('<b>Trek') else '', 'cells': r} for r in T['scorecard_rows']], 'data score') + T['scorecard_after'])}
 {section('why', 'Why you should, and shouldn’t, use Trek', '<div class="pros"><section><h3>Why you should</h3><ol>' + ''.join(f'<li>{x}</li>' for x in T['why']) + '</ol></section><section><h3>Why you shouldn’t</h3><ol>' + ''.join(f'<li>{x}</li>' for x in T['why_not']) + '</ol></section></div>')}
 {section('performance', 'Performance', T['perf_intro'] + '<div class="grid2">' + chart_mem + chart_launch + '</div><div class="grid2">' + chart_cpu + chart_proc + '</div>' + T['perf_after'] + T['claims_html'])}
-{section('scale', 'Scale: thousands of threads, hundreds of tabs', T['scale_intro'] + '<h3>Threads in the sidebar</h3>' + table(['Threads', 'Launch', 'Footprint idle', 'Footprint drawn', 'Idle CPU', 'Sidebar scroll frame p50/p95', 'Open the oldest thread', 'Typing latency p50/p95', 'Load'], thread_rows, 'data nums') + '<div class="grid2">' + chart_thr + chart_tabs + '</div>' + '<h3>Browser tabs</h3>' + table(['Tabs', 'New tab p50', 'Last 10 tabs p50', 'Trek footprint', 'WebKit processes / footprint', 'Total', 'Typing p95', 'Tabs kept', 'Load'], tab_rows, 'data nums') + T['scale_after'])}
-{section('swarm', 'Swarming: many agents at once', T['swarm_intro'] + table(['Swarm', 'Footprint before', 'Footprint peak', 'Trek CPU', 'Frame p50/p95', 'Typing p95', 'Open a thread', 'All finished', 'Sessions alive', 'Machine load'], swarm_rows, 'data nums') + T['swarm_after'])}
+{section('scale', 'Scale: thousands of threads, hundreds of tabs', T['scale_intro'] + '<h3>Threads in the sidebar</h3>' + table(['Threads', 'Launch, 0.4.71 → 0.4.72', 'Footprint idle, 0.4.71 → 0.4.72', 'Footprint drawn', 'Idle CPU', 'Sidebar scroll frame p50/p95', 'Open the oldest thread', 'Typing latency p50/p95', 'Load'], thread_rows, 'data nums') + '<div class="grid2">' + chart_thr + chart_tabs + '</div>' + '<h3>Browser tabs</h3>' + table(['Tabs', 'New tab p50', 'Last 10 tabs p50', 'Trek + WebKit as opened, 0.4.71 → 0.4.72', 'After 10 minutes idle (0.4.72)', 'Typing p95 opened / after idle', 'Wake a suspended tab', 'Tabs kept', 'Load'], tab_rows, 'data nums') + T['scale_after'])}
+{section('swarm', 'Swarming: many agents at once', T['swarm_intro'] + table(['Swarm', 'Footprint before', 'Footprint peak, 0.4.71 → 0.4.72', 'Trek CPU, 0.4.71 → 0.4.72', 'Frame p50/p95', 'Typing p95', 'Open a thread', 'All finished', 'Sessions alive', 'Machine load'], swarm_rows, 'data nums') + T['swarm_after'])}
 {section('quality', 'Agent quality: three free sources', quality_html())}
 {section('tokens', 'Tokens and harness quality', T['tokens_intro'] + chart_hi + T['tb_html'] + T['tokens_after'])}
 {section('features', 'Features', T['features_intro'] + feat_table + T['features_after'])}
-{section('ux', 'Beginner UX and accessibility', T['ux_intro'] + ax_table + T['ux_after'])}
-{section('design', 'Design: a blind comparison', T['design_intro'] + '<div class="shots">' + ''.join(f'<figure><img src="blind/a/{L}.png" alt="Unlabelled image {L}" loading="lazy"><figcaption>Image {L}</figcaption></figure>' for L in sorted(design_a.get('key', {}))) + '</div>' + design_table + T['design_mid'] + '<div class="shots">' + ''.join(f'<figure><img src="blind/b/{L}.png" alt="Unlabelled first screen {L}" loading="lazy"><figcaption>Image {L}</figcaption></figure>' for L in sorted(design_b.get('key', {}))) + '</div>' + design_b_table + T['design_b_after'] + '<div class="shots">' + shots_html + '</div>' + T['design_after'])}
+{section('ux', 'Beginner UX and accessibility', T['ux_intro'] + ax_table + ax_trek_table + T['ux_after'])}
+{section('design', 'Design: a blind comparison', T['design_intro'] + '<div class="shots">' + ''.join(f'<figure><img src="blind/{"a-0472" if design_a is design_a72 and L == "H" else "a"}/{L}.png" alt="Unlabelled image {L}" loading="lazy"><figcaption>Image {L}</figcaption></figure>' for L in sorted(design_a.get('key', {}))) + '</div>' + design_table + T['design_mid'] + '<div class="shots">' + ''.join(f'<figure><img src="blind/{"b-0472" if design_b is design_b72 and L == "E" else "b"}/{L}.png" alt="Unlabelled first screen {L}" loading="lazy"><figcaption>Image {L}</figcaption></figure>' for L in sorted(design_b.get('key', {}))) + '</div>' + design_b_table + T['design_b_after'] + '<div class="shots">' + shots_html + '</div>' + T['design_after'])}
 {section('posts', 'The posts you sent', T['posts_intro'] + table(['#', 'Post', 'What it shows', 'Claim', 'How Trek compares'], T['posts_rows']))}
 {section('method', 'Method and limits', T['method'])}
 <footer>{T['footer']}</footer>

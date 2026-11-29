@@ -1,25 +1,25 @@
 {
  "Cursor": {
-  "named_controls": 43,
+  "nodes": 156,
+  "unnamed_examples": [
+   "AXButton",
+   "AXButton"
+  ],
+  "windows": 1,
   "trusted": true,
-  "static_texts": 17,
+  "controls": 45,
   "top_roles": [
    "AXGroup:88",
    "AXButton:30",
    "AXStaticText:17",
    "AXPopUpButton:7",
    "AXComboBox:3",
-   "AXRadioButton:2",
    "AXSplitter:2",
-   "AXWindow:1"
+   "AXRadioButton:2",
+   "AXWebArea:1"
   ],
-  "nodes": 156,
-  "unnamed_examples": [
-   "AXButton",
-   "AXButton"
-  ],
-  "controls": 45,
-  "windows": 1
+  "static_texts": 17,
+  "named_controls": 43
  },
  "Synara": {
   "unnamed_examples": [
@@ -108,48 +108,48 @@
   "trusted": true
  },
  "Antigravity": {
-  "static_texts": 9,
-  "trusted": true,
   "windows": 1,
+  "trusted": true,
+  "nodes": 131,
+  "controls": 37,
+  "static_texts": 8,
   "top_roles": [
-   "AXGroup:78",
-   "AXButton:18",
+   "AXGroup:75",
+   "AXButton:17",
    "AXPopUpButton:13",
-   "AXStaticText:9",
+   "AXStaticText:8",
    "AXLink:6",
    "AXHeading:5",
    "AXList:2",
    "AXWebArea:2"
   ],
-  "unnamed_examples": [
-   "AXButton",
-   "AXButton"
-  ],
-  "controls": 38,
-  "named_controls": 36,
-  "nodes": 136
- },
- "VS Code": {
-  "static_texts": 465,
-  "top_roles": [
-   "AXGroup:704",
-   "AXStaticText:465",
-   "AXButton:58",
-   "AXLink:57",
-   "AXRow:43",
-   "AXHeading:38",
-   "AXToolbar:26",
-   "AXImage:26"
-  ],
-  "nodes": 1526,
-  "windows": 1,
-  "named_controls": 218,
-  "trusted": true,
-  "controls": 220,
+  "named_controls": 35,
   "unnamed_examples": [
    "AXButton",
    "AXButton"
   ]
+ },
+ "VS Code": {
+  "top_roles": [
+   "AXGroup:505",
+   "AXStaticText:179",
+   "AXButton:56",
+   "AXRow:41",
+   "AXToolbar:25",
+   "AXRadioButton:21",
+   "AXPopUpButton:15",
+   "AXCheckBox:6"
+  ],
+  "trusted": true,
+  "static_texts": 179,
+  "nodes": 867,
+  "windows": 1,
+  "controls": 142,
+  "unnamed_examples": [
+   "AXButton",
+   "AXButton"
+  ],
+  "named_controls": 140
  },
  "Orca": {
   "static_texts": 191,

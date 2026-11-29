@@ -1,0 +1,500 @@
+{
+ "threads": {
+  "100": {
+   "seed_secs": 0.1,
+   "load": 4.04,
+   "launch_ms_runs": [
+    195,
+    196,
+    204
+   ],
+   "launch_ms": 196,
+   "rss_mb": 114,
+   "footprint_mb": 64,
+   "idle_cpu_pct": 0.03,
+   "drawn_footprint_mb": 66,
+   "sidebar_scroll": {
+    "frames": "300",
+    "frame_p50": "1.6",
+    "frame_p95": "1.7",
+    "latency_p95": "17.3",
+    "unpainted": "0"
+   },
+   "opened_title": "Review the release script #99",
+   "open_thread": {
+    "loaded": "4.8",
+    "painted": "44.5"
+   },
+   "typing": {
+    "latency_p50": "7.7",
+    "latency_p95": "15.9",
+    "unpainted": "0",
+    "frames": "62"
+   },
+   "footprint_after_mb": 154,
+   "load_after": 4.17
+  },
+  "1000": {
+   "seed_secs": 1.5,
+   "load": 4.17,
+   "launch_ms_runs": [
+    208,
+    211,
+    205
+   ],
+   "launch_ms": 208,
+   "rss_mb": 180,
+   "footprint_mb": 70,
+   "idle_cpu_pct": 0.0,
+   "drawn_footprint_mb": 75,
+   "sidebar_scroll": {
+    "frames": "300",
+    "frame_p50": "2.2",
+    "frame_p95": "2.4",
+    "latency_p95": "18.5",
+    "unpainted": "0"
+   },
+   "opened_title": "Review the release script #999",
+   "open_thread": {
+    "loaded": "6.2",
+    "painted": "39.5"
+   },
+   "typing": {
+    "latency_p50": "9.1",
+    "latency_p95": "16.3",
+    "unpainted": "0",
+    "frames": "62"
+   },
+   "footprint_after_mb": 163,
+   "load_after": 4.61
+  },
+  "5000": {
+   "seed_secs": 5.8,
+   "load": 5.04,
+   "launch_ms_runs": [
+    241,
+    222,
+    245
+   ],
+   "launch_ms": 241,
+   "rss_mb": 362,
+   "footprint_mb": 104,
+   "idle_cpu_pct": 0.0,
+   "drawn_footprint_mb": 81,
+   "sidebar_scroll": {
+    "frames": "300",
+    "frame_p50": "4.7",
+    "frame_p95": "5.1",
+    "latency_p95": "21.2",
+    "unpainted": "0"
+   },
+   "opened_title": "Review the release script #4999",
+   "open_thread": {
+    "loaded": "1.9",
+    "painted": "41.0"
+   },
+   "typing": {
+    "latency_p50": "9.4",
+    "latency_p95": "16.3",
+    "unpainted": "0",
+    "frames": "62"
+   },
+   "footprint_after_mb": 168,
+   "load_after": 6.35
+  },
+  "10000": {
+   "seed_secs": 10.5,
+   "load": 5.76,
+   "launch_ms_runs": [
+    271,
+    241,
+    234
+   ],
+   "launch_ms": 241,
+   "rss_mb": 594,
+   "footprint_mb": 108,
+   "idle_cpu_pct": 0.0,
+   "drawn_footprint_mb": 157,
+   "sidebar_scroll": {
+    "frames": "300",
+    "frame_p50": "9.2",
+    "frame_p95": "10.4",
+    "latency_p95": "25.8",
+    "unpainted": "0"
+   },
+   "opened_title": "Review the release script #9999",
+   "open_thread": {
+    "loaded": "33.3",
+    "painted": "79.0"
+   },
+   "typing": {
+    "latency_p50": "9.1",
+    "latency_p95": "15.8",
+    "unpainted": "0",
+    "frames": "62"
+   },
+   "footprint_after_mb": 263,
+   "load_after": 4.58
+  }
+ },
+ "_meta": {
+  "threads": {
+   "finished": "2026-11-29 09:38:23",
+   "work": "<tmp>"
+  },
+  "swarm": {
+   "finished": "2026-11-29 09:48:34",
+   "work": "<tmp>"
+  },
+  "browser": {
+   "finished": "2026-11-29 10:25:11",
+   "work": "<tmp>"
+  }
+ },
+ "swarm": {
+  "stream-10": {
+   "load": 4.58,
+   "agents": 10,
+   "footprint_before_mb": 65,
+   "start_all_secs": 0.21,
+   "sessions_line": {
+    "label": "swarm",
+    "alive": "10",
+    "titles": "mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s"
+   },
+   "frames": {
+    "frames": "91",
+    "frame_p50": "2.4",
+    "frame_p95": "4.1",
+    "lag_p95": "1.4"
+   },
+   "open_thread_during": {
+    "loaded": "1.4",
+    "painted": "34.3"
+   },
+   "typing_during": {
+    "latency_p50": "9.5",
+    "latency_p95": "16.5",
+    "unpainted": "0"
+   },
+   "footprint_peak_mb": 172,
+   "rss_peak_mb": 130,
+   "cpu_pct_of_one_core": 5.4,
+   "child_processes": 0,
+   "all_turns_ended": true,
+   "rss_after_mb": 129,
+   "load_after": 5.3
+  },
+  "stream-20": {
+   "load": 5.3,
+   "agents": 20,
+   "footprint_before_mb": 71,
+   "start_all_secs": 0.31,
+   "sessions_line": {
+    "label": "swarm",
+    "alive": "20",
+    "titles": "mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s"
+   },
+   "frames": {
+    "frames": "90",
+    "frame_p50": "2.4",
+    "frame_p95": "3.7",
+    "lag_p95": "2.3"
+   },
+   "open_thread_during": {
+    "loaded": "2.4",
+    "painted": "25.4"
+   },
+   "typing_during": {
+    "latency_p50": "10.1",
+    "latency_p95": "17.3",
+    "unpainted": "0"
+   },
+   "footprint_peak_mb": 182,
+   "rss_peak_mb": 137,
+   "cpu_pct_of_one_core": 6.8,
+   "child_processes": 0,
+   "all_turns_ended": true,
+   "rss_after_mb": 142,
+   "load_after": 4.3
+  },
+  "stream-50": {
+   "load": 4.3,
+   "agents": 50,
+   "footprint_before_mb": 71,
+   "start_all_secs": 0.73,
+   "sessions_line": {
+    "label": "swarm",
+    "alive": "50",
+    "titles": "mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s|mock:stream_90s"
+   },
+   "frames": {
+    "frames": "88",
+    "frame_p50": "2.3",
+    "frame_p95": "3.7",
+    "lag_p95": "1.9"
+   },
+   "open_thread_during": {
+    "loaded": "2.5",
+    "painted": "12.6"
+   },
+   "typing_during": {
+    "latency_p50": "10.0",
+    "latency_p95": "17.6",
+    "unpainted": "0"
+   },
+   "footprint_peak_mb": 205,
+   "rss_peak_mb": 162,
+   "cpu_pct_of_one_core": 11.8,
+   "child_processes": 0,
+   "all_turns_ended": true,
+   "rss_after_mb": 164,
+   "load_after": 3.98
+  },
+  "subagents-10": {
+   "load": 3.98,
+   "agents": 10,
+   "footprint_before_mb": 72,
+   "start_all_secs": 0.21,
+   "sessions_line": {
+    "label": "swarm",
+    "alive": "10",
+    "titles": "Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion"
+   },
+   "frames": {
+    "frames": "0",
+    "frame_p50": "0.0",
+    "frame_p95": "0.0",
+    "lag_p95": "1.0"
+   },
+   "open_thread_during": {
+    "loaded": "5.0",
+    "painted": "67.6"
+   },
+   "typing_during": {
+    "latency_p50": "10.3",
+    "latency_p95": "17.2",
+    "unpainted": "0"
+   },
+   "footprint_peak_mb": 119,
+   "rss_peak_mb": 137,
+   "cpu_pct_of_one_core": 1.1,
+   "child_processes": 0,
+   "all_turns_ended": true,
+   "rss_after_mb": 137,
+   "load_after": 3.25
+  },
+  "subagents-20": {
+   "load": 3.25,
+   "agents": 20,
+   "footprint_before_mb": 71,
+   "start_all_secs": 0.31,
+   "sessions_line": {
+    "label": "swarm",
+    "alive": "20",
+    "titles": "Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion"
+   },
+   "frames": {
+    "frames": "0",
+    "frame_p50": "0.0",
+    "frame_p95": "0.0",
+    "lag_p95": "1.0"
+   },
+   "open_thread_during": {
+    "loaded": "4.9",
+    "painted": "55.9"
+   },
+   "typing_during": {
+    "latency_p50": "7.8",
+    "latency_p95": "16.4",
+    "unpainted": "0"
+   },
+   "footprint_peak_mb": 124,
+   "rss_peak_mb": 147,
+   "cpu_pct_of_one_core": 1.8,
+   "child_processes": 0,
+   "all_turns_ended": true,
+   "rss_after_mb": 138,
+   "load_after": 4.24
+  },
+  "subagents-50": {
+   "load": 4.24,
+   "agents": 50,
+   "footprint_before_mb": 70,
+   "start_all_secs": 0.73,
+   "sessions_line": {
+    "label": "swarm",
+    "alive": "50",
+    "titles": "Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion|Get_a_second_opinion"
+   },
+   "frames": {
+    "frames": "0",
+    "frame_p50": "0.0",
+    "frame_p95": "0.0",
+    "lag_p95": "1.0"
+   },
+   "open_thread_during": {
+    "loaded": "5.2",
+    "painted": "59.4"
+   },
+   "typing_during": {
+    "latency_p50": "8.9",
+    "latency_p95": "16.4",
+    "unpainted": "0"
+   },
+   "footprint_peak_mb": 139,
+   "rss_peak_mb": 162,
+   "cpu_pct_of_one_core": 3.5,
+   "child_processes": 0,
+   "all_turns_ended": true,
+   "rss_after_mb": 142,
+   "load_after": 4.99
+  }
+ },
+ "browser": {
+  "50": {
+   "load": 4.99,
+   "tabs": 50,
+   "open_all_secs": 15.7,
+   "new_tab_ms_p50": 311,
+   "new_tab_ms_p95": 315,
+   "new_tab_ms_last10_p50": 314,
+   "state_ok": true,
+   "tabs_kept": "50 + the first tab",
+   "webkit_processes": 53,
+   "trek_footprint_mb": 119,
+   "webkit_footprint_mb": 1075.6,
+   "total_footprint_mb": 1195,
+   "webkit_rss_mb": 1453.8,
+   "trek_rss_mb": 378,
+   "frames": {
+    "frames": "0",
+    "frame_p50": "0.0",
+    "frame_p95": "0.0"
+   },
+   "typing": {
+    "latency_p50": "12.2",
+    "latency_p95": "18.1",
+    "unpainted": "0"
+   },
+   "after_idle": {
+    "waiting": 49,
+    "suspended": 49,
+    "pictures": 49,
+    "picture_bytes": 4221915,
+    "awake": 2,
+    "strip": 51,
+    "webkit_processes": 6,
+    "trek_footprint_mb": 151,
+    "webkit_footprint_mb": 88.9,
+    "total_footprint_mb": 240,
+    "webkit_rss_mb": 82.3,
+    "trek_rss_mb": 66,
+    "typing": {
+     "latency_p50": "8.5",
+     "latency_p95": "16.9",
+     "unpainted": "0"
+    },
+    "wake_ms": 1289,
+    "wake_url": "http://127.0.0.1:53734/p0.html"
+   },
+   "load_after": 14.65
+  },
+  "100": {
+   "load": 14.65,
+   "tabs": 100,
+   "open_all_secs": 30.8,
+   "new_tab_ms_p50": 311,
+   "new_tab_ms_p95": 315,
+   "new_tab_ms_last10_p50": 311,
+   "state_ok": true,
+   "tabs_kept": "100 + the first tab",
+   "webkit_processes": 104,
+   "trek_footprint_mb": 151,
+   "webkit_footprint_mb": 2101.5,
+   "total_footprint_mb": 2252,
+   "webkit_rss_mb": 2687.4,
+   "trek_rss_mb": 212,
+   "frames": {
+    "frames": "0",
+    "frame_p50": "0.0",
+    "frame_p95": "0.0"
+   },
+   "typing": {
+    "latency_p50": "10.2",
+    "latency_p95": "16.3",
+    "unpainted": "0"
+   },
+   "after_idle": {
+    "waiting": 99,
+    "suspended": 99,
+    "pictures": 99,
+    "picture_bytes": 8532754,
+    "awake": 2,
+    "strip": 101,
+    "webkit_processes": 5,
+    "trek_footprint_mb": 202,
+    "webkit_footprint_mb": 83.0,
+    "total_footprint_mb": 285,
+    "webkit_rss_mb": 89.5,
+    "trek_rss_mb": 142,
+    "typing": {
+     "latency_p50": "8.8",
+     "latency_p95": "17.7",
+     "unpainted": "0"
+    },
+    "wake_ms": 1342,
+    "wake_url": "http://127.0.0.1:53734/p0.html"
+   },
+   "load_after": 3.32
+  },
+  "200": {
+   "load": 3.32,
+   "tabs": 200,
+   "open_all_secs": 61.3,
+   "new_tab_ms_p50": 311,
+   "new_tab_ms_p95": 315,
+   "new_tab_ms_last10_p50": 311,
+   "state_ok": true,
+   "tabs_kept": "200 + the first tab",
+   "webkit_processes": 203,
+   "trek_footprint_mb": 187,
+   "webkit_footprint_mb": 4164.8,
+   "total_footprint_mb": 4352,
+   "webkit_rss_mb": 5688.3,
+   "trek_rss_mb": 267,
+   "frames": {
+    "frames": "0",
+    "frame_p50": "0.0",
+    "frame_p95": "0.0"
+   },
+   "typing": {
+    "latency_p50": "9.8",
+    "latency_p95": "15.9",
+    "unpainted": "0"
+   },
+   "after_idle": {
+    "waiting": 199,
+    "suspended": 199,
+    "pictures": 199,
+    "picture_bytes": 17171283,
+    "awake": 2,
+    "strip": 201,
+    "webkit_processes": 5,
+    "trek_footprint_mb": 186,
+    "webkit_footprint_mb": 69.6,
+    "total_footprint_mb": 256,
+    "webkit_rss_mb": 60.9,
+    "trek_rss_mb": 95,
+    "typing": {
+     "latency_p50": "10.1",
+     "latency_p95": "16.1",
+     "unpainted": "0"
+    },
+    "wake_ms": 1345,
+    "wake_url": "http://127.0.0.1:53734/p0.html"
+   },
+   "load_after": 4.03
+  }
+ }
+}
