@@ -475,11 +475,11 @@ mod tests {
     use super::super::http::Recorded;
     use super::*;
 
-    const TOKEN: &str = "123456789:AAHfakefakefakefakefakefakefakefake";
+    use super::super::fake;
 
     fn cred() -> Credential {
         Credential {
-            secret: TOKEN.into(),
+            secret: fake::telegram_token(),
             endpoint: None,
         }
     }
@@ -523,7 +523,7 @@ mod tests {
             rec.last("getMe")
                 .unwrap()
                 .url
-                .ends_with(&format!("/bot{TOKEN}/getMe"))
+                .ends_with(&format!("/bot{}/getMe", fake::telegram_token()))
         );
     }
 
@@ -537,7 +537,7 @@ mod tests {
         );
         let e = run(Telegram::new(rec.arc()).validate(cred())).unwrap_err();
         assert!(matches!(e, Error::Credential(_)));
-        assert!(!e.to_string().contains("AAHfake"));
+        assert!(!e.to_string().contains(&fake::secret_run()));
         let e = run(Telegram::new(rec.arc()).validate(Credential {
             secret: "nope".into(),
             endpoint: None,
