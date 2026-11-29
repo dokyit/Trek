@@ -109,7 +109,7 @@ impl TrekBot {
             out.push_str("\n\nStanding instructions:\n");
             out.push_str(standing);
         }
-        out.push_str("\n\n---\n\n");
+        out.push_str("\n\nNow: ");
         out.push_str(ask.trim());
         out
     }
@@ -344,7 +344,7 @@ mod tests {
         let m = t.first_message("Scout", "  What shipped today?  ");
         assert!(m.starts_with("You are Scout, a bot the user set up in Trek. Your role: Release scout."));
         assert!(m.contains("Standing instructions:\nCheck the changelog."));
-        assert!(m.ends_with("---\n\nWhat shipped today?"));
+        assert!(m.ends_with("\n\nNow: What shipped today?"));
     }
 
     #[test]

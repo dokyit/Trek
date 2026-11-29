@@ -32,6 +32,9 @@ pub struct BotsState {
     logs: HashMap<String, Log>,
     /// The bot the page shows.
     pub selected: Option<String>,
+    /// Counts picks from anywhere (a row, an alert, the shot driver): the page leaves Add bot
+    /// when it changes.
+    pub picks: u64,
     /// Bots with a request under way.
     pub busy: HashSet<String>,
     /// The last thing that went wrong with each, until the next success.
@@ -128,12 +131,14 @@ impl Workspace {
         self.bots_ensure(cx);
         if self.bot(id).is_some() {
             self.bots.selected = Some(id.to_string());
+            self.bots.picks += 1;
         }
         self.navigate(Route::Bots, cx);
     }
 
     pub fn select_bot(&mut self, id: Option<String>, cx: &mut Context<Self>) {
         self.bots.selected = id;
+        self.bots.picks += 1;
         cx.notify();
     }
 

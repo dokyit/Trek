@@ -240,6 +240,9 @@ impl TrekWindow {
         let basecamp = cx.new(|cx| Basecamp::new(workspace.clone(), cx));
         let notes = cx.new(|cx| crate::notes::NotesView::new(workspace.clone(), window, cx));
         let bots = cx.new(|cx| crate::bots::BotsView::new(workspace.clone(), window, cx));
+        // Bots are read from the start: their messages, schedules and the sidebar's count don't
+        // wait for the page to be opened.
+        workspace.update(cx, |ws, cx| ws.bots_ensure(cx));
         let study = cx.new(|cx| {
             crate::study::StudyView::new(workspace.clone(), composer.clone(), window, cx)
         });

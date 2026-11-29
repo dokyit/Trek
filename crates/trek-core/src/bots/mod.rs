@@ -220,7 +220,7 @@ pub const UNAVAILABLE: &[Unavailable] = &[
     Unavailable {
         name: "OpenAI dots",
         maker: "OpenAI",
-        why: "dots have no API. Their one way in is MCP Events, which needs a public server Trek doesn't run. Make an OpenAI API bot, or a Trek bot.",
+        why: "OpenAI's dots have no API. Their one way in is MCP Events, which needs a public server Trek doesn't run. Make an OpenAI API bot, or a Trek bot.",
         docs: Some("https://developers.openai.com/plugins/build/mcp-events"),
     },
     Unavailable {

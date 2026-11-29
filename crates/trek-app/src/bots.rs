@@ -104,6 +104,10 @@ pub struct BotsView {
     agent: Option<AgentId>,
     saving: bool,
     note: Option<(String, bool)>,
+    /// The workspace's pick count last seen (`BotsState::picks`).
+    picks: u64,
+    /// The bot whose Remove was pressed once (the second press removes it).
+    confirm_remove: Option<String>,
     _subs: Vec<Subscription>,
 }
 
@@ -152,6 +156,8 @@ impl BotsView {
             agent: None,
             saving: false,
             note: None,
+            picks: 0,
+            confirm_remove: None,
             _subs: subs,
         }
     }
@@ -167,6 +173,7 @@ impl BotsView {
 
     fn pick(&mut self, id: String, cx: &mut Context<Self>) {
         self.adding = None;
+        self.confirm_remove = None;
         self.note = None;
         self.files.clear();
         self.workspace.update(cx, |ws, cx| ws.select_bot(Some(id), cx));
@@ -543,7 +550,7 @@ impl BotsView {
         h_flex()
             .flex_none()
             .h(px(52.))
-            .px(px(20.))
+            .px(px(24.))
             .gap(px(10.))
             .border_b_1()
             .border_color(theme.foreground.opacity(0.06))
@@ -617,7 +624,8 @@ impl BotsView {
                         .flex_1()
                         .min_h_0()
                         .overflow_y_scroll()
-                        .p(px(16.))
+                        .px(px(24.))
+                        .py(px(18.))
                         .gap(px(2.))
                         .child(caption(format!("Each conversation is a Trek thread on {agent}: its approvals and questions come to your Inbox."), cx))
                         .when(empty, |el| el.child(quiet("No conversations yet. Write to it below.", cx)))
@@ -937,7 +945,7 @@ impl BotsView {
         let mut rows: Vec<AnyElement> = vec![];
         match caps.pause {
             Can::Yes => rows.push(control_row(
-                if bot.paused { "Paused" } else { "Running" },
+                if bot.paused { "Paused" } else { "Active" },
                 bot.platform.pause_means(),
                 Button::new("bot-pause")
                     .small()
@@ -991,7 +999,7 @@ impl BotsView {
                             Button::new("bot-save-schedule")
                                 .small()
                                 .primary()
-                                .label("Save schedule")
+                                .label("Save")
                                 .loading(self.saving)
                                 .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
                         )
@@ -1023,15 +1031,26 @@ impl BotsView {
             } else {
                 "Trek forgets this bot and deletes its credential from the keychain. The bot itself stays on its platform."
             },
-            Button::new("bot-remove")
-                .small()
-                .ghost()
-                .label("Remove bot")
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.filled_for = None;
-                    this.workspace.update(cx, |ws, cx| ws.bot_remove(&id, cx));
-                }))
-                .into_any_element(),
+            {
+                let asking = self.confirm_remove.as_deref() == Some(bot.id.as_str());
+                Button::new("bot-remove")
+                    .small()
+                    .outline()
+                    .when(asking, |b| b.danger())
+                    .label(if asking { "Remove, sure?" } else { "Remove bot" })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        // Asked once: the second press removes it.
+                        if this.confirm_remove.as_deref() != Some(id.as_str()) {
+                            this.confirm_remove = Some(id.clone());
+                            cx.notify();
+                            return;
+                        }
+                        this.confirm_remove = None;
+                        this.filled_for = None;
+                        this.workspace.update(cx, |ws, cx| ws.bot_remove(&id, cx));
+                    }))
+                    .into_any_element()
+            },
             cx,
         ));
         v_flex()
@@ -1105,7 +1124,6 @@ impl BotsView {
                             .border_color(theme.foreground.opacity(0.08))
                             .cursor_pointer()
                             .hover(|s| s.bg(theme.foreground.opacity(0.04)))
-                            .child(Icon::new(if p == Platform::Trek { crate::assets::Lucide::Mountain } else { crate::assets::Lucide::Bot }).size(px(16.)).text_color(theme.muted_foreground))
                             .child(
                                 v_flex()
                                     .flex_1()
@@ -1138,7 +1156,8 @@ impl BotsView {
                                 h_flex()
                                     .gap(px(8.))
                                     .child(div().text_size(px(text::BODY)).text_color(theme.muted_foreground).child(u.name))
-                                    .child(div().text_size(to_rems(text::META)).text_color(theme.muted_foreground).child(u.maker)),
+                                    .child(div().text_size(to_rems(text::META)).text_color(theme.muted_foreground).child(u.maker))
+                                    .child(pill("Unavailable", cx)),
                             )
                             .child(div().text_size(px(text::LABEL)).text_color(theme.muted_foreground).child(u.why))
                             .into_any_element(),
@@ -1150,7 +1169,7 @@ impl BotsView {
                     h_flex()
                         .gap(px(8.))
                         .child(
-                            ui::icon_button("add-back", crate::assets::Lucide::Undo2, "Back to platforms").on_click(cx.listener(|this, _, _, cx| {
+                            ui::icon_button("add-back", gpui_kit::component::IconName::ChevronLeft, "Back to platforms").on_click(cx.listener(|this, _, _, cx| {
                                 if let Some(a) = this.adding.as_mut() {
                                     a.platform = None;
                                     a.account = None;
@@ -1321,6 +1340,12 @@ impl BotsView {
 impl Render for BotsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.workspace.update(cx, |ws, cx| ws.bots_ensure(cx));
+        // A bot picked from elsewhere (an alert, the palette) leaves Add bot.
+        let picks = self.workspace.read(cx).bots.picks;
+        if picks != self.picks {
+            self.picks = picks;
+            self.adding = None;
+        }
         let bot = self.selected(cx);
         if let Some(b) = &bot
             && self.adding.is_none()
@@ -1487,17 +1512,22 @@ fn unavailable(label: &'static str, can: Can, cx: &App) -> AnyElement {
             h_flex()
                 .gap(px(8.))
                 .child(div().text_size(px(text::LABEL)).font_weight(FontWeight::MEDIUM).text_color(theme.muted_foreground).child(label))
-                .child(
-                    div()
-                        .px(px(6.))
-                        .rounded(px(radius::TAG))
-                        .bg(theme.foreground.opacity(0.06))
-                        .text_size(to_rems(text::META))
-                        .text_color(theme.muted_foreground)
-                        .child("Unavailable"),
-                ),
+                .child(pill("Unavailable", cx)),
         )
         .child(div().text_size(px(text::LABEL)).text_color(theme.muted_foreground).child(can.why_not().unwrap_or_default()))
+        .into_any_element()
+}
+
+/// A small grey tag, readable on Paper too.
+fn pill(text_: &'static str, cx: &App) -> AnyElement {
+    let theme = cx.theme();
+    div()
+        .px(px(6.))
+        .rounded(px(radius::TAG))
+        .bg(theme.foreground.opacity(0.1))
+        .text_size(to_rems(text::META))
+        .text_color(theme.foreground.opacity(0.75))
+        .child(text_)
         .into_any_element()
 }
 
@@ -1529,6 +1559,7 @@ fn bubble(bot: &Bot, m: &trek_core::bots::Message, cx: &App) -> AnyElement {
         .w_full()
         .gap(px(3.))
         .when(mine, |el| el.items_end())
+        .when(!mine, |el| el.items_start())
         .child(
             h_flex()
                 .gap(px(6.))
@@ -1556,7 +1587,8 @@ fn bubble(bot: &Bot, m: &trek_core::bots::Message, cx: &App) -> AnyElement {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    // Not `super::*`: that brings GPUI's own `test` attribute in over the standard one.
+    use super::{one_line, parse_schedule, short_list};
 
     #[test]
     fn an_empty_schedule_is_none_and_a_bad_one_says_why() {
