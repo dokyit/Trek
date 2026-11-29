@@ -828,11 +828,12 @@ mod tests {
     #[test]
     fn decode_callback_skips_a_missing_image() {
         let (tx, rx) = channel::<()>();
-        let on_frame = move |status: i32, image: Option<core_video::image_buffer::CVImageBuffer>| {
-            if image.filter(|_| status == 0).is_some() {
-                let _ = tx.send(());
-            }
-        };
+        let on_frame =
+            move |status: i32, image: Option<core_video::image_buffer::CVImageBuffer>| {
+                if image.filter(|_| status == 0).is_some() {
+                    let _ = tx.send(());
+                }
+            };
         on_frame(0, image_from_ref(std::ptr::null_mut()));
         on_frame(-12909, image_from_ref(std::ptr::null_mut()));
         assert!(rx.try_recv().is_err());
