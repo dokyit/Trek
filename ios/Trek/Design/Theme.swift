@@ -6,20 +6,27 @@ import UIKit
 // a warning that can wait is ink with its words or icon; red is for what broke.
 
 nonisolated extension Color {
+    /// A colour that follows the scheme: `provider(dark)`. Every dynamic colour is made here.
+    /// SwiftUI resolves them on its render thread (`com.apple.SwiftUI.AsyncRenderer`) while
+    /// something animates, and a `UIColor { … }` closure written in the app's default isolation is
+    /// main-actor isolated and traps there: the phone did, flung through a transcript's file
+    /// chips. This closure is nonisolated and the provider `@Sendable`, so neither can be.
+    static func dynamic(_ provider: @escaping @Sendable (_ dark: Bool) -> UIColor) -> Color {
+        Color(uiColor: UIColor { provider($0.userInterfaceStyle == .dark) })
+    }
+
     init(hex: UInt32, alpha: Double = 1) {
         self.init(.sRGB, red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255,
                   blue: Double(hex & 0xFF) / 255, opacity: alpha)
     }
 
     init(light: UInt32, dark: UInt32) {
-        self.init(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: dark) : UIColor(hex: light) })
+        self = .dynamic { $0 ? UIColor(hex: dark) : UIColor(hex: light) }
     }
 
     /// HSL like the desktop's `hsla()`, with a light and a dark lightness.
     static func hsl(_ hue: Double, _ s: Double, light: Double, dark: Double) -> Color {
-        Color(uiColor: UIColor { tc in
-            UIColor(hue: hue, saturation: s, lightness: tc.userInterfaceStyle == .dark ? dark : light)
-        })
+        .dynamic { UIColor(hue: hue, saturation: s, lightness: $0 ? dark : light) }
     }
 }
 
@@ -365,17 +372,15 @@ struct FileTint: Hashable {
         let inkS = min(s, 0.75)
         let inkLight = bright ? 0.26 : 0.34 - max(l - 0.5, 0) * 0.3
         func dyn(light: (Double, Double), dark: (Double, Double)) -> Color {
-            Color(uiColor: UIColor { tc in
-                let (ll, a) = tc.userInterfaceStyle == .dark ? dark : light
+            .dynamic { isDark in
+                let (ll, a) = isDark ? dark : light
                 return UIColor(hue: h, saturation: s, lightness: ll).withAlphaComponent(a)
-            })
+            }
         }
         return FileTint(
             fill: dyn(light: (l, 0.11), dark: (l, 0.16)),
             edge: dyn(light: (l, 0.30), dark: (l, 0.38)),
-            ink: Color(uiColor: UIColor { tc in
-                UIColor(hue: h, saturation: inkS, lightness: tc.userInterfaceStyle == .dark ? 0.78 : inkLight)
-            }))
+            ink: .dynamic { UIColor(hue: h, saturation: inkS, lightness: $0 ? 0.78 : inkLight) })
     }
 }
 

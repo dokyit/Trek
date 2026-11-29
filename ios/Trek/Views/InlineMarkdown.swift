@@ -29,14 +29,15 @@ struct RichText: View {
 }
 
 /// Marks the runs of a chip: its wash and rim.
-struct ChipAttribute: TextAttribute {
+nonisolated struct ChipAttribute: TextAttribute {
     var fill: Color
     var edge: Color
 }
 
 /// Draws a rounded chip behind each stretch of runs that carries a `ChipAttribute` (one per line
-/// a chip wraps onto), then the text.
-struct ChipRenderer: TextRenderer {
+/// a chip wraps onto), then the text. Nonisolated: SwiftUI draws it on its render thread, and the
+/// chips' colours resolve there too (`Color.dynamic`).
+nonisolated struct ChipRenderer: TextRenderer {
     func draw(layout: Text.Layout, in ctx: inout GraphicsContext) {
         for line in layout {
             var current: (chip: ChipAttribute, rect: CGRect)?
