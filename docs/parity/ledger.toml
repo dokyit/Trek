@@ -1695,7 +1695,7 @@ what = "The sidebar's Devices: the paired iPhone (connected, or when it was last
 macos = "yes"
 windows = "yes"
 linux = "yes"
-live = ["pair-phone Live check iPhone", "wait 1500", "count phone-stand-in-iphone 1", "pair-phone leave", "wait 800", "count phone-seen-stand-in-iphone 1"]
+live = ["pair-phone Live check iPhone", "wait 1500", "reveal-in sidebar-scroll phone-stand-in-iphone", "count phone-stand-in-iphone 1", "pair-phone leave", "wait 800", "reveal-in sidebar-scroll phone-seen-stand-in-iphone", "count phone-seen-stand-in-iphone 1"]
 how = { macos = "The same on both.", windows = "The same on both: seen on a Windows PC's installed Trek (Devices › iPhone, last seen 33 minutes before)." }
 code = ["crates/trek-app/src/sidebar.rs"]
 tests = ["crates/trek-app/tests/sidebar.rs"]
