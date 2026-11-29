@@ -1992,7 +1992,7 @@ fn status_mark(status: Status, cx: &App) -> AnyElement {
             div()
                 .text_size(to_rems(text::META))
                 .text_color(match status {
-                    Status::NeedsYou => crate::palette::needs_you(cx),
+                    Status::NeedsYou => crate::palette::needs_you_text(cx),
                     _ => theme.muted_foreground,
                 })
                 .child(status.label()),

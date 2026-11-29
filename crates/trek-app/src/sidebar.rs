@@ -563,7 +563,7 @@ impl Sidebar {
                         .id("bots-needing-you")
                         .test_support()
                         .text_size(to_rems(text::META))
-                        .text_color(crate::palette::needs_you(cx))
+                        .text_color(crate::palette::needs_you_text(cx))
                         .child(bots_waiting.to_string()),
                 )
         })
