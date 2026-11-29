@@ -15,6 +15,7 @@ pub mod budget;
 pub mod changes_card;
 pub mod chrome;
 pub mod clone_dialog;
+pub mod bots;
 pub mod command_palette;
 pub mod composer;
 pub mod context_popover;

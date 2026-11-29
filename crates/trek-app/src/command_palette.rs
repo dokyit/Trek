@@ -45,6 +45,7 @@ enum Action {
     BasecampRange(trek_core::basecamp::Range),
     Notes,
     Study,
+    Bots,
     NewChat,
     Glass(bool),
     Settings(SettingsPage),
@@ -1185,6 +1186,15 @@ impl CommandPalette {
         add(
             Entry::new(
                 c,
+                icon(Icon::new(crate::assets::Lucide::Bot)),
+                "Bots",
+                Action::Bots,
+            ),
+            "bot telegram manus openai grok xai agent assistant routine schedule",
+        );
+        add(
+            Entry::new(
+                c,
                 icon(Icon::new(crate::assets::Lucide::MessageSquarePlus)),
                 "New thread without a project",
                 Action::NewChat,
@@ -1672,6 +1682,7 @@ impl CommandPalette {
             }
             Action::Notes => ws.update(cx, |ws, cx| ws.navigate(Route::Notes, cx)),
             Action::Study => ws.update(cx, |ws, cx| ws.navigate(Route::Study, cx)),
+            Action::Bots => ws.update(cx, |ws, cx| ws.open_bots(cx)),
             Action::Onboarding => ws.update(cx, |ws, cx| ws.open_onboarding(None, cx)),
             Action::BackgroundUse => {
                 let b = ws.read(cx).background_use.clone();
