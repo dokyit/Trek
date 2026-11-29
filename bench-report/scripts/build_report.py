@@ -90,8 +90,16 @@ trek_idle = perf.get("idle", {}).get("100_threads", {})
 trek_launch = perf.get("launch", {})
 
 
-def perf_rows(key, trek_value, trek_note):
-    rows = [(f"Trek (main)", trek_value, trek_note)]
+def g0(d, *ks):
+    for k in ks:
+        if not isinstance(d, dict):
+            return None
+        d = d.get(k)
+    return d
+
+
+def perf_rows(key, trek_value, trek_note, v71=None):
+    rows = [("Trek 0.4.72", trek_value, trek_note)] + ([("Trek 0.4.71 (today)", v71, "same method, minutes apart")] if v71 is not None else [])
     for a in APP_ORDER:
         v = med(a, key)
         if v is not None:
@@ -102,14 +110,14 @@ def perf_rows(key, trek_value, trek_note):
 baseline_launch = [med(a, "launch_ms") for a in apps if "baseline" in a and med(a, "launch_ms")]
 ls_floor = min(baseline_launch) if baseline_launch else None
 
-chart_mem = hbar(perf_rows("footprint_mb", trek_idle.get("footprint_mb"), "100 threads, empty profile")
+chart_mem = hbar(perf_rows("footprint_mb", trek_idle.get("footprint_mb"), "100 threads, empty profile", g0(perf71, "idle", "100_threads", "footprint_mb"))
                  + ([("Trek (owner's, real use)", real.get("trek_main_footprint_mb"), "4.7 h, 782 threads, 37 tabs")] if real else []),
                  "Memory at idle, all of the app's processes (footprint, MB; lower is better)", " MB",
                  note="Competitors: the owner's own profile as installed, 25 s after launch, summed over every process the app is "
                       "responsible for (renderers, GPU, helpers, any agent server it starts at launch), median of 3. Trek: an isolated "
                       "profile with 100 seeded threads, no agent running (docs/PERFORMANCE.md method). The owner's real Trek after 4 h 41 m "
                       f"with 782 threads: {real.get('trek_main_footprint_mb', '–')} MB.")
-chart_launch = hbar(perf_rows("launch_ms", trek_launch.get("warm_100_threads_ms"), "spawn to first frame"),
+chart_launch = hbar(perf_rows("launch_ms", trek_launch.get("warm_100_threads_ms"), "spawn to first frame", g0(perf71, "launch", "warm_100_threads_ms")),
                     "Launch to first window (ms; lower is better)", " ms",
                     note="Competitors: `open -g` to the first on-screen window, median of 3 warm launches. Trek: process spawn to its first "
                          "painted frame (no Launch Services). " + (f"The `open -g` path itself costs at least {fmt(ls_floor)} ms "
@@ -118,8 +126,8 @@ chart_cpu = hbar(perf_rows("idle_cpu_pct", trek_idle.get("cpu_percent"), "window
                  "CPU while idle (% of one core; lower is better)", "%", digits=2,
                  note="Competitors: 30 s, 25 s after launch, window launched in the background (may be partly visible). Trek: 60 s, window "
                       "behind others (macOS stops drawing it), so Trek's figure is a best case; on screen it measured 0.13–0.20% in docs/PERFORMANCE.md.")
-chart_proc = hbar(perf_rows("processes", 1, "+ about 6 per agent session"), "Processes at idle (lower is better)", "",
-                  note="Trek runs one process until a thread starts; each Claude Code session then adds the CLI (≈255 MB) and Trek's MCP helpers (≈2 MB each).")
+chart_proc = hbar(perf_rows("processes", 1, "+ about 6 per live agent session"), "Processes at idle (lower is better)", "",
+                  note="Trek runs one process until a thread starts; a Claude Code session then adds the CLI (≈150–255 MB) and Trek's MCP helpers (≈2 MB each). Since 0.4.72 they end once the thread has been idle for 90 s.")
 
 # ADEMark published (their machine), for context
 def ade_val(row, col):
@@ -442,15 +450,15 @@ _s50b, _s50n = g(swarm_b, "stream-50") or {}, g(swarm, "stream-50") or {}
 _a_rank = lambda d, L: (d.get("ranking") or []).index(L) + 1 if L in (d.get("ranking") or []) else None
 CHANGES = [
     ("Idle footprint, 100 threads", fmt(g(perf_before, "idle", "100_threads", "footprint_mb"), " MB") + f" (27 Nov); {fmt(g(perf71, 'idle', '100_threads', 'footprint_mb'), ' MB')} today",
-     fmt(g(perf72, "idle", "100_threads", "footprint_mb"), " MB"), pct(g(perf71, "idle", "100_threads", "footprint_mb"), g(perf72, "idle", "100_threads", "footprint_mb")), "Same within a few MB; run to run varies by about 6 MB"),
+     fmt(g(perf72, "idle", "100_threads", "footprint_mb"), " MB"), pct(g(perf71, "idle", "100_threads", "footprint_mb"), g(perf72, "idle", "100_threads", "footprint_mb")), f"The same within noise: the 0.4.71 build read {fmt(g(perf71, 'idle', '10_threads', 'footprint_mb'), ' MB')} with 10 threads and {fmt(g(perf71, 'idle', '100_threads', 'footprint_mb'), ' MB')} with 100"),
     ("Warm launch to first frame, 100 threads", fmt(g(perf_before, "launch", "warm_100_threads_ms"), " ms") + f" (27 Nov); {fmt(g(perf71, 'launch', 'warm_100_threads_ms'), ' ms')} today",
-     fmt(g(perf72, "launch", "warm_100_threads_ms"), " ms"), pct(g(perf71, "launch", "warm_100_threads_ms"), g(perf72, "launch", "warm_100_threads_ms")), "Both builds measured today, minutes apart"),
+     fmt(g(perf72, "launch", "warm_100_threads_ms"), " ms"), pct(g(perf71, "launch", "warm_100_threads_ms"), g(perf72, "launch", "warm_100_threads_ms")), "Both builds today, minutes apart: 0.4.72 is about 10 ms slower to its first frame"),
     ("Idle CPU", fmt(g(perf71, "idle", "100_threads", "cpu_percent"), "%", 2), fmt(g(perf72, "idle", "100_threads", "cpu_percent"), "%", 2), "", ""),
     ("Streaming a 2-minute answer, CPU (mean of 4 back-to-back pairs)", fmt(_pmean.get("0.4.71"), "%", 1) + f" (27 Nov, one run: {fmt(g(perf_before, 'stream', 'cpu_percent'), '%', 1)})",
      fmt(_pmean.get("0.4.72"), "%", 1), pct(_pmean.get("0.4.71"), _pmean.get("0.4.72")),
      f"PR 119's frame pacing: {(_pframes.get('0.4.72') or ['–'])[0]} frames in 3 s against {(_pframes.get('0.4.71') or ['–'])[0]}; per pair {', '.join(f'{x:+.1f}' for x in _pdiff)} points"),
     ("10,000 threads: launch / footprint", f"{fmt(g(thr_b, '10000', 'launch_ms'), ' ms')} / {fmt(g(thr_b, '10000', 'footprint_mb'), ' MB')}", f"{fmt(g(thr, '10000', 'launch_ms'), ' ms')} / {fmt(g(thr, '10000', 'footprint_mb'), ' MB')}",
-     pct(g(thr_b, "10000", "launch_ms"), g(thr, "10000", "launch_ms")), ""),
+     pct(g(thr_b, "10000", "launch_ms"), g(thr, "10000", "launch_ms")), f"Launch measured at load {fmt(g(thr, '10000', 'load'), '', 1)} against {fmt(g(thr_b, '10000', 'load'), '', 1)}; footprint −{fmt((g(thr_b, '10000', 'footprint_mb') or 0) - (g(thr, '10000', 'footprint_mb') or 0), ' MB')}"),
     ("200 Browser tabs, as opened", f"{fmt(_t200b.get('total_footprint_mb'), ' MB')} in {_t200b.get('webkit_processes', '–')} WebKit processes", f"{fmt(_t200n.get('total_footprint_mb'), ' MB')} in {_t200n.get('webkit_processes', '–')}",
      pct(_t200b.get("total_footprint_mb"), _t200n.get("total_footprint_mb")), ""),
     ("200 Browser tabs, after 10 minutes idle", f"{fmt(_t200b.get('total_footprint_mb'), ' MB')} (nothing suspended)", (f"{fmt(g(_t200n, 'after_idle', 'total_footprint_mb'), ' MB')} in {g(_t200n, 'after_idle', 'webkit_processes')} WebKit processes" if _t200n.get("after_idle") else "–"),

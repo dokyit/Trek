@@ -1,0 +1,128 @@
+{
+ "cap_s": 1500,
+ "model": "deepseek/deepseek-v4-flash via OpenRouter",
+ "runs": [
+  {
+   "task": "cargo-flight-dispatch",
+   "harness": "nop",
+   "wall_s": 45,
+   "load_before": 7.84,
+   "rc": 0,
+   "reward": 0.0,
+   "exception": "",
+   "tests": "18/40",
+   "tokens_in": null,
+   "tokens_out": null,
+   "agent_secs": 0
+  },
+  {
+   "task": "cargo-flight-dispatch",
+   "harness": "trek-direct",
+   "wall_s": 312,
+   "load_before": 7.84,
+   "rc": 0,
+   "reward": 0.0,
+   "exception": "",
+   "tests": "35/40",
+   "tokens_in": 2485458,
+   "tokens_out": 68795,
+   "agent_secs": 245
+  },
+  {
+   "task": "cargo-flight-dispatch",
+   "harness": "opencode",
+   "wall_s": 464,
+   "load_before": 6.44,
+   "rc": 0,
+   "reward": 0.0,
+   "exception": "",
+   "tests": "26/40",
+   "tokens_in": 627495,
+   "tokens_out": 6184,
+   "agent_secs": 243
+  },
+  {
+   "task": "cargo-flight-dispatch",
+   "harness": "droid",
+   "wall_s": 270,
+   "load_before": 10.71,
+   "rc": 0,
+   "reward": 0.0,
+   "exception": "",
+   "tests": "28/40",
+   "tokens_in": 1597771,
+   "tokens_out": 39910,
+   "agent_secs": 155
+  },
+  {
+   "task": "cargo-flight-dispatch",
+   "harness": "claude-code",
+   "wall_s": 381,
+   "load_before": 5.94,
+   "rc": 0,
+   "reward": null,
+   "exception": "AgentSetupTimeoutError: Agent setup timed out after 360.0 seconds",
+   "tokens_in": null,
+   "tokens_out": null
+  },
+  {
+   "task": "cargo-flight-dispatch",
+   "harness": "codex",
+   "wall_s": 821,
+   "load_before": 12.46,
+   "rc": 0,
+   "reward": 0.0,
+   "exception": "",
+   "tests": "26/40",
+   "tokens_in": 1246178,
+   "tokens_out": 100517,
+   "agent_secs": 417
+  },
+  {
+   "task": "production-planning",
+   "harness": "nop",
+   "wall_s": 36,
+   "load_before": 11.89,
+   "rc": 0,
+   "reward": 0.0,
+   "exception": "",
+   "tests": "1/20",
+   "tokens_in": null,
+   "tokens_out": null,
+   "agent_secs": 0
+  },
+  {
+   "task": "production-planning",
+   "harness": "droid",
+   "wall_s": 399,
+   "load_before": 11.63,
+   "rc": 0,
+   "reward": 0.0,
+   "exception": "",
+   "tests": "13/20",
+   "tokens_in": 7015841,
+   "tokens_out": 102287,
+   "agent_secs": 343
+  },
+  {
+   "task": "production-planning",
+   "harness": "opencode",
+   "wall_s": 437,
+   "load_before": 11.89,
+   "rc": 0,
+   "reward": 0.0,
+   "exception": "",
+   "tests": "11/20",
+   "tokens_in": 4912122,
+   "tokens_out": 58781,
+   "agent_secs": 244
+  }
+ ],
+ "spend_start": {
+  "balance": 10.192484112000002,
+  "key_limit_remaining": 10.970983237999999,
+  "key_usage": 23.029016762,
+  "at": "2026-11-29 13:42"
+ },
+ "spent_usd": 0.277
+}
