@@ -294,10 +294,9 @@ nonisolated struct LookColors {
 
         var color: Color {
             let p = self
-            return Color(uiColor: UIColor { tc in
-                let dark = tc.userInterfaceStyle == .dark
-                return UIColor(hex: dark ? p.dark : p.light).withAlphaComponent(dark ? p.darkAlpha : p.lightAlpha)
-            })
+            return .dynamic { dark in
+                UIColor(hex: dark ? p.dark : p.light).withAlphaComponent(dark ? p.darkAlpha : p.lightAlpha)
+            }
         }
     }
 

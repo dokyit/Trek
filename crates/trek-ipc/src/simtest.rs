@@ -132,7 +132,10 @@ impl TestRun {
     /// Read one line of `xcodebuild test` output.
     pub fn feed(&mut self, line: &str) {
         let line = line.trim_end_matches('\r');
-        let t = line.trim();
+        // Swift Testing's lines can come with zero-width spaces ahead of them (`\u{200B}✔ Test …`)
+        // where its output meets the app's own on the same stream; `trim` keeps those.
+        let t =
+            line.trim_matches(|c: char| c.is_whitespace() || matches!(c, '\u{200B}' | '\u{FEFF}'));
         if t.is_empty() {
             return;
         }
@@ -344,6 +347,13 @@ impl TestRun {
         .find_map(|p| t.strip_prefix(p)) else {
             return false;
         };
+        // One argument of a parameterized test (`◇ Test case passing 1 argument id → "x" to
+        // name(id:) started.`): it never says it passed. Its test's own lines carry the outcome,
+        // its issues included.
+        if rest.starts_with("case passing ") {
+            self.start_testing();
+            return true;
+        }
         let Some(end) = rest
             .find(") ")
             .or_else(|| rest.strip_suffix(')').map(|r| r.len()))
@@ -351,7 +361,15 @@ impl TestRun {
             return false;
         };
         let name = rest[..=end].to_string();
-        let outcome = rest[end + 1..].trim();
+        let mut outcome = rest[end + 1..].trim();
+        // A parameterized test ends `… name(id:) with 3 test cases passed after 0.2 seconds.`
+        if let Some(after) = outcome.strip_prefix("with ")
+            && let Some((_, o)) = after
+                .split_once(" test cases ")
+                .or_else(|| after.split_once(" test case "))
+        {
+            outcome = o;
+        }
         self.start_testing();
         let case = self.upsert("", &name);
         if outcome.starts_with("started") {
@@ -560,6 +578,20 @@ Test Case '-[SampleTests.SlowTests testWaitsABit]' started.
             Some("Expectation failed: (sum(1, 1) → 2) == 3")
         );
         assert_eq!(run.cases[2].seconds, Some(0.003));
+    }
+
+    #[test]
+    fn parameterized_cases_and_zero_width_prefixes() {
+        let mut run = TestRun::new("App");
+        run.feed("◇ Test theBuiltIns(id:) started.");
+        run.feed("◇ Test case passing 1 argument id → \"journal\" to theBuiltIns(id:) started.");
+        run.feed("◇ Test case passing 1 argument id → \"console\" to theBuiltIns(id:) started.");
+        run.feed("◇ Test aNewerMac() started.");
+        run.feed("\u{200B}\u{200B}✔ Test aNewerMac() passed after 12.345 seconds.");
+        run.feed("\u{200B}✔ Test theBuiltIns(id:) with 2 test cases passed after 0.2 seconds.");
+        run.finish(true);
+        assert_eq!(run.counts(), (2, 0, 0), "{}", run.report());
+        assert_eq!(run.cases[1].seconds, Some(12.345));
     }
 
     #[test]
