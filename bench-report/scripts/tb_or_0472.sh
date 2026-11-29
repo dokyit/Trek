@@ -15,7 +15,7 @@ OPENROUTER_API_KEY=$(cat ~/.trek-bench/openrouter.key) LITELLM_MASTER_KEY="sk-$K
 echo $! > "$S/litellm.pid"
 for i in $(seq 1 90); do curl -s -m 3 127.0.0.1:4300/health/liveliness > /dev/null && break; sleep 5; done
 echo "proxy up: $(curl -s -m 3 127.0.0.1:4300/health/liveliness)"
-MIN_FREE_GB=40 CAP_USD="$CAP" PROXY_KEY_FILE="$S/proxy-key-file" TREK_BENCH="$S/bin/trek-bench-0472" \
+MAX_LOAD=5 MIN_FREE_GB=40 CAP_USD="$CAP" PROXY_KEY_FILE="$S/proxy-key-file" TREK_BENCH="$S/bin/trek-bench-0472" \
   python3 -I "$HERE/tb_or.py" "$S/tb/terminal-bench-cpu-only" ~/Developer/trek-bench-study/jobs-or-2026-11-29 "$R/tb-openrouter-0472.json"
 echo "tb done $(date) load $(sysctl -n vm.loadavg)"
 kill "$(cat "$S/litellm.pid")" 2>/dev/null; lsof -ti tcp:4300 | xargs kill 2>/dev/null

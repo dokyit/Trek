@@ -66,6 +66,21 @@ design_a72 = load("design-blind-a-0472.json", {})
 design_b72 = load("design-blind-b-0472.json", {})
 pairs = load("stream-pairs.json", {})
 apps_old = load("apps-2026-11-27.json", {})
+# The head-to-head compares only tasks every harness and the untouched baseline finished with a
+# verdict in the 29 Nov run (a spend-guard stop or an unrepaired setup failure leaves a task out),
+# and 27 Nov's numbers are taken over the same tasks.
+_H6 = {"nop", "trek-direct", "opencode", "droid", "claude-code", "codex"}
+if tbo72.get("runs"):
+    _done = {}
+    for _r in tbo72["runs"]:
+        if _r.get("tests"):
+            _done.setdefault(_r["task"], set()).add(_r["harness"])
+    TB_TASKS = [t for t in dict.fromkeys(r["task"] for r in tbo72["runs"]) if _done.get(t, set()) >= _H6]
+    TB_LEFT_OUT = [t for t in dict.fromkeys(r["task"] for r in tbo72["runs"]) if t not in TB_TASKS]
+    tbo72 = {**tbo72, "runs": [r for r in tbo72["runs"] if r["task"] in TB_TASKS]}
+    tbo = {**tbo, "runs": [r for r in tbo.get("runs", []) if r["task"] in TB_TASKS]}
+else:
+    TB_TASKS, TB_LEFT_OUT = [], []
 perf_before, stress_before, real10_before, tokens_before, tbo_before = perf, stress, real10, tokens, tbo
 design_a_before, design_b_before = design_a, design_b
 perf = perf72 or perf

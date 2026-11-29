@@ -56,17 +56,6 @@
   },
   {
    "task": "cargo-flight-dispatch",
-   "harness": "claude-code",
-   "wall_s": 381,
-   "load_before": 5.94,
-   "rc": 0,
-   "reward": null,
-   "exception": "AgentSetupTimeoutError: Agent setup timed out after 360.0 seconds",
-   "tokens_in": null,
-   "tokens_out": null
-  },
-  {
-   "task": "cargo-flight-dispatch",
    "harness": "codex",
    "wall_s": 821,
    "load_before": 12.46,
@@ -116,6 +105,253 @@
    "tokens_in": 4912122,
    "tokens_out": 58781,
    "agent_secs": 244
+  },
+  {
+   "task": "production-planning",
+   "harness": "claude-code",
+   "wall_s": 1329,
+   "load_before": 4.36,
+   "rc": 0,
+   "reward": 0.0,
+   "exception": "",
+   "tests": "2/20",
+   "tokens_in": 21666643,
+   "tokens_out": 185632,
+   "agent_secs": 726
+  },
+  {
+   "task": "production-planning",
+   "harness": "codex",
+   "wall_s": 1745,
+   "load_before": 4.36,
+   "rc": 0,
+   "reward": 0.0,
+   "exception": "AgentTimeoutError: Agent execution timed out after 1499.9904 seconds",
+   "tests": "16/20",
+   "tokens_in": 1538267,
+   "tokens_out": 120917,
+   "agent_secs": 1502
+  },
+  {
+   "task": "production-planning",
+   "harness": "trek-direct",
+   "wall_s": 470,
+   "load_before": 562.58,
+   "rc": 0,
+   "reward": 0.0,
+   "exception": "",
+   "tests": "12/20",
+   "tokens_in": 1965088,
+   "tokens_out": 37058,
+   "agent_secs": 413
+  },
+  {
+   "task": "foodstuff-beta-activity",
+   "harness": "nop",
+   "wall_s": 63,
+   "load_before": 64.21,
+   "rc": 0,
+   "reward": 0.0,
+   "exception": "",
+   "tests": "0/13",
+   "tokens_in": null,
+   "tokens_out": null,
+   "agent_secs": 0
+  },
+  {
+   "task": "foodstuff-beta-activity",
+   "harness": "droid",
+   "wall_s": 290,
+   "load_before": 64.21,
+   "rc": 0,
+   "reward": 0.0,
+   "exception": "",
+   "tests": "10/13",
+   "tokens_in": 552723,
+   "tokens_out": 57965,
+   "agent_secs": 214
+  },
+  {
+   "task": "foodstuff-beta-activity",
+   "harness": "claude-code",
+   "wall_s": 865,
+   "load_before": 50.31,
+   "rc": 0,
+   "reward": 0.0,
+   "exception": "",
+   "tests": "8/13",
+   "tokens_in": 606780,
+   "tokens_out": 44554,
+   "agent_secs": 479
+  },
+  {
+   "task": "foodstuff-beta-activity",
+   "harness": "trek-direct",
+   "wall_s": 329,
+   "load_before": 84.95,
+   "rc": 0,
+   "reward": 0.0,
+   "exception": "",
+   "tests": "11/13",
+   "tokens_in": 174471,
+   "tokens_out": 28554,
+   "agent_secs": 287
+  },
+  {
+   "task": "foodstuff-beta-activity",
+   "harness": "opencode",
+   "wall_s": 503,
+   "load_before": 31.43,
+   "rc": 0,
+   "reward": 0.0,
+   "exception": "",
+   "tests": "10/13",
+   "tokens_in": 168023,
+   "tokens_out": 10243,
+   "agent_secs": 170
+  },
+  {
+   "task": "risk-scorer-replay",
+   "harness": "nop",
+   "wall_s": 64,
+   "load_before": 11.77,
+   "rc": 0,
+   "reward": 0.0,
+   "exception": "",
+   "tests": "2/5",
+   "tokens_in": null,
+   "tokens_out": null,
+   "agent_secs": 0
+  },
+  {
+   "task": "risk-scorer-replay",
+   "harness": "droid",
+   "wall_s": 633,
+   "load_before": 42.7,
+   "rc": 0,
+   "reward": 0.0,
+   "exception": "",
+   "tests": "2/5",
+   "tokens_in": 10898511,
+   "tokens_out": 139228,
+   "agent_secs": 524
+  },
+  {
+   "task": "risk-scorer-replay",
+   "harness": "trek-direct",
+   "wall_s": 1571,
+   "load_before": 38.19,
+   "rc": 0,
+   "reward": 0.0,
+   "exception": "AgentTimeoutError: Agent execution timed out after 1499.9904 seconds",
+   "tests": "2/5",
+   "tokens_in": null,
+   "tokens_out": null,
+   "agent_secs": 1500
+  },
+  {
+   "task": "cargo-flight-dispatch",
+   "harness": "claude-code",
+   "wall_s": 641,
+   "load_before": 4.16,
+   "rc": 0,
+   "reward": 0.0,
+   "exception": "",
+   "tests": "33/40",
+   "tokens_in": 2457494,
+   "tokens_out": 58658,
+   "agent_secs": 484
+  },
+  {
+   "task": "foodstuff-beta-activity",
+   "harness": "codex",
+   "wall_s": 838,
+   "load_before": 4.26,
+   "rc": 0,
+   "reward": 0.0,
+   "exception": "",
+   "tests": "10/13",
+   "tokens_in": 306806,
+   "tokens_out": 69750,
+   "agent_secs": 678
+  },
+  {
+   "task": "risk-scorer-replay",
+   "harness": "claude-code",
+   "wall_s": 824,
+   "load_before": 4.75,
+   "rc": 0,
+   "reward": 0.0,
+   "exception": "",
+   "tests": "2/5",
+   "tokens_in": 13305357,
+   "tokens_out": 150612,
+   "agent_secs": 630
+  },
+  {
+   "task": "risk-scorer-replay",
+   "harness": "codex",
+   "wall_s": 1697,
+   "load_before": 4.75,
+   "rc": 0,
+   "reward": 0.0,
+   "exception": "AgentTimeoutError: Agent execution timed out after 1499.9904 seconds",
+   "tests": "2/5",
+   "tokens_in": 8327887,
+   "tokens_out": 284897,
+   "agent_secs": 1500
+  },
+  {
+   "task": "risk-scorer-replay",
+   "harness": "opencode",
+   "wall_s": 1662,
+   "load_before": 4.02,
+   "rc": 0,
+   "reward": 0.0,
+   "exception": "AgentTimeoutError: Agent execution timed out after 1499.9904 seconds",
+   "tests": "2/5",
+   "tokens_in": 3574308,
+   "tokens_out": 61254,
+   "agent_secs": 1500
+  },
+  {
+   "task": "photonic-waveguide-routing",
+   "harness": "nop",
+   "wall_s": 95,
+   "load_before": 2.21,
+   "rc": 0,
+   "reward": 0.0,
+   "exception": "",
+   "tests": "12/14",
+   "tokens_in": null,
+   "tokens_out": null,
+   "agent_secs": 0
+  },
+  {
+   "task": "photonic-waveguide-routing",
+   "harness": "trek-direct",
+   "wall_s": 1592,
+   "load_before": 3.79,
+   "rc": 0,
+   "reward": 0.0,
+   "exception": "AgentTimeoutError: Agent execution timed out after 1499.9904 seconds",
+   "tests": "12/14",
+   "tokens_in": null,
+   "tokens_out": null,
+   "agent_secs": 1500
+  },
+  {
+   "task": "photonic-waveguide-routing",
+   "harness": "codex",
+   "wall_s": 1842,
+   "load_before": 2.21,
+   "rc": 0,
+   "reward": 0.0,
+   "exception": "AgentTimeoutError: Agent execution timed out after 1499.9904 seconds",
+   "tests": "12/14",
+   "tokens_in": 895935,
+   "tokens_out": 357985,
+   "agent_secs": 1501
   }
  ],
  "spend_start": {
@@ -124,5 +360,88 @@
   "key_usage": 23.029016762,
   "at": "2026-11-29 13:42"
  },
- "spent_usd": 0.277
+ "spent_usd": 2.676,
+ "reruns": [
+  {
+   "task": "cargo-flight-dispatch",
+   "harness": "claude-code",
+   "why": "Harbor's in-container install failed (setup timeout at 360 s, or apt-get exit 100) under a machine load of 6-65 from other work; the agent never ran",
+   "first_attempt": {
+    "task": "cargo-flight-dispatch",
+    "harness": "claude-code",
+    "wall_s": 381,
+    "load_before": 5.94,
+    "rc": 0,
+    "reward": null,
+    "exception": "AgentSetupTimeoutError: Agent setup timed out after 360.0 seconds",
+    "tokens_in": null,
+    "tokens_out": null
+   }
+  },
+  {
+   "task": "foodstuff-beta-activity",
+   "harness": "codex",
+   "why": "Harbor's in-container install failed (setup timeout at 360 s, or apt-get exit 100) under a machine load of 6-65 from other work; the agent never ran",
+   "first_attempt": {
+    "task": "foodstuff-beta-activity",
+    "harness": "codex",
+    "wall_s": 385,
+    "load_before": 54.69,
+    "rc": 0,
+    "reward": null,
+    "exception": "AgentSetupTimeoutError: Agent setup timed out after 360.0 seconds",
+    "tokens_in": null,
+    "tokens_out": null
+   }
+  },
+  {
+   "task": "risk-scorer-replay",
+   "harness": "claude-code",
+   "why": "Harbor's in-container install failed (setup timeout at 360 s, or apt-get exit 100) under a machine load of 6-65 from other work; the agent never ran",
+   "first_attempt": {
+    "task": "risk-scorer-replay",
+    "harness": "claude-code",
+    "wall_s": 314,
+    "load_before": 11.77,
+    "rc": 0,
+    "reward": null,
+    "exception": "NonZeroAgentExitCodeError: Command failed (exit 100): apt-get update && apt-get install -y curl nodejs npm procps\nstdout: Get:1 http://deb.debian.org/debian bookworm InRelease [151 kB]\nGet:2 http://deb.debian.org/debian bookwor",
+    "tokens_in": null,
+    "tokens_out": null
+   }
+  },
+  {
+   "task": "risk-scorer-replay",
+   "harness": "codex",
+   "why": "Harbor's in-container install failed (setup timeout at 360 s, or apt-get exit 100) under a machine load of 6-65 from other work; the agent never ran",
+   "first_attempt": {
+    "task": "risk-scorer-replay",
+    "harness": "codex",
+    "wall_s": 385,
+    "load_before": 32.64,
+    "rc": 0,
+    "reward": null,
+    "exception": "AgentSetupTimeoutError: Agent setup timed out after 360.0 seconds",
+    "tokens_in": null,
+    "tokens_out": null
+   }
+  },
+  {
+   "task": "risk-scorer-replay",
+   "harness": "opencode",
+   "why": "Harbor's in-container install failed (setup timeout at 360 s, or apt-get exit 100) under a machine load of 6-65 from other work; the agent never ran",
+   "first_attempt": {
+    "task": "risk-scorer-replay",
+    "harness": "opencode",
+    "wall_s": 390,
+    "load_before": 29.46,
+    "rc": 0,
+    "reward": null,
+    "exception": "AgentSetupTimeoutError: Agent setup timed out after 360.0 seconds",
+    "tokens_in": null,
+    "tokens_out": null
+   }
+  }
+ ],
+ "note_29nov": "Tasks 1-4 ran before the runner waited for a quiet machine (loads 4-563, Trek itself restarted mid-run); from task 5 each task waits for a 1-minute load under 5 and 40 GB free. Failed installs were moved to 'reruns' and run again under the same rules."
 }

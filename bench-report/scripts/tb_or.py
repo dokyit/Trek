@@ -142,6 +142,18 @@ def main():
         for i, task in enumerate(TASKS):
             if stop.is_set():
                 break
+            # 29 Nov: wait, as every other measurement does, for a 1-minute load under MAX_LOAD and
+            # MIN_FREE_GB of free disk before a task starts. Under a load of 40-150 from other work,
+            # Harbor's in-container installs (OpenCode, Codex, Claude Code) hit its 360 s setup
+            # limit while Trek's adapter, which installs nothing, didn't: a bias, not a result.
+            waited = 0
+            while waited < int(os.environ.get("MAX_WAIT", "7200")) and (
+                    load() >= float(os.environ.get("MAX_LOAD", "1e9"))
+                    or __import__("shutil").disk_usage("/").free / 1e9 < float(os.environ.get("MIN_FREE_GB", "30"))):
+                time.sleep(30)
+                waited += 30
+            if waited:
+                print(f"before {task}: waited {waited} s for load and disk", flush=True)
             free_gb = __import__("shutil").disk_usage("/").free / 1e9
             if free_gb < float(os.environ.get("MIN_FREE_GB", "30")):  # the night of 27-28 Nov a full disk killed the run mid-task
                 res["stopped_by_guard"] = f"before {task}: only {free_gb:.0f} GB free"
