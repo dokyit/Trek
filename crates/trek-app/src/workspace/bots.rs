@@ -750,6 +750,86 @@ impl Workspace {
         }
     }
 
+    /// The capture build's sample bots (`bots demo` in the shot driver): one of each kind, with
+    /// conversations, none with a credential, so nothing reaches a platform.
+    #[cfg(feature = "shots")]
+    pub fn bots_demo(&mut self, cx: &mut Context<Self>) {
+        self.bots_ensure(cx);
+        let now = now_ms();
+        let min = 60_000;
+        let msg = |id: &str, conv: &str, author: Author, text: &str, at: i64| Message {
+            id: id.into(),
+            conversation: conv.into(),
+            author,
+            text: text.into(),
+            at,
+            attachments: vec![],
+        };
+        let mut scout = Bot::new(Platform::Trek, "Scout");
+        scout.trek = Some(TrekBot {
+            role: "Release scout".into(),
+            instructions: "Read the changelogs of the repos I star. Say what changed in five bullets or fewer.".into(),
+            schedule: Some(bots::Schedule::Weekday { hour: 8, minute: 30 }),
+            routine: "Check what shipped since yesterday and summarise it.".into(),
+            ..Default::default()
+        });
+        scout.detail = "Release scout".into();
+        let mut helper = Bot::new(Platform::Telegram, "Trek Helper");
+        helper.remote_id = Some("7712345678".into());
+        helper.detail = "@trek_helper_bot".into();
+        helper.config.description = Some("Answers questions about Trek's beta.".into());
+        helper.config.commands = Some("start - Say hello\nbeta - When the next beta ships".into());
+        let mut cue = Bot::new(Platform::Manus, "Cue");
+        cue.remote_id = Some("agt_demo".into());
+        cue.conversation = Some("task_demo".into());
+        cue.detail = "Personal agent".into();
+        let mut writer = Bot::new(Platform::Openai, "Writer");
+        writer.detail = "gpt-5.5".into();
+        writer.config.model = Some("gpt-5.5".into());
+        writer.config.instructions = Some("Write short, plain answers.".into());
+        let mut brief = Bot::new(Platform::GrokBot, "Lead: morning brief");
+        brief.endpoint = Some("https://api.x.ai/hooks/routine/demo".into());
+        let mut gateway = Bot::new(Platform::Custom, "OpenClaw main");
+        gateway.endpoint = Some("http://127.0.0.1:18789/v1".into());
+        gateway.remote_id = Some("openclaw/main".into());
+        gateway.detail = "openclaw/main".into();
+        gateway.paused = true;
+        let logs = [
+            (&helper.id, vec![
+                msg("1", "77", Author::Person("Ana Lima".into()), "Hi! Is the beta build out yet?", now - 42 * min),
+                msg("2", "77", Author::You, "Tomorrow morning. I'll post the link here.", now - 40 * min),
+                msg("3", "77", Author::Person("Ana Lima".into()), "Great. Does it fix the sidebar flicker on Windows?", now - 3 * min),
+                msg("4", "-100", Author::Person("Bo".into()), "/beta", now - 300 * min),
+            ]),
+            (&cue.id, vec![
+                msg("e1", "task_demo", Author::You, "Find three quiet cafés near the office with Wi-Fi.", now - 26 * min),
+                msg("e2", "task_demo", Author::Bot, "Here are three: Linden (opens 7:30, fast Wi-Fi), Ostro (quiet upstairs), and Field Notes (long tables, plugs at every seat).", now - 22 * min),
+            ]),
+            (&writer.id, vec![
+                msg("r1:in", "c1", Author::You, "Shorten this: our release moves to Thursday because the signing step failed.", now - 90 * min),
+                msg("r1", "c1", Author::Bot, "The release moves to Thursday: signing failed.", now - 89 * min),
+            ]),
+        ];
+        for (id, messages) in logs {
+            let log = self.bot_log_mut(id);
+            log.add_messages(messages);
+            log.note("Added from its platform", false);
+        }
+        let ids = [&scout.id, &brief.id, &gateway.id];
+        for id in ids {
+            self.bot_log_mut(id).note("Added", false);
+        }
+        self.bots.working.insert(cue.id.clone());
+        self.bots.selected = Some(helper.id.clone());
+        self.bots.bots = vec![scout, helper, cue, writer, brief, gateway];
+        self.bots_save();
+        for b in self.bots.bots.clone() {
+            self.bot_log_save(&b.id);
+        }
+        self.navigate(Route::Bots, cx);
+        cx.notify();
+    }
+
     /// A bot's messages in `conversation`, oldest first.
     pub fn bot_messages(&self, id: &str, conversation: &str) -> Vec<Message> {
         self.bots

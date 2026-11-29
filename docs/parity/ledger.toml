@@ -2187,6 +2187,18 @@ how = { macos = "The can't-be-saved test makes the notes folder read-only.", win
 tests = ["crates/trek-app/tests/notes.rs"]
 
 [[feature]]
+id = "bots"
+area = "Notes"
+what = "Bots: add bots from Telegram, Manus, OpenAI, xAI, Grok Bot routines and OpenAI-compatible endpoints, or make Trek's own; message, configure, pause, run and schedule them"
+macos = "yes"
+windows = "yes"
+linux = "yes"
+live = ["route bots", "wait 300", "bots demo", "wait 600", "count open-bots 1", "count bot-row-* 6+", "count bots-needing-you 1", "count bot-composer 1"]
+how = { macos = "Credentials in the login keychain.", windows = "Credentials in Credential Manager (`keychain`).", linux = "Credentials in the Secret Service (`keychain`)." }
+code = ["crates/trek-core/src/bots/mod.rs", "crates/trek-app/src/bots.rs", "crates/trek-app/src/workspace/bots.rs"]
+tests = ["crates/trek-core/src/bots/telegram.rs", "crates/trek-core/src/bots/manus.rs", "crates/trek-core/src/bots/responses.rs", "crates/trek-core/src/bots/custom.rs", "crates/trek-core/src/bots/grok_bot.rs"]
+
+[[feature]]
 id = "no-runtime-to-install"
 area = "Install"
 what = "Trek starts on a computer with nothing else installed"

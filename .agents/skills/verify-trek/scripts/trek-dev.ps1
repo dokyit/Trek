@@ -28,8 +28,8 @@ $Settings = @(
     '[mobile]', 'port = 7431'
 ) -join "`n"
 $Tools = @('git', 'explorer', 'terminal', 'browser', 'sidechat', 'simulator', 'iphone')
-$BasicRoutes = @('draft', 'no-project', 'basecamp', 'notes', 'study', 'appearance', 'first', 'onboarding')
-$ControlVerbs = @('plugin', 'plugin-keys', 'browser', 'range', 'settled', 'glass', 'background', 'tint', 'theme', 'look', 'pace', 'wait', 'new', 'diff', 'tools', 'editor', 'ide', 'artifacts', 'scroll', 'reveal', 'reveal-in', 'click', 'rclick', 'hover', 'drag', 'sidebar', 'elements', 'key', 'note', 'background-use', 'terminal', 'type', 'pair', 'limits-demo', 'accounts-demo', 'models-demo', 'sign-in-demo', 'media-demo', 'pr-demo', 'dictate', 'dictate-file', 'dictate-demo', 'onboarding', 'compact-demo', 'phone', 'pair-phone', 'pair-self', 'machine-draft', 'heic-demo', 'open-link', 'file', 'private', 'second-launch', 'keep-working', 'freeze', 'show-main', 'badge', 'count-all', 'tray', 'programs', 'programs-ended', 'console-windows', 'native', 'self-contained', 'banners', 'renders', 'within', 'banner-permission', 'file-app', 'programs-stop', 'signed-out', 'motion', 'cloud-file', 'bonjour', 'close-main', 'update-demo', 'resume-demo', 'secret-demo', 'approve', 'deny', 'answer', 'import-demo', 'checks-demo', 'privacy-demo')
+$BasicRoutes = @('draft', 'no-project', 'basecamp', 'notes', 'study', 'bots', 'appearance', 'first', 'onboarding')
+$ControlVerbs = @('bots', 'plugin', 'plugin-keys', 'browser', 'range', 'settled', 'glass', 'background', 'tint', 'theme', 'look', 'pace', 'wait', 'new', 'diff', 'tools', 'editor', 'ide', 'artifacts', 'scroll', 'reveal', 'reveal-in', 'click', 'rclick', 'hover', 'drag', 'sidebar', 'elements', 'key', 'note', 'background-use', 'terminal', 'type', 'pair', 'limits-demo', 'accounts-demo', 'models-demo', 'sign-in-demo', 'media-demo', 'pr-demo', 'dictate', 'dictate-file', 'dictate-demo', 'onboarding', 'compact-demo', 'phone', 'pair-phone', 'pair-self', 'machine-draft', 'heic-demo', 'open-link', 'file', 'private', 'second-launch', 'keep-working', 'freeze', 'show-main', 'badge', 'count-all', 'tray', 'programs', 'programs-ended', 'console-windows', 'native', 'self-contained', 'banners', 'renders', 'within', 'banner-permission', 'file-app', 'programs-stop', 'signed-out', 'motion', 'cloud-file', 'bonjour', 'close-main', 'update-demo', 'resume-demo', 'secret-demo', 'approve', 'deny', 'answer', 'import-demo', 'checks-demo', 'privacy-demo')
 $ValueFlags = @('--size', '--timeout', '--output', '--lines', '--grep')
 
 $script:Human = $args -contains '--human'
@@ -316,7 +316,7 @@ function Route-Line([string]$Route) {
         return "tools $tool"
     }
     if ($BasicRoutes -contains $Route -or $Route -match '^(settings|thread|title|project):') { return "route $Route" }
-    Die "Unknown route '$Route'." 'use draft, no-project, basecamp, notes, study, first, settings:<page>, tool:<name>, title:<query>, thread:<id>, or project:<path>'
+    Die "Unknown route '$Route'." 'use draft, no-project, basecamp, notes, study, bots, first, settings:<page>, tool:<name>, title:<query>, thread:<id>, or project:<path>'
 }
 function Invoke-Check([bool]$Quick) {
     $steps = [System.Collections.Generic.List[object]]::new()

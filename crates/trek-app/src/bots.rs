@@ -758,7 +758,11 @@ impl BotsView {
         let paused = bot.paused && bot.platform != Platform::Trek;
         let busy = self.workspace.read(cx).bots.busy.contains(&bot.id);
         let blocked = paused || !can_send;
-        let message = self.fields.message.view("Message");
+        let message = match &self.fields.message {
+            // Bare: the card around it is the box.
+            Field::Text(m) => Textarea::new(m).aria_label("Message").appearance(false).text_size(px(text::BODY)).into_any_element(),
+            Field::Line(m) => Input::new(m).appearance(false).into_any_element(),
+        };
         v_flex()
             .id("bot-composer")
             .test_support()
@@ -770,7 +774,7 @@ impl BotsView {
             .border_1()
             .border_color(theme.foreground.opacity(0.08))
             .bg(theme.foreground.opacity(0.02))
-            .when(paused, |el| el.child(quiet(bot.platform.pause_means(), cx)))
+            .when(paused, |el| el.child(caption(format!("This bot is paused. {}", bot.platform.pause_means()), cx)))
             .when(!self.files.is_empty(), |el| {
                 el.child(h_flex().gap(px(6.)).flex_wrap().children(self.files.iter().enumerate().map(|(i, f)| {
                     let name = f.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
@@ -975,7 +979,7 @@ impl BotsView {
                 let when = match (t.schedule, next, bot.paused) {
                     (None, _, _) => "No schedule: it runs when you message it or press Run now.".to_string(),
                     (Some(_), _, true) => "Paused: its schedule waits until you resume it.".to_string(),
-                    (Some(s), Some(n), false) => format!("{}; next run {}.", s.text(), next_words(n)),
+                    (Some(_), Some(n), false) => format!("Next run {}.", next_words(n)),
                     (Some(s), None, false) => s.text(),
                 };
                 rows.push(field_row("Schedule", self.fields.schedule.view("Schedule"), cx));
@@ -1278,6 +1282,7 @@ impl BotsView {
             .id("bot-add-flow")
             .test_support()
             .flex_1()
+            .h_full()
             .min_h_0()
             .overflow_y_scroll()
             .px(px(28.))

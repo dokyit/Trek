@@ -110,7 +110,7 @@ impl Platform {
             Platform::Xai => Some("https://console.x.ai"),
             Platform::Manus => Some("https://open.manus.ai/docs/v2/authentication"),
             Platform::GrokBot => Some("https://docs.x.ai/grok-bot/skills-routines-and-automations"),
-            Platform::Custom => Some("https://github.com/dokyit/trek/blob/main/docs/bots-research.md#custom"),
+            Platform::Custom => Some("https://github.com/dokyit/Trek/blob/main/docs/bots-research.md#custom"),
         }
     }
 
@@ -137,10 +137,10 @@ impl Platform {
     /// What Pause does here, in words.
     pub fn pause_means(self) -> &'static str {
         match self {
-            Platform::Trek => "Paused, it doesn't run on its schedule.",
-            Platform::Manus => "Pause stops its current run in Manus and Trek stops reading it; a message resumes it.",
-            Platform::Telegram => "Paused, Trek stops reading its updates. The bot keeps running wherever else it runs.",
-            _ => "Paused, Trek doesn't send to it or read it.",
+            Platform::Trek => "Pausing stops its schedule; you can still message it.",
+            Platform::Manus => "Pausing stops its current run in Manus and Trek stops reading it; a message resumes it.",
+            Platform::Telegram => "Pausing stops Trek reading its updates. The bot keeps running wherever else it runs.",
+            _ => "Pausing stops Trek sending to it or reading it.",
         }
     }
 }
