@@ -67,6 +67,7 @@ WALKER_FILES = {
     'crates/trek-palette/src/scale.rs': 'walker',
     'crates/trek-parity/src/bin/parity-live.rs': 'walker',
     'crates/trek-parity/tests/parity.rs': 'walker',
+    'crates/trek-parity/tests/google_sign_in_files.rs': 'walker',
     'crates/trek-words/src/lib.rs': 'named',
     'crates/trek-agents/src/opencode.rs': 'named',
     'crates/trek-app/src/winsys.rs': 'named',

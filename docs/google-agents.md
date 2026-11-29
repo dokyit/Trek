@@ -65,7 +65,7 @@ A *personal plan* is Antigravity (always), or Gemini CLI signed in with a Google
 | Routines or other scheduled runs | None exist on main. Any that come must call `check` with `Driver::Schedule` | — | — |
 | Several accounts, rotation | **None**: accounts exist only for Claude Code and Codex (`accounts::supported`) | — | `trek-core/src/accounts.rs` |
 | History import from `~/.gemini` | **None**: Trek imports Claude Code, Codex and OpenCode history only | — | `trek-core/src/import` |
-| Reading, copying or forwarding Google sign-in files | **Never**. A test fails if any code names one. | — | `google.rs` `no_code_reads_googles_sign_in_files` |
+| Reading, copying or forwarding Google sign-in files | **Never**. A test fails if any code names one. | — | `trek-parity/tests/google_sign_in_files.rs` `no_code_reads_googles_sign_in_files` |
 | Machines (another computer's Trek) | The other Trek applies the same checks to its own agents | Same | — |
 
 Each refusal says, in one line: who is on a personal Google plan, that Google doesn't allow the
