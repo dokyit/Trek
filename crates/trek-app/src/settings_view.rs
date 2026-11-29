@@ -1577,6 +1577,17 @@ impl SettingsView {
                                     .text_color(muted)
                                     .child(said),
                             )
+                        })
+                        // Gemini and Antigravity: who may drive them (`trek_core::google`).
+                        .when(trek_core::google::kind(&a.agent).is_some(), |el| {
+                            el.child(
+                                div()
+                                    .id(SharedString::from(format!("google-note-{key}")))
+                                    .test_support()
+                                    .text_size(px(text::BODY))
+                                    .text_color(muted)
+                                    .child(trek_core::google::NOTE),
+                            )
                         }),
                 );
             // A login that took stops being waited on once the agent is signed in.

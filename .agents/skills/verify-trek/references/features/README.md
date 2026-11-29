@@ -11,7 +11,7 @@ Start the isolated app before using a CLI route. Each page below describes the u
 - [Basecamp and Notes](basecamp-and-notes.md) — review recent work and keep persistent Markdown notes, with pictures.
 - [Study](study.md) — learn anything with an agent as a tutor (probe, plan, teach one step at a time, adaptive practice) and keep concept maps of what was learned across sessions.
 - [Bots](bots.md) — add bots from Telegram, Manus, OpenAI, xAI, Grok Bot routines and any OpenAI-compatible endpoint, or make Trek's own; message, configure, pause, run and schedule them, with what a platform can't do shown as unavailable.
-- [Consulting, delegation, started threads and handoffs](consulting-and-delegation.md) — ask other agents to advise, discuss, or implement as child threads; let an agent start threads of the user's own or hand its work to a fresh thread.
+- [Consulting, delegation, started threads and handoffs](consulting-and-delegation.md) — ask other agents to advise, discuss, or implement as child threads; let an agent start threads of the user's own or hand its work to a fresh thread; Google's agents on a personal plan are kept to threads the user drives.
 - [Inline visualizations](inline-visualizations.md) — render safe, themed charts, heatmaps, treemaps, and UI treatment previews inside an agent answer.
 - [Math rendering](math-rendering.md) — typeset the TeX math in answers, inline and display, while money, shell and code dollars stay as written.
 - [Interactive artifacts](interactive-artifacts.md) — run an agent's self-contained HTML (3D models, simulations, tabbed reports) live in a sandboxed, themed web view inside its answer.

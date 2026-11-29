@@ -111,7 +111,22 @@ impl Workspace {
             return;
         }
         let now = self.now();
-        let due: Vec<String> = self.resumable(now, |o| o.turn.may_auto_resume());
+        // Not a Google agent on a personal plan: only the user may drive it, so it's offered
+        // (`trek_core::google`).
+        let due: Vec<String> = self
+            .resumable(now, |o| o.turn.may_auto_resume())
+            .into_iter()
+            .filter(|id| {
+                self.thread(id).is_none_or(|t| {
+                    trek_core::google::check(
+                        &t.agent,
+                        t.cwd.as_deref(),
+                        trek_core::google::Driver::AutoResume,
+                    )
+                    .is_ok()
+                })
+            })
+            .collect();
         if due.is_empty() {
             return;
         }

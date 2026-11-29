@@ -1105,7 +1105,7 @@ impl BotsView {
         ));
         if trek {
             let ws = self.workspace.read(cx);
-            let ready = ws.ready_agents();
+            let ready = ws.bot_agents();
             let label = self
                 .agent
                 .as_ref()
@@ -1607,7 +1607,7 @@ impl BotsView {
                         self.fields.instructions.view("Standing instructions"),
                         cx,
                     ));
-                    let ready = self.workspace.read(cx).ready_agents();
+                    let ready = self.workspace.read(cx).bot_agents();
                     let label = adding
                         .agent
                         .as_ref()

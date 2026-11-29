@@ -78,6 +78,9 @@ pub fn consult_command(
                 "There's no model called “{query}” to consult."
             )));
         };
+        if let Some(why) = crate::composer::consult_refusal(&agent) {
+            return Some(Err(why));
+        }
         picked.push(consultant(agent, &model, effort));
     }
     let most = trek_core::orchestrate::MAX_RUNNING;

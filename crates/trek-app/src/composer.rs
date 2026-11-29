@@ -271,11 +271,25 @@ pub fn find_model(ws: &crate::workspace::Workspace, query: &str) -> Option<(Agen
         .cloned()
 }
 
+/// Why `agent` can't be consulted: a Google agent on a personal plan, which only the user may
+/// drive (`trek_core::google`). `None`: it can.
+pub fn consult_refusal(agent: &AgentId) -> Option<String> {
+    trek_core::google::check(agent, None, trek_core::google::Driver::Consult).err()
+}
+
+/// The agents a consult can ask: those the user can pick, but Google's on a personal plan.
+pub fn consult_agents(ws: &crate::workspace::Workspace) -> Vec<AgentId> {
+    ws.ready_agents()
+        .into_iter()
+        .filter(|a| consult_refusal(a).is_none())
+        .collect()
+}
+
 /// Every model on offer for an arena, each agent's default first, then its others, smartest
 /// first.
 pub fn arena_options(ws: &crate::workspace::Workspace) -> Vec<(AgentId, ModelInfo)> {
     let (mut defaults, mut others) = (vec![], vec![]);
-    for agent in ws.ready_agents() {
+    for agent in consult_agents(ws) {
         let mut models = ws.models_for(&agent);
         let default = default_model(&models).map(|m| m.id.clone());
         models.sort_by_key(|m| std::cmp::Reverse(m.tier));
@@ -3348,6 +3362,9 @@ impl Composer {
                     "There's no model called “{query}” to consult."
                 )));
             };
+            if let Some(why) = consult_refusal(&agent) {
+                return Some(Err(why));
+            }
             picked.push(consultant(agent, &model, effort));
         }
         // An arena's designs all run at once, so there are no more than can.
@@ -3421,7 +3438,7 @@ impl Composer {
     fn consult_menu(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let ws = self.workspace.read(cx);
         let prefs = ws.chosen_prefs_in(&self.scope);
-        let agents = ws.ready_agents();
+        let agents = consult_agents(ws);
         // Another agent than the thread's own comes first: a second opinion from elsewhere.
         let rail = self
             .consult_rail
