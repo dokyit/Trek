@@ -12,8 +12,7 @@
 
 use super::http::{Request, Transport};
 use super::{
-    Account, Bot, Can, Capabilities, Config, Credential, Error, Fut, Platform, Provider, Sent,
-    Turn,
+    Account, Bot, Can, Capabilities, Config, Credential, Error, Fut, Platform, Provider, Sent, Turn,
 };
 use serde_json::json;
 use std::sync::Arc;
@@ -25,7 +24,9 @@ pub const CAPABILITIES: Capabilities = Capabilities {
     attachments: Can::No("Grok Bot's webhooks take no files."),
     incoming: Can::No("A routine's webhook sends no result back."),
     edit_name: Can::Yes,
-    edit_instructions: Can::No("A routine's instruction is changed by asking the bot, in Grok Bot."),
+    edit_instructions: Can::No(
+        "A routine's instruction is changed by asking the bot, in Grok Bot.",
+    ),
     edit_model: Can::No("Grok Bot picks its own model."),
     edit_profile: Can::No("Grok Bot has no API for a bot's profile."),
     pause: Can::No("Pausing a routine is in Grok Bot's app only."),
@@ -61,7 +62,9 @@ pub fn deep_link(id: Option<&str>, text: &str) -> String {
 pub fn check_url(url: &str) -> super::Result<String> {
     let url = url.trim();
     if !url.starts_with("https://") || url.len() < 12 || url.contains(char::is_whitespace) {
-        return Err(Error::Other("Paste the routine's “POST to” URL: it starts with https://.".into()));
+        return Err(Error::Other(
+            "Paste the routine's “POST to” URL: it starts with https://.".into(),
+        ));
     }
     Ok(url.to_string())
 }
@@ -88,7 +91,11 @@ impl Provider for GrokBot {
     }
 
     fn send(&self, _credential: Credential, _bot: Bot, _turn: Turn) -> Fut<Sent> {
-        Box::pin(async { Err(Error::Unsupported("Grok Bot has no API to message a bot: open it in Grok Bot instead.")) })
+        Box::pin(async {
+            Err(Error::Unsupported(
+                "Grok Bot has no API to message a bot: open it in Grok Bot instead.",
+            ))
+        })
     }
 
     fn config(&self, _credential: Credential, bot: Bot) -> Fut<Config> {
@@ -113,7 +120,9 @@ impl Provider for GrokBot {
         let t = self.transport.clone();
         Box::pin(async move {
             if control != super::Control::RunNow {
-                return Err(Error::Unsupported("Pausing a routine is in Grok Bot's app only."));
+                return Err(Error::Unsupported(
+                    "Pausing a routine is in Grok Bot's app only.",
+                ));
             }
             let url = check_url(bot.endpoint.as_deref().unwrap_or_default())?;
             let body = json!({"source": "Trek", "note": "Run now, from Trek"});
@@ -130,7 +139,11 @@ impl Provider for GrokBot {
                 _ => Error::Other(format!(
                     "Grok Bot didn't start a run (HTTP {}){}",
                     r.status,
-                    if said.trim().is_empty() { String::new() } else { format!(": {}", super::clip(&said)) }
+                    if said.trim().is_empty() {
+                        String::new()
+                    } else {
+                        format!(": {}", super::clip(&said))
+                    }
                 )),
             })
         })
@@ -155,7 +168,10 @@ mod tests {
     }
 
     fn cred() -> Credential {
-        Credential { secret: "routine-key".into(), endpoint: Some(HOOK.into()) }
+        Credential {
+            secret: "routine-key".into(),
+            endpoint: Some(HOOK.into()),
+        }
     }
 
     #[test]
@@ -164,7 +180,10 @@ mod tests {
         let a = run(GrokBot::new(rec.arc()).validate(cred())).unwrap();
         assert!(a.note.unwrap().contains("without a test"));
         assert!(rec.requests().is_empty());
-        let bad = Credential { secret: "k".into(), endpoint: Some("http://x.example/hook".into()) };
+        let bad = Credential {
+            secret: "k".into(),
+            endpoint: Some("http://x.example/hook".into()),
+        };
         assert!(run(GrokBot::new(rec.arc()).validate(bad)).is_err());
     }
 
@@ -174,19 +193,41 @@ mod tests {
         run(GrokBot::new(rec.arc()).control(cred(), bot(), super::super::Control::RunNow)).unwrap();
         let asked = rec.last("/hooks/").unwrap();
         assert_eq!(asked.url, HOOK);
-        assert!(asked.headers.contains(&("Authorization".into(), "Bearer routine-key".into())));
+        assert!(
+            asked
+                .headers
+                .contains(&("Authorization".into(), "Bearer routine-key".into()))
+        );
         let rec = Recorded::new().on(Method::Post, "/hooks/", 401, "");
-        assert!(matches!(run(GrokBot::new(rec.arc()).control(cred(), bot(), super::super::Control::RunNow)), Err(Error::Credential(_))));
-        let rec = Recorded::new().on(Method::Post, "/hooks/", 500, "Automation run rate limit exceeded");
-        let e = run(GrokBot::new(rec.arc()).control(cred(), bot(), super::super::Control::RunNow)).unwrap_err();
+        assert!(matches!(
+            run(GrokBot::new(rec.arc()).control(cred(), bot(), super::super::Control::RunNow)),
+            Err(Error::Credential(_))
+        ));
+        let rec = Recorded::new().on(
+            Method::Post,
+            "/hooks/",
+            500,
+            "Automation run rate limit exceeded",
+        );
+        let e = run(GrokBot::new(rec.arc()).control(cred(), bot(), super::super::Control::RunNow))
+            .unwrap_err();
         assert!(e.to_string().contains("rate limit exceeded"));
     }
 
     #[test]
     fn messaging_is_unavailable_and_the_deep_link_only_fills_the_box() {
         let rec = Recorded::new();
-        assert!(matches!(run(GrokBot::new(rec.arc()).send(cred(), bot(), Turn::default())), Err(Error::Unsupported(_))));
-        assert_eq!(deep_link(Some("bot 1"), "Hi & bye"), "grokbot://app/v1/prompt?id=bot%201&text=Hi%20%26%20bye");
-        assert_eq!(deep_link(None, &"x".repeat(1200)).len(), "grokbot://app/v1/prompt?text=".len() + 1000);
+        assert!(matches!(
+            run(GrokBot::new(rec.arc()).send(cred(), bot(), Turn::default())),
+            Err(Error::Unsupported(_))
+        ));
+        assert_eq!(
+            deep_link(Some("bot 1"), "Hi & bye"),
+            "grokbot://app/v1/prompt?id=bot%201&text=Hi%20%26%20bye"
+        );
+        assert_eq!(
+            deep_link(None, &"x".repeat(1200)).len(),
+            "grokbot://app/v1/prompt?text=".len() + 1000
+        );
     }
 }

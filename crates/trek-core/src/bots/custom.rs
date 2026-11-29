@@ -51,7 +51,10 @@ pub fn base_url(url: Option<&str>) -> super::Result<String> {
     let local = ["http://localhost", "http://127.0.0.1", "http://[::1]"]
         .iter()
         .any(|p| url.starts_with(p));
-    if !(url.starts_with("https://") || local) || url.contains(char::is_whitespace) || url.len() < 10 {
+    if !(url.starts_with("https://") || local)
+        || url.contains(char::is_whitespace)
+        || url.len() < 10
+    {
         return Err(Error::Other(
             "The base URL starts with https:// (or http://localhost for a server on this computer).".into(),
         ));
@@ -67,7 +70,10 @@ fn with_auth(r: Request, credential: &Credential) -> Request {
 }
 
 fn error_text(v: &Value) -> Option<String> {
-    v["error"]["message"].as_str().or(v["error"].as_str()).map(str::to_string)
+    v["error"]["message"]
+        .as_str()
+        .or(v["error"].as_str())
+        .map(str::to_string)
 }
 
 impl Provider for Custom {
@@ -79,7 +85,12 @@ impl Provider for Custom {
         let t = self.transport.clone();
         Box::pin(async move {
             let base = base_url(credential.endpoint.as_deref())?;
-            let r = t.send(with_auth(Request::get(format!("{base}/models")), &credential)).await?;
+            let r = t
+                .send(with_auth(
+                    Request::get(format!("{base}/models")),
+                    &credential,
+                ))
+                .await?;
             let v = r.json().unwrap_or(Value::Null);
             if !r.ok() {
                 return Err(super::status_error(&r, error_text(&v)));
@@ -103,7 +114,9 @@ impl Provider for Custom {
                 .collect();
             Ok(Account {
                 name: base.clone(),
-                note: bots.is_empty().then(|| "It lists no models: name the model yourself after adding it.".into()),
+                note: bots
+                    .is_empty()
+                    .then(|| "It lists no models: name the model yourself after adding it.".into()),
                 models: bots.iter().map(|b| b.id.clone()).collect(),
                 bots,
             })
@@ -122,7 +135,12 @@ impl Provider for Custom {
                 .filter(|m| !m.trim().is_empty())
                 .ok_or_else(|| Error::Other("Set this bot's model first (Configure).".into()))?;
             let mut messages = vec![];
-            if let Some(i) = bot.config.instructions.as_deref().filter(|i| !i.trim().is_empty()) {
+            if let Some(i) = bot
+                .config
+                .instructions
+                .as_deref()
+                .filter(|i| !i.trim().is_empty())
+            {
                 messages.push(json!({"role": "system", "content": i}));
             }
             let earlier = turn.history.len().saturating_sub(HISTORY);
@@ -141,13 +159,23 @@ impl Provider for Custom {
                 let mut parts = vec![json!({"type": "text", "text": turn.text})];
                 for f in &turn.files {
                     parts.push(json!({"type": "image_url", "image_url": {"url": super::responses::picture(f)?}}));
-                    names.push(f.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
+                    names.push(
+                        f.file_name()
+                            .map(|n| n.to_string_lossy().to_string())
+                            .unwrap_or_default(),
+                    );
                 }
                 messages.push(json!({"role": "user", "content": parts}));
             }
-            let conversation = turn.conversation.clone().unwrap_or_else(|| uuid::Uuid::new_v4().simple().to_string());
+            let conversation = turn
+                .conversation
+                .clone()
+                .unwrap_or_else(|| uuid::Uuid::new_v4().simple().to_string());
             let mut request = with_auth(
-                Request::post_json(format!("{base}/chat/completions"), &json!({"model": model, "messages": messages})),
+                Request::post_json(
+                    format!("{base}/chat/completions"),
+                    &json!({"model": model, "messages": messages}),
+                ),
                 &credential,
             );
             // OpenClaw keeps one session per conversation by this header; others ignore it.
@@ -160,16 +188,42 @@ impl Provider for Custom {
             let content = &v["choices"][0]["message"]["content"];
             let text = match content {
                 Value::String(s) => s.clone(),
-                Value::Array(parts) => parts.iter().filter_map(|p| p["text"].as_str()).collect::<Vec<_>>().join("\n"),
-                _ => return Err(Error::Other("The bot answered without a message (no choices[0].message.content).".into())),
+                Value::Array(parts) => parts
+                    .iter()
+                    .filter_map(|p| p["text"].as_str())
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+                _ => {
+                    return Err(Error::Other(
+                        "The bot answered without a message (no choices[0].message.content)."
+                            .into(),
+                    ));
+                }
             };
             let now = crate::store::now_ms();
-            let id = v["id"].as_str().map(str::to_string).unwrap_or_else(|| uuid::Uuid::new_v4().simple().to_string());
+            let id = v["id"]
+                .as_str()
+                .map(str::to_string)
+                .unwrap_or_else(|| uuid::Uuid::new_v4().simple().to_string());
             Ok(Sent {
                 conversation: conversation.clone(),
                 messages: vec![
-                    Message { id: format!("{id}:in"), conversation: conversation.clone(), author: Author::You, text: turn.text, at: now, attachments: names },
-                    Message { id, conversation, author: Author::Bot, text, at: now + 1, attachments: vec![] },
+                    Message {
+                        id: format!("{id}:in"),
+                        conversation: conversation.clone(),
+                        author: Author::You,
+                        text: turn.text,
+                        at: now,
+                        attachments: names,
+                    },
+                    Message {
+                        id,
+                        conversation,
+                        author: Author::Bot,
+                        text,
+                        at: now + 1,
+                        attachments: vec![],
+                    },
                 ],
                 cursor: None,
             })
@@ -208,7 +262,9 @@ impl Provider for Custom {
         Box::pin(async move {
             match control {
                 super::Control::Pause | super::Control::Resume => Ok(()),
-                super::Control::RunNow => Err(Error::Unsupported("A custom endpoint has no routines: make a Trek bot for a schedule.")),
+                super::Control::RunNow => Err(Error::Unsupported(
+                    "A custom endpoint has no routines: make a Trek bot for a schedule.",
+                )),
             }
         })
     }
@@ -224,44 +280,90 @@ mod tests {
     }
 
     fn cred(token: &str) -> Credential {
-        Credential { secret: token.into(), endpoint: Some("http://127.0.0.1:18789/v1/".into()) }
+        Credential {
+            secret: token.into(),
+            endpoint: Some("http://127.0.0.1:18789/v1/".into()),
+        }
     }
 
     #[test]
     fn its_models_are_the_bots_to_import() {
-        let rec = Recorded::new().on(Method::Get, "/v1/models", 200, r#"{"object":"list","data":[{"id":"openclaw/main"},{"id":"openclaw/scout"}]}"#);
+        let rec = Recorded::new().on(
+            Method::Get,
+            "/v1/models",
+            200,
+            r#"{"object":"list","data":[{"id":"openclaw/main"},{"id":"openclaw/scout"}]}"#,
+        );
         let a = run(Custom::new(rec.arc()).validate(cred("gw-token"))).unwrap();
-        assert_eq!(a.bots.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), ["main", "scout"]);
+        assert_eq!(
+            a.bots.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(),
+            ["main", "scout"]
+        );
         assert_eq!(a.bots[1].id, "openclaw/scout");
         let asked = rec.last("/models").unwrap();
         assert_eq!(asked.url, "http://127.0.0.1:18789/v1/models");
-        assert!(asked.headers.contains(&("Authorization".into(), "Bearer gw-token".into())));
+        assert!(
+            asked
+                .headers
+                .contains(&("Authorization".into(), "Bearer gw-token".into()))
+        );
         // No token, no header.
         run(Custom::new(rec.arc()).validate(cred(""))).unwrap();
-        assert!(rec.last("/models").unwrap().headers.iter().all(|(k, _)| k != "Authorization"));
+        assert!(
+            rec.last("/models")
+                .unwrap()
+                .headers
+                .iter()
+                .all(|(k, _)| k != "Authorization")
+        );
     }
 
     #[test]
     fn only_https_or_this_computer() {
         assert!(base_url(Some("http://example.com/v1")).is_err());
-        assert!(base_url(Some("https://api.meta.ai/v1/")).is_ok_and(|u| u == "https://api.meta.ai/v1"));
+        assert!(
+            base_url(Some("https://api.meta.ai/v1/")).is_ok_and(|u| u == "https://api.meta.ai/v1")
+        );
         assert!(base_url(Some("http://localhost:11434/v1")).is_ok());
         let rec = Recorded::new().on(Method::Get, "/", 200, r#"<html></html>"#);
-        let c = Credential { secret: String::new(), endpoint: Some("https://example.com".into()) };
-        assert!(run(Custom::new(rec.arc()).validate(c)).unwrap_err().to_string().contains("base URL"));
+        let c = Credential {
+            secret: String::new(),
+            endpoint: Some("https://example.com".into()),
+        };
+        assert!(
+            run(Custom::new(rec.arc()).validate(c))
+                .unwrap_err()
+                .to_string()
+                .contains("base URL")
+        );
     }
 
     #[test]
     fn a_turn_sends_the_instructions_and_conversation_so_far() {
-        let rec = Recorded::new().on(Method::Post, "/chat/completions", 200, r#"{"id":"cmpl_1","choices":[{"message":{"role":"assistant","content":"Hi Ana."}}]}"#);
+        let rec = Recorded::new().on(
+            Method::Post,
+            "/chat/completions",
+            200,
+            r#"{"id":"cmpl_1","choices":[{"message":{"role":"assistant","content":"Hi Ana."}}]}"#,
+        );
         let mut bot = Bot::new(Platform::Custom, "Main");
         bot.endpoint = Some("http://127.0.0.1:18789/v1".into());
         bot.remote_id = Some("openclaw/main".into());
         bot.config.instructions = Some("Be brief.".into());
-        let earlier = |author, text: &str| Message { id: text.into(), conversation: "c".into(), author, text: text.into(), at: 1, attachments: vec![] };
+        let earlier = |author, text: &str| Message {
+            id: text.into(),
+            conversation: "c".into(),
+            author,
+            text: text.into(),
+            at: 1,
+            attachments: vec![],
+        };
         let turn = Turn {
             conversation: Some("c".into()),
-            history: vec![earlier(Author::You, "I'm Ana"), earlier(Author::Bot, "Hello")],
+            history: vec![
+                earlier(Author::You, "I'm Ana"),
+                earlier(Author::Bot, "Hello"),
+            ],
             text: "Who am I?".into(),
             ..Default::default()
         };
@@ -276,7 +378,11 @@ mod tests {
                 {"role":"user","content":"Who am I?"}
             ]})
         );
-        assert!(asked.headers.contains(&("x-openclaw-session-key".into(), "trek-c".into())));
+        assert!(
+            asked
+                .headers
+                .contains(&("x-openclaw-session-key".into(), "trek-c".into()))
+        );
         assert_eq!(sent.messages[1].text, "Hi Ana.");
         assert_eq!(sent.messages[1].author, Author::Bot);
     }

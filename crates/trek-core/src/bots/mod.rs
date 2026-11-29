@@ -78,13 +78,27 @@ impl Platform {
     /// A line under the platform's name where one is picked.
     pub fn blurb(self) -> &'static str {
         match self {
-            Platform::Trek => "A role and standing instructions, on any agent or model Trek runs, on a schedule if you like.",
-            Platform::Telegram => "A bot you made with @BotFather: read what people send it and answer as it.",
-            Platform::Openai => "A model with instructions on your OpenAI API key; OpenAI keeps the conversation.",
-            Platform::Xai => "A Grok model with instructions on your xAI API key; xAI keeps the conversation.",
-            Platform::Manus => "Your Manus agents: message them and read what they say, by a Manus API key.",
-            Platform::GrokBot => "Run a Grok Bot routine by its webhook. Grok Bot has no API to message a bot or read its answers.",
-            Platform::Custom => "Any bot behind an OpenAI-compatible endpoint: OpenClaw's gateway, Meta's Model API, a local server.",
+            Platform::Trek => {
+                "A role and standing instructions, on any agent or model Trek runs, on a schedule if you like."
+            }
+            Platform::Telegram => {
+                "A bot you made with @BotFather: read what people send it and answer as it."
+            }
+            Platform::Openai => {
+                "A model with instructions on your OpenAI API key; OpenAI keeps the conversation."
+            }
+            Platform::Xai => {
+                "A Grok model with instructions on your xAI API key; xAI keeps the conversation."
+            }
+            Platform::Manus => {
+                "Your Manus agents: message them and read what they say, by a Manus API key."
+            }
+            Platform::GrokBot => {
+                "Run a Grok Bot routine by its webhook. Grok Bot has no API to message a bot or read its answers."
+            }
+            Platform::Custom => {
+                "Any bot behind an OpenAI-compatible endpoint: OpenClaw's gateway, Meta's Model API, a local server."
+            }
         }
     }
 
@@ -105,12 +119,16 @@ impl Platform {
     pub fn credential_page(self) -> Option<&'static str> {
         match self {
             Platform::Trek => None,
-            Platform::Telegram => Some("https://core.telegram.org/bots/tutorial#obtain-your-bot-token"),
+            Platform::Telegram => {
+                Some("https://core.telegram.org/bots/tutorial#obtain-your-bot-token")
+            }
             Platform::Openai => Some("https://platform.openai.com/api-keys"),
             Platform::Xai => Some("https://console.x.ai"),
             Platform::Manus => Some("https://open.manus.ai/docs/v2/authentication"),
             Platform::GrokBot => Some("https://docs.x.ai/grok-bot/skills-routines-and-automations"),
-            Platform::Custom => Some("https://github.com/dokyit/Trek/blob/main/docs/bots-research.md#custom"),
+            Platform::Custom => {
+                Some("https://github.com/dokyit/Trek/blob/main/docs/bots-research.md#custom")
+            }
         }
     }
 
@@ -138,8 +156,12 @@ impl Platform {
     pub fn pause_means(self) -> &'static str {
         match self {
             Platform::Trek => "Pausing stops its schedule; you can still message it.",
-            Platform::Manus => "Pausing stops its current run in Manus and Trek stops reading it; a message resumes it.",
-            Platform::Telegram => "Pausing stops Trek reading its updates. The bot keeps running wherever else it runs.",
+            Platform::Manus => {
+                "Pausing stops its current run in Manus and Trek stops reading it; a message resumes it."
+            }
+            Platform::Telegram => {
+                "Pausing stops Trek reading its updates. The bot keeps running wherever else it runs."
+            }
             _ => "Pausing stops Trek sending to it or reading it.",
         }
     }
@@ -374,7 +396,10 @@ impl std::fmt::Display for Error {
         match self {
             Error::Credential(why) => write!(f, "The credential was refused: {why}"),
             Error::Unsupported(why) => f.write_str(why),
-            Error::Limited(s) => write!(f, "The platform asked Trek to wait {s} s before trying again."),
+            Error::Limited(s) => write!(
+                f,
+                "The platform asked Trek to wait {s} s before trying again."
+            ),
             Error::Other(why) => f.write_str(why),
         }
     }
@@ -450,7 +475,9 @@ pub trait Provider: Send + Sync {
             Control::RunNow => self.capabilities().run_now,
         };
         Box::pin(async move {
-            Err(Error::Unsupported(why.why_not().unwrap_or("Not on this platform.")))
+            Err(Error::Unsupported(
+                why.why_not().unwrap_or("Not on this platform."),
+            ))
         })
     }
 }
@@ -480,7 +507,10 @@ pub struct Sent {
 }
 
 /// The adapter for `platform` (`None` for Trek's own, which the app runs as threads).
-pub fn provider(platform: Platform, transport: Arc<dyn http::Transport>) -> Option<Arc<dyn Provider>> {
+pub fn provider(
+    platform: Platform,
+    transport: Arc<dyn http::Transport>,
+) -> Option<Arc<dyn Provider>> {
     match platform {
         Platform::Trek => None,
         Platform::Telegram => Some(Arc::new(telegram::Telegram::new(transport))),
@@ -532,7 +562,9 @@ pub(crate) fn clip(s: &str) -> String {
 
 /// An HTTP answer that isn't a success, as an [`Error`]: 401/403 the credential, 429 a wait.
 pub(crate) fn status_error(r: &http::Response, said: Option<String>) -> Error {
-    let said = said.map(|s| clip(&s)).unwrap_or_else(|| format!("HTTP {}", r.status));
+    let said = said
+        .map(|s| clip(&s))
+        .unwrap_or_else(|| format!("HTTP {}", r.status));
     match r.status {
         401 | 403 => Error::Credential(said),
         429 => Error::Limited(r.retry_after.unwrap_or(30)),
@@ -558,8 +590,18 @@ mod tests {
         for p in Platform::ALL {
             let c = p.capabilities();
             for can in [
-                c.list, c.threads, c.history, c.attachments, c.incoming, c.edit_name,
-                c.edit_instructions, c.edit_model, c.edit_profile, c.pause, c.run_now, c.schedules,
+                c.list,
+                c.threads,
+                c.history,
+                c.attachments,
+                c.incoming,
+                c.edit_name,
+                c.edit_instructions,
+                c.edit_model,
+                c.edit_profile,
+                c.pause,
+                c.run_now,
+                c.schedules,
             ] {
                 if let Can::No(why) = can {
                     assert!(why.ends_with('.'), "{p:?}: {why}");
@@ -575,7 +617,10 @@ mod tests {
         let said = crate::scrub::redact_secrets(
             "getMe with 123456789:AAHfakefakefakefakefakefakefakefake and xai-AbCdEfGhIjKlMnOpQrStUv12",
         );
-        assert!(!said.contains("AAHfake") && !said.contains("AbCdEf"), "{said}");
+        assert!(
+            !said.contains("AAHfake") && !said.contains("AbCdEf"),
+            "{said}"
+        );
     }
 
     #[test]
@@ -587,11 +632,22 @@ mod tests {
 
     #[test]
     fn errors_say_what_the_platform_said_without_secrets() {
-        let r = http::Response { status: 401, body: vec![], retry_after: None };
-        let e = status_error(&r, Some("Unauthorized: key sk-proj-abcdefghijklmnopqrstuvwxyz".into()));
+        let r = http::Response {
+            status: 401,
+            body: vec![],
+            retry_after: None,
+        };
+        let e = status_error(
+            &r,
+            Some("Unauthorized: key sk-proj-abcdefghijklmnopqrstuvwxyz".into()),
+        );
         assert!(matches!(e, Error::Credential(_)));
         assert!(!e.to_string().contains("abcdefghij"));
-        let r = http::Response { status: 429, body: vec![], retry_after: Some(7) };
+        let r = http::Response {
+            status: 429,
+            body: vec![],
+            retry_after: Some(7),
+        };
         assert_eq!(status_error(&r, None), Error::Limited(7));
     }
 }

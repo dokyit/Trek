@@ -26,7 +26,9 @@ pub const CAPABILITIES: Capabilities = Capabilities {
     attachments: Can::Yes,
     incoming: Can::Yes,
     edit_name: Can::Yes,
-    edit_instructions: Can::No("A Telegram bot's behaviour is its own code; Telegram stores no instructions."),
+    edit_instructions: Can::No(
+        "A Telegram bot's behaviour is its own code; Telegram stores no instructions.",
+    ),
     edit_model: Can::No("Telegram bots have no model setting."),
     edit_profile: Can::Yes,
     pause: Can::Yes,
@@ -89,7 +91,8 @@ fn message(m: &Value, bot_id: Option<&str>) -> Option<Message> {
     let chat = m["chat"]["id"].as_i64()?;
     let from = &m["from"];
     let mine = from["is_bot"].as_bool() == Some(true)
-        && bot_id.is_some_and(|id| from["id"].as_i64().map(|i| i.to_string()).as_deref() == Some(id));
+        && bot_id
+            .is_some_and(|id| from["id"].as_i64().map(|i| i.to_string()).as_deref() == Some(id));
     let name = [from["first_name"].as_str(), from["last_name"].as_str()]
         .into_iter()
         .flatten()
@@ -107,7 +110,12 @@ fn message(m: &Value, bot_id: Option<&str>) -> Option<Message> {
         .to_string();
     let mut attachments = vec![];
     if let Some(d) = m["document"].as_object() {
-        attachments.push(d.get("file_name").and_then(Value::as_str).unwrap_or("file").to_string());
+        attachments.push(
+            d.get("file_name")
+                .and_then(Value::as_str)
+                .unwrap_or("file")
+                .to_string(),
+        );
     }
     if m["photo"].is_array() {
         attachments.push("photo".into());
@@ -120,7 +128,11 @@ fn message(m: &Value, bot_id: Option<&str>) -> Option<Message> {
     Some(Message {
         id: m["message_id"].as_i64()?.to_string(),
         conversation: chat.to_string(),
-        author: if mine { Author::Bot } else { Author::Person(name) },
+        author: if mine {
+            Author::Bot
+        } else {
+            Author::Person(name)
+        },
         text,
         at: m["date"].as_i64().unwrap_or_default() * 1000,
         attachments,
@@ -135,17 +147,27 @@ pub fn parse_commands(text: &str) -> super::Result<Vec<Value>> {
         let (cmd, what) = line
             .split_once(" - ")
             .or_else(|| line.split_once('-'))
-            .ok_or_else(|| Error::Other(format!("“{line}” needs a description: write it as `command - what it does`.")))?;
+            .ok_or_else(|| {
+                Error::Other(format!(
+                    "“{line}” needs a description: write it as `command - what it does`."
+                ))
+            })?;
         let cmd = cmd.trim().trim_start_matches('/').to_lowercase();
         let what = what.trim();
         if cmd.is_empty()
             || cmd.len() > 32
-            || !cmd.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+            || !cmd
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
         {
-            return Err(Error::Other(format!("“/{cmd}” isn't a command Telegram takes: 1–32 letters, digits or _.")));
+            return Err(Error::Other(format!(
+                "“/{cmd}” isn't a command Telegram takes: 1–32 letters, digits or _."
+            )));
         }
         if what.is_empty() || what.chars().count() > 256 {
-            return Err(Error::Other(format!("/{cmd} needs a description of up to 256 characters.")));
+            return Err(Error::Other(format!(
+                "/{cmd} needs a description of up to 256 characters."
+            )));
         }
         out.push(json!({"command": cmd, "description": what}));
     }
@@ -156,7 +178,13 @@ fn commands_text(v: &Value) -> String {
     v.as_array()
         .map(|cmds| {
             cmds.iter()
-                .filter_map(|c| Some(format!("{} - {}", c["command"].as_str()?, c["description"].as_str()?)))
+                .filter_map(|c| {
+                    Some(format!(
+                        "{} - {}",
+                        c["command"].as_str()?,
+                        c["description"].as_str()?
+                    ))
+                })
                 .collect::<Vec<_>>()
                 .join("\n")
         })
@@ -174,7 +202,12 @@ fn document_body(chat: &str, path: &std::path::Path, bytes: &[u8]) -> (String, V
         .filter(|c| *c != '"' && *c != '\r' && *c != '\n')
         .collect();
     let mut body = Vec::new();
-    body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"chat_id\"\r\n\r\n{chat}\r\n").as_bytes());
+    body.extend_from_slice(
+        format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"chat_id\"\r\n\r\n{chat}\r\n"
+        )
+        .as_bytes(),
+    );
     body.extend_from_slice(
         format!("--{boundary}\r\nContent-Disposition: form-data; name=\"document\"; filename=\"{name}\"\r\nContent-Type: application/octet-stream\r\n\r\n").as_bytes(),
     );
@@ -196,7 +229,9 @@ impl Provider for Telegram {
         Box::pin(async move {
             let token = credential.secret.trim().to_string();
             if !token.contains(':') {
-                return Err(Error::Credential("A bot token looks like 123456789:AA… — copy it whole from @BotFather.".into()));
+                return Err(Error::Credential(
+                    "A bot token looks like 123456789:AA… — copy it whole from @BotFather.".into(),
+                ));
             }
             let me = call(t.clone(), base.clone(), token.clone(), "getMe", None).await?;
             let hook = call(t, base, token, "getWebhookInfo", None).await.ok();
@@ -227,7 +262,12 @@ impl Provider for Telegram {
     fn send(&self, credential: Credential, bot: Bot, turn: Turn) -> Fut<Sent> {
         let (t, base) = (self.transport.clone(), self.base.clone());
         Box::pin(async move {
-            let Turn { conversation, text, files, .. } = turn;
+            let Turn {
+                conversation,
+                text,
+                files,
+                ..
+            } = turn;
             let chat = conversation.ok_or(Error::Unsupported(
                 "A Telegram bot can only answer someone who wrote to it first: pick a chat.",
             ))?;
@@ -239,18 +279,29 @@ impl Provider for Telegram {
             let bot_id = bot.remote_id.clone();
             if !text.trim().is_empty() {
                 // Plain text: no parse_mode, so nothing typed is read as markup.
-                let r = call(t.clone(), base.clone(), token.clone(), "sendMessage", Some(json!({"chat_id": chat, "text": text}))).await?;
-                sent.messages.extend(message(&r, bot_id.as_deref()).map(|mut m| {
-                    m.author = Author::You;
-                    m
-                }));
+                let r = call(
+                    t.clone(),
+                    base.clone(),
+                    token.clone(),
+                    "sendMessage",
+                    Some(json!({"chat_id": chat, "text": text})),
+                )
+                .await?;
+                sent.messages
+                    .extend(message(&r, bot_id.as_deref()).map(|mut m| {
+                        m.author = Author::You;
+                        m
+                    }));
             }
             for path in files {
                 let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
                 if size > MAX_UPLOAD {
-                    return Err(Error::Other("Telegram takes files of up to 50 MB from a bot.".into()));
+                    return Err(Error::Other(
+                        "Telegram takes files of up to 50 MB from a bot.".into(),
+                    ));
                 }
-                let bytes = std::fs::read(&path).map_err(|e| Error::Other(format!("Couldn't read the file: {e}")))?;
+                let bytes = std::fs::read(&path)
+                    .map_err(|e| Error::Other(format!("Couldn't read the file: {e}")))?;
                 let r = t
                     .send(Request {
                         method: Method::Post,
@@ -260,10 +311,11 @@ impl Provider for Telegram {
                     })
                     .await?;
                 let v = answer(&r)?;
-                sent.messages.extend(message(&v, bot_id.as_deref()).map(|mut m| {
-                    m.author = Author::You;
-                    m
-                }));
+                sent.messages
+                    .extend(message(&v, bot_id.as_deref()).map(|mut m| {
+                        m.author = Author::You;
+                        m
+                    }));
             }
             Ok(sent)
         })
@@ -277,7 +329,14 @@ impl Provider for Telegram {
             if let Some(o) = offset {
                 body["offset"] = json!(o);
             }
-            let updates = call(t, base, credential.secret.trim().to_string(), "getUpdates", Some(body)).await?;
+            let updates = call(
+                t,
+                base,
+                credential.secret.trim().to_string(),
+                "getUpdates",
+                Some(body),
+            )
+            .await?;
             let mut poll = Poll {
                 cursor,
                 ..Default::default()
@@ -286,11 +345,20 @@ impl Provider for Telegram {
                 if let Some(id) = u["update_id"].as_i64() {
                     // Telegram forgets updates below the next offset asked for.
                     let next = id + 1;
-                    if poll.cursor.as_deref().and_then(|c| c.parse::<i64>().ok()).is_none_or(|c| c < next) {
+                    if poll
+                        .cursor
+                        .as_deref()
+                        .and_then(|c| c.parse::<i64>().ok())
+                        .is_none_or(|c| c < next)
+                    {
                         poll.cursor = Some(next.to_string());
                     }
                 }
-                let m = if u["message"].is_object() { &u["message"] } else { &u["edited_message"] };
+                let m = if u["message"].is_object() {
+                    &u["message"]
+                } else {
+                    &u["edited_message"]
+                };
                 poll.messages.extend(message(m, bot.remote_id.as_deref()));
             }
             Ok(poll)
@@ -302,8 +370,22 @@ impl Provider for Telegram {
         Box::pin(async move {
             let token = credential.secret.trim().to_string();
             let name = call(t.clone(), base.clone(), token.clone(), "getMyName", None).await?;
-            let description = call(t.clone(), base.clone(), token.clone(), "getMyDescription", None).await?;
-            let short = call(t.clone(), base.clone(), token.clone(), "getMyShortDescription", None).await?;
+            let description = call(
+                t.clone(),
+                base.clone(),
+                token.clone(),
+                "getMyDescription",
+                None,
+            )
+            .await?;
+            let short = call(
+                t.clone(),
+                base.clone(),
+                token.clone(),
+                "getMyShortDescription",
+                None,
+            )
+            .await?;
             let commands = call(t, base, token, "getMyCommands", None).await?;
             Ok(Config {
                 name: name["name"].as_str().map(str::to_string),
@@ -327,18 +409,48 @@ impl Provider for Telegram {
             let commands = config.commands.as_deref().map(parse_commands).transpose()?;
             if let Some(name) = &config.name {
                 if name.chars().count() > 64 {
-                    return Err(Error::Other("Telegram takes a name of up to 64 characters.".into()));
+                    return Err(Error::Other(
+                        "Telegram takes a name of up to 64 characters.".into(),
+                    ));
                 }
-                call(t.clone(), base.clone(), token.clone(), "setMyName", Some(json!({"name": name}))).await?;
+                call(
+                    t.clone(),
+                    base.clone(),
+                    token.clone(),
+                    "setMyName",
+                    Some(json!({"name": name})),
+                )
+                .await?;
             }
             if let Some(d) = &config.description {
-                call(t.clone(), base.clone(), token.clone(), "setMyDescription", Some(json!({"description": d}))).await?;
+                call(
+                    t.clone(),
+                    base.clone(),
+                    token.clone(),
+                    "setMyDescription",
+                    Some(json!({"description": d})),
+                )
+                .await?;
             }
             if let Some(d) = &config.short_description {
-                call(t.clone(), base.clone(), token.clone(), "setMyShortDescription", Some(json!({"short_description": d}))).await?;
+                call(
+                    t.clone(),
+                    base.clone(),
+                    token.clone(),
+                    "setMyShortDescription",
+                    Some(json!({"short_description": d})),
+                )
+                .await?;
             }
             if let Some(c) = commands {
-                call(t, base, token, "setMyCommands", Some(json!({"commands": c}))).await?;
+                call(
+                    t,
+                    base,
+                    token,
+                    "setMyCommands",
+                    Some(json!({"commands": c})),
+                )
+                .await?;
             }
             this.config(credential, bot).await
         })
@@ -350,7 +462,9 @@ impl Provider for Telegram {
         Box::pin(async move {
             match control {
                 super::Control::Pause | super::Control::Resume => Ok(()),
-                super::Control::RunNow => Err(Error::Unsupported("Telegram bots have no routines to run.")),
+                super::Control::RunNow => {
+                    Err(Error::Unsupported("Telegram bots have no routines to run."))
+                }
             }
         })
     }
@@ -396,17 +510,39 @@ mod tests {
             .on(Method::Get, "/getWebhookInfo", 200, r#"{"ok":true,"result":{"url":"","pending_update_count":0}}"#);
         let account = run(Telegram::new(rec.arc()).validate(cred())).unwrap();
         assert_eq!(account.name, "@trek_helper_bot");
-        assert_eq!(account.bots, [Remote { id: "123456789".into(), name: "Trek Helper".into(), detail: "@trek_helper_bot".into(), conversation: None }]);
-        assert!(rec.last("getMe").unwrap().url.ends_with(&format!("/bot{TOKEN}/getMe")));
+        assert_eq!(
+            account.bots,
+            [Remote {
+                id: "123456789".into(),
+                name: "Trek Helper".into(),
+                detail: "@trek_helper_bot".into(),
+                conversation: None
+            }]
+        );
+        assert!(
+            rec.last("getMe")
+                .unwrap()
+                .url
+                .ends_with(&format!("/bot{TOKEN}/getMe"))
+        );
     }
 
     #[test]
     fn a_refused_token_says_so_without_the_token() {
-        let rec = Recorded::new().on(Method::Get, "/getMe", 401, r#"{"ok":false,"error_code":401,"description":"Unauthorized"}"#);
+        let rec = Recorded::new().on(
+            Method::Get,
+            "/getMe",
+            401,
+            r#"{"ok":false,"error_code":401,"description":"Unauthorized"}"#,
+        );
         let e = run(Telegram::new(rec.arc()).validate(cred())).unwrap_err();
         assert!(matches!(e, Error::Credential(_)));
         assert!(!e.to_string().contains("AAHfake"));
-        let e = run(Telegram::new(rec.arc()).validate(Credential { secret: "nope".into(), endpoint: None })).unwrap_err();
+        let e = run(Telegram::new(rec.arc()).validate(Credential {
+            secret: "nope".into(),
+            endpoint: None,
+        }))
+        .unwrap_err();
         assert!(matches!(e, Error::Credential(_)));
     }
 
@@ -442,7 +578,10 @@ mod tests {
         assert_eq!(poll.messages[1].author, Author::Person("@bo".into()));
         assert_eq!(poll.messages[1].text, "see this");
         assert_eq!(poll.messages[1].attachments, ["plan.pdf"]);
-        assert_eq!(rec.last("getUpdates").unwrap().json().unwrap()["offset"], 40);
+        assert_eq!(
+            rec.last("getUpdates").unwrap().json().unwrap()["offset"],
+            40
+        );
     }
 
     #[test]
@@ -453,13 +592,18 @@ mod tests {
             200,
             r#"{"ok":true,"result":{"message_id":9,"from":{"id":123456789,"is_bot":true,"first_name":"Trek Helper"},"chat":{"id":77,"type":"private"},"date":1700000200,"text":"*hi*"}}"#,
         );
-        let sent = run(Telegram::new(rec.arc()).send(cred(), bot(), turn(Some("77"), "*hi*", vec![]))).unwrap();
+        let sent =
+            run(Telegram::new(rec.arc()).send(cred(), bot(), turn(Some("77"), "*hi*", vec![])))
+                .unwrap();
         let asked = rec.last("sendMessage").unwrap().json().unwrap();
         assert_eq!(asked, json!({"chat_id": "77", "text": "*hi*"}));
         assert_eq!(sent.messages[0].author, Author::You);
         assert_eq!(sent.messages[0].id, "9");
         // Nobody to answer: a bot can't start a chat.
-        assert!(matches!(run(Telegram::new(rec.arc()).send(cred(), bot(), turn(None, "x", vec![]))), Err(Error::Unsupported(_))));
+        assert!(matches!(
+            run(Telegram::new(rec.arc()).send(cred(), bot(), turn(None, "x", vec![]))),
+            Err(Error::Unsupported(_))
+        ));
     }
 
     #[test]
@@ -474,24 +618,60 @@ mod tests {
             200,
             r#"{"ok":true,"result":{"message_id":10,"from":{"id":123456789,"is_bot":true},"chat":{"id":77},"date":1,"document":{"file_name":"notes.txt"}}}"#,
         );
-        let sent = run(Telegram::new(rec.arc()).send(cred(), bot(), turn(Some("77"), "", vec![file]))).unwrap();
+        let sent =
+            run(Telegram::new(rec.arc()).send(cred(), bot(), turn(Some("77"), "", vec![file])))
+                .unwrap();
         assert_eq!(sent.messages[0].attachments, ["notes.txt"]);
         let (kind, body) = rec.last("sendDocument").unwrap().body.unwrap();
         assert!(kind.starts_with("multipart/form-data; boundary="));
         let body = String::from_utf8_lossy(&body);
-        assert!(body.contains("name=\"chat_id\"\r\n\r\n77") && body.contains("filename=\"notes.txt\"") && body.contains("contents"));
+        assert!(
+            body.contains("name=\"chat_id\"\r\n\r\n77")
+                && body.contains("filename=\"notes.txt\"")
+                && body.contains("contents")
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn its_profile_is_read_and_set() {
         let rec = Recorded::new()
-            .on(Method::Get, "/getMyName", 200, r#"{"ok":true,"result":{"name":"Helper"}}"#)
-            .on(Method::Get, "/getMyDescription", 200, r#"{"ok":true,"result":{"description":"I help."}}"#)
-            .on(Method::Get, "/getMyShortDescription", 200, r#"{"ok":true,"result":{"short_description":"Helps"}}"#)
-            .on(Method::Get, "/getMyCommands", 200, r#"{"ok":true,"result":[{"command":"start","description":"Begin"}]}"#)
-            .on(Method::Post, "/setMyName", 200, r#"{"ok":true,"result":true}"#)
-            .on(Method::Post, "/setMyCommands", 200, r#"{"ok":true,"result":true}"#);
+            .on(
+                Method::Get,
+                "/getMyName",
+                200,
+                r#"{"ok":true,"result":{"name":"Helper"}}"#,
+            )
+            .on(
+                Method::Get,
+                "/getMyDescription",
+                200,
+                r#"{"ok":true,"result":{"description":"I help."}}"#,
+            )
+            .on(
+                Method::Get,
+                "/getMyShortDescription",
+                200,
+                r#"{"ok":true,"result":{"short_description":"Helps"}}"#,
+            )
+            .on(
+                Method::Get,
+                "/getMyCommands",
+                200,
+                r#"{"ok":true,"result":[{"command":"start","description":"Begin"}]}"#,
+            )
+            .on(
+                Method::Post,
+                "/setMyName",
+                200,
+                r#"{"ok":true,"result":true}"#,
+            )
+            .on(
+                Method::Post,
+                "/setMyCommands",
+                200,
+                r#"{"ok":true,"result":true}"#,
+            );
         let tg = Telegram::new(rec.arc());
         let c = run(tg.config(cred(), bot())).unwrap();
         assert_eq!(c.name.as_deref(), Some("Helper"));
@@ -502,7 +682,10 @@ mod tests {
             ..Default::default()
         };
         run(tg.configure(cred(), bot(), change)).unwrap();
-        assert_eq!(rec.last("setMyName").unwrap().json().unwrap(), json!({"name": "Helper 2"}));
+        assert_eq!(
+            rec.last("setMyName").unwrap().json().unwrap(),
+            json!({"name": "Helper 2"})
+        );
         assert_eq!(
             rec.last("setMyCommands").unwrap().json().unwrap()["commands"],
             json!([{"command":"start","description":"Begin"},{"command":"help","description":"What I do"}])
@@ -512,8 +695,17 @@ mod tests {
 
     #[test]
     fn a_bad_command_line_changes_nothing() {
-        let rec = Recorded::new().on(Method::Post, "/setMyName", 200, r#"{"ok":true,"result":true}"#);
-        let change = Config { name: Some("X".into()), commands: Some("Bad Command - x".into()), ..Default::default() };
+        let rec = Recorded::new().on(
+            Method::Post,
+            "/setMyName",
+            200,
+            r#"{"ok":true,"result":true}"#,
+        );
+        let change = Config {
+            name: Some("X".into()),
+            commands: Some("Bad Command - x".into()),
+            ..Default::default()
+        };
         assert!(run(Telegram::new(rec.arc()).configure(cred(), bot(), change)).is_err());
         assert!(rec.requests().is_empty());
     }
@@ -521,6 +713,9 @@ mod tests {
     #[test]
     fn a_rate_limit_says_how_long_to_wait() {
         let rec = Recorded::new().on(Method::Post, "/getUpdates", 429, r#"{"ok":false,"error_code":429,"description":"Too Many Requests: retry after 12","parameters":{"retry_after":12}}"#);
-        assert_eq!(run(Telegram::new(rec.arc()).poll(cred(), bot(), None)).unwrap_err(), Error::Limited(12));
+        assert_eq!(
+            run(Telegram::new(rec.arc()).poll(cred(), bot(), None)).unwrap_err(),
+            Error::Limited(12)
+        );
     }
 }

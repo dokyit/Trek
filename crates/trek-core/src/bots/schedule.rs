@@ -29,7 +29,11 @@ impl Schedule {
                 _ => Err(format!("“{s}” isn't a time: write it as 09:00.")),
             }
         };
-        if let Some(rest) = t.strip_prefix("daily").or(t.strip_prefix("every day at")).or(t.strip_prefix("every day")) {
+        if let Some(rest) = t
+            .strip_prefix("daily")
+            .or(t.strip_prefix("every day at"))
+            .or(t.strip_prefix("every day"))
+        {
             let (hour, minute) = time(rest.trim().trim_start_matches("at").trim())?;
             return Ok(Schedule::Day { hour, minute });
         }
@@ -38,8 +42,17 @@ impl Schedule {
             return Ok(Schedule::Weekday { hour, minute });
         }
         if let Some(rest) = t.strip_prefix("every") {
-            let n = rest.trim().trim_end_matches("hours").trim_end_matches("hour").trim_end_matches('h').trim();
-            let hours = if n.is_empty() { Ok(1) } else { n.parse::<u32>() };
+            let n = rest
+                .trim()
+                .trim_end_matches("hours")
+                .trim_end_matches("hour")
+                .trim_end_matches('h')
+                .trim();
+            let hours = if n.is_empty() {
+                Ok(1)
+            } else {
+                n.parse::<u32>()
+            };
             return match hours {
                 Ok(h) if (1..=24).contains(&h) => Ok(Schedule::Hours { hours: h }),
                 _ => Err("Every 1 to 24 hours: write it as “every 4h”.".into()),
@@ -63,7 +76,8 @@ impl Schedule {
             Schedule::Hours { hours } => from + Duration::hours(hours.clamp(1, 24) as i64),
             Schedule::Day { hour, minute } | Schedule::Weekday { hour, minute } => {
                 let weekdays = matches!(self, Schedule::Weekday { .. });
-                let at = NaiveTime::from_hms_opt(hour.min(23), minute.min(59), 0).unwrap_or_default();
+                let at =
+                    NaiveTime::from_hms_opt(hour.min(23), minute.min(59), 0).unwrap_or_default();
                 let tz = from.timezone();
                 let mut day = from.date_naive();
                 for _ in 0..9 {
@@ -72,8 +86,14 @@ impl Schedule {
                     let when = tz
                         .from_local_datetime(&day.and_time(at))
                         .earliest()
-                        .or_else(|| tz.from_local_datetime(&(day.and_time(at) + Duration::hours(1))).earliest());
-                    if ok_day && let Some(when) = when && when > from {
+                        .or_else(|| {
+                            tz.from_local_datetime(&(day.and_time(at) + Duration::hours(1)))
+                                .earliest()
+                        });
+                    if ok_day
+                        && let Some(when) = when
+                        && when > from
+                    {
                         return when;
                     }
                     day = day.succ_opt().unwrap_or(day);
@@ -85,7 +105,10 @@ impl Schedule {
 
     /// Whether a run is due at `now`, given the last run (or, never run, when it was set up).
     pub fn due(self, now_ms: i64, last_ms: i64) -> bool {
-        let (Some(now), Some(last)) = (Local.timestamp_millis_opt(now_ms).single(), Local.timestamp_millis_opt(last_ms).single()) else {
+        let (Some(now), Some(last)) = (
+            Local.timestamp_millis_opt(now_ms).single(),
+            Local.timestamp_millis_opt(last_ms).single(),
+        ) else {
             return false;
         };
         self.next_after(last) <= now
@@ -93,7 +116,10 @@ impl Schedule {
 
     /// The next run after `last_ms`, in ms.
     pub fn next_ms(self, last_ms: i64) -> Option<i64> {
-        Local.timestamp_millis_opt(last_ms).single().map(|l| self.next_after(l).timestamp_millis())
+        Local
+            .timestamp_millis_opt(last_ms)
+            .single()
+            .map(|l| self.next_after(l).timestamp_millis())
     }
 }
 
@@ -108,11 +134,29 @@ mod tests {
 
     #[test]
     fn schedules_parse_from_words_and_back() {
-        assert_eq!(Schedule::parse("daily 9:05"), Ok(Schedule::Day { hour: 9, minute: 5 }));
-        assert_eq!(Schedule::parse("Every day at 18:30"), Ok(Schedule::Day { hour: 18, minute: 30 }));
-        assert_eq!(Schedule::parse("weekdays at 08:00"), Ok(Schedule::Weekday { hour: 8, minute: 0 }));
-        assert_eq!(Schedule::parse("every 4h"), Ok(Schedule::Hours { hours: 4 }));
-        assert_eq!(Schedule::parse("every 2 hours"), Ok(Schedule::Hours { hours: 2 }));
+        assert_eq!(
+            Schedule::parse("daily 9:05"),
+            Ok(Schedule::Day { hour: 9, minute: 5 })
+        );
+        assert_eq!(
+            Schedule::parse("Every day at 18:30"),
+            Ok(Schedule::Day {
+                hour: 18,
+                minute: 30
+            })
+        );
+        assert_eq!(
+            Schedule::parse("weekdays at 08:00"),
+            Ok(Schedule::Weekday { hour: 8, minute: 0 })
+        );
+        assert_eq!(
+            Schedule::parse("every 4h"),
+            Ok(Schedule::Hours { hours: 4 })
+        );
+        assert_eq!(
+            Schedule::parse("every 2 hours"),
+            Ok(Schedule::Hours { hours: 2 })
+        );
         assert!(Schedule::parse("daily 25:00").is_err());
         assert!(Schedule::parse("every 30h").is_err());
         assert!(Schedule::parse("sometimes").is_err());
@@ -124,15 +168,24 @@ mod tests {
     #[test]
     fn a_daily_run_is_the_next_time_of_day() {
         let s = Schedule::Day { hour: 9, minute: 0 };
-        assert_eq!(s.next_after(at("2026-11-29T08:00:00Z")), at("2026-11-29T09:00:00Z"));
-        assert_eq!(s.next_after(at("2026-11-29T09:00:00Z")), at("2026-11-30T09:00:00Z"));
+        assert_eq!(
+            s.next_after(at("2026-11-29T08:00:00Z")),
+            at("2026-11-29T09:00:00Z")
+        );
+        assert_eq!(
+            s.next_after(at("2026-11-29T09:00:00Z")),
+            at("2026-11-30T09:00:00Z")
+        );
     }
 
     #[test]
     fn a_weekday_run_skips_the_weekend() {
         let s = Schedule::Weekday { hour: 9, minute: 0 };
         // 2026-11-27 is a Friday.
-        assert_eq!(s.next_after(at("2026-11-27T10:00:00Z")), at("2026-11-30T09:00:00Z"));
+        assert_eq!(
+            s.next_after(at("2026-11-27T10:00:00Z")),
+            at("2026-11-30T09:00:00Z")
+        );
     }
 
     #[test]

@@ -21,7 +21,9 @@ pub const XAI: &str = "https://api.x.ai/v1";
 pub const CAPABILITIES: Capabilities = Capabilities {
     list: Can::No("This API has no bots to import: make one here with a model and instructions."),
     threads: Can::Yes,
-    history: Can::No("The API keeps a conversation to carry on, not to read back: Trek keeps what was said."),
+    history: Can::No(
+        "The API keeps a conversation to carry on, not to read back: Trek keeps what was said.",
+    ),
     attachments: Can::Yes,
     incoming: Can::No("An API bot answers only what it's sent."),
     edit_name: Can::Yes,
@@ -110,7 +112,8 @@ pub(crate) fn picture(path: &std::path::Path) -> super::Result<String> {
     if std::fs::metadata(path).map(|m| m.len()).unwrap_or(0) > MAX_PICTURE {
         return Err(Error::Other("That picture is over 20 MB.".into()));
     }
-    let bytes = std::fs::read(path).map_err(|e| Error::Other(format!("Couldn't read the picture: {e}")))?;
+    let bytes =
+        std::fs::read(path).map_err(|e| Error::Other(format!("Couldn't read the picture: {e}")))?;
     use base64::Engine as _;
     Ok(format!(
         "data:{kind};base64,{}",
@@ -156,12 +159,21 @@ impl Provider for Responses {
     fn send(&self, credential: Credential, bot: Bot, turn: Turn) -> Fut<Sent> {
         let (t, base, default) = (self.transport.clone(), self.base, self.default_model);
         Box::pin(async move {
-            let model = bot.config.model.clone().filter(|m| !m.trim().is_empty()).unwrap_or(default.into());
+            let model = bot
+                .config
+                .model
+                .clone()
+                .filter(|m| !m.trim().is_empty())
+                .unwrap_or(default.into());
             let mut content = vec![json!({"type": "input_text", "text": turn.text})];
             let mut names = vec![];
             for f in &turn.files {
                 content.push(json!({"type": "input_image", "image_url": picture(f)?}));
-                names.push(f.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
+                names.push(
+                    f.file_name()
+                        .map(|n| n.to_string_lossy().to_string())
+                        .unwrap_or_default(),
+                );
             }
             let mut body = json!({
                 "model": model,
@@ -169,14 +181,22 @@ impl Provider for Responses {
                 "store": true,
             });
             // Instructions go with every turn: `previous_response_id` doesn't carry them on.
-            if let Some(i) = bot.config.instructions.as_deref().filter(|i| !i.trim().is_empty()) {
+            if let Some(i) = bot
+                .config
+                .instructions
+                .as_deref()
+                .filter(|i| !i.trim().is_empty())
+            {
                 body["instructions"] = json!(i);
             }
             if let Some(prev) = &turn.cursor {
                 body["previous_response_id"] = json!(prev);
             }
             let r = t
-                .send(Request::post_json(format!("{base}/responses"), &body).bearer(credential.secret.trim()))
+                .send(
+                    Request::post_json(format!("{base}/responses"), &body)
+                        .bearer(credential.secret.trim()),
+                )
                 .await?;
             let v = r.json().unwrap_or(Value::Null);
             if !r.ok() {
@@ -203,7 +223,11 @@ impl Provider for Responses {
                         conversation,
                         author: Author::Bot,
                         text: output_text(&v),
-                        at: v["created_at"].as_i64().map(|s| s * 1000).unwrap_or(now) .max(now),
+                        at: v["created_at"]
+                            .as_i64()
+                            .map(|s| s * 1000)
+                            .unwrap_or(now)
+                            .max(now),
                         attachments: vec![],
                     },
                 ],
@@ -230,12 +254,18 @@ impl Provider for Responses {
             // A model the key can't use is said now rather than at the next message.
             if let Some(model) = config.model.as_deref().filter(|m| !m.trim().is_empty()) {
                 let r = t
-                    .send(Request::get(format!("{base}/models/{}", model.trim())).bearer(credential.secret.trim()))
+                    .send(
+                        Request::get(format!("{base}/models/{}", model.trim()))
+                            .bearer(credential.secret.trim()),
+                    )
                     .await?;
                 if !r.ok() {
                     let v = r.json().unwrap_or(Value::Null);
                     return Err(match r.status {
-                        404 => Error::Other(format!("This key has no model called “{}”.", model.trim())),
+                        404 => Error::Other(format!(
+                            "This key has no model called “{}”.",
+                            model.trim()
+                        )),
                         _ => super::status_error(&r, error_text(&v)),
                     });
                 }
@@ -291,13 +321,21 @@ mod tests {
 
     #[test]
     fn a_working_key_lists_its_models_and_nothing_to_import() {
-        let rec = Recorded::new().on(Method::Get, "/v1/models", 200, r#"{"object":"list","data":[{"id":"gpt-5.5"},{"id":"gpt-5-mini"}]}"#);
+        let rec = Recorded::new().on(
+            Method::Get,
+            "/v1/models",
+            200,
+            r#"{"object":"list","data":[{"id":"gpt-5.5"},{"id":"gpt-5-mini"}]}"#,
+        );
         let a = run(Responses::openai(rec.arc()).validate(cred())).unwrap();
         assert!(a.bots.is_empty());
         assert!(a.note.unwrap().contains("2 models"));
         let asked = rec.last("/models").unwrap();
         assert_eq!(asked.url, "https://api.openai.com/v1/models");
-        assert!(asked.headers.contains(&("Authorization".into(), "Bearer sk-proj-testtesttesttesttesttest".into())));
+        assert!(asked.headers.contains(&(
+            "Authorization".into(),
+            "Bearer sk-proj-testtesttesttesttesttest".into()
+        )));
     }
 
     #[test]
@@ -305,7 +343,10 @@ mod tests {
         let rec = Recorded::new().on(Method::Get, "/v1/models", 401, r#"{"error":{"message":"Incorrect API key provided: sk-proj-****test.","type":"invalid_request_error"}}"#);
         let e = run(Responses::xai(rec.arc()).validate(cred())).unwrap_err();
         assert!(matches!(e, Error::Credential(ref s) if s.contains("Incorrect API key")));
-        assert_eq!(rec.last("/models").unwrap().url, "https://api.x.ai/v1/models");
+        assert_eq!(
+            rec.last("/models").unwrap().url,
+            "https://api.x.ai/v1/models"
+        );
     }
 
     #[test]
@@ -328,7 +369,10 @@ mod tests {
         assert_eq!(body["instructions"], "Write short.");
         assert_eq!(body["previous_response_id"], "resp_1");
         assert_eq!(body["store"], true);
-        assert_eq!(body["input"][0]["content"][0], json!({"type":"input_text","text":"Again"}));
+        assert_eq!(
+            body["input"][0]["content"][0],
+            json!({"type":"input_text","text":"Again"})
+        );
         assert_eq!(sent.cursor.as_deref(), Some("resp_2"));
         assert_eq!(sent.conversation, "c1");
         assert_eq!(sent.messages[1].author, Author::Bot);
@@ -343,19 +387,44 @@ mod tests {
             files: vec!["/tmp/report.pdf".into()],
             ..Default::default()
         };
-        assert!(matches!(run(Responses::openai(rec.arc()).send(cred(), bot(Platform::Openai), turn)), Err(Error::Unsupported(_))));
+        assert!(matches!(
+            run(Responses::openai(rec.arc()).send(cred(), bot(Platform::Openai), turn)),
+            Err(Error::Unsupported(_))
+        ));
         assert!(rec.requests().is_empty());
     }
 
     #[test]
     fn a_model_the_key_lacks_is_said_before_its_saved() {
-        let rec = Recorded::new().on(Method::Get, "/v1/models/gpt-9", 404, r#"{"error":{"message":"The model does not exist"}}"#);
-        let change = Config { model: Some("gpt-9".into()), ..Default::default() };
-        let e = run(Responses::openai(rec.arc()).configure(cred(), bot(Platform::Openai), change)).unwrap_err();
+        let rec = Recorded::new().on(
+            Method::Get,
+            "/v1/models/gpt-9",
+            404,
+            r#"{"error":{"message":"The model does not exist"}}"#,
+        );
+        let change = Config {
+            model: Some("gpt-9".into()),
+            ..Default::default()
+        };
+        let e = run(Responses::openai(rec.arc()).configure(cred(), bot(Platform::Openai), change))
+            .unwrap_err();
         assert!(e.to_string().contains("no model called “gpt-9”"));
-        let rec = Recorded::new().on(Method::Get, "/v1/models/gpt-5-mini", 200, r#"{"id":"gpt-5-mini"}"#);
-        let change = Config { model: Some(" gpt-5-mini ".into()), instructions: Some("Be kind.".into()), ..Default::default() };
-        let c = run(Responses::openai(rec.arc()).configure(cred(), bot(Platform::Openai), change)).unwrap();
-        assert_eq!((c.model.as_deref(), c.instructions.as_deref()), (Some("gpt-5-mini"), Some("Be kind.")));
+        let rec = Recorded::new().on(
+            Method::Get,
+            "/v1/models/gpt-5-mini",
+            200,
+            r#"{"id":"gpt-5-mini"}"#,
+        );
+        let change = Config {
+            model: Some(" gpt-5-mini ".into()),
+            instructions: Some("Be kind.".into()),
+            ..Default::default()
+        };
+        let c = run(Responses::openai(rec.arc()).configure(cred(), bot(Platform::Openai), change))
+            .unwrap();
+        assert_eq!(
+            (c.model.as_deref(), c.instructions.as_deref()),
+            (Some("gpt-5-mini"), Some("Be kind."))
+        );
     }
 }

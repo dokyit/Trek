@@ -4717,7 +4717,10 @@ fn run(ws: &Entity<Workspace>, verb: &str, arg: &str, cx: &mut App) -> anyhow::R
             // `bots demo`: sample bots of every kind, none with a credential; `bots pick <n>`.
             ("bots", "demo") => ws.bots_demo(cx),
             ("bots", n) if n.starts_with("pick ") => {
-                let n: usize = n["pick ".len()..].trim().parse().map_err(|_| anyhow::anyhow!("bots pick <n>"))?;
+                let n: usize = n["pick ".len()..]
+                    .trim()
+                    .parse()
+                    .map_err(|_| anyhow::anyhow!("bots pick <n>"))?;
                 let id = ws.bots.bots.get(n).map(|b| b.id.clone());
                 ws.select_bot(id, cx);
             }

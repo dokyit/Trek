@@ -76,7 +76,9 @@ impl Workspace {
             self.bots.loaded = true;
             self.bots.bots = bots::store::load();
             for b in &self.bots.bots {
-                self.bots.logs.insert(b.id.clone(), bots::store::load_log(&b.id));
+                self.bots
+                    .logs
+                    .insert(b.id.clone(), bots::store::load_log(&b.id));
                 // Its credential joins what's scrubbed before it's ever used.
                 if b.platform != Platform::Trek {
                     let _ = bots::read_secret(&b.id);
@@ -152,13 +154,20 @@ impl Workspace {
             if t.threads.iter().any(|id| needing.contains(id)) {
                 return Status::NeedsYou;
             }
-            if t.threads.iter().any(|id| self.thread_state(id) == super::ThreadState::Working) {
+            if t.threads
+                .iter()
+                .any(|id| self.thread_state(id) == super::ThreadState::Working)
+            {
                 return Status::Working;
             }
             return Status::Idle;
         }
         if self.bots.errors.contains_key(&bot.id)
-            || self.bots.logs.get(&bot.id).is_some_and(|l| !l.waiting().is_empty())
+            || self
+                .bots
+                .logs
+                .get(&bot.id)
+                .is_some_and(|l| !l.waiting().is_empty())
         {
             return Status::NeedsYou;
         }
@@ -214,7 +223,9 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Task<bots::Result<Account>> {
         let Some(p) = Self::provider(platform) else {
-            return Task::ready(Err(bots::Error::Unsupported("Trek's own bots need no credential.")));
+            return Task::ready(Err(bots::Error::Unsupported(
+                "Trek's own bots need no credential.",
+            )));
         };
         if !secret.trim().is_empty() {
             trek_core::session_secrets::remember("BOT_CREDENTIAL", secret.trim());
@@ -248,7 +259,9 @@ impl Workspace {
             anyhow::bail!("Give the bot a name.");
         }
         let mut bot = Bot::new(platform, &name);
-        bot.endpoint = endpoint.map(|e| e.trim().trim_end_matches('/').to_string()).filter(|e| !e.is_empty());
+        bot.endpoint = endpoint
+            .map(|e| e.trim().trim_end_matches('/').to_string())
+            .filter(|e| !e.is_empty());
         if let Some(r) = remote {
             bot.remote_id = Some(r.id);
             bot.detail = r.detail;
@@ -274,7 +287,11 @@ impl Workspace {
     }
 
     /// Make one of Trek's own bots.
-    pub fn bot_add_trek(&mut self, new: NewTrekBot, cx: &mut Context<Self>) -> anyhow::Result<String> {
+    pub fn bot_add_trek(
+        &mut self,
+        new: NewTrekBot,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<String> {
         self.bots_ensure(cx);
         if new.name.trim().is_empty() {
             anyhow::bail!("Give the bot a name.");
@@ -289,7 +306,11 @@ impl Workspace {
             routine: new.routine.trim().to_string(),
             ..Default::default()
         });
-        bot.detail = bot.trek.as_ref().map(|t| t.role.clone()).unwrap_or_default();
+        bot.detail = bot
+            .trek
+            .as_ref()
+            .map(|t| t.role.clone())
+            .unwrap_or_default();
         let id = bot.id.clone();
         self.bots.bots.push(bot);
         self.bots_save();
@@ -327,7 +348,9 @@ impl Workspace {
         if text.is_empty() && files.is_empty() {
             return;
         }
-        let Some(bot) = self.bot(id).cloned() else { return };
+        let Some(bot) = self.bot(id).cloned() else {
+            return;
+        };
         if bot.platform == Platform::Trek {
             match conversation.filter(|c| self.thread(c).is_some()) {
                 Some(thread) => {
@@ -347,15 +370,25 @@ impl Workspace {
             return;
         }
         let Some(credential) = self.credential(&bot) else {
-            self.bot_failed(id, "Its credential isn't in the keychain any more: remove the bot and add it again.".into(), cx);
+            self.bot_failed(
+                id,
+                "Its credential isn't in the keychain any more: remove the bot and add it again."
+                    .into(),
+                cx,
+            );
             return;
         };
-        let Some(p) = Self::provider(bot.platform) else { return };
+        let Some(p) = Self::provider(bot.platform) else {
+            return;
+        };
         let log = self.bot_log_mut(id);
         let conv = conversation.clone().or(bot.conversation.clone());
         let turn = Turn {
             cursor: conv.as_ref().and_then(|c| log.cursors.get(c).cloned()),
-            history: conv.as_deref().map(|c| log.conversation(c)).unwrap_or_default(),
+            history: conv
+                .as_deref()
+                .map(|c| log.conversation(c))
+                .unwrap_or_default(),
             conversation: conv,
             text,
             files,
@@ -437,12 +470,15 @@ impl Workspace {
         prefs.worktree = false;
         prefs.plan = false;
         let first = trek.first_message(&bot.name, ask);
-        let title = format!(
-            "{}: {}",
-            bot.name,
-            trek_core::import_title(ask)
+        let title = format!("{}: {}", bot.name, trek_core::import_title(ask));
+        let made = self.make_thread(
+            trek.project.clone(),
+            prefs,
+            &first,
+            false,
+            move |t| t.title = title,
+            cx,
         );
-        let made = self.make_thread(trek.project.clone(), prefs, &first, false, move |t| t.title = title, cx);
         let thread = match made {
             Ok(t) => t,
             Err(e) => {
@@ -461,7 +497,11 @@ impl Workspace {
         self.bots_save();
         self.bot_note(
             id,
-            if routine { "Ran its routine" } else { "Started a conversation" },
+            if routine {
+                "Ran its routine"
+            } else {
+                "Started a conversation"
+            },
             false,
         );
         self.send_to(&thread, first, images, cx);
@@ -472,9 +512,15 @@ impl Workspace {
 
     /// Read bot `id`'s configuration from its platform into its record.
     pub fn bot_refresh_config(&mut self, id: &str, cx: &mut Context<Self>) {
-        let Some(bot) = self.bot(id).cloned() else { return };
-        let Some(p) = Self::provider(bot.platform) else { return };
-        let Some(credential) = self.credential(&bot) else { return };
+        let Some(bot) = self.bot(id).cloned() else {
+            return;
+        };
+        let Some(p) = Self::provider(bot.platform) else {
+            return;
+        };
+        let Some(credential) = self.credential(&bot) else {
+            return;
+        };
         let fut = p.config(credential, bot);
         let id = id.to_string();
         self.bots.busy.insert(id.clone());
@@ -516,10 +562,18 @@ impl Workspace {
                     b.name = n.trim().to_string();
                 }
                 if let Some(t) = trek {
-                    let threads = b.trek.as_ref().map(|o| o.threads.clone()).unwrap_or_default();
+                    let threads = b
+                        .trek
+                        .as_ref()
+                        .map(|o| o.threads.clone())
+                        .unwrap_or_default();
                     let last_run = b.trek.as_ref().and_then(|o| o.last_run);
                     b.detail = t.role.clone();
-                    b.trek = Some(TrekBot { threads, last_run, ..t });
+                    b.trek = Some(TrekBot {
+                        threads,
+                        last_run,
+                        ..t
+                    });
                 }
             }
             self.bots_save();
@@ -537,28 +591,29 @@ impl Workspace {
         let id = id.to_string();
         cx.spawn(async move |this, cx| {
             let result = fut.await;
-            this.update(cx, |ws, cx| {
-                match result {
-                    Ok(config) => {
-                        if let Some(b) = ws.bot_mut(&id) {
-                            if let Some(n) = name.or(config.name.clone()).filter(|n| !n.trim().is_empty()) {
-                                b.name = n.trim().to_string();
-                            }
-                            if let Some(m) = &config.model {
-                                b.detail = m.clone();
-                            }
-                            b.config = config;
+            this.update(cx, |ws, cx| match result {
+                Ok(config) => {
+                    if let Some(b) = ws.bot_mut(&id) {
+                        if let Some(n) = name
+                            .or(config.name.clone())
+                            .filter(|n| !n.trim().is_empty())
+                        {
+                            b.name = n.trim().to_string();
                         }
-                        ws.bots_save();
-                        ws.bot_note(&id, "Changed its setup", false);
-                        cx.notify();
-                        Ok(())
+                        if let Some(m) = &config.model {
+                            b.detail = m.clone();
+                        }
+                        b.config = config;
                     }
-                    Err(e) => {
-                        ws.bot_note(&id, format!("Couldn't change its setup: {e}"), true);
-                        cx.notify();
-                        Err(e.to_string())
-                    }
+                    ws.bots_save();
+                    ws.bot_note(&id, "Changed its setup", false);
+                    cx.notify();
+                    Ok(())
+                }
+                Err(e) => {
+                    ws.bot_note(&id, format!("Couldn't change its setup: {e}"), true);
+                    cx.notify();
+                    Err(e.to_string())
                 }
             })
             .unwrap_or(Err("Trek closed.".into()))
@@ -568,14 +623,26 @@ impl Workspace {
     // ---------- controls ----------
 
     pub fn bot_control(&mut self, id: &str, control: Control, cx: &mut Context<Self>) {
-        let Some(bot) = self.bot(id).cloned() else { return };
+        let Some(bot) = self.bot(id).cloned() else {
+            return;
+        };
         if bot.platform == Platform::Trek {
             match control {
-                Control::Pause | Control::Resume => self.bot_set_paused(id, control == Control::Pause, cx),
+                Control::Pause | Control::Resume => {
+                    self.bot_set_paused(id, control == Control::Pause, cx)
+                }
                 Control::RunNow => {
-                    let routine = bot.trek.as_ref().map(|t| t.routine.clone()).unwrap_or_default();
+                    let routine = bot
+                        .trek
+                        .as_ref()
+                        .map(|t| t.routine.clone())
+                        .unwrap_or_default();
                     if routine.trim().is_empty() {
-                        self.bot_failed(id, "Give it a routine first (Configure): what to do when it runs.".into(), cx);
+                        self.bot_failed(
+                            id,
+                            "Give it a routine first (Configure): what to do when it runs.".into(),
+                            cx,
+                        );
                         return;
                     }
                     if let Some(thread) = self.bot_start_thread(id, &routine, vec![], true, cx) {
@@ -585,9 +652,15 @@ impl Workspace {
             }
             return;
         }
-        let Some(p) = Self::provider(bot.platform) else { return };
+        let Some(p) = Self::provider(bot.platform) else {
+            return;
+        };
         let Some(credential) = self.credential(&bot) else {
-            self.bot_failed(id, "Its credential isn't in the keychain any more.".into(), cx);
+            self.bot_failed(
+                id,
+                "Its credential isn't in the keychain any more.".into(),
+                cx,
+            );
             return;
         };
         let fut = p.control(credential, bot, control);
@@ -602,7 +675,9 @@ impl Workspace {
                     Ok(()) => {
                         ws.bots.errors.remove(&id);
                         match control {
-                            Control::Pause | Control::Resume => ws.bot_set_paused(&id, control == Control::Pause, cx),
+                            Control::Pause | Control::Resume => {
+                                ws.bot_set_paused(&id, control == Control::Pause, cx)
+                            }
                             Control::RunNow => ws.bot_note(&id, "Started a run", false),
                         }
                     }
@@ -653,18 +728,27 @@ impl Workspace {
             .filter_map(|b| {
                 let t = b.trek.as_ref()?;
                 let s = t.schedule?;
-                (!t.routine.trim().is_empty() && s.due(now, t.last_run.unwrap_or(b.created))).then(|| b.id.clone())
+                (!t.routine.trim().is_empty() && s.due(now, t.last_run.unwrap_or(b.created)))
+                    .then(|| b.id.clone())
             })
             .collect();
         for id in due {
-            let routine = self.bot(&id).and_then(|b| b.trek.as_ref()).map(|t| t.routine.clone()).unwrap_or_default();
+            let routine = self
+                .bot(&id)
+                .and_then(|b| b.trek.as_ref())
+                .map(|t| t.routine.clone())
+                .unwrap_or_default();
             self.bot_start_thread(&id, &routine, vec![], true, cx);
         }
         let reading: Vec<String> = self
             .bots
             .bots
             .iter()
-            .filter(|b| !b.paused && b.platform != Platform::Trek && b.platform.capabilities().incoming.yes())
+            .filter(|b| {
+                !b.paused
+                    && b.platform != Platform::Trek
+                    && b.platform.capabilities().incoming.yes()
+            })
             .map(|b| b.id.clone())
             .collect();
         for id in reading {
@@ -674,12 +758,25 @@ impl Workspace {
 
     /// Read what came in for bot `id`.
     pub fn bot_poll(&mut self, id: &str, cx: &mut Context<Self>) {
-        let Some(bot) = self.bot(id).cloned() else { return };
-        if bot.paused || self.bots.polling.contains(id) || self.bots.held.get(id).is_some_and(|until| *until > now_ms()) {
+        let Some(bot) = self.bot(id).cloned() else {
+            return;
+        };
+        if bot.paused
+            || self.bots.polling.contains(id)
+            || self
+                .bots
+                .held
+                .get(id)
+                .is_some_and(|until| *until > now_ms())
+        {
             return;
         }
-        let Some(p) = Self::provider(bot.platform) else { return };
-        let Some(credential) = self.credential(&bot) else { return };
+        let Some(p) = Self::provider(bot.platform) else {
+            return;
+        };
+        let Some(credential) = self.credential(&bot) else {
+            return;
+        };
         self.bots.polling.insert(id.to_string());
         let fut = p.poll(credential, bot.clone(), bot.cursor.clone());
         let id = id.to_string();
@@ -726,15 +823,27 @@ impl Workspace {
     /// Someone's message waits on the user: Trek's alert, as a thread's (a banner, the sound, the
     /// phone), once per message, and not while that bot is on screen.
     fn bot_alert_waiting(&mut self, id: &str, cx: &mut Context<Self>) {
-        let Some(bot) = self.bot(id).cloned() else { return };
+        let Some(bot) = self.bot(id).cloned() else {
+            return;
+        };
         let log = self.bots.logs.get(id).cloned().unwrap_or_default();
         let on_screen = self.route == Route::Bots && self.bots.selected.as_deref() == Some(id);
         for conversation in log.waiting() {
-            let Some(newest) = log.messages.iter().rev().find(|m| m.conversation == conversation) else {
+            let Some(newest) = log
+                .messages
+                .iter()
+                .rev()
+                .find(|m| m.conversation == conversation)
+            else {
                 continue;
             };
             let key = (id.to_string(), conversation.clone());
-            if self.bots.alerted.get(&key).is_some_and(|at| *at >= newest.at) {
+            if self
+                .bots
+                .alerted
+                .get(&key)
+                .is_some_and(|at| *at >= newest.at)
+            {
                 continue;
             }
             self.bots.alerted.insert(key, newest.at);
@@ -800,20 +909,77 @@ impl Workspace {
         gateway.detail = "openclaw/main".into();
         gateway.paused = true;
         let logs = [
-            (&helper.id, vec![
-                msg("1", "77", Author::Person("Ana Lima".into()), "Hi! Is the beta build out yet?", now - 42 * min),
-                msg("2", "77", Author::You, "Tomorrow morning. I'll post the link here.", now - 40 * min),
-                msg("3", "77", Author::Person("Ana Lima".into()), "Great. Does it fix the sidebar flicker on Windows?", now - 3 * min),
-                msg("4", "-100", Author::Person("Bo".into()), "/beta", now - 300 * min),
-            ]),
-            (&cue.id, vec![
-                msg("e1", "task_demo", Author::You, "Find three quiet cafés near the office with Wi-Fi.", now - 26 * min),
-                msg("e2", "task_demo", Author::Bot, "Here are three: Linden (opens 7:30, fast Wi-Fi), Ostro (quiet upstairs), and Field Notes (long tables, plugs at every seat).", now - 22 * min),
-            ]),
-            (&writer.id, vec![
-                msg("r1:in", "c1", Author::You, "Shorten this: our release moves to Thursday because the signing step failed.", now - 90 * min),
-                msg("r1", "c1", Author::Bot, "The release moves to Thursday: signing failed.", now - 89 * min),
-            ]),
+            (
+                &helper.id,
+                vec![
+                    msg(
+                        "1",
+                        "77",
+                        Author::Person("Ana Lima".into()),
+                        "Hi! Is the beta build out yet?",
+                        now - 42 * min,
+                    ),
+                    msg(
+                        "2",
+                        "77",
+                        Author::You,
+                        "Tomorrow morning. I'll post the link here.",
+                        now - 40 * min,
+                    ),
+                    msg(
+                        "3",
+                        "77",
+                        Author::Person("Ana Lima".into()),
+                        "Great. Does it fix the sidebar flicker on Windows?",
+                        now - 3 * min,
+                    ),
+                    msg(
+                        "4",
+                        "-100",
+                        Author::Person("Bo".into()),
+                        "/beta",
+                        now - 300 * min,
+                    ),
+                ],
+            ),
+            (
+                &cue.id,
+                vec![
+                    msg(
+                        "e1",
+                        "task_demo",
+                        Author::You,
+                        "Find three quiet cafés near the office with Wi-Fi.",
+                        now - 26 * min,
+                    ),
+                    msg(
+                        "e2",
+                        "task_demo",
+                        Author::Bot,
+                        "Here are three: Linden (opens 7:30, fast Wi-Fi), Ostro (quiet upstairs), and Field Notes (long tables, plugs at every seat).",
+                        now - 22 * min,
+                    ),
+                ],
+            ),
+            (
+                &writer.id,
+                vec![
+                    msg(
+                        "r1:in",
+                        "c1",
+                        Author::You,
+                        "Shorten this: our release moves to Thursday because the signing step failed.",
+                        now - 90 * min,
+                    ),
+                    msg(
+                        "r1",
+                        "c1",
+                        Author::Bot,
+                        "The release moves to Thursday: signing failed.",
+                        now - 89 * min,
+                    ),
+                ],
+            ),
         ];
         for (id, messages) in logs {
             let log = self.bot_log_mut(id);

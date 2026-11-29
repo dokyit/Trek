@@ -219,7 +219,11 @@ impl Log {
 
     /// A conversation's messages, oldest first.
     pub fn conversation(&self, id: &str) -> Vec<Message> {
-        self.messages.iter().filter(|m| m.conversation == id).cloned().collect()
+        self.messages
+            .iter()
+            .filter(|m| m.conversation == id)
+            .cloned()
+            .collect()
     }
 
     pub fn mark_seen(&mut self, conversation: &str) {
@@ -265,7 +269,12 @@ pub fn load() -> Vec<Bot> {
 }
 
 pub fn save(bots: &[Bot]) -> std::io::Result<()> {
-    write(&list_path(), &serde_json::to_vec_pretty(&File { bots: bots.to_vec() })?)
+    write(
+        &list_path(),
+        &serde_json::to_vec_pretty(&File {
+            bots: bots.to_vec(),
+        })?,
+    )
 }
 
 pub fn load_log(id: &str) -> Log {
@@ -316,7 +325,10 @@ mod tests {
     fn a_message_already_kept_isnt_kept_twice() {
         let mut log = Log::default();
         assert_eq!(log.add_messages([msg("1", "c", Author::Bot, 1)]), 1);
-        assert_eq!(log.add_messages([msg("1", "c", Author::Bot, 1), msg("1", "d", Author::Bot, 2)]), 1);
+        assert_eq!(
+            log.add_messages([msg("1", "c", Author::Bot, 1), msg("1", "d", Author::Bot, 2)]),
+            1
+        );
         assert_eq!(log.messages.len(), 2);
     }
 
@@ -342,7 +354,9 @@ mod tests {
             ..Default::default()
         };
         let m = t.first_message("Scout", "  What shipped today?  ");
-        assert!(m.starts_with("You are Scout, a bot the user set up in Trek. Your role: Release scout."));
+        assert!(m.starts_with(
+            "You are Scout, a bot the user set up in Trek. Your role: Release scout."
+        ));
         assert!(m.contains("Standing instructions:\nCheck the changelog."));
         assert!(m.ends_with("\n\nNow: What shipped today?"));
     }

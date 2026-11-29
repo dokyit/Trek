@@ -21,7 +21,9 @@ pub const CAPABILITIES: Capabilities = Capabilities {
     attachments: Can::No("Trek doesn't upload files to Manus yet."),
     incoming: Can::Yes,
     edit_name: Can::No("Manus's API doesn't rename agents: do it in Manus."),
-    edit_instructions: Can::No("Manus's API doesn't change an agent's instructions: do it in Manus."),
+    edit_instructions: Can::No(
+        "Manus's API doesn't change an agent's instructions: do it in Manus.",
+    ),
     edit_model: Can::No("Manus picks its own models."),
     edit_profile: Can::No("Manus's API doesn't change an agent's profile: do it in Manus."),
     pause: Can::Yes,
@@ -40,7 +42,9 @@ impl Manus {
 }
 
 async fn call(t: &Arc<dyn Transport>, key: &str, request: Request) -> super::Result<Value> {
-    let r = t.send(request.header("x-manus-api-key", key.trim())).await?;
+    let r = t
+        .send(request.header("x-manus-api-key", key.trim()))
+        .await?;
     let v = r.json().unwrap_or(Value::Null);
     if r.ok() && v["ok"].as_bool() != Some(false) {
         return Ok(v);
@@ -112,7 +116,12 @@ impl Provider for Manus {
     fn validate(&self, credential: Credential) -> Fut<Account> {
         let t = self.transport.clone();
         Box::pin(async move {
-            let v = call(&t, &credential.secret, Request::get(format!("{API}/agent.list"))).await?;
+            let v = call(
+                &t,
+                &credential.secret,
+                Request::get(format!("{API}/agent.list")),
+            )
+            .await?;
             let bots: Vec<Remote> = v["data"]
                 .as_array()
                 .into_iter()
@@ -128,7 +137,9 @@ impl Provider for Manus {
                 .collect();
             Ok(Account {
                 name: "Manus account".into(),
-                note: bots.is_empty().then(|| "This account has no agents yet: make one in Manus.".into()),
+                note: bots
+                    .is_empty()
+                    .then(|| "This account has no agents yet: make one in Manus.".into()),
                 bots,
                 models: vec![],
             })
@@ -139,12 +150,13 @@ impl Provider for Manus {
         let t = self.transport.clone();
         Box::pin(async move {
             if !turn.files.is_empty() {
-                return Err(Error::Unsupported("Trek doesn't upload files to Manus yet."));
+                return Err(Error::Unsupported(
+                    "Trek doesn't upload files to Manus yet.",
+                ));
             }
-            let task = bot
-                .conversation
-                .clone()
-                .ok_or_else(|| Error::Other("Trek doesn't know this agent's main task: import it again.".into()))?;
+            let task = bot.conversation.clone().ok_or_else(|| {
+                Error::Other("Trek doesn't know this agent's main task: import it again.".into())
+            })?;
             let v = call(
                 &t,
                 &credential.secret,
@@ -155,7 +167,9 @@ impl Provider for Manus {
             )
             .await?;
             if v["status"] == "pending_owner_review" {
-                return Err(Error::Other("Manus holds the message for the task's owner to review.".into()));
+                return Err(Error::Other(
+                    "Manus holds the message for the task's owner to review.".into(),
+                ));
             }
             // The message itself comes back with the next read, under Manus's own id.
             Ok(Sent {
@@ -176,7 +190,10 @@ impl Provider for Manus {
             let v = call(
                 &t,
                 &credential.secret,
-                Request::get(format!("{API}/task.listMessages?task_id={}&order=desc&limit=50", urlencode(&task))),
+                Request::get(format!(
+                    "{API}/task.listMessages?task_id={}&order=desc&limit=50",
+                    urlencode(&task)
+                )),
             )
             .await?;
             let mut messages: Vec<Message> = v["messages"]
@@ -188,7 +205,9 @@ impl Provider for Manus {
             messages.reverse();
             Ok(Poll {
                 messages,
-                cursor: working(&v).map(|w| if w { "running".into() } else { "idle".into() }).or(cursor),
+                cursor: working(&v)
+                    .map(|w| if w { "running".into() } else { "idle".into() })
+                    .or(cursor),
             })
         })
     }
@@ -197,7 +216,12 @@ impl Provider for Manus {
         let t = self.transport.clone();
         Box::pin(async move {
             let id = bot.remote_id.clone().unwrap_or_default();
-            let v = call(&t, &credential.secret, Request::get(format!("{API}/agent.detail?agent_id={}", urlencode(&id)))).await?;
+            let v = call(
+                &t,
+                &credential.secret,
+                Request::get(format!("{API}/agent.detail?agent_id={}", urlencode(&id))),
+            )
+            .await?;
             Ok(Config {
                 name: v["agent"]["nickname"].as_str().map(str::to_string),
                 description: v["agent"]["about"].as_str().map(str::to_string),
@@ -207,7 +231,11 @@ impl Provider for Manus {
     }
 
     fn configure(&self, _credential: Credential, _bot: Bot, _config: Config) -> Fut<Config> {
-        Box::pin(async { Err(Error::Unsupported("Manus's API doesn't change an agent: do it in Manus.")) })
+        Box::pin(async {
+            Err(Error::Unsupported(
+                "Manus's API doesn't change an agent: do it in Manus.",
+            ))
+        })
     }
 
     fn control(&self, credential: Credential, bot: Bot, control: super::Control) -> Fut<()> {
@@ -216,12 +244,19 @@ impl Provider for Manus {
             match control {
                 super::Control::Pause => {
                     let task = bot.conversation.clone().unwrap_or_default();
-                    call(&t, &credential.secret, Request::post_json(format!("{API}/task.stop"), &json!({"task_id": task}))).await?;
+                    call(
+                        &t,
+                        &credential.secret,
+                        Request::post_json(format!("{API}/task.stop"), &json!({"task_id": task})),
+                    )
+                    .await?;
                     Ok(())
                 }
                 // A message resumes a stopped task; Trek reads it again.
                 super::Control::Resume => Ok(()),
-                super::Control::RunNow => Err(Error::Unsupported("Manus's API has no routines to run: send it a message.")),
+                super::Control::RunNow => Err(Error::Unsupported(
+                    "Manus's API has no routines to run: send it a message.",
+                )),
             }
         })
     }
@@ -231,7 +266,9 @@ impl Provider for Manus {
 pub(crate) fn urlencode(s: &str) -> String {
     s.bytes()
         .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
             _ => format!("%{b:02X}"),
         })
         .collect()
@@ -243,7 +280,10 @@ mod tests {
     use super::*;
 
     fn cred() -> Credential {
-        Credential { secret: "manus-key-test".into(), endpoint: None }
+        Credential {
+            secret: "manus-key-test".into(),
+            endpoint: None,
+        }
     }
 
     fn run<T>(f: Fut<T>) -> super::super::Result<T> {
@@ -269,15 +309,30 @@ mod tests {
         assert_eq!(a.bots[0].conversation.as_deref(), Some("task_main_1"));
         assert_eq!(a.bots[0].name, "Cue");
         let asked = rec.last("agent.list").unwrap();
-        assert!(asked.headers.contains(&("x-manus-api-key".into(), "manus-key-test".into())));
+        assert!(
+            asked
+                .headers
+                .contains(&("x-manus-api-key".into(), "manus-key-test".into()))
+        );
     }
 
     #[test]
     fn a_refused_key_is_a_credential_error() {
         let rec = Recorded::new().on(Method::Get, "/v2/agent.list", 401, r#"{"ok":false,"request_id":"r","error":{"code":"unauthenticated","message":"Invalid API key"}}"#);
-        assert!(matches!(run(Manus::new(rec.arc()).validate(cred())), Err(Error::Credential(_))));
-        let rec = Recorded::new().on(Method::Get, "/v2/agent.list", 429, r#"{"ok":false,"error":{"code":"rate_limited","message":"Rate limit exceeded."}}"#);
-        assert!(matches!(run(Manus::new(rec.arc()).validate(cred())), Err(Error::Limited(_))));
+        assert!(matches!(
+            run(Manus::new(rec.arc()).validate(cred())),
+            Err(Error::Credential(_))
+        ));
+        let rec = Recorded::new().on(
+            Method::Get,
+            "/v2/agent.list",
+            429,
+            r#"{"ok":false,"error":{"code":"rate_limited","message":"Rate limit exceeded."}}"#,
+        );
+        assert!(matches!(
+            run(Manus::new(rec.arc()).validate(cred())),
+            Err(Error::Limited(_))
+        ));
     }
 
     #[test]
@@ -295,7 +350,10 @@ mod tests {
                 ],"has_more":false}"#,
             );
         let m = Manus::new(rec.arc());
-        let turn = Turn { text: "Plan my week".into(), ..Default::default() };
+        let turn = Turn {
+            text: "Plan my week".into(),
+            ..Default::default()
+        };
         let sent = run(m.send(cred(), bot(), turn)).unwrap();
         assert_eq!(sent.conversation, "task_main_1");
         assert_eq!(
@@ -304,18 +362,37 @@ mod tests {
         );
         let poll = run(m.poll(cred(), bot(), None)).unwrap();
         assert_eq!(poll.messages.len(), 2);
-        assert_eq!((poll.messages[0].author.clone(), poll.messages[0].text.as_str()), (Author::You, "Plan my week"));
+        assert_eq!(
+            (
+                poll.messages[0].author.clone(),
+                poll.messages[0].text.as_str()
+            ),
+            (Author::You, "Plan my week")
+        );
         assert_eq!(poll.messages[1].author, Author::Bot);
         assert_eq!(poll.messages[1].attachments, ["plan.md"]);
         assert_eq!(poll.cursor.as_deref(), Some("running"));
-        assert!(rec.last("listMessages").unwrap().url.contains("task_id=task_main_1"));
+        assert!(
+            rec.last("listMessages")
+                .unwrap()
+                .url
+                .contains("task_id=task_main_1")
+        );
     }
 
     #[test]
     fn pause_stops_its_run() {
-        let rec = Recorded::new().on(Method::Post, "/v2/task.stop", 200, r#"{"ok":true,"request_id":"r"}"#);
+        let rec = Recorded::new().on(
+            Method::Post,
+            "/v2/task.stop",
+            200,
+            r#"{"ok":true,"request_id":"r"}"#,
+        );
         run(Manus::new(rec.arc()).control(cred(), bot(), super::super::Control::Pause)).unwrap();
-        assert_eq!(rec.last("task.stop").unwrap().json().unwrap(), json!({"task_id":"task_main_1"}));
+        assert_eq!(
+            rec.last("task.stop").unwrap().json().unwrap(),
+            json!({"task_id":"task_main_1"})
+        );
     }
 
     #[test]

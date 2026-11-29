@@ -557,21 +557,22 @@ impl Sidebar {
         .test_support()
         .when(bots_waiting > 0, |el| {
             // Ember: a bot needs you (one colour for it on every surface).
-            el.aria_label(format!("Bots, {bots_waiting} need you")).child(
-                div()
-                    .id("bots-needing-you")
-                    .test_support()
-                    .text_size(to_rems(text::META))
-                    .text_color(crate::palette::needs_you(cx))
-                    .child(bots_waiting.to_string()),
-            )
+            el.aria_label(format!("Bots, {bots_waiting} need you"))
+                .child(
+                    div()
+                        .id("bots-needing-you")
+                        .test_support()
+                        .text_size(to_rems(text::META))
+                        .text_color(crate::palette::needs_you(cx))
+                        .child(bots_waiting.to_string()),
+                )
         })
         .tip(crate::keys::shared(
             "Bots from Telegram, Manus, OpenAI and more, and Trek's own", // keys::shared
         ))
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.workspace.update(cx, |ws, cx| ws.open_bots(cx))
-        }));
+        .on_click(
+            cx.listener(|this, _, _, cx| this.workspace.update(cx, |ws, cx| ws.open_bots(cx))),
+        );
         v_flex()
             .child(
                 h_flex()

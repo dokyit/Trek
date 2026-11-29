@@ -110,7 +110,8 @@ impl Http {
     }
 
     pub fn shared() -> Arc<dyn Transport> {
-        static HTTP: std::sync::LazyLock<Arc<Http>> = std::sync::LazyLock::new(|| Arc::new(Http::new()));
+        static HTTP: std::sync::LazyLock<Arc<Http>> =
+            std::sync::LazyLock::new(|| Arc::new(Http::new()));
         HTTP.clone()
     }
 }
@@ -253,7 +254,10 @@ impl Transport for Recorded {
         let answer = match found {
             Some(i) if routes[i].once => Ok(routes.remove(i).response),
             Some(i) => Ok(routes[i].response.clone()),
-            None => Err(Unreachable(format!("no recorded answer for {:?}", request.method))),
+            None => Err(Unreachable(format!(
+                "no recorded answer for {:?}",
+                request.method
+            ))),
         };
         Box::pin(async move { answer })
     }
