@@ -4713,6 +4713,17 @@ fn run(ws: &Entity<Workspace>, verb: &str, arg: &str, cx: &mut App) -> anyhow::R
             ("route", "basecamp") => ws.navigate(Route::Basecamp, cx),
             ("route", "notes") => ws.navigate(Route::Notes, cx),
             ("route", "study") => ws.navigate(Route::Study, cx),
+            ("route", "bots") => ws.open_bots(cx),
+            // `bots demo`: sample bots of every kind, none with a credential; `bots pick <n>`.
+            ("bots", "demo") => ws.bots_demo(cx),
+            ("bots", n) if n.starts_with("pick ") => {
+                let n: usize = n["pick ".len()..]
+                    .trim()
+                    .parse()
+                    .map_err(|_| anyhow::anyhow!("bots pick <n>"))?;
+                let id = ws.bots.bots.get(n).map(|b| b.id.clone());
+                ws.select_bot(id, cx);
+            }
             ("route", "appearance") => ws.navigate(Route::Settings(SettingsPage::Appearance), cx),
             ("route", "onboarding") => ws.open_onboarding(None, cx),
             // Onboarding from a step (`onboarding agents`), or with what a set-up Mac would show

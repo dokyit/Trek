@@ -4,6 +4,7 @@ pub mod accounts;
 mod added_agents;
 mod agent_updates;
 pub mod attention;
+pub mod bots;
 mod browser_use;
 pub mod compact_offer;
 mod diff_notes;
@@ -99,6 +100,8 @@ pub enum Route {
     Notes,
     /// Study: learning anything with an agent as a tutor (`crate::study`).
     Study,
+    /// Bots: bots from other platforms and Trek's own (`crate::bots`).
+    Bots,
     /// A file open in the in-app editor.
     Editor {
         path: PathBuf,
@@ -2156,6 +2159,8 @@ pub struct Workspace {
     pub draft_prefs: Prefs,
     /// What the Study screen's composer starts (`study::StudyDraft`).
     pub study: study::StudyDraft,
+    /// Bots from other platforms and Trek's own (`bots`).
+    pub bots: bots::BotsState,
     pub updater: crate::updater::Updater,
     /// The agent CLIs' versions and updates asked for.
     pub agent_updates: crate::agent_updates::AgentUpdates,
@@ -2758,6 +2763,7 @@ impl Workspace {
             ide_chats_saved: None,
             draft_prefs,
             study: Default::default(),
+            bots: Default::default(),
             updater: Default::default(),
             agent_updates: Default::default(),
             sidebar_collapsed: false,
@@ -3864,6 +3870,7 @@ impl Workspace {
                     | Route::Basecamp
                     | Route::Notes
                     | Route::Study
+                    | Route::Bots
                     | Route::Page { .. }
                     | Route::Onboarding
             )
@@ -4294,6 +4301,7 @@ impl Workspace {
                 | Route::Basecamp
                 | Route::Notes
                 | Route::Study
+                | Route::Bots
                 | Route::Page { .. }
                 | Route::Settings(_)),
             ) => self.navigate(route, cx),

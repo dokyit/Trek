@@ -1707,8 +1707,9 @@ fn a_click_on_a_toast_as_it_goes_opens_the_row_under_it() {
     use trek_app::toast::{Toast, count};
     run(async |cx| {
         let trek = open(cx);
-        // Narrow and short: the toast, centred at the bottom, is over the sidebar's rows.
-        cx.simulate_window_resize(trek.window, size(px(600.), px(290.)));
+        // Narrow and short: the toast, centred at the bottom, is over the sidebar's rows (below
+        // Basecamp, Notes, Study and Bots).
+        cx.simulate_window_resize(trek.window, size(px(600.), px(320.)));
         let ids: Vec<String> = (0..4)
             .map(|i| quiet(&trek, cx, &format!("Thread {i}"), 60_000 * (i + 1)))
             .collect();

@@ -11,6 +11,7 @@ pub mod background_use;
 pub mod backgrounds;
 pub mod basecamp;
 pub use trek_brand as brand;
+pub mod bots;
 pub mod budget;
 pub mod changes_card;
 pub mod chrome;

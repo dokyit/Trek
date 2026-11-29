@@ -51,6 +51,7 @@ pub struct TrekWindow {
     settings_nav: Entity<SettingsNav>,
     pub basecamp: Entity<Basecamp>,
     pub notes: Entity<crate::notes::NotesView>,
+    pub bots: Entity<crate::bots::BotsView>,
     pub study: Entity<crate::study::StudyView>,
     /// The plugin page the main pane shows: its web view exists only while one is open.
     pub page_host: Entity<crate::plugins::page::PageHost>,
@@ -238,6 +239,10 @@ impl TrekWindow {
         let settings_nav = cx.new(|cx| SettingsNav::new(workspace.clone(), cx));
         let basecamp = cx.new(|cx| Basecamp::new(workspace.clone(), cx));
         let notes = cx.new(|cx| crate::notes::NotesView::new(workspace.clone(), window, cx));
+        let bots = cx.new(|cx| crate::bots::BotsView::new(workspace.clone(), window, cx));
+        // Bots are read from the start: their messages, schedules and the sidebar's count don't
+        // wait for the page to be opened.
+        workspace.update(cx, |ws, cx| ws.bots_ensure(cx));
         let study = cx.new(|cx| {
             crate::study::StudyView::new(workspace.clone(), composer.clone(), window, cx)
         });
@@ -693,6 +698,7 @@ impl TrekWindow {
             settings_nav,
             basecamp,
             notes,
+            bots,
             study,
             page_host,
             right_panel,
@@ -743,6 +749,7 @@ impl TrekWindow {
                 .update(cx, |c, cx| c.focus(window, cx)),
             Route::Basecamp => self.basecamp.read(cx).focus_handle().focus(window, cx),
             Route::Notes => self.notes.read(cx).focus_handle(cx).focus(window, cx),
+            Route::Bots => self.bots.read(cx).focus_handle(cx).focus(window, cx),
             Route::Page { .. } => self.page_host.read(cx).focus_handle(cx).focus(window, cx),
             Route::Editor { .. } => match self.editor(cx) {
                 Some(ev) => ev.update(cx, |e, cx| e.focus(window, cx)),
@@ -1159,6 +1166,7 @@ impl Render for WindowTitle {
                 Route::Basecamp => (None, "Basecamp".into(), None),
                 Route::Notes => (None, "Notes".into(), None),
                 Route::Study => (None, "Study".into(), None),
+                Route::Bots => (None, "Bots".into(), None),
                 Route::Page { plugin, page } => (
                     None,
                     crate::plugins::page::page_of(plugin, page, cx)
@@ -2260,6 +2268,11 @@ pub fn reveal_thread(workspace: &Entity<Workspace>, thread: &str, cx: &mut App) 
 }
 
 fn reveal_now(workspace: &Entity<Workspace>, thread: &str, cx: &mut App) {
+    // A bot's alert opens Bots on it.
+    if let Some(bot) = thread.strip_prefix(crate::workspace::bots::ALERT_PREFIX) {
+        workspace.update(cx, |ws, cx| ws.open_bot(bot, cx));
+        return show_main(workspace.clone(), cx);
+    }
     if workspace.read(cx).thread(thread).is_none() {
         return show_main(workspace.clone(), cx);
     }
@@ -3329,6 +3342,7 @@ impl TrekWindow {
                 Route::Basecamp => self.basecamp.clone().cached(fill()).into_any_element(),
                 Route::Notes => self.notes.clone().into_any_element(),
                 Route::Study => self.study.clone().into_any_element(),
+                Route::Bots => self.bots.clone().into_any_element(),
                 Route::Page { .. } => self.page_host.clone().into_any_element(),
                 Route::Editor { path } => {
                     let ev = self

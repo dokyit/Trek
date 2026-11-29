@@ -1695,7 +1695,7 @@ what = "The sidebar's Devices: the paired iPhone (connected, or when it was last
 macos = "yes"
 windows = "yes"
 linux = "yes"
-live = ["pair-phone Live check iPhone", "wait 1500", "count phone-stand-in-iphone 1", "pair-phone leave", "wait 800", "count phone-seen-stand-in-iphone 1"]
+live = ["pair-phone Live check iPhone", "wait 1500", "reveal-in sidebar-scroll phone-stand-in-iphone", "count phone-stand-in-iphone 1", "pair-phone leave", "wait 800", "reveal-in sidebar-scroll phone-seen-stand-in-iphone", "count phone-seen-stand-in-iphone 1"]
 how = { macos = "The same on both.", windows = "The same on both: seen on a Windows PC's installed Trek (Devices › iPhone, last seen 33 minutes before)." }
 code = ["crates/trek-app/src/sidebar.rs"]
 tests = ["crates/trek-app/tests/sidebar.rs"]
@@ -2185,6 +2185,18 @@ linux = "yes"
 live = ["route notes", "wait 300", "note text Live check: a note saved as it is typed", "wait 600", "count note-toolbar 1", "count note-new 1"]
 how = { macos = "The can't-be-saved test makes the notes folder read-only.", windows = "The can't-be-saved test holds the note open unshared, as a sync client or a backup would, so it can't be replaced." }
 tests = ["crates/trek-app/tests/notes.rs"]
+
+[[feature]]
+id = "bots"
+area = "Notes"
+what = "Bots: add bots from Telegram, Manus, OpenAI, xAI, Grok Bot routines and OpenAI-compatible endpoints, or make Trek's own; message, configure, pause, run and schedule them"
+macos = "yes"
+windows = "yes"
+linux = "yes"
+live = ["route bots", "wait 300", "bots demo", "wait 600", "count open-bots 1", "count bot-row-* 6+", "count bots-needing-you 1", "count bot-composer 1"]
+how = { macos = "Credentials in the login keychain.", windows = "Credentials in Credential Manager (`keychain`).", linux = "Credentials in the Secret Service (`keychain`)." }
+code = ["crates/trek-core/src/bots/mod.rs", "crates/trek-app/src/bots.rs", "crates/trek-app/src/workspace/bots.rs"]
+tests = ["crates/trek-core/src/bots/telegram.rs", "crates/trek-core/src/bots/manus.rs", "crates/trek-core/src/bots/responses.rs", "crates/trek-core/src/bots/custom.rs", "crates/trek-core/src/bots/grok_bot.rs"]
 
 [[feature]]
 id = "no-runtime-to-install"

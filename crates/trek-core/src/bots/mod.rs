@@ -1,0 +1,653 @@
+//! Bots (sidebar › Bots): bots from other platforms, and Trek's own, in one place to configure,
+//! control and message.
+//!
+//! Every platform is one adapter behind [`Provider`]: validate a credential and list what that
+//! account has to import, send a message, poll for replies, read and change a bot's
+//! configuration, and pause, resume or run it, each only where the platform has an API for it.
+//! What a platform can't do is said in its [`Capabilities`] (with why), so the page shows it as
+//! unavailable rather than hiding or faking it. A new platform is a new module here and a line
+//! in [`provider`].
+//!
+//! Trek's own bots ([`Platform::Trek`]) run as ordinary Trek threads on any agent or model Trek
+//! supports (a role, standing instructions, an optional schedule): the app drives them through
+//! its workspace, so they're in the Inbox, alert the phone and ask before acting like any thread.
+//!
+//! Credentials live in the system keychain only ([`secret_account`]), never in `bots.json` or
+//! a log. What a bot says back is untrusted text: it's shown, never handed to an agent as
+//! instructions, and nothing is ever sent to a bot that the user didn't type.
+
+pub mod custom;
+pub mod grok_bot;
+pub mod http;
+pub mod manus;
+pub mod responses;
+pub mod schedule;
+pub mod store;
+pub mod telegram;
+
+use futures::future::BoxFuture;
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+
+pub use schedule::Schedule;
+pub use store::{Bot, Log, LogEntry, TrekBot};
+
+/// Where a bot lives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, PartialOrd, Ord)]
+#[serde(rename_all = "kebab-case")]
+pub enum Platform {
+    /// One of Trek's own: a role and standing instructions on any agent Trek runs.
+    Trek,
+    /// A Telegram bot, by its BotFather token (the Bot API).
+    Telegram,
+    /// A bot on OpenAI's API: a model with instructions, its conversation kept by OpenAI.
+    Openai,
+    /// A bot on xAI's API (Grok models): instructions and a model, its conversation kept by xAI.
+    Xai,
+    /// A Manus agent (Manus Cue and the like), by a Manus API key.
+    Manus,
+    /// A Grok Bot routine on grok.com, run through the webhook the routine gives.
+    GrokBot,
+    /// Any bot behind an OpenAI-compatible endpoint (OpenClaw's gateway, a local server…).
+    Custom,
+}
+
+impl Platform {
+    pub const ALL: [Platform; 7] = [
+        Platform::Trek,
+        Platform::Telegram,
+        Platform::Manus,
+        Platform::Openai,
+        Platform::Xai,
+        Platform::GrokBot,
+        Platform::Custom,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Platform::Trek => "Trek",
+            Platform::Telegram => "Telegram",
+            Platform::Openai => "OpenAI",
+            Platform::Xai => "xAI (Grok API)",
+            Platform::Manus => "Manus",
+            Platform::GrokBot => "Grok Bot",
+            Platform::Custom => "Custom",
+        }
+    }
+
+    /// A line under the platform's name where one is picked.
+    pub fn blurb(self) -> &'static str {
+        match self {
+            Platform::Trek => {
+                "A role and standing instructions, on any agent or model Trek runs, on a schedule if you like."
+            }
+            Platform::Telegram => {
+                "A bot you made with @BotFather: read what people send it and answer as it."
+            }
+            Platform::Openai => {
+                "A model with instructions on your OpenAI API key; OpenAI keeps the conversation."
+            }
+            Platform::Xai => {
+                "A Grok model with instructions on your xAI API key; xAI keeps the conversation."
+            }
+            Platform::Manus => {
+                "Your Manus agents: message them and read what they say, by a Manus API key."
+            }
+            Platform::GrokBot => {
+                "Run a Grok Bot routine by its webhook. Grok Bot has no API to message a bot or read its answers."
+            }
+            Platform::Custom => {
+                "Any bot behind an OpenAI-compatible endpoint: OpenClaw's gateway, Meta's Model API, a local server."
+            }
+        }
+    }
+
+    /// What the credential is called where it's asked for; `None` for Trek's own.
+    pub fn credential(self) -> Option<&'static str> {
+        match self {
+            Platform::Trek => None,
+            Platform::Telegram => Some("Bot token from @BotFather"),
+            Platform::Openai => Some("OpenAI API key"),
+            Platform::Xai => Some("xAI API key"),
+            Platform::Manus => Some("Manus API key"),
+            Platform::GrokBot => Some("The routine's webhook key"),
+            Platform::Custom => Some("Bearer token (optional)"),
+        }
+    }
+
+    /// Where to get that credential.
+    pub fn credential_page(self) -> Option<&'static str> {
+        match self {
+            Platform::Trek => None,
+            Platform::Telegram => {
+                Some("https://core.telegram.org/bots/tutorial#obtain-your-bot-token")
+            }
+            Platform::Openai => Some("https://platform.openai.com/api-keys"),
+            Platform::Xai => Some("https://console.x.ai"),
+            Platform::Manus => Some("https://open.manus.ai/docs/v2/authentication"),
+            Platform::GrokBot => Some("https://docs.x.ai/grok-bot/skills-routines-and-automations"),
+            Platform::Custom => {
+                Some("https://github.com/dokyit/Trek/blob/main/docs/bots-research.md#custom")
+            }
+        }
+    }
+
+    pub fn capabilities(self) -> Capabilities {
+        match self {
+            Platform::Trek => Capabilities::TREK,
+            Platform::Telegram => telegram::CAPABILITIES,
+            Platform::Openai | Platform::Xai => responses::CAPABILITIES,
+            Platform::Manus => manus::CAPABILITIES,
+            Platform::GrokBot => grok_bot::CAPABILITIES,
+            Platform::Custom => custom::CAPABILITIES,
+        }
+    }
+
+    /// The address it's reached at, asked for with the credential (custom bots, Grok Bot routines).
+    pub fn endpoint(self) -> Option<&'static str> {
+        match self {
+            Platform::Custom => Some("Base URL (https://…/v1)"),
+            Platform::GrokBot => Some("The routine's “POST to” URL"),
+            _ => None,
+        }
+    }
+
+    /// What Pause does here, in words.
+    pub fn pause_means(self) -> &'static str {
+        match self {
+            Platform::Trek => "Pausing stops its schedule; you can still message it.",
+            Platform::Manus => {
+                "Pausing stops its current run in Manus and Trek stops reading it; a message resumes it."
+            }
+            Platform::Telegram => {
+                "Pausing stops Trek reading its updates. The bot keeps running wherever else it runs."
+            }
+            _ => "Pausing stops Trek sending to it or reading it.",
+        }
+    }
+}
+
+/// Whether a platform can do something, and when it can't, why (shown where the control would be).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Can {
+    Yes,
+    No(&'static str),
+}
+
+impl Can {
+    pub fn yes(self) -> bool {
+        self == Can::Yes
+    }
+
+    pub fn why_not(self) -> Option<&'static str> {
+        match self {
+            Can::Yes => None,
+            Can::No(why) => Some(why),
+        }
+    }
+}
+
+/// What a platform's API lets Trek do with a bot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Capabilities {
+    /// List the account's bots to import.
+    pub list: Can,
+    /// Several conversations with one bot.
+    pub threads: Can,
+    /// Read a conversation's earlier messages from the platform.
+    pub history: Can,
+    pub attachments: Can,
+    /// Replies come in while Trek waits (polling or a stream), not only as the answer to a send.
+    pub incoming: Can,
+    pub edit_name: Can,
+    pub edit_instructions: Can,
+    pub edit_model: Can,
+    /// Platform-specific settings (Telegram's description and commands).
+    pub edit_profile: Can,
+    pub pause: Can,
+    pub run_now: Can,
+    pub schedules: Can,
+}
+
+impl Capabilities {
+    pub const TREK: Capabilities = Capabilities {
+        list: Can::No("Trek's own bots are made here, not imported."),
+        threads: Can::Yes,
+        history: Can::Yes,
+        attachments: Can::Yes,
+        incoming: Can::Yes,
+        edit_name: Can::Yes,
+        edit_instructions: Can::Yes,
+        edit_model: Can::Yes,
+        edit_profile: Can::No("Trek's bots have no public profile."),
+        pause: Can::Yes,
+        run_now: Can::Yes,
+        schedules: Can::Yes,
+    };
+}
+
+/// A platform that was asked about and has no API Trek could use, shown in Add bot as
+/// unavailable with why (docs/bots-research.md has the evidence).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Unavailable {
+    pub name: &'static str,
+    pub maker: &'static str,
+    pub why: &'static str,
+    pub docs: Option<&'static str>,
+}
+
+/// Platforms asked for that have no API Trek can use (as of November 2026; evidence in
+/// docs/bots-research.md).
+pub const UNAVAILABLE: &[Unavailable] = &[
+    Unavailable {
+        name: "OpenAI dots",
+        maker: "OpenAI",
+        why: "OpenAI's dots have no API. Their one way in is MCP Events, which needs a public server Trek doesn't run. Make an OpenAI API bot, or a Trek bot.",
+        docs: Some("https://developers.openai.com/plugins/build/mcp-events"),
+    },
+    Unavailable {
+        name: "ChatGPT GPTs and tasks",
+        maker: "OpenAI",
+        why: "Custom GPTs and scheduled tasks live in ChatGPT only; no API lists or runs them.",
+        docs: Some("https://help.openai.com/en/articles/10291617-scheduled-tasks-in-chatgpt"),
+    },
+    Unavailable {
+        name: "Meta Muse",
+        maker: "Meta",
+        why: "The Muse agent has no API to message it. Its models are on Meta's Model API: add them as a Custom bot at https://api.meta.ai/v1.",
+        docs: Some("https://ai.developer.meta.com/docs/"),
+    },
+    Unavailable {
+        name: "Hark Pro",
+        maker: "Hark",
+        why: "Hark has published no developer API.",
+        docs: None,
+    },
+];
+
+/// A conversation with a bot: a Telegram chat, an API conversation, a Trek thread.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Conversation {
+    /// The platform's id for it (a chat id, a conversation id, a Trek thread id).
+    pub id: String,
+    pub title: String,
+}
+
+/// Who said a message.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", tag = "kind", content = "name")]
+pub enum Author {
+    /// The user, from Trek.
+    You,
+    /// The bot.
+    Bot,
+    /// Someone else in the conversation (a person writing to a Telegram bot), by name.
+    Person(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Message {
+    /// The platform's id where it has one.
+    pub id: String,
+    pub conversation: String,
+    pub author: Author,
+    /// Plain text: shown as text, never as markup or instructions.
+    pub text: String,
+    /// Milliseconds since the epoch.
+    pub at: i64,
+    /// File names that came with it (what's in them isn't fetched).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<String>,
+}
+
+/// A bot an account has, as listed for import.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Remote {
+    pub id: String,
+    pub name: String,
+    /// A line about it (its username, its model).
+    pub detail: String,
+    /// Its one standing conversation, where the platform has one (a Manus agent's main task).
+    pub conversation: Option<String>,
+}
+
+/// What validating a credential found: whose it is, and the bots it can import.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Account {
+    /// The account or bot, in words ("@trek_helper_bot", "OpenAI project").
+    pub name: String,
+    pub bots: Vec<Remote>,
+    /// Said under the list (a platform with nothing to import says what to do instead).
+    pub note: Option<String>,
+    /// The models the credential can use, where the platform lists them.
+    pub models: Vec<String>,
+}
+
+/// A bot's configuration as the platform has it. `None`: not something this platform has.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Config {
+    pub name: Option<String>,
+    pub instructions: Option<String>,
+    pub model: Option<String>,
+    /// Telegram: what people see before they start the bot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// Telegram: the line on the bot's profile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub short_description: Option<String>,
+    /// Telegram: the bot's commands, as `command - what it does` lines.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commands: Option<String>,
+}
+
+/// What a bot is doing, as the page shows it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Status {
+    Idle,
+    Working,
+    /// Something waits on the user: a message to answer, an approval, a failed run.
+    NeedsYou,
+    Paused,
+}
+
+impl Status {
+    pub fn label(self) -> &'static str {
+        match self {
+            Status::Idle => "Idle",
+            Status::Working => "Working",
+            Status::NeedsYou => "Needs you",
+            Status::Paused => "Paused",
+        }
+    }
+
+    /// The thread state whose colour it wears (one rule for every surface).
+    pub fn run_state(self) -> crate::RunState {
+        match self {
+            Status::Working => crate::RunState::Working,
+            Status::NeedsYou => crate::RunState::NeedsYou,
+            Status::Idle | Status::Paused => crate::RunState::Idle,
+        }
+    }
+}
+
+/// What a poll found: new messages, and where to read from next time.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Poll {
+    pub messages: Vec<Message>,
+    pub cursor: Option<String>,
+}
+
+/// What a platform said went wrong, in words fit for a toast (never with the credential).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Error {
+    /// The credential was refused.
+    Credential(String),
+    /// The platform can't do this (`Capabilities`).
+    Unsupported(&'static str),
+    /// Slow down: try again after this many seconds.
+    Limited(u64),
+    /// Anything else the platform said, or couldn't be reached.
+    Other(String),
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Error::Credential(why) => write!(f, "The credential was refused: {why}"),
+            Error::Unsupported(why) => f.write_str(why),
+            Error::Limited(s) => write!(
+                f,
+                "The platform asked Trek to wait {s} s before trying again."
+            ),
+            Error::Other(why) => f.write_str(why),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+impl From<http::Unreachable> for Error {
+    fn from(e: http::Unreachable) -> Error {
+        Error::Other(format!("Couldn't reach it: {}", e.0))
+    }
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
+pub type Fut<T> = BoxFuture<'static, Result<T>>;
+
+/// What an adapter is given to reach a bot: its credential, and the endpoint where the platform
+/// has none of its own (custom bots).
+#[derive(Clone, PartialEq, Eq)]
+pub struct Credential {
+    pub secret: String,
+    pub endpoint: Option<String>,
+}
+
+impl std::fmt::Debug for Credential {
+    // Never the secret, wherever a credential is printed.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Credential")
+            .field("secret", &"[hidden]")
+            .field("endpoint", &self.endpoint)
+            .finish()
+    }
+}
+
+/// Something to do to a bot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Control {
+    Pause,
+    Resume,
+    RunNow,
+}
+
+/// One platform's adapter. Every call is owned and `'static`, to run on Trek's I/O runtime.
+pub trait Provider: Send + Sync {
+    fn platform(&self) -> Platform;
+
+    fn capabilities(&self) -> Capabilities {
+        self.platform().capabilities()
+    }
+
+    /// Check `credential` and list the account's bots to import.
+    fn validate(&self, credential: Credential) -> Fut<Account>;
+
+    /// Send what the user typed. The bot's answers, where the platform answers the send itself.
+    fn send(&self, credential: Credential, bot: Bot, turn: Turn) -> Fut<Sent>;
+
+    /// What came in since `cursor` (a platform with no incoming messages has nothing).
+    fn poll(&self, credential: Credential, bot: Bot, cursor: Option<String>) -> Fut<Poll> {
+        let _ = (credential, bot, cursor);
+        Box::pin(async { Ok(Poll::default()) })
+    }
+
+    /// The bot's configuration as the platform has it now.
+    fn config(&self, credential: Credential, bot: Bot) -> Fut<Config>;
+
+    /// Change what's set in `config` (a `None` field stays as it is).
+    fn configure(&self, credential: Credential, bot: Bot, config: Config) -> Fut<Config>;
+
+    fn control(&self, credential: Credential, bot: Bot, control: Control) -> Fut<()> {
+        let _ = (credential, bot);
+        let why = match control {
+            Control::Pause | Control::Resume => self.capabilities().pause,
+            Control::RunNow => self.capabilities().run_now,
+        };
+        Box::pin(async move {
+            Err(Error::Unsupported(
+                why.why_not().unwrap_or("Not on this platform."),
+            ))
+        })
+    }
+}
+
+/// One message the user sends.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Turn {
+    /// The conversation (`None`: a new one, where the platform has more than one).
+    pub conversation: Option<String>,
+    /// Where the conversation left off on the platform (an API's last response id).
+    pub cursor: Option<String>,
+    /// The conversation so far, for a platform that keeps none (oldest first).
+    pub history: Vec<Message>,
+    pub text: String,
+    pub files: Vec<std::path::PathBuf>,
+}
+
+/// What a send came back with.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Sent {
+    /// The conversation it went to (made by the send when there was none).
+    pub conversation: String,
+    /// The message as sent, and any answers the platform gave right away.
+    pub messages: Vec<Message>,
+    /// A cursor for the next turn (an API's last response id).
+    pub cursor: Option<String>,
+}
+
+/// The adapter for `platform` (`None` for Trek's own, which the app runs as threads).
+pub fn provider(
+    platform: Platform,
+    transport: Arc<dyn http::Transport>,
+) -> Option<Arc<dyn Provider>> {
+    match platform {
+        Platform::Trek => None,
+        Platform::Telegram => Some(Arc::new(telegram::Telegram::new(transport))),
+        Platform::Openai => Some(Arc::new(responses::Responses::openai(transport))),
+        Platform::Xai => Some(Arc::new(responses::Responses::xai(transport))),
+        Platform::Manus => Some(Arc::new(manus::Manus::new(transport))),
+        Platform::GrokBot => Some(Arc::new(grok_bot::GrokBot::new(transport))),
+        Platform::Custom => Some(Arc::new(custom::Custom::new(transport))),
+    }
+}
+
+/// The keychain account a bot's credential is saved under (the bot's own, never shared).
+pub fn secret_account(bot_id: &str) -> String {
+    format!("bot:{bot_id}")
+}
+
+/// Save a bot's credential in the system keychain, and tell the scrubbers to take it out of
+/// anything that leaves Trek.
+pub fn save_secret(bot_id: &str, secret: &str) -> anyhow::Result<()> {
+    crate::session_secrets::remember(&format!("BOT_{}", short(bot_id)), secret);
+    crate::keychain::write(&secret_account(bot_id), secret)
+}
+
+/// A bot's credential, read quietly (a locked item is as good as none here: Settings unlocks).
+pub fn read_secret(bot_id: &str) -> Option<String> {
+    let secret = crate::keychain::read(&secret_account(bot_id)).found()?;
+    crate::session_secrets::remember(&format!("BOT_{}", short(bot_id)), &secret);
+    Some(secret)
+}
+
+pub fn delete_secret(bot_id: &str) {
+    let _ = crate::keychain::delete(&secret_account(bot_id));
+}
+
+fn short(id: &str) -> String {
+    id.chars().take(8).collect::<String>().to_uppercase()
+}
+
+/// A platform's error text cut to a line, for a toast.
+pub(crate) fn clip(s: &str) -> String {
+    let one = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let one = crate::scrub::redact_secrets(&one);
+    if one.chars().count() > 200 {
+        format!("{}…", one.chars().take(200).collect::<String>())
+    } else {
+        one
+    }
+}
+
+/// An HTTP answer that isn't a success, as an [`Error`]: 401/403 the credential, 429 a wait.
+pub(crate) fn status_error(r: &http::Response, said: Option<String>) -> Error {
+    let said = said
+        .map(|s| clip(&s))
+        .unwrap_or_else(|| format!("HTTP {}", r.status));
+    match r.status {
+        401 | 403 => Error::Credential(said),
+        429 => Error::Limited(r.retry_after.unwrap_or(30)),
+        _ => Error::Other(said),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_credential_never_prints_its_secret() {
+        let c = Credential {
+            secret: "123456:ABCdefGhIJKlmNoPQRsTUVwxyZ0123456789".into(),
+            endpoint: None,
+        };
+        assert!(!format!("{c:?}").contains("ABCdef"));
+    }
+
+    #[test]
+    fn every_platform_says_why_for_what_it_cant_do() {
+        for p in Platform::ALL {
+            let c = p.capabilities();
+            for can in [
+                c.list,
+                c.threads,
+                c.history,
+                c.attachments,
+                c.incoming,
+                c.edit_name,
+                c.edit_instructions,
+                c.edit_model,
+                c.edit_profile,
+                c.pause,
+                c.run_now,
+                c.schedules,
+            ] {
+                if let Can::No(why) = can {
+                    assert!(why.ends_with('.'), "{p:?}: {why}");
+                }
+            }
+            assert!(p == Platform::Trek || p.credential().is_some());
+            assert!(p.blurb().ends_with('.') && p.pause_means().ends_with('.'));
+        }
+    }
+
+    #[test]
+    fn bot_credentials_are_scrubbed_by_their_shape() {
+        let said = crate::scrub::redact_secrets(
+            "getMe with 123456789:AAHfakefakefakefakefakefakefakefake and xai-AbCdEfGhIjKlMnOpQrStUv12",
+        );
+        assert!(
+            !said.contains("AAHfake") && !said.contains("AbCdEf"),
+            "{said}"
+        );
+    }
+
+    #[test]
+    fn every_unavailable_platform_says_why() {
+        for u in UNAVAILABLE {
+            assert!(u.why.ends_with('.') && !u.name.is_empty(), "{}", u.name);
+        }
+    }
+
+    #[test]
+    fn errors_say_what_the_platform_said_without_secrets() {
+        let r = http::Response {
+            status: 401,
+            body: vec![],
+            retry_after: None,
+        };
+        let e = status_error(
+            &r,
+            Some("Unauthorized: key sk-proj-abcdefghijklmnopqrstuvwxyz".into()),
+        );
+        assert!(matches!(e, Error::Credential(_)));
+        assert!(!e.to_string().contains("abcdefghij"));
+        let r = http::Response {
+            status: 429,
+            body: vec![],
+            retry_after: Some(7),
+        };
+        assert_eq!(status_error(&r, None), Error::Limited(7));
+    }
+}
