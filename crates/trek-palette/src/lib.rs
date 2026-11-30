@@ -345,7 +345,10 @@ mod tests {
                 (c >> 8) as i32 & 255,
                 c as i32 & 255,
             );
-            assert!(b - r >= 8 && b >= g && g >= r, "Night {k} #{c:06X} isn't navy");
+            assert!(
+                b - r >= 8 && b >= g && g >= r,
+                "Night {k} #{c:06X} isn't navy"
+            );
         }
         let paper = neutrals("Trek Paper");
         assert!(paper.len() > 30, "{}", paper.len());
@@ -355,7 +358,10 @@ mod tests {
                 (c >> 8) as i32 & 255,
                 c as i32 & 255,
             );
-            assert!(b - r >= 4 && b >= g && g >= r, "Paper {k} #{c:06X} isn't cool");
+            assert!(
+                b - r >= 4 && b >= g && g >= r,
+                "Paper {k} #{c:06X} isn't cool"
+            );
         }
         // The window, as trek-core's themes check text against.
         assert_eq!(colour("Trek Night", "background"), 0x0A101C);
@@ -415,11 +421,7 @@ mod tests {
 
     #[test]
     fn project_colours_read_and_stay_clear_of_the_state_colours() {
-        let picks: Vec<u16> = PROJECT_HUES
-            .iter()
-            .copied()
-            .chain([200, 222])
-            .collect();
+        let picks: Vec<u16> = PROJECT_HUES.iter().copied().chain([200, 222]).collect();
         for dark in [true, false] {
             let letters = if dark {
                 PROJECT_LETTERS.0

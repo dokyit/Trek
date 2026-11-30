@@ -911,7 +911,10 @@ fn project_hues() {
         project_hue("trek-api", None),
         PROJECT_HUES[hash as usize % PROJECT_HUES.len()]
     );
-    assert_eq!(project_hue("", None), PROJECT_HUES[5381 % PROJECT_HUES.len()]);
+    assert_eq!(
+        project_hue("", None),
+        PROJECT_HUES[5381 % PROJECT_HUES.len()]
+    );
     for name in ["a", "trek", "some long project name"] {
         assert!(PROJECT_HUES.contains(&project_hue(name, None)));
         assert_eq!(project_hue(name, None), project_hue(name, None));

@@ -2666,11 +2666,12 @@ impl SettingsView {
         let colors = {
             let dark = cx.theme().mode.is_dark();
             let ring = cx.theme().foreground.opacity(0.75);
-            let options = std::iter::once((None, "Automatic: picked from its name".to_string())).chain(
-                ui::PROJECT_COLORS
-                    .iter()
-                    .map(|(name, hue)| (Some(*hue), name.to_string())),
-            );
+            let options = std::iter::once((None, "Automatic: picked from its name".to_string()))
+                .chain(
+                    ui::PROJECT_COLORS
+                        .iter()
+                        .map(|(name, hue)| (Some(*hue), name.to_string())),
+                );
             h_flex().gap(px(4.)).children(options.map(|(hue, name)| {
                 let (w, p) = (self.workspace.clone(), path.clone());
                 let id = SharedString::from(format!(
@@ -2697,7 +2698,8 @@ impl SettingsView {
                         let dot = div().size_full().rounded_full();
                         // Automatic shows the colour the name picks, ringed in the ink so it
                         // doesn't read as one more of the picks.
-                        let fill = dot.bg(ui::project_ink(ui::project_hue(&project.name, hue), dark));
+                        let fill =
+                            dot.bg(ui::project_ink(ui::project_hue(&project.name, hue), dark));
                         match hue {
                             None => fill.border_2().border_color(cx.theme().background),
                             Some(_) => fill,
