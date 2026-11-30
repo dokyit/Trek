@@ -783,13 +783,18 @@ fn request_on(
 /// What `tokens` on `model` cost at standard rates on the day of `at_ms`: for totals over many
 /// requests, where the long-context tier can't be told.
 pub fn estimate(model: &str, agent: &AgentId, tokens: &TokenUsage, at_ms: i64) -> Option<f64> {
+    Some(rates_on(model, agent, at_ms)?.cost(tokens, 0))
+}
+
+/// The rates `estimate` prices `model` at on the (UTC) day of `at_ms`: for pricing many reports
+/// of the same model and day, looked up once.
+pub fn rates_on(model: &str, agent: &AgentId, at_ms: i64) -> Option<Rates> {
     let (p, fast) = price_on(model, agent, day_of(at_ms))?;
-    let rates = if fast {
+    Some(if fast {
         p.rates.scaled(p.fast.unwrap_or(1.0))
     } else {
         p.rates
-    };
-    Some(rates.cost(tokens, 0))
+    })
 }
 
 /// What a thread (or a day) spent, by model: tokens, and their cost where it's known.

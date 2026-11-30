@@ -77,7 +77,7 @@ fn main() {
             });
             items.push(Item::Tool {
                 id: format!("t{k}"),
-                title: "Read".into(),
+                title: ["Read", "Run command", "Edit"][k as usize % 3].into(),
                 detail: "src/lib.rs".into(),
                 output: "fn main() {}\n".repeat(200),
                 status: ToolStatus::Done,
@@ -129,7 +129,33 @@ fn measure(store: &Store, now: &chrono::DateTime<chrono::Local>, pass: &str) {
         g.read,
         basecamp::HISTORIES_READ.load(std::sync::atomic::Ordering::Relaxed)
     );
-    for range in [Range::Today, Range::Week, Range::All] {
+    // The tool calls alone (Basecamp's analytics read them with the rest).
+    let t = Instant::now();
+    let tools = store.tool_events(None, i64::MIN).unwrap();
+    println!(
+        "{pass:>8} tool calls   {:>9.1?}  ({} calls)",
+        t.elapsed(),
+        tools.len()
+    );
+    let t = Instant::now();
+    let s = basecamp::insights::streaks(&g.threads, now);
+    println!(
+        "{pass:>8} streaks      {:>9.1?}  ({} days)",
+        t.elapsed(),
+        s.longest
+    );
+    for range in Range::PRESETS {
+        let t = Instant::now();
+        let window = g.window(range, now);
+        let i =
+            basecamp::insights::Insights::compute(&window, &now.timezone(), g.threads_in(&window));
+        println!(
+            "{pass:>8} {:<10} analytics {:>9.1?}  ({} tool calls, {} turns)",
+            range.label(),
+            t.elapsed(),
+            i.tool_calls(),
+            i.turns()
+        );
         let t = Instant::now();
         let r = g.recap(range, now);
         println!(
@@ -177,8 +203,10 @@ fn measure(store: &Store, now: &chrono::DateTime<chrono::Local>, pass: &str) {
     let g = basecamp::Gathered::gather(store, Some(g)).unwrap();
     let read = t.elapsed();
     let t = Instant::now();
-    for range in [Range::Today, Range::Week, Range::All] {
+    for range in Range::PRESETS {
         g.recap(range, now);
+        let window = g.window(range, now);
+        basecamp::insights::Insights::compute(&window, &now.timezone(), g.threads_in(&window));
     }
     println!(
         "{pass:>8} a turn later {:>9.1?}  ({} thread read), every range again in {:.1?}",

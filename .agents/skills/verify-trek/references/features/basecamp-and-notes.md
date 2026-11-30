@@ -2,9 +2,9 @@
 
 ## What it does
 
-Basecamp summarizes today, this week, or all work and highlights items ready for review. Notes is a persistent Markdown scratchpad with editing history, links, pictures, videos and files.
+Basecamp is Trek's analytics page: what's running and what needs you (a live strip), "Needs you" and "Needs review", then the range's work (Today, Week, Month, All, or Custom days picked with steppers): totals; agent time, tokens, API cost or turns over time, stacked by agent; tables by agent, model and project (a share bar under each name), paired machines, the longest and costliest threads; how the work went (turns finished, failed and stopped, average and longest turn, sub-agents, files and lines changed, pull requests opened and merged from Trek's PR cards, tool calls by kind); you and your agents (how long agents waited on you, approvals allowed and denied, a weekday-by-hour map of your prompts, streaks, active days); and each signed-in plan's limits with resets, plus the cache-read share. A click on any figure, bar, row or heatmap cell opens a drawer of the threads behind it (Esc closes it). Colours: the chart series for agents and the heatmap, red for failed, ink for the rest; ember only for what needs you. Notes is a persistent Markdown scratchpad with editing history, links, pictures, videos and files.
 
-What Basecamp's figures count (`trek_core::basecamp`, checked by hand in `tests/basecamp.rs` `every_figure_basecamp_shows_adds_up_from_the_store`): days are local calendar days, weeks run from Monday, all time from the day of the first prompt, turn or report. **Threads**: the user's threads (not sub-agents or editor chats) with a prompt, a finished turn or a token report in the range, archived ones included; sessions an import set aside are not. **Turns**: turns that ended (or failed or were stopped) in the range, sub-agents' included; a running turn counts once it ends. **Agent time**: the part of those turns that ran inside the range (a turn from 23:30 to 00:30 gives today 30 minutes). **Tokens**: input, output, cache reads and cache writes as the agents reported them; an imported Claude Code session counts its sub-agents' files and not a fork's copy of its original. **API cost**: those tokens at API prices (the agent's own figure where it gave one), not what a plan charges. **Needs review**: unread, finished threads in the Inbox or Pinned (a thread paused at its limit shows with its reset time).
+What Basecamp's figures count (`trek_core::basecamp`, checked by hand in `tests/basecamp.rs` `every_figure_basecamp_shows_adds_up_from_the_store`): days are local calendar days, weeks run from Monday, all time from the day of the first prompt, turn or report. **Threads**: the user's threads (not sub-agents or editor chats) with a prompt, a finished turn or a token report in the range, archived ones included; sessions an import set aside are not. **Turns**: turns that ended (or failed or were stopped) in the range, sub-agents' included; a running turn counts once it ends. **Agent time**: the part of those turns that ran inside the range (a turn from 23:30 to 00:30 gives today 30 minutes). **Tokens**: input, output, cache reads and cache writes as the agents reported them; an imported Claude Code session counts its sub-agents' files and not a fork's copy of its original. **API cost**: those tokens at API prices (the agent's own figure where it gave one), not what a plan charges. **Tool calls, lines, files, pull requests**: from Trek's stored transcripts only (an imported session not continued here has none), each call dated by the prompt that started its turn; lines from Trek's per-call line counts; a pull request counts when its card was opened and merged. **Waited on you / Approvals**: recorded as each question, approval, plan or secret is answered (`waits` table, from this release on). Every figure is a sum of per-thread `insights::ThreadStats`, and the drawer lists the threads whose part isn't zero. **Needs review**: unread, finished threads in the Inbox or Pinned (a thread paused at its limit shows with its reset time).
 
 ## Reach it as a user
 
@@ -16,7 +16,11 @@ Photos, videos and files go into a note by pasting (⌘V with a screenshot or fi
 
 ```sh
 ./.agents/skills/verify-trek/scripts/trek-dev open basecamp
-./.agents/skills/verify-trek/scripts/trek-dev control range week
+./.agents/skills/verify-trek/scripts/trek-dev control basecamp-demo        # five weeks of made-up work, plan limits
+./.agents/skills/verify-trek/scripts/trek-dev control range week          # today|week|month|all|custom:2026-11-01..2026-11-14
+./.agents/skills/verify-trek/scripts/trek-dev control metric cost         # time|tokens|cost|turns
+./.agents/skills/verify-trek/scripts/trek-dev control pick failed         # the drawer: all|failed|finished|stopped|waited|approvals|subagents|lines|prs|cached|none
+./.agents/skills/verify-trek/scripts/trek-dev control scroll basecamp-totals 1000
 ./.agents/skills/verify-trek/scripts/trek-dev screenshot basecamp-week
 ./.agents/skills/verify-trek/scripts/trek-dev open notes
 ./.agents/skills/verify-trek/scripts/trek-dev screenshot notes
@@ -33,7 +37,7 @@ The CLI can route and change Basecamp’s range. Notes take raw shot-driver comm
 
 ## Code
 
-`crates/trek-app/src/basecamp.rs`, `notes.rs` (attaching: paste, drop, picker), `note_images.rs` (drawing them: preview plugin, Write strip, placeholders), `md.rs` (`md::note`), `sidebar.rs`; aggregation in `crates/trek-core/src/basecamp.rs`, notes storage and images (`add_image`, `images`, `delete`) in `crates/trek-core/src/notes.rs`, paths in `paths.rs`. The phone gets a note's markdown as is (image links show as text there; no image data is sent).
+`crates/trek-app/src/basecamp.rs`, `notes.rs` (attaching: paste, drop, picker), `note_images.rs` (drawing them: preview plugin, Write strip, placeholders), `md.rs` (`md::note`), `sidebar.rs`; aggregation in `crates/trek-core/src/basecamp.rs` and `basecamp/insights.rs` (per-thread stats, picks, streaks; bench: `crates/trek-core/examples/basecamp_bench.rs`), tool calls and waits read in `store/usage.rs`, notes storage and images (`add_image`, `images`, `delete`) in `crates/trek-core/src/notes.rs`, paths in `paths.rs`. The phone gets a note's markdown as is (image links show as text there; no image data is sent).
 
 ## Verify
 

@@ -321,7 +321,7 @@ impl Workspace {
         };
         let title = format!("Secret: {name}");
         let reason = super::attention::Why::asking(&title, "", Some(&prompt));
-        live.permissions.push(PendingPermission {
+        live.ask(PendingPermission {
             request_id,
             title,
             detail: String::new(),

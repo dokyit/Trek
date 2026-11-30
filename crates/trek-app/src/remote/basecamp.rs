@@ -36,7 +36,7 @@ impl Workspace {
                 .with(&store, |g| screen::summary(g, range, &now))
                 .unwrap_or_else(|e| {
                     tracing::warn!("basecamp: {e:#}");
-                    Summary::compute(range, &now, range.window(&now), &[])
+                    Summary::compute(range, &now, range.window(&now), &[], Default::default())
                 })
         });
         cx.spawn(async move |this, cx| {
@@ -103,7 +103,8 @@ impl Workspace {
             range: match range {
                 Range::Today => tr::BasecampRange::Today,
                 Range::Week => tr::BasecampRange::Week,
-                Range::All => tr::BasecampRange::All,
+                // Phones offer today, the week and all time only.
+                Range::Month | Range::All | Range::Custom { .. } => tr::BasecampRange::All,
             },
             greeting: screen::greeting_line(range, Some(recap)),
             title: screen::trek_title(range).to_string(),

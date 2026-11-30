@@ -9,7 +9,7 @@
 
 use crate::catalog;
 use crate::import;
-use crate::store::{Activity, Store, Thread, UsageRow};
+use crate::store::{Activity, Store, Thread, ToolEvent, UsageRow, Wait};
 use crate::types::{AgentId, RunState, ThreadSource, TokenUsage};
 use chrono::{DateTime, Datelike as _, Duration, NaiveDate, TimeZone};
 use std::collections::HashMap;
@@ -23,22 +23,63 @@ const ALL_DAYS: i64 = 91;
 const ALL_WEEKS: i64 = 104;
 
 /// The stretch of time a recap covers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
 pub enum Range {
     #[default]
     Today,
     /// Since Monday.
     Week,
+    /// Since the first of the month.
+    Month,
     /// Since the day of the earliest activity recorded.
     All,
+    /// The days the user picked, `from` to `to` inclusive (local dates, as days from the
+    /// common era: `NaiveDate::num_days_from_ce`).
+    Custom { from: i32, to: i32 },
 }
 
 impl Range {
+    /// The ranges offered as they're laid out (a custom one is picked apart).
+    pub const PRESETS: [Range; 4] = [Range::Today, Range::Week, Range::Month, Range::All];
+
     pub fn label(self) -> &'static str {
         match self {
             Range::Today => "Today",
             Range::Week => "This week",
+            Range::Month => "This month",
             Range::All => "All time",
+            Range::Custom { .. } => "Custom",
+        }
+    }
+
+    /// Where the range's numbers are kept (`Range::PRESETS` order, then a custom one).
+    pub fn index(self) -> usize {
+        match self {
+            Range::Today => 0,
+            Range::Week => 1,
+            Range::Month => 2,
+            Range::All => 3,
+            Range::Custom { .. } => 4,
+        }
+    }
+
+    /// A custom range of the days `from` to `to` (in either order).
+    pub fn custom(from: NaiveDate, to: NaiveDate) -> Range {
+        let (a, b) = (from.min(to), from.max(to));
+        Range::Custom {
+            from: a.num_days_from_ce(),
+            to: b.num_days_from_ce(),
+        }
+    }
+
+    /// A custom range's first and last day.
+    pub fn days(self) -> Option<(NaiveDate, NaiveDate)> {
+        match self {
+            Range::Custom { from, to } => Some((
+                NaiveDate::from_num_days_from_ce_opt(from)?,
+                NaiveDate::from_num_days_from_ce_opt(to)?,
+            )),
+            _ => None,
         }
     }
 
@@ -47,36 +88,50 @@ impl Range {
         self.window_from(now, None)
     }
 
-    /// The calendar day or week (from Monday) holding `now`, in `now`'s time zone, cut into
-    /// buckets for the elevation profile: hours for a day, three hours for a week. All time runs
-    /// from the day of `first`, the earliest activity, to the end of today, in stretches that
-    /// keep the profile readable however long it is: hours for a day, three hours up to a week,
-    /// days up to three months, then weeks from Monday (several a stretch past two years).
+    /// The calendar day, week (from Monday) or month holding `now`, in `now`'s time zone, cut
+    /// into buckets for the elevation profile: hours for a day, three hours for a week, days for
+    /// a month. All time runs from the day of `first`, the earliest activity, to the end of
+    /// today, and a custom range over its days, in stretches that keep the profile readable
+    /// however long it is: hours for a day, three hours up to a week, days up to three months,
+    /// then weeks from Monday (several a stretch past two years).
     pub fn window_from<Tz: TimeZone>(self, now: &DateTime<Tz>, first: Option<i64>) -> Window {
         let today = now.date_naive();
         let tz = now.timezone();
         let monday =
             |day: NaiveDate| day - Duration::days(day.weekday().num_days_from_monday() as i64);
+        // A span of days, `first` to `last`, in stretches that keep it readable.
+        let span = |first: NaiveDate, last: NaiveDate| match (last - first).num_days() + 1 {
+            ..=1 => (last, 1, 1),
+            days @ 2..=7 => (first, days, 3),
+            days @ 8..=ALL_DAYS => (first, days, 24),
+            _ => {
+                let weeks = (last - monday(first)).num_days() / 7 + 1;
+                let per = (weeks + ALL_WEEKS - 1) / ALL_WEEKS;
+                let weeks = (weeks + per - 1) / per * per;
+                (monday(first), weeks * 7, per * 7 * 24)
+            }
+        };
         let (first, days, bucket_hours) = match self {
             Range::Today => (today, 1, 1),
             Range::Week => (monday(today), 7, 3),
+            Range::Month => {
+                let first = today.with_day(1).unwrap_or(today);
+                let next = first
+                    .checked_add_months(chrono::Months::new(1))
+                    .unwrap_or(first + Duration::days(31));
+                (first, (next - first).num_days(), 24)
+            }
             Range::All => {
                 let first = first
                     .and_then(|f| tz.timestamp_millis_opt(f).single())
                     .map(|d| d.date_naive())
                     .filter(|d| *d < today)
                     .unwrap_or(today);
-                match (today - first).num_days() + 1 {
-                    1 => (today, 1, 1),
-                    days @ 2..=7 => (first, days, 3),
-                    days @ 8..=ALL_DAYS => (first, days, 24),
-                    _ => {
-                        let weeks = (today - monday(first)).num_days() / 7 + 1;
-                        let per = (weeks + ALL_WEEKS - 1) / ALL_WEEKS;
-                        let weeks = (weeks + per - 1) / per * per;
-                        (monday(first), weeks * 7, per * 7 * 24)
-                    }
-                }
+                span(first, today)
+            }
+            Range::Custom { .. } => {
+                let (a, b) = self.days().unwrap_or((today, today));
+                span(a, b)
             }
         };
         let start = midnight(&tz, first);
@@ -136,6 +191,11 @@ pub struct ThreadActivity {
     pub project: Option<String>,
     pub activity: Vec<Activity>,
     pub usage: Vec<UsageRow>,
+    /// Its tool calls, from Trek's stored transcript (none for an imported thread not continued
+    /// here: its agent's files aren't read for them).
+    pub tools: Vec<ToolEvent>,
+    /// What it asked of the user, answered.
+    pub waits: Vec<Wait>,
 }
 
 /// What an imported thread's own history holds, all of it: every token report, and its prompts
@@ -421,6 +481,7 @@ struct Stamp {
     /// Reports: how many, the first's time and the last's.
     usage: Option<(usize, i64, i64)>,
     stops: usize,
+    waits: usize,
 }
 
 /// Everything Basecamp counts, for all time: each thread's prompts, turns and token reports.
@@ -462,6 +523,7 @@ impl Gathered {
         let stored = store.with_transcripts(&ids)?;
         let counts = store.usage_counts()?;
         let stops = store.turns_stopped()?;
+        let wait_counts = store.wait_counts()?;
         let stamps: HashMap<String, Stamp> = threads
             .iter()
             .map(|t| {
@@ -471,6 +533,7 @@ impl Gathered {
                     stored: stored.contains(&t.id),
                     usage: counts.get(&t.id).copied(),
                     stops: stops.get(&t.id).copied().unwrap_or(0),
+                    waits: wait_counts.get(&t.id).copied().unwrap_or(0),
                 };
                 (t.id.clone(), stamp)
             })
@@ -499,6 +562,8 @@ impl Gathered {
         let bulk = changed.len() * 2 > threads.len();
         let mut activity: HashMap<String, Vec<Activity>> = HashMap::new();
         let mut usage: HashMap<String, Vec<UsageRow>> = HashMap::new();
+        let mut tools: HashMap<String, Vec<ToolEvent>> = HashMap::new();
+        let mut waits: HashMap<String, Vec<Wait>> = HashMap::new();
         if !changed.is_empty() {
             let found = if bulk {
                 store.activity_between(since, i64::MAX)?
@@ -515,6 +580,22 @@ impl Gathered {
             };
             for row in found {
                 usage.entry(row.thread_id.clone()).or_default().push(row);
+            }
+            let found = if bulk {
+                store.tool_events(None, since)?
+            } else {
+                store.tool_events(Some(&changed_ids), since)?
+            };
+            for (thread, e) in found {
+                tools.entry(thread).or_default().push(e);
+            }
+            let found = if bulk {
+                store.waits_of(None)?
+            } else {
+                store.waits_of(Some(&changed_ids))?
+            };
+            for (thread, w) in found {
+                waits.entry(thread).or_default().push(w);
             }
         }
         // Imported histories are files to read and parse (all time can mean thousands): what was
@@ -592,11 +673,15 @@ impl Gathered {
                     (activity.remove(&t.id).unwrap_or_default(), own)
                 }
             };
+            let tools = tools.remove(&t.id).unwrap_or_default();
+            let waits = waits.remove(&t.id).unwrap_or_default();
             out.push(ThreadActivity {
                 thread: t,
                 project,
                 activity,
                 usage,
+                tools,
+                waits,
             });
         }
         let first = out
@@ -640,6 +725,8 @@ impl Gathered {
     }
 }
 
+pub mod insights;
+
 /// Basecamp's numbers kept between reads (`Gathered`), shared by whatever shows them (the
 /// window's Basecamp, the phone's): each read after the first reads only what changed.
 #[derive(Clone, Default)]
@@ -681,6 +768,8 @@ pub fn gather(store: &Store, window: &Window) -> anyhow::Result<Vec<ThreadActivi
         .map(|mut t| {
             t.activity.retain(|a| window.contains(a.at()));
             t.usage.retain(|u| window.contains(u.at));
+            t.tools.retain(|e| window.contains(e.at));
+            t.waits.retain(|w| window.contains(w.answered_at));
             t
         })
         .collect())
@@ -1014,7 +1103,9 @@ impl Recap {
             match self.window.range {
                 Range::Today => "You sent ",
                 Range::Week => "This week you sent ",
+                Range::Month => "This month you sent ",
                 Range::All => "So far you've sent ",
+                Range::Custom { .. } => "In these days you sent ",
             },
         );
         out.push(Span::Strong(count(self.prompts, "prompt", "prompts")));
@@ -1358,6 +1449,8 @@ mod tests {
             project: project.map(|(_, n)| n.to_string()),
             activity: vec![],
             usage: vec![],
+            tools: vec![],
+            waits: vec![],
         }
     }
 
@@ -1564,6 +1657,55 @@ mod tests {
         assert_eq!(r.buckets[0].agent_secs, 10 * 60);
         // And so does the day's total: the ten minutes before midnight were yesterday's.
         assert_eq!(r.agent_secs, 10 * 60);
+    }
+
+    #[test]
+    fn a_month_and_custom_days_are_ranges_like_the_others() {
+        let tz = FixedOffset::west_opt(4 * 3600).unwrap();
+        // February 2028 has 29 days, a day a bucket.
+        let w = Range::Month.window(&now(&tz, "2028-02-17 12:00"));
+        assert_eq!(w.start, at(&tz, "2028-02-01 00:00"));
+        assert_eq!(w.end, at(&tz, "2028-03-01 00:00"));
+        assert_eq!(w.buckets(), 29);
+        let day = |s: &str| NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap();
+        // One day: by the hour. Picked back to front, it's the same range.
+        let one = Range::custom(day("2026-10-03"), day("2026-10-03"));
+        let w = one.window(&now(&tz, "2026-11-29 12:00"));
+        assert_eq!((w.start, w.buckets()), (at(&tz, "2026-10-03 00:00"), 24));
+        assert_eq!(
+            Range::custom(day("2026-10-14"), day("2026-10-01")),
+            Range::custom(day("2026-10-01"), day("2026-10-14"))
+        );
+        let w = Range::custom(day("2026-10-01"), day("2026-10-14"))
+            .window(&now(&tz, "2026-11-29 12:00"));
+        assert_eq!((w.end, w.buckets()), (at(&tz, "2026-10-15 00:00"), 14));
+        assert_eq!(
+            Range::custom(day("2026-10-01"), day("2026-10-14")).index(),
+            4
+        );
+    }
+
+    #[test]
+    fn a_streak_is_days_in_a_row_up_to_today_or_yesterday() {
+        let tz = FixedOffset::east_opt(0).unwrap();
+        let mut t = thread("a", AgentId::Codex, None, None);
+        t.activity = [
+            "2026-10-01 10:00",
+            "2026-10-02 23:00",
+            "2026-10-03 01:00",
+            "2026-10-04 09:00",
+            "2026-10-07 09:00",
+            "2026-10-08 09:00",
+        ]
+        .iter()
+        .map(|s| Activity::Prompt { at: at(&tz, s) })
+        .collect();
+        let s = insights::streaks(std::slice::from_ref(&t), &now(&tz, "2026-10-09 08:00"));
+        assert_eq!((s.current, s.longest), (2, 4));
+        assert_eq!(s.longest_from, NaiveDate::from_ymd_opt(2026, 10, 1));
+        // Two days without: no current streak.
+        let s = insights::streaks(&[t], &now(&tz, "2026-10-10 08:00"));
+        assert_eq!((s.current, s.longest), (0, 4));
     }
 
     #[test]

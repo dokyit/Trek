@@ -159,7 +159,7 @@ impl Workspace {
         };
         ASKS.lock().unwrap().insert(id.clone(), tx);
         let why = super::attention::Why::asking(&title, &detail, None);
-        live.permissions.push(PendingPermission {
+        live.ask(PendingPermission {
             request_id: id.clone(),
             title,
             detail,
