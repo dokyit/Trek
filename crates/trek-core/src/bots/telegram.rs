@@ -77,13 +77,21 @@ fn answer(r: &super::http::Response) -> super::Result<Value> {
     if let Some(wait) = v["parameters"]["retry_after"].as_u64() {
         return Err(Error::Limited(wait));
     }
-    Err(match v["error_code"].as_u64().map(|c| c as u16).unwrap_or(r.status) {
-        401 | 404 => Error::Credential("Telegram doesn't know this token. Copy it again from @BotFather.".into()),
-        409 => Error::Conflict {
-            webhook: said.as_deref().is_some_and(|d| d.contains("webhook")),
+    Err(
+        match v["error_code"]
+            .as_u64()
+            .map(|c| c as u16)
+            .unwrap_or(r.status)
+        {
+            401 | 404 => Error::Credential(
+                "Telegram doesn't know this token. Copy it again from @BotFather.".into(),
+            ),
+            409 => Error::Conflict {
+                webhook: said.as_deref().is_some_and(|d| d.contains("webhook")),
+            },
+            _ => super::status_error(r, said),
         },
-        _ => super::status_error(r, said),
-    })
+    )
 }
 
 /// A Telegram message (`Message` in the Bot API) as one of Trek's, from the bot's side: the

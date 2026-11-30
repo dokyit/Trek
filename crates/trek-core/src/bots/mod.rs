@@ -502,9 +502,9 @@ impl std::fmt::Display for Error {
                 f,
                 "The platform asked Trek to wait {s} s before trying again."
             ),
-            Error::Conflict { webhook: true } => f.write_str(
-                "This bot's messages go to a webhook, so Trek can't read them too.",
-            ),
+            Error::Conflict { webhook: true } => {
+                f.write_str("This bot's messages go to a webhook, so Trek can't read them too.")
+            }
             Error::Conflict { webhook: false } => {
                 f.write_str("Another program reads this bot's messages, so Trek can't too.")
             }

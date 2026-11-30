@@ -288,9 +288,7 @@ impl Provider for Responses {
         Box::pin(async move {
             match control {
                 // Trek's: a paused API bot isn't sent to.
-                super::Control::Pause | super::Control::Resume | super::Control::TakeOver => {
-                    Ok(())
-                }
+                super::Control::Pause | super::Control::Resume | super::Control::TakeOver => Ok(()),
                 super::Control::RunNow => Err(Error::Unsupported(
                     "API bots have no routines: make a Trek bot on this model for a schedule.",
                 )),

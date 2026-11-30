@@ -18,8 +18,8 @@ use trek_core::bots::{
     Status, TrekBot, Turn, http::Http,
 };
 use trek_core::store::Item;
-use trek_core::{AgentId, Effort};
 use trek_core::store::now_ms;
+use trek_core::{AgentId, Effort};
 
 /// How often bots that receive messages are read, and schedules checked.
 const TICK: Duration = Duration::from_secs(20);
@@ -92,6 +92,22 @@ impl Workspace {
                 if b.platform != Platform::Trek {
                     let _ = bots::read_secret(&b.id);
                 }
+            }
+            // Telegram bots used to be added paused, to be resumed by hand; now Trek reads them
+            // from the start. One the user never paused (its activity has no "Paused") is read.
+            let mut woke = false;
+            for b in self.bots.bots.iter_mut() {
+                let log = self.bots.logs.get(&b.id);
+                if b.platform == Platform::Telegram
+                    && b.paused
+                    && !log.is_some_and(|l| l.activity.iter().any(|e| e.text == "Paused"))
+                {
+                    b.paused = false;
+                    woke = true;
+                }
+            }
+            if woke {
+                self.bots_save();
             }
             if self.bots.selected.is_none() {
                 self.bots.selected = self.bots.bots.first().map(|b| b.id.clone());
@@ -222,7 +238,11 @@ impl Workspace {
     pub fn bot_last(&self, bot: &Bot) -> Option<(i64, String)> {
         match &bot.trek {
             Some(t) => {
-                let id = t.threads.iter().rev().find(|id| self.thread(id).is_some())?;
+                let id = t
+                    .threads
+                    .iter()
+                    .rev()
+                    .find(|id| self.thread(id).is_some())?;
                 let at = self.thread(id)?.updated_at;
                 let items = self.bot_transcript(id);
                 let line = items
@@ -230,9 +250,9 @@ impl Workspace {
                     .rev()
                     .find_map(|i| match i {
                         Item::Assistant { text } if !text.trim().is_empty() => Some(text.clone()),
-                        Item::User { text, aside: false, .. } => {
-                            Some(TrekBot::asked(text).to_string())
-                        }
+                        Item::User {
+                            text, aside: false, ..
+                        } => Some(TrekBot::asked(text).to_string()),
                         _ => None,
                     })
                     .unwrap_or_default();
@@ -486,10 +506,7 @@ impl Workspace {
                 .as_ref()
                 .and_then(|t| t.threads.iter().rev().find(|c| self.thread(c).is_some()))
                 .cloned();
-            match conversation
-                .filter(|c| self.thread(c).is_some())
-                .or(newest)
-            {
+            match conversation.filter(|c| self.thread(c).is_some()).or(newest) {
                 Some(thread) => {
                     self.bot_apply_prefs(&bot, &thread, cx);
                     // A thread moved onto a Google agent on a personal plan since.
@@ -623,7 +640,11 @@ impl Workspace {
         }
         let scope = super::Scope::Thread(thread.to_string());
         let mut p = self.prefs_in(&scope);
-        let effort = t.effort.as_deref().and_then(Effort::parse).unwrap_or(p.effort);
+        let effort = t
+            .effort
+            .as_deref()
+            .and_then(Effort::parse)
+            .unwrap_or(p.effort);
         if p.agent == agent && p.model == t.model && p.effort == effort {
             return;
         }
@@ -1180,7 +1201,10 @@ impl Workspace {
         let mut quill = trek("Quill", "Writer", 6);
         let mut bramble = trek("Bramble", "Release scout", 2);
         if let Some(t) = bramble.trek.as_mut() {
-            t.schedule = Some(bots::Schedule::Weekday { hour: 8, minute: 30 });
+            t.schedule = Some(bots::Schedule::Weekday {
+                hour: 8,
+                minute: 30,
+            });
             t.routine = "Check what shipped since yesterday and what's waiting.".into();
             // It ran this morning: the next run is tomorrow's, not now.
             t.last_run = Some(now);
@@ -1198,7 +1222,10 @@ impl Workspace {
             (
                 &mut maple,
                 "Morning. What's waiting on me?",
-                vec![("Read 4 bots' chats", ToolStatus::Done), ("Checked the Inbox", ToolStatus::Done)],
+                vec![
+                    ("Read 4 bots' chats", ToolStatus::Done),
+                    ("Checked the Inbox", ToolStatus::Done),
+                ],
                 "Morning. Three things wait on you: Quill's launch post is ready for review, Juniper held 3 refund requests for your OK, and the release check runs at 8:30.",
                 End::Seen,
                 38,
@@ -1258,7 +1285,14 @@ impl Workspace {
             let title = format!("{}: {}", bot.name, trek_core::import_title(ask));
             let Some(t) = bot.trek.clone() else { continue };
             let first = t.first_message(&bot.name, ask);
-            let Ok(thread) = self.make_thread(None, prefs.clone(), &first, false, move |t| t.title = title, cx) else {
+            let Ok(thread) = self.make_thread(
+                None,
+                prefs.clone(),
+                &first,
+                false,
+                move |t| t.title = title,
+                cx,
+            ) else {
                 continue;
             };
             let mut items = vec![Item::User {
@@ -1278,7 +1312,9 @@ impl Workspace {
                 });
             }
             if !answer.is_empty() {
-                items.push(Item::Assistant { text: answer.into() });
+                items.push(Item::Assistant {
+                    text: answer.into(),
+                });
             }
             if end != End::Working {
                 items.push(Item::TurnEnd {
@@ -1342,24 +1378,72 @@ impl Workspace {
             (
                 &helper.id,
                 vec![
-                    msg("1", "77", Author::Person("Ana Lima".into()), "Hi! Is the beta build out yet?", now - 42 * min),
-                    msg("2", "77", Author::You, "Tomorrow morning. I'll post the link here.", now - 40 * min),
-                    msg("3", "77", Author::Person("Ana Lima".into()), "Great. Does it fix the sidebar flicker on Windows?", now - 3 * min),
-                    msg("4", "-100", Author::Person("Bo".into()), "/beta", now - 300 * min),
+                    msg(
+                        "1",
+                        "77",
+                        Author::Person("Ana Lima".into()),
+                        "Hi! Is the beta build out yet?",
+                        now - 42 * min,
+                    ),
+                    msg(
+                        "2",
+                        "77",
+                        Author::You,
+                        "Tomorrow morning. I'll post the link here.",
+                        now - 40 * min,
+                    ),
+                    msg(
+                        "3",
+                        "77",
+                        Author::Person("Ana Lima".into()),
+                        "Great. Does it fix the sidebar flicker on Windows?",
+                        now - 3 * min,
+                    ),
+                    msg(
+                        "4",
+                        "-100",
+                        Author::Person("Bo".into()),
+                        "/beta",
+                        now - 300 * min,
+                    ),
                 ],
             ),
             (
                 &cue.id,
                 vec![
-                    msg("e1", "task_demo", Author::You, "Find three quiet cafés near the office with Wi-Fi.", now - 26 * min),
-                    msg("e2", "task_demo", Author::Bot, "Here are three: Linden (opens 7:30, fast Wi-Fi), Ostro (quiet upstairs), and Field Notes (long tables, plugs at every seat).", now - 22 * min),
+                    msg(
+                        "e1",
+                        "task_demo",
+                        Author::You,
+                        "Find three quiet cafés near the office with Wi-Fi.",
+                        now - 26 * min,
+                    ),
+                    msg(
+                        "e2",
+                        "task_demo",
+                        Author::Bot,
+                        "Here are three: Linden (opens 7:30, fast Wi-Fi), Ostro (quiet upstairs), and Field Notes (long tables, plugs at every seat).",
+                        now - 22 * min,
+                    ),
                 ],
             ),
             (
                 &echo.id,
                 vec![
-                    msg("r1:in", "c1", Author::You, "Shorten this: our release moves to Thursday because the signing step failed.", now - 90 * min),
-                    msg("r1", "c1", Author::Bot, "The release moves to Thursday: signing failed.", now - 89 * min),
+                    msg(
+                        "r1:in",
+                        "c1",
+                        Author::You,
+                        "Shorten this: our release moves to Thursday because the signing step failed.",
+                        now - 90 * min,
+                    ),
+                    msg(
+                        "r1",
+                        "c1",
+                        Author::Bot,
+                        "The release moves to Thursday: signing failed.",
+                        now - 89 * min,
+                    ),
                 ],
             ),
         ];
@@ -1376,14 +1460,24 @@ impl Workspace {
         self.bots.working.insert(cue.id.clone());
         // Added days ago: a bot with nothing said yet sorts below the ones at work.
         for b in [
-            &mut maple, &mut juniper, &mut quill, &mut bramble, &mut scout, &mut helper,
-            &mut cue, &mut echo, &mut brief, &mut gateway,
+            &mut maple,
+            &mut juniper,
+            &mut quill,
+            &mut bramble,
+            &mut scout,
+            &mut helper,
+            &mut cue,
+            &mut echo,
+            &mut brief,
+            &mut gateway,
         ] {
             b.created = now - 3 * 24 * 60 * min;
         }
         self.bots.selected = Some(quill.id.clone());
         self.bots.picks += 1;
-        self.bots.bots = vec![maple, juniper, quill, bramble, scout, helper, cue, echo, brief, gateway];
+        self.bots.bots = vec![
+            maple, juniper, quill, bramble, scout, helper, cue, echo, brief, gateway,
+        ];
         self.bots_save();
         for b in self.bots.bots.clone() {
             self.bot_log_save(&b.id);
