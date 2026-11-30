@@ -1263,7 +1263,7 @@ impl Render for WorkingBar {
                         .children(elapsed.map(|d| {
                             div()
                                 .flex_none()
-                                .text_color(muted)
+                                .text_color(crate::palette::working(cx))
                                 .child(format!("· {}", crate::time::elapsed(d)))
                         }))
                         .into_any_element(),
@@ -1282,7 +1282,7 @@ impl Render for WorkingBar {
                         .children(elapsed.map(|d| {
                             div()
                                 .flex_none()
-                                .text_color(muted)
+                                .text_color(crate::palette::working(cx))
                                 .child(crate::time::elapsed(d))
                         }))
                         .when(h.agents > 0, |el| {

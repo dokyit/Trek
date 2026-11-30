@@ -101,7 +101,17 @@ pub fn mark(id: Option<SharedString>, mark: Mark, cx: &App) -> AnyElement {
             .into_any_element(),
         ),
         Mark::NeedsYou => Some(dot(7., palette::needs_you(cx)).into_any_element()),
-        Mark::Failed => Some(dot(7., theme.red).into_any_element()),
+        // A ring, not a dot: ember (asked) and red (broke) are close for tritan readers, so the
+        // shape tells them apart too.
+        Mark::Failed => Some(
+            div()
+                .flex_none()
+                .size(px(8.))
+                .rounded_full()
+                .border_2()
+                .border_color(theme.red)
+                .into_any_element(),
+        ),
         Mark::Unread => Some(dot(7., theme.success).into_any_element()),
         Mark::Background => Some(dot(6., palette::working(cx).opacity(0.7)).into_any_element()),
         Mark::Study => Some(

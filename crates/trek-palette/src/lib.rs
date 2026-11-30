@@ -164,10 +164,56 @@ pub fn series(ix: usize, cx: &App) -> Hsla {
     pick(cx, SERIES[ix % SERIES.len()])
 }
 
-/// A thread at work (its turn running, or waiting on its sub-agents): the ink, never ember. Its
-/// mark moves (a turning loader) to say so; colour stays for what needs the user.
+/// PREVIEW ONLY (removed once the owner picks): the colour options under review, chosen with
+/// `TREK_COLOUR_OPTION=a|b|c` (anything else is today's neutral working and grey projects).
+pub struct ColourOption {
+    /// (Night, Paper).
+    pub working: Option<(u32, u32)>,
+    /// The hues a project takes from its name when it has none of its own; empty: grey.
+    pub project_hues: &'static [u16],
+    /// Project badges as a solid fill with dark (Night) or white (Paper) letters, instead of a
+    /// soft tint with coloured letters.
+    pub solid: bool,
+}
+
+pub fn colour_option() -> &'static ColourOption {
+    static OPT: std::sync::OnceLock<ColourOption> = std::sync::OnceLock::new();
+    OPT.get_or_init(|| {
+        match std::env::var("TREK_COLOUR_OPTION").as_deref() {
+            // Lake: calm blue; auto project hues keep clear of it.
+            Ok("a") => ColourOption {
+                working: Some((0x6EA8FE, 0x2563C9)),
+                project_hues: &[175, 145, 300, 335, 272],
+                solid: true,
+            },
+            // Dusk: violet.
+            Ok("b") => ColourOption {
+                working: Some((0xA594FF, 0x6447D6)),
+                project_hues: &[175, 145, 200, 335],
+                solid: true,
+            },
+            // Harbour: blue on navy.
+            Ok("c") => ColourOption {
+                working: Some((0x7DB3FF, 0x2563C9)),
+                project_hues: &[175, 145, 300, 335, 272],
+                solid: true,
+            },
+            _ => ColourOption {
+                working: None,
+                project_hues: &[],
+                solid: false,
+            },
+        }
+    })
+}
+
+/// A thread at work (its turn running, or waiting on its sub-agents). Never ember. Its mark also
+/// moves (a turning loader).
 pub fn working(cx: &App) -> Hsla {
-    cx.theme().foreground
+    match colour_option().working {
+        Some(w) => pick(cx, w),
+        None => cx.theme().foreground,
+    }
 }
 /// A thread waiting on the user (an approval, a question, a plan, a cut-off turn): ember, in every
 /// mode and every theme. As words, [`needs_you_text`].

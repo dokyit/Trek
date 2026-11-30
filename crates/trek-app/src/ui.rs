@@ -528,7 +528,11 @@ pub fn project_hue(name: &str, color: Option<u16>) -> f32 {
 /// The ink of a project's badge in `hue`: its letters and icon, and the tint of the project's
 /// folder icons elsewhere (path chips, the Explorer, the composer's project chip).
 pub fn project_ink(hue: f32, dark: bool) -> Hsla {
-    hsla(hue, 0.55, if dark { 0.75 } else { 0.35 }, 1.)
+    // Greens and teals look lighter than blues at the same lightness: on Paper they go a step
+    // darker to keep 4.5:1 on their fill.
+    let deg = hue * 360.;
+    let paper = if (90. ..=190.).contains(&deg) { 0.29 } else { 0.35 };
+    hsla(hue, 0.55, if dark { 0.75 } else { paper }, 1.)
 }
 
 /// The colours a project can be given in its settings, by hue: picked to stay apart from each
@@ -551,7 +555,13 @@ fn project_fill(hue: f32, dark: bool) -> Hsla {
 
 /// The colour a project's folder icons are tinted with: its badge's ink.
 pub fn project_tint(name: &str, look: &ProjectLook, cx: &App) -> Hsla {
-    project_inks(name, look, cx).1
+    let (fill, ink) = project_inks(name, look, cx);
+    let coloured = look.color.is_some() || !trek_palette::colour_option().project_hues.is_empty();
+    if trek_palette::colour_option().solid && coloured {
+        fill
+    } else {
+        ink
+    }
 }
 
 /// A project's badge fill and ink. Neutral until the user gives the project a colour in its
@@ -560,9 +570,31 @@ pub fn project_tint(name: &str, look: &ProjectLook, cx: &App) -> Hsla {
 pub fn project_inks(name: &str, look: &ProjectLook, cx: &App) -> (Hsla, Hsla) {
     let theme = cx.theme();
     let dark = theme.mode.is_dark();
+    let solid = |hue: f32| {
+        let deg = hue * 360.;
+        if dark {
+            (hsla(hue, 0.45, 0.6, 1.), gpui_kit::rgb(0x0E0F14).into())
+        } else {
+            let l = if (90. ..=190.).contains(&deg) { 0.34 } else { 0.42 };
+            (hsla(hue, 0.5, l, 1.), gpui_kit::rgb(0xFFFFFF).into())
+        }
+    };
+    let opt = trek_palette::colour_option();
     match look.color {
+        Some(_) if opt.solid => solid(project_hue(name, look.color)),
         Some(_) => {
             let hue = project_hue(name, look.color);
+            (project_fill(hue, dark), project_ink(hue, dark))
+        }
+        None if !opt.project_hues.is_empty() => {
+            let hues = opt.project_hues;
+            let h = name
+                .bytes()
+                .fold(5381u32, |h, b| h.wrapping_mul(33) ^ b as u32);
+            let hue = hues[h as usize % hues.len()] as f32 / 360.;
+            if opt.solid {
+                return solid(hue);
+            }
             (project_fill(hue, dark), project_ink(hue, dark))
         }
         None => (
