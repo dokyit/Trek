@@ -285,7 +285,7 @@ def quality_html():
     for x in runs3:
         if x["harness"] == "nop" or x["task"] not in base:
             continue
-        a2 = agg.setdefault(x["harness"], dict(n=0, verdicts=0, passed=0, gained=0, lost=0, improved=0, capped=0, secs=[], tin=0, tout=0, after=0, total=0))
+        a2 = agg.setdefault(x["harness"], dict(n=0, verdicts=0, passed=0, gained=0, lost=0, improved=0, capped=0, secs=[], tin=0, tout=0, after=0, total=0, frac=[]))
         a2["n"] += 1
         t = tests(x)
         per.setdefault(x["task"], {})[x["harness"]] = t
@@ -294,6 +294,7 @@ def quality_html():
             d0 = t[0] - base[x["task"]][0]
             a2["gained"] += max(d0, 0); a2["lost"] += max(-d0, 0); a2["improved"] += d0 > 0
             a2["after"] += t[0]; a2["total"] += t[1]
+            a2["frac"].append(t[0] / t[1] - base[x["task"]][0] / base[x["task"]][1])
             a2["passed"] += (x.get("reward") or 0) >= 1 or t[0] == t[1]
         a2["capped"] += "timed out" in (x.get("exception") or "")
         a2["secs"].append(x.get("agent_secs") or 0)
@@ -307,6 +308,16 @@ def quality_html():
                 out[x["harness"]] = out.get(x["harness"], 0) + tests(x)[0] - b0[x["task"]][0]
         return out
     before_g = gained(tbo_before) if tbo is not tbo_before else {}
+
+    def frac_gain(res):
+        rr = res.get("runs", []) if isinstance(res, dict) else []
+        b0 = {x["task"]: tests(x) for x in rr if x["harness"] == "nop" and tests(x)}
+        out = {}
+        for x in rr:
+            if x["harness"] != "nop" and x["task"] in b0 and tests(x):
+                out.setdefault(x["harness"], []).append(tests(x)[0] / tests(x)[1] - b0[x["task"]][0] / b0[x["task"]][1])
+        return {h: sum(v) / len(v) for h, v in out.items()}
+    before_f = frac_gain(tbo_before) if tbo is not tbo_before else {}
     rows = []
     spent_total = (tbo.get("spend_end") or {}).get("spent_usd", tbo.get("spent_usd")) if isinstance(tbo, dict) else None
     trek_billed = sum(trek_cost.values())
@@ -322,6 +333,7 @@ def quality_html():
             cost = "–"
         rows.append({"cls": "trek" if h.startswith("trek") else "", "cells": [esc(HN[h]), f"{a2['verdicts']} / {a2['n']}", f"<b>+{a2['gained']}</b> / −{a2['lost']}",
                      (f"{before_g[h]:+d} → <b>{a2['gained'] - a2['lost']:+d}</b>" if h in before_g else "–"),
+                     (f"{(before_f.get(h) or 0) * 100:+.1f} → <b>{sum(a2['frac']) / len(a2['frac']) * 100:+.1f}</b> pts" if a2["frac"] and h in before_f else (f"<b>{sum(a2['frac']) / len(a2['frac']) * 100:+.1f}</b> pts" if a2["frac"] else "–")),
                      f"{a2['improved']}", f"{a2['passed']}", f"{a2['after']} / {a2['total']}", f"{a2['tin'] / 1e6:.1f}M / {a2['tout'] / 1e3:.0f}k", cost,
                      f"{med // 60}m {med % 60:02d}s", str(a2["capped"])]})
     bt = sum(v[0] for v in base.values()); btt = sum(v[1] for v in base.values())
@@ -343,7 +355,7 @@ def quality_html():
                 cells.append(f"{mark}{t[0]}/{t[1]}{'</b>' if mark else ''}")
         ptrows.append(cells)
     out.append("<h3>3. One model, five harnesses (the same-model head-to-head)</h3>" + T["quality_local_intro"] + chart
-               + table(["Harness (DeepSeek V4 Flash via OpenRouter, this Mac)", "Runs with a verdict", "Tests gained / lost", "Net: 27 Nov → 29 Nov", "Tasks improved", "Tasks fully passed",
+               + table(["Harness (DeepSeek V4 Flash via OpenRouter, this Mac)", "Runs with a verdict", "Tests gained / lost", "Net tests: 27 Nov → 29 Nov", "Per-task score: 27 Nov → 29 Nov", "Tasks improved", "Tasks fully passed",
                         "Tests passing after", "Tokens in / out", "Cost", "Median time", "Hit the 25-min cap"], rows, "data nums")
                + f"<p class='sub'>The 15 untouched tasks (Harbor's nop agent, no model) already pass {bt} of {btt} verifier tests; a harness that changes nothing scores exactly that. "
                + (f"Billed on OpenRouter for the whole head-to-head: <b>${spent:.2f}</b>. " if isinstance(spent, (int, float)) else "")
@@ -492,7 +504,8 @@ CHANGES = [
      (f"{_a_rank(design_a72, 'H')}nd of 8, {design_a72['scores']['H'][-1]}" if design_a72.get("scores") else "–"), "", "PR 119's polish"),
     ("Blind design, first screen (set B)", (f"{_a_rank(design_b_before, 'E')}st of 8, {design_b_before['scores']['E'][-1]}" if design_b_before.get("scores") else "–"),
      (f"1st and 2nd of 8 (two judges), {design_b72['scores']['E'][-1]}" if design_b72.get("scores") else "–"), "", ""),
-    ("Same-model Terminal-Bench, Trek's Direct harness (tests gained, net)", fmt(tb_net(tbo_before), ""), fmt(tb_net(tbo72), "") if tbo72.get("runs") else "–", "", "PR 118's empty-reply recovery"),
+    ("Same-model Terminal-Bench, Trek's Direct harness (net tests; rank of 5)", f"+{fmt(tb_net(tbo_before), '')}, 1st", (f"+{fmt(tb_net(tbo72), '')}, 1st" if tbo72.get("runs") else "–"), "",
+     "PR 118's empty-reply recovery. About 90 of the gain is one gated task (wal-recovery-ordering); without it +163 → +159. Per-task score +39.4 → +43.9 points"),
     ("Tokens for “hi” with Trek's flags", fmt(hi_min(tokens_before, "trek"), ""), fmt(hi_min(tokens72, "trek"), "") if tokens72.get("runs") else "–", pct(hi_min(tokens_before, "trek"), hi_min(tokens72, "trek")), ""),
 ]
 changes_table = table(["Measure", "0.4.71", "0.4.72", "Change", "What changed it"], [list(r) for r in CHANGES])

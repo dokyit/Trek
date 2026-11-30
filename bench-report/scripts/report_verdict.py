@@ -13,8 +13,9 @@ def finish(T, d):
     tb_part = ""
     if h2h:
         tr = h2h.get("trek-direct")
-        tb_part = (f"On one shared model (DeepSeek V4 Flash, {f['n_tasks']} Terminal-Bench tasks, every harness rerun) Trek's own loop came {o(f['trek_rank'])} of five "
-                   f"({f['h2h_line']} verifier tests; 27 Nov: Trek {h2h_b.get('trek-direct', 0):+d}, 1st)" + (", one trial each, so the order within a few tests is noise" ) + ". ")
+        tb_part = (f"On one shared model (DeepSeek V4 Flash, {f['n_tasks']} Terminal-Bench tasks, all five harnesses rerun, none of the others updated) Trek's own loop came {o(f['trek_rank'])} of five again "
+                   f"({f['h2h_line']} verifier tests; 27 Nov: Trek {h2h_b.get('trek-direct', 0):+d}), and first on the per-task score too, but narrowly: most of its gain over 27 Nov is one gated task "
+                   "whose hidden suite only Trek and Claude Code unlocked, and without it Trek and Codex are one test apart. ")
     ft_live, ft_re, ft_typed = f["ft"]
     T["verdict"] = d.get("verdict_override") or (
         "Better, and in four of the five places it lost on 27 Nov it now wins or draws; it is still not the best by far, because what's left is reach, polish and proof. "
@@ -40,7 +41,8 @@ def finish(T, d):
         "<b>The tool set is unmatched.</b> No competitor found has the iOS Simulator and a real-iPhone tool, video watching, study mode, notes and connected machines together, on top of a Browser with extensions and ad blocking and background computer use.",
         f"<b>It starts in one click and asks nothing up front.</b> Get started opens a composer on the agent you're signed in to; permissions are asked on a card the first time a feature needs them. Its first screen came {f['b_rank_txt']} in a blind review.",
         f"<b>A screen reader can use it now.</b> {f['ax_frac'](axn)} controls named in a new thread, {axn.get('static_texts', '–')} texts readable; on 27 Nov it was {f['ax_frac'](axo)} and no text. Zed, on the same framework, still names {g(d.get('ax_pass'), 'Zed', 'named_controls', default='–')} of {g(d.get('ax_pass'), 'Zed', 'controls', default='–')}.",
-        (f"<b>Its own agent loop holds up on the same model.</b> DeepSeek V4 Flash on {f['n_tasks']} Terminal-Bench tasks, all five harnesses rerun: {f['h2h_line']}." if h2h else ""),
+        (f"<b>Its own agent loop still leads on the same model.</b> DeepSeek V4 Flash on {f['n_tasks']} Terminal-Bench tasks, all five harnesses rerun: {f['h2h_line']} verifier tests, "
+         "and the best per-task score (+43.9 points against +38.6 for Codex and +38.5 for Claude Code). It was the only harness besides Claude Code to pass wal-recovery-ordering's gates and reach its hidden suite (94 of 97). One trial each; no harness fully passed a task." if h2h else ""),
         f"<b>It costs nothing and doesn't bloat your prompts.</b> Free and Apache-2.0; with Trek's exact flags a “hi” is {n(f['trek_hi'])} tokens against {n(f['bare_hi'])} for bare Claude Code (measured here).",
     ]
     T["why"] = [x for x in T["why"] if x]

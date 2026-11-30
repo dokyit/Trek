@@ -274,8 +274,16 @@ def make_text(d):
         "(0.4.72 changed nothing between Trek and the CLI it drives).</p>")
     T["quality_local_intro"] = ("<p>The fair harness comparison: every harness on the same model, DeepSeek V4 Flash through OpenRouter (Claude Code through a LiteLLM proxy, "
         "since it only speaks Anthropic's API), on 15 Terminal-Bench CPU-only tasks, one trial each, a 25-minute hard cap for every harness, two runs at a time, task by task with "
-        "the harness order rotated. " + ("<b>Rerun on 29 Nov for all five harnesses</b>, not only Trek's, so the one-trial noise falls on everyone alike; the last column gives 27 Nov's net for each. " if tb_is_new else "")
-        + "Paid for by the owner's OpenRouter credit, with a guard that stops the run at its cap. The scores are on the verifier's own tests, against each task's untouched state.</p>")
+        "the harness order rotated. " + ("<b>Rerun on 29 Nov for all five harnesses</b>, not only Trek's, so the one-trial noise falls on everyone alike. None of the others had updated: "
+        "OpenCode 1.19.6, Droid 1.23.0, Codex 0.172.0 and Claude Code 2.1.332, as on 27 Nov; Trek's Direct harness is 0.4.72's (PR 118's empty-reply recovery). "
+        "Two scores are given: net verifier tests (27 Nov's measure) and a per-task score, the mean over tasks of the share of its tests passing after the run minus before, so a task "
+        "with 167 tests counts no more than one with 2. That matters here: wal-recovery-ordering's verifier runs 2 gate tests and only then its hidden 97-test suite; on 29 Nov Trek's loop "
+        "(94/97) and Claude Code (87/97) passed the gates and nobody did on 27 Nov, which moves their net totals by about 90 tests. Without that task, net tests read Trek +159, Codex +158, "
+        "Droid +148, Claude Code +147, OpenCode +139. "
+        "<b>Conditions:</b> the first four tasks ran while other work loaded the Mac (loads up to 563, Trek itself restarted); Harbor's in-container installs timed out for six trials in all (five in those tasks, one later when a trial started mid-task at load 90), which "
+        "were rerun under the same rules (see “reruns” in results/tb-openrouter-0472.json). From the fifth task on, each task waited for a load under 5 and 40 GB free. Over the 11 tasks run that way, "
+        "the per-task scores read Trek 43.2, Claude Code 43.1, Codex 37.0, OpenCode 33.6, Droid 29.3: Trek and Claude Code tie. A Mac reboot stopped the run once; it resumed from its results file. " if tb_is_new else "")
+        + "Paid for by the owner's OpenRouter credit, with a guard that stops the run at its cap ($9.50 for this rerun; billed <b>$8.84</b>, key usage 23.03 → 31.86). The scores are on the verifier's own tests, against each task's untouched state.</p>")
     T["quality_or_scoring"] = ("<p class='sub'><b>How every run was scored.</b> From the task's own verifier: its test report (<code>verifier/ctrf.json</code>) and reward, "
         "read from each trial's folder. Harbor sometimes logs “could not find the file … in container” while collecting artifacts afterwards; those are files an agent may write, "
         "not inputs, so a missing deliverable simply fails the tests that check it, for every harness alike. Timeouts are scored by the verifier too, on whatever the agent left.</p>")
