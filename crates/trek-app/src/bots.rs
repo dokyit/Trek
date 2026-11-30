@@ -2875,8 +2875,9 @@ impl BotsView {
                     .pt(px(6.))
                     .gap(px(8.))
                     .child(
+                        // Ink, not ember: ember is only "needs you" and Send (docs/COLOUR.md).
                         Button::new("bots-empty-add")
-                            .primary()
+                            .outline()
                             .label("New bot")
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.start_hiring(window, cx)),
