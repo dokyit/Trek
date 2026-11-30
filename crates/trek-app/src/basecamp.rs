@@ -996,8 +996,10 @@ impl Basecamp {
         t.min(1.)
     }
 
-    /// An agent's colour on this page: the chart's series for the agents it draws apart, the ink
-    /// for the rest.
+    /// An agent's colour on this page (chart segments, legend, table bars): the chart's series
+    /// for the agents it draws apart, in order of agent time, the ink for the rest. The one place
+    /// it's decided: once trek-palette gives each agent a tint of its own, take it here, so an
+    /// agent keeps its colour whatever the range.
     fn agent_color(chart: &Chart, agent: &AgentId, cx: &App) -> Hsla {
         match chart.agents.iter().position(|a| a == agent) {
             Some(i) => palette::series(i, cx),
@@ -1011,7 +1013,7 @@ impl Basecamp {
     fn chart(&self, chart: &Chart, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let enter = self.entrance(window, cx);
         let theme = cx.theme().clone();
-        let metric = self.metric;
+        let metric = chart.measured(self.metric);
         let max = chart.max(metric);
         let total = chart.total(metric);
         let line = match self.hovered.and_then(|i| chart.bars.get(i)) {
@@ -1213,6 +1215,12 @@ impl Basecamp {
             .into_any_element()
     }
 
+    /// A project's colour on this page (its table bar): the ink for now. The one place it's
+    /// decided: once trek-palette gives each project a tint of its own, take it here.
+    fn project_color(_project: Option<&str>, cx: &App) -> Hsla {
+        cx.theme().foreground.opacity(0.45)
+    }
+
     /// A table of `rows` under `title`: the name with a bar for its share of the agent time
     /// (else the tokens), then threads, turns, agent time, tokens, cost and failures. A click on
     /// a row lists its threads.
@@ -1282,7 +1290,7 @@ impl Basecamp {
                 let share = (if by_time { r.agent_secs } else { r.tokens }) as f32 / most as f32;
                 let color = match &r.agent {
                     Some(a) => Self::agent_color(chart, a, cx),
-                    None => theme.foreground.opacity(0.45),
+                    None => Self::project_color(r.project.as_deref(), cx),
                 };
                 let pick = match (id, &r.agent) {
                     ("basecamp-agent", Some(a)) => Pick::Agent(a.clone()),
@@ -2708,6 +2716,16 @@ impl Chart {
 
     pub fn total(&self, m: Metric) -> f64 {
         self.bars.iter().map(|b| b.value(m)).sum()
+    }
+
+    /// What the chart draws when `m` is picked: agent time, unless no turn in the range was
+    /// timed (turns of under a second, histories that don't say), then the turns.
+    pub fn measured(&self, m: Metric) -> Metric {
+        if m == Metric::AgentTime && self.total(m) == 0. && self.total(Metric::Turns) > 0. {
+            Metric::Turns
+        } else {
+            m
+        }
     }
 }
 
