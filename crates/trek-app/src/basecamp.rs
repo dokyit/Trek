@@ -1648,7 +1648,7 @@ impl Basecamp {
             .map(|k| (*k, i.tool_count(*k)))
             .filter(|(_, n)| *n > 0)
             .collect();
-        kinds.sort_by(|a, b| b.1.cmp(&a.1));
+        kinds.sort_by_key(|k| std::cmp::Reverse(k.1));
         let most = kinds.first().map_or(1, |k| k.1).max(1);
         let tools = kinds.into_iter().enumerate().map(|(n, (kind, count))| {
             let title = format!("{} {when}", kind.label());
@@ -2793,8 +2793,9 @@ pub fn tables(
         /// Reports, with the model each is priced as.
         usage: Vec<(&'a UsageRow, Option<&'a str>)>,
     }
+    type Rows<'a> = Vec<(String, Acc<'a>)>;
     fn at<'a, 'b>(
-        rows: &'b mut Vec<(String, Acc<'a>)>,
+        rows: &'b mut Rows<'a>,
         index: &mut HashMap<String, usize>,
         key: String,
         new: impl FnOnce() -> Row,
@@ -2833,11 +2834,7 @@ pub fn tables(
             model.map(basecamp::model_key).unwrap_or_default()
         )
     };
-    let (mut projects, mut models, mut agents): (
-        Vec<(String, Acc)>,
-        Vec<(String, Acc)>,
-        Vec<(String, Acc)>,
-    ) = (vec![], vec![], vec![]);
+    let (mut projects, mut models, mut agents): (Rows, Rows, Rows) = (vec![], vec![], vec![]);
     let (mut pi, mut mi, mut ai) = (HashMap::new(), HashMap::new(), HashMap::new());
     for t in threads {
         let usage: Vec<&UsageRow> = t.usage.iter().filter(|u| window.contains(u.at)).collect();
@@ -2973,6 +2970,9 @@ pub fn tables(
         finish(agents, true),
     )
 }
+
+/// Reports, each with the model it's priced as.
+type Priced<'a> = Vec<(&'a UsageRow, Option<&'a str>)>;
 
 /// The model `usage` reports the most tokens for, if any report names one.
 fn busiest_model<'a>(usage: &[&'a UsageRow]) -> Option<&'a str> {
@@ -3171,7 +3171,7 @@ pub fn chart<Tz: TimeZone>(
         slot(a).min(bars[i].segments.len().saturating_sub(1))
     };
     // Reports by bar and agent slot, priced together.
-    let mut priced: HashMap<(usize, usize), Vec<(&UsageRow, Option<&str>)>> = HashMap::new();
+    let mut priced: HashMap<(usize, usize), Priced> = HashMap::new();
     for t in threads {
         for a in &t.activity {
             if let Activity::TurnEnd { at, took_secs }
