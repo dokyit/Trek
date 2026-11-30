@@ -484,10 +484,10 @@ mod tests {
 
     /// The themes' grounds and text, from `trek.json`: Night's and Paper's background,
     /// foreground and muted foreground, and their sidebars'.
-    const NIGHT: ([f32; 3], [f32; 3], [f32; 3]) = (rgb(0x0A0A0B), rgb(0xE4E4E7), rgb(0x8B8B94));
-    const PAPER: ([f32; 3], [f32; 3], [f32; 3]) = (rgb(0xFFFFFF), rgb(0x1A1A1C), rgb(0x6E6C68));
-    const NIGHT_SIDE: ([f32; 3], [f32; 3]) = (rgb(0x111113), rgb(0xEDEDEF));
-    const PAPER_SIDE: ([f32; 3], [f32; 3]) = (rgb(0xF6F5F3), rgb(0x1A1A1C));
+    const NIGHT: ([f32; 3], [f32; 3], [f32; 3]) = (rgb(0x0A101C), rgb(0xE3E8F2), rgb(0x8A97B0));
+    const PAPER: ([f32; 3], [f32; 3], [f32; 3]) = (rgb(0xFFFFFF), rgb(0x171B24), rgb(0x5F6880));
+    const NIGHT_SIDE: ([f32; 3], [f32; 3]) = (rgb(0x0E1524), rgb(0xEDF0F7));
+    const PAPER_SIDE: ([f32; 3], [f32; 3]) = (rgb(0xF4F6FA), rgb(0x171B24));
 
     fn load(path: &str) -> image::RgbImage {
         use gpui_kit::AssetSource as _;

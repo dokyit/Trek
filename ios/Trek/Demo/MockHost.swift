@@ -59,11 +59,11 @@ final class MockHost: Backend {
     }
 
     let projects: [ProjectSummary] = [
-        MockHost.project("p-trek", "trek", hue: 172, branch: "main"),
-        MockHost.project("p-api", "trek-api", hue: 212, branch: "main"),
-        MockHost.project("p-atlas", "atlas-web", hue: 135, branch: "develop"),
-        MockHost.project("p-field", "fieldnotes-ios", hue: 275, branch: "main"),
-        MockHost.project("p-mobile", "mobile", hue: 330, branch: "main"),
+        MockHost.project("p-trek", "trek", hue: 272, branch: "main"),
+        MockHost.project("p-api", "trek-api", hue: 175, branch: "main"),
+        MockHost.project("p-atlas", "atlas-web", hue: 145, branch: "develop"),
+        MockHost.project("p-field", "fieldnotes-ios", hue: 300, branch: "main"),
+        MockHost.project("p-mobile", "mobile", hue: 335, branch: "main"),
     ]
 
     var agents: [AgentOption] = [
@@ -1133,7 +1133,7 @@ final class MockHost: Backend {
         id = "t-chat"
         var chat = t(id, "What's a good name for the cat?", "", "claude-code", "claude-opus-5-5", .idle, section: .inbox,
                      branch: DemoMac.oldMac ? "main" : nil, ago: 5)
-        chat.project = ProjectRef(id: "", name: "No project", hue: 220, monogram: "··")
+        chat.project = ProjectRef(id: "", name: "No project", hue: 272, monogram: "··")
         threads.insert(chat, at: 4)
         seq[id] = 0
         items[id] = []

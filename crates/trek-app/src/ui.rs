@@ -509,99 +509,44 @@ impl ProjectLook {
     }
 }
 
-/// A project's hue (0 to 1): the one chosen for it, else a stable one from its name.
+/// A project's hue (0 to 1): the one chosen for it, else one of `palette::PROJECT_HUES` from its
+/// name, as the phone protocol picks it (`trek_remote::protocol::project_hue`).
 pub fn project_hue(name: &str, color: Option<u16>) -> f32 {
-    match color {
-        Some(deg) => (deg % 360) as f32 / 360.,
-        // From the name, never in ember's neighbourhood (10° to 55°), which means "needs you": a
-        // hue there turns to the opposite side of the wheel, and every other stays as it was.
-        None => {
-            let h = name
-                .bytes()
-                .fold(5381u32, |h, b| h.wrapping_mul(33) ^ b as u32)
-                % 360;
-            (if (10..=55).contains(&h) { h + 180 } else { h }) as f32 / 360.
-        }
-    }
+    trek_remote::protocol::project_hue(name, color) as f32 / 360.
 }
 
-/// The ink of a project's badge in `hue`: its letters and icon, and the tint of the project's
-/// folder icons elsewhere (path chips, the Explorer, the composer's project chip).
+/// A project's colour in `hue` (0 to 1): its badge's fill, and the tint of its folder icons
+/// elsewhere (path chips, the Explorer, the composer's project chip).
 pub fn project_ink(hue: f32, dark: bool) -> Hsla {
-    // Greens and teals look lighter than blues at the same lightness: on Paper they go a step
-    // darker to keep 4.5:1 on their fill.
-    let deg = hue * 360.;
-    let paper = if (90. ..=190.).contains(&deg) { 0.29 } else { 0.35 };
-    hsla(hue, 0.55, if dark { 0.75 } else { paper }, 1.)
+    rgb(trek_palette::project_rgb((hue * 360.).round() as u16, dark)).into()
 }
 
-/// The colours a project can be given in its settings, by hue: picked to stay apart from each
-/// other and readable in both themes. No orange or amber: a badge in ember's neighbourhood would
-/// read as "needs you" (a project given one before keeps it).
+/// The colours a project can be given in its settings, by hue: the ones a name picks from, and
+/// a sky and a blue. Readable in both themes (`trek_palette` tests). No orange, amber or red: a
+/// badge there would read as "needs you" or "failed" (a project given one before keeps it).
 pub const PROJECT_COLORS: &[(&str, u16)] = &[
-    ("Red", 0),
-    ("Green", 135),
-    ("Teal", 172),
-    ("Blue", 212),
-    ("Indigo", 240),
-    ("Violet", 275),
-    ("Pink", 325),
+    ("Green", 145),
+    ("Teal", 175),
+    ("Sky", 200),
+    ("Blue", 222),
+    ("Violet", 272),
+    ("Magenta", 300),
+    ("Rose", 335),
 ];
 
-/// The fill behind a project's monogram or icon in `hue`.
-fn project_fill(hue: f32, dark: bool) -> Hsla {
-    hsla(hue, 0.35, if dark { 0.22 } else { 0.88 }, 1.)
-}
-
-/// The colour a project's folder icons are tinted with: its badge's ink.
+/// The colour a project's folder icons are tinted with: its badge's fill.
 pub fn project_tint(name: &str, look: &ProjectLook, cx: &App) -> Hsla {
-    let (fill, ink) = project_inks(name, look, cx);
-    let coloured = look.color.is_some() || !trek_palette::colour_option().project_hues.is_empty();
-    if trek_palette::colour_option().solid && coloured {
-        fill
-    } else {
-        ink
-    }
+    project_inks(name, look, cx).0
 }
 
-/// A project's badge fill and ink. Neutral until the user gives the project a colour in its
-/// settings: a hue taken from the name would put one more colour on screen that says nothing
-/// (one accent, plus the colours of what needs the user).
+/// A project's badge fill and the ink of its letters: a solid colour of its own, chosen in its
+/// settings or picked from its name.
 pub fn project_inks(name: &str, look: &ProjectLook, cx: &App) -> (Hsla, Hsla) {
-    let theme = cx.theme();
-    let dark = theme.mode.is_dark();
-    let solid = |hue: f32| {
-        let deg = hue * 360.;
-        if dark {
-            (hsla(hue, 0.45, 0.6, 1.), gpui_kit::rgb(0x0E0F14).into())
-        } else {
-            let l = if (90. ..=190.).contains(&deg) { 0.34 } else { 0.42 };
-            (hsla(hue, 0.5, l, 1.), gpui_kit::rgb(0xFFFFFF).into())
-        }
-    };
-    let opt = trek_palette::colour_option();
-    match look.color {
-        Some(_) if opt.solid => solid(project_hue(name, look.color)),
-        Some(_) => {
-            let hue = project_hue(name, look.color);
-            (project_fill(hue, dark), project_ink(hue, dark))
-        }
-        None if !opt.project_hues.is_empty() => {
-            let hues = opt.project_hues;
-            let h = name
-                .bytes()
-                .fold(5381u32, |h, b| h.wrapping_mul(33) ^ b as u32);
-            let hue = hues[h as usize % hues.len()] as f32 / 360.;
-            if opt.solid {
-                return solid(hue);
-            }
-            (project_fill(hue, dark), project_ink(hue, dark))
-        }
-        None => (
-            theme.foreground.opacity(if dark { 0.1 } else { 0.07 }),
-            theme.muted_foreground,
-        ),
-    }
+    let dark = cx.theme().mode.is_dark();
+    (
+        project_ink(project_hue(name, look.color), dark),
+        crate::palette::project_letters(cx),
+    )
 }
 
 /// Two-letter project badge (T3-style).
@@ -1810,10 +1755,28 @@ mod tests {
             24. / 360.,
             "wraps round"
         );
-        // The same hue, in each theme's ink: light on Night, dark on Paper.
+        // The same hue in each theme: lighter on Night (under dark letters), deeper on Paper
+        // (under white ones).
         let hue = project_hue("Trek", None);
-        assert!(project_ink(hue, true).l > 0.6 && project_ink(hue, false).l < 0.4);
-        assert_eq!(project_ink(hue, true).h, project_ink(hue, false).h);
+        assert!(project_ink(hue, true).l > 0.5 && project_ink(hue, false).l < 0.45);
+        assert!((project_ink(hue, true).h - project_ink(hue, false).h).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_name_picks_from_the_palette_s_project_hues_as_the_phone_does() {
+        assert_eq!(
+            trek_remote::protocol::PROJECT_HUES,
+            crate::palette::PROJECT_HUES,
+            "the phone protocol and the palette pick from one list"
+        );
+        for name in ["Trek", "website", "trek-api", "notes", "", "a b c"] {
+            let deg = (project_hue(name, None) * 360.).round() as u16;
+            assert!(crate::palette::PROJECT_HUES.contains(&deg), "{name}: {deg}");
+        }
+        // Every hue a name picks is one the settings offer too.
+        for h in crate::palette::PROJECT_HUES {
+            assert!(PROJECT_COLORS.iter().any(|(_, c)| *c == h), "{h}");
+        }
     }
 
     #[test]

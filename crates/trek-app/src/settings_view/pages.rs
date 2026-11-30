@@ -2662,11 +2662,11 @@ impl SettingsView {
                     w.update(cx, |ws, cx| set_project_icon(ws, &p2, None, cx))
                 })
         });
-        // Colour: none (a neutral badge), or one of a few that stay apart.
+        // Colour: automatic (one picked from its name), or one of a few that stay apart.
         let colors = {
             let dark = cx.theme().mode.is_dark();
             let ring = cx.theme().foreground.opacity(0.75);
-            let options = std::iter::once((None, "None: a neutral badge".to_string())).chain(
+            let options = std::iter::once((None, "Automatic: picked from its name".to_string())).chain(
                 ui::PROJECT_COLORS
                     .iter()
                     .map(|(name, hue)| (Some(*hue), name.to_string())),
@@ -2695,12 +2695,12 @@ impl SettingsView {
                     .when(hue.is_none(), |el| el.mr(px(4.)))
                     .child({
                         let dot = div().size_full().rounded_full();
-                        // No colour is a neutral ring, as the badge is then, so it doesn't read as one of the picks.
+                        // Automatic shows the colour the name picks, ringed in the ink so it
+                        // doesn't read as one more of the picks.
+                        let fill = dot.bg(ui::project_ink(ui::project_hue(&project.name, hue), dark));
                         match hue {
-                            None => dot.border_2().border_color(cx.theme().muted_foreground),
-                            Some(_) => {
-                                dot.bg(ui::project_ink(ui::project_hue(&project.name, hue), dark))
-                            }
+                            None => fill.border_2().border_color(cx.theme().background),
+                            Some(_) => fill,
                         }
                     })
                     .on_click(move |_, _, cx| {
@@ -3483,9 +3483,9 @@ pub(crate) fn theme_tiles(
             let set = set.clone();
             // A Trek theme's own Night and Paper while one is on screen (`themes`).
             let night = crate::themes::mode_tile(true, cx)
-                .unwrap_or((0x0A0A0B, 0x111113, 0x2A2A2F, 0xFF7A3D));
+                .unwrap_or((0x0A101C, 0x0E1524, 0x25334C, 0xFF7A3D));
             let paper = crate::themes::mode_tile(false, cx)
-                .unwrap_or((0xFBFAF8, 0xF2F0EC, 0xD9D5CE, 0xEE5A24));
+                .unwrap_or((0xFAFBFD, 0xEEF1F6, 0xCAD0DB, 0xEE5A24));
             let preview = match choice {
                 ThemeChoice::Night => mock(night.0, night.1, night.2, night.3),
                 ThemeChoice::Paper => mock(paper.0, paper.1, paper.2, paper.3),

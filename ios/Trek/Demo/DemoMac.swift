@@ -240,7 +240,7 @@ enum DemoMac {
         let time = "\(secs / 3600)h \(secs % 3600 / 60)m"
         var sum: Int64 = 0
         let spark = buckets.map { b -> Double in sum += b.tokens ?? 0; return Double(sum) / Double(max(tokens, 1)) }
-        let trek = projects.first { $0.id == "p-trek" }?.ref ?? ProjectRef(id: "p-trek", name: "trek", hue: 172, monogram: "TR")
+        let trek = projects.first { $0.id == "p-trek" }?.ref ?? ProjectRef(id: "p-trek", name: "trek", hue: 272, monogram: "TR")
         let review = threads.filter { $0.needs != nil || $0.unseen || $0.runState == .failed }.map { t -> ReviewRow in
             let (status, text): (ReviewStatus, String?) = switch (t.needs?.kind, t.runState) {
             case (.limit?, _): (.paused, "Paused at its limit")

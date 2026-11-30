@@ -903,17 +903,25 @@ fn monograms() {
 fn project_hues() {
     assert_eq!(project_hue("anything", Some(212)), 212);
     assert_eq!(project_hue("anything", Some(400)), 40);
-    // djb2-xor over the name's bytes, mod 360 (the desktop's derivation).
-    let expected = ("trek-api"
+    // djb2-xor over the name's bytes picks one of the five hues (the desktop's derivation).
+    let hash = "trek-api"
         .bytes()
-        .fold(5381u32, |h, b| h.wrapping_mul(33) ^ b as u32)
-        % 360) as u16;
-    assert_eq!(project_hue("trek-api", None), expected);
-    assert_eq!(project_hue("", None), (5381 % 360) as u16);
+        .fold(5381u32, |h, b| h.wrapping_mul(33) ^ b as u32);
+    assert_eq!(
+        project_hue("trek-api", None),
+        PROJECT_HUES[hash as usize % PROJECT_HUES.len()]
+    );
+    assert_eq!(project_hue("", None), PROJECT_HUES[5381 % PROJECT_HUES.len()]);
     for name in ["a", "trek", "some long project name"] {
-        assert!(project_hue(name, None) < 360);
+        assert!(PROJECT_HUES.contains(&project_hue(name, None)));
         assert_eq!(project_hue(name, None), project_hue(name, None));
     }
+    // Never ember's, amber's or red's neighbourhood, nor the working blue's.
+    assert!(
+        PROJECT_HUES
+            .iter()
+            .all(|h| !(0..=60).contains(h) && !(200..=230).contains(h) && *h < 345)
+    );
 }
 
 #[test]

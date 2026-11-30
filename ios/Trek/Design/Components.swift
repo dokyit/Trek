@@ -57,12 +57,12 @@ struct ProjectBadge: View {
         Group {
             if let icon = project.icon {
                 // The icon chosen for it on the Mac: a symbol in its colours, or a picture.
-                StoredIcon(hash: icon, project: project.id, tint: ProjectColor.ink(project.hue), inset: size * 0.2)
+                StoredIcon(hash: icon, project: project.id, tint: ProjectColor.letters, inset: size * 0.2)
                     .frame(width: size, height: size)
             } else {
                 Text(project.monogram)
                     .font(.ui(size: size * 0.59, weight: .bold))
-                    .foregroundStyle(ProjectColor.ink(project.hue))
+                    .foregroundStyle(ProjectColor.letters)
                     .padding(.horizontal, size * 0.19)
             }
         }
@@ -104,13 +104,24 @@ struct BeaconDot: View {
         Circle()
             .fill(color)
             .frame(width: size, height: size)
-            .opacity(level.map { 0.4 + 0.6 * $0 } ?? 1)
+            // It breathes in size, staying solid: faded, it took the colour of what's under it.
+            .scaleEffect(level.map { 0.8 + 0.2 * $0 } ?? 1)
             .background {
                 if let level {
                     Circle().fill(color.opacity(0.35)).frame(width: size * 2.2, height: size * 2.2).blur(radius: 3)
                         .opacity(0.1 + 0.8 * level)
                 }
             }
+    }
+}
+
+/// What broke: a red ring where the others are dots (the Mac's sidebar mark).
+struct FailedRing: View {
+    var color: Color
+    var size: CGFloat = 8
+
+    var body: some View {
+        Circle().strokeBorder(color, lineWidth: max(1.5, size * 0.25)).frame(width: size, height: size)
     }
 }
 
@@ -137,15 +148,19 @@ nonisolated enum Breath {
 }
 
 /// "Working", "Approval", "Question"… as the Mac's sidebar shows a thread's state: a dot (breathing
-/// while it works) and the word, both in Trek's status colour: ember for what needs you, the
-/// secondary ink (breathing) for working.
+/// while it works) and the word, both in Trek's status colour: ember for what needs you, blue
+/// (breathing) for working, a red ring for what broke.
 struct StatusPill: View {
     var look: StatusLook
     var compact = false
 
     var body: some View {
         HStack(spacing: 6) {
-            BeaconDot(color: look.markColor, pulses: look.pulses, size: 7)
+            if look.ring {
+                FailedRing(color: look.markColor, size: 7)
+            } else {
+                BeaconDot(color: look.markColor, pulses: look.pulses, size: 7)
+            }
             if !compact {
                 Text(look.label).font(.ui(.footnote).weight(.medium))
             }

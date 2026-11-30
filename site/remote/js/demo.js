@@ -9,9 +9,9 @@ const now = Date.now();
 const min = 60_000;
 
 const projects = [
-  { id: 'p-api', name: 'trek-api', hue: 212, monogram: 'TA', branch: 'main', is_repo: true },
-  { id: 'p-web', name: 'web', hue: 275, monogram: 'WE', branch: 'main', is_repo: true },
-  { id: 'p-notes', name: 'notes', hue: 140, monogram: 'NO', branch: null, is_repo: false },
+  { id: 'p-api', name: 'trek-api', hue: 175, monogram: 'TA', branch: 'main', is_repo: true },
+  { id: 'p-web', name: 'web', hue: 145, monogram: 'WE', branch: 'main', is_repo: true },
+  { id: 'p-notes', name: 'notes', hue: 300, monogram: 'NO', branch: null, is_repo: false },
 ];
 const agents = [
   { key: 'claude-code', name: 'Claude Code', logo: 'claude-code', default_model: 'claude-opus-5-5', models: [{ id: 'claude-opus-5-5', label: 'Opus 5.5', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] }, { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5', efforts: ['low', 'medium', 'high'] }] },

@@ -110,14 +110,14 @@ pub const BUILT_IN: [(&str, &str); 3] = [
 /// The colours Trek's Night and Paper start from (`trek.json`, which trek-app's tests hold these
 /// to): what a theme's text is checked against when it gives no window of its own.
 pub const NIGHT: Base = Base {
-    window: 0x0A0A0B,
-    text: 0xE4E4E7,
-    muted: 0x8B8B94,
+    window: 0x0A101C,
+    text: 0xE3E8F2,
+    muted: 0x8A97B0,
 };
 pub const PAPER: Base = Base {
     window: 0xFFFFFF,
-    text: 0x1A1A1C,
-    muted: 0x6E6C68,
+    text: 0x171B24,
+    muted: 0x5F6880,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

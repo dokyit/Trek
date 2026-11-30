@@ -632,8 +632,10 @@ struct RowState {
     enum Mark: Equatable {
         /// At work: the neutral beacon, breathing.
         case beacon
-        /// Asked, failed, interrupted, background work, finished and unread.
+        /// Asked, interrupted, background work, finished and unread.
         case dot
+        /// Failed: a ring.
+        case ring
         case pin
         case snoozed
         case none
@@ -657,7 +659,7 @@ struct RowState {
         }
         // Asked (approval, question, plan, paused at a limit), failed, interrupted.
         if let look = StatusLook.of(t) {
-            return RowState(mark: .dot, color: look.color, dot: look.mark, words: look.label)
+            return RowState(mark: look.ring ? .ring : .dot, color: look.color, dot: look.mark, words: look.label)
         }
         // Its turn is over, but it waits on what it started (the Mac's "Waiting").
         if t.waitsInBackground {
@@ -684,6 +686,7 @@ struct StateColumn: View {
             switch state.mark {
             case .beacon: BeaconDot(color: state.color, pulses: true, size: 8)
             case .dot: Circle().fill(state.dot ?? state.color).frame(width: 8, height: 8)
+            case .ring: FailedRing(color: state.dot ?? state.color, size: 8)
             case .pin:
                 Image(systemName: "pin.fill").font(.system(size: 10, weight: .semibold)).foregroundStyle(Trek.muted.opacity(0.8))
             case .snoozed:

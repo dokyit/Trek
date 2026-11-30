@@ -131,7 +131,7 @@ export function applyLook(next = look) {
   else delete root.dataset.lookConvo;
   // The browser's own bar in the ground's colour; Trek's own is look.js's Night or Paper.
   const meta = document.querySelector('meta[name="theme-color"]');
-  meta?.setAttribute('content', vars['--bg'] || (root.dataset.scheme === 'light' ? '#ffffff' : '#0a0a0b'));
+  meta?.setAttribute('content', vars['--bg'] || (root.dataset.scheme === 'light' ? '#ffffff' : '#0a101c'));
 }
 
 /** The computer's look, from its snapshot: none is Trek's own (an older computer sends none). */

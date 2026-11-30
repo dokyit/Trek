@@ -2651,16 +2651,21 @@ pub fn truncate_output(output: &str) -> &str {
     &output[start..]
 }
 
-/// A project's hue in degrees: the one chosen for it, else a stable one from its name (the
-/// desktop's `ui::project_hue`, in degrees instead of 0–1).
+/// The hues (degrees) a project takes from its name when none is chosen: teal, green, magenta,
+/// rose, violet, clear of ember, amber, red and the working blue (the desktop's
+/// `trek_palette::PROJECT_HUES`, held equal by trek-app's tests).
+pub const PROJECT_HUES: [u16; 5] = [175, 145, 300, 335, 272];
+
+/// A project's hue in degrees: the one chosen for it, else one of [`PROJECT_HUES`] picked by its
+/// name (the desktop's `ui::project_hue`, in degrees instead of 0–1).
 pub fn project_hue(name: &str, chosen: Option<u16>) -> u16 {
     match chosen {
         Some(deg) => deg % 360,
         None => {
-            (name
+            let h = name
                 .bytes()
-                .fold(5381u32, |h, b| h.wrapping_mul(33) ^ b as u32)
-                % 360) as u16
+                .fold(5381u32, |h, b| h.wrapping_mul(33) ^ b as u32);
+            PROJECT_HUES[h as usize % PROJECT_HUES.len()]
         }
     }
 }

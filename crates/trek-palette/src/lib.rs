@@ -1,6 +1,6 @@
 //! Trek's semantic colors beyond the GPUI Kit theme tokens: run-state beacons and hand-holding tints.
-//! Ember for what needs you and the one main action, red for what broke, emerald for what's done;
-//! work in progress moves rather than changes colour, and everything else uses muted theme tokens.
+//! Ember for what needs you and Send, blue for work in progress, red for what broke, emerald for
+//! what's done, and a colour of its own for each project (docs/COLOUR.md).
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{App, Global, Hsla, rgb};
@@ -19,9 +19,9 @@ fn pick(cx: &App, (night, paper): (u32, u32)) -> Hsla {
 // Paper values are dark enough to read on Paper's tinted surfaces (`tests`).
 //
 // One colour, one meaning (docs/COLOUR.md): ember is "needs you" (an approval, a question, a plan
-// to review, a cut-off turn) and the one main action on a screen (Send, "Approve and start"),
-// and nothing else. Work in progress is neutral and moves; a warning that doesn't need the user
-// yet is neutral ink with its words or icon; red is what broke. There is no amber.
+// to review, a cut-off turn) and Send with the actions on a "needs you" card ("Approve and
+// start", Allow), and nothing else. Work in progress is blue and moves; a warning that doesn't
+// need the user yet is ink with its words or icon; red is what broke. There is no amber.
 
 /// Ember, the site's values (`site/DESIGN.md`): marks and fills. No theme changes it.
 const EMBER: (u32, u32) = (0xFF7A3D, 0xEE5A24);
@@ -33,13 +33,15 @@ const ON_EMBER: (u32, u32) = (0x1D1A2C, 0x1F1714);
 /// short of AA, so text takes a deeper shade of the same hue (4.7:1 on the darkest of them);
 /// Night's ember reads as it is.
 const EMBER_INK: (u32, u32) = (0xFF7A3D, 0xC23F0F);
+/// Working: calm blue (Night's on navy, Paper's on cool white).
+pub const WORKING: (u32, u32) = (0x7DB3FF, 0x2563C9);
 const INDIGO: (u32, u32) = (0x8B8CFF, 0x5B5BD6);
 const EMERALD: (u32, u32) = (0x3FCF8E, 0x177D4E);
 const RED: (u32, u32) = (0xFF5A5F, 0xCC343A);
 const SKY: (u32, u32) = (0x5AA9FF, 0x2B6CC4);
 /// A `/` command or skill accepted into the composer: plain blue text (its ghost completion is
 /// the same blue, faded).
-const TOKEN: (u32, u32) = (0x86ABF5, 0x3E6DC2);
+const TOKEN: (u32, u32) = (0x86ABF5, 0x3B6AC0);
 /// Links in agent answers: ember-ink.
 pub const LINK: (u32, u32) = EMBER_INK;
 
@@ -164,56 +166,11 @@ pub fn series(ix: usize, cx: &App) -> Hsla {
     pick(cx, SERIES[ix % SERIES.len()])
 }
 
-/// PREVIEW ONLY (removed once the owner picks): the colour options under review, chosen with
-/// `TREK_COLOUR_OPTION=a|b|c` (anything else is today's neutral working and grey projects).
-pub struct ColourOption {
-    /// (Night, Paper).
-    pub working: Option<(u32, u32)>,
-    /// The hues a project takes from its name when it has none of its own; empty: grey.
-    pub project_hues: &'static [u16],
-    /// Project badges as a solid fill with dark (Night) or white (Paper) letters, instead of a
-    /// soft tint with coloured letters.
-    pub solid: bool,
-}
-
-pub fn colour_option() -> &'static ColourOption {
-    static OPT: std::sync::OnceLock<ColourOption> = std::sync::OnceLock::new();
-    OPT.get_or_init(|| {
-        match std::env::var("TREK_COLOUR_OPTION").as_deref() {
-            // Lake: calm blue; auto project hues keep clear of it.
-            Ok("a") => ColourOption {
-                working: Some((0x6EA8FE, 0x2563C9)),
-                project_hues: &[175, 145, 300, 335, 272],
-                solid: true,
-            },
-            // Dusk: violet.
-            Ok("b") => ColourOption {
-                working: Some((0xA594FF, 0x6447D6)),
-                project_hues: &[175, 145, 200, 335],
-                solid: true,
-            },
-            // Harbour: blue on navy.
-            Ok("c") => ColourOption {
-                working: Some((0x7DB3FF, 0x2563C9)),
-                project_hues: &[175, 145, 300, 335, 272],
-                solid: true,
-            },
-            _ => ColourOption {
-                working: None,
-                project_hues: &[],
-                solid: false,
-            },
-        }
-    })
-}
-
-/// A thread at work (its turn running, or waiting on its sub-agents). Never ember. Its mark also
-/// moves (a turning loader).
+/// A thread at work (its turn running, or waiting on its sub-agents): its loader, its clock, its
+/// "Working" words, the phone's dot and the menu bar glyph. Calm blue, far from ember and red
+/// for every reader (`tests`); the mark also moves (a turning loader).
 pub fn working(cx: &App) -> Hsla {
-    match colour_option().working {
-        Some(w) => pick(cx, w),
-        None => cx.theme().foreground,
-    }
+    pick(cx, WORKING)
 }
 /// A thread waiting on the user (an approval, a question, a plan, a cut-off turn): ember, in every
 /// mode and every theme. As words, [`needs_you_text`].
@@ -236,6 +193,59 @@ pub fn run_state(state: trek_core::RunState, cx: &App) -> Option<Hsla> {
         trek_core::RunState::Failed => Some(failed(cx)),
         trek_core::RunState::Idle => None,
     }
+}
+
+/// The hues (degrees) a project takes from its name when none is chosen, in the order the name's
+/// hash picks them: teal, green, magenta, rose, violet. Clear of ember and amber (10° to 60°),
+/// red (0°) and the working blue (200° to 230°). The phone protocol keeps the same list
+/// (`trek_remote::protocol::PROJECT_HUES`, held equal by trek-app's tests).
+pub const PROJECT_HUES: [u16; 5] = [175, 145, 300, 335, 272];
+
+/// A project's colour in `hue` for `dark` or Paper, as `0xRRGGBB`: its badge's fill, its row
+/// marker and the tint of its folders. A badge's letters are [`PROJECT_LETTERS`] on it.
+pub fn project_rgb(hue: u16, dark: bool) -> u32 {
+    let h = (hue % 360) as f32;
+    // Greens and teals look lighter than blues at one lightness: on Paper they go darker, to
+    // keep white letters at 4.5:1.
+    let (s, l) = if dark {
+        (0.45, 0.6)
+    } else if (90. ..=190.).contains(&h) {
+        (0.5, 0.34)
+    } else {
+        (0.5, 0.42)
+    };
+    hsl_rgb(h, s, l)
+}
+
+/// The letters and icon on a project's badge: (Night, Paper).
+pub const PROJECT_LETTERS: (u32, u32) = (0x0E0F14, 0xFFFFFF);
+
+/// `hsl(h, s, l)` as `0xRRGGBB` (h in degrees, s and l 0 to 1).
+fn hsl_rgb(h: f32, s: f32, l: f32) -> u32 {
+    let c = (1. - (2. * l - 1.).abs()) * s;
+    let hp = h / 60.;
+    let x = c * (1. - (hp % 2. - 1.).abs());
+    let (r, g, b) = match hp as u32 {
+        0 => (c, x, 0.),
+        1 => (x, c, 0.),
+        2 => (0., c, x),
+        3 => (0., x, c),
+        4 => (x, 0., c),
+        _ => (c, 0., x),
+    };
+    let m = l - c / 2.;
+    let to = |v: f32| ((v + m) * 255.).round().clamp(0., 255.) as u32;
+    to(r) << 16 | to(g) << 8 | to(b)
+}
+
+/// A project's colour as a mark, in the mode on screen.
+pub fn project(hue: u16, cx: &App) -> Hsla {
+    rgb(project_rgb(hue, cx.theme().mode.is_dark())).into()
+}
+
+/// The letters on a project's badge, in the mode on screen.
+pub fn project_letters(cx: &App) -> Hsla {
+    pick(cx, PROJECT_LETTERS)
 }
 
 #[cfg(test)]
@@ -294,9 +304,9 @@ mod tests {
         .collect()
     }
 
-    /// Every colour in theme `name` that's a grey (its channels within 0x20 of each other), as
-    /// (key, 0xRRGGBB), translucent ones included by their colour.
-    fn greys(name: &str) -> Vec<(String, u32)> {
+    /// Every opaque-or-translucent colour in theme `name` that's near-neutral (its channels within
+    /// 0x30 of each other), as (key, 0xRRGGBB), except white, black and the ink on ember.
+    fn neutrals(name: &str) -> Vec<(String, u32)> {
         let themes: serde_json::Value =
             serde_json::from_str(include_str!("../../trek-assets/assets/themes/trek.json"))
                 .unwrap();
@@ -316,16 +326,18 @@ mod tests {
                 let (r, g, b) = ((c >> 16) & 255, (c >> 8) & 255, c & 255);
                 // The ink on an ember fill is ember-dark on purpose.
                 let on_ember = k.ends_with("primary.foreground");
-                (r.max(g).max(b) - r.min(g).min(b) <= 0x20 && !on_ember).then(|| (k.clone(), c))
+                let plain = c == 0xFFFFFF || c == 0;
+                (r.max(g).max(b) - r.min(g).min(b) <= 0x30 && !on_ember && !plain)
+                    .then(|| (k.clone(), c))
             })
             .collect()
     }
 
     #[test]
-    fn each_theme_s_greys_are_one_family() {
-        // Night's greys are zinc: red and green level, blue a touch above, never the blue-grey
-        // of another theme. Paper's are warm: red over blue by a little, never a tan.
-        let night = greys("Trek Night");
+    fn night_is_navy_and_paper_is_cool() {
+        // Night's surfaces and inks lean blue (navy below, a blue-white above), never the zinc
+        // grey that read as "greyscaled out"; Paper's lean cool, never warm or tan.
+        let night = neutrals("Trek Night");
         assert!(night.len() > 30, "{}", night.len());
         for (k, c) in night {
             let (r, g, b) = (
@@ -333,12 +345,9 @@ mod tests {
                 (c >> 8) as i32 & 255,
                 c as i32 & 255,
             );
-            assert!(
-                (g - r).abs() <= 1 && (0..=9).contains(&(b - r)),
-                "Night {k} #{c:06X} isn't a zinc grey"
-            );
+            assert!(b - r >= 8 && b >= g && g >= r, "Night {k} #{c:06X} isn't navy");
         }
-        let paper = greys("Trek Paper");
+        let paper = neutrals("Trek Paper");
         assert!(paper.len() > 30, "{}", paper.len());
         for (k, c) in paper {
             let (r, g, b) = (
@@ -346,11 +355,109 @@ mod tests {
                 (c >> 8) as i32 & 255,
                 c as i32 & 255,
             );
-            assert!(
-                (-2..=10).contains(&(r - b)) && g <= r.max(b) && g >= r.min(b),
-                "Paper {k} #{c:06X} isn't a warm grey"
-            );
+            assert!(b - r >= 4 && b >= g && g >= r, "Paper {k} #{c:06X} isn't cool");
         }
+        // The window, as trek-core's themes check text against.
+        assert_eq!(colour("Trek Night", "background"), 0x0A101C);
+        assert_eq!(colour("Trek Paper", "sidebar.background"), 0xF4F6FA);
+    }
+
+    /// Night's surfaces small text sits on.
+    fn night_surfaces() -> Vec<u32> {
+        [
+            "background",
+            "sidebar.background",
+            "muted.background",
+            "accent.background",
+        ]
+        .iter()
+        .map(|k| colour("Trek Night", k))
+        .collect()
+    }
+
+    /// Minimum CIELAB distance between `a` and `b` for any reader: full colour vision, deutan,
+    /// protan and tritan.
+    fn apart(a: u32, b: u32) -> f64 {
+        (0..4)
+            .map(|kind| {
+                seen(a, kind)
+                    .iter()
+                    .zip(seen(b, kind))
+                    .map(|(x, y)| (x - y).powi(2))
+                    .sum::<f64>()
+                    .sqrt()
+            })
+            .fold(f64::MAX, f64::min)
+    }
+
+    #[test]
+    fn working_reads_as_text_and_never_as_needs_you_or_failed() {
+        // "Working" words and its clock sit on every surface at AA.
+        for bg in night_surfaces() {
+            let c = contrast(WORKING.0, bg);
+            assert!(c >= 4.5, "Night working on #{bg:06X}: {c:.2}:1");
+        }
+        for bg in paper_surfaces() {
+            let c = contrast(WORKING.1, bg);
+            assert!(c >= 4.5, "Paper working on #{bg:06X}: {c:.2}:1");
+        }
+        // Far from ember and red for every reader (the loader's shape says it too).
+        for (mode, pick) in [
+            ("Night", (|p: (u32, u32)| p.0) as fn((u32, u32)) -> u32),
+            ("Paper", |p| p.1),
+        ] {
+            for (name, other) in [("ember", EMBER), ("red", RED), ("emerald", EMERALD)] {
+                let d = apart(pick(WORKING), pick(other));
+                assert!(d >= 15., "{mode}: working and {name} are {d:.1} apart");
+            }
+        }
+    }
+
+    #[test]
+    fn project_colours_read_and_stay_clear_of_the_state_colours() {
+        let picks: Vec<u16> = PROJECT_HUES
+            .iter()
+            .copied()
+            .chain([200, 222])
+            .collect();
+        for dark in [true, false] {
+            let letters = if dark {
+                PROJECT_LETTERS.0
+            } else {
+                PROJECT_LETTERS.1
+            };
+            let sidebar = colour(
+                if dark { "Trek Night" } else { "Trek Paper" },
+                "sidebar.background",
+            );
+            for &h in &picks {
+                let fill = project_rgb(h, dark);
+                let c = contrast(letters, fill);
+                assert!(c >= 4.5, "letters on {h}° ({dark}): {c:.2}:1");
+                let c = contrast(fill, sidebar);
+                assert!(c >= 3., "{h}° badge on the sidebar ({dark}): {c:.2}:1");
+            }
+            // The hues a name picks are clear of ember and red for every reader, and of the
+            // working blue (a badge is a letter tile, but the colour alone shouldn't say it).
+            let pick = |p: (u32, u32)| if dark { p.0 } else { p.1 };
+            for &h in &PROJECT_HUES {
+                let fill = project_rgb(h, dark);
+                for (name, other, min) in [
+                    ("ember", pick(EMBER), 20.),
+                    ("red", pick(RED), 12.),
+                    ("working", pick(WORKING), 9.5),
+                ] {
+                    let d = apart(fill, other);
+                    assert!(d >= min, "{h}° and {name} ({dark}): {d:.1} apart");
+                }
+            }
+        }
+        // Never in ember's or amber's neighbourhood, nor red's.
+        assert!(
+            PROJECT_HUES
+                .iter()
+                .all(|h| !(0..=60).contains(h) && *h < 345)
+        );
     }
 
     #[test]

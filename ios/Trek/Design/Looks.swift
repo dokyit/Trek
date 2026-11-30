@@ -324,19 +324,19 @@ nonisolated struct LookColors {
 
     /// Trek's own, from the Mac's theme (crates/trek-app/assets/themes/trek.json): (Paper, Night).
     static let trek = LookColors(
-        background: Pair(light: 0xFFFFFF, dark: 0x0A0A0B),
+        background: Pair(light: 0xFFFFFF, dark: 0x0A101C),
         // Behind grouped lists (Settings): the Mac's sidebar, so the rows' cards stand out.
-        grouped: Pair(light: 0xF6F5F3, dark: 0x0A0A0B),
-        surface: Pair(light: 0xF4F3F1, dark: 0x161618),
-        elevated: Pair(light: 0xFFFFFF, dark: 0x161618),
-        border: Pair(light: 0xE7E5E1, dark: 0x232327),
-        foreground: Pair(light: 0x1A1A1C, dark: 0xE4E4E7),
-        muted: Pair(light: 0x6E6C68, dark: 0x8B8B94),
+        grouped: Pair(light: 0xF4F6FA, dark: 0x0A101C),
+        surface: Pair(light: 0xEFF2F7, dark: 0x131B2C),
+        elevated: Pair(light: 0xFFFFFF, dark: 0x131B2C),
+        border: Pair(light: 0xE1E6EE, dark: 0x223049),
+        foreground: Pair(light: 0x171B24, dark: 0xE3E8F2),
+        muted: Pair(light: 0x5F6880, dark: 0x8A97B0),
         ember: Pair(light: 0xEE5A24, dark: 0xFF7A3D),
         onEmber: Pair(light: 0x1F1714, dark: 0x1D1A2C),
         emberInk: Pair(light: 0xC23F0F, dark: 0xFF7A3D),
-        accent: Pair(light: 0x1A1A1C, dark: 0xE4E4E7),
-        onAccent: Pair(light: 0xFFFFFF, dark: 0x0A0A0B),
+        accent: Pair(light: 0x171B24, dark: 0xE3E8F2),
+        onAccent: Pair(light: 0xFFFFFF, dark: 0x0A101C),
         // Links in answers: ember's ink, a shade darker on Paper so it reads at body size.
         link: Pair(light: 0xC23F0F, dark: 0xFF7A3D))
 

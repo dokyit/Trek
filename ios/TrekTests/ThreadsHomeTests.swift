@@ -92,7 +92,7 @@ struct ThreadsHomeTests {
         let asks = RowState.of(thread("a", on: "demo", project: nil, state: .needsYou, needs: Needs(kind: .approval, text: "Run it")))
         #expect(asks.words == "Approval" && asks.mark == .dot)
         let failed = RowState.of(thread("f", on: "demo", project: nil, state: .failed, needs: Needs(kind: .failed, text: "Build failed")))
-        #expect(failed.words == "Failed")
+        #expect(failed.words == "Failed" && failed.mark == .ring, "what broke is a ring, not a dot")
         var waiting = thread("wt", on: "demo", project: nil)
         waiting.busyInBackground = true
         #expect(RowState.of(waiting).words == "Waiting")

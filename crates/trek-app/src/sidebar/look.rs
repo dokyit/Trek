@@ -67,8 +67,9 @@ pub const ROW_RADIUS: f32 = radius::CONTROL;
 pub enum Mark {
     /// Quiet: nothing.
     None,
-    /// Its turn runs, or it waits on its sub-agents: the loader in the ink, a step round each
-    /// second as its clock ticks. Motion says "working"; colour is kept for what needs the user.
+    /// Its turn runs, or it waits on its sub-agents: the blue loader, a step round each
+    /// second as its clock ticks: blue and moving, never ember, which is kept for what needs the
+    /// user.
     Working,
     /// It waits on the user (an approval, a question, a plan, a cut-off turn): ember.
     NeedsYou,
