@@ -183,7 +183,7 @@ pub const SEE_THROUGH_TOP: f32 = 0.95;
 /// worst) or a black one (a light theme's). Clearer than that, what's behind is as much the text's
 /// ground as the theme's colour is, which is Clear's to choose.
 pub const fn see_through_reads(dark: bool) -> f32 {
-    if dark { 0.81 } else { 0.86 }
+    if dark { 0.84 } else { 0.86 }
 }
 
 /// The alpha that lays `side` over what's behind in linear light (HDR, Auto Color Management on)
@@ -226,7 +226,7 @@ pub fn in_linear_light(alpha: f32, side: Hsla, dark: bool) -> f32 {
 /// text stays.
 pub fn glass_quiet_text(dark: bool) -> Hsla {
     if dark {
-        rgb(0xA9A9B2).into()
+        rgb(0xA6ADBD).into()
     } else {
         rgb(0x5C5A56).into()
     }
