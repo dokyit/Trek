@@ -2810,8 +2810,8 @@ impl BotsView {
         // They stand in a row on one floor, the cheerful one in the middle a head taller and
         // the rest stepping down to the sides, each on a soft shadow of its own.
         let row: [(u8, f32); 7] = [
-            (7, 66.),
-            (2, 74.),
+            (2, 66.),
+            (7, 74.),
             (1, 82.),
             (3, 106.),
             (4, 82.),
@@ -2838,7 +2838,6 @@ impl BotsView {
                             .w(px(size * 0.58))
                             .h(px(4.))
                             .rounded_full()
-                            .bg(floor.opacity(0.5))
                             .shadow(vec![BoxShadow {
                                 color: floor,
                                 offset: point(px(0.), px(1.)),
