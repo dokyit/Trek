@@ -283,6 +283,20 @@ gh variable set TREK_POSTHOG_HOST --body https://eu.i.posthog.com     # only for
 Unset, a build still asks about usage data and sends nothing. A local `script/release.sh` compiles in
 whatever `TREK_POSTHOG_KEY` its shell has.
 
+A maintainer's own installs mark their events `"internal": true` (docs/PRIVACY.md, "Events"), so the
+project's "internal and test users" filter and the dashboards "Trek: other people" and "Trek: mine"
+keep them apart. Mark each machine you run Trek on once; nothing in Trek makes the file:
+
+```sh
+touch "$HOME/Library/Application Support/dev.trek.Trek/telemetry/internal"   # macOS
+New-Item -Force "$env:APPDATA\trek\Trek\data\telemetry\internal"           # Windows (PowerShell)
+mkdir -p ~/.local/share/trek/telemetry && touch ~/.local/share/trek/telemetry/internal   # Linux
+```
+
+For a dev run without the file, set `TREK_TELEMETRY_INTERNAL=1`. The filter, in HogQL, is
+`coalesce(toString(properties.internal), '') != 'true'`, beside the install ids of machines marked before
+the property existed and `distinct_id not like 'setup-test%'`.
+
 The Mac's own way, `script/release.sh` on the Mac, works as before. Run one or the other for a release,
 not both. It publishes the Apple-silicon build only, and Intel Macs then hear their build is on its way
 (see "Intel Macs" to add it by hand).

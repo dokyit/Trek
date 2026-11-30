@@ -40,6 +40,9 @@ pub enum Blocked {
 pub struct Config {
     pub key: Option<Key>,
     pub blocked: Option<Blocked>,
+    /// One of the maintainer's own installs (`telemetry/internal` in the data folder, or
+    /// `TREK_TELEMETRY_INTERNAL`): every event says `"internal": true`, for PostHog's filters.
+    pub internal: bool,
 }
 
 impl Config {
@@ -59,7 +62,15 @@ impl Config {
                 None,
             )
         });
-        Config { key, blocked }
+        let internal = internal(
+            data_dir,
+            std::env::var("TREK_TELEMETRY_INTERNAL").ok().as_deref(),
+        );
+        Config {
+            key,
+            blocked,
+            internal,
+        }
     }
 
     /// Usage data may go out (with the user's yes).
@@ -76,10 +87,27 @@ impl Config {
 
 /// Whether `DO_NOT_TRACK` says no: set to anything but empty, `0` or `false`.
 pub fn do_not_track(value: Option<&str>) -> bool {
+    yes(value)
+}
+
+/// An environment variable set to anything but empty, `0` or `false`.
+fn yes(value: Option<&str>) -> bool {
     value.is_some_and(|v| {
         let v = v.trim();
         !v.is_empty() && v != "0" && !v.eq_ignore_ascii_case("false")
     })
+}
+
+/// The marker that says this data folder is one of the maintainer's own installs:
+/// `telemetry/internal` (empty; only its existence counts).
+pub fn internal_file(data_dir: &Path) -> PathBuf {
+    data_dir.join("telemetry").join("internal")
+}
+
+/// Whether this install is the maintainer's: the marker exists, or `env`
+/// (`TREK_TELEMETRY_INTERNAL`) says yes.
+pub fn internal(data_dir: &Path, env: Option<&str>) -> bool {
+    yes(env) || internal_file(data_dir).exists()
 }
 
 /// The file a key for trying a build out goes in: `telemetry/posthog.toml` in the data folder,
@@ -228,11 +256,31 @@ mod tests {
         let dnt = Config {
             key: key.clone(),
             blocked: Some(Blocked::DoNotTrack),
+            internal: false,
         };
         assert!(!dnt.may_send() && dnt.may_send_feedback());
-        let open = Config { key, blocked: None };
+        let open = Config {
+            key,
+            blocked: None,
+            internal: false,
+        };
         assert!(open.may_send() && open.may_send_feedback());
         let keyless = Config::default();
         assert!(!keyless.may_send() && !keyless.may_send_feedback());
+    }
+
+    #[test]
+    fn the_marker_or_the_variable_makes_an_install_internal() {
+        let dir =
+            std::env::temp_dir().join(format!("trek-telemetry-internal-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("telemetry")).unwrap();
+        assert!(!internal(&dir, None));
+        assert!(!internal(&dir, Some("0")));
+        assert!(internal(&dir, Some("1")));
+        std::fs::write(internal_file(&dir), "").unwrap();
+        assert!(internal(&dir, None));
+        assert!(Config::detect(&dir).internal);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
