@@ -15,7 +15,7 @@ export function apply(choice = scheme()) {
   const dark = choice === 'dark' || (choice === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.dataset.scheme = dark ? 'dark' : 'light';
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', dark ? '#0a0a0b' : '#ffffff');
+  if (meta) meta.setAttribute('content', dark ? '#0a101c' : '#ffffff');
 }
 
 export function setScheme(choice) {

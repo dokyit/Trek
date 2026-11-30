@@ -17,7 +17,7 @@ Writes, next to this script:
                        where the full art blurs (Windows' .ico frames)
   trek-mark.svg        the signpost alone in Night's colours (cream post), for a dark ground
   trek-mark-paper.svg  the same in Paper's colours (near-black post), for a light ground
-  menubar-{idle,working,attention}.svg   44 pt template glyphs for the menu bar and tray
+  menubar-{idle,working,attention}.svg   44 pt glyphs for the menu bar and tray (idle a template)
   AppIcon.icon         the Mac app icon as an Icon Composer document (Night: the signpost's layers
                        on the navy fill), and AppIcon-compiled/Assets.car, it compiled by Xcode's
                        actool (Xcode 26 or later; only when the document changed), which the
@@ -500,11 +500,13 @@ def menubar(state):
         defs = (f'<clipPath id="boards"><path d="{boards}"/></clipPath>'
                 f'<mask id="post"><rect width="44" height="44" fill="#fff"/><path d="{boards}" fill="#000"/></mask>')
         shapes = (f'<path d="{glyph_path(GLYPH_POST)}" fill="#000" mask="url(#post)"/>'
-                  f'<path d="{boards}" fill="none" stroke="#000" stroke-width="4" stroke-linejoin="miter" clip-path="url(#boards)"/>')
+                  f'<path d="{boards}" fill="none" stroke="#000" stroke-width="4" stroke-linejoin="miter" clip-path="url(#boards)"/>'
+                  # The working dot, blue on the bar (script/windows-icons.py colours it).
+                  f'<circle id="working" cx="{GLYPH_DOT[0]}" cy="{GLYPH_DOT[1]}" r="{GLYPH_DOT[2]}" fill="#000"/>')
         return svg(shapes, defs, box="0 0 44 44")
     shapes = f'<path d="{glyph_path(GLYPH_POST)}" fill="#000"/><path d="{boards}" fill="#000"/>'
     if state == "attention":
-        shapes += f'<circle cx="{GLYPH_DOT[0]}" cy="{GLYPH_DOT[1]}" r="{GLYPH_DOT[2]}" fill="#000"/>'
+        shapes += f'<circle id="needs-you" cx="{GLYPH_DOT[0]}" cy="{GLYPH_DOT[1]}" r="{GLYPH_DOT[2]}" fill="#000"/>'
     return svg(shapes, box="0 0 44 44")
 
 # The app's own drawing ---------------------------------------------------------------------------
@@ -547,8 +549,9 @@ def render(out):
         png(f"trek-icon-{slug}.svg", os.path.join(embedded, f"{name}.png"), 512, 512)
     png("trek-mark.svg", os.path.join(embedded, "mark.png"), 256)
     png("trek-mark-paper.svg", os.path.join(embedded, "mark-paper.png"), 256)
-    for state in ("idle", "working", "attention"):
-        png(f"menubar-{state}.svg", os.path.join(embedded, f"menubar-{state}.png"), 44, 44)
+    # Idle is the one template; working and needs-you carry a coloured dot, drawn per menu bar by
+    # script/windows-icons.py --glyphs.
+    png("menubar-idle.svg", os.path.join(embedded, "menubar-idle.png"), 44, 44)
     png("trek-icon-night.svg", os.path.join(ROOT, "docs", "assets", "trek-icon.png"), 256, 256)
     # The iPhone app shows the mark for its theme (the image set's dark appearance is Night's);
     # the Live Activity's ground is always dark.

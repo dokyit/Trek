@@ -165,10 +165,13 @@ export function clock(ms) {
   return same ? d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : d.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 }
 
-/** A project's colour from its hue, as the desktop draws its badge. */
+/** A project's colour from its hue, as the desktop draws its badge (trek-palette's
+ * `project_rgb`): lighter on Night under dark letters, deeper on Paper under white ones; greens
+ * and teals a step deeper on Paper, as they look lighter. */
 export function hueColor(hue, dark = document.documentElement.dataset.scheme !== 'light') {
-  const h = Number.isFinite(hue) ? hue : 220;
-  return dark ? `hsl(${h} 52% 46%)` : `hsl(${h} 55% 44%)`;
+  const h = Number.isFinite(hue) ? hue : 175;
+  if (dark) return `hsl(${h} 45% 60%)`;
+  return `hsl(${h} 50% ${h >= 90 && h <= 190 ? 34 : 42}%)`;
 }
 
 export function ProjectBadge({ project, dot }) {

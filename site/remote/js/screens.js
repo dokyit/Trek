@@ -18,9 +18,9 @@ function rowLine(t) {
   // A turn paused at a usage limit is a caution (ink), a failure red; the rest needs you (ember).
   if (t.needs) return { text: t.needs.text || 'Needs you', tone: needsTone(t.needs) };
   if (t.run_state === 'failed') return { text: 'Failed', tone: 'failed' };
-  if (t.run_state === 'working') return { text: t.activity || 'Working…', tone: '' };
-  if (t.busy_in_background) return { text: 'Waiting on what it started', tone: '' };
-  if (t.background?.length) return { text: `Running ${t.background.join(', ')}`, tone: '' };
+  if (t.run_state === 'working') return { text: t.activity || 'Working…', tone: 'working' };
+  if (t.busy_in_background) return { text: 'Waiting on what it started', tone: 'working' };
+  if (t.background?.length) return { text: `Running ${t.background.join(', ')}`, tone: 'working' };
   return null;
 }
 

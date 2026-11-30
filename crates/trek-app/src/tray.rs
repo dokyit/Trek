@@ -1,5 +1,5 @@
-//! Menu-bar icon: a glyph that shows idle / working / needs-you, plus a small menu. Idle and
-//! working are templates (the menu bar tints them; working blinks); needs-you carries an ember dot,
+//! Menu-bar icon: a glyph that shows idle / working / needs-you, plus a small menu. Idle is a
+//! template (the menu bar tints it); working carries a blue dot and blinks, needs-you an ember dot,
 //! as every other "needs you" in Trek does, so it's drawn for a light or a dark menu bar.
 
 use crate::workspace::{Route, SettingsPage, Workspace, WorkspaceEvent};
@@ -47,8 +47,9 @@ fn tray_size(want: u32) -> u32 {
         .unwrap_or(TRAY_SIZES[TRAY_SIZES.len() - 1])
 }
 
-/// The embedded PNG for glyph `name`. macOS has one template for idle and working (the menu bar
-/// tints it) and, for needs-you, a glyph per menu bar with its dot in ember ([`templated`]).
+/// The embedded PNG for glyph `name`. macOS has one template for idle (the menu bar tints it)
+/// and, for working and needs-you, a glyph per menu bar with its dot in blue or ember
+/// ([`templated`]).
 /// Windows doesn't tint, so there is a set per taskbar theme: `light` is a light taskbar, which
 /// takes the dark glyph. Linux's tray doesn't tint either and takes Windows' set (`windows` true).
 fn glyph_asset(name: &str, windows: bool, light: bool, px: u32) -> String {
@@ -62,9 +63,9 @@ fn glyph_asset(name: &str, windows: bool, light: bool, px: u32) -> String {
     }
 }
 
-/// Whether macOS tints glyph `name` itself: all but needs-you, whose dot is ember.
+/// Whether macOS tints glyph `name` itself: idle only. Working's dot is blue, needs-you's ember.
 fn templated(name: &str) -> bool {
-    name != Glyph::Attention.name()
+    name == Glyph::Idle.name()
 }
 
 /// While agents work the signpost blinks between its filled boards (the idle glyph) and their
@@ -701,7 +702,8 @@ mod tests {
     #[test]
     fn every_glyph_exists_for_each_platform_theme_and_size() {
         for glyph in [Glyph::Idle, Glyph::Working, Glyph::Attention] {
-            // macOS: 44 px, a template whatever the menu bar, but needs-you per menu bar.
+            // macOS: 44 px, a template whatever the menu bar for idle, but working and needs-you
+            // per menu bar.
             for light in [false, true] {
                 let (info, _) = decode(&glyph_asset(glyph.name(), false, light, 16));
                 assert_eq!((info.width, info.height), (44, 44));
@@ -709,14 +711,14 @@ mod tests {
             assert_eq!(
                 glyph_asset(glyph.name(), false, true, 32)
                     == glyph_asset(glyph.name(), false, false, 16),
-                glyph != Glyph::Attention
+                glyph == Glyph::Idle
             );
             for light in [false, true] {
                 for px in TRAY_SIZES {
                     let (info, pixels) = decode(&glyph_asset(glyph.name(), true, light, px));
                     assert_eq!((info.width, info.height), (px, px));
                     // A light taskbar takes the dark glyph, a dark one the white: every drawn pixel
-                    // but needs-you's dot, which is ember.
+                    // but the dot, ember for needs-you and blue for working.
                     let drawn: Vec<&[u8]> = pixels.chunks_exact(4).filter(|p| p[3] > 0).collect();
                     assert!(!drawn.is_empty());
                     let ink = |p: &&[u8]| {
@@ -725,10 +727,12 @@ mod tests {
                             .all(|&c| if light { c == 0 } else { c == 255 })
                     };
                     let ember = |p: &&[u8]| p[0] > 200 && p[1] < 140 && p[2] < 90;
+                    let blue = |p: &&[u8]| p[2] > 190 && p[0] < 140 && p[1] < 200;
                     assert!(
                         drawn.iter().all(|p| ink(p)
                             || p[3] < 255
-                            || (glyph == Glyph::Attention && ember(p))),
+                            || (glyph == Glyph::Attention && ember(p))
+                            || (glyph == Glyph::Working && blue(p))),
                         "{} {light} {px}",
                         glyph.name()
                     );
@@ -736,6 +740,12 @@ mod tests {
                         drawn.iter().any(|p| p[3] == 255 && ember(p)),
                         glyph == Glyph::Attention,
                         "{} {light} {px}: its ember dot",
+                        glyph.name()
+                    );
+                    assert_eq!(
+                        drawn.iter().any(|p| p[3] == 255 && blue(p)),
+                        glyph == Glyph::Working,
+                        "{} {light} {px}: its blue dot",
                         glyph.name()
                     );
                 }

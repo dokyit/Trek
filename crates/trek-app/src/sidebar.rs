@@ -1250,7 +1250,7 @@ impl Sidebar {
     }
 
     /// A thread in its project (in Study, on its device), on one line. Its state column: the
-    /// loader in the ink while it's at work (its turn, its sub-agents, a resume), ember or red for a
+    /// blue loader while it's at work (its turn, its sub-agents, a resume), ember or red for a
     /// turn a quit cut off, a sky dot while only its background work runs, emerald while unread,
     /// its pin or clock, Study's cap. Its title (full strength while at work, open or unread;
     /// medium while unread), its worktree and its sub-agents' pill. Then the right-hand column:

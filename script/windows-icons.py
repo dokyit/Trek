@@ -18,7 +18,7 @@ Writes:
                                                         (black glyph), `dark` for a dark one (white).
                                                         The attention glyph's dot is ember, the one
                                                         colour for "needs you" (docs/COLOUR.md).
-  crates/trek-assets/assets/brand/menubar-attention-{theme}.png
+  crates/trek-assets/assets/brand/menubar-{working,attention}-{theme}.png
                                                         the Mac's needs-you glyph, 44 px, per menu
                                                         bar: not a template, so its dot stays ember.
 
@@ -42,8 +42,12 @@ ICO_SIZES = [16, 20, 24, 32, 48, 64, 128, 256]
 SMALL_ART = [16, 32]
 TRAY_SIZES = [16, 20, 24, 32]
 STATES = ["idle", "working", "attention"]
-# Ember, as site/DESIGN.md has it: the needs-you dot on a light bar and on a dark one.
-EMBER = {"light": "#EE5A24", "dark": "#FF7A3D"}
+# The dots, on a light bar and on a dark one: ember for needs-you (site/DESIGN.md), blue for
+# working (crates/trek-palette's WORKING).
+DOTS = {
+    "needs-you": {"light": "#EE5A24", "dark": "#FF7A3D"},
+    "working": {"light": "#2563C9", "dark": "#7DB3FF"},
+}
 MENUBAR_OUT = os.path.join(ROOT, "crates", "trek-assets", "assets", "brand")
 # Night is the Mac bundle's icon (script/bundle.sh: the signpost on navy) and the exe's own;
 # paper and glass are the other two Appearance can put on the windows while Trek runs.
@@ -75,16 +79,17 @@ def ico(frames):
 
 
 def themed(svg_text, theme):
-    """The glyph for a light bar (black) or a dark one (white), its needs-you dot (the element
-    with id="needs-you") in that bar's ember, kept out of the whitening."""
+    """The glyph for a light bar (black) or a dark one (white), its dot (the circle with
+    id="needs-you" or id="working") in that bar's colour for it, kept out of the whitening."""
     head, rest = svg_text.split(">", 1)
     body, tail = rest.rsplit("</svg>", 1)
     dot = ""
-    start = body.find('<circle id="needs-you"')
-    if start >= 0:
-        end = body.index("/>", start) + 2
-        dot = body[start:end].replace('fill="#000"', f'fill="{EMBER[theme]}"')
-        body = body[:start] + body[end:]
+    for name, colours in DOTS.items():
+        start = body.find(f'<circle id="{name}"')
+        if start >= 0:
+            end = body.index("/>", start) + 2
+            dot += body[start:end].replace('fill="#000"', f'fill="{colours[theme]}"')
+            body = body[:start] + body[end:]
     if theme == "dark":
         body = f'<g filter="brightness(0) invert(1)">{body}</g>'
     return f"{head}>{body}{dot}</svg>{tail}"
@@ -101,8 +106,8 @@ def glyphs(tmp):
                 f.write(themed(black, theme))
             for px in TRAY_SIZES:
                 resvg(svg, os.path.join(TRAY_OUT, f"{state}-{theme}-{px}.png"), px)
-            if state == "attention":
-                resvg(svg, os.path.join(MENUBAR_OUT, f"menubar-attention-{theme}.png"), 44)
+            if state != "idle":
+                resvg(svg, os.path.join(MENUBAR_OUT, f"menubar-{state}-{theme}.png"), 44)
 
 
 def main():
@@ -114,7 +119,7 @@ def main():
     try:
         if "--glyphs" in sys.argv:
             glyphs(tmp)
-            print("wrote", os.path.relpath(TRAY_OUT, ROOT), "and the menu bar's needs-you glyphs")
+            print("wrote", os.path.relpath(TRAY_OUT, ROOT), "and the menu bar's working and needs-you glyphs")
             return
         for name, svg in APP_ICONS:
             frames = []

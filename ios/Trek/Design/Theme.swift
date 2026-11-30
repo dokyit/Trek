@@ -1,9 +1,10 @@
 import SwiftUI
 import UIKit
 
-// Trek's palette — Night in dark mode, Paper in light. Ember is the one accent and it means
-// "needs you", plus the one main button on a screen. Working is neutral and says so with motion;
-// a warning that can wait is ink with its words or icon; red is for what broke.
+// Trek's palette (docs/COLOUR.md): Night in dark mode (navy), Paper in light (cool white). Ember
+// means "needs you", and is Send with the actions on what needs you. Working is calm blue and
+// moves; a warning that can wait is ink with its words or icon; red is for what broke; each
+// project has a colour of its own.
 
 nonisolated extension Color {
     /// A colour that follows the scheme: `provider(dark)`. Every dynamic colour is made here.
@@ -85,8 +86,9 @@ enum Trek {
                                         startPoint: .bottomLeading, endPoint: .topTrailing)
 
     // Status. Paper's are dark enough to read as small text.
-    /// Work going on: neutral, the secondary ink; a pulse or spinner says it's live, not a hue.
-    static var working: Color { muted }
+    /// Work going on: calm blue (the Mac's `trek_palette::WORKING`), with a breath or spinner
+    /// saying it's live.
+    static let working = Color(light: 0x2563C9, dark: 0x7DB3FF)
     /// A filled button that destroys something, with white text on it (the Mac's
     /// `danger.background`: 4.5:1 under white, which `failed` isn't in Night).
     static let danger = Color(hex: 0xD93A3F)
@@ -232,6 +234,9 @@ struct StatusLook {
     /// A dot's or an icon's colour when it isn't the words': plain ember for what needs you, whose
     /// words take ember's ink (as on the Mac).
     var mark: Color? = nil
+    /// Drawn as a ring, not a dot: what broke. Ember (asked) and red are close for tritan readers,
+    /// so the shape tells them apart too.
+    var ring = false
     var markColor: Color { mark ?? color }
 
     static func of(_ t: ThreadSummary) -> StatusLook? {
@@ -242,15 +247,15 @@ struct StatusLook {
             case .plan: return StatusLook(label: "Plan", color: Trek.needsYou, symbol: "list.bullet.clipboard.fill", pulses: false, mark: Trek.ember)
             // A pull request it opened is failing (its turn didn't): the Mac's "CI failed".
             case .failed where t.checks != nil && t.runState != .failed:
-                return StatusLook(label: "CI failed", color: Trek.failed, symbol: "xmark.circle.fill", pulses: false)
-            case .failed: return StatusLook(label: "Failed", color: Trek.failed, symbol: "exclamationmark.triangle.fill", pulses: false)
+                return StatusLook(label: "CI failed", color: Trek.failed, symbol: "xmark.circle.fill", pulses: false, ring: true)
+            case .failed: return StatusLook(label: "Failed", color: Trek.failed, symbol: "exclamationmark.triangle.fill", pulses: false, ring: true)
             case .limit: return StatusLook(label: "Paused", color: Trek.caution, symbol: "clock.fill", pulses: false)
             }
         }
         switch t.runState {
         case .working: return StatusLook(label: "Working", color: Trek.working, symbol: nil, pulses: true)
         case .needsYou: return StatusLook(label: "Needs you", color: Trek.needsYou, symbol: "hand.raised.fill", pulses: false, mark: Trek.ember)
-        case .failed: return StatusLook(label: "Failed", color: Trek.failed, symbol: "exclamationmark.triangle.fill", pulses: false)
+        case .failed: return StatusLook(label: "Failed", color: Trek.failed, symbol: "exclamationmark.triangle.fill", pulses: false, ring: true)
         case .idle: return t.cutShort == nil ? nil : StatusLook(label: "Interrupted", color: Trek.needsYou, symbol: "bolt.horizontal.circle", pulses: false, mark: Trek.ember)
         }
     }
@@ -265,11 +270,24 @@ extension Access {
 
 // MARK: Projects
 
+/// A project's own colour (desktop `trek_palette::project_rgb`): a solid badge, lighter on Night
+/// under dark letters, deeper on Paper under white ones. Greens and teals go a step deeper on
+/// Paper, as they look lighter.
 enum ProjectColor {
-    /// The badge's letters (desktop `project_ink`).
-    static func ink(_ hue: Int) -> Color { .hsl(Double(hue % 360) / 360, 0.55, light: 0.35, dark: 0.75) }
-    /// The fill behind them (desktop `project_fill`).
-    static func fill(_ hue: Int) -> Color { .hsl(Double(hue % 360) / 360, 0.35, light: 0.88, dark: 0.22) }
+    /// The badge's fill, and the project's colour as a mark (its folders, its row).
+    static func fill(_ hue: Int) -> Color {
+        let h = Double(((hue % 360) + 360) % 360)
+        let paper = (90...190).contains(h) ? 0.34 : 0.42
+        return .dynamic { dark in
+            dark ? UIColor(hue: h / 360, saturation: 0.45, lightness: 0.6)
+                 : UIColor(hue: h / 360, saturation: 0.5, lightness: paper)
+        }
+    }
+    /// The letters and icon on the badge (desktop `PROJECT_LETTERS`).
+    static let letters = Color(light: 0xFFFFFF, dark: 0x0E0F14)
+    /// The project's colour where it marks something besides its badge (folders named in a
+    /// thread): its fill.
+    static func ink(_ hue: Int) -> Color { fill(hue) }
 }
 
 // MARK: Files

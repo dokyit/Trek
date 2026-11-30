@@ -1215,10 +1215,13 @@ impl Basecamp {
             .into_any_element()
     }
 
-    /// A project's colour on this page (its table bar): the ink for now. The one place it's
-    /// decided: once trek-palette gives each project a tint of its own, take it here.
-    fn project_color(_project: Option<&str>, cx: &App) -> Hsla {
-        cx.theme().foreground.opacity(0.45)
+    /// A project's colour on this page (its table bar): its own (`ui::project_tint`, as its
+    /// badge has it), or the ink for a row with no project.
+    fn project_color(project: Option<(&str, &ui::ProjectLook)>, cx: &App) -> Hsla {
+        match project {
+            Some((name, look)) => ui::project_tint(name, look, cx),
+            None => cx.theme().foreground.opacity(0.45),
+        }
     }
 
     /// A table of `rows` under `title`: the name with a bar for its share of the agent time
@@ -1290,7 +1293,11 @@ impl Basecamp {
                 let share = (if by_time { r.agent_secs } else { r.tokens }) as f32 / most as f32;
                 let color = match &r.agent {
                     Some(a) => Self::agent_color(chart, a, cx),
-                    None => Self::project_color(r.project.as_deref(), cx),
+                    None => {
+                        let project = r.project.as_deref().and_then(|id| ws.project(id));
+                        let look = project.map(|p| ws.project_look(&p.path));
+                        Self::project_color(project.map(|p| p.name.as_str()).zip(look.as_ref()), cx)
+                    }
                 };
                 let pick = match (id, &r.agent) {
                     ("basecamp-agent", Some(a)) => Pick::Agent(a.clone()),

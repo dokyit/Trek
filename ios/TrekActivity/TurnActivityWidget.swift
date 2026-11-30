@@ -8,14 +8,14 @@ import WidgetKit
 // push to wake it, so a card that has gone stale says so rather than go on looking live.
 
 // Ember says it waits on you (the hand, its words, the keyline, the Allow button); while it
-// works it's neutral, the ticking clock saying it's live.
+// works it's blue (Night's working colour), the ticking clock saying it's live.
 private enum Ink {
     /// Night's ember (#FF7A3D).
     static let ember = Color(red: 1, green: 0.478, blue: 0.239)
     /// Text on an ember fill (#1D1A2C).
     static let onEmber = Color(red: 0.114, green: 0.102, blue: 0.173)
-    /// Working: the secondary ink, never a hue.
-    static let working = Color.white.opacity(0.78)
+    /// Working: Night's working blue (#7DB3FF), on the card's always-dark ground.
+    static let working = Color(red: 0.490, green: 0.702, blue: 1)
     static let keyline = Color.white.opacity(0.5)
     static let done = Color(red: 0.247, green: 0.812, blue: 0.557)
     static let quiet = Color.white.opacity(0.62)

@@ -156,14 +156,14 @@ struct LookTests {
 
     @Test func trekKeepsTheAppsOwnColours() {
         let c = LookColors(.trek)
-        #expect(c.background.light == 0xFFFFFF && c.background.dark == 0x0A0A0B)
-        #expect(c.foreground.light == 0x1A1A1C && c.foreground.dark == 0xE4E4E7)
+        #expect(c.background.light == 0xFFFFFF && c.background.dark == 0x0A101C)
+        #expect(c.foreground.light == 0x171B24 && c.foreground.dark == 0xE3E8F2)
         #expect(c.ember.light == 0xEE5A24 && c.ember.dark == 0xFF7A3D)
         #expect(c.onEmber.light == 0x1F1714 && c.onEmber.dark == 0x1D1A2C)
         #expect(c.emberInk.light == 0xC23F0F && c.emberInk.dark == 0xFF7A3D)
-        #expect(c.accent.light == 0x1A1A1C && c.accent.dark == 0xE4E4E7)
+        #expect(c.accent.light == 0x171B24 && c.accent.dark == 0xE3E8F2)
         #expect(c.link.light == 0xC23F0F)
-        #expect(c.grouped.light == 0xF6F5F3 && c.grouped.dark == 0x0A0A0B)
+        #expect(c.grouped.light == 0xF4F6FA && c.grouped.dark == 0x0A101C)
     }
 
     @Test func aThemesNineColoursMapToTheApps() {
@@ -194,7 +194,7 @@ struct LookTests {
         #expect(c.onAccent.light == 0xFFFFFF)
         #expect(c.ember.dark == 0xFF7A3D && c.onEmber.dark == 0x1D1A2C, "ember stays Trek's")
         // What it leaves out stays Trek's.
-        #expect(c.background.dark == 0x0A0A0B)
+        #expect(c.background.dark == 0x0A101C)
     }
 
     @Test func motionPacesAsOnTheMac() {

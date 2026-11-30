@@ -1992,7 +1992,8 @@ impl Workspace {
             None => tr::ProjectRef {
                 id: String::new(),
                 name: "No project".into(),
-                hue: 220,
+                // Violet: a blue badge would sit beside the working blue.
+                hue: 272,
                 monogram: "··".into(),
                 icon: None,
             },

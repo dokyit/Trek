@@ -5,16 +5,16 @@
 
 :root {
   color-scheme: dark;
-  --bg: #0a0a0b;
-  --sidebar: #111113;
-  --surface: #161618;
-  --raised: #1c1c1f;
-  --hover: #1e1e22;
-  --border: #232327;
-  --border-soft: #1b1b1e;
-  --fg: #e4e4e7;
-  --fg-strong: #ededef;
-  --muted: #8b8b94;
+  --bg: #0a101c;
+  --sidebar: #0e1524;
+  --surface: #131b2c;
+  --raised: #192336;
+  --hover: #1b273b;
+  --border: #223049;
+  --border-soft: #182234;
+  --fg: #e3e8f2;
+  --fg-strong: #edf0f7;
+  --muted: #8a97b0;
   /* Ember, the same in every look: what needs you and the one main button. A look's accent
      (--accent, --link) tints links, selection and chosen marks, never these. */
   --ember: #ff7a3d;
@@ -22,18 +22,18 @@
   --on-ember: #1d1a2c;
   --ember-ink: #ff7a3d;
   --needs-you: var(--ember-ink);
-  /* Working is neutral, said with motion; a warning that can wait is ink, its words say what. */
-  --working: var(--muted);
+  /* Working is calm blue, and moves; a warning that can wait is ink, its words say what. */
+  --working: #7db3ff;
   --caution: var(--fg);
-  --accent: #e4e4e7;
-  --on-accent: #0a0a0b;
+  --accent: #e3e8f2;
+  --on-accent: #0a101c;
   --link: #ff7a3d;
   --danger: #d93a3f;
   --plan: #8b8cff;
   --done: #3fcf8e;
   --failed: #ff5a5f;
   --sky: #5aa9ff;
-  --overlay: #05060899;
+  --overlay: #03060e99;
   --shadow: 0 10px 30px rgb(0 0 0 / 0.45);
   --radius: 12px;
   --radius-s: 8px;
@@ -49,28 +49,29 @@
 :root[data-scheme='light'] {
   color-scheme: light;
   --bg: #ffffff;
-  --sidebar: #f6f5f3;
-  --surface: #f4f3f1;
+  --sidebar: #f4f6fa;
+  --surface: #eff2f7;
   --raised: #ffffff;
-  --hover: #efedea;
-  --border: #e7e5e1;
-  --border-soft: #eceae6;
-  --fg: #1a1a1c;
-  --fg-strong: #1a1a1c;
-  --muted: #6e6c68;
+  --hover: #e9edf3;
+  --border: #e1e6ee;
+  --border-soft: #e6eaf1;
+  --fg: #171b24;
+  --fg-strong: #171b24;
+  --muted: #5f6880;
   --ember: #ee5a24;
   --ember-hover: #f26a37;
   --on-ember: #1f1714;
   /* Ember as words: plain ember is 3.1:1 on white, this is 4.7:1. */
   --ember-ink: #c23f0f;
-  --accent: #1a1a1c;
+  --accent: #171b24;
   --on-accent: #ffffff;
+  --working: #2563c9;
   --link: #c23f0f;
   --plan: #5b5bd6;
   --done: #177d4e;
   --failed: #cc343a;
   --sky: #2b6cc4;
-  --overlay: #1a1a1c55;
+  --overlay: #171b2455;
   --shadow: 0 10px 30px rgb(0 0 0 / 0.14);
 }
 
@@ -458,10 +459,10 @@ textarea.input {
 
 .badge.working {
   color: var(--working);
-  background: color-mix(in srgb, var(--muted) 12%, transparent);
+  background: color-mix(in srgb, var(--working) 14%, transparent);
 }
 
-/* Working says so with motion, not a hue. */
+/* Working says so in blue, and with motion. */
 .badge.working::before {
   content: '';
   width: 6px;
@@ -497,14 +498,21 @@ textarea.input {
   animation: pulse 1.2s ease-in-out infinite;
 }
 
-.dot.offline,
-.dot.failed {
+.dot.offline {
   background: var(--failed);
 }
 
+/* A ring, not a dot: ember (asked) and red (broke) are close for tritan readers, so the shape
+   tells them apart too. */
+.dot.failed {
+  background: transparent;
+  box-shadow: inset 0 0 0 2px var(--failed);
+}
+
+/* Solid and ringed like the others; it breathes in size, never fading into what's under it. */
 .dot.working {
   background: var(--working);
-  animation: pulse 1.4s ease-in-out infinite;
+  animation: breathe 1.4s ease-in-out infinite;
 }
 
 .dot.caution {
@@ -518,6 +526,12 @@ textarea.input {
 @keyframes pulse {
   50% {
     opacity: 0.35;
+  }
+}
+
+@keyframes breathe {
+  50% {
+    transform: scale(0.8);
   }
 }
 
@@ -629,8 +643,18 @@ textarea.input {
   font-size: 12.5px;
   font-weight: 750;
   letter-spacing: 0.02em;
-  color: #fff;
+  /* The badge's letters (trek-palette's PROJECT_LETTERS): dark on Night's light fills, white on
+     Paper's deep ones; the fill comes from js/ui.js. */
+  color: #0e0f14;
   position: relative;
+}
+
+:root[data-scheme='light'] .mono-badge {
+  color: #ffffff;
+}
+
+.mono-badge .dot.failed {
+  background: var(--bg);
 }
 
 .mono-badge .dot {
@@ -695,6 +719,10 @@ textarea.input {
 
 .thread-line.failed {
   color: var(--failed);
+}
+
+.thread-line.working {
+  color: var(--working);
 }
 
 .thread-line.caution {
