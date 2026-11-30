@@ -61,7 +61,10 @@ pub(super) fn link_targets(text: &str) -> Vec<String> {
     let mut rest = text;
     while let Some(at) = rest.find("](") {
         let after = &rest[at + 2..];
-        let target = if let Some(inner) = after.strip_prefix('<') {
+        // A local path with spaces runs to its `)`, as the transcript reads it.
+        let target = if let Some(dest) = gpui_kit::base::text::lenient_link_destination(after) {
+            Some(&after[dest])
+        } else if let Some(inner) = after.strip_prefix('<') {
             inner.find('>').map(|end| &inner[..end])
         } else {
             // Up to the `)` that closes it (parentheses inside count), or a space before a title.
@@ -289,6 +292,15 @@ mod tests {
             ]
         );
         assert!(link_targets("no links [here] (at all)").is_empty());
+    }
+
+    #[test]
+    fn an_icloud_path_with_spaces_is_found_whole() {
+        let path = "/Users/tobias/Library/Mobile Documents/com~apple~CloudDocs/Trek bot characters/A wood (shipped).png";
+        assert_eq!(
+            link_targets(&format!("![Wooden toys]({path}) and ![x](/a/b%20c.png)")),
+            [path, "/a/b%20c.png"]
+        );
     }
 
     #[test]

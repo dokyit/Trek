@@ -215,6 +215,25 @@ struct AnswerMediaTests {
         #expect(MediaLink.video("the [demo](clip.mp4) is here") == nil)
     }
 
+    /// 0.4.73: an iCloud Drive picture (spaces, `com~apple~CloudDocs`, `(shipped)`) was text.
+    @Test func aPathWithSpacesIsReadWhole() {
+        let icloud = "/Users/tobias/Library/Mobile Documents/com~apple~CloudDocs/Trek bot characters/A wood (shipped).png"
+        #expect(MediaLink.images("![Wooden toys](\(icloud))")?.map(\.path) == [icloud])
+        #expect(MediaLink.images("![Wooden toys](\(icloud) \"Toys\")")?.map(\.path) == [icloud])
+        #expect(MediaLink.images("![a](</a/b c.png>)")?.map(\.path) == ["/a/b c.png"])
+        #expect(MediaLink.images("![a](/a/b%20c.png)")?.map(\.path) == ["/a/b c.png"])
+        #expect(MediaLink.video("[clip](/Users/me/My Movies/a (1).mov)")?.path == "/Users/me/My Movies/a (1).mov")
+        #expect(NoteImageRef.only("![x](\(icloud))")?.first?.link == icloud)
+        #expect(LenientLinks.normalize("`![x](/a b.png)`") == "`![x](/a b.png)`", "code is left alone")
+        #expect(LenientLinks.normalize("[x](https://x.dev/a b)") == "[x](https://x.dev/a b)")
+        // In running text the link stays a link, and `~` in it isn't struck through.
+        let text = Inline.parsed("See [the toys](\(icloud)) and ~~this~~.")
+        #expect(text.runs.contains { $0.link?.path.hasSuffix("A wood (shipped).png") == true })
+        #expect(!String(text.characters).contains("]("))
+        #expect(text.runs.contains { $0.inlinePresentationIntent?.contains(.strikethrough) == true && String(text[$0.range].characters) == "this" })
+        #expect(!text.runs.contains { $0.inlinePresentationIntent?.contains(.strikethrough) == true && String(text[$0.range].characters).contains("apple") })
+    }
+
     @Test func markdownMakesThemBlocks() {
         let blocks = Markdown.parse("Here:\n\n![shot](a.png)\n\n[clip](b.mov)\n\nDone.")
         #expect(blocks.count == 4)

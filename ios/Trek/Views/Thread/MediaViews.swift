@@ -7,6 +7,83 @@ import UIKit
 // comes from it (`media`); an https one from the web. A Mac that doesn't send them (`media`
 // unlisted) leaves a card saying the file is on the Mac.
 
+/// Links and images whose destination is a local path with spaces, read whole, as the Mac reads
+/// them (`lenient_links.rs`): CommonMark ends a bare destination at its first space, so
+/// `![toys](/Users/me/Mobile Documents/com~apple~CloudDocs/A wood (shipped).png)` was text with
+/// `~apple~` struck through. An absolute path (`/…`, `~/…`, `file://…`, `C:\…`) runs to the `)`
+/// that closes it on its line, nested parentheses and all; a quoted title at its end stays a title.
+nonisolated enum LenientLinks {
+    enum Form { case angled, percent }
+
+    /// `text` with each such destination written so CommonMark reads it: `<path>` (`angled`, for
+    /// the link patterns) or with its spaces as `%20` (`percent`, for `AttributedString`, whose
+    /// links must be URLs). Destinations in backtick code are left as they are.
+    static func normalize(_ text: String, _ form: Form = .angled) -> String {
+        guard text.contains("](") else { return text }
+        var out = ""
+        var rest = Substring(text)
+        var ticks = 0
+        while let at = rest.range(of: "](") {
+            let before = rest[..<at.upperBound]
+            ticks += before.filter { $0 == "`" }.count
+            out += before
+            rest = rest[at.upperBound...]
+            guard ticks % 2 == 0, let found = destination(rest) else { continue }
+            let (lead, dest) = found
+            out += lead
+            switch form {
+            case .angled: out += "<\(dest)>"
+            case .percent: out += dest.replacingOccurrences(of: " ", with: "%20").replacingOccurrences(of: "\t", with: "%09")
+            }
+            rest = rest[rest.index(rest.startIndex, offsetBy: lead.count + dest.count)...]
+        }
+        return out + rest
+    }
+
+    /// For `rest`, the text after a link's `](`: the whitespace before its destination and the
+    /// destination, when that is a local path with whitespace in it.
+    static func destination(_ rest: Substring) -> (Substring, Substring)? {
+        let body = rest.drop(while: { $0 == " " || $0 == "\t" })
+        let lead = rest[..<body.startIndex]
+        guard isLocalPath(body) else { return nil }
+        var depth = 0
+        var close: Substring.Index?
+        var i = body.startIndex
+        while i < body.endIndex {
+            let c = body[i]
+            if c == "\n" || c == "\r" { return nil }
+            if c == "\\" {
+                i = body.index(after: i)
+                if i == body.endIndex { break }
+            } else if c == "(" {
+                depth += 1
+            } else if c == ")" {
+                if depth == 0 { close = i; break }
+                depth -= 1
+            }
+            i = body.index(after: i)
+        }
+        guard let close else { return nil }
+        var inner = body[..<close]
+        while let last = inner.last, last == " " || last == "\t" { inner = inner.dropLast() }
+        if let quote = inner.last, quote == "\"" || quote == "'",
+           let open = inner.dropLast().lastIndex(of: quote), open > inner.startIndex {
+            let before = inner[inner.index(before: open)]
+            if before == " " || before == "\t" { inner = inner[..<open] }
+        }
+        while let last = inner.last, last == " " || last == "\t" { inner = inner.dropLast() }
+        guard inner.contains(where: { $0 == " " || $0 == "\t" }), !inner.contains("<"), !inner.contains(">") else { return nil }
+        return (lead, inner)
+    }
+
+    private static func isLocalPath(_ s: Substring) -> Bool {
+        if s.hasPrefix("/") { return !s.hasPrefix("//") }
+        if s.hasPrefix("~/") || s.hasPrefix("file://") { return true }
+        let c = Array(s.prefix(3))
+        return c.count == 3 && c[0].isASCII && c[0].isLetter && c[1] == ":" && (c[2] == "\\" || c[2] == "/")
+    }
+}
+
 /// An image or video link in an answer: `![alt](link)` or `[name](link)`.
 nonisolated struct MediaLink: Hashable, Sendable {
     var name: String
@@ -20,7 +97,7 @@ nonisolated struct MediaLink: Hashable, Sendable {
 
     /// The pictures on a line that's nothing but pictures, else nil.
     static func images(_ line: String) -> [MediaLink]? {
-        let line = line.trimmingCharacters(in: .whitespaces)
+        let line = LenientLinks.normalize(line.trimmingCharacters(in: .whitespaces))
         var found: [MediaLink] = []
         var rest = ""
         var at = line.startIndex
@@ -37,7 +114,7 @@ nonisolated struct MediaLink: Hashable, Sendable {
 
     /// The video a line links, when the line is that link and nothing else.
     static func video(_ line: String) -> MediaLink? {
-        let line = line.trimmingCharacters(in: .whitespaces)
+        let line = LenientLinks.normalize(line.trimmingCharacters(in: .whitespaces))
         guard let m = line.wholeMatch(of: plain) else { return nil }
         let link = MediaLink(name: String(m.1), link: String(m.2 ?? m.3 ?? ""))
         guard videoExtensions.contains(link.ext) else { return nil }

@@ -1375,6 +1375,114 @@ mod tests {
         );
     }
 
+    // 0.4.73: an answer's image at an iCloud Drive path (spaces, `com~apple~CloudDocs`,
+    // `(shipped)`) rendered as text with `~apple~` struck through.
+    const ICLOUD: &str = "/Users/tobias/Library/Mobile Documents/com~apple~CloudDocs/Trek bot characters/A wood (shipped).png";
+
+    /// The URLs of the images and links in `source` as answers read it, and whether any of it is
+    /// struck through.
+    fn read(source: &str) -> (Vec<String>, bool) {
+        use markdown::mdast::Node;
+        fn walk(node: &Node, urls: &mut Vec<String>) -> bool {
+            match node {
+                Node::Image(i) => urls.push(i.url.clone()),
+                Node::Link(l) => urls.push(l.url.clone()),
+                _ => {}
+            }
+            let mut struck = matches!(node, Node::Delete(_));
+            for child in node.children().into_iter().flatten() {
+                struck |= walk(child, urls);
+            }
+            struck
+        }
+        let tree = gpui_kit::base::text::markdown_to_mdast(source, &markdown::ParseOptions::gfm())
+            .unwrap();
+        let mut urls = vec![];
+        let struck = walk(&tree, &mut urls);
+        (urls, struck)
+    }
+
+    #[test]
+    fn an_icloud_image_path_with_spaces_is_an_image() {
+        let (urls, struck) = read(&format!("Here:\n\n![Wooden toys]({ICLOUD})\n"));
+        assert_eq!(urls, [ICLOUD]);
+        assert!(!struck, "`~apple~` struck through");
+        // And the image resolves to the file, as `LocalImages` looks it up.
+        let dir = std::env::temp_dir().join(format!("trek-icloud-{}", std::process::id()));
+        let folder = dir.join("Mobile Documents/com~apple~CloudDocs/Trek bot characters");
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("A wood (shipped).png");
+        std::fs::write(&file, b"png").unwrap();
+        let (urls, _) = read(&format!("![Wooden toys]({})", file.display()));
+        assert_eq!(link_path(&urls[0], None), Some(file.clone()));
+        let encoded = file.to_string_lossy().replace(' ', "%20");
+        let (urls, _) = read(&format!("![Wooden toys]({encoded})"));
+        assert_eq!(link_path(&urls[0], None), Some(file.clone()));
+        let (urls, _) = read(&format!("![Wooden toys](<{}>)", file.display()));
+        assert_eq!(link_path(&urls[0], None), Some(file));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn links_to_spaced_paths_titles_and_urls_read_as_written() {
+        let source = format!(
+            "[the toys]({ICLOUD} \"Toys\") and ![a](</a/b c.png>) and ![b](/a/b%20c.png) and \
+             [site](https://example.com/x) and ![c](/a/b.png) and [home](~/My Notes/a b.md) and \
+             [![x](/in a/link.png)](/out er.md)"
+        );
+        let (urls, struck) = read(&source);
+        assert!(!struck);
+        assert_eq!(
+            urls,
+            [
+                ICLOUD,
+                "/a/b c.png",
+                "/a/b%20c.png",
+                "https://example.com/x",
+                "/a/b.png",
+                "~/My Notes/a b.md",
+                "/out er.md",
+                "/in a/link.png",
+            ]
+        );
+        // URLs with spaces stay CommonMark's: no link to `a b` (GFM still autolinks the URL).
+        assert_eq!(
+            read("[x](https://example.com/a b)").0,
+            ["https://example.com/a"]
+        );
+        // A path that holds the first fill byte, and one that isn't ASCII.
+        assert_eq!(read("![x](/a^b/c d.png)").0, ["/a^b/c d.png"]);
+        assert_eq!(
+            read("![x](/Café Photos/ü 1.png)").0,
+            ["/Café Photos/ü 1.png"]
+        );
+    }
+
+    #[test]
+    fn strikethrough_still_strikes_and_code_keeps_its_spaces() {
+        assert!(read("~~gone~~ and kept").1);
+        assert!(read("~gone~ too").1);
+        let source = format!("`![x]({ICLOUD})` then ![y]({ICLOUD})\n\n```\n![z](/a b.png)\n```\n");
+        let tree = gpui_kit::base::text::markdown_to_mdast(&source, &markdown::ParseOptions::gfm())
+            .unwrap();
+        fn code(node: &markdown::mdast::Node, out: &mut Vec<String>) {
+            use markdown::mdast::Node;
+            match node {
+                Node::InlineCode(c) => out.push(c.value.clone()),
+                Node::Code(c) => out.push(c.value.clone()),
+                _ => {}
+            }
+            node.children()
+                .into_iter()
+                .flatten()
+                .for_each(|c| code(c, out));
+        }
+        let mut codes = vec![];
+        code(&tree, &mut codes);
+        assert_eq!(codes, [format!("![x]({ICLOUD})"), "![z](/a b.png)".into()]);
+        assert_eq!(read(&source).0, [ICLOUD]);
+    }
+
     /// Eight ways text posts a script, as an answer, a note or a message from a phone could carry
     /// them. Trek draws Markdown natively (no HTML engine): handlers (`onerror`, `ontoggle`,
     /// `onclick`) are never run, frames, `<svg>` and `<details>` aren't drawn as such, and of the
