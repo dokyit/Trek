@@ -13,11 +13,12 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
-use trek_core::AgentId;
 use trek_core::bots::{
-    self, Account, Author, Bot, Config, Control, Credential, Log, Message, Platform, Status,
-    TrekBot, Turn, http::Http,
+    self, Account, Author, Avatar, Bot, Config, Control, Credential, Log, Message, Platform,
+    Status, TrekBot, Turn, http::Http,
 };
+use trek_core::store::Item;
+use trek_core::{AgentId, Effort};
 use trek_core::store::now_ms;
 
 /// How often bots that receive messages are read, and schedules checked.
@@ -49,6 +50,12 @@ pub struct BotsState {
     ticker: Option<Task<()>>,
     /// Ticks in flight, so a slow platform isn't asked twice at once.
     polling: HashSet<String>,
+    /// Bots something else reads (Telegram's 409), by whether that's a webhook: Trek stops
+    /// reading them until the user takes over.
+    pub conflicts: HashMap<String, bool>,
+    /// Trek bots' transcripts read from the store, by thread, with the thread's `updated_at`
+    /// they were read at (a loaded thread's own are used as they are).
+    transcripts: std::cell::RefCell<HashMap<String, (i64, Arc<Vec<Item>>)>>,
 }
 
 impl BotsState {
@@ -65,8 +72,10 @@ pub struct NewTrekBot {
     pub instructions: String,
     pub agent: Option<AgentId>,
     pub model: Option<String>,
+    pub effort: Option<Effort>,
     pub schedule: Option<bots::Schedule>,
     pub routine: String,
+    pub avatar: Option<Avatar>,
 }
 
 impl Workspace {
@@ -160,7 +169,18 @@ impl Workspace {
             {
                 return Status::Working;
             }
-            return Status::Idle;
+            let last = t.threads.iter().rev().find(|id| self.thread(id).is_some());
+            // A task done and not looked at yet says so before its schedule does.
+            if last.is_some_and(|id| self.bot_thread_unseen(id)) {
+                return Status::Done;
+            }
+            if t.schedule.is_some() {
+                return Status::Scheduled;
+            }
+            return match last {
+                Some(_) => Status::Done,
+                None => Status::Idle,
+            };
         }
         if self.bots.errors.contains_key(&bot.id)
             || self
@@ -175,6 +195,90 @@ impl Workspace {
             return Status::Working;
         }
         Status::Idle
+    }
+
+    /// Whether one of a Trek bot's threads finished after the user last looked at it.
+    fn bot_thread_unseen(&self, thread: &str) -> bool {
+        self.thread(thread).is_some_and(|t| {
+            t.last_seen_at < t.updated_at
+                && self.thread_state(thread) == super::ThreadState::Finished
+        })
+    }
+
+    /// How many things of bot `id`'s the user hasn't seen: a Trek bot's threads that call for
+    /// them or finished unseen; another bot's messages since they last looked.
+    pub fn bot_unread(&self, bot: &Bot, needing: &HashSet<String>) -> usize {
+        match &bot.trek {
+            Some(t) => t
+                .threads
+                .iter()
+                .filter(|id| needing.contains(*id) || self.bot_thread_unseen(id))
+                .count(),
+            None => self.bots.logs.get(&bot.id).map_or(0, |l| l.unread()),
+        }
+    }
+
+    /// When bot `id` last did or said anything, and what (its newest line, as text).
+    pub fn bot_last(&self, bot: &Bot) -> Option<(i64, String)> {
+        match &bot.trek {
+            Some(t) => {
+                let id = t.threads.iter().rev().find(|id| self.thread(id).is_some())?;
+                let at = self.thread(id)?.updated_at;
+                let items = self.bot_transcript(id);
+                let line = items
+                    .iter()
+                    .rev()
+                    .find_map(|i| match i {
+                        Item::Assistant { text } if !text.trim().is_empty() => Some(text.clone()),
+                        Item::User { text, aside: false, .. } => {
+                            Some(TrekBot::asked(text).to_string())
+                        }
+                        _ => None,
+                    })
+                    .unwrap_or_default();
+                Some((at, line))
+            }
+            None => {
+                let log = self.bots.logs.get(&bot.id)?;
+                let m = log.newest()?;
+                Some((m.at, m.text.clone()))
+            }
+        }
+    }
+
+    /// A Trek bot's thread's transcript: its live one when loaded, else the store's (read again
+    /// only when the thread changed).
+    pub fn bot_transcript(&self, thread: &str) -> Arc<Vec<Item>> {
+        if let Some(l) = self.live.get(thread).filter(|l| l.loaded) {
+            return Arc::new(l.items.to_vec());
+        }
+        let updated = self.thread(thread).map_or(0, |t| t.updated_at);
+        if let Some((at, items)) = self.bots.transcripts.borrow().get(thread)
+            && *at == updated
+        {
+            return items.clone();
+        }
+        let items = Arc::new(self.store.items(thread).unwrap_or_default());
+        self.bots
+            .transcripts
+            .borrow_mut()
+            .insert(thread.to_string(), (updated, items.clone()));
+        items
+    }
+
+    /// What one of a Trek bot's threads waits on the user for, in words (its first approval or
+    /// question), while it waits.
+    pub fn bot_thread_asks(&self, thread: &str) -> Option<String> {
+        if self.thread_state(thread) != super::ThreadState::NeedsApproval {
+            return None;
+        }
+        Some(
+            self.live
+                .get(thread)
+                .and_then(|l| l.permissions.first())
+                .map(|p| p.title.clone())
+                .unwrap_or_else(|| "Waiting for you".into()),
+        )
     }
 
     /// The threads that call for the user (an approval, a question, a failure), for `bot_status`.
@@ -271,8 +375,8 @@ impl Workspace {
             bot.detail = m.trim().to_string();
             bot.config.model = Some(m.trim().to_string());
         }
-        // Reading a Telegram bot takes its updates from whatever else runs it: off until asked.
-        bot.paused = platform == Platform::Telegram;
+        // Reading starts at once; if something else reads it, the first read says so
+        // (`Error::Conflict`) and Trek stops until the user takes over.
         if !secret.trim().is_empty() {
             bots::save_secret(&bot.id, secret.trim())?;
         }
@@ -282,6 +386,9 @@ impl Workspace {
         self.bot_note(&id, format!("Added from {}", platform.label()), false);
         self.bots.selected = Some(id.clone());
         crate::privacy::count_action("bot-added");
+        if platform.capabilities().incoming.yes() {
+            self.bot_poll(&id, cx);
+        }
         cx.notify();
         Ok(id)
     }
@@ -314,11 +421,13 @@ impl Workspace {
             anyhow::bail!(why);
         }
         let mut bot = Bot::new(Platform::Trek, &new.name);
+        bot.avatar = new.avatar;
         bot.trek = Some(TrekBot {
             role: new.role.trim().to_string(),
             instructions: new.instructions.trim().to_string(),
             agent: new.agent.map(|a| a.key()),
             model: new.model,
+            effort: new.effort.map(|e| e.as_str().to_string()),
             schedule: new.schedule,
             routine: new.routine.trim().to_string(),
             ..Default::default()
@@ -343,6 +452,7 @@ impl Workspace {
         let _ = bots::store::remove(&mut self.bots.bots, id);
         self.bots.logs.remove(id);
         self.bots.errors.remove(id);
+        self.bots.conflicts.remove(id);
         if self.bots.selected.as_deref() == Some(id) {
             self.bots.selected = self.bots.bots.first().map(|b| b.id.clone());
         }
@@ -369,8 +479,19 @@ impl Workspace {
             return;
         };
         if bot.platform == Platform::Trek {
-            match conversation.filter(|c| self.thread(c).is_some()) {
+            // Its chat goes on in its newest thread (or the one named); the page shows the
+            // answer where it was asked.
+            let newest = bot
+                .trek
+                .as_ref()
+                .and_then(|t| t.threads.iter().rev().find(|c| self.thread(c).is_some()))
+                .cloned();
+            match conversation
+                .filter(|c| self.thread(c).is_some())
+                .or(newest)
+            {
                 Some(thread) => {
+                    self.bot_apply_prefs(&bot, &thread, cx);
                     // A thread moved onto a Google agent on a personal plan since.
                     if let Some(why) = self
                         .thread(&thread)
@@ -380,14 +501,13 @@ impl Workspace {
                         return;
                     }
                     self.send_to(&thread, text, files, cx);
-                    self.navigate(Route::Thread(thread), cx);
+                    self.bot_note(id, "Was given a task", false);
                 }
                 None => {
-                    if let Some(thread) = self.bot_start_thread(id, &text, files, false, cx) {
-                        self.navigate(Route::Thread(thread), cx);
-                    }
+                    self.bot_start_thread(id, &text, files, false, cx);
                 }
             }
+            cx.notify();
             return;
         }
         if bot.paused {
@@ -450,6 +570,102 @@ impl Workspace {
         .detach();
     }
 
+    /// Start a new chat with Trek bot `id`: a thread of its own, the first with who it is.
+    pub fn bot_new_chat(
+        &mut self,
+        id: &str,
+        text: String,
+        files: Vec<PathBuf>,
+        cx: &mut Context<Self>,
+    ) {
+        let text = text.trim().to_string();
+        if !text.is_empty() || !files.is_empty() {
+            self.bot_start_thread(id, &text, files, false, cx);
+            cx.notify();
+        }
+    }
+
+    /// The agent, model and effort a Trek bot runs on, as its composer picks them: its next
+    /// thread starts on them, and its newest one moves to them.
+    pub fn bot_set_prefs(
+        &mut self,
+        id: &str,
+        agent: Option<AgentId>,
+        model: Option<String>,
+        effort: Option<Effort>,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        if let Some(why) = agent.as_ref().and_then(|a| Self::bot_refusal(a, None)) {
+            return Err(why);
+        }
+        let Some(b) = self.bot_mut(id) else {
+            return Err("That bot is gone.".into());
+        };
+        if let Some(t) = b.trek.as_mut() {
+            t.agent = agent.map(|a| a.key());
+            t.model = model;
+            t.effort = effort.map(|e| e.as_str().to_string());
+        }
+        self.bots_save();
+        cx.notify();
+        Ok(())
+    }
+
+    /// A thread of `bot`'s takes on the agent, model and effort the bot is set to, where they
+    /// differ and the agent can run.
+    fn bot_apply_prefs(&mut self, bot: &Bot, thread: &str, cx: &mut Context<Self>) {
+        let Some(t) = bot.trek.as_ref() else { return };
+        let Some(agent) = t.agent.as_deref().map(AgentId::from_key) else {
+            return;
+        };
+        if !self.ready_agents().contains(&agent) {
+            return;
+        }
+        let scope = super::Scope::Thread(thread.to_string());
+        let mut p = self.prefs_in(&scope);
+        let effort = t.effort.as_deref().and_then(Effort::parse).unwrap_or(p.effort);
+        if p.agent == agent && p.model == t.model && p.effort == effort {
+            return;
+        }
+        p.agent = agent;
+        p.model = t.model.clone();
+        p.effort = effort;
+        self.set_prefs_in(&scope, p, cx);
+    }
+
+    /// Give bot `id` one of Trek's characters, or the picture at `image` (copied into the bots
+    /// folder, so moving the original changes nothing).
+    pub fn bot_set_avatar(
+        &mut self,
+        id: &str,
+        avatar: Avatar,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        let avatar = match avatar {
+            Avatar::Image(from) => {
+                let ext = from
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .unwrap_or("png")
+                    .to_string();
+                let to = bots::store::avatar_path(id, &ext);
+                if let Some(dir) = to.parent() {
+                    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+                }
+                std::fs::copy(&from, &to).map_err(|e| format!("Couldn't copy the picture: {e}"))?;
+                Avatar::Image(to)
+            }
+            pal => pal,
+        };
+        let Some(b) = self.bot_mut(id) else {
+            return Err("That bot is gone.".into());
+        };
+        b.avatar = Some(avatar);
+        self.bots_save();
+        cx.notify();
+        Ok(())
+    }
+
     fn bot_failed(&mut self, id: &str, message: String, cx: &mut Context<Self>) {
         self.bot_note(id, message.clone(), true);
         self.bots.errors.insert(id.to_string(), message);
@@ -491,6 +707,9 @@ impl Workspace {
         {
             prefs.agent = agent;
             prefs.model = trek.model.clone();
+        }
+        if let Some(e) = trek.effort.as_deref().and_then(Effort::parse) {
+            prefs.effort = e;
         }
         prefs.worktree = false;
         prefs.plan = false;
@@ -682,10 +901,9 @@ impl Workspace {
                         );
                         return;
                     }
-                    if let Some(thread) = self.bot_start_thread(id, &routine, vec![], true, cx) {
-                        self.navigate(Route::Thread(thread), cx);
-                    }
+                    self.bot_start_thread(id, &routine, vec![], true, cx);
                 }
+                Control::TakeOver => {}
             }
             return;
         }
@@ -716,6 +934,11 @@ impl Workspace {
                                 ws.bot_set_paused(&id, control == Control::Pause, cx)
                             }
                             Control::RunNow => ws.bot_note(&id, "Started a run", false),
+                            Control::TakeOver => {
+                                ws.bots.conflicts.remove(&id);
+                                ws.bot_note(&id, "Took over reading it", false);
+                                ws.bot_poll(&id, cx);
+                            }
                         }
                     }
                     Err(e) => ws.bot_failed(&id, e.to_string(), cx),
@@ -785,6 +1008,7 @@ impl Workspace {
                 !b.paused
                     && b.platform != Platform::Trek
                     && b.platform.capabilities().incoming.yes()
+                    && !self.bots.conflicts.contains_key(&b.id)
             })
             .map(|b| b.id.clone())
             .collect();
@@ -824,6 +1048,7 @@ impl Workspace {
                 match result {
                     Ok(poll) => {
                         ws.bots.errors.remove(&id);
+                        ws.bots.conflicts.remove(&id);
                         if bot.platform == Platform::Manus {
                             match poll.cursor.as_deref() {
                                 Some("running") => ws.bots.working.insert(id.clone()),
@@ -843,6 +1068,14 @@ impl Workspace {
                     }
                     Err(bots::Error::Limited(s)) => {
                         ws.bots.held.insert(id.clone(), now_ms() + s as i64 * 1000);
+                    }
+                    // Something else reads it: said once, in the chat, and not read again
+                    // until the user takes over.
+                    Err(bots::Error::Conflict { webhook }) => {
+                        if ws.bots.conflicts.insert(id.clone(), webhook).is_none() {
+                            let e = bots::Error::Conflict { webhook };
+                            ws.bot_note(&id, e.to_string(), true);
+                        }
                     }
                     Err(e) => {
                         // Said once, not every tick.
@@ -901,10 +1134,26 @@ impl Workspace {
         }
     }
 
-    /// The capture build's sample bots (`bots demo` in the shot driver): one of each kind, with
-    /// conversations, none with a credential, so nothing reaches a platform.
+    /// The user is looking at Trek bot `id`'s chat: its finished threads are seen.
+    pub fn bot_seen_threads(&mut self, id: &str, cx: &mut Context<Self>) {
+        let threads = self
+            .bot(id)
+            .and_then(|b| b.trek.as_ref())
+            .map(|t| t.threads.clone())
+            .unwrap_or_default();
+        for t in threads {
+            if self.bot_thread_unseen(&t) {
+                self.mutate_thread(&t, cx, |t| t.last_seen_at = now_ms().max(t.updated_at));
+            }
+        }
+    }
+
+    /// The capture build's sample bots (`bots demo` in the shot driver): Trek bots whose chats
+    /// are real threads (done, waiting on an approval, at work, scheduled) and one bot of every
+    /// other kind, none with a credential, so nothing reaches a platform or an agent.
     #[cfg(feature = "shots")]
     pub fn bots_demo(&mut self, cx: &mut Context<Self>) {
+        use trek_core::store::ToolStatus;
         self.bots_ensure(cx);
         let now = now_ms();
         let min = 60_000;
@@ -916,28 +1165,172 @@ impl Workspace {
             at,
             attachments: vec![],
         };
-        let mut scout = Bot::new(Platform::Trek, "Scout");
-        scout.trek = Some(TrekBot {
-            role: "Release scout".into(),
-            instructions: "Read the changelogs of the repos I star. Say what changed in five bullets or fewer.".into(),
-            schedule: Some(bots::Schedule::Weekday { hour: 8, minute: 30 }),
-            routine: "Check what shipped since yesterday and summarise it.".into(),
-            ..Default::default()
-        });
-        scout.detail = "Release scout".into();
+        let trek = |name: &str, role: &str, pal: u8| {
+            let mut b = Bot::new(Platform::Trek, name);
+            b.avatar = Some(Avatar::Pal(pal));
+            b.detail = role.into();
+            b.trek = Some(TrekBot {
+                role: role.into(),
+                ..Default::default()
+            });
+            b
+        };
+        let mut maple = trek("Maple", "Chief of staff", 8);
+        let mut juniper = trek("Juniper", "Support", 4);
+        let mut quill = trek("Quill", "Writer", 6);
+        let mut bramble = trek("Bramble", "Release scout", 2);
+        if let Some(t) = bramble.trek.as_mut() {
+            t.schedule = Some(bots::Schedule::Weekday { hour: 8, minute: 30 });
+            t.routine = "Check what shipped since yesterday and what's waiting.".into();
+            // It ran this morning: the next run is tomorrow's, not now.
+            t.last_run = Some(now);
+        }
+        let mut scout = trek("Scout", "Researcher", 5);
+        // (bot, ask, steps, answer, state, minutes ago)
+        #[derive(PartialEq)]
+        enum End {
+            Done,
+            Seen,
+            Asks(&'static str),
+            Working,
+        }
+        let tasks: Vec<(&mut Bot, &str, Vec<(&str, ToolStatus)>, &str, End, i64)> = vec![
+            (
+                &mut maple,
+                "Morning. What's waiting on me?",
+                vec![("Read 4 bots' chats", ToolStatus::Done), ("Checked the Inbox", ToolStatus::Done)],
+                "Morning. Three things wait on you: Quill's launch post is ready for review, Juniper held 3 refund requests for your OK, and the release check runs at 8:30.",
+                End::Seen,
+                38,
+            ),
+            (
+                &mut juniper,
+                "Sweep the support inbox.",
+                vec![
+                    ("Read 31 tickets", ToolStatus::Done),
+                    ("Replied to 28", ToolStatus::Done),
+                    ("Flagged 3 refunds", ToolStatus::Done),
+                ],
+                "Done. I cleared 31 support tickets. Three refund requests are waiting for your OK.",
+                End::Done,
+                12,
+            ),
+            (
+                &mut quill,
+                "Is the launch article ready?",
+                vec![
+                    ("Wrote the launch article", ToolStatus::Done),
+                    ("Checked facts and links", ToolStatus::Done),
+                    ("Saved it as a draft", ToolStatus::Done),
+                ],
+                "It's written. I'm holding the article as a draft until you say it can go live.",
+                End::Asks("Post publicly"),
+                6,
+            ),
+            (
+                &mut bramble,
+                "Check what shipped since yesterday and what's waiting.",
+                vec![
+                    ("Read 6 merged pull requests", ToolStatus::Done),
+                    ("Checked 2 failing runs", ToolStatus::Done),
+                ],
+                "Six changes shipped yesterday. Two checks fail on the Windows build; both are the same flaky test.",
+                End::Seen,
+                95,
+            ),
+            (
+                &mut scout,
+                "Find three apps like ours that launched this month.",
+                vec![
+                    ("Searched launch posts", ToolStatus::Done),
+                    ("Reading product pages", ToolStatus::Running),
+                ],
+                "",
+                End::Working,
+                1,
+            ),
+        ];
+        let mut prefs = self.draft_prefs.clone();
+        prefs.worktree = false;
+        prefs.plan = false;
+        for (bot, ask, steps, answer, end, ago) in tasks {
+            let at = now - ago * min;
+            let title = format!("{}: {}", bot.name, trek_core::import_title(ask));
+            let Some(t) = bot.trek.clone() else { continue };
+            let first = t.first_message(&bot.name, ask);
+            let Ok(thread) = self.make_thread(None, prefs.clone(), &first, false, move |t| t.title = title, cx) else {
+                continue;
+            };
+            let mut items = vec![Item::User {
+                text: first,
+                images: vec![],
+                at: Some(at),
+                resume: None,
+                aside: false,
+            }];
+            for (i, (step, status)) in steps.into_iter().enumerate() {
+                items.push(Item::Tool {
+                    id: format!("demo-{i}"),
+                    title: step.into(),
+                    detail: String::new(),
+                    output: String::new(),
+                    status,
+                });
+            }
+            if !answer.is_empty() {
+                items.push(Item::Assistant { text: answer.into() });
+            }
+            if end != End::Working {
+                items.push(Item::TurnEnd {
+                    at: at + 2 * min,
+                    took_secs: 74,
+                });
+            }
+            let live = self.live.entry(thread.clone()).or_default();
+            live.items = trek_core::transcript::Transcript::unsaved(items);
+            live.loaded = true;
+            if let End::Asks(what) = end {
+                live.permissions.push(super::PendingPermission {
+                    request_id: "demo".into(),
+                    title: what.into(),
+                    detail: String::new(),
+                    prompt: None,
+                    after_turn: false,
+                    call: None,
+                });
+            }
+            self.mutate_thread(&thread, cx, |t| {
+                t.updated_at = at + 2 * min;
+                t.run_state = match end {
+                    End::Asks(_) => trek_core::RunState::NeedsYou,
+                    End::Working => trek_core::RunState::Working,
+                    _ => trek_core::RunState::Idle,
+                };
+                t.last_seen_at = match end {
+                    End::Seen => t.updated_at,
+                    _ => at - 1,
+                };
+            });
+            if let Some(t) = bot.trek.as_mut() {
+                t.threads.push(thread);
+            }
+        }
         let mut helper = Bot::new(Platform::Telegram, "Trek Helper");
+        helper.avatar = Some(Avatar::Pal(1));
         helper.remote_id = Some("7712345678".into());
         helper.detail = "@trek_helper_bot".into();
         helper.config.description = Some("Answers questions about Trek's beta.".into());
         helper.config.commands = Some("start - Say hello\nbeta - When the next beta ships".into());
         let mut cue = Bot::new(Platform::Manus, "Cue");
+        cue.avatar = Some(Avatar::Pal(7));
         cue.remote_id = Some("agt_demo".into());
         cue.conversation = Some("task_demo".into());
         cue.detail = "Personal agent".into();
-        let mut writer = Bot::new(Platform::Openai, "Writer");
-        writer.detail = "gpt-5.5".into();
-        writer.config.model = Some("gpt-5.5".into());
-        writer.config.instructions = Some("Write short, plain answers.".into());
+        let mut echo = Bot::new(Platform::Openai, "Echo");
+        echo.avatar = Some(Avatar::Pal(3));
+        echo.detail = "gpt-5.5".into();
+        echo.config.model = Some("gpt-5.5".into());
+        echo.config.instructions = Some("Write short, plain answers.".into());
         let mut brief = Bot::new(Platform::GrokBot, "Lead: morning brief");
         brief.endpoint = Some("https://api.x.ai/hooks/routine/demo".into());
         let mut gateway = Bot::new(Platform::Custom, "OpenClaw main");
@@ -949,72 +1342,24 @@ impl Workspace {
             (
                 &helper.id,
                 vec![
-                    msg(
-                        "1",
-                        "77",
-                        Author::Person("Ana Lima".into()),
-                        "Hi! Is the beta build out yet?",
-                        now - 42 * min,
-                    ),
-                    msg(
-                        "2",
-                        "77",
-                        Author::You,
-                        "Tomorrow morning. I'll post the link here.",
-                        now - 40 * min,
-                    ),
-                    msg(
-                        "3",
-                        "77",
-                        Author::Person("Ana Lima".into()),
-                        "Great. Does it fix the sidebar flicker on Windows?",
-                        now - 3 * min,
-                    ),
-                    msg(
-                        "4",
-                        "-100",
-                        Author::Person("Bo".into()),
-                        "/beta",
-                        now - 300 * min,
-                    ),
+                    msg("1", "77", Author::Person("Ana Lima".into()), "Hi! Is the beta build out yet?", now - 42 * min),
+                    msg("2", "77", Author::You, "Tomorrow morning. I'll post the link here.", now - 40 * min),
+                    msg("3", "77", Author::Person("Ana Lima".into()), "Great. Does it fix the sidebar flicker on Windows?", now - 3 * min),
+                    msg("4", "-100", Author::Person("Bo".into()), "/beta", now - 300 * min),
                 ],
             ),
             (
                 &cue.id,
                 vec![
-                    msg(
-                        "e1",
-                        "task_demo",
-                        Author::You,
-                        "Find three quiet cafés near the office with Wi-Fi.",
-                        now - 26 * min,
-                    ),
-                    msg(
-                        "e2",
-                        "task_demo",
-                        Author::Bot,
-                        "Here are three: Linden (opens 7:30, fast Wi-Fi), Ostro (quiet upstairs), and Field Notes (long tables, plugs at every seat).",
-                        now - 22 * min,
-                    ),
+                    msg("e1", "task_demo", Author::You, "Find three quiet cafés near the office with Wi-Fi.", now - 26 * min),
+                    msg("e2", "task_demo", Author::Bot, "Here are three: Linden (opens 7:30, fast Wi-Fi), Ostro (quiet upstairs), and Field Notes (long tables, plugs at every seat).", now - 22 * min),
                 ],
             ),
             (
-                &writer.id,
+                &echo.id,
                 vec![
-                    msg(
-                        "r1:in",
-                        "c1",
-                        Author::You,
-                        "Shorten this: our release moves to Thursday because the signing step failed.",
-                        now - 90 * min,
-                    ),
-                    msg(
-                        "r1",
-                        "c1",
-                        Author::Bot,
-                        "The release moves to Thursday: signing failed.",
-                        now - 89 * min,
-                    ),
+                    msg("r1:in", "c1", Author::You, "Shorten this: our release moves to Thursday because the signing step failed.", now - 90 * min),
+                    msg("r1", "c1", Author::Bot, "The release moves to Thursday: signing failed.", now - 89 * min),
                 ],
             ),
         ];
@@ -1023,13 +1368,22 @@ impl Workspace {
             log.add_messages(messages);
             log.note("Added from its platform", false);
         }
-        let ids = [&scout.id, &brief.id, &gateway.id];
-        for id in ids {
-            self.bot_log_mut(id).note("Added", false);
+        // Echo's answer was read; Cue's and the Telegram chat's weren't.
+        self.bot_log_mut(&echo.id).mark_seen("c1");
+        for b in [&maple, &juniper, &quill, &bramble, &scout, &brief, &gateway] {
+            self.bot_log_mut(&b.id).note("Added", false);
         }
         self.bots.working.insert(cue.id.clone());
-        self.bots.selected = Some(helper.id.clone());
-        self.bots.bots = vec![scout, helper, cue, writer, brief, gateway];
+        // Added days ago: a bot with nothing said yet sorts below the ones at work.
+        for b in [
+            &mut maple, &mut juniper, &mut quill, &mut bramble, &mut scout, &mut helper,
+            &mut cue, &mut echo, &mut brief, &mut gateway,
+        ] {
+            b.created = now - 3 * 24 * 60 * min;
+        }
+        self.bots.selected = Some(quill.id.clone());
+        self.bots.picks += 1;
+        self.bots.bots = vec![maple, juniper, quill, bramble, scout, helper, cue, echo, brief, gateway];
         self.bots_save();
         for b in self.bots.bots.clone() {
             self.bot_log_save(&b.id);
