@@ -2504,6 +2504,10 @@ fn run(ws: &Entity<Workspace>, verb: &str, arg: &str, cx: &mut App) -> anyhow::R
         usage_demo(ws, cx);
         return Ok(());
     }
+    if verb == "basecamp-demo" {
+        usage_demo(ws, cx);
+        return basecamp_demo(ws, cx);
+    }
     if verb == "models-demo" {
         models_demo(ws, cx);
         return Ok(());
@@ -2656,8 +2660,19 @@ fn run(ws: &Entity<Workspace>, verb: &str, arg: &str, cx: &mut App) -> anyhow::R
         let range = match arg {
             "today" => Range::Today,
             "week" => Range::Week,
+            "month" => Range::Month,
             "all" => Range::All,
-            _ => anyhow::bail!("range: unknown range {arg:?} (today|week|all)"),
+            // `custom:2026-11-01..2026-11-14`
+            a if a.starts_with("custom:") => {
+                let (from, to) = a["custom:".len()..]
+                    .split_once("..")
+                    .ok_or_else(|| anyhow::anyhow!("range: custom:<from>..<to>"))?;
+                let day = |d: &str| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d");
+                Range::custom(day(from)?, day(to)?)
+            }
+            _ => anyhow::bail!(
+                "range: unknown range {arg:?} (today|week|month|all|custom:YYYY-MM-DD..YYYY-MM-DD)"
+            ),
         };
         let main = ws
             .read(cx)
@@ -2671,6 +2686,64 @@ fn run(ws: &Entity<Workspace>, verb: &str, arg: &str, cx: &mut App) -> anyhow::R
             if let Some(trek) = view.and_then(|v| v.downcast::<crate::root::TrekWindow>().ok()) {
                 let basecamp = trek.read(cx).basecamp.clone();
                 basecamp.update(cx, |b, cx| b.set_range(range, cx));
+            }
+        })?;
+        cx.refresh_windows();
+        return Ok(());
+    }
+    // Basecamp's trend measure, and the drawer of threads behind a figure: `metric time|tokens|
+    // cost|turns`, `pick all|failed|finished|stopped|waited|approvals|subagents|lines|prs|cached|
+    // none`.
+    if verb == "metric" || verb == "pick" {
+        use crate::basecamp::Metric;
+        use trek_core::basecamp::insights::Pick;
+        let main = ws
+            .read(cx)
+            .main_window
+            .ok_or_else(|| anyhow::anyhow!("no main window"))?;
+        enum Do {
+            Metric(Metric),
+            Pick(Option<(Pick, String)>),
+        }
+        let what = if verb == "metric" {
+            Do::Metric(match arg {
+                "time" => Metric::AgentTime,
+                "tokens" => Metric::Tokens,
+                "cost" => Metric::Cost,
+                "turns" => Metric::Turns,
+                _ => anyhow::bail!("metric: unknown {arg:?} (time|tokens|cost|turns)"),
+            })
+        } else {
+            Do::Pick(
+                match arg {
+                    "none" => None,
+                    "all" => Some((Pick::All, "Threads")),
+                    "failed" => Some((Pick::Failed, "Failed turns")),
+                    "finished" => Some((Pick::Finished, "Finished turns")),
+                    "stopped" => Some((Pick::Stopped, "Stopped turns")),
+                    "waited" => Some((Pick::Waited, "Waited on you")),
+                    "approvals" => Some((Pick::Approvals, "Approvals")),
+                    "subagents" => Some((Pick::SubAgents, "Sub-agents")),
+                    "lines" => Some((Pick::Lines, "Lines changed")),
+                    "prs" => Some((Pick::PrsOpened, "Pull requests opened")),
+                    "cached" => Some((Pick::Cached, "Cache reads")),
+                    _ => anyhow::bail!("pick: unknown {arg:?}"),
+                }
+                .map(|(p, t)| (p, t.to_string())),
+            )
+        };
+        main.update(cx, |root, _, cx| {
+            let view = root
+                .downcast::<gpui_kit::component::Root>()
+                .ok()
+                .map(|r| r.read(cx).view().clone());
+            if let Some(trek) = view.and_then(|v| v.downcast::<crate::root::TrekWindow>().ok()) {
+                let basecamp = trek.read(cx).basecamp.clone();
+                basecamp.update(cx, |b, cx| match what {
+                    Do::Metric(m) => b.set_metric(m, cx),
+                    Do::Pick(Some((p, t))) => b.show_threads(p, t, cx),
+                    Do::Pick(None) => b.close_threads(cx),
+                });
             }
         })?;
         cx.refresh_windows();
@@ -5338,6 +5411,246 @@ fn models_demo(ws: &Entity<Workspace>, cx: &mut App) {
         ws.direct_models.insert("openrouter".into(), openrouter);
         cx.notify();
     });
+}
+
+/// Five weeks of made-up work for Basecamp's analytics: three agents on five models across three
+/// projects, turns with tool calls, edits that changed lines, pull request cards (some merged),
+/// waits on the user, failed and stopped turns, a sub-agent, one thread running and one that
+/// needs the user. The same every run (a fixed sequence, not random).
+fn basecamp_demo(ws: &Entity<Workspace>, cx: &mut App) -> anyhow::Result<()> {
+    use trek_core::store::{Item, ToolStatus, WaitKind, WaitOutcome};
+    use trek_core::{AgentId, Effort, HandHolding, RunState, TokenUsage};
+    let store = ws.read(cx).store.clone();
+    let now = trek_core::store::now_ms();
+    let root = trek_core::paths::data_dir().join("basecamp-demo");
+    let projects: Vec<std::path::PathBuf> = ["trailhead", "switchback", "summit"]
+        .iter()
+        .map(|n| root.join(n))
+        .collect();
+    for p in &projects {
+        std::fs::create_dir_all(p)?;
+    }
+    let agents = [
+        (AgentId::ClaudeCode, "claude-opus-5-5"),
+        (AgentId::ClaudeCode, "claude-sonnet-5-5"),
+        (AgentId::Codex, "gpt-6-astra"),
+        (AgentId::Codex, "gpt-5.6-luna"),
+        (AgentId::OpenCode, "anthropic/claude-haiku-4-5"),
+    ];
+    let titles = [
+        "Parse the trail file format",
+        "Fix the sync race on resume",
+        "Add the elevation chart",
+        "Speed up cold start",
+        "Write the release notes",
+        "Tidy the settings page",
+        "Port the map tiles cache",
+        "Audit the auth flow",
+        "Make the importer resumable",
+        "Review the onboarding copy",
+    ];
+    let mut seed: u64 = 0x2545_f491_4f6c_dd1d;
+    let mut next = move |n: u64| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed % n.max(1)
+    };
+    let day = 86_400_000i64;
+    let today = trek_core::basecamp::Range::Today
+        .window(&chrono::Local::now())
+        .start;
+    for n in 0..64usize {
+        // Busier lately: most threads in the last fortnight, a few weeks back.
+        let days_ago = match n % 4 {
+            0 | 1 => next(6) as i64,
+            2 => next(14) as i64,
+            _ => next(36) as i64,
+        };
+        let (agent, model) = agents[(n + next(2) as usize) % agents.len()].clone();
+        let project = &projects[n % projects.len()];
+        let mut t = store.create_thread(
+            Some(project),
+            agent.clone(),
+            Some(model.to_string()),
+            Effort::High,
+            HandHolding::Auto,
+        )?;
+        // Mornings and afternoons on weekdays, a little in the evening.
+        let hour = [9, 10, 11, 14, 15, 16, 20][next(7) as usize] as i64;
+        let mut at = today - days_ago * day + hour * 3_600_000 + next(50) as i64 * 60_000;
+        if at > now - 600_000 {
+            at = now - 600_000 - next(4) as i64 * 3_600_000;
+        }
+        let started = at;
+        let mut items = vec![];
+        let turns = 1 + next(4) as usize;
+        let mut lines = vec![];
+        for k in 0..turns {
+            items.push(Item::User {
+                text: format!("Step {k}"),
+                images: vec![],
+                at: Some(at),
+                resume: None,
+                aside: false,
+            });
+            let calls = 2 + next(7) as usize;
+            for c in 0..calls {
+                let (title, detail) = match next(6) {
+                    0 | 1 => ("Read src/lib.rs", "src/lib.rs".to_string()),
+                    2 => ("Run command", "cargo test".to_string()),
+                    3 => ("Search files", "fn resume".to_string()),
+                    4 => (
+                        "Edit",
+                        format!(
+                            "src/{}.rs",
+                            ["sync", "chart", "parse", "auth"][next(4) as usize]
+                        ),
+                    ),
+                    _ => ("Fetch", "https://docs.rs".to_string()),
+                };
+                let id = format!("demo-{n}-{k}-{c}");
+                if title == "Edit" {
+                    lines.push((id.clone(), (5 + next(120) as u32, next(40) as u32)));
+                }
+                let status = match next(20) {
+                    0 => ToolStatus::Failed,
+                    1 => ToolStatus::Denied,
+                    _ => ToolStatus::Done,
+                };
+                items.push(Item::Tool {
+                    id,
+                    title: title.into(),
+                    detail,
+                    output: "ok".into(),
+                    status,
+                });
+            }
+            if n % 9 == 0 && k == 0 {
+                let merged = n % 18 == 0;
+                items.push(Item::Tool {
+                    id: format!("trek-pr:demo-{n}"),
+                    title: "Pull request".into(),
+                    detail: serde_json::json!({
+                        "kind": "pr", "title": titles[n % titles.len()], "number": 100 + n,
+                        "url": format!("https://github.com/example/trail/pull/{}", 100 + n),
+                        "phase": if merged { "merged" } else { "open" },
+                        "created_ms": at + 60_000, "phase_at_ms": at + 3_600_000 })
+                    .to_string(),
+                    output: String::new(),
+                    status: ToolStatus::Done,
+                });
+            }
+            let took = 60 + next(1_500) as u32;
+            items.push(Item::Assistant {
+                text: "Done.".into(),
+            });
+            let end = (at + took as i64 * 1000).min(now - 60_000);
+            let stopped = n % 11 == 3 && k + 1 == turns;
+            let failed = n % 13 == 5 && k + 1 == turns;
+            if stopped || failed {
+                store.record_stop(&t.id, end, took, failed)?;
+            } else {
+                items.push(Item::TurnEnd {
+                    at: end,
+                    took_secs: took,
+                });
+            }
+            let input = 2_000 + next(30_000);
+            store.record_usage(
+                &t.id,
+                end,
+                &agent,
+                Some(model),
+                &TokenUsage {
+                    input,
+                    output: 1_000 + next(12_000),
+                    cache_read: input * (4 + next(20)),
+                    cache_write: next(8_000),
+                },
+                None,
+            )?;
+            // It waited on the user now and then.
+            if next(3) == 0 {
+                let kind = [
+                    WaitKind::Approval,
+                    WaitKind::Approval,
+                    WaitKind::Question,
+                    WaitKind::Plan,
+                ][next(4) as usize];
+                let outcome = match kind {
+                    WaitKind::Question => WaitOutcome::Answered,
+                    _ if next(5) == 0 => WaitOutcome::Denied,
+                    _ => WaitOutcome::Allowed,
+                };
+                let asked = at + 30_000;
+                store.record_wait(
+                    &t.id,
+                    asked,
+                    asked + (5 + next(600) as i64) * 1000,
+                    kind,
+                    outcome,
+                )?;
+            }
+            at = end + (2 + next(40) as i64) * 60_000;
+        }
+        store.save_transcript(
+            &t.id,
+            &mut trek_core::transcript::Transcript::unsaved(items),
+        )?;
+        for (id, l) in lines {
+            store.set_tool_lines(&t.id, &id, Some(l))?;
+        }
+        t = store.thread(&t.id)?.unwrap_or(t);
+        t.title = titles[n % titles.len()].to_string();
+        t.created_at = started;
+        t.updated_at = at.min(now);
+        t.last_seen_at = t.updated_at;
+        t.run_state = match n {
+            1 => RunState::Working,
+            2 => RunState::NeedsYou,
+            _ if n % 13 == 5 => RunState::Failed,
+            _ => RunState::Idle,
+        };
+        store.save_thread(&t)?;
+        // A sub-agent of the first thread.
+        if n == 0 {
+            let mut sub = store.create_thread(
+                Some(project),
+                AgentId::ClaudeCode,
+                Some("claude-sonnet-5-5".into()),
+                Effort::Low,
+                HandHolding::Auto,
+            )?;
+            sub.parent_id = Some(t.id.clone());
+            sub.title = "Read the trail spec".into();
+            sub.created_at = started + 120_000;
+            sub.updated_at = started + 600_000;
+            store.save_thread(&sub)?;
+            store.save_transcript(
+                &sub.id,
+                &mut trek_core::transcript::Transcript::unsaved(vec![Item::TurnEnd {
+                    at: started + 600_000,
+                    took_secs: 420,
+                }]),
+            )?;
+            store.record_usage(
+                &sub.id,
+                started + 600_000,
+                &AgentId::ClaudeCode,
+                Some("claude-sonnet-5-5"),
+                &TokenUsage {
+                    input: 8_000,
+                    output: 3_000,
+                    cache_read: 60_000,
+                    cache_write: 2_000,
+                },
+                None,
+            )?;
+        }
+    }
+    ws.update(cx, |ws, cx| ws.reload(cx));
+    Ok(())
 }
 
 fn usage_demo(ws: &Entity<Workspace>, cx: &mut App) {

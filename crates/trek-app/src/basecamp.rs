@@ -1,5 +1,8 @@
-//! Basecamp: what needs the user, then the range's work in numbers: totals, turns over time, and
-//! tables by project and by model.
+//! Basecamp: what's running and what needs the user, then the range's work in numbers: totals,
+//! agent time, tokens, cost or turns over time by agent, tables by agent, model and project, the
+//! longest and costliest threads, how the work went (outcomes, tool calls, lines, pull requests),
+//! how the user and the agents worked together (waits, approvals, when, streaks), and each plan's
+//! limits. A click on any figure lists the threads behind it in a drawer.
 //!
 //! The numbers are worked out off the main thread, every range in one pass (`summaries`, from
 //! `trek_core::basecamp`'s cache, which reads only the threads that moved on since the last
@@ -9,12 +12,12 @@
 //! the end of this file.
 
 use crate::palette;
-use crate::scale::text;
+use crate::scale::{radius, text};
 use crate::ui;
 use crate::ui::Tip as _;
 use crate::workspace::{Route, Workspace, fmt_tokens};
-use chrono::{DateTime, Datelike as _, Duration as Days, NaiveDate, TimeZone, Timelike as _};
-use gpui_kit::component::button::Button;
+use chrono::{DateTime, Datelike as _, Duration as Days, NaiveDate, TimeZone};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, StyledExt as _, h_flex,
     v_flex,
@@ -24,8 +27,10 @@ use gpui_kit::*;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
+use trek_core::basecamp::insights::{self, Insights, Pick, Picked, Streaks};
 use trek_core::basecamp::{self, Range, Recap, ThreadActivity};
 use trek_core::pricing::Spend;
+use trek_core::store::ToolKind;
 use trek_core::store::{Activity, Thread, UsageRow, now_ms};
 use trek_core::{AgentId, RunState, TokenUsage, UsageCost};
 
@@ -52,19 +57,33 @@ struct Key {
     threads_gen: u64,
     threads: usize,
     latest: i64,
+    /// The custom range shown, worked out with the presets.
+    custom: Option<Range>,
 }
 
 /// How long after the window opens Basecamp reads its numbers on its own, so they're there
 /// when it's first opened.
 const WARM_UP: Duration = Duration::from_secs(10);
 
+/// A figure clicked: what it asks for, what it's called, the range it was read in, and the
+/// threads behind it once they're found.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Picking {
+    pub pick: Pick,
+    pub title: String,
+    pub range: Range,
+    pub found: Option<Vec<Picked>>,
+}
+
 pub struct Basecamp {
     workspace: Entity<Workspace>,
     focus: FocusHandle,
     range: Range,
-    /// Each range's numbers as last worked out, by `Range as usize`: switching range shows
+    /// The days "Custom" stands for, kept while another range is shown.
+    custom: Range,
+    /// Each range's numbers as last worked out, by `Range::index`: switching range shows
     /// them at once, and reopening shows them while they're brought up to date.
-    summaries: [Option<Arc<Summary>>; 3],
+    summaries: [Option<Arc<Summary>>; 5],
     key: Option<Key>,
     computing: bool,
     /// Why the last pass couldn't read the history, if it couldn't: drawn instead of an empty
@@ -76,14 +95,35 @@ pub struct Basecamp {
     open: bool,
     /// The chart's bar under the pointer.
     hovered: Option<usize>,
+    /// What the trend chart measures.
+    metric: Metric,
     /// "Needs review" lists every thread, not just the first `REVIEW_ROWS`.
     review_expanded: bool,
+    /// The threads behind a clicked figure, in the drawer.
+    picking: Option<Picking>,
+    _pick: Option<Task<()>>,
     _compute: Option<Task<()>>,
     /// While open: a tick a minute (relative times move on, the day may turn over).
     _clock: Option<Task<()>>,
     _warm_up: Option<Task<()>>,
     _subscription: Subscription,
 }
+
+/// What a click on a tile does.
+#[derive(Clone)]
+enum Click {
+    /// Lists the threads behind it in the range shown.
+    Pick(Pick, String),
+    /// … in another range.
+    PickIn(Pick, String, Range),
+    /// Opens a thread.
+    Open(String),
+}
+
+/// The drawer of threads behind a figure.
+const DRAWER_WIDTH: f32 = 400.;
+/// The heatmap's cells.
+const HEAT_CELL: f32 = 14.;
 
 impl Basecamp {
     pub fn new(workspace: Entity<Workspace>, cx: &mut Context<Self>) -> Self {
@@ -95,10 +135,12 @@ impl Basecamp {
                 let _ = this.update(cx, |this, cx| this.refresh(cx));
             })
         });
+        let today = chrono::Local::now().date_naive();
         let mut this = Self {
             workspace,
             focus: cx.focus_handle(),
             range: Range::Today,
+            custom: Range::custom(today - Days::days(13), today),
             summaries: Default::default(),
             key: None,
             computing: false,
@@ -106,7 +148,10 @@ impl Basecamp {
             passes: 0,
             open: false,
             hovered: None,
+            metric: Metric::default(),
             review_expanded: false,
+            picking: None,
+            _pick: None,
             _compute: None,
             _clock: None,
             _warm_up,
@@ -120,9 +165,12 @@ impl Basecamp {
         self.focus.clone()
     }
 
-    /// The range's numbers on screen, as last worked out (perhaps while newer ones are).
+    /// The range's numbers on screen, as last worked out (perhaps while newer ones are). A custom
+    /// range's only while they're of the days picked.
     fn shown(&self) -> Option<&Arc<Summary>> {
-        self.summaries[self.range as usize].as_ref()
+        self.summaries[self.range.index()]
+            .as_ref()
+            .filter(|s| s.recap.window.range == self.range)
     }
 
     /// Everything on screen, once it's up to date.
@@ -143,8 +191,17 @@ impl Basecamp {
         self.hovered
     }
 
+    /// The drawer's figure and its threads, while it's open.
+    pub fn picking(&self) -> Option<&Picking> {
+        self.picking.as_ref()
+    }
+
     pub fn range(&self) -> Range {
         self.range
+    }
+
+    pub fn metric(&self) -> Metric {
+        self.metric
     }
 
     /// Follow the workspace: open or close with the route, and bring the numbers up to date
@@ -154,6 +211,11 @@ impl Basecamp {
         if open != self.open {
             self.open = open;
             self.hovered = None;
+            // The drawer is for the page as it was: leaving closes it.
+            if !open {
+                self.picking = None;
+                self._pick = None;
+            }
             self._clock = open.then(|| {
                 cx.spawn(async move |this, cx| {
                     loop {
@@ -175,13 +237,91 @@ impl Basecamp {
         }
     }
 
-    /// Show `range`: what was worked out for it is drawn at once (every range is worked out in
-    /// the same pass), nothing is read again.
+    /// Show `range`: what was worked out for it is drawn at once (every preset is worked out in
+    /// the same pass), nothing is read again. A custom range is worked out when it's picked.
     pub fn set_range(&mut self, range: Range, cx: &mut Context<Self>) {
+        if let Range::Custom { .. } = range {
+            self.custom = range;
+        }
         if range != self.range {
             self.range = range;
             self.hovered = None;
             self.refresh(cx);
+            cx.notify();
+        }
+    }
+
+    /// Move one end of the custom range by `days` (`end` false: its first day). The last day
+    /// stays on or before today, the first on or before the last.
+    pub fn shift_custom(&mut self, end: bool, days: i64, cx: &mut Context<Self>) {
+        let today = chrono::Local::now().date_naive();
+        let Some((mut a, mut b)) = self.custom.days() else {
+            return;
+        };
+        if end {
+            b = (b + Days::days(days)).min(today).max(a);
+        } else {
+            a = (a + Days::days(days)).min(b);
+        }
+        self.set_range(Range::custom(a, b), cx);
+    }
+
+    pub fn set_metric(&mut self, metric: Metric, cx: &mut Context<Self>) {
+        if metric != self.metric {
+            self.metric = metric;
+            cx.notify();
+        }
+    }
+
+    /// Open the drawer on the threads behind `pick` in the range shown: found off the main
+    /// thread from what's gathered (only what changed since is read).
+    pub fn show_threads(&mut self, pick: Pick, title: String, cx: &mut Context<Self>) {
+        self.show_threads_in(pick, title, self.range, cx);
+    }
+
+    fn show_threads_in(&mut self, pick: Pick, title: String, range: Range, cx: &mut Context<Self>) {
+        self.picking = Some(Picking {
+            pick: pick.clone(),
+            title,
+            range,
+            found: None,
+        });
+        cx.notify();
+        let ws = self.workspace.read(cx);
+        let (store, cache) = (ws.store.clone(), ws.basecamp_cache.clone());
+        let task = cx.background_executor().spawn({
+            let pick = pick.clone();
+            async move {
+                let now = chrono::Local::now();
+                cache
+                    .with(&store, |g| {
+                        let window = g.window(range, &now);
+                        insights::pick(&window, &now.timezone(), g.threads_in(&window), &pick)
+                    })
+                    .unwrap_or_else(|e| {
+                        tracing::warn!("basecamp: {e:#}");
+                        vec![]
+                    })
+            }
+        });
+        self._pick = Some(cx.spawn(async move |this, cx| {
+            let found = task.await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(p) = this
+                    .picking
+                    .as_mut()
+                    .filter(|p| p.pick == pick && p.range == range)
+                {
+                    p.found = Some(found);
+                    cx.notify();
+                }
+            });
+        }));
+    }
+
+    pub fn close_threads(&mut self, cx: &mut Context<Self>) {
+        if self.picking.take().is_some() {
+            self._pick = None;
             cx.notify();
         }
     }
@@ -201,16 +341,19 @@ impl Basecamp {
 
     /// Bring every range's numbers up to date if what they were worked out from changed. One
     /// pass at a time, off the main thread: it reads only the threads that moved on since the
-    /// last (`basecamp::Cache`), then works out all three ranges. The very first, with nothing
-    /// worked out yet, shows today or the week (read on their own, quickly) before all time.
+    /// last (`basecamp::Cache`), then works out every preset (and the custom range, while it's
+    /// shown). The very first, with nothing worked out yet, shows today, the week or the month
+    /// (read on their own, quickly) before all time.
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let ws = self.workspace.read(cx);
+        let custom = matches!(self.range, Range::Custom { .. }).then_some(self.range);
         let key = Key {
             day: Range::Today.window(&chrono::Local::now()).start,
             turns: ws.turns_finished,
             threads_gen: ws.threads_gen,
             threads: ws.threads.len(),
             latest: ws.threads.iter().map(|t| t.updated_at).max().unwrap_or(0),
+            custom,
         };
         if self.computing || self.key.as_ref() == Some(&key) {
             return;
@@ -218,7 +361,7 @@ impl Basecamp {
         self.computing = true;
         self.passes += 1;
         let (store, cache) = (ws.store.clone(), ws.basecamp_cache.clone());
-        let first = (self.range != Range::All
+        let first = (matches!(self.range, Range::Today | Range::Week | Range::Month)
             && self.summaries.iter().all(Option::is_none)
             && !cache.warm())
         .then_some(self.range);
@@ -234,7 +377,16 @@ impl Basecamp {
                         Ok(g) => {
                             _ = tx.send_blocking((
                                 false,
-                                vec![(range, Summary::compute(range, &now, window, &g.threads))],
+                                vec![(
+                                    range,
+                                    Summary::compute(
+                                        range,
+                                        &now,
+                                        window,
+                                        &g.threads,
+                                        Streaks::default(),
+                                    ),
+                                )],
                                 None,
                             ))
                         }
@@ -247,23 +399,39 @@ impl Basecamp {
                 let first_ms = began.elapsed();
                 let mut counted = (0, 0);
                 let mut failed: Option<String> = None;
+                let mut gathered_ms = std::time::Duration::ZERO;
                 let all = cache
                     .with(&store, |g| {
                         counted = (g.threads.len(), g.read);
-                        summaries(g, &now)
+                        gathered_ms = began.elapsed();
+                        summaries(g, &now, custom)
                     })
                     .unwrap_or_else(|e| {
                         tracing::warn!("basecamp: {e:#}");
                         failed = Some(format!("{e:#}"));
                         RANGES
-                            .map(|r| (r, Summary::compute(r, &now, r.window(&now), &[])))
-                            .to_vec()
+                            .into_iter()
+                            .chain(custom)
+                            .map(|r| {
+                                (
+                                    r,
+                                    Summary::compute(
+                                        r,
+                                        &now,
+                                        r.window(&now),
+                                        &[],
+                                        Streaks::default(),
+                                    ),
+                                )
+                            })
+                            .collect()
                     });
                 if crate::perf::on() {
                     let (threads, read) = counted;
                     tracing::info!(
-                        "perf: basecamp pass={pass} threads={threads} read={read} first={} all={}",
+                        "perf: basecamp pass={pass} threads={threads} read={read} first={} gathered={} all={}",
                         crate::perf::ms(first_ms),
+                        crate::perf::ms(gathered_ms),
                         crate::perf::ms(began.elapsed())
                     );
                 }
@@ -277,7 +445,7 @@ impl Basecamp {
                         this.load_error = error;
                     }
                     for (range, summary) in found {
-                        this.summaries[range as usize] = Some(Arc::new(summary));
+                        this.summaries[range.index()] = Some(Arc::new(summary));
                     }
                     if done {
                         this.computing = false;
@@ -293,6 +461,26 @@ impl Basecamp {
 
     fn header(&self, review_unread: bool, cx: &mut Context<Self>) -> AnyElement {
         let this = cx.entity().downgrade();
+        let custom = self.custom;
+        let current = match self.range {
+            Range::Custom { .. } => custom,
+            r => r,
+        };
+        let mut options: Vec<(Range, &'static str)> = Range::PRESETS
+            .iter()
+            .map(|r| {
+                (
+                    *r,
+                    match r {
+                        Range::Week => "Week",
+                        Range::Month => "Month",
+                        Range::All => "All",
+                        r => r.label(),
+                    },
+                )
+            })
+            .collect();
+        options.push((custom, "Custom"));
         h_flex()
             .w_full()
             .gap(px(12.))
@@ -314,10 +502,8 @@ impl Basecamp {
                     .gap(px(12.))
                     .child(ui::segmented(
                         "basecamp-range",
-                        [Range::Today, Range::Week, Range::All]
-                            .map(|r| (r, r.label()))
-                            .to_vec(),
-                        self.range,
+                        options,
+                        current,
                         move |r, _, cx| {
                             let _ = this.update(cx, |this, cx| this.set_range(r, cx));
                         },
@@ -335,6 +521,192 @@ impl Basecamp {
                     ),
             )
             .into_any_element()
+    }
+
+    /// The custom range's days, each with a step back and on.
+    fn custom_days(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let Some((a, b)) = self.custom.days() else {
+            return div().into_any_element();
+        };
+        let today = chrono::Local::now().date_naive();
+        let day = |d: NaiveDate| {
+            if d.year() == today.year() {
+                d.format("%a %-d %b").to_string()
+            } else {
+                d.format("%-d %b %Y").to_string()
+            }
+        };
+        let step = |id: &'static str,
+                    icon: IconName,
+                    end: bool,
+                    by: i64,
+                    off: bool,
+                    cx: &mut Context<Self>| {
+            Button::new(id)
+                .ghost()
+                .xsmall()
+                .icon(icon)
+                .disabled(off)
+                .on_click(cx.listener(move |this, _, _, cx| this.shift_custom(end, by, cx)))
+        };
+        let days = (b - a).num_days() + 1;
+        h_flex()
+            .id("basecamp-custom")
+            .test_support()
+            .gap(px(6.))
+            .text_size(px(text::BODY))
+            .child(step(
+                "basecamp-custom-from-back",
+                IconName::ChevronLeft,
+                false,
+                -1,
+                false,
+                cx,
+            ))
+            .child(div().font_medium().child(day(a)))
+            .child(step(
+                "basecamp-custom-from-on",
+                IconName::ChevronRight,
+                false,
+                1,
+                a >= b,
+                cx,
+            ))
+            .child(div().text_color(theme.muted_foreground).child("to"))
+            .child(step(
+                "basecamp-custom-to-back",
+                IconName::ChevronLeft,
+                true,
+                -1,
+                b <= a,
+                cx,
+            ))
+            .child(div().font_medium().child(day(b)))
+            .child(step(
+                "basecamp-custom-to-on",
+                IconName::ChevronRight,
+                true,
+                1,
+                b >= today,
+                cx,
+            ))
+            .child(
+                div()
+                    .pl(px(6.))
+                    .text_color(theme.muted_foreground)
+                    .child(basecamp::count(days as usize, "day", "days")),
+            )
+            .into_any_element()
+    }
+
+    /// What's running now and what needs the user, across every thread: a chip each, which
+    /// opens it.
+    fn live(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let ws = self.workspace.read(cx);
+        let own = |t: &&Thread| t.parent_id.is_none() && !t.editor_chat;
+        let running: Vec<Thread> = ws
+            .threads
+            .iter()
+            .filter(own)
+            .filter(|t| t.run_state == RunState::Working)
+            .cloned()
+            .collect();
+        let needs: Vec<Thread> = ws
+            .threads
+            .iter()
+            .filter(own)
+            .filter(|t| t.run_state == RunState::NeedsYou)
+            .cloned()
+            .collect();
+        let chip = |key: &str, t: &Thread, needs: bool, cx: &mut Context<Self>| {
+            let id = t.id.clone();
+            h_flex()
+                .id(SharedString::from(format!("basecamp-live-{key}-{}", t.id)))
+                .test_support()
+                .max_w(px(220.))
+                .h(px(24.))
+                .px(px(8.))
+                .gap(px(6.))
+                .rounded(px(radius::FULL))
+                .border_1()
+                .border_color(if needs {
+                    palette::needs_you(cx).opacity(0.5)
+                } else {
+                    theme.foreground.opacity(0.12)
+                })
+                .text_size(px(text::LABEL))
+                .cursor_pointer()
+                .hover(|s| s.bg(theme.list_hover))
+                .child(
+                    div()
+                        .flex_none()
+                        .size(px(6.))
+                        .rounded(px(radius::FULL))
+                        .bg(if needs {
+                            palette::needs_you(cx)
+                        } else {
+                            palette::working(cx).opacity(0.7)
+                        }),
+                )
+                .child(div().min_w_0().truncate().child(t.title.clone()))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let id = id.clone();
+                    this.workspace
+                        .update(cx, |ws, cx| ws.navigate(Route::Thread(id), cx))
+                }))
+        };
+        let label = |text: String, color: Hsla| {
+            div()
+                .flex_none()
+                .text_size(px(text::LABEL))
+                .font_medium()
+                .text_color(color)
+                .child(text)
+        };
+        let mut row = h_flex()
+            .id("basecamp-live")
+            .test_support()
+            .w_full()
+            .flex_wrap()
+            .gap(px(8.))
+            .py(px(10.))
+            .px(px(12.))
+            .rounded(px(radius::CARD))
+            .bg(theme.foreground.opacity(0.03));
+        row = row.child(label(
+            match running.len() {
+                0 => "Nothing running".to_string(),
+                n => format!("{} running now", n),
+            },
+            theme.foreground,
+        ));
+        for t in running.iter().take(4) {
+            row = row.child(chip("running", t, false, cx));
+        }
+        if running.len() > 4 {
+            row = row.child(label(
+                format!("+{}", running.len() - 4),
+                theme.muted_foreground,
+            ));
+        }
+        row = row.child(div().w(px(8.)));
+        row = row.child(label(
+            match needs.len() {
+                0 => "Nothing needs you".to_string(),
+                n => format!("{n} need{} you", if n == 1 { "s" } else { "" }),
+            },
+            if needs.is_empty() {
+                theme.muted_foreground
+            } else {
+                palette::needs_you_text(cx)
+            },
+        ));
+        for t in needs.iter().take(4) {
+            row = row.child(chip("needs", t, true, cx));
+        }
+        row.into_any_element()
     }
 
     /// "Needs you" (questions, approvals, plans, failures), then "Needs review" (finished
@@ -439,84 +811,165 @@ impl Basecamp {
             .into_any_element()
     }
 
-    /// The range's totals in a row of figures.
-    fn totals(&self, recap: &Recap, spend: &Spend, cx: &App) -> AnyElement {
-        let theme = cx.theme();
-        let line = theme.foreground.opacity(0.07);
-        // The tokens tile says what its figure counts (cache reads are in it) and how much of the
-        // work it covers: a short line under it, all of it in the tooltip.
-        let tokens_line = tokens_note(recap, during(recap.window.range));
-        let figures = [
-            ("Threads", recap.threads.to_string(), None, None),
-            ("Turns", recap.turns.to_string(), None, None),
-            (
-                "Tokens",
-                tokens_cell(recap.tokens.total()),
-                None,
-                Some(tokens_line),
-            ),
-            ("API cost", cost(spend), None, None),
-            (
-                "Failures",
-                recap.failed.to_string(),
-                (recap.failed > 0).then(|| palette::red(cx)),
-                None,
-            ),
-            ("Agent time", agent_time(recap.agent_secs), None, None),
-        ];
+    /// A figure on a tile: its label, its value, a line under it; a click lists the threads
+    /// behind it.
+    #[allow(clippy::too_many_arguments)]
+    fn tile(
+        &self,
+        id: impl Into<ElementId>,
+        label: &str,
+        value: String,
+        note: Option<String>,
+        color: Option<Hsla>,
+        click: Option<Click>,
+        tip: Option<SharedString>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme().clone();
+        v_flex()
+            .id(id.into())
+            .test_support()
+            .size_full()
+            .py(px(12.))
+            .px(px(14.))
+            .gap(px(4.))
+            .when_some(tip, |el, tip| el.tip(tip))
+            .when(click.is_some(), |el| {
+                el.cursor_pointer()
+                    .hover(|s| s.bg(theme.foreground.opacity(0.035)))
+            })
+            .child(
+                div()
+                    .text_size(px(text::LABEL))
+                    .text_color(theme.muted_foreground)
+                    .truncate()
+                    .child(label.to_string()),
+            )
+            .child(
+                div()
+                    .text_size(px(text::HEADING))
+                    .font_medium()
+                    .truncate()
+                    .when_some(color, |el, c| el.text_color(c))
+                    .child(value),
+            )
+            .children(note.map(|n| {
+                div()
+                    .text_size(px(text::LABEL))
+                    .text_color(theme.muted_foreground)
+                    .truncate()
+                    .child(n)
+            }))
+            .when_some(click, |el, click| {
+                el.on_click(cx.listener(move |this, _, _, cx| match &click {
+                    Click::Pick(pick, title) => this.show_threads(pick.clone(), title.clone(), cx),
+                    Click::PickIn(pick, title, range) => {
+                        this.show_threads_in(pick.clone(), title.clone(), *range, cx)
+                    }
+                    Click::Open(id) => {
+                        let id = id.clone();
+                        this.workspace
+                            .update(cx, |ws, cx| ws.navigate(Route::Thread(id), cx))
+                    }
+                }))
+            })
+            .into_any_element()
+    }
+
+    /// Tiles in a row between hairlines.
+    fn tiles(&self, id: &'static str, tiles: Vec<AnyElement>, cx: &App) -> AnyElement {
+        let line = cx.theme().foreground.opacity(0.07);
         h_flex()
-            .id("basecamp-totals")
+            .id(id)
             .test_support()
             .w_full()
+            .flex_wrap()
             .items_stretch()
             .border_t_1()
             .border_b_1()
             .border_color(line)
-            .children(
-                figures
-                    .into_iter()
-                    .enumerate()
-                    .map(|(i, (label, value, color, note))| {
-                        let tip = note.as_ref().map(|n| {
-                            SharedString::from(format!(
-                                "Input, output and cache tokens, as your agents reported them. {n}"
-                            ))
-                        });
-                        v_flex()
-                            .id(("basecamp-total", i))
-                            .test_support()
-                            .when_some(tip, |el, tip| el.tip(tip.clone()))
-                            .flex_1()
-                            .min_w_0()
-                            .py(px(12.))
-                            .px(px(14.))
-                            .gap(px(4.))
-                            .when(i > 0, |el| el.border_l_1().border_color(line))
-                            .child(
-                                div()
-                                    .text_size(px(text::LABEL))
-                                    .text_color(theme.muted_foreground)
-                                    .truncate()
-                                    .child(label),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(text::HEADING))
-                                    .font_medium()
-                                    .truncate()
-                                    .when_some(color, |el, c| el.text_color(c))
-                                    .child(value),
-                            )
-                            .children(note.map(|n| {
-                                div()
-                                    .text_size(px(text::LABEL))
-                                    .text_color(theme.muted_foreground)
-                                    .truncate()
-                                    .child(n)
-                            }))
-                    }),
-            )
+            .children(tiles.into_iter().enumerate().map(|(i, t)| {
+                div()
+                    .flex_1()
+                    .min_w(px(120.))
+                    .when(i > 0, |el| el.border_l_1().border_color(line))
+                    .child(t)
+            }))
             .into_any_element()
+    }
+
+    /// The range's totals in a row of figures.
+    fn totals(&self, recap: &Recap, spend: &Spend, cx: &mut Context<Self>) -> AnyElement {
+        // The tokens tile says what its figure counts (cache reads are in it) and how much of the
+        // work it covers: a short line under it, all of it in the tooltip.
+        let tokens_line = tokens_note(recap, during(recap.window.range));
+        let tip = SharedString::from(format!(
+            "Input, output and cache tokens, as your agents reported them. {tokens_line}"
+        ));
+        let when = during(recap.window.range);
+        let tiles = vec![
+            self.tile(
+                ("basecamp-total", 0usize),
+                "Threads",
+                recap.threads.to_string(),
+                None,
+                None,
+                Some(Click::Pick(Pick::All, format!("Threads {when}"))),
+                None,
+                cx,
+            ),
+            self.tile(
+                ("basecamp-total", 1usize),
+                "Turns",
+                recap.turns.to_string(),
+                None,
+                None,
+                Some(Click::Pick(Pick::All, format!("Turns {when}"))),
+                None,
+                cx,
+            ),
+            self.tile(
+                ("basecamp-total", 2usize),
+                "Tokens",
+                tokens_cell(recap.tokens.total()),
+                Some(tokens_line),
+                None,
+                Some(Click::Pick(Pick::All, format!("Tokens {when}"))),
+                Some(tip),
+                cx,
+            ),
+            self.tile(
+                ("basecamp-total", 3usize),
+                "API cost",
+                cost(spend),
+                None,
+                None,
+                Some(Click::Pick(Pick::All, format!("API cost {when}"))),
+                None,
+                cx,
+            ),
+            self.tile(
+                ("basecamp-total", 4usize),
+                "Failures",
+                recap.failed.to_string(),
+                None,
+                (recap.failed > 0).then(|| palette::red(cx)),
+                Some(Click::Pick(Pick::Failed, format!("Failed turns {when}"))),
+                None,
+                cx,
+            ),
+            self.tile(
+                ("basecamp-total", 5usize),
+                "Agent time",
+                agent_time(recap.agent_secs),
+                None,
+                None,
+                Some(Click::Pick(Pick::All, format!("Agent time {when}"))),
+                None,
+                cx,
+            ),
+        ];
+        self.tiles("basecamp-totals", tiles, cx)
     }
 
     /// How far the chart's entrance has played (1 at once without motion). It plays when the
@@ -528,7 +981,10 @@ impl Basecamp {
         }
         let now = crate::motion::now(cx);
         let since = window.use_keyed_state(
-            SharedString::from(format!("basecamp-chart-enter-{:?}", self.range)),
+            SharedString::from(format!(
+                "basecamp-chart-enter-{:?}-{:?}",
+                self.range, self.metric
+            )),
             cx,
             |_, _| now,
         );
@@ -540,32 +996,79 @@ impl Basecamp {
         t.min(1.)
     }
 
-    /// Turns over the range, a bar a stretch, with the stretch under the pointer spelled out. The
-    /// bars grow in one after another, as a visualization's do.
+    /// An agent's colour on this page (chart segments, legend, table bars): the chart's series
+    /// for the agents it draws apart, in order of agent time, the ink for the rest. The one place
+    /// it's decided: once trek-palette gives each agent a tint of its own, take it here, so an
+    /// agent keeps its colour whatever the range.
+    fn agent_color(chart: &Chart, agent: &AgentId, cx: &App) -> Hsla {
+        match chart.agents.iter().position(|a| a == agent) {
+            Some(i) => palette::series(i, cx),
+            None => cx.theme().foreground.opacity(0.35),
+        }
+    }
+
+    /// The range over time, a bar a stretch, each split by agent in the chart's series, measured
+    /// as the metric picked. The stretch under the pointer is spelled out; a click lists its
+    /// threads. The bars grow in one after another, as a visualization's do.
     fn chart(&self, chart: &Chart, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let enter = self.entrance(window, cx);
         let theme = cx.theme().clone();
-        let max = chart.bars.iter().map(|b| b.turns).max().unwrap_or(0);
-        let total: usize = chart.bars.iter().map(|b| b.turns).sum();
+        let metric = chart.measured(self.metric);
+        let max = chart.max(metric);
+        let total = chart.total(metric);
         let line = match self.hovered.and_then(|i| chart.bars.get(i)) {
-            Some(b) => b.line(),
-            None => format!("Turns per {}", chart.step.noun()),
+            Some(b) => b.detail(),
+            None => format!("{} per {}", metric.label(), chart.step.noun()),
         };
         let n = chart.bars.len();
         let gap = if n > 40 { 1. } else { 3. };
-        let bar_color = theme.foreground.opacity(0.42);
+        let colors: Vec<Hsla> = (0..chart.agents.len())
+            .map(|i| palette::series(i, cx))
+            .chain(chart.others.then(|| theme.foreground.opacity(0.35)))
+            .collect();
         let bars = chart
             .bars
             .iter()
             .enumerate()
             .map(|(i, b)| {
                 let hovered = self.hovered == Some(i);
+                let dim = self.hovered.is_some() && !hovered;
                 let grown = crate::visualization::arrive(enter, i, n);
-                let frac = if max > 0 {
-                    b.turns as f32 / max as f32 * grown
+                let value = b.value(metric);
+                let frac = if max > 0. {
+                    (value / max) as f32 * grown
                 } else {
                     0.
                 };
+                let (pick, title) = (
+                    Pick::Span {
+                        from: b.start,
+                        to: b.end,
+                    },
+                    b.label.clone(),
+                );
+                // Bottom up: the first agent at the foot.
+                let segments: Vec<AnyElement> = b
+                    .segments
+                    .iter()
+                    .enumerate()
+                    .rev()
+                    .filter(|(_, s)| s.value(metric) > 0.)
+                    .map(|(k, s)| {
+                        div()
+                            .w_full()
+                            .h(relative(
+                                (s.value(metric) / value.max(f64::MIN_POSITIVE)) as f32,
+                            ))
+                            .min_h(px(1.))
+                            .bg(colors
+                                .get(k)
+                                .copied()
+                                .unwrap_or(theme.foreground.opacity(0.35))
+                                .opacity(if dim { 0.45 } else { 1. }))
+                            .into_any_element()
+                    })
+                    .collect();
                 div()
                     .id(("basecamp-bar", i))
                     .test_support()
@@ -576,6 +1079,7 @@ impl Basecamp {
                     .flex_col()
                     .justify_end()
                     .items_center()
+                    .cursor_pointer()
                     .when(hovered, |el| el.bg(theme.foreground.opacity(0.04)))
                     .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                         let next = if *hovered {
@@ -588,22 +1092,23 @@ impl Basecamp {
                             cx.notify();
                         }
                     }))
-                    .when(b.turns > 0, |el| {
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.show_threads(pick.clone(), title.clone(), cx)
+                    }))
+                    .when(value > 0., |el| {
                         el.child(
-                            div()
+                            v_flex()
                                 .id(("basecamp-bar-fill", i))
                                 .test_support()
                                 .w_full()
                                 .max_w(px(MAX_BAR))
                                 .h(relative(frac))
                                 .min_h(px(2. * grown))
+                                .justify_end()
+                                .overflow_hidden()
                                 // scale: ok, a chart's bar
-                                .rounded(px(1.5))
-                                .bg(if hovered {
-                                    theme.foreground.opacity(0.8)
-                                } else {
-                                    bar_color
-                                }),
+                                .rounded_t(px(2.))
+                                .children(segments),
                         )
                     })
             })
@@ -623,8 +1128,49 @@ impl Basecamp {
                     })
             })
             .collect::<Vec<_>>();
+        let this = cx.entity().downgrade();
+        let legend = chart
+            .agents
+            .iter()
+            .enumerate()
+            .map(|(i, a)| (colors[i], a.display_name()))
+            .chain(
+                chart
+                    .others
+                    .then(|| (theme.foreground.opacity(0.35), "Others".to_string())),
+            )
+            .map(|(c, name)| {
+                h_flex()
+                    .gap(px(6.))
+                    .child(
+                        div()
+                            .size(px(8.))
+                            // scale: ok, a legend's swatch
+                            .rounded(px(2.))
+                            .bg(c),
+                    )
+                    .child(name)
+            });
         v_flex()
-            .gap(px(8.))
+            .id("basecamp-trend")
+            .test_support()
+            .gap(px(10.))
+            .child(
+                h_flex()
+                    .gap(px(12.))
+                    .flex_wrap()
+                    .child(section_title("Over time", None, cx))
+                    .child(div().flex_1())
+                    .child(ui::segmented(
+                        "basecamp-metric",
+                        Metric::ALL.iter().map(|m| (*m, m.label())).collect(),
+                        metric,
+                        move |m, _, cx| {
+                            let _ = this.update(cx, |this, cx| this.set_metric(m, cx));
+                        },
+                        cx,
+                    )),
+            )
             .child(
                 h_flex()
                     .text_size(px(text::BODY))
@@ -636,11 +1182,7 @@ impl Basecamp {
                             .text_color(theme.muted_foreground)
                             .child(line),
                     )
-                    .child(
-                        div()
-                            .text_color(theme.muted_foreground)
-                            .child(basecamp::count(total, "turn", "turns")),
-                    ),
+                    .child(div().font_medium().child(metric_value(metric, total))),
             )
             .child(
                 h_flex()
@@ -662,21 +1204,37 @@ impl Basecamp {
                     .text_color(theme.muted_foreground)
                     .children(labels),
             )
+            .child(
+                h_flex()
+                    .flex_wrap()
+                    .gap(px(14.))
+                    .text_size(px(text::LABEL))
+                    .text_color(theme.muted_foreground)
+                    .children(legend),
+            )
             .into_any_element()
     }
 
-    /// A table of `rows` under `title`: the name, then threads, turns, tokens, cost and failures.
+    /// A project's colour on this page (its table bar): the ink for now. The one place it's
+    /// decided: once trek-palette gives each project a tint of its own, take it here.
+    fn project_color(_project: Option<&str>, cx: &App) -> Hsla {
+        cx.theme().foreground.opacity(0.45)
+    }
+
+    /// A table of `rows` under `title`: the name with a bar for its share of the agent time
+    /// (else the tokens), then threads, turns, agent time, tokens, cost and failures. A click on
+    /// a row lists its threads.
     fn table(
         &self,
         id: &'static str,
         title: &'static str,
         name: &'static str,
         rows: &[Row],
-        cx: &App,
+        chart: &Chart,
+        cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme();
+        let theme = cx.theme().clone();
         let line = theme.foreground.opacity(0.07);
-        let ws = self.workspace.read(cx);
         let number = |text: String| {
             div()
                 .w(px(NUMBER_WIDTH))
@@ -695,51 +1253,916 @@ impl Basecamp {
             .border_color(line)
             .child(div().flex_1().min_w(px(NAME_MIN_WIDTH)).child(name))
             .children(
-                ["Threads", "Turns", "Tokens", "API cost", "Failures"]
-                    .map(|h| number(h.to_string())),
+                [
+                    "Threads",
+                    "Turns",
+                    "Agent time",
+                    "Tokens",
+                    "API cost",
+                    "Failures",
+                ]
+                .map(|h| number(h.to_string())),
             );
-        let body = rows.iter().enumerate().map(|(i, r)| {
-            let badge = match (&r.agent, &r.project) {
-                (Some(agent), _) => Some(ui::agent_logo(agent, px(14.), cx)),
-                (None, Some(id)) => {
-                    let look = ws
-                        .project(id)
-                        .map(|p| ws.project_look(&p.path))
-                        .unwrap_or_default();
-                    Some(ui::project_badge(&r.label, &look, cx))
-                }
-                (None, None) => None,
-            };
-            h_flex()
-                .id((id, i))
-                .test_support()
-                .h(px(32.))
-                .px(px(8.))
-                .text_size(px(text::BODY))
-                .border_b_1()
-                .border_color(line)
-                .child(
-                    h_flex()
-                        .id(SharedString::from(format!("{id}-name-{i}")))
-                        .test_support()
-                        .flex_1()
-                        .min_w(px(NAME_MIN_WIDTH))
-                        .gap(px(8.))
-                        .children(badge)
-                        .child(div().min_w_0().truncate().child(r.label.clone())),
-                )
-                .child(number(r.threads.to_string()))
-                .child(number(r.turns.to_string()))
-                .child(number(tokens_cell(r.tokens)))
-                .child(number(cost(&r.spend)))
-                .child(
-                    number(r.failed.to_string())
-                        .when(r.failed > 0, |el| el.text_color(palette::red(cx))),
-                )
-        });
+        let by_time = rows.iter().any(|r| r.agent_secs > 0);
+        let most = rows
+            .iter()
+            .map(|r| if by_time { r.agent_secs } else { r.tokens })
+            .max()
+            .unwrap_or(0)
+            .max(1);
+        let when = during(self.range);
+        let body: Vec<AnyElement> = rows
+            .iter()
+            .enumerate()
+            .map(|(i, r)| {
+                let ws = self.workspace.read(cx);
+                let badge = match (&r.agent, &r.project) {
+                    (Some(agent), _) => Some(ui::agent_logo(agent, px(14.), cx)),
+                    (None, Some(id)) => {
+                        let look = ws
+                            .project(id)
+                            .map(|p| ws.project_look(&p.path))
+                            .unwrap_or_default();
+                        Some(ui::project_badge(&r.label, &look, cx))
+                    }
+                    (None, None) => None,
+                };
+                let share = (if by_time { r.agent_secs } else { r.tokens }) as f32 / most as f32;
+                let color = match &r.agent {
+                    Some(a) => Self::agent_color(chart, a, cx),
+                    None => Self::project_color(r.project.as_deref(), cx),
+                };
+                let pick = match (id, &r.agent) {
+                    ("basecamp-agent", Some(a)) => Pick::Agent(a.clone()),
+                    ("basecamp-model", Some(a)) => Pick::Model {
+                        agent: a.clone(),
+                        model: r.model.clone(),
+                    },
+                    _ => Pick::Project(r.project.clone()),
+                };
+                let title = format!("{} {when}", r.label);
+                h_flex()
+                    .id((id, i))
+                    .test_support()
+                    .h(px(36.))
+                    .px(px(8.))
+                    .text_size(px(text::BODY))
+                    .border_b_1()
+                    .border_color(line)
+                    .cursor_pointer()
+                    .hover(|s| s.bg(theme.list_hover))
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w(px(NAME_MIN_WIDTH))
+                            .gap(px(4.))
+                            .child(
+                                h_flex()
+                                    .id(SharedString::from(format!("{id}-name-{i}")))
+                                    .test_support()
+                                    .gap(px(8.))
+                                    .children(badge)
+                                    .child(div().min_w_0().truncate().child(r.label.clone())),
+                            )
+                            .child(
+                                div()
+                                    .w_full()
+                                    .max_w(px(220.))
+                                    .h(px(3.))
+                                    .rounded(px(radius::FULL))
+                                    .bg(theme.foreground.opacity(0.06))
+                                    .child(
+                                        div()
+                                            .h_full()
+                                            .w(relative(share.clamp(0., 1.)))
+                                            .rounded(px(radius::FULL))
+                                            .bg(color),
+                                    ),
+                            ),
+                    )
+                    .child(number(r.threads.to_string()))
+                    .child(number(r.turns.to_string()))
+                    .child(number(if r.agent_secs > 0 {
+                        agent_time(r.agent_secs)
+                    } else {
+                        "—".to_string()
+                    }))
+                    .child(number(tokens_cell(r.tokens)))
+                    .child(number(cost(&r.spend)))
+                    .child(
+                        number(r.failed.to_string())
+                            .when(r.failed > 0, |el| el.text_color(palette::red(cx))),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.show_threads(pick.clone(), title.clone(), cx)
+                    }))
+                    .into_any_element()
+            })
+            .collect();
         v_flex()
             .child(section_title(title, None, cx))
             .child(v_flex().child(header).children(body))
+            .into_any_element()
+    }
+
+    /// This Mac's numbers, then each paired machine's threads active in the range (their numbers
+    /// stay on the machine).
+    fn machines(&self, s: &Summary, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let theme = cx.theme().clone();
+        let window = s.recap.window;
+        let others: Vec<(String, usize, usize, bool)> = self
+            .workspace
+            .read(cx)
+            .machines
+            .list
+            .iter()
+            .map(|m| {
+                let active = m
+                    .threads
+                    .iter()
+                    .filter(|t| t.parent_id.is_none() && window.contains(t.updated_at))
+                    .count();
+                let running = m
+                    .threads
+                    .iter()
+                    .filter(|t| t.run_state == RunState::Working)
+                    .count();
+                (m.entry.name.clone(), active, running, m.reachable())
+            })
+            .collect();
+        if others.is_empty() {
+            return None;
+        }
+        let line = theme.foreground.opacity(0.07);
+        let row = |i: usize, name: String, figure: String, note: String| {
+            h_flex()
+                .id(("basecamp-machine", i))
+                .test_support()
+                .h(px(32.))
+                .px(px(8.))
+                .gap(px(10.))
+                .text_size(px(text::BODY))
+                .border_b_1()
+                .border_color(line)
+                .child(div().flex_1().min_w_0().truncate().child(name))
+                .child(
+                    div()
+                        .text_size(px(text::LABEL))
+                        .text_color(theme.muted_foreground)
+                        .child(note),
+                )
+                .child(div().min_w(px(NUMBER_WIDTH)).text_right().child(figure))
+        };
+        let when = during(self.range);
+        let mut list = v_flex().border_t_1().border_color(line).child(
+            row(
+                0,
+                "This Mac".into(),
+                agent_time(s.recap.agent_secs),
+                basecamp::count(s.recap.threads, "thread", "threads"),
+            )
+            .cursor_pointer()
+            .hover(|el| el.bg(theme.list_hover))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.show_threads(Pick::All, format!("This Mac {when}"), cx)
+            })),
+        );
+        for (i, (name, active, running, up)) in others.into_iter().enumerate() {
+            let note = if up {
+                format!("{} running", running)
+            } else {
+                "Offline".to_string()
+            };
+            list = list.child(
+                row(
+                    i + 1,
+                    name,
+                    basecamp::count(active, "thread", "threads"),
+                    note,
+                )
+                .tip("Its numbers stay on that machine: open its Basecamp there"),
+            );
+        }
+        Some(
+            v_flex()
+                .child(section_title("Machines", None, cx))
+                .child(list)
+                .into_any_element(),
+        )
+    }
+
+    /// The threads that took the longest and the ones that cost the most, side by side.
+    fn top_threads(&self, i: &Insights, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let line = theme.foreground.opacity(0.07);
+        let list = |key: &'static str,
+                    title: &'static str,
+                    rows: &[insights::ThreadFigure],
+                    figure: &dyn Fn(&insights::ThreadFigure) -> String,
+                    cx: &mut Context<Self>| {
+            let body: Vec<AnyElement> = rows
+                .iter()
+                .enumerate()
+                .map(|(n, r)| {
+                    let id = r.id.clone();
+                    h_flex()
+                        .id((key, n))
+                        .test_support()
+                        .h(px(32.))
+                        .px(px(8.))
+                        .gap(px(8.))
+                        .text_size(px(text::BODY))
+                        .border_b_1()
+                        .border_color(line)
+                        .cursor_pointer()
+                        .hover(|s| s.bg(theme.list_hover))
+                        .child(ui::agent_logo(&r.agent, px(14.), cx))
+                        .child(div().flex_1().min_w_0().truncate().child(r.title.clone()))
+                        .children(r.project.clone().map(|p| {
+                            div()
+                                .max_w(px(120.))
+                                .flex_none()
+                                .truncate()
+                                .text_size(px(text::LABEL))
+                                .text_color(theme.muted_foreground)
+                                .child(p)
+                        }))
+                        .child(div().flex_none().font_medium().child(figure(r)))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let id = id.clone();
+                            this.workspace
+                                .update(cx, |ws, cx| ws.navigate(Route::Thread(id), cx))
+                        }))
+                        .into_any_element()
+                })
+                .collect();
+            v_flex()
+                .flex_1()
+                .min_w(px(300.))
+                .child(section_title(title, None, cx))
+                .child(v_flex().border_t_1().border_color(line).children(body))
+                .when(rows.is_empty(), |el| {
+                    el.child(
+                        div()
+                            .py(px(6.))
+                            .text_size(px(text::BODY))
+                            .text_color(theme.muted_foreground)
+                            .child("Nothing yet."),
+                    )
+                })
+        };
+        h_flex()
+            .id("basecamp-top")
+            .test_support()
+            .w_full()
+            .flex_wrap()
+            .items_start()
+            .gap(px(28.))
+            .child(list(
+                "basecamp-top-time",
+                "Longest running threads",
+                &i.top_by_time,
+                &|r| agent_time(r.agent_secs),
+                cx,
+            ))
+            .child(list(
+                "basecamp-top-cost",
+                "Most expensive threads",
+                &i.top_by_cost,
+                &|r| crate::cost::usd(r.usd),
+                cx,
+            ))
+            .into_any_element()
+    }
+
+    /// How the work went: the turns' outcomes as one bar, figures about the turns and their
+    /// changes, and the tool calls by kind.
+    fn work(&self, i: &Insights, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let when = during(self.range);
+        let turns = i.turns().max(1) as f32;
+        let parts = [
+            (
+                "finished",
+                "Finished",
+                i.finished,
+                palette::series(2, cx),
+                Pick::Finished,
+            ),
+            ("failed", "Failed", i.failed, palette::red(cx), Pick::Failed),
+            (
+                "stopped",
+                "Stopped",
+                i.stopped,
+                theme.foreground.opacity(0.35),
+                Pick::Stopped,
+            ),
+        ];
+        let bar = h_flex()
+            .id("basecamp-outcomes-bar")
+            .test_support()
+            .w_full()
+            .h(px(10.))
+            .gap(px(2.))
+            .rounded(px(radius::FULL))
+            .overflow_hidden()
+            .bg(theme.foreground.opacity(0.06))
+            .children(
+                parts
+                    .iter()
+                    .filter(|p| p.2 > 0)
+                    .map(|p| div().h_full().w(relative(p.2 as f32 / turns)).bg(p.3)),
+            );
+        let legend = h_flex().flex_wrap().gap(px(16.)).children(parts.iter().map(
+            |(key, label, n, color, pick)| {
+                let (pick, title) = (pick.clone(), format!("{label} turns {when}"));
+                h_flex()
+                    .id(SharedString::from(format!("basecamp-outcome-{key}")))
+                    .test_support()
+                    .gap(px(6.))
+                    .text_size(px(text::BODY))
+                    .cursor_pointer()
+                    .hover(|s| s.text_color(theme.foreground))
+                    .child(div().size(px(8.)).rounded(px(radius::FULL)).bg(*color))
+                    .child(div().text_color(theme.muted_foreground).child(*label))
+                    .child(div().font_medium().child(n.to_string()))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.show_threads(pick.clone(), title.clone(), cx)
+                    }))
+            },
+        ));
+        let longest = i.longest.clone();
+        let tiles = vec![
+            self.tile(
+                ("basecamp-work", 0usize),
+                "Average turn",
+                if i.turns() > 0 {
+                    agent_time(i.average_turn_secs())
+                } else {
+                    "—".into()
+                },
+                Some(basecamp::count(i.turns(), "turn", "turns")),
+                None,
+                Some(Click::Pick(Pick::All, format!("Turns {when}"))),
+                None,
+                cx,
+            ),
+            self.tile(
+                ("basecamp-work", 1usize),
+                "Longest turn",
+                longest
+                    .as_ref()
+                    .map_or("—".into(), |(secs, _)| agent_time(*secs as u64)),
+                None,
+                None,
+                longest.map(|(_, id)| Click::Open(id)),
+                Some("Opens its thread".into()),
+                cx,
+            ),
+            self.tile(
+                ("basecamp-work", 2usize),
+                "Sub-agents",
+                i.sub_agents.to_string(),
+                None,
+                None,
+                Some(Click::Pick(Pick::SubAgents, format!("Sub-agents {when}"))),
+                None,
+                cx,
+            ),
+            self.tile(
+                ("basecamp-work", 3usize),
+                "Files changed",
+                i.files.to_string(),
+                Some(format!("+{} −{}", i.lines_added, i.lines_removed)),
+                None,
+                Some(Click::Pick(Pick::Lines, format!("Lines changed {when}"))),
+                Some("Files the agents' edits touched in Trek's threads, and the lines they added and removed".into()),
+                cx,
+            ),
+            self.tile(
+                ("basecamp-work", 4usize),
+                "Pull requests",
+                i.prs_opened.to_string(),
+                Some(format!("{} merged", i.prs_merged)),
+                None,
+                Some(Click::Pick(Pick::PrsOpened, format!("Pull requests opened {when}"))),
+                Some("Opened from Trek's pull request cards, and how many of them merged".into()),
+                cx,
+            ),
+        ];
+        // The tool calls by kind, most first.
+        let mut kinds: Vec<(ToolKind, usize)> = ToolKind::ALL
+            .iter()
+            .map(|k| (*k, i.tool_count(*k)))
+            .filter(|(_, n)| *n > 0)
+            .collect();
+        kinds.sort_by_key(|k| std::cmp::Reverse(k.1));
+        let most = kinds.first().map_or(1, |k| k.1).max(1);
+        let tools = kinds.into_iter().enumerate().map(|(n, (kind, count))| {
+            let title = format!("{} {when}", kind.label());
+            h_flex()
+                .id(("basecamp-tool", n))
+                .test_support()
+                .h(px(24.))
+                .gap(px(10.))
+                .text_size(px(text::BODY))
+                .cursor_pointer()
+                .hover(|s| s.bg(theme.list_hover))
+                .child(div().w(px(110.)).flex_none().truncate().child(kind.label()))
+                .child(
+                    div().flex_1().h(px(8.)).child(
+                        div()
+                            .h_full()
+                            .w(relative(count as f32 / most as f32))
+                            .min_w(px(2.))
+                            // scale: ok, a chart's bar
+                            .rounded(px(2.))
+                            .bg(palette::series(3, cx)),
+                    ),
+                )
+                .child(
+                    div()
+                        .w(px(56.))
+                        .text_right()
+                        .font_medium()
+                        .child(count.to_string()),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.show_threads(Pick::Tool(kind), title.clone(), cx)
+                }))
+        });
+        let tool_note = match (i.tools_failed, i.tools_denied) {
+            (0, 0) => basecamp::count(i.tool_calls(), "call", "calls"),
+            (f, d) => format!(
+                "{} · {f} failed · {d} denied",
+                basecamp::count(i.tool_calls(), "call", "calls")
+            ),
+        };
+        v_flex()
+            .id("basecamp-work")
+            .test_support()
+            .gap(px(14.))
+            .child(section_title("How the work went", None, cx))
+            .child(bar)
+            .child(legend)
+            .child(self.tiles("basecamp-work-tiles", tiles, cx))
+            .child(
+                v_flex()
+                    .id("basecamp-tools")
+                    .test_support()
+                    .gap(px(2.))
+                    .child(
+                        h_flex()
+                            .text_size(px(text::BODY))
+                            .child(div().font_medium().child("Tool calls"))
+                            .child(div().flex_1())
+                            .child(
+                                div()
+                                    .text_size(px(text::LABEL))
+                                    .text_color(theme.muted_foreground)
+                                    .child(tool_note),
+                            ),
+                    )
+                    .children(tools),
+            )
+            .into_any_element()
+    }
+
+    /// The user and the agents: how long agents waited on them, approvals, when they work, and
+    /// days in a row.
+    fn together(&self, s: &Summary, cx: &mut Context<Self>) -> AnyElement {
+        let i = &s.insights;
+        let w = &i.waits;
+        let when = during(self.range);
+        let wait = |ms: i64| {
+            if w.count == 0 {
+                "—".to_string()
+            } else {
+                waited(ms)
+            }
+        };
+        let tiles = vec![
+            self.tile(
+                ("basecamp-you", 0usize),
+                "Waited on you",
+                wait(w.median_ms),
+                Some(format!("median of {}", basecamp::count(w.count, "ask", "asks"))),
+                None,
+                Some(Click::Pick(Pick::Waited, format!("Waited on you {when}"))),
+                Some("From an agent asking (an approval, a question, a plan, a secret) to your answer".into()),
+                cx,
+            ),
+            self.tile(
+                ("basecamp-you", 1usize),
+                "Average wait",
+                wait(w.average_ms()),
+                Some(format!("longest {}", wait(w.longest_ms))),
+                None,
+                Some(Click::Pick(Pick::Waited, format!("Waited on you {when}"))),
+                None,
+                cx,
+            ),
+            self.tile(
+                ("basecamp-you", 2usize),
+                "Approvals",
+                w.approvals.to_string(),
+                Some(format!("{} allowed · {} denied", w.allowed, w.denied)),
+                None,
+                Some(Click::Pick(Pick::Approvals, format!("Approvals {when}"))),
+                None,
+                cx,
+            ),
+            self.tile(
+                ("basecamp-you", 3usize),
+                "Streak",
+                basecamp::count(s.streaks.current, "day", "days"),
+                Some(format!(
+                    "longest {}",
+                    basecamp::count(s.streaks.longest, "day", "days")
+                )),
+                None,
+                s.streaks.current_from.map(|from| {
+                    let (a, b) = day_span(from, s.streaks.current);
+                    Click::PickIn(
+                        Pick::Span { from: a, to: b },
+                        "Your current streak".into(),
+                        Range::All,
+                    )
+                }),
+                Some("Days in a row with a prompt or a turn".into()),
+                cx,
+            ),
+            self.tile(
+                ("basecamp-you", 4usize),
+                "Active days",
+                i.active_days.to_string(),
+                Some(when.to_string()),
+                None,
+                Some(Click::Pick(Pick::All, format!("Threads {when}"))),
+                None,
+                cx,
+            ),
+        ];
+        v_flex()
+            .id("basecamp-together")
+            .test_support()
+            .gap(px(14.))
+            .child(section_title("You and your agents", None, cx))
+            .child(self.tiles("basecamp-you-tiles", tiles, cx))
+            .child(self.heatmap(i, cx))
+            .into_any_element()
+    }
+
+    /// When the user works: prompts by weekday and hour, deeper for more. A click on an hour
+    /// lists its threads.
+    fn heatmap(&self, i: &Insights, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let max = i.heat_max().max(1) as f32;
+        let hue = palette::series(0, cx);
+        let days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+        let when = during(self.range);
+        let rows = (0..7).map(|d| {
+            h_flex()
+                .gap(px(2.))
+                .child(
+                    div()
+                        .w(px(32.))
+                        .flex_none()
+                        .text_size(px(text::META))
+                        .text_color(theme.muted_foreground)
+                        .child(days[d]),
+                )
+                .children((0..24).map(|h| {
+                    let n = i.heatmap[d][h];
+                    let tip = SharedString::from(format!(
+                        "{} {} · {}",
+                        days[d],
+                        hour_name(h as u32),
+                        basecamp::count(n as usize, "prompt", "prompts")
+                    ));
+                    let title = format!("{} {} {when}", days[d], hour_name(h as u32));
+                    div()
+                        .id(("basecamp-heat", d * 24 + h))
+                        .test_support()
+                        .flex_1()
+                        .min_w(px(6.))
+                        .max_w(px(HEAT_CELL * 2.))
+                        .h(px(HEAT_CELL))
+                        // scale: ok, a heatmap's cell
+                        .rounded(px(2.))
+                        .bg(if n == 0 {
+                            theme.foreground.opacity(0.05)
+                        } else {
+                            hue.opacity(0.22 + 0.78 * (n as f32 / max))
+                        })
+                        .tip(tip)
+                        .when(n > 0, |el| {
+                            el.cursor_pointer()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.show_threads(
+                                        Pick::Hour {
+                                            weekday: d as u8,
+                                            hour: h as u8,
+                                        },
+                                        title.clone(),
+                                        cx,
+                                    )
+                                }))
+                        })
+                }))
+        });
+        let axis = h_flex()
+            .gap(px(2.))
+            .text_size(px(text::META))
+            .text_color(theme.muted_foreground)
+            .child(div().w(px(32.)).flex_none())
+            .children((0..24).map(|h| {
+                div()
+                    .flex_1()
+                    .min_w(px(6.))
+                    .max_w(px(HEAT_CELL * 2.))
+                    .when(h % 6 == 0, |el| {
+                        el.child(div().whitespace_nowrap().child(hour_name(h)))
+                    })
+            }));
+        v_flex()
+            .id("basecamp-heatmap")
+            .test_support()
+            .gap(px(2.))
+            .child(
+                div()
+                    .pb(px(4.))
+                    .text_size(px(text::BODY))
+                    .font_medium()
+                    .child("When you work"),
+            )
+            .children(rows)
+            .child(axis)
+            .into_any_element()
+    }
+
+    /// Each signed-in plan's windows as the agent last reported them (how much is used, when it
+    /// resets), and how much of the range's tokens were read from a cache.
+    fn plans(&self, i: &Insights, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let ws = self.workspace.read(cx);
+        let shown: Vec<String> = ws.usage_shown().iter().map(AgentId::key).collect();
+        let mut agents: Vec<(String, trek_agents::AgentStatus)> = ws
+            .agent_status
+            .iter()
+            .filter(|(k, s)| !s.limits.is_empty() && shown.contains(k))
+            .map(|(k, s)| (k.clone(), s.clone()))
+            .collect();
+        agents.sort_by(|a, b| a.0.cmp(&b.0));
+        let line = theme.foreground.opacity(0.07);
+        let cards = agents.into_iter().enumerate().map(|(n, (key, status))| {
+            let agent = AgentId::from_key(&key);
+            let name = status.plan.clone().unwrap_or_else(|| agent.display_name());
+            v_flex()
+                .id(("basecamp-plan", n))
+                .test_support()
+                .flex_1()
+                .min_w(px(260.))
+                .p(px(12.))
+                .gap(px(8.))
+                .rounded(px(radius::CARD))
+                .border_1()
+                .border_color(line)
+                .child(
+                    h_flex()
+                        .gap(px(8.))
+                        .text_size(px(text::BODY))
+                        .font_medium()
+                        .child(ui::agent_logo(&agent, px(14.), cx))
+                        .child(name),
+                )
+                .children(status.limits.iter().map(|l| {
+                    let used = l.percent.clamp(0., 100.);
+                    let resets = l
+                        .resets_at
+                        .map(|at| format!(" · resets {}", crate::time::until(at)))
+                        .unwrap_or_default();
+                    v_flex()
+                        .gap(px(4.))
+                        .child(
+                            h_flex()
+                                .text_size(px(text::LABEL))
+                                .child(div().flex_1().truncate().child(l.label.clone()))
+                                .child(
+                                    div()
+                                        .text_color(theme.muted_foreground)
+                                        .child(format!("{used:.0}% used{resets}")),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .w_full()
+                                .h(px(6.))
+                                .rounded(px(radius::FULL))
+                                .bg(theme.foreground.opacity(0.07))
+                                .child(
+                                    div()
+                                        .h_full()
+                                        .w(relative(used / 100.))
+                                        .rounded(px(radius::FULL))
+                                        .bg(theme.foreground.opacity(0.7)),
+                                ),
+                        )
+                }))
+        });
+        let cards: Vec<_> = cards.collect();
+        let when = during(self.range);
+        let cache = self.tile(
+            "basecamp-cache",
+            "Read from cache",
+            i.cache_share().map_or("—".into(), |p| format!("{p:.0}%")),
+            Some(format!(
+                "{} of {} tokens",
+                fmt_tokens(i.cache_read),
+                fmt_tokens(i.tokens)
+            )),
+            None,
+            Some(Click::Pick(Pick::Cached, format!("Cache reads {when}"))),
+            Some(
+                "Cache reads are billed at a fraction of fresh input: a high share is cheap work"
+                    .into(),
+            ),
+            cx,
+        );
+        let cache = div()
+            .flex_none()
+            .min_w(px(180.))
+            .rounded(px(radius::CARD))
+            .border_1()
+            .border_color(line)
+            .child(cache);
+        let none = cards.is_empty();
+        v_flex()
+            .id("basecamp-plans")
+            .test_support()
+            .gap(px(10.))
+            .child(section_title("Plans and limits", None, cx))
+            .child(
+                h_flex()
+                    .w_full()
+                    .flex_wrap()
+                    .items_start()
+                    .gap(px(12.))
+                    .children(cards)
+                    .child(cache),
+            )
+            .when(none, |el| {
+                el.child(
+                    div()
+                        .text_size(px(text::LABEL))
+                        .text_color(theme.muted_foreground)
+                        .child("No signed-in plan has reported its limits yet (Claude Code and Codex do once they've run)."),
+                )
+            })
+            .into_any_element()
+    }
+
+    /// The threads behind the figure clicked, over the page's right side.
+    fn drawer(&self, p: &Picking, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let line = theme.foreground.opacity(0.07);
+        let body: AnyElement = match &p.found {
+            None => div()
+                .p(px(16.))
+                .text_size(px(text::BODY))
+                .text_color(theme.muted_foreground)
+                .child("Finding the threads…")
+                .into_any_element(),
+            Some(found) if found.is_empty() => div()
+                .p(px(16.))
+                .text_size(px(text::BODY))
+                .text_color(theme.muted_foreground)
+                .child("No threads.")
+                .into_any_element(),
+            Some(found) => v_flex()
+                .children(found.iter().enumerate().map(|(n, t)| {
+                    let id = t.id.clone();
+                    let mut figures = vec![];
+                    if t.agent_secs > 0 {
+                        figures.push(agent_time(t.agent_secs));
+                    }
+                    if t.usd > 0. {
+                        figures.push(crate::cost::usd(t.usd));
+                    }
+                    h_flex()
+                        .id(("basecamp-picked", n))
+                        .test_support()
+                        .px(px(16.))
+                        .py(px(8.))
+                        .gap(px(10.))
+                        .border_b_1()
+                        .border_color(line)
+                        .cursor_pointer()
+                        .hover(|s| s.bg(theme.list_hover))
+                        .child(ui::agent_logo(&t.agent, px(14.), cx))
+                        .child(
+                            v_flex()
+                                .flex_1()
+                                .min_w_0()
+                                .child(
+                                    div()
+                                        .text_size(px(text::BODY))
+                                        .truncate()
+                                        .child(t.title.clone()),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(text::LABEL))
+                                        .text_color(theme.muted_foreground)
+                                        .truncate()
+                                        .child(
+                                            [
+                                                t.project.clone(),
+                                                t.sub_agent.then(|| "Sub-agent".to_string()),
+                                                Some(basecamp::count(t.turns, "turn", "turns")),
+                                            ]
+                                            .into_iter()
+                                            .flatten()
+                                            .collect::<Vec<_>>()
+                                            .join(" · "),
+                                        ),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .flex_none()
+                                .text_size(px(text::LABEL))
+                                .text_right()
+                                .child(figures.join(" · ")),
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let id = id.clone();
+                            this.workspace
+                                .update(cx, |ws, cx| ws.navigate(Route::Thread(id), cx))
+                        }))
+                }))
+                .into_any_element(),
+        };
+        let count = p
+            .found
+            .as_ref()
+            .map(|f| basecamp::count(f.len(), "thread", "threads"));
+        v_flex()
+            .id("basecamp-drawer")
+            .test_support()
+            .absolute()
+            .top_0()
+            .right_0()
+            .bottom_0()
+            .w(px(DRAWER_WIDTH))
+            .max_w_full()
+            .bg(theme.background)
+            .border_l_1()
+            .border_color(theme.border)
+            .shadow_lg()
+            .occlude()
+            .child(
+                h_flex()
+                    .px(px(16.))
+                    .py(px(12.))
+                    .gap(px(8.))
+                    .border_b_1()
+                    .border_color(line)
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .text_size(px(text::TITLE))
+                                    .font_medium()
+                                    .truncate()
+                                    .child(p.title.clone()),
+                            )
+                            .children(count.map(|c| {
+                                div()
+                                    .text_size(px(text::LABEL))
+                                    .text_color(theme.muted_foreground)
+                                    .child(c)
+                            })),
+                    )
+                    .child(
+                        Button::new("basecamp-drawer-close")
+                            .ghost()
+                            .small()
+                            .icon(IconName::Close)
+                            .tooltip("Close")
+                            .on_click(cx.listener(|this, _, _, cx| this.close_threads(cx))),
+                    ),
+            )
+            .child(
+                div()
+                    .id("basecamp-drawer-list")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(body),
+            )
             .into_any_element()
     }
 
@@ -788,7 +2211,9 @@ impl Basecamp {
         let text = match self.range {
             Range::Today => "No activity today.",
             Range::Week => "No activity this week.",
+            Range::Month => "No activity this month.",
             Range::All => "No activity yet.",
+            Range::Custom { .. } => "No activity on these days.",
         };
         h_flex()
             .id("basecamp-empty")
@@ -834,12 +2259,28 @@ impl Render for Basecamp {
         let unread = review.iter().any(Thread::is_unseen);
         let summary = self.shown().cloned();
         let activity: Vec<AnyElement> = match summary.as_deref() {
-            Some(s) if !s.recap.is_empty() => vec![
-                self.totals(&s.recap, &s.spend, cx),
-                self.chart(&s.chart, window, cx),
-                self.table("basecamp-project", "Projects", "Project", &s.projects, cx),
-                self.table("basecamp-model", "Models", "Model", &s.models, cx),
-            ],
+            Some(s) if !s.recap.is_empty() => {
+                let mut out = vec![
+                    self.totals(&s.recap, &s.spend, cx),
+                    self.chart(&s.chart, window, cx),
+                    self.table("basecamp-agent", "Agents", "Agent", &s.agents, &s.chart, cx),
+                    self.table("basecamp-model", "Models", "Model", &s.models, &s.chart, cx),
+                    self.table(
+                        "basecamp-project",
+                        "Projects",
+                        "Project",
+                        &s.projects,
+                        &s.chart,
+                        cx,
+                    ),
+                ];
+                out.extend(self.machines(s, cx));
+                out.push(self.top_threads(&s.insights, cx));
+                out.push(self.work(&s.insights, cx));
+                out.push(self.together(s, cx));
+                out.push(self.plans(&s.insights, cx));
+                out
+            }
             Some(_) => vec![match self.load_error.clone() {
                 Some(why) => self.load_failed(&why, cx),
                 None => self.empty(cx),
@@ -852,30 +2293,74 @@ impl Render for Basecamp {
                     .into_any_element(),
             ],
         };
+        let custom = matches!(self.range, Range::Custom { .. }).then(|| self.custom_days(cx));
+        let live = self.live(cx);
+        let drawer = self.picking.clone().map(|p| self.drawer(&p, cx));
         div()
             .id("basecamp")
             .test_support()
             .key_context("Basecamp")
             .track_focus(&self.focus)
             .on_action(cx.listener(|this, _: &Leave, _, cx| {
+                if this.picking.is_some() {
+                    return this.close_threads(cx);
+                }
                 this.workspace.update(cx, |ws, cx| ws.leave_basecamp(cx))
             }))
+            .relative()
             .size_full()
-            .overflow_y_scroll()
             .font_features(FontFeatures(Arc::new(vec![("tnum".into(), 1)])))
             .child(
-                v_flex()
-                    .w_full()
-                    .max_w(px(960.))
-                    .mx_auto()
-                    .px(px(40.))
-                    .pt(px(28.))
-                    .pb(px(48.))
-                    .gap(px(28.))
-                    .child(self.header(unread, cx))
-                    .child(self.needs(&review, cx))
-                    .children(activity),
+                div()
+                    .id("basecamp-page")
+                    .size_full()
+                    .overflow_y_scroll()
+                    .child(
+                        v_flex()
+                            .w_full()
+                            .max_w(px(1040.))
+                            .mx_auto()
+                            .px(px(40.))
+                            .pt(px(28.))
+                            .pb(px(48.))
+                            .gap(px(28.))
+                            .child(self.header(unread, cx))
+                            .children(custom)
+                            .child(live)
+                            .child(self.needs(&review, cx))
+                            .children(activity),
+                    ),
             )
+            .children(drawer)
+    }
+}
+
+/// A day span `n` days from `from`, local midnight to midnight (unix ms).
+fn day_span(from: NaiveDate, n: usize) -> (i64, i64) {
+    let tz = chrono::Local;
+    (
+        midnight(&tz, from),
+        midnight(&tz, from + Days::days(n.max(1) as i64)),
+    )
+}
+
+/// How long an agent waited: "12s", "4m", "1h 5m".
+pub fn waited(ms: i64) -> String {
+    let secs = (ms / 1000).max(0) as u64;
+    if secs < 60 {
+        format!("{secs}s")
+    } else {
+        basecamp::duration(secs)
+    }
+}
+
+/// A metric's total, as the chart's corner says it.
+pub fn metric_value(metric: Metric, v: f64) -> String {
+    match metric {
+        Metric::AgentTime => agent_time(v as u64),
+        Metric::Tokens => tokens_cell(v as u64),
+        Metric::Cost => crate::cost::usd(v),
+        Metric::Turns => basecamp::count(v as usize, "turn", "turns"),
     }
 }
 
@@ -1051,20 +2536,30 @@ pub struct Summary {
     pub projects: Vec<Row>,
     /// Most tokens first.
     pub models: Vec<Row>,
+    /// Most agent time first.
+    pub agents: Vec<Row>,
     pub chart: Chart,
+    /// How the work went, and how the user and the agents worked together.
+    pub insights: Insights,
+    /// Days in a row with work, as of now (whatever the range).
+    pub streaks: Streaks,
 }
 
-/// A project's or a model's part in a range.
+/// A project's, a model's or an agent's part in a range.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Row {
     pub label: String,
-    /// A model's agent, for its logo.
+    /// A model's or an agent's agent, for its logo.
     pub agent: Option<AgentId>,
+    /// A model's id as reported (`None` with an agent: its default; for an agent's own row, too).
+    pub model: Option<String>,
     /// A project's id (neither: threads in no project).
     pub project: Option<String>,
     /// The user's threads that worked in the range (sub-agents' work counts, not as threads).
     pub threads: usize,
     pub turns: usize,
+    /// The part of those turns that ran in the range.
+    pub agent_secs: u64,
     pub tokens: u64,
     pub spend: Spend,
     pub failed: usize,
@@ -1091,15 +2586,81 @@ impl Step {
     }
 }
 
+/// One agent's part of a bar.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Segment {
+    pub turns: usize,
+    pub agent_secs: u64,
+    pub tokens: u64,
+    pub usd: f64,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Bar {
     /// The stretch it covers: "2–3 PM", "Tue, Oct 7", "Week of Oct 6".
     pub label: String,
+    /// Where it starts and ends (unix ms; `end` exclusive).
+    pub start: i64,
+    pub end: i64,
     pub turns: usize,
     pub tokens: u64,
+    /// Agent time spent in it, from the turns that overlap it.
+    pub agent_secs: u64,
+    /// What its reports cost at API prices.
+    pub usd: f64,
+    /// By agent, as `Chart::agents` orders them (the last, past `CHART_AGENTS`, the rest).
+    pub segments: Vec<Segment>,
+}
+
+/// What the trend chart measures.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Metric {
+    #[default]
+    AgentTime,
+    Tokens,
+    Cost,
+    Turns,
+}
+
+impl Metric {
+    pub const ALL: [Metric; 4] = [
+        Metric::AgentTime,
+        Metric::Tokens,
+        Metric::Cost,
+        Metric::Turns,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Metric::AgentTime => "Agent time",
+            Metric::Tokens => "Tokens",
+            Metric::Cost => "API cost",
+            Metric::Turns => "Turns",
+        }
+    }
+}
+
+impl Segment {
+    pub fn value(&self, m: Metric) -> f64 {
+        match m {
+            Metric::AgentTime => self.agent_secs as f64,
+            Metric::Tokens => self.tokens as f64,
+            Metric::Cost => self.usd,
+            Metric::Turns => self.turns as f64,
+        }
+    }
 }
 
 impl Bar {
+    pub fn value(&self, m: Metric) -> f64 {
+        match m {
+            Metric::AgentTime => self.agent_secs as f64,
+            Metric::Tokens => self.tokens as f64,
+            Metric::Cost => self.usd,
+            Metric::Turns => self.turns as f64,
+        }
+    }
+
     /// What's said over it when it's hovered: "2 PM–3 PM · 4 turns · 12K tokens".
     pub fn line(&self) -> String {
         let mut parts = vec![
@@ -1111,16 +2672,61 @@ impl Bar {
         }
         parts.join(" · ")
     }
+
+    /// The hovered line with every measure: "Tue, Oct 7 · 42m · 3 turns · 12K tokens · $0.40".
+    pub fn detail(&self) -> String {
+        let mut parts = vec![self.label.clone()];
+        if self.agent_secs > 0 {
+            parts.push(agent_time(self.agent_secs));
+        }
+        parts.push(basecamp::count(self.turns, "turn", "turns"));
+        if self.tokens > 0 {
+            parts.push(format!("{} tokens", fmt_tokens(self.tokens)));
+        }
+        if self.usd > 0. {
+            parts.push(crate::cost::usd(self.usd));
+        }
+        parts.join(" · ")
+    }
 }
 
-/// Turns and tokens over the range: hours for today, days for the week, days (weeks past three
-/// months) for all time, which spans at least a week.
+/// Agents drawn apart in the chart; the rest share one segment.
+pub const CHART_AGENTS: usize = 5;
+
+/// Turns, agent time, tokens and cost over the range: hours for a day, days for a week or a
+/// month, days (weeks past three months) for all time, which spans at least a week, and for a
+/// custom range.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Chart {
     pub step: Step,
     pub bars: Vec<Bar>,
     /// Axis labels: the bar each sits under, and its text.
     pub ticks: Vec<(usize, String)>,
+    /// The agents its segments stand for, most agent time first (at most `CHART_AGENTS`; a
+    /// segment more for the rest when there are more).
+    pub agents: Vec<AgentId>,
+    /// There's a segment for agents past `agents`.
+    pub others: bool,
+}
+
+impl Chart {
+    pub fn max(&self, m: Metric) -> f64 {
+        self.bars.iter().map(|b| b.value(m)).fold(0., f64::max)
+    }
+
+    pub fn total(&self, m: Metric) -> f64 {
+        self.bars.iter().map(|b| b.value(m)).sum()
+    }
+
+    /// What the chart draws when `m` is picked: agent time, unless no turn in the range was
+    /// timed (turns of under a second, histories that don't say), then the turns.
+    pub fn measured(&self, m: Metric) -> Metric {
+        if m == Metric::AgentTime && self.total(m) == 0. && self.total(Metric::Turns) > 0. {
+            Metric::Turns
+        } else {
+            m
+        }
+    }
 }
 
 /// All time is drawn a day a bar up to this many days, then a week (or several) a bar.
@@ -1134,10 +2740,12 @@ impl Summary {
         now: &DateTime<Tz>,
         window: basecamp::Window,
         threads: &[ThreadActivity],
+        streaks: Streaks,
     ) -> Summary {
         let recap = Recap::compute(window, now.timestamp_millis(), threads);
-        let (projects, models) = tables(&window, threads);
+        let (projects, models, agents) = tables(&window, threads);
         let chart = chart(range, now, recap.first, threads);
+        let insights = Insights::compute(&window, &now.timezone(), threads);
         let mut spend = Spend::default();
         for p in &projects {
             spend.merge(&p.spend);
@@ -1147,65 +2755,92 @@ impl Summary {
             spend,
             projects,
             models,
+            agents,
             chart,
+            insights,
+            streaks,
         }
     }
 }
 
-/// The ranges, in the order they're offered.
-const RANGES: [Range; 3] = [Range::Today, Range::Week, Range::All];
+/// The ranges worked out in every pass, in the order they're offered.
+const RANGES: [Range; 4] = Range::PRESETS;
 
-/// Basecamp's numbers for every range at `now`, from what was gathered: nothing is read.
+/// Basecamp's numbers for every preset range at `now` (and `custom`, when one is picked), from
+/// what was gathered: nothing is read.
 pub fn summaries<Tz: TimeZone>(
     g: &basecamp::Gathered,
     now: &DateTime<Tz>,
+    custom: Option<Range>,
 ) -> Vec<(Range, Summary)> {
-    RANGES.map(|range| (range, summary(g, range, now))).to_vec()
+    let streaks = insights::streaks(&g.threads, now);
+    RANGES
+        .into_iter()
+        .chain(custom)
+        .map(|range| (range, summary_with(g, range, now, streaks.clone())))
+        .collect()
 }
 
 /// Basecamp's numbers for `range` at `now`, from what was gathered (the phone's, a range at a time).
 pub fn summary<Tz: TimeZone>(g: &basecamp::Gathered, range: Range, now: &DateTime<Tz>) -> Summary {
-    let window = g.window(range, now);
-    Summary::compute(range, now, window, g.threads_in(&window))
+    summary_with(g, range, now, insights::streaks(&g.threads, now))
 }
 
-/// The tables by project and by model. A thread's turns and failures go to its model (the one it
-/// was set to, else the one its reports name most); its tokens and their cost to the model each
-/// report names (else the thread's). Every column of either table adds up to the recap's total
-/// (threads aside, in the model table: a thread that switched models counts under each; cost
-/// aside, as the recap leaves reports that name no model unpriced).
-pub fn tables(window: &basecamp::Window, threads: &[ThreadActivity]) -> (Vec<Row>, Vec<Row>) {
+fn summary_with<Tz: TimeZone>(
+    g: &basecamp::Gathered,
+    range: Range,
+    now: &DateTime<Tz>,
+    streaks: Streaks,
+) -> Summary {
+    let window = g.window(range, now);
+    Summary::compute(range, now, window, g.threads_in(&window), streaks)
+}
+
+/// The tables by project, by model and by agent. A thread's turns, agent time and failures go to
+/// its model (the one it was set to, else the one its reports name most) and its agent; its
+/// tokens and their cost to the model and agent each report names (else the thread's). Every
+/// column of each table adds up to the recap's total (threads aside, in the model and agent
+/// tables: a thread that switched counts under each; cost aside, as the recap leaves reports that
+/// name no model unpriced).
+pub fn tables(
+    window: &basecamp::Window,
+    threads: &[ThreadActivity],
+) -> (Vec<Row>, Vec<Row>, Vec<Row>) {
     struct Acc<'a> {
         row: Row,
         /// Reports, with the model each is priced as.
         usage: Vec<(&'a UsageRow, Option<&'a str>)>,
     }
+    type Rows<'a> = Vec<(String, Acc<'a>)>;
     fn at<'a, 'b>(
-        rows: &'b mut Vec<(String, Acc<'a>)>,
+        rows: &'b mut Rows<'a>,
+        index: &mut HashMap<String, usize>,
         key: String,
         new: impl FnOnce() -> Row,
     ) -> &'b mut Acc<'a> {
-        let i = match rows.iter().position(|(k, _)| *k == key) {
-            Some(i) => i,
-            None => {
-                rows.push((
-                    key,
-                    Acc {
-                        row: new(),
-                        usage: vec![],
-                    },
-                ));
-                rows.len() - 1
-            }
-        };
+        let i = *index.entry(key.clone()).or_insert_with(|| {
+            rows.push((
+                key,
+                Acc {
+                    row: new(),
+                    usage: vec![],
+                },
+            ));
+            rows.len() - 1
+        });
         &mut rows[i].1
     }
-    let blank = |label: String, agent: Option<AgentId>, project: Option<String>| Row {
+    let blank = |label: String,
+                 agent: Option<AgentId>,
+                 model: Option<String>,
+                 project: Option<String>| Row {
         label,
         agent,
+        model,
         project,
         threads: 0,
         turns: 0,
+        agent_secs: 0,
         tokens: 0,
         spend: Spend::default(),
         failed: 0,
@@ -1217,18 +2852,22 @@ pub fn tables(window: &basecamp::Window, threads: &[ThreadActivity]) -> (Vec<Row
             model.map(basecamp::model_key).unwrap_or_default()
         )
     };
-    let mut projects: Vec<(String, Acc)> = vec![];
-    let mut models: Vec<(String, Acc)> = vec![];
+    let (mut projects, mut models, mut agents): (Rows, Rows, Rows) = (vec![], vec![], vec![]);
+    let (mut pi, mut mi, mut ai) = (HashMap::new(), HashMap::new(), HashMap::new());
     for t in threads {
         let usage: Vec<&UsageRow> = t.usage.iter().filter(|u| window.contains(u.at)).collect();
-        let (mut prompts, mut turns, mut failed) = (0, 0, 0);
+        let (mut prompts, mut turns, mut failed, mut secs) = (0, 0, 0, 0u64);
         for a in t.activity.iter().filter(|a| window.contains(a.at())) {
             match a {
                 Activity::Prompt { .. } => prompts += 1,
-                Activity::TurnEnd { .. } => turns += 1,
-                Activity::TurnStopped { failed: f, .. } => {
+                Activity::TurnEnd { at, took_secs }
+                | Activity::TurnStopped { at, took_secs, .. } => {
                     turns += 1;
-                    failed += *f as usize;
+                    if let Activity::TurnStopped { failed: f, .. } = a {
+                        failed += *f as usize;
+                    }
+                    let began = at - *took_secs as i64 * 1000;
+                    secs += ((at.min(&window.end) - began.max(window.start)).max(0) / 1000) as u64;
                 }
             }
         }
@@ -1257,31 +2896,49 @@ pub fn tables(window: &basecamp::Window, threads: &[ThreadActivity]) -> (Vec<Row
             (Some(id), Some(name)) => (id.clone(), name.clone(), Some(id.clone())),
             _ => (String::new(), "No project".to_string(), None),
         };
-        let p = at(&mut projects, key, || blank(label, None, id));
+        let p = at(&mut projects, &mut pi, key, || blank(label, None, None, id));
         p.row.threads += own;
         p.row.turns += turns;
+        p.row.agent_secs += secs;
         p.row.failed += failed;
         p.row.tokens += tokens;
         p.usage.extend(named.iter().copied());
-        // By model.
+        // By model, and by agent.
         let agent = &t.thread.agent;
-        let m = at(&mut models, model_key(agent, model), || {
-            blank(
-                basecamp::model_label(agent, model),
-                Some(agent.clone()),
-                None,
-            )
-        });
-        m.row.threads += own;
-        m.row.turns += turns;
-        m.row.failed += failed;
+        for (rows, index, key, new) in [
+            (
+                &mut models,
+                &mut mi,
+                model_key(agent, model),
+                blank(
+                    basecamp::model_label(agent, model),
+                    Some(agent.clone()),
+                    model.map(String::from),
+                    None,
+                ),
+            ),
+            (
+                &mut agents,
+                &mut ai,
+                agent.key(),
+                blank(agent.display_name(), Some(agent.clone()), None, None),
+            ),
+        ] {
+            let r = at(rows, index, key, || new);
+            r.row.threads += own;
+            r.row.turns += turns;
+            r.row.agent_secs += secs;
+            r.row.failed += failed;
+        }
         let mut counted = vec![model_key(agent, model)];
+        let mut counted_agents = vec![agent.key()];
         for &(u, named) in &named {
             let key = model_key(&u.agent, named);
-            let m = at(&mut models, key.clone(), || {
+            let m = at(&mut models, &mut mi, key.clone(), || {
                 blank(
                     basecamp::model_label(&u.agent, named),
                     Some(u.agent.clone()),
+                    named.map(String::from),
                     None,
                 )
             });
@@ -1291,9 +2948,19 @@ pub fn tables(window: &basecamp::Window, threads: &[ThreadActivity]) -> (Vec<Row
                 m.row.threads += own;
                 counted.push(key);
             }
+            let key = u.agent.key();
+            let a = at(&mut agents, &mut ai, key.clone(), || {
+                blank(u.agent.display_name(), Some(u.agent.clone()), None, None)
+            });
+            a.row.tokens += u.tokens.total();
+            a.usage.push((u, named));
+            if !counted_agents.contains(&key) {
+                a.row.threads += own;
+                counted_agents.push(key);
+            }
         }
     }
-    let finish = |rows: Vec<(String, Acc)>| {
+    let finish = |rows: Vec<(String, Acc)>, by_time: bool| {
         let mut out: Vec<Row> = rows
             .into_iter()
             .map(|(_, a)| Row {
@@ -1302,15 +2969,28 @@ pub fn tables(window: &basecamp::Window, threads: &[ThreadActivity]) -> (Vec<Row
             })
             .collect();
         out.sort_by(|a, b| {
-            b.tokens
-                .cmp(&a.tokens)
+            let first = if by_time {
+                b.agent_secs
+                    .cmp(&a.agent_secs)
+                    .then(b.tokens.cmp(&a.tokens))
+            } else {
+                b.tokens.cmp(&a.tokens)
+            };
+            first
                 .then(b.turns.cmp(&a.turns))
                 .then(a.label.cmp(&b.label))
         });
         out
     };
-    (finish(projects), finish(models))
+    (
+        finish(projects, false),
+        finish(models, false),
+        finish(agents, true),
+    )
 }
+
+/// Reports, each with the model it's priced as.
+type Priced<'a> = Vec<(&'a UsageRow, Option<&'a str>)>;
 
 /// The model `usage` reports the most tokens for, if any report names one.
 fn busiest_model<'a>(usage: &[&'a UsageRow]) -> Option<&'a str> {
@@ -1371,6 +3051,15 @@ fn spend_of(rows: &[(&UsageRow, Option<&str>)]) -> Spend {
     spend
 }
 
+/// The first instant of `day` in `tz` (where a clock change skips midnight, the next hour).
+fn midnight<Tz: TimeZone>(tz: &Tz, day: NaiveDate) -> i64 {
+    let at = day.and_hms_opt(0, 0, 0).expect("midnight");
+    (0..3)
+        .find_map(|h| tz.from_local_datetime(&(at + Days::hours(h))).earliest())
+        .map(|d| d.timestamp_millis())
+        .unwrap_or_else(|| at.and_utc().timestamp_millis())
+}
+
 /// The chart of `range` at `now` (in `now`'s time zone). `first`: the earliest activity, where
 /// all time starts (at least a week back, so it's never a single day).
 pub fn chart<Tz: TimeZone>(
@@ -1382,41 +3071,60 @@ pub fn chart<Tz: TimeZone>(
     let tz = now.timezone();
     let today = now.date_naive();
     let monday = |d: NaiveDate| d - Days::days(d.weekday().num_days_from_monday() as i64);
+    let days_or_weeks = |first: NaiveDate, last: NaiveDate| match (last - first).num_days() + 1 {
+        days @ ..=CHART_DAYS => (first, Step::Day, days),
+        _ => {
+            let from = monday(first);
+            let weeks = (last - from).num_days() / 7 + 1;
+            let per = (weeks + CHART_WEEKS - 1) / CHART_WEEKS;
+            (from, Step::Weeks(per as u32), (weeks + per - 1) / per)
+        }
+    };
     let (start, step, n) = match range {
         Range::Today => (today, Step::Hour, 24),
         Range::Week => (monday(today), Step::Day, 7),
+        Range::Month => {
+            let first = today.with_day(1).unwrap_or(today);
+            let next = first
+                .checked_add_months(chrono::Months::new(1))
+                .unwrap_or(first + Days::days(31));
+            (first, Step::Day, (next - first).num_days())
+        }
         Range::All => {
             let first = first
                 .and_then(|f| tz.timestamp_millis_opt(f).single())
                 .map(|d| d.date_naive())
                 .filter(|d| *d < today)
                 .unwrap_or(today);
-            let first = first.min(today - Days::days(6));
-            match (today - first).num_days() + 1 {
-                days @ ..=CHART_DAYS => (first, Step::Day, days),
-                _ => {
-                    let from = monday(first);
-                    let weeks = (today - from).num_days() / 7 + 1;
-                    let per = (weeks + CHART_WEEKS - 1) / CHART_WEEKS;
-                    (from, Step::Weeks(per as u32), (weeks + per - 1) / per)
-                }
+            days_or_weeks(first.min(today - Days::days(6)), today)
+        }
+        Range::Custom { .. } => {
+            let (a, b) = range.days().unwrap_or((today, today));
+            if a == b {
+                (a, Step::Hour, 24)
+            } else {
+                days_or_weeks(a, b)
             }
         }
     };
-    let n = n as usize;
-    let bar_of = |ms: i64| -> Option<usize> {
-        let local = tz.timestamp_millis_opt(ms).single()?.naive_local();
-        let i = match step {
-            Step::Hour => (local.date() == today).then_some(local.hour() as i64)?,
-            Step::Day => (local.date() - start).num_days(),
-            Step::Weeks(per) => (local.date() - start).num_days().div_euclid(7 * per as i64),
-        };
-        usize::try_from(i).ok().filter(|i| *i < n)
-    };
+    let n = n.max(1) as usize;
     let day_of = |i: usize| match step {
         Step::Hour => start,
         Step::Day => start + Days::days(i as i64),
         Step::Weeks(per) => start + Days::days(i as i64 * 7 * per as i64),
+    };
+    // Where each bar starts, and where the last ends.
+    let bounds: Vec<i64> = (0..=n)
+        .map(|i| match step {
+            Step::Hour => midnight(&tz, start) + i as i64 * 3_600_000,
+            _ => midnight(&tz, day_of(i)),
+        })
+        .collect();
+    let bar_of = |ms: i64| -> Option<usize> {
+        if ms < bounds[0] || ms >= bounds[n] {
+            return None;
+        }
+        Some(bounds.partition_point(|b| *b <= ms) - 1).filter(|i| *i < n)
     };
     let this_year = |d: NaiveDate| d.year() == today.year();
     let date = |d: NaiveDate| {
@@ -1426,6 +3134,33 @@ pub fn chart<Tz: TimeZone>(
             d.format("%b %-d, %Y").to_string()
         }
     };
+    // The agents drawn apart: most agent time first, then most tokens.
+    let mut weight: HashMap<AgentId, (u64, u64)> = HashMap::new();
+    for t in threads {
+        for a in &t.activity {
+            if let Activity::TurnEnd { at, took_secs } | Activity::TurnStopped { at, took_secs, .. } =
+                *a
+                && bar_of(at).is_some()
+            {
+                weight.entry(t.thread.agent.clone()).or_default().0 += took_secs as u64;
+            }
+        }
+        for u in &t.usage {
+            if bar_of(u.at).is_some() {
+                weight.entry(u.agent.clone()).or_default().1 += u.tokens.total();
+            }
+        }
+    }
+    let mut ranked: Vec<(AgentId, (u64, u64))> = weight.into_iter().collect();
+    ranked.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.key().cmp(&b.0.key())));
+    let others = ranked.len() > CHART_AGENTS;
+    let agents: Vec<AgentId> = ranked
+        .into_iter()
+        .take(CHART_AGENTS)
+        .map(|(a, _)| a)
+        .collect();
+    let slots = agents.len() + others as usize;
+    let slot = |a: &AgentId| agents.iter().position(|x| x == a).unwrap_or(CHART_AGENTS);
     let mut bars: Vec<Bar> = (0..n)
         .map(|i| {
             let label = match step {
@@ -1440,24 +3175,62 @@ pub fn chart<Tz: TimeZone>(
             };
             Bar {
                 label,
+                start: bounds[i],
+                end: bounds[i + 1],
                 turns: 0,
                 tokens: 0,
+                agent_secs: 0,
+                usd: 0.,
+                segments: vec![Segment::default(); slots],
             }
         })
         .collect();
+    let seg = |bars: &mut Vec<Bar>, i: usize, a: &AgentId| -> usize {
+        slot(a).min(bars[i].segments.len().saturating_sub(1))
+    };
+    // Reports by bar and agent slot, priced together.
+    let mut priced: HashMap<(usize, usize), Priced> = HashMap::new();
     for t in threads {
         for a in &t.activity {
-            if let Activity::TurnEnd { at, .. } | Activity::TurnStopped { at, .. } = *a
-                && let Some(i) = bar_of(at)
+            if let Activity::TurnEnd { at, took_secs }
+            | Activity::TurnStopped { at, took_secs, .. } = *a
             {
-                bars[i].turns += 1;
+                if let Some(i) = bar_of(at) {
+                    bars[i].turns += 1;
+                    let k = seg(&mut bars, i, &t.thread.agent);
+                    bars[i].segments[k].turns += 1;
+                }
+                // Its time, spread over the bars it ran in.
+                let began = at - took_secs as i64 * 1000;
+                let (from, to) = (began.max(bounds[0]), at.min(bounds[n]));
+                if to > from
+                    && let (Some(f), Some(l)) = (bar_of(from), bar_of(to - 1))
+                {
+                    for i in f..=l {
+                        let overlap = (to.min(bounds[i + 1]) - from.max(bounds[i])).max(0) / 1000;
+                        bars[i].agent_secs += overlap as u64;
+                        let k = seg(&mut bars, i, &t.thread.agent);
+                        bars[i].segments[k].agent_secs += overlap as u64;
+                    }
+                }
             }
         }
         for u in &t.usage {
             if let Some(i) = bar_of(u.at) {
                 bars[i].tokens += u.tokens.total();
+                let k = seg(&mut bars, i, &u.agent);
+                bars[i].segments[k].tokens += u.tokens.total();
+                priced
+                    .entry((i, k))
+                    .or_default()
+                    .push((u, u.model.as_deref().or(t.thread.model.as_deref())));
             }
         }
+    }
+    for ((i, k), rows) in priced {
+        let usd = spend_of(&rows).usd();
+        bars[i].usd += usd;
+        bars[i].segments[k].usd += usd;
     }
     let ticks: Vec<(usize, String)> = match step {
         Step::Hour => [(0, "12 AM"), (6, "6 AM"), (12, "Noon"), (18, "6 PM")]
@@ -1491,7 +3264,13 @@ pub fn chart<Tz: TimeZone>(
             out
         }
     };
-    Chart { step, bars, ticks }
+    Chart {
+        step,
+        bars,
+        ticks,
+        agents,
+        others,
+    }
 }
 
 /// "12 AM", "2 PM" for an hour of the day (24 is midnight again).
@@ -1676,7 +3455,9 @@ pub fn trek_title(range: Range) -> &'static str {
     match range {
         Range::Today => "Today's trek",
         Range::Week => "This week's trek",
+        Range::Month => "This month's trek",
         Range::All => "Your trek so far",
+        Range::Custom { .. } => "Your trek on these days",
     }
 }
 
@@ -1776,7 +3557,9 @@ pub fn during(range: Range) -> &'static str {
     match range {
         Range::Today => "today",
         Range::Week => "this week",
+        Range::Month => "this month",
         Range::All => "so far",
+        Range::Custom { .. } => "on these days",
     }
 }
 
@@ -1951,6 +3734,8 @@ mod tests {
                     },
                 ],
                 usage: vec![],
+                tools: vec![],
+                waits: vec![],
             }
         };
         let row = |t: &ThreadActivity, model: &str, tokens: TokenUsage, cost: Option<UsageCost>| {

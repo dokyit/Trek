@@ -23,7 +23,11 @@ CREATE TABLE IF NOT EXISTS turn_stops (
 );
 CREATE INDEX IF NOT EXISTS turn_stops_at ON turn_stops(at);
 CREATE INDEX IF NOT EXISTS turn_stops_thread ON turn_stops(thread_id);
-CREATE TABLE IF NOT EXISTS history_cache (key TEXT PRIMARY KEY, stamp TEXT NOT NULL, data TEXT NOT NULL);";
+CREATE TABLE IF NOT EXISTS history_cache (key TEXT PRIMARY KEY, stamp TEXT NOT NULL, data TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS waits (
+  thread_id TEXT NOT NULL, asked_at INTEGER NOT NULL, answered_at INTEGER NOT NULL, kind TEXT NOT NULL, outcome TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS waits_thread ON waits(thread_id);";
 
 /// Columns `token_usage` gained after it was first made.
 const COLUMNS_ADDED: &[(&str, &str)] = &[
@@ -120,7 +124,345 @@ impl Activity {
     }
 }
 
+/// What a thread asked of the user and how long it waited for the answer: an approval, a
+/// question, a plan or a secret, from the moment it was asked to the moment it was answered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Wait {
+    pub asked_at: i64,
+    pub answered_at: i64,
+    pub kind: WaitKind,
+    pub outcome: WaitOutcome,
+}
+
+impl Wait {
+    pub fn waited_ms(&self) -> i64 {
+        (self.answered_at - self.asked_at).max(0)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum WaitKind {
+    Approval,
+    Question,
+    Plan,
+    Secret,
+}
+
+impl WaitKind {
+    pub fn key(self) -> &'static str {
+        match self {
+            WaitKind::Approval => "approval",
+            WaitKind::Question => "question",
+            WaitKind::Plan => "plan",
+            WaitKind::Secret => "secret",
+        }
+    }
+
+    fn from_key(s: &str) -> WaitKind {
+        match s {
+            "question" => WaitKind::Question,
+            "plan" => WaitKind::Plan,
+            "secret" => WaitKind::Secret,
+            _ => WaitKind::Approval,
+        }
+    }
+}
+
+/// How the user answered: allowed (once or for the session), denied, or answered (a question,
+/// a plan, a secret).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum WaitOutcome {
+    Allowed,
+    Denied,
+    Answered,
+}
+
+impl WaitOutcome {
+    pub fn key(self) -> &'static str {
+        match self {
+            WaitOutcome::Allowed => "allowed",
+            WaitOutcome::Denied => "denied",
+            WaitOutcome::Answered => "answered",
+        }
+    }
+
+    fn from_key(s: &str) -> WaitOutcome {
+        match s {
+            "allowed" => WaitOutcome::Allowed,
+            "denied" => WaitOutcome::Denied,
+            _ => WaitOutcome::Answered,
+        }
+    }
+}
+
+/// A tool call in a stored transcript, for Basecamp: when it ran (its turn's prompt, else when
+/// it was saved), what kind of call its title says it is, how it ended, and the lines it changed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ToolEvent {
+    pub at: i64,
+    pub kind: ToolKind,
+    pub status: super::ToolStatus,
+    /// Lines added and removed, where Trek counted them.
+    pub lines: Option<(u32, u32)>,
+    /// An edit's file (a hash of the first line of its detail), for counting files changed.
+    pub file: Option<u64>,
+    /// A pull request card's state (`trek-pr:` rows): opened at `created_ms`, merged when its
+    /// phase says so (at `phase_at_ms`).
+    pub pr: Option<PrEvent>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrEvent {
+    pub url: String,
+    pub opened_at: i64,
+    pub merged_at: Option<i64>,
+}
+
+/// A tool call's kind, from the title agents give its row ("Run command", "Read", "Edit"): the
+/// app's `activity::tool_kind` reads them the same way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ToolKind {
+    Command,
+    Edit,
+    Read,
+    Search,
+    Web,
+    Agent,
+    PullRequest,
+    Other,
+}
+
+impl ToolKind {
+    pub const ALL: [ToolKind; 8] = [
+        ToolKind::Command,
+        ToolKind::Edit,
+        ToolKind::Read,
+        ToolKind::Search,
+        ToolKind::Web,
+        ToolKind::Agent,
+        ToolKind::PullRequest,
+        ToolKind::Other,
+    ];
+
+    pub fn of(id: &str, title: &str) -> ToolKind {
+        if id.starts_with(PR_ROW) {
+            return ToolKind::PullRequest;
+        }
+        match title {
+            "Subagent" => ToolKind::Agent,
+            "Fetch" => ToolKind::Web,
+            t if t.starts_with("Search the web") || t.starts_with("Web") => ToolKind::Web,
+            t if t.starts_with("Run") || t.starts_with("Ran") => ToolKind::Command,
+            t if t.starts_with("Edit") || t.starts_with("Wr") => ToolKind::Edit,
+            t if t.starts_with("Read") => ToolKind::Read,
+            t if t.contains("Search") || t.starts_with("List") => ToolKind::Search,
+            _ => ToolKind::Other,
+        }
+    }
+
+    /// "Commands", "Edits", …
+    pub fn label(self) -> &'static str {
+        match self {
+            ToolKind::Command => "Commands",
+            ToolKind::Edit => "Edits",
+            ToolKind::Read => "Reads",
+            ToolKind::Search => "Searches",
+            ToolKind::Web => "Web",
+            ToolKind::Agent => "Sub-agents",
+            ToolKind::PullRequest => "Pull requests",
+            ToolKind::Other => "Other tools",
+        }
+    }
+}
+
+/// The row id prefix of pull request cards (`pr_card` in the app).
+pub const PR_ROW: &str = "trek-pr:";
+
 impl Store {
+    /// The user answered what `thread_id` asked at `asked_at`.
+    pub fn record_wait(
+        &self,
+        thread_id: &str,
+        asked_at: i64,
+        answered_at: i64,
+        kind: WaitKind,
+        outcome: WaitOutcome,
+    ) -> Result<()> {
+        self.with(|c| {
+            c.prepare_cached(
+                "INSERT INTO waits (thread_id, asked_at, answered_at, kind, outcome) VALUES (?1, ?2, ?3, ?4, ?5)",
+            )?
+            .execute(params![thread_id, asked_at, answered_at, kind.key(), outcome.key()])?;
+            Ok(())
+        })
+    }
+
+    /// Every wait of `threads` (all of them with `None`), by thread, oldest first.
+    pub fn waits_of(&self, threads: Option<&[String]>) -> Result<Vec<(String, Wait)>> {
+        fn wait(r: &rusqlite::Row) -> rusqlite::Result<(String, Wait)> {
+            Ok((
+                r.get(0)?,
+                Wait {
+                    asked_at: r.get(1)?,
+                    answered_at: r.get(2)?,
+                    kind: WaitKind::from_key(&r.get::<_, String>(3)?),
+                    outcome: WaitOutcome::from_key(&r.get::<_, String>(4)?),
+                },
+            ))
+        }
+        self.reading(|c| {
+            let cols = "thread_id, asked_at, answered_at, kind, outcome";
+            let mut out = vec![];
+            match threads {
+                None => {
+                    let mut st =
+                        c.prepare(&format!("SELECT {cols} FROM waits ORDER BY answered_at"))?;
+                    for r in st.query_map([], wait)? {
+                        out.push(r?);
+                    }
+                }
+                Some(ids) => {
+                    let mut st = c.prepare_cached(&format!(
+                        "SELECT {cols} FROM waits WHERE thread_id = ?1 ORDER BY answered_at"
+                    ))?;
+                    for id in ids {
+                        for r in st.query_map([id], wait)? {
+                            out.push(r?);
+                        }
+                    }
+                }
+            }
+            Ok(out)
+        })
+    }
+
+    /// How many waits each thread has recorded: with `usage_counts`, what says a thread's numbers moved.
+    pub fn wait_counts(&self) -> Result<HashMap<String, usize>> {
+        self.reading(|c| {
+            let mut st =
+                c.prepare_cached("SELECT thread_id, COUNT(*) FROM waits GROUP BY thread_id")?;
+            let rows = st.query_map([], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? as usize))
+            })?;
+            rows.collect()
+        })
+    }
+
+    /// The tool calls in the stored transcripts of `threads` (all threads active since `since`
+    /// with `None`), by thread in transcript order. Each is dated by the prompt that started its
+    /// turn (else by when it was saved). Rows are told apart by the start of their JSON, and a
+    /// tool row is never parsed whole: its id, title and the start of its detail come first in
+    /// it and its status last (serde writes the fields in order), and its output, most of a long
+    /// history, sits between. Only a pull request card's detail is read whole.
+    pub fn tool_events(
+        &self,
+        threads: Option<&[String]>,
+        since: i64,
+    ) -> Result<Vec<(String, ToolEvent)>> {
+        let sql = |filter: &str| {
+            format!(
+                "SELECT i.thread_id, substr(i.data, 1, 14) = '{{\"kind\":\"user\"',
+                        CASE WHEN substr(i.data, 1, 14) = '{{\"kind\":\"user\"' THEN json_extract(i.data, '$.at') END,
+                        i.created_at, substr(i.data, 1, {HEAD}), substr(i.data, -{TAIL}),
+                        CASE WHEN substr(i.data, 1, 29) = '{{\"kind\":\"tool\",\"id\":\"{PR_ROW}' THEN json_extract(i.data, '$.detail') END
+                 FROM items i JOIN threads t ON t.id = i.thread_id
+                 WHERE {filter}
+                   AND (substr(i.data, 1, 14) = '{{\"kind\":\"tool\"'
+                        OR (substr(i.data, 1, 14) = '{{\"kind\":\"user\"' AND COALESCE(json_extract(i.data, '$.aside'), 0) = 0))
+                 ORDER BY i.thread_id, i.seq"
+            )
+        };
+        self.reading(|c| {
+            let mut out = vec![];
+            let mut walk = |rows: &mut rusqlite::Rows,
+                            lines: &HashMap<(String, String), (u32, u32)>|
+             -> rusqlite::Result<()> {
+                let mut current: Option<String> = None;
+                let mut turn_at: Option<i64> = None;
+                while let Some(r) = rows.next()? {
+                    let thread: String = r.get(0)?;
+                    if current.as_deref() != Some(&thread) {
+                        current = Some(thread.clone());
+                        turn_at = None;
+                    }
+                    if r.get::<_, bool>(1)? {
+                        if let Some(at) = r.get::<_, Option<i64>>(2)? {
+                            turn_at = Some(at);
+                        }
+                        continue;
+                    }
+                    let saved: i64 = r.get(3)?;
+                    let head: String = r.get(4)?;
+                    let tail: String = r.get(5)?;
+                    let id = json_field(&head, "id").unwrap_or_default();
+                    let title = json_field(&head, "title").unwrap_or_default();
+                    let status = match json_field(&tail, "status").as_deref() {
+                        Some("failed") => super::ToolStatus::Failed,
+                        Some("denied") => super::ToolStatus::Denied,
+                        Some("running") => super::ToolStatus::Running,
+                        _ => super::ToolStatus::Done,
+                    };
+                    let kind = ToolKind::of(&id, &title);
+                    let pr = (kind == ToolKind::PullRequest)
+                        .then(|| r.get::<_, Option<String>>(6).ok().flatten())
+                        .flatten()
+                        .and_then(|d| pr_event(&d));
+                    let file = (kind == ToolKind::Edit)
+                        .then(|| json_field(&head, "detail"))
+                        .flatten()
+                        .and_then(|d| {
+                            let first = d.lines().next()?.trim().to_string();
+                            (!first.is_empty()).then(|| {
+                                use std::hash::{Hash as _, Hasher as _};
+                                let mut h = std::collections::hash_map::DefaultHasher::new();
+                                first.hash(&mut h);
+                                h.finish()
+                            })
+                        });
+                    let lines = lines.get(&(thread.clone(), id)).copied();
+                    out.push((
+                        thread,
+                        ToolEvent {
+                            at: turn_at.unwrap_or(saved),
+                            kind,
+                            status,
+                            lines,
+                            file,
+                            pr,
+                        },
+                    ));
+                }
+                Ok(())
+            };
+            let line_row = |r: &rusqlite::Row| -> rusqlite::Result<((String, String), (u32, u32))> {
+                Ok(((r.get(0)?, r.get(1)?), (r.get(2)?, r.get(3)?)))
+            };
+            match threads {
+                None => {
+                    let lines: HashMap<(String, String), (u32, u32)> = c
+                        .prepare("SELECT thread_id, tool_id, added, removed FROM tool_lines")?
+                        .query_map([], line_row)?
+                        .collect::<rusqlite::Result<_>>()?;
+                    let mut st = c.prepare(&sql("t.updated_at >= ?1"))?;
+                    walk(&mut st.query([since])?, &lines)?;
+                }
+                Some(ids) => {
+                    let mut st = c.prepare_cached(&sql("i.thread_id = ?1"))?;
+                    let mut lines_of = c.prepare_cached(
+                        "SELECT thread_id, tool_id, added, removed FROM tool_lines WHERE thread_id = ?1",
+                    )?;
+                    for id in ids {
+                        let lines: HashMap<(String, String), (u32, u32)> = lines_of
+                            .query_map([id], line_row)?
+                            .collect::<rusqlite::Result<_>>()?;
+                        walk(&mut st.query([id])?, &lines)?;
+                    }
+                }
+            }
+            Ok(out)
+        })
+    }
+
     /// Keep what one model used in a turn of `thread_id`, and what it cost if that's known. A
     /// report with neither tokens nor a cost isn't kept.
     pub fn record_usage(
@@ -376,6 +718,61 @@ impl Store {
         }
         Ok(())
     }
+}
+
+/// How much of a tool row is read from its start (its id, title and the start of its detail) and
+/// from its end (its status).
+const HEAD: usize = 512;
+const TAIL: usize = 32;
+
+/// The string field `key` in the JSON object `text` starts (or ends) with, as serde writes it
+/// (no spaces): `None` when it isn't there whole.
+fn json_field(text: &str, key: &str) -> Option<String> {
+    let pat = format!("\"{key}\":\"");
+    let start = text.find(&pat)? + pat.len();
+    let rest = &text[start..];
+    let mut escaped = false;
+    for (i, ch) in rest.char_indices() {
+        match ch {
+            _ if escaped => escaped = false,
+            '\\' => escaped = true,
+            '"' => return serde_json::from_str(&text[start - 1..start + i + 1]).ok(),
+            _ => {}
+        }
+    }
+    // Cut off by the head: what there is of it, for a detail's first line.
+    let cut: String = rest.chars().take_while(|c| *c != '\\').collect();
+    (key == "detail").then_some(cut)
+}
+
+/// A pull request card's detail (the app's `pr_card::Card` as JSON): only a pull request's,
+/// not a release's or a workflow run's.
+fn pr_event(detail: &str) -> Option<PrEvent> {
+    #[derive(serde::Deserialize)]
+    struct Card {
+        #[serde(default)]
+        kind: String,
+        #[serde(default)]
+        url: Option<String>,
+        #[serde(default)]
+        number: Option<u64>,
+        #[serde(default)]
+        phase: String,
+        #[serde(default)]
+        created_ms: i64,
+        #[serde(default)]
+        phase_at_ms: i64,
+    }
+    let card: Card = serde_json::from_str(detail).ok()?;
+    if !(card.kind.is_empty() || card.kind == "pr") || card.phase == "creating" {
+        return None;
+    }
+    let url = card.url.or_else(|| card.number.map(|n| format!("#{n}")))?;
+    Some(PrEvent {
+        url,
+        opened_at: card.created_ms,
+        merged_at: (card.phase == "merged").then_some(card.phase_at_ms.max(card.created_ms)),
+    })
 }
 
 /// The transcript entries `activity_between` and `activity_of` read, of the threads `filter`

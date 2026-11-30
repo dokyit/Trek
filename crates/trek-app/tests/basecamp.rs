@@ -11,7 +11,9 @@ use trek_app::basecamp::{Step, Summary, Waiting, chart, tables};
 use trek_app::workspace::Route;
 use trek_core::basecamp::{Range, ThreadActivity};
 use trek_core::settings::ThemeChoice;
-use trek_core::store::{Activity, Item, Store, UsageRow, now_ms};
+use trek_core::store::{
+    Activity, Item, Store, ToolStatus, UsageRow, WaitKind, WaitOutcome, now_ms,
+};
 use trek_core::{AgentId, Effort, HandHolding, RunState, TokenUsage};
 
 /// A model that reported no tokens reads as a dash, not as a zero it never used.
@@ -104,6 +106,8 @@ fn activity(
         project: project.map(|(_, name)| name.to_string()),
         activity,
         usage,
+        tools: vec![],
+        waits: vec![],
     }
 }
 
@@ -255,6 +259,11 @@ fn a_day_of_work_is_counted_and_reviewed() {
                 .with_timezone(&chrono::Local),
         ) as usize;
         assert_eq!(s.chart.bars[hour].turns, 3);
+        // Tall enough to hold the tables below the trend chart.
+        cx.simulate_window_resize(
+            trek.window,
+            gpui_kit::size(gpui_kit::px(1280.), gpui_kit::px(2400.)),
+        );
         for choice in [ThemeChoice::Paper, ThemeChoice::Night] {
             theme(cx, choice);
             trek.render(cx);
@@ -384,7 +393,7 @@ fn the_tables_add_up_by_project_and_by_model() {
     threads.push(failed);
 
     let recap = trek_core::basecamp::Recap::compute(window, at + 120_000, &threads);
-    let (projects, models) = tables(&window, &threads);
+    let (projects, models, _agents) = tables(&window, &threads);
     let by: Vec<(&str, usize, usize, u64, usize)> = projects
         .iter()
         .map(|r| (r.label.as_str(), r.threads, r.turns, r.tokens, r.failed))
@@ -652,7 +661,7 @@ fn all_time_reaches_back_to_the_first_thing_done() {
         recap(&trek, cx);
         let basecamp = cx.read(|cx| trek.root.read(cx).basecamp.clone());
         // Nothing yet.
-        trek.click(cx, ("basecamp-range", 2usize));
+        trek.click(cx, ("basecamp-range", 3usize));
         let empty = summary(&trek, cx);
         assert_eq!(basecamp.read_with(cx, |b, _| b.range()), Range::All);
         assert!(empty.recap.is_empty() && empty.recap.first.is_none());
@@ -734,6 +743,10 @@ fn all_time_reaches_back_to_the_first_thing_done() {
         assert_eq!((all.chart.step, all.chart.bars.len()), (Step::Day, 43));
         assert_eq!((all.chart.bars[0].turns, all.chart.bars[42].turns), (1, 1));
         assert_eq!(all.projects.len(), 2);
+        cx.simulate_window_resize(
+            trek.window,
+            gpui_kit::size(gpui_kit::px(1280.), gpui_kit::px(2400.)),
+        );
         for choice in [ThemeChoice::Paper, ThemeChoice::Night] {
             theme(cx, choice);
             trek.render(cx);
@@ -968,7 +981,8 @@ fn a_narrow_page_keeps_the_names_in_the_tables_readable() {
         // Beside the sidebar and an open tools panel the page is only a few hundred points wide.
         cx.simulate_window_resize(
             trek.window,
-            gpui_kit::size(gpui_kit::px(700.), gpui_kit::px(900.)),
+            // Tall enough to hold the tables below the trend chart.
+            gpui_kit::size(gpui_kit::px(700.), gpui_kit::px(2400.)),
         );
         trek.update(cx, |ws, cx| ws.navigate(Route::Basecamp, cx));
         trek.render(cx);
@@ -1004,10 +1018,10 @@ fn every_range_is_worked_out_in_one_pass_and_switching_reads_nothing() {
         let basecamp = cx.read(|cx| trek.root.read(cx).basecamp.clone());
         let passes = basecamp.read_with(cx, |b, _| b.passes);
         for (i, range, prompts) in [
-            (2usize, Range::All, 2),
+            (3usize, Range::All, 2),
             (1, Range::Week, 1),
             (0, Range::Today, 1),
-            (2, Range::All, 2),
+            (3, Range::All, 2),
         ] {
             trek.click(cx, ("basecamp-range", i));
             // Drawn at once from what the one pass worked out: nothing is read again.
@@ -1192,6 +1206,18 @@ fn every_figure_basecamp_shows_adds_up_from_the_store() {
         text: "Done.".into(),
     };
     let end = |at: i64, took_secs: u32| Item::TurnEnd { at, took_secs };
+    let tool = |id: &str, title: &str, detail: &str, status: ToolStatus| Item::Tool {
+        id: id.into(),
+        title: title.into(),
+        detail: detail.into(),
+        output: "lots of output".into(),
+        status,
+    };
+    let pr_card = |phase: &str, created: i64, changed: i64| {
+        serde_json::json!({ "kind": "pr", "title": "Parser", "number": 7, "url": format!("https://github.com/a/b/pull/{created}"),
+            "phase": phase, "created_ms": created, "phase_at_ms": changed })
+        .to_string()
+    };
     let set = |id: &str, f: &dyn Fn(&mut trek_core::store::Thread)| {
         store.update_thread(id, |t| f(t)).unwrap();
     };
@@ -1206,11 +1232,55 @@ fn every_figure_basecamp_shows_adds_up_from_the_store() {
             reply(),
             end(at("2026-10-28 00:30"), 3_600),
             user("Write it", at("2026-10-28 10:00")),
+            tool("c1", "Run command", "cargo test", ToolStatus::Done),
+            tool("c2", "Edit", "src/parser.rs", ToolStatus::Done),
+            tool(
+                "c3",
+                "Edit",
+                "src/parser.rs\n@@ -1 +1 @@",
+                ToolStatus::Failed,
+            ),
+            tool("c4", "Read src/lib.rs", "", ToolStatus::Done),
+            tool("c5", "Subagent", "Read the grammar", ToolStatus::Done),
+            tool("c6", "Run command", "rm -rf build", ToolStatus::Denied),
+            tool(
+                "trek-pr:7",
+                "Pull request",
+                &pr_card("merged", at("2026-10-28 10:05"), at("2026-10-28 10:09")),
+                ToolStatus::Done,
+            ),
             reply(),
             end(at("2026-10-28 10:10"), 600),
             user("Now the tests", at("2026-10-28 14:00")),
         ],
     );
+    store.set_tool_lines(&t1.id, "c2", Some((40, 5))).unwrap();
+    store.set_tool_lines(&t1.id, "c3", Some((3, 1))).unwrap();
+    // It waited on the user twice this morning: two minutes for an approval, half a minute for
+    // an answer.
+    for (asked, answered, kind, outcome) in [
+        (
+            "2026-10-28 10:01",
+            "2026-10-28 10:03",
+            WaitKind::Approval,
+            WaitOutcome::Allowed,
+        ),
+        (
+            "2026-10-28 10:20",
+            "2026-10-28 10:20",
+            WaitKind::Question,
+            WaitOutcome::Answered,
+        ),
+    ] {
+        let extra = if kind == WaitKind::Question {
+            30_000
+        } else {
+            0
+        };
+        store
+            .record_wait(&t1.id, at(asked), at(answered) + extra, kind, outcome)
+            .unwrap();
+    }
     store
         .record_usage(
             &t1.id,
@@ -1258,6 +1328,7 @@ fn every_figure_basecamp_shows_adds_up_from_the_store() {
         .unwrap();
     set(&t2.id, &|t| {
         t.parent_id = Some(t1.id.clone());
+        t.created_at = at("2026-10-28 10:02");
         t.updated_at = at("2026-10-28 10:05");
     });
     // 3. Beta, Codex: a turn from Sunday 23:50 to Monday 00:20, one last week, one failed today.
@@ -1268,6 +1339,12 @@ fn every_figure_basecamp_shows_adds_up_from_the_store() {
         &t3.id,
         vec![
             user("Audit the API", at("2026-10-20 09:00")),
+            tool(
+                "trek-pr:3",
+                "Pull request",
+                &pr_card("open", at("2026-10-20 09:04"), at("2026-10-20 09:04")),
+                ToolStatus::Done,
+            ),
             reply(),
             end(at("2026-10-20 09:05"), 300),
             user("And the client", at("2026-10-25 23:50")),
@@ -1278,6 +1355,24 @@ fn every_figure_basecamp_shows_adds_up_from_the_store() {
     );
     store
         .record_stop(&t3.id, at("2026-10-28 11:00"), 120, true)
+        .unwrap();
+    store
+        .record_wait(
+            &t3.id,
+            at("2026-10-28 10:58") + 30_000,
+            at("2026-10-28 10:59") + 30_000,
+            WaitKind::Approval,
+            WaitOutcome::Denied,
+        )
+        .unwrap();
+    store
+        .record_wait(
+            &t3.id,
+            at("2026-10-20 09:01"),
+            at("2026-10-20 09:02"),
+            WaitKind::Approval,
+            WaitOutcome::Allowed,
+        )
         .unwrap();
     for (when, used) in [
         ("2026-10-20 09:05", tokens(5_000, 0, 0, 0)),
@@ -1644,6 +1739,207 @@ fn every_figure_basecamp_shows_adds_up_from_the_store() {
     );
     assert_eq!(all.chart.bars[0].label, "Tue, Oct 20");
 
+    // The analytics, from the same store.
+    use trek_app::basecamp::Metric;
+    use trek_core::basecamp::insights::{self, Pick};
+    use trek_core::store::ToolKind;
+    let tz_now = now.timezone();
+    for (s, secs) in [(&today, 4_860), (&week, 7_860), (&all, 8_760)] {
+        let i = &s.insights;
+        let r = &s.recap;
+        // Turns split by how they ended add up to the turns, their time to the agent time.
+        assert_eq!(i.turns(), r.turns);
+        assert_eq!((i.failed, i.stopped), (1, 0));
+        assert_eq!(i.agent_secs, secs);
+        assert_eq!(i.average_turn_secs(), secs / r.turns as u64);
+        // Every prompt has its hour on the map.
+        let heat: u32 = i.heatmap.iter().flatten().sum();
+        assert_eq!(heat as usize, r.prompts);
+        // Cache reads are the recap's.
+        assert_eq!(
+            (i.tokens, i.cache_read),
+            (r.tokens.total(), r.tokens.cache_read)
+        );
+        // The chart's bars add up to the totals, whichever it measures.
+        assert_eq!(s.chart.total(Metric::AgentTime) as u64, secs);
+        assert_eq!(s.chart.total(Metric::Tokens) as u64, r.tokens.total());
+        assert_eq!(s.chart.total(Metric::Turns) as usize, r.turns);
+        assert!(
+            close(s.chart.total(Metric::Cost), usd(s)),
+            "{:?}",
+            s.recap.window.range
+        );
+        // Each bar's agents add up to the bar.
+        for b in &s.chart.bars {
+            let segs: u64 = b.segments.iter().map(|g| g.agent_secs).sum();
+            assert_eq!(segs, b.agent_secs, "{}", b.label);
+        }
+        // The agents table adds up like the others.
+        let turns: usize = s.agents.iter().map(|a| a.turns).sum();
+        let tokens: u64 = s.agents.iter().map(|a| a.tokens).sum();
+        let time: u64 = s.agents.iter().map(|a| a.agent_secs).sum();
+        assert_eq!((turns, tokens, time), (r.turns, r.tokens.total(), secs));
+        let time: u64 = s.projects.iter().map(|a| a.agent_secs).sum();
+        assert_eq!(time, secs);
+        // Streaks as of Wednesday: Sunday the 25th to today, and nothing longer.
+        assert_eq!(
+            (s.streaks.current, s.streaks.longest),
+            (4, 4),
+            "{:?}",
+            s.streaks
+        );
+    }
+    let i = &today.insights;
+    // Today's longest turn is 1's night one, whole (it began yesterday).
+    assert_eq!(i.longest, Some((3_600, t1.id.clone())));
+    // The sub-agent Trek started, and the one the agent ran itself.
+    assert_eq!(i.sub_agents, 2);
+    // 1's calls this morning: two commands (one denied), two edits of one file (one failed), a
+    // read, a sub-agent and its pull request card.
+    let kinds = |i: &insights::Insights| {
+        ToolKind::ALL
+            .iter()
+            .map(|k| i.tool_count(*k))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(kinds(i), [2, 2, 1, 0, 0, 1, 1, 0]);
+    assert_eq!((i.tools_failed, i.tools_denied), (1, 1));
+    assert_eq!((i.files, i.lines_added, i.lines_removed), (1, 43, 6));
+    assert_eq!((i.prs_opened, i.prs_merged), (1, 1));
+    // Waits: 2 minutes, half a minute and a minute.
+    assert_eq!(
+        (
+            i.waits.count,
+            i.waits.total_ms,
+            i.waits.median_ms,
+            i.waits.longest_ms
+        ),
+        (3, 210_000, 60_000, 120_000)
+    );
+    assert_eq!(
+        (i.waits.approvals, i.waits.allowed, i.waits.denied),
+        (2, 1, 1)
+    );
+    // Wednesday at 10: 1's "Write it", 3's "Fix what you found", 7's (15:00 UTC).
+    assert_eq!(i.heatmap[2][10], 3);
+    // Top threads: 1 ran longest (30 minutes of its night turn and 10 this morning), then 9.
+    let top: Vec<(&str, u64)> = i
+        .top_by_time
+        .iter()
+        .take(2)
+        .map(|f| (f.id.as_str(), f.agent_secs))
+        .collect();
+    assert_eq!(top, [(t1.id.as_str(), 2_400), (t9.id.as_str(), 1_800)]);
+    assert_eq!(i.top_by_cost[0].id, t1.id);
+    assert!(close(i.top_by_cost[0].usd, 1.0 + t1_morning));
+    // By agent: Claude Code (1, 2, 4, 5, the fork, 7), OpenCode, then Codex.
+    assert_eq!(
+        today
+            .agents
+            .iter()
+            .map(|a| (a.label.as_str(), a.threads, a.turns, a.agent_secs))
+            .collect::<Vec<_>>(),
+        [
+            ("Claude Code", 5, 7, 2_940),
+            ("OpenCode", 1, 1, 1_800),
+            ("Codex", 1, 1, 120)
+        ]
+    );
+    assert_eq!(
+        today.chart.agents,
+        [AgentId::ClaudeCode, AgentId::OpenCode, AgentId::Codex]
+    );
+    // All time adds the open pull request from last week and its allowed approval.
+    let i = &all.insights;
+    assert_eq!((i.prs_opened, i.prs_merged), (2, 1));
+    assert_eq!(
+        (
+            i.waits.count,
+            i.waits.median_ms,
+            i.waits.approvals,
+            i.waits.allowed
+        ),
+        (4, 60_000, 3, 2)
+    );
+    assert_eq!(i.tool_count(ToolKind::PullRequest), 2);
+    // This month is all of it; the custom days Monday to today are the week's.
+    let month = shown(Range::Month);
+    assert_eq!(totals(&month), totals(&all));
+    assert_eq!(month.chart.bars.len(), 31);
+    assert_eq!(month.insights.agent_secs, 8_760);
+    let days = shown(Range::custom(
+        chrono::NaiveDate::from_ymd_opt(2026, 10, 26).unwrap(),
+        chrono::NaiveDate::from_ymd_opt(2026, 10, 28).unwrap(),
+    ));
+    assert_eq!(totals(&days), totals(&week));
+    assert_eq!(days.chart.bars.len(), 3);
+    // The threads behind a figure are the ones that make it up.
+    let window = g.window(Range::Today, &now);
+    let behind = |pick: Pick| -> Vec<(String, u64)> {
+        insights::pick(&window, &tz_now, g.threads_in(&window), &pick)
+            .into_iter()
+            .map(|p| (p.id, p.n))
+            .collect()
+    };
+    assert_eq!(behind(Pick::Failed), [(t3.id.clone(), 1)]);
+    assert_eq!(behind(Pick::Tool(ToolKind::Edit)), [(t1.id.clone(), 2)]);
+    assert_eq!(behind(Pick::Lines), [(t1.id.clone(), 49)]);
+    assert_eq!(behind(Pick::PrsMerged), [(t1.id.clone(), 1)]);
+    assert_eq!(
+        behind(Pick::Waited),
+        [(t1.id.clone(), 150_000), (t3.id.clone(), 60_000)]
+    );
+    assert_eq!(
+        behind(Pick::Agent(AgentId::OpenCode)),
+        [(t9.id.clone(), 1_800)]
+    );
+    let mut hour: Vec<String> = behind(Pick::Hour {
+        weekday: 2,
+        hour: 10,
+    })
+    .into_iter()
+    .map(|(id, _)| id)
+    .collect();
+    hour.sort();
+    let mut want = vec![t1.id.clone(), t3.id.clone(), t7.id.clone()];
+    want.sort();
+    assert_eq!(hour, want);
+    let mut nowhere: Vec<String> = behind(Pick::Project(None))
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect();
+    nowhere.sort();
+    let mut want = vec![t6.id.clone(), t9.id.clone()];
+    want.sort();
+    assert_eq!(nowhere, want);
+    // A bar's threads: 10 to 11 AM had 1's morning turn, the sub-agent, 3's failed one and 7's.
+    let bar = &today.chart.bars[10];
+    let mut in_bar: Vec<String> = behind(Pick::Span {
+        from: bar.start,
+        to: bar.end,
+    })
+    .into_iter()
+    .map(|(id, _)| id)
+    .collect();
+    in_bar.sort();
+    let mut want = vec![t1.id.clone(), t2.id.clone(), t3.id.clone(), t7.id.clone()];
+    want.sort();
+    assert_eq!(in_bar, want);
+    // An answer later: only that thread is read again, and the waits move.
+    store
+        .record_wait(
+            &t9.id,
+            at("2026-10-28 13:10"),
+            at("2026-10-28 13:15"),
+            WaitKind::Plan,
+            WaitOutcome::Allowed,
+        )
+        .unwrap();
+    let later = Gathered::gather(&store, Some(again.clone())).unwrap();
+    assert_eq!(later.read, 1);
+    let i = trek_app::basecamp::summary(&later, Range::Today, &now).insights;
+    assert_eq!((i.waits.count, i.waits.longest_ms), (4, 300_000));
+
     // The imported thread's own cost, as its header shows it: its history, sub-agent included,
     // hour-long cache writes at their rate.
     let t5 = store.thread(&t5.id).unwrap().unwrap();
@@ -1682,4 +1978,95 @@ fn token_counts_are_rounded_before_they_are_named() {
     for (n, shown) in cases {
         assert_eq!(fmt(n), shown, "{n}");
     }
+}
+
+/// Every figure opens the threads behind it in the drawer, the trend chart measures what's
+/// picked, and the month and a custom stretch of days are ranges like the others.
+#[test]
+fn a_click_on_a_figure_lists_the_threads_behind_it() {
+    use trek_app::basecamp::Metric;
+    use trek_core::basecamp::insights::Pick;
+    run(async |cx| {
+        let trek = open(cx);
+        worked(&trek, cx, &[(0, &trek.project.clone())]);
+        cx.simulate_window_resize(
+            trek.window,
+            gpui_kit::size(gpui_kit::px(1280.), gpui_kit::px(2400.)),
+        );
+        trek.update(cx, |ws, cx| ws.navigate(Route::Basecamp, cx));
+        let s = summary(&trek, cx);
+        assert_eq!((s.recap.threads, s.agents.len()), (1, 1));
+        let basecamp = cx.read(|cx| trek.root.read(cx).basecamp.clone());
+        for choice in [ThemeChoice::Paper, ThemeChoice::Night] {
+            theme(cx, choice);
+            trek.render(cx);
+            for id in [
+                "basecamp-live",
+                "basecamp-trend",
+                "basecamp-top",
+                "basecamp-work",
+                "basecamp-together",
+                "basecamp-heatmap",
+                "basecamp-plans",
+            ] {
+                assert!(trek.visible(cx, id), "{id} in {choice:?}");
+            }
+            assert!(trek.visible(cx, ("basecamp-agent", 0usize)));
+        }
+        // The chart measures agent time until another measure is picked.
+        assert_eq!(basecamp.read_with(cx, |b, _| b.metric()), Metric::AgentTime);
+        trek.click(cx, ("basecamp-metric", 2usize));
+        assert_eq!(basecamp.read_with(cx, |b, _| b.metric()), Metric::Cost);
+        // The threads tile: its one thread, in the drawer; a click opens it.
+        trek.click(cx, ("basecamp-total", 0usize));
+        let picking = basecamp
+            .read_with(cx, |b, _| b.picking().cloned())
+            .expect("the drawer is open");
+        assert_eq!(picking.pick, Pick::All);
+        assert_eq!(picking.found.as_ref().map(Vec::len), Some(1));
+        trek.render(cx);
+        assert!(trek.visible(cx, "basecamp-drawer"));
+        // Esc closes the drawer before it leaves Basecamp.
+        trek.press(cx, "escape");
+        assert!(basecamp.read_with(cx, |b, _| b.picking().is_none()));
+        assert_eq!(trek.read(cx, |ws, _| ws.route.clone()), Route::Basecamp);
+        // A bar of the chart: the hour it worked in.
+        let hour = s
+            .chart
+            .bars
+            .iter()
+            .position(|b| b.turns > 0)
+            .expect("a bar with its turn");
+        trek.click(cx, ("basecamp-bar", hour));
+        let found = basecamp
+            .read_with(cx, |b, _| b.picking().and_then(|p| p.found.clone()))
+            .expect("found");
+        assert_eq!(found.len(), 1);
+        trek.render(cx);
+        trek.click(cx, ("basecamp-picked", 0usize));
+        assert!(matches!(
+            trek.read(cx, |ws, _| ws.route.clone()),
+            Route::Thread(_)
+        ));
+        // This month, then the last fortnight: each worked out and drawn.
+        trek.update(cx, |ws, cx| ws.navigate(Route::Basecamp, cx));
+        trek.render(cx);
+        trek.click(cx, ("basecamp-range", 2usize));
+        let month = summary(&trek, cx);
+        assert_eq!(month.recap.window.range, Range::Month);
+        assert_eq!(month.recap.threads, 1);
+        trek.render(cx);
+        trek.click(cx, ("basecamp-range", 4usize));
+        let custom = summary(&trek, cx);
+        assert!(matches!(custom.recap.window.range, Range::Custom { .. }));
+        assert_eq!(custom.chart.bars.len(), 14);
+        assert_eq!(custom.recap.threads, 1);
+        trek.render(cx);
+        assert!(trek.visible(cx, "basecamp-custom"));
+        // Its first day a day earlier: fifteen days.
+        trek.render(cx);
+        trek.click(cx, "basecamp-custom-from-back");
+        let custom = summary(&trek, cx);
+        assert_eq!(custom.chart.bars.len(), 15);
+    });
 }

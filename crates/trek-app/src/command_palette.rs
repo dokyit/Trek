@@ -1130,11 +1130,7 @@ impl CommandPalette {
         // On Basecamp, the span its recap covers.
         if ws.route == Route::Basecamp {
             let current = self.basecamp.read(cx).range();
-            for range in [
-                trek_core::basecamp::Range::Today,
-                trek_core::basecamp::Range::Week,
-                trek_core::basecamp::Range::All,
-            ] {
+            for range in trek_core::basecamp::Range::PRESETS {
                 let e = Entry::new(
                     c,
                     icon(Icon::new(crate::assets::Lucide::Tent)),
@@ -1142,7 +1138,10 @@ impl CommandPalette {
                     Action::BasecampRange(range),
                 )
                 .checked(range == current);
-                add(e, "recap range span today week all time ever history");
+                add(
+                    e,
+                    "recap range span today week month all time ever history analytics",
+                );
             }
         }
         // While an agent uses the computer in the background: its picture-in-picture window.

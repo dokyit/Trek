@@ -15,7 +15,9 @@ pub use adopted::AdoptedWorktree;
 pub use restart::Unsent;
 pub use search::{INDEX_MAX_BYTES, ImportedToIndex, SearchHit, fts_query};
 pub use sub_logs::{StoredSubLog, SubLogChange};
-pub use usage::{Activity, UsageRow};
+pub use usage::{
+    Activity, PR_ROW, PrEvent, ToolEvent, ToolKind, UsageRow, Wait, WaitKind, WaitOutcome,
+};
 
 use crate::import::ImportedThread;
 use crate::transcript::Transcript;
@@ -1084,6 +1086,7 @@ impl Store {
             "pr_checks",
             "token_usage",
             "turn_stops",
+            "waits",
             "sub_logs",
             "sub_log_items",
         ] {
@@ -1526,6 +1529,7 @@ impl Store {
             tx.execute("DELETE FROM pr_checks WHERE thread_id = ?1", [gone])?;
             tx.execute("DELETE FROM token_usage WHERE thread_id = ?1", [gone])?;
             tx.execute("DELETE FROM turn_stops WHERE thread_id = ?1", [gone])?;
+            tx.execute("DELETE FROM waits WHERE thread_id = ?1", [gone])?;
             tx.execute("DELETE FROM sub_logs WHERE thread_id = ?1", [gone])?;
             tx.execute("DELETE FROM sub_log_items WHERE thread_id = ?1", [gone])?;
             tx.execute(

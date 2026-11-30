@@ -76,7 +76,8 @@ use trek_core::import::ImportSummary;
 use trek_core::rewind::Reopen;
 use trek_core::settings::{FollowUp, Settings};
 use trek_core::store::{
-    Item, Project, ResumePoint, SearchHit, Section, Store, Thread, ToolStatus, now_ms,
+    Item, Project, ResumePoint, SearchHit, Section, Store, Thread, ToolStatus, WaitKind,
+    WaitOutcome, now_ms,
 };
 use trek_core::transcript::Transcript;
 use trek_core::{AgentId, Effort, HandHolding, RunState, ThreadSource};
@@ -285,6 +286,9 @@ pub struct LiveThread {
     /// came after it. Not kept: a transcript read back shows "Thought" alone.
     pub thought: HashMap<String, (Instant, Instant)>,
     pub permissions: Vec<PendingPermission>,
+    /// When each of `permissions` was asked (unix ms), by request: how long the agent waited on
+    /// the user goes in the store when it's answered (Basecamp's "Waited on you").
+    pub asked: HashMap<String, i64>,
     /// Options picked so far on the question card: (request id, question index) → labels.
     pub picks: HashMap<(String, usize), Vec<String>>,
     pub commands: Option<async_channel::Sender<Command>>,
@@ -1446,10 +1450,29 @@ impl LiveThread {
         }
     }
 
-    /// The prompt `request_id` is settled: its card and picks go.
-    fn settle_prompt(&mut self, request_id: &str) {
+    /// Offer `p` to the user, noting when it was asked.
+    pub fn ask(&mut self, p: PendingPermission) {
+        self.asked.insert(p.request_id.clone(), now_ms());
+        self.permissions.push(p);
+    }
+
+    /// The prompt `request_id` is settled: its card and picks go. What it was and when it was
+    /// asked, if it was still offered.
+    fn settle_prompt(&mut self, request_id: &str) -> Option<(WaitKind, i64)> {
+        let kind = self
+            .permissions
+            .iter()
+            .find(|p| p.request_id == request_id)
+            .map(|p| match &p.prompt {
+                Some(trek_agents::Prompt::Questions(_)) => WaitKind::Question,
+                Some(trek_agents::Prompt::Plan(_)) => WaitKind::Plan,
+                Some(trek_agents::Prompt::Secret { .. }) => WaitKind::Secret,
+                None => WaitKind::Approval,
+            });
+        let asked = self.asked.remove(request_id);
         self.permissions.retain(|p| p.request_id != request_id);
         self.picks.retain(|(rid, _), _| rid != request_id);
+        kind.map(|k| (k, asked.unwrap_or_else(now_ms)))
     }
 
     /// Drop prompts offered after their turn: a new message answers them instead.
@@ -6940,7 +6963,7 @@ impl Workspace {
                     } => {
                         notify_why = Some(attention::Why::asking(&title, &detail, prompt.as_ref()));
                         let after_turn = live.turn_started.is_none();
-                        live.permissions.push(PendingPermission {
+                        live.ask(PendingPermission {
                             request_id,
                             title,
                             detail,
@@ -8154,6 +8177,13 @@ impl Workspace {
         });
     }
 
+    /// The user answered what thread `id` asked at `asked`: kept for Basecamp.
+    fn record_wait(&self, id: &str, asked: i64, kind: WaitKind, outcome: WaitOutcome) {
+        if let Err(e) = self.store.record_wait(id, asked, now_ms(), kind, outcome) {
+            tracing::warn!("basecamp: record wait: {e:#}");
+        }
+    }
+
     pub fn respond(
         &mut self,
         id: &str,
@@ -8174,8 +8204,9 @@ impl Workspace {
         };
         let mut still_waiting = false;
         let mut running = false;
+        let mut settled = None;
         if let Some(live) = self.live.get_mut(id) {
-            live.settle_prompt(request_id);
+            settled = live.settle_prompt(request_id);
             still_waiting = !live.permissions.is_empty();
             running = live.turn_started.is_some() && live.commands.is_some();
             // The Browser's own approvals are answered in Trek; the rest go to the agent.
@@ -8189,6 +8220,14 @@ impl Workspace {
                 });
             }
             live.revision += 1;
+        }
+        if let Some((kind, asked)) = settled {
+            let outcome = match decision {
+                Decision::Deny => WaitOutcome::Denied,
+                _ if kind == WaitKind::Approval || kind == WaitKind::Plan => WaitOutcome::Allowed,
+                _ => WaitOutcome::Answered,
+            };
+            self.record_wait(id, asked, kind, outcome);
         }
         // A prompt can outlive its turn (Codex offers its plan once the turn is over): answering
         // it then leaves the thread idle unless it starts new work, free for reports from its
@@ -8299,7 +8338,14 @@ impl Workspace {
     ) {
         let (mut still_waiting, mut taken) = (false, false);
         if let Some(live) = self.live.get_mut(id) {
-            live.settle_prompt(request_id);
+            if let Some((kind, asked)) = live.settle_prompt(request_id) {
+                if let Err(e) =
+                    self.store
+                        .record_wait(id, asked, now_ms(), kind, WaitOutcome::Answered)
+                {
+                    tracing::warn!("basecamp: record wait: {e:#}");
+                }
+            }
             still_waiting = !live.permissions.is_empty();
             if let Some(tx) = &live.commands {
                 taken = tx
