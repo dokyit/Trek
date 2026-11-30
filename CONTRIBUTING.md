@@ -122,6 +122,9 @@ Look at `git log` and match it:
 Maintainers publish releases from the GitHub **Release** workflow, which builds the Mac,
 Windows and Linux (a preview) apps and signs the updates. The process is in [docs/RELEASING.md](docs/RELEASING.md).
 
+Maintainers mark their own installs so usage data keeps them apart from everyone else's: an empty
+`telemetry/internal` file in Trek's data folder (docs/RELEASING.md, under "Publishing from anywhere").
+
 ## License
 
 By contributing, you agree that your contributions are licensed under the

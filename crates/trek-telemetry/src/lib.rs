@@ -248,7 +248,9 @@ impl Telemetry {
             return false;
         }
         let id = self.install_id();
-        let envelope = event::envelope(event.name(), event.properties(&self.platform), &id, at);
+        let mut properties = event.properties(&self.platform);
+        event::mark_internal(&mut properties, self.config.internal);
+        let envelope = event::envelope(event.name(), properties, &id, at);
         self.queue.push(envelope, at.timestamp());
         true
     }
@@ -489,7 +491,9 @@ impl Telemetry {
         } else {
             uuid::Uuid::new_v4().to_string()
         };
-        let envelope = event::envelope("feedback", feedback.properties(), &id, at);
+        let mut properties = feedback.properties();
+        event::mark_internal(&mut properties, self.config.internal);
+        let envelope = event::envelope("feedback", properties, &id, at);
         Ok(Batch {
             url: format!("{}/batch/", key.host),
             body: event::batch_body(&key.key, vec![envelope]),
@@ -562,6 +566,7 @@ mod tests {
         Config {
             key: config::key_from(Some("phc_0123456789abcdefABCDEF"), None, None),
             blocked: None,
+            internal: false,
         }
     }
 
@@ -1128,5 +1133,40 @@ mod tests {
         t.tokens("codex", "gpt-6.1", &used(5, 5, 5), true, day(5, 9));
         t.set_shared(false, Utc::now());
         assert!(t.state.tokens.is_empty() && !t.totals_on());
+    }
+
+    #[test]
+    fn only_an_internal_install_marks_its_events() {
+        let feedback = Feedback {
+            kind: Kind::Bug,
+            message: "it broke".into(),
+            email: None,
+            diagnostics: None,
+        };
+        for internal in [false, true] {
+            let config = Config {
+                internal,
+                ..keyed()
+            };
+            let mut t = Telemetry::open(&scratch("internal"), config, platform("0.4.41"));
+            t.set_consent(true, Utc::now());
+            t.launched(false, &scrubber(), day(5, 9));
+            assert!(!t.queue.items.is_empty());
+            for q in &t.queue.items {
+                let p = &q.event["properties"];
+                if internal {
+                    assert_eq!(p["internal"], serde_json::json!(true), "{p}");
+                } else {
+                    assert!(p.get("internal").is_none(), "{p}");
+                }
+            }
+            let request = t.feedback_request(&feedback, Utc::now()).unwrap();
+            assert_eq!(
+                request.body["batch"][0]["properties"]
+                    .get("internal")
+                    .is_some(),
+                internal
+            );
+        }
     }
 }

@@ -34,6 +34,7 @@ In `telemetry/` in Trek's data folder:
 | `queue.json` | Events waiting to be sent (at most 500; each is dropped after 5 failed tries or a week). |
 | `last-sent.json` | The last request, exactly as it was sent, for Settings › Privacy. |
 | `posthog.toml` | Only if you put one there (see above). |
+| `internal` | Only on the maintainer's own installs (see "Events"): an empty file whose presence marks every event `internal`. |
 
 A panic also leaves `crash-reports/panic-*.json` in the data folder (the newest five). Until the user answers they wait; with a yes the next launch sends them, with a no it deletes them. A release build is stripped, so its backtrace is the frames' addresses under one line naming the build (`Trek 0.4.64 (aarch64), trek <the binary's UUID> at <its load address>`): numbers that name nothing until they're matched with the symbols the release kept on GitHub (docs/RELEASING.md, "Symbols"), which happens on the maintainer's machine, never in Trek.
 
@@ -75,6 +76,8 @@ Every usage event carries these properties:
 | `$lib` | `trek` |
 | `$process_person_profile` | `false` |
 | `$geoip_disable` | `true` |
+
+One more, only on the maintainer's own installs: `internal: true`, so the project's dashboards can tell the maintainer's use from everyone else's (there are no person profiles to tag instead). Trek adds it to every event it sends, feedback included, when `telemetry/internal` exists in the data folder (`~/Library/Application Support/dev.trek.Trek/telemetry/internal`, `%APPDATA%\trek\Trek\data\telemetry\internal`, `~/.local/share/trek/telemetry/internal`) or `TREK_TELEMETRY_INTERNAL=1` is set. Nothing in Trek makes that file. Everyone else's events never carry the property, not even as `false`.
 
 | Event | When | Its own properties |
 | --- | --- | --- |

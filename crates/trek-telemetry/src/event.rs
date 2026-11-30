@@ -235,6 +235,14 @@ pub fn base(platform: Option<&Platform>) -> Map<String, Value> {
     p
 }
 
+/// Mark an event as one of the maintainer's own installs' (`Config::internal`). Absent, never
+/// `false`, for everyone else, so their events stay as they were.
+pub fn mark_internal(properties: &mut Map<String, Value>, internal: bool) {
+    if internal {
+        properties.insert("internal".into(), json!(true));
+    }
+}
+
 /// An event as the batch API takes it. `uuid` lets PostHog drop a copy a retry sent again.
 pub fn envelope(
     name: &str,
