@@ -2807,8 +2807,48 @@ impl BotsView {
     /// No bots yet: the characters, and an invitation to hire one.
     fn empty(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
-        // They stand in a row, the middle ones a little larger.
-        let sizes = [60., 70., 80., 96., 88., 76., 66., 58.];
+        // They stand in a row on one floor, the cheerful one in the middle a head taller and
+        // the rest stepping down to the sides, each on a soft shadow of its own.
+        let row: [(u8, f32); 7] = [
+            (7, 66.),
+            (2, 74.),
+            (1, 82.),
+            (3, 106.),
+            (4, 82.),
+            (6, 74.),
+            (5, 66.),
+        ];
+        let floor = black().opacity(if theme.mode.is_dark() { 0.55 } else { 0.16 });
+        let lineup = h_flex()
+            .id("bots-lineup")
+            .test_support()
+            .items_end()
+            .gap(px(10.))
+            .pb(px(14.))
+            .children(row.map(|(n, size)| {
+                // The shadow first, so the figure stands on it.
+                div()
+                    .relative()
+                    .size(px(size))
+                    .child(
+                        div()
+                            .absolute()
+                            .bottom(px(size * 0.03))
+                            .left(px(size * 0.21))
+                            .w(px(size * 0.58))
+                            .h(px(4.))
+                            .rounded_full()
+                            .bg(floor.opacity(0.5))
+                            .shadow(vec![BoxShadow {
+                                color: floor,
+                                offset: point(px(0.), px(1.)),
+                                blur_radius: px(7.),
+                                spread_radius: px(1.),
+                                inset: false,
+                            }]),
+                    )
+                    .child(pal_image(n, size))
+            }));
         v_flex()
             .id("bots-empty")
             .test_support()
@@ -2817,13 +2857,7 @@ impl BotsView {
             .justify_center()
             .gap(px(12.))
             .px(px(40.))
-            .child(
-                h_flex()
-                    .items_end()
-                    .gap(px(4.))
-                    .pb(px(14.))
-                    .children((1..=PALS).map(|n| pal_image(n, sizes[(n - 1) as usize]))),
-            )
+            .child(lineup)
             .child(
                 div()
                     .text_size(px(text::DISPLAY))
