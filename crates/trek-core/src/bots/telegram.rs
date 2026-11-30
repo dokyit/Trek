@@ -5,9 +5,10 @@
 //! commands. Telegram has no API to list someone's bots (BotFather has none) or to fetch a chat's
 //! history, so a token imports exactly its one bot and Trek keeps the messages it has seen.
 //!
-//! Reading takes the bot's updates: a bot whose updates go to a webhook can't be read this way
-//! (Telegram says so with a 409), and another program polling the same token would lose the
-//! updates Trek takes. So reading is something the user turns on (Resume), never by itself.
+//! Reading takes the bot's updates. Trek starts reading once the bot is added; a bot whose updates
+//! go to a webhook, or that another program is reading, can't be read too (Telegram answers with
+//! a 409, `Error::Conflict`), and then Trek stops until the user takes over (`Control::TakeOver`
+//! drops the webhook; another program reading it has to be stopped where it runs).
 
 use super::http::{Method, Request, Transport};
 use super::{
@@ -78,9 +79,9 @@ fn answer(r: &super::http::Response) -> super::Result<Value> {
     }
     Err(match v["error_code"].as_u64().map(|c| c as u16).unwrap_or(r.status) {
         401 | 404 => Error::Credential("Telegram doesn't know this token. Copy it again from @BotFather.".into()),
-        409 => Error::Other(
-            "This bot's updates go to a webhook or another program reads them, so Trek can't read them too. Trek can still send as the bot.".into(),
-        ),
+        409 => Error::Conflict {
+            webhook: said.as_deref().is_some_and(|d| d.contains("webhook")),
+        },
         _ => super::status_error(r, said),
     })
 }
@@ -252,7 +253,7 @@ impl Provider for Telegram {
                 note: Some(if webhook {
                     "Its updates go to a webhook, so Trek can send as it and set it up, but can't read what people send it.".into()
                 } else {
-                    "Trek reads what people send it only while you have it listening (Resume). If another program runs this bot, keep it paused here.".into()
+                    "Trek starts reading what people send it once it's added. If another program reads it, Trek says so and stops.".into()
                 }),
                 models: vec![],
             })
@@ -456,12 +457,24 @@ impl Provider for Telegram {
         })
     }
 
-    fn control(&self, _credential: Credential, _bot: Bot, control: super::Control) -> Fut<()> {
+    fn control(&self, credential: Credential, _bot: Bot, control: super::Control) -> Fut<()> {
         // Pausing is Trek's: it stops reading the bot's updates. The bot itself keeps running
         // wherever else it runs (the page says so).
+        let (t, base) = (self.transport.clone(), self.base.clone());
         Box::pin(async move {
             match control {
                 super::Control::Pause | super::Control::Resume => Ok(()),
+                // Its updates come to Trek from now on: the webhook goes (updates waiting on it
+                // stay, for Trek to read). Another program reading it can't be stopped from here.
+                super::Control::TakeOver => call(
+                    t,
+                    base,
+                    credential.secret.trim().to_string(),
+                    "deleteWebhook",
+                    Some(json!({"drop_pending_updates": false})),
+                )
+                .await
+                .map(|_| ()),
                 super::Control::RunNow => {
                     Err(Error::Unsupported("Telegram bots have no routines to run."))
                 }
@@ -555,7 +568,24 @@ mod tests {
         let account = run(Telegram::new(rec.arc()).validate(cred())).unwrap();
         assert!(account.note.unwrap().contains("webhook"));
         let e = run(Telegram::new(rec.arc()).poll(cred(), bot(), None)).unwrap_err();
-        assert!(e.to_string().contains("can't read them"));
+        assert_eq!(e, Error::Conflict { webhook: true });
+        assert!(e.to_string().contains("webhook"));
+    }
+
+    #[test]
+    fn another_reader_is_a_conflict_and_taking_over_drops_the_webhook() {
+        let rec = Recorded::new()
+            .on(Method::Post, "/getUpdates", 409, r#"{"ok":false,"error_code":409,"description":"Conflict: terminated by other getUpdates request; make sure that only one bot instance is running"}"#)
+            .on(Method::Post, "/deleteWebhook", 200, r#"{"ok":true,"result":true}"#);
+        let e = run(Telegram::new(rec.arc()).poll(cred(), bot(), None)).unwrap_err();
+        assert_eq!(e, Error::Conflict { webhook: false });
+        assert!(e.to_string().starts_with("Another program"));
+        run(Telegram::new(rec.arc()).control(cred(), bot(), super::super::Control::TakeOver))
+            .unwrap();
+        assert_eq!(
+            rec.last("deleteWebhook").unwrap().json().unwrap(),
+            json!({"drop_pending_updates": false})
+        );
     }
 
     #[test]
