@@ -2,39 +2,66 @@
 
 ## What it does
 
-Bots is a screen under Study that holds bots from other platforms and Trek's own bots, in one place. From it you add, configure, control and message them.
+Bots is a screen under Study: a message page for bots, Trek's own and other platforms', in one list. You give a bot a task in its chat and it does it.
 
-The left column lists every bot, grouped by platform. Each row shows the bot's name, a detail line (its username, model or role) and its status:
+**The list** (left, `bot-list`): every bot, newest activity first, with a search box (`bot-list` › Search).
 
-- **Idle**: nothing under way.
-- **Working**: a dot in the working colour.
-- **Needs you**: a dot and the words in the needs-you colour (`palette::needs_you`, ember once the one-colour change lands).
-- **Paused**.
+- Each row (`bot-row-<id>`) shows the bot's character, its name and role, the time of its newest line, that line (or what it's doing), and a count of what's new (`bot-count`).
+- The count is ember only when the bot needs you; otherwise it's the ink.
+- What it's doing is said in words: **Working**, **Needs you** (ember), **Done** (emerald), **Scheduled**, and **Paused** only when the user paused it. An idle bot shows its role and newest line, no state word.
+- The sidebar's Bots row shows a count of the bots that need you.
 
-The sidebar row shows a count of the bots that need you.
+**Characters.** Trek ships eight characters, painted turned-wood toys (`crates/trek-assets/assets/bots/pal-<n>-<64|128|256>.png`). A bot without one gets its own from its id. Any image of your own can be picked instead; it's copied into `bots/avatars/` in Trek's data folder.
 
-The right side shows the bot that's picked, in four tabs:
+**The chat** (right, `bot-chat`):
 
-- **Chat**: conversations and messages, drawn as plain text.
-- **Configure**: name, instructions, model, and Telegram's description, short description and commands.
-- **Controls**: pause/resume, run now, schedule and routine, and remove.
-- **Activity**: what happened, newest first, with failures in red.
+- The header (`bot-header`) has the character, name and role (and platform for others), the state chip (`bot-state-<word>`), **New chat** for Trek bots (`bot-new-chat`), an **i** with the platform's limits (`bot-limits`), and **⋯** for settings (`bot-settings-open`). Clicking the name opens settings too.
+- Messages (`bot-messages`) are grouped by day.
+  - Your messages sit on the right, in the ink.
+  - **A Trek bot's chat is its threads:** each task shows what you asked, the steps it took as a ticked list (a turning loader on the one at work), its answer, and a card for how it ended (`bot-result-<thread>`): "Post publicly · Waiting for you" with **Review**, "Done in 1m 14s" with **Open**, "Didn't finish", or paused at a usage limit. Review and Open open the thread.
+  - A Trek bot's answer is drawn as any thread's answer (markdown), because it comes from Trek's own agent.
+  - Another platform's bot's words are plain text, always.
+- **The composer** (`bot-composer`) reads "Message <name>".
+  - A Trek bot's has the agent, model and effort picker (`bot-model`): agent › model submenus and an effort list, as the thread composer draws them. Picking changes the bot's next thread and moves its newest one.
+  - Other bots show their platform and model (`bot-platform`).
+  - Send is `bot-send`; attach is `bot-attach`.
+  - A Trek bot's message goes on in its newest thread. With New chat on, it starts a new one.
+- An empty chat shows the bot, big, and what to do (`bot-hello`).
 
-Whatever a platform can't do is shown where its control would be, as "Unavailable" with the platform's reason (`trek_core::bots::Capabilities`). Nothing is hidden or faked.
+**Side by side** (`bot-board` in the list's header): the picked bot and the busiest others, up to four, as columns (`bot-column#<n>`). Each has its header and state chip (`bot-column-head#<n>`), its chat and its own composer. The list steps aside. A column's header opens that bot.
+
+**Settings** (`bot-settings`, a sheet over the chat):
+
+- The character and picture picker (`bot-avatars`, `bot-avatar#<n>`, `bot-avatar-image`).
+- Name, role and standing instructions, or the platform's own fields (Telegram's descriptions and commands, a model). Save is `bot-save`; read back is `bot-reload`.
+- A Trek bot's schedule and what it does then.
+- Controls: Run now (`bot-run-now`), Take over (`bot-take-over`), Pause/Resume (`bot-pause`), Open in Grok Bot, Remove (`bot-remove`, asks once).
+- What the platform can't do, in its own words (`bot-limits-list`), and the Activity (`bot-activity`).
+
+**Hire a bot** (`bot-add`, or `bots-empty-add` on the empty page; `bots-hire`):
+
+1. Pick a role (`hire-role-<writer|researcher|reviewer|support|release|chief|anything>`). It fills a name, a character and standing instructions to start from.
+2. Change any of them, and pick the agent it runs on (`hire-agent`). Optionally give it a schedule (`hire-schedule`).
+3. Press **Hire <name>** (`hire-go`).
+
+**Connect** (`hire-connect`, or `bots-empty-connect`; `bot-add-flow`) adds a bot from another platform: pick the platform, paste its credential, check it, pick what to add.
+
+**No bots yet** (`bots-empty`): the eight characters in a row, "Hire a bot to do anything.", Hire a bot and Connect one you have.
 
 ### Platforms
 
 The evidence for each verdict is in `docs/bots-research.md`.
 
 - **Trek**: Trek's own bots. Each has a role, standing instructions, an agent and model (any Trek runs) and an optional schedule with a routine.
-  - Each conversation and each run is an ordinary thread, whose first message says who the bot is and gives its standing instructions.
+  - Each conversation and each run is an ordinary thread, whose first message says who the bot is and gives its standing instructions. The bot's chat shows only what was asked.
   - Because they're threads, approvals, questions and failures reach the Inbox and the phone, and the thread asks before acting, as any thread does.
-- **Telegram**: a BotFather token is the bot.
-  - Trek reads what people send it (`getUpdates`, every 20 s), but only after Resume. That way it never takes updates from another program that runs the bot.
+- **Telegram**: a BotFather token is the bot. A bot added before Trek read Telegram bots from the start, and never paused by the user, is read again when Trek opens.
+  - Trek starts reading what people send it (`getUpdates`, every 20 s) as soon as it's added.
+  - If Telegram answers 409 Conflict (a webhook, or another program reading it), Trek stops reading and says so in one line over the chat, with **Take over** (`bot-conflict`). For a webhook, Take over drops it (`deleteWebhook`, keeping waiting updates). Another program has to be stopped where it runs.
   - It answers as the bot in plain text, and sends files as documents.
   - It sets the bot's name, descriptions and commands.
   - A person's message waits on the user until it's seen or answered, and raises Trek's alert: a banner, a sound and the phone. The alert says who wrote, never what.
-  - Telegram has no API to list bots or read history, so Trek keeps the messages it reads.
+  - Telegram has no API to list bots or read history, so Trek keeps the messages it reads. The chat says once, softly, that messages show from when Trek started reading (`bot-history-note`).
 - **Manus**: lists the account's agents to import, and sends to an agent's main task.
   - It reads the agent's messages every 20 s and shows Working while Manus says the agent is running.
   - Pause stops the agent's run.
@@ -62,32 +89,40 @@ The evidence for each verdict is in `docs/bots-research.md`.
 ## Reach it as a user
 
 - **Open it:** choose **Bots** in the sidebar under Study (`open-bots`), or "Bots" in ⌘K.
-- **Add a bot:**
-  1. Press **+** (`bot-add`), or **Add bot** on the empty page (`bots-empty-add`).
-  2. Pick a platform (`add-platform-<trek|telegram|manus|openai|xai|grokbot|custom>`).
-  3. Paste its credential into the masked field, and the endpoint for Custom or Grok Bot.
-  4. Press **Check and list bots** (`add-check`).
-  5. Tick the bots to import (`add-pick-<n>`), or name the new one, then press `add-import`.
-- **Work with a bot:** pick it (`bot-row-<id>`) and switch tabs with `bot-tab` (Chat, Configure, Controls, Activity).
-  - **Chat:** the conversation list (`bot-conversations`, `bot-conversation#<n>`, `bot-new-conversation`), the messages (`bot-messages`) and the composer (`bot-composer`, `bot-attach`, `bot-send`).
-  - **Configure:** the fields, `bot-save` and `bot-reload`.
-  - **Controls:** `bot-pause`, `bot-run-now`, `bot-save-schedule` and `bot-remove`.
+- **Hire one:** **+** (`bot-add`), a role, then **Hire <name>** (`hire-go`).
+- **Connect one:** **Connect** (`hire-connect`), a platform (`add-platform-<telegram|manus|openai|xai|grokbot|custom>`), its credential, **Check** (`add-check`), the bots to add (`add-pick-<n>`), `add-import`.
+- **Give it a task:** pick it (`bot-row-<id>`), type in the composer and press Return or `bot-send`.
+- **Several at once:** `bot-board`.
+- **Set it up:** its name or **⋯** (`bot-header`, `bot-settings-open`).
 
 ## Reach it with the CLI
 
 ```sh
 ./.agents/skills/verify-trek/scripts/trek-dev open bots
-./.agents/skills/verify-trek/scripts/trek-dev control bots demo        # one bot of every kind, no credentials
-./.agents/skills/verify-trek/scripts/trek-dev control bots pick 1      # the Telegram one
-./.agents/skills/verify-trek/scripts/trek-dev screenshot bots-chat
-./.agents/skills/verify-trek/scripts/trek-dev control click "bot-tab#1"
-./.agents/skills/verify-trek/scripts/trek-dev screenshot bots-config
-./.agents/skills/verify-trek/scripts/trek-dev control click bot-add
-./.agents/skills/verify-trek/scripts/trek-dev control click add-platform-telegram
-./.agents/skills/verify-trek/scripts/trek-dev screenshot bots-add
+./.agents/skills/verify-trek/scripts/trek-dev screenshot bots-empty             # before the demo: the characters and Hire a bot
+./.agents/skills/verify-trek/scripts/trek-dev control bots demo        # ten sample bots, no credentials
+./.agents/skills/verify-trek/scripts/trek-dev screenshot bots-chat              # Quill: steps, answer, "Post publicly · Waiting for you"
+./.agents/skills/verify-trek/scripts/trek-dev control bots pick 1      # Juniper (demo order: Maple, Juniper, Quill, Bramble, Scout, Trek Helper, Cue, Echo, Lead, OpenClaw)
+./.agents/skills/verify-trek/scripts/trek-dev control click bot-composer // type Draft the replies // key enter
+./.agents/skills/verify-trek/scripts/trek-dev control bots pick 5      # the Telegram one
+./.agents/skills/verify-trek/scripts/trek-dev control bots conflict    # as if another program read it: the Take over line
+./.agents/skills/verify-trek/scripts/trek-dev control click bot-board
+./.agents/skills/verify-trek/scripts/trek-dev screenshot bots-board
+./.agents/skills/verify-trek/scripts/trek-dev control click bot-board // click bot-header
+./.agents/skills/verify-trek/scripts/trek-dev screenshot bots-settings
+./.agents/skills/verify-trek/scripts/trek-dev control click bot-add // click hire-role-writer
+./.agents/skills/verify-trek/scripts/trek-dev screenshot bots-hire
 ```
 
-`bots demo` saves six sample bots with no credential: Scout (Trek, scheduled), Trek Helper (Telegram, with a waiting message), Cue (Manus, working), Writer (OpenAI), "Lead: morning brief" (Grok Bot) and OpenClaw main (Custom, paused). With no credential, nothing reaches a platform.
+`bots demo` saves ten sample bots with no credential. Five are Trek bots whose chats are real threads with made-up transcripts, none sent to an agent:
+
+- Maple, Chief of staff: done and seen.
+- Juniper, Support: done, unseen.
+- Quill, Writer: waiting on "Post publicly".
+- Bramble, Release scout: scheduled on weekdays.
+- Scout, Researcher: at work.
+
+The others are Trek Helper (Telegram, with people waiting), Cue (Manus, working), Echo (OpenAI), "Lead: morning brief" (Grok Bot) and OpenClaw main (Custom, paused). With no credential, nothing reaches a platform; a message to a Trek bot goes to the mock agent.
 
 To check against a real platform, use only an account the owner provides, and enter its token in Add bot's masked field in the isolated app. Never paste a token into a command line or a log.
 
@@ -97,6 +132,8 @@ To check against a real platform, use only an account the owner provides, and en
   - `mod.rs`: `Platform`, `Capabilities`, `Provider`, `UNAVAILABLE`, keychain helpers.
   - `http.rs`: the `Transport` trait, reqwest without URLs in errors, and the `Recorded` test transport.
   - `telegram.rs`, `manus.rs`, `responses.rs` (OpenAI and xAI), `grok_bot.rs`, `custom.rs`.
+  - `ROLES` and `PALS` (`mod.rs`): Hire a bot's roles and the characters; `store.rs`: `Avatar`, unread counts.
+- **Characters:** `crates/trek-assets/assets/bots/pal-<1..8>-<64|128|256>.png`.
   - `schedule.rs`, `store.rs`.
 - **App:**
   - `crates/trek-app/src/workspace/bots.rs`: state, sending, polling, schedules, alerts, and `bots_demo`.
@@ -106,17 +143,25 @@ To check against a real platform, use only an account the owner provides, and en
 ## Verify
 
 - The Bots row sits under Study, with the bot icon, the name "Bots", and its count when a bot needs you.
-- The page groups bots by platform. A Telegram bot with an unseen message from a person reads "Needs you" in the row and the header, and its chat dot is in the needs-you colour.
-- Messages are plain text. The caption over them says nothing in them is run.
-- In Configure:
-  - A Telegram bot shows Instructions and Model as Unavailable, each with its reason.
-  - A Trek bot shows Role, Standing instructions and Agent.
-- Controls for a Trek bot show the schedule and its next run.
-- Add bot lists the platforms and then the unavailable ones, each with its reason. A platform's page asks for its credential in a masked field.
+- The list shows each bot's character, name, role, time, newest line and count. The count is ember only for a bot that needs you.
+- Quill's chat (the demo's first pick) shows the ask on the right, three ticked steps, its answer with "Quill" and the model, and the "Post publicly · Waiting for you · Review" card. Review opens the thread.
+- Sending to a Trek bot stays on the page: the answer arrives in the bot's chat, not in a thread view.
+- A Telegram bot's chat:
+  - Its people are chats above the messages.
+  - The history line is soft and said once.
+  - `bots conflict` shows the one-line Take over.
+  - Nothing says Paused or Unavailable unless the user paused it.
+- Side by side shows four columns, each with a state chip and composer.
+- Settings:
+  - It opens from the header.
+  - Picking a character changes it in the list at once.
+  - The platform's limits are listed there.
+- Hire a bot fills the name, character and instructions from the role, and Hire makes the bot and opens its chat.
+- With no bots, the empty page shows the eight characters and Hire a bot.
 - Unit tests:
-  - `cargo test -p trek-core bots` runs every adapter against recorded responses, with no account or network.
-  - `cargo test -p trek-app --lib bots` tests the page.
-- Check both themes (`control theme paper`).
+  - `cargo test -p trek-core bots` runs every adapter against recorded responses, with no account or network (Telegram's 409 and Take over included), and the store's characters, roles and unread counts.
+  - `cargo test -p trek-app --lib bots` tests how a thread reads as tasks.
+- Check both themes (`control theme paper`, `control theme night`).
 
 The iPhone app doesn't show bots yet; a bot's phone alert opens no thread there. This is a follow-up.
 

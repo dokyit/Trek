@@ -358,5 +358,9 @@ fn no_trek_bot_runs_on_a_personal_plan_google_agent() {
         });
         assert_eq!(after, before, "no thread started");
         refused(error.map_or(Ok(()), Err));
+        // The bot's composer can't move it onto one either.
+        refused(trek.update(cx, |ws, cx| {
+            ws.bot_set_prefs(&bot, Some(antigravity()), None, None, cx)
+        }));
     });
 }

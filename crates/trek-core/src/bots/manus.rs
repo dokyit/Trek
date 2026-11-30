@@ -253,7 +253,7 @@ impl Provider for Manus {
                     Ok(())
                 }
                 // A message resumes a stopped task; Trek reads it again.
-                super::Control::Resume => Ok(()),
+                super::Control::Resume | super::Control::TakeOver => Ok(()),
                 super::Control::RunNow => Err(Error::Unsupported(
                     "Manus's API has no routines to run: send it a message.",
                 )),

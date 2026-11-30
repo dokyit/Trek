@@ -30,7 +30,91 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 pub use schedule::Schedule;
-pub use store::{Bot, Log, LogEntry, TrekBot};
+pub use store::{Avatar, Bot, Log, LogEntry, TrekBot};
+
+/// How many of Trek's own bot characters there are to pick from (`Avatar::Pal`), drawn from
+/// `bots/pal-<n>-<size>.png` in Trek's assets.
+pub const PALS: u8 = 8;
+
+/// A job to hire a Trek bot for: what Hire a bot offers first, each with a name, a character and
+/// standing instructions to start from (all of which the user can change).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Role {
+    pub key: &'static str,
+    /// The role as it shows under the bot's name.
+    pub title: &'static str,
+    /// A line about what it does, on its card.
+    pub blurb: &'static str,
+    /// The name it's offered with.
+    pub name: &'static str,
+    pub pal: u8,
+    pub instructions: &'static str,
+}
+
+/// The roles Hire a bot offers; the last, Anything, starts blank.
+pub const ROLES: &[Role] = &[
+    Role {
+        key: "writer",
+        title: "Writer",
+        blurb: "Drafts posts, release notes and replies in your voice.",
+        name: "Quill",
+        pal: 6,
+        instructions: "Write plainly and briefly, in the user's voice. Hold anything public as a draft until they say it can go.",
+    },
+    Role {
+        key: "researcher",
+        title: "Researcher",
+        blurb: "Looks things up and comes back with sources.",
+        name: "Scout",
+        pal: 5,
+        instructions: "Find out what's asked from good sources. Say what you found in a few bullets, each with its source, and what you couldn't confirm.",
+    },
+    Role {
+        key: "reviewer",
+        title: "Reviewer",
+        blurb: "Reads changes and pull requests, and says what's wrong.",
+        name: "Pip",
+        pal: 7,
+        instructions: "Review what you're given for real bugs first, then clarity. Quote the line, say why it's wrong and what to do. Don't change code unless asked.",
+    },
+    Role {
+        key: "support",
+        title: "Support",
+        blurb: "Works through an inbox and drafts the answers.",
+        name: "Juniper",
+        pal: 4,
+        instructions: "Sort what comes in, answer what you can from what you know, and hold anything about money or refunds for the user's OK.",
+    },
+    Role {
+        key: "release",
+        title: "Release scout",
+        blurb: "Checks what shipped and what's waiting, on a schedule.",
+        name: "Bramble",
+        pal: 2,
+        instructions: "Check what changed since the last run: merged work, open pull requests, failing checks. Say it in five bullets or fewer.",
+    },
+    Role {
+        key: "chief",
+        title: "Chief of staff",
+        blurb: "Keeps track of the other bots and what waits on you.",
+        name: "Maple",
+        pal: 8,
+        instructions: "Each morning, say what waits on the user across their work, most urgent first, and what you'd do about each.",
+    },
+    Role {
+        key: "anything",
+        title: "Anything",
+        blurb: "A bot with a job you describe.",
+        name: "Bean",
+        pal: 3,
+        instructions: "",
+    },
+];
+
+/// The role `key` names (`Role::key`).
+pub fn role(key: &str) -> Option<&'static Role> {
+    ROLES.iter().find(|r| r.key == key)
+}
 
 /// Where a bot lives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, PartialOrd, Ord)]
@@ -344,10 +428,16 @@ pub struct Config {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Status {
+    /// Nothing to say: no word is shown.
     Idle,
     Working,
     /// Something waits on the user: a message to answer, an approval, a failed run.
     NeedsYou,
+    /// Its last task is finished.
+    Done,
+    /// Nothing under way, and it runs on a schedule.
+    Scheduled,
+    /// The user paused it.
     Paused,
 }
 
@@ -357,8 +447,15 @@ impl Status {
             Status::Idle => "Idle",
             Status::Working => "Working",
             Status::NeedsYou => "Needs you",
+            Status::Done => "Done",
+            Status::Scheduled => "Scheduled",
             Status::Paused => "Paused",
         }
+    }
+
+    /// Whether the page names it (an idle bot shows its role instead).
+    pub fn said(self) -> bool {
+        self != Status::Idle
     }
 
     /// The thread state whose colour it wears (one rule for every surface).
@@ -366,7 +463,9 @@ impl Status {
         match self {
             Status::Working => crate::RunState::Working,
             Status::NeedsYou => crate::RunState::NeedsYou,
-            Status::Idle | Status::Paused => crate::RunState::Idle,
+            Status::Idle | Status::Done | Status::Scheduled | Status::Paused => {
+                crate::RunState::Idle
+            }
         }
     }
 }
@@ -387,6 +486,9 @@ pub enum Error {
     Unsupported(&'static str),
     /// Slow down: try again after this many seconds.
     Limited(u64),
+    /// Something else takes the bot's messages (Telegram's 409): a webhook when `webhook`, else
+    /// another program reading them. Trek stops reading until the user takes over.
+    Conflict { webhook: bool },
     /// Anything else the platform said, or couldn't be reached.
     Other(String),
 }
@@ -400,6 +502,12 @@ impl std::fmt::Display for Error {
                 f,
                 "The platform asked Trek to wait {s} s before trying again."
             ),
+            Error::Conflict { webhook: true } => {
+                f.write_str("This bot's messages go to a webhook, so Trek can't read them too.")
+            }
+            Error::Conflict { webhook: false } => {
+                f.write_str("Another program reads this bot's messages, so Trek can't too.")
+            }
             Error::Other(why) => f.write_str(why),
         }
     }
@@ -440,6 +548,8 @@ pub enum Control {
     Pause,
     Resume,
     RunNow,
+    /// Make Trek the one reading the bot (Telegram: drop its webhook), after a `Conflict`.
+    TakeOver,
 }
 
 /// One platform's adapter. Every call is owned and `'static`, to run on Trek's I/O runtime.
@@ -471,7 +581,7 @@ pub trait Provider: Send + Sync {
     fn control(&self, credential: Credential, bot: Bot, control: Control) -> Fut<()> {
         let _ = (credential, bot);
         let why = match control {
-            Control::Pause | Control::Resume => self.capabilities().pause,
+            Control::Pause | Control::Resume | Control::TakeOver => self.capabilities().pause,
             Control::RunNow => self.capabilities().run_now,
         };
         Box::pin(async move {
@@ -647,6 +757,37 @@ mod tests {
             assert!(!said.contains(&fake::secret_run()), "{said}");
             assert!(said.contains("[redacted]"), "{said}");
         }
+    }
+
+    #[test]
+    fn every_role_has_a_name_a_character_and_its_own_key() {
+        let mut keys = std::collections::HashSet::new();
+        for r in ROLES {
+            assert!(keys.insert(r.key), "{}", r.key);
+            assert!(!r.name.is_empty() && !r.title.is_empty() && r.blurb.ends_with('.'));
+            assert!((1..=PALS).contains(&r.pal), "{}", r.key);
+            assert!(r.instructions.is_empty() || r.instructions.ends_with('.'));
+        }
+        assert_eq!(role("writer").map(|r| r.name), Some("Quill"));
+        assert!(role("nope").is_none());
+    }
+
+    #[test]
+    fn only_idle_goes_unsaid_and_only_needs_you_wears_ember() {
+        for s in [
+            Status::Working,
+            Status::NeedsYou,
+            Status::Done,
+            Status::Scheduled,
+            Status::Paused,
+        ] {
+            assert!(s.said());
+            assert_eq!(
+                s.run_state() == crate::RunState::NeedsYou,
+                s == Status::NeedsYou
+            );
+        }
+        assert!(!Status::Idle.said());
     }
 
     #[test]

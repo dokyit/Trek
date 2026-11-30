@@ -42,6 +42,34 @@ pub struct Bot {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cursor: Option<String>,
     pub created: i64,
+    /// Its picture (none: one of Trek's characters, picked by its id).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar: Option<Avatar>,
+}
+
+/// A bot's picture.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", tag = "kind", content = "value")]
+pub enum Avatar {
+    /// One of Trek's characters, 1 to `super::PALS`.
+    Pal(u8),
+    /// An image the user picked, copied into the bots folder (`avatar_path`).
+    Image(PathBuf),
+}
+
+impl Avatar {
+    /// The character a bot without a picture gets: the same one every time, from its id.
+    pub fn for_id(id: &str) -> Avatar {
+        let n = id
+            .bytes()
+            .fold(0u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32));
+        Avatar::Pal((n % super::PALS as u32) as u8 + 1)
+    }
+
+    /// A character Trek ships, kept in range (a file from a later Trek may name one this doesn't).
+    pub fn pal(n: u8) -> Avatar {
+        Avatar::Pal(n.clamp(1, super::PALS))
+    }
 }
 
 impl Bot {
@@ -59,6 +87,24 @@ impl Bot {
             trek: (platform == Platform::Trek).then(TrekBot::default),
             cursor: None,
             created: crate::store::now_ms(),
+            avatar: None,
+        }
+    }
+
+    /// Its picture: the one set, else its own character.
+    pub fn avatar(&self) -> Avatar {
+        match &self.avatar {
+            Some(Avatar::Pal(n)) => Avatar::pal(*n),
+            Some(a) => a.clone(),
+            None => Avatar::for_id(&self.id),
+        }
+    }
+
+    /// The line under its name: a Trek bot's role, else what the platform says it is.
+    pub fn role(&self) -> String {
+        match &self.trek {
+            Some(t) if !t.role.trim().is_empty() => t.role.trim().to_string(),
+            _ => self.detail.clone(),
         }
     }
 }
@@ -78,6 +124,9 @@ pub struct TrekBot {
     pub agent: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// How hard it thinks (`Effort::as_str`); none: the agent's default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
     /// The folder it works in (none: a folder of its own, like a chat).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<PathBuf>,
@@ -109,11 +158,23 @@ impl TrekBot {
             out.push_str("\n\nStanding instructions:\n");
             out.push_str(standing);
         }
-        out.push_str("\n\nNow: ");
+        out.push_str(NOW);
         out.push_str(ask.trim());
         out
     }
+
+    /// What the user asked in a message `first_message` wrote: the ask without who the bot is
+    /// (any other message as it is).
+    pub fn asked(text: &str) -> &str {
+        match text.starts_with("You are ") {
+            true => text.split_once(NOW).map_or(text, |(_, ask)| ask),
+            false => text,
+        }
+    }
 }
+
+/// Where `TrekBot::first_message` turns from who the bot is to what's asked.
+const NOW: &str = "\n\nNow: ";
 
 /// Something that happened to a bot, for its Activity tab.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -226,6 +287,21 @@ impl Log {
             .collect()
     }
 
+    /// How many messages the user hasn't seen: the bot's and other people's, newer than what they
+    /// last saw of each conversation.
+    pub fn unread(&self) -> usize {
+        self.messages
+            .iter()
+            .filter(|m| m.author != super::Author::You)
+            .filter(|m| self.seen.get(&m.conversation).is_none_or(|s| m.at > *s))
+            .count()
+    }
+
+    /// The newest message, any conversation.
+    pub fn newest(&self) -> Option<&Message> {
+        self.messages.iter().max_by_key(|m| m.at)
+    }
+
     pub fn mark_seen(&mut self, conversation: &str) {
         if let Some(at) = self
             .messages
@@ -275,6 +351,18 @@ pub fn save(bots: &[Bot]) -> std::io::Result<()> {
             bots: bots.to_vec(),
         })?,
     )
+}
+
+/// Where a picture the user picked for bot `id` is kept: in the bots folder, by its id alone.
+pub fn avatar_path(id: &str, ext: &str) -> PathBuf {
+    let safe: String = id.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+    let ext: String = ext
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .take(5)
+        .collect::<String>()
+        .to_ascii_lowercase();
+    dir().join("avatars").join(format!("{safe}.{ext}"))
 }
 
 pub fn load_log(id: &str) -> Log {
@@ -359,6 +447,53 @@ mod tests {
         ));
         assert!(m.contains("Standing instructions:\nCheck the changelog."));
         assert!(m.ends_with("\n\nNow: What shipped today?"));
+    }
+
+    #[test]
+    fn the_ask_is_shown_without_who_the_bot_is() {
+        let t = TrekBot {
+            role: "Writer".into(),
+            instructions: "Short.".into(),
+            ..Default::default()
+        };
+        let first = t.first_message("Quill", "Draft the launch post");
+        assert_eq!(TrekBot::asked(&first), "Draft the launch post");
+        assert_eq!(TrekBot::asked("And shorter"), "And shorter");
+        // Someone typing the words is shown as typed.
+        assert_eq!(TrekBot::asked("Now: hi"), "Now: hi");
+    }
+
+    #[test]
+    fn a_bot_keeps_its_character_and_one_from_a_later_trek_is_kept_in_range() {
+        let bot = Bot::new(Platform::Trek, "Pip");
+        assert_eq!(bot.avatar(), bot.avatar());
+        assert!(matches!(bot.avatar(), Avatar::Pal(n) if (1..=super::super::PALS).contains(&n)));
+        let mut later = bot.clone();
+        later.avatar = Some(Avatar::Pal(40));
+        assert_eq!(later.avatar(), Avatar::Pal(super::super::PALS));
+        let json = serde_json::to_string(&later).unwrap();
+        assert_eq!(serde_json::from_str::<Bot>(&json).unwrap(), later);
+    }
+
+    #[test]
+    fn unread_counts_what_came_in_since_it_was_seen() {
+        let mut log = Log::default();
+        log.add_messages([
+            msg("1", "c", Author::You, 1),
+            msg("2", "c", Author::Bot, 2),
+            msg("3", "d", Author::Person("Bo".into()), 3),
+        ]);
+        assert_eq!(log.unread(), 2);
+        log.mark_seen("c");
+        assert_eq!(log.unread(), 1);
+        assert_eq!(log.newest().map(|m| m.id.as_str()), Some("3"));
+    }
+
+    #[test]
+    fn a_picked_picture_stays_in_the_bots_folder() {
+        let p = avatar_path("../ab", "../PNG");
+        assert!(p.starts_with(dir()));
+        assert_eq!(p.file_name().unwrap(), "ab.png");
     }
 
     #[test]

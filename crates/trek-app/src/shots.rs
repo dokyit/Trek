@@ -4716,6 +4716,13 @@ fn run(ws: &Entity<Workspace>, verb: &str, arg: &str, cx: &mut App) -> anyhow::R
             ("route", "bots") => ws.open_bots(cx),
             // `bots demo`: sample bots of every kind, none with a credential; `bots pick <n>`.
             ("bots", "demo") => ws.bots_demo(cx),
+            // `bots conflict`: the bot on screen is read by something else (Telegram's 409).
+            ("bots", "conflict") => {
+                if let Some(id) = ws.bots.selected.clone() {
+                    ws.bots.conflicts.insert(id, false);
+                    cx.notify();
+                }
+            }
             ("bots", n) if n.starts_with("pick ") => {
                 let n: usize = n["pick ".len()..]
                     .trim()

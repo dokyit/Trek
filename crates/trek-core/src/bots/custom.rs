@@ -261,7 +261,7 @@ impl Provider for Custom {
     fn control(&self, _credential: Credential, _bot: Bot, control: super::Control) -> Fut<()> {
         Box::pin(async move {
             match control {
-                super::Control::Pause | super::Control::Resume => Ok(()),
+                super::Control::Pause | super::Control::Resume | super::Control::TakeOver => Ok(()),
                 super::Control::RunNow => Err(Error::Unsupported(
                     "A custom endpoint has no routines: make a Trek bot for a schedule.",
                 )),
