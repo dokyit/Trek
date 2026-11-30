@@ -120,7 +120,8 @@ enum Inline {
     /// Inline Markdown parsed, once (safe off the main thread, to parse ahead).
     nonisolated static func parsed(_ markdown: String) -> AttributedString {
         if let hit = attributed.withLock({ $0.value(for: markdown) }) { return hit }
-        let a = (try? AttributedString(markdown: markdown, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+        let a = (try? AttributedString(markdown: LenientLinks.normalize(markdown, .percent),
+                                       options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
             ?? AttributedString(markdown)
         attributed.withLock { _ = $0.insert(a, for: markdown, cost: cost(markdown)) }
         return a

@@ -8,9 +8,10 @@ import DOMPurify from '../vendor/purify.mjs';
 import { h } from '../vendor/preact.mjs';
 import { useLayoutEffect, useRef } from '../vendor/hooks.mjs';
 import { html } from './ui.js';
+import { lenientLinks } from './lenient-links.js';
 import { markdownEnhancers, markdownExtensions } from './routes.js';
 
-const marked = new Marked({ gfm: true, breaks: false });
+const marked = new Marked({ gfm: true, breaks: false, extensions: [lenientLinks] });
 
 DOMPurify.addHook('afterSanitizeAttributes', (node) => {
   if (node.tagName === 'A') {

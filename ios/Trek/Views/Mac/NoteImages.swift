@@ -12,6 +12,7 @@ nonisolated struct NoteImageRef: Hashable {
 
     /// The pictures on a line that's nothing but pictures (as the Mac's Write puts them in), else nil.
     static func only(_ line: String) -> [NoteImageRef]? {
+        let line = LenientLinks.normalize(line)
         var found: [NoteImageRef] = []
         var rest = ""
         var at = line.startIndex
@@ -61,6 +62,7 @@ nonisolated struct NoteFileRef: Hashable {
     /// The file a line links, when the line is that link and nothing else, and the link is to a
     /// file kept with the notes.
     static func only(_ line: String) -> NoteFileRef? {
+        let line = LenientLinks.normalize(line)
         guard let m = line.wholeMatch(of: pattern) else { return nil }
         let link = String(m.2 ?? m.3 ?? "")
         let path = link.hasPrefix("./") ? String(link.dropFirst(2)) : link

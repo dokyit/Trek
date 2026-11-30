@@ -7,6 +7,7 @@ use markdown::{
     unist::Point,
 };
 
+use super::lenient_links;
 use crate::text::{
     document::ParsedDocument,
     markdown_ext::MarkdownParseContext,
@@ -23,13 +24,76 @@ pub(crate) fn parse(source: &str, cx: &mut NodeContext) -> Result<ParsedDocument
     // would read as escapes). Positions line up byte for byte, and everything else reads the
     // original source.
     let masked = cx.markdown_extensions.mask_source(source);
-    let mut root = markdown::to_mdast(masked.as_deref().unwrap_or(source), &options)
-        .map_err(|e| SharedString::from(e.to_string()))?;
+    let mut root = parse_lenient(masked.as_deref().unwrap_or(source), &options)?;
     let mut prose = options;
     prose.constructs.math_text = false;
     prose.constructs.math_flow = false;
     flatten_unclaimed_math(&mut root, source, &prose, cx);
     Ok(ast_to_document(source, root, cx))
+}
+
+/// Trek: Markdown with link and image destinations that are local paths with spaces read whole
+/// (see `lenient_links`). Their whitespace is masked while the parser reads them, and put back
+/// in the URLs it found; one the parser didn't take as a link's (it sat in code, say) is read
+/// again unmasked.
+pub fn parse_lenient(source: &str, options: &ParseOptions) -> Result<Node, SharedString> {
+    let parse = |text: &str| {
+        markdown::to_mdast(text, options).map_err(|e| SharedString::from(e.to_string()))
+    };
+    let mut skip = vec![];
+    // Each pass skips at least one more destination, so this ends.
+    loop {
+        let Some((masked, regions)) = lenient_links::mask(source, &skip) else {
+            return parse(source);
+        };
+        let mut root = parse(&masked)?;
+        let mut claimed = vec![false; regions.len()];
+        unmask_urls(&mut root, &regions, &mut claimed);
+        if claimed.iter().all(|c| *c) {
+            return Ok(root);
+        }
+        skip.extend(
+            regions
+                .iter()
+                .zip(&claimed)
+                .filter(|(_, c)| !**c)
+                .map(|(r, _)| r.range.clone()),
+        );
+    }
+}
+
+/// Put the whitespace back in each link's and image's URL that holds a masked destination.
+fn unmask_urls(node: &mut Node, regions: &[lenient_links::Masked], claimed: &mut [bool]) {
+    let span = node
+        .position()
+        .map(|p| p.start.offset..p.end.offset);
+    let after_children = node
+        .children()
+        .and_then(|c| c.last())
+        .and_then(|c| c.position())
+        .map_or(0, |p| p.end.offset);
+    let url = match node {
+        Node::Link(link) => Some(&mut link.url),
+        Node::Image(image) => Some(&mut image.url),
+        _ => None,
+    };
+    if let (Some(url), Some(span)) = (url, span) {
+        // A link's own destination comes after its label (an image in the label has its own).
+        if let Some(ix) = regions.iter().position(|r| {
+            span.start <= r.range.start
+                && r.range.end <= span.end
+                && r.range.start >= after_children
+                && url.as_bytes().contains(&r.fill)
+        }) {
+            *url = lenient_links::unmask(url, &regions[ix]);
+            claimed[ix] = true;
+        }
+    }
+    if let Some(children) = node.children_mut() {
+        for child in children {
+            unmask_urls(child, regions, claimed);
+        }
+    }
 }
 
 /// Math parsing is on by default, so prose that merely contains two dollar

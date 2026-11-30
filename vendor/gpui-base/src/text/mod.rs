@@ -19,6 +19,9 @@ mod utils;
 
 use gpui::{App, ElementId, IntoElement, RenderOnce, SharedString, Window};
 // Trek: for measurements, see `RETAINED_IDLE` in inline.rs.
+pub use format::lenient_links::lenient_link_destination;
+/// Trek: Markdown as the text view reads it, local paths with spaces in links included.
+pub use format::markdown::parse_lenient as markdown_to_mdast;
 pub use inline::{forget_idle_layouts, hold_layouts, release_layouts, retained_layouts};
 pub use inline_element::*;
 pub use markdown_ext::*;

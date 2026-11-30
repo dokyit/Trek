@@ -208,7 +208,7 @@ enum NoteInline {
             rest = rest[m.range.upperBound...]
         }
         source += rest
-        let parsed = (try? AttributedString(markdown: source, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+        let parsed = (try? AttributedString(markdown: LenientLinks.normalize(source, .percent), options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
             ?? AttributedString(source)
         guard !styles.isEmpty else { return parsed }
 
