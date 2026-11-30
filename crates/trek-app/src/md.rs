@@ -1446,18 +1446,23 @@ mod tests {
             ]
         );
         // URLs with spaces stay CommonMark's: no link to `a b` (GFM still autolinks the URL).
-        assert_eq!(read("[x](https://example.com/a b)").0, ["https://example.com/a"]);
+        assert_eq!(
+            read("[x](https://example.com/a b)").0,
+            ["https://example.com/a"]
+        );
         // A path that holds the first fill byte, and one that isn't ASCII.
         assert_eq!(read("![x](/a^b/c d.png)").0, ["/a^b/c d.png"]);
-        assert_eq!(read("![x](/Café Photos/ü 1.png)").0, ["/Café Photos/ü 1.png"]);
+        assert_eq!(
+            read("![x](/Café Photos/ü 1.png)").0,
+            ["/Café Photos/ü 1.png"]
+        );
     }
 
     #[test]
     fn strikethrough_still_strikes_and_code_keeps_its_spaces() {
         assert!(read("~~gone~~ and kept").1);
         assert!(read("~gone~ too").1);
-        let source =
-            format!("`![x]({ICLOUD})` then ![y]({ICLOUD})\n\n```\n![z](/a b.png)\n```\n");
+        let source = format!("`![x]({ICLOUD})` then ![y]({ICLOUD})\n\n```\n![z](/a b.png)\n```\n");
         let tree = gpui_kit::base::text::markdown_to_mdast(&source, &markdown::ParseOptions::gfm())
             .unwrap();
         fn code(node: &markdown::mdast::Node, out: &mut Vec<String>) {
@@ -1467,7 +1472,10 @@ mod tests {
                 Node::Code(c) => out.push(c.value.clone()),
                 _ => {}
             }
-            node.children().into_iter().flatten().for_each(|c| code(c, out));
+            node.children()
+                .into_iter()
+                .flatten()
+                .for_each(|c| code(c, out));
         }
         let mut codes = vec![];
         code(&tree, &mut codes);
