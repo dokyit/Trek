@@ -93,22 +93,6 @@ impl Workspace {
                     let _ = bots::read_secret(&b.id);
                 }
             }
-            // Telegram bots used to be added paused, to be resumed by hand; now Trek reads them
-            // from the start. One the user never paused (its activity has no "Paused") is read.
-            let mut woke = false;
-            for b in self.bots.bots.iter_mut() {
-                let log = self.bots.logs.get(&b.id);
-                if b.platform == Platform::Telegram
-                    && b.paused
-                    && !log.is_some_and(|l| l.activity.iter().any(|e| e.text == "Paused"))
-                {
-                    b.paused = false;
-                    woke = true;
-                }
-            }
-            if woke {
-                self.bots_save();
-            }
             if self.bots.selected.is_none() {
                 self.bots.selected = self.bots.bots.first().map(|b| b.id.clone());
             }
@@ -297,7 +281,7 @@ impl Workspace {
                 .get(thread)
                 .and_then(|l| l.permissions.first())
                 .map(|p| p.title.clone())
-                .unwrap_or_else(|| "Waiting for you".into()),
+                .unwrap_or_else(|| "Needs you".into()),
         )
     }
 
@@ -1196,10 +1180,10 @@ impl Workspace {
             });
             b
         };
-        let mut maple = trek("Maple", "Chief of staff", 8);
-        let mut juniper = trek("Juniper", "Support", 4);
-        let mut quill = trek("Quill", "Writer", 6);
-        let mut bramble = trek("Bramble", "Release scout", 2);
+        let mut maple = trek("Maple", "Morning check", 8);
+        let mut juniper = trek("Juniper", "Issue triage", 4);
+        let mut quill = trek("Quill", "Docs and notes", 6);
+        let mut bramble = trek("Cairn", "Release scout", 2);
         if let Some(t) = bramble.trek.as_mut() {
             t.schedule = Some(bots::Schedule::Weekday {
                 hour: 8,
@@ -1209,7 +1193,7 @@ impl Workspace {
             // It ran this morning: the next run is tomorrow's, not now.
             t.last_run = Some(now);
         }
-        let mut scout = trek("Scout", "Researcher", 5);
+        let mut scout = trek("Wren", "Sources and facts", 5);
         // (bot, ask, steps, answer, state, minutes ago)
         #[derive(PartialEq)]
         enum End {
@@ -1221,37 +1205,37 @@ impl Workspace {
         let tasks: Vec<(&mut Bot, &str, Vec<(&str, ToolStatus)>, &str, End, i64)> = vec![
             (
                 &mut maple,
-                "Morning. What's waiting on me?",
+                "What needs me today?",
                 vec![
-                    ("Read 4 bots' chats", ToolStatus::Done),
-                    ("Checked the Inbox", ToolStatus::Done),
+                    ("Read the inbox", ToolStatus::Done),
+                    ("Checked 3 open pull requests", ToolStatus::Done),
                 ],
-                "Morning. Three things wait on you: Quill's launch post is ready for review, Juniper held 3 refund requests for your OK, and the release check runs at 8:30.",
+                "Two things. Quill's release notes need your approval before they go to the site, and last night's Windows build failed on the signing step.",
                 End::Seen,
                 38,
             ),
             (
                 &mut juniper,
-                "Sweep the support inbox.",
+                "Look at the new GitHub issues.",
                 vec![
-                    ("Read 31 tickets", ToolStatus::Done),
-                    ("Replied to 28", ToolStatus::Done),
-                    ("Flagged 3 refunds", ToolStatus::Done),
+                    ("Read 5 new issues", ToolStatus::Done),
+                    ("Reproduced 2 on macOS 27", ToolStatus::Done),
+                    ("Drafted 4 replies", ToolStatus::Done),
                 ],
-                "Done. I cleared 31 support tickets. Three refund requests are waiting for your OK.",
+                "Two are the same sidebar crash, reproduced on macOS 27. I labelled all five and drafted four replies; the feature request is yours to answer.",
                 End::Done,
                 12,
             ),
             (
                 &mut quill,
-                "Is the launch article ready?",
+                "Write the release notes for 0.4.74.",
                 vec![
-                    ("Wrote the launch article", ToolStatus::Done),
-                    ("Checked facts and links", ToolStatus::Done),
-                    ("Saved it as a draft", ToolStatus::Done),
+                    ("Read 12 merged pull requests", ToolStatus::Done),
+                    ("Grouped them by area", ToolStatus::Done),
+                    ("Wrote RELEASE.md", ToolStatus::Done),
                 ],
-                "It's written. I'm holding the article as a draft until you say it can go live.",
-                End::Asks("Post publicly"),
+                "The notes are in RELEASE.md, twelve changes in four areas. Publishing them to the site needs your OK.",
+                End::Asks("Publish the notes to the site"),
                 6,
             ),
             (
@@ -1267,10 +1251,10 @@ impl Workspace {
             ),
             (
                 &mut scout,
-                "Find three apps like ours that launched this month.",
+                "Compare three ways to sign the Windows build.",
                 vec![
-                    ("Searched launch posts", ToolStatus::Done),
-                    ("Reading product pages", ToolStatus::Running),
+                    ("Read the signing docs", ToolStatus::Done),
+                    ("Reading pricing pages", ToolStatus::Running),
                 ],
                 "",
                 End::Working,
@@ -1362,7 +1346,7 @@ impl Workspace {
         cue.remote_id = Some("agt_demo".into());
         cue.conversation = Some("task_demo".into());
         cue.detail = "Personal agent".into();
-        let mut echo = Bot::new(Platform::Openai, "Echo");
+        let mut echo = Bot::new(Platform::Openai, "Relay");
         echo.avatar = Some(Avatar::Pal(3));
         echo.detail = "gpt-5.5".into();
         echo.config.model = Some("gpt-5.5".into());
@@ -1402,7 +1386,7 @@ impl Workspace {
                     msg(
                         "4",
                         "-100",
-                        Author::Person("Bo".into()),
+                        Author::Person("Sam".into()),
                         "/beta",
                         now - 300 * min,
                     ),

@@ -36,8 +36,8 @@ pub use store::{Avatar, Bot, Log, LogEntry, TrekBot};
 /// `bots/pal-<n>-<size>.png` in Trek's assets.
 pub const PALS: u8 = 8;
 
-/// A job to hire a Trek bot for: what Hire a bot offers first, each with a name, a character and
-/// standing instructions to start from (all of which the user can change).
+/// A standing job for a Trek bot: what New bot offers first, each with a name, a character and
+/// instructions to start from (all of which the user can change).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Role {
     pub key: &'static str,
@@ -51,61 +51,61 @@ pub struct Role {
     pub instructions: &'static str,
 }
 
-/// The roles Hire a bot offers; the last, Anything, starts blank.
+/// The roles New bot offers; the last, Your own, starts blank.
 pub const ROLES: &[Role] = &[
     Role {
-        key: "writer",
-        title: "Writer",
-        blurb: "Drafts posts, release notes and replies in your voice.",
+        key: "docs",
+        title: "Docs and notes",
+        blurb: "Keeps the README, changelog and release notes up to date.",
         name: "Quill",
         pal: 6,
-        instructions: "Write plainly and briefly, in the user's voice. Hold anything public as a draft until they say it can go.",
+        instructions: "Write plainly and briefly, in the user's voice. Ask before publishing anything outside the project.",
     },
     Role {
         key: "researcher",
-        title: "Researcher",
-        blurb: "Looks things up and comes back with sources.",
-        name: "Scout",
+        title: "Sources and facts",
+        blurb: "Looks things up and answers with its sources.",
+        name: "Wren",
         pal: 5,
-        instructions: "Find out what's asked from good sources. Say what you found in a few bullets, each with its source, and what you couldn't confirm.",
+        instructions: "Find out what's asked from good sources. Answer in a few bullets, each with its source, and say what you couldn't confirm.",
     },
     Role {
         key: "reviewer",
-        title: "Reviewer",
-        blurb: "Reads changes and pull requests, and says what's wrong.",
-        name: "Pip",
+        title: "Code review",
+        blurb: "Reads diffs and pull requests for real bugs.",
+        name: "Flint",
         pal: 7,
         instructions: "Review what you're given for real bugs first, then clarity. Quote the line, say why it's wrong and what to do. Don't change code unless asked.",
     },
     Role {
-        key: "support",
-        title: "Support",
-        blurb: "Works through an inbox and drafts the answers.",
+        key: "issues",
+        title: "Issue triage",
+        blurb: "Reads new issues, reproduces them and drafts replies.",
         name: "Juniper",
         pal: 4,
-        instructions: "Sort what comes in, answer what you can from what you know, and hold anything about money or refunds for the user's OK.",
+        instructions: "Label new issues, try to reproduce each one, and draft a reply. Ask before posting anything.",
     },
     Role {
         key: "release",
         title: "Release scout",
-        blurb: "Checks what shipped and what's waiting, on a schedule.",
-        name: "Bramble",
+        blurb: "Checks merged work and failing runs, on a schedule.",
+        name: "Cairn",
         pal: 2,
         instructions: "Check what changed since the last run: merged work, open pull requests, failing checks. Say it in five bullets or fewer.",
     },
     Role {
-        key: "chief",
-        title: "Chief of staff",
-        blurb: "Keeps track of the other bots and what waits on you.",
+        key: "brief",
+        title: "Morning check",
+        blurb: "Each morning, lists what needs you across your projects.",
         name: "Maple",
         pal: 8,
-        instructions: "Each morning, say what waits on the user across their work, most urgent first, and what you'd do about each.",
+        instructions: "Each morning, list what needs the user across their projects, most urgent first, with the thread or pull request for each.",
     },
     Role {
-        key: "anything",
-        title: "Anything",
-        blurb: "A bot with a job you describe.",
-        name: "Bean",
+        key: "own",
+        title: "Your own",
+        blurb: "A role and instructions you write.",
+        name: "Pebble",
         pal: 3,
         instructions: "",
     },
@@ -447,8 +447,8 @@ impl Status {
             Status::Idle => "Idle",
             Status::Working => "Working",
             Status::NeedsYou => "Needs you",
-            Status::Done => "Done",
-            Status::Scheduled => "Scheduled",
+            Status::Done => "Finished",
+            Status::Scheduled => "On a timer",
             Status::Paused => "Paused",
         }
     }
@@ -768,7 +768,7 @@ mod tests {
             assert!((1..=PALS).contains(&r.pal), "{}", r.key);
             assert!(r.instructions.is_empty() || r.instructions.ends_with('.'));
         }
-        assert_eq!(role("writer").map(|r| r.name), Some("Quill"));
+        assert_eq!(role("docs").map(|r| r.name), Some("Quill"));
         assert!(role("nope").is_none());
     }
 
