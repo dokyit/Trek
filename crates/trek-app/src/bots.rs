@@ -1406,7 +1406,7 @@ impl BotsView {
                     .max_w(px(CHAT_W))
                     .p(px(10.))
                     .gap(px(8.))
-                    .rounded(px(16.))
+                    .rounded(px(radius::CARD))
                     .border_1()
                     .border_color(theme.foreground.opacity(0.09))
                     .bg(theme.background)
@@ -1697,7 +1697,7 @@ impl BotsView {
                     .min_w(px(200.))
                     .overflow_hidden()
                     .h_full()
-                    .rounded(px(radius::CARD + 4.))
+                    .rounded(px(radius::CARD))
                     .border_1()
                     .border_color(theme.foreground.opacity(0.07))
                     .bg(theme.background)
@@ -1765,7 +1765,7 @@ impl BotsView {
                             .m(px(8.))
                             .pl(px(4.))
                             .gap(px(4.))
-                            .rounded(px(12.))
+                            .rounded(px(radius::CARD))
                             .border_1()
                             .border_color(theme.foreground.opacity(0.09))
                             .children(input.map(|s| {
@@ -3226,7 +3226,7 @@ fn mine(text_: &str, compact: bool, cx: &App) -> AnyElement {
                 .min_w_0()
                 .px(px(if compact { 10. } else { 14. }))
                 .py(px(if compact { 6. } else { 8. }))
-                .rounded(px(16.))
+                .rounded(px(radius::CARD))
                 .bg(theme.foreground.opacity(0.88))
                 .text_color(theme.background)
                 .text_size(px(if compact { text::LABEL } else { text::BODY }))
@@ -3254,7 +3254,7 @@ fn reply(
                 .gap(px(5.))
                 .px(px(if compact { 10. } else { 14. }))
                 .py(px(if compact { 8. } else { 10. }))
-                .rounded(px(14.))
+                .rounded(px(radius::CARD))
                 .bg(theme.foreground.opacity(0.045))
                 .when(!compact, |el| {
                     el.child(
@@ -3315,7 +3315,7 @@ fn person(name: &str, text_: &str, compact: bool, cx: &App) -> AnyElement {
                 .gap(px(4.))
                 .px(px(if compact { 10. } else { 14. }))
                 .py(px(if compact { 8. } else { 10. }))
-                .rounded(px(14.))
+                .rounded(px(radius::CARD))
                 .border_1()
                 .border_color(theme.foreground.opacity(0.09))
                 .child(
