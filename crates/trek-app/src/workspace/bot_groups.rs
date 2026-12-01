@@ -340,6 +340,7 @@ impl Workspace {
     /// The demo's group chat (`bots demo`): Maple leads Quill, Juniper and Wren. Maple split the
     /// user's request, both answered, Maple reported back; then the user asked Wren, at work now.
     /// Made-up threads, nothing sent to an agent.
+    #[cfg(feature = "shots")]
     pub(super) fn groups_demo(&mut self, cx: &mut Context<Self>) {
         use super::bots::DemoEnd;
         use trek_core::bots::group::{Line, Out, Speaker};

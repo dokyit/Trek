@@ -24,6 +24,7 @@ use trek_core::{AgentId, Effort};
 /// How often bots that receive messages are read, and schedules checked.
 const TICK: Duration = Duration::from_secs(20);
 
+#[cfg(feature = "shots")]
 /// How a demo thread ends (`Workspace::demo_thread`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DemoEnd {
@@ -1446,6 +1447,7 @@ impl Workspace {
 
     /// A made-up thread for the demo, nothing sent to an agent: `first` asked at `at`, these
     /// steps, this answer, ending as `end`.
+    #[cfg(feature = "shots")]
     #[allow(clippy::too_many_arguments)]
     pub(super) fn demo_thread(
         &mut self,
