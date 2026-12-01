@@ -231,6 +231,18 @@ Trek drives each vendor's own CLI, so your subscriptions work as they do in the 
 
 ## Install
 
+**From the command line**: each of these installs the latest release, checks its SHA-256 first, and does nothing if that version is installed already. [docs/INSTALL.md](docs/INSTALL.md) has the options for each.
+
+| | |
+| --- | --- |
+| macOS, Linux | `curl -fsSL https://trekdesktop.com/install.sh \| sh` |
+| macOS (Homebrew) | `brew install --cask dokyit/trek/trek` |
+| Windows (PowerShell) | `irm https://trekdesktop.com/install.ps1 \| iex` |
+| Windows (winget) | `winget install dokyit.Trek` (once [winget's review](https://github.com/microsoft/winget-pkgs/pull/493611) lists it) |
+| Any, with Node | `npx trek-desktop` (once published to npm) |
+
+Or download it yourself:
+
 **macOS** (13 or later, Apple silicon or Intel)
 
 1. Download the `.dmg` for your Mac from [the latest release](https://github.com/dokyit/Trek/releases/latest) (`darwin-aarch64` for Apple silicon, `darwin-x86_64` for Intel) and drag **Trek** to **Applications**.

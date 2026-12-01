@@ -105,7 +105,8 @@ procedure CurStepChanged(CurStep: TSetupStep);
 var
   ResultCode: Integer;
 begin
-  if CurStep = ssDone then
+  // A silent install (install.ps1, winget) finishes without opening anything.
+  if (CurStep = ssDone) and not WizardSilent then
   begin
     if Option1Radio.Checked then
       Exec(ExpandConstant('{app}\trek.exe'), '', ExpandConstant('{app}'), SW_SHOW, ewNoWait, ResultCode)

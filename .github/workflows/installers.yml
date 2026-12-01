@@ -1,0 +1,149 @@
+name: Installers
+
+# The command-line installers (docs/INSTALL.md) against the latest real release, on each platform:
+# site/install.sh (macOS, Linux: the AppImage and the .deb), site/install.ps1 (Windows), the npm
+# package that runs them (packaging/npm), and script/lib/bump-cask.sh, which the release workflow
+# uses on the Homebrew tap. Each installs Trek into a throwaway place, runs again to see it do
+# nothing, and checks what it left. Only when those files change (and by hand), since each run
+# downloads a real build; CI's own "Scripts" jobs don't depend on this.
+on:
+  pull_request:
+    paths:
+      - site/install.sh
+      - site/install.ps1
+      - packaging/**
+      - script/lib/bump-cask.sh
+      - .github/workflows/installers.yml
+  push:
+    branches: [main]
+    paths:
+      - site/install.sh
+      - site/install.ps1
+      - packaging/**
+      - script/lib/bump-cask.sh
+      - .github/workflows/installers.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: install.sh (Linux ${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: shellcheck
+        run: |
+          shellcheck -s sh site/install.sh
+          shellcheck script/lib/bump-cask.sh
+          dash -n site/install.sh
+      - name: Dry run, as `curl … | sh -s -- --dry-run` runs it
+        run: sh < site/install.sh -s -- --dry-run --dir "$RUNNER_TEMP/bin" | tee "$RUNNER_TEMP/dry.txt"
+      - name: AppImage, twice
+        env:
+          XDG_DATA_HOME: ${{ runner.temp }}/share
+        run: |
+          set -eu
+          sh site/install.sh --dir "$RUNNER_TEMP/bin"
+          # An AppImage: ELF, with "AI" and type 2 in its padding (crates/trek-core/src/update/linux.rs).
+          [ "$(head -c 4 "$RUNNER_TEMP/bin/trek" | od -An -c | tr -d ' ')" = '177ELF' ]
+          [ "$(dd if="$RUNNER_TEMP/bin/trek" bs=1 skip=8 count=2 2> /dev/null)" = AI ]
+          [ -x "$RUNNER_TEMP/bin/trek" ]
+          grep -qx "Exec=$RUNNER_TEMP/bin/trek %U" "$XDG_DATA_HOME/applications/dev.trek.Trek.desktop"
+          sh site/install.sh --dir "$RUNNER_TEMP/bin" | tee "$RUNNER_TEMP/again.txt"
+          grep -q 'nothing to do' "$RUNNER_TEMP/again.txt"
+      - name: .deb through apt, twice
+        run: |
+          set -eu
+          sh site/install.sh --deb
+          dpkg -s trek | grep -E '^(Status|Version):'
+          [ -x /usr/bin/trek ]
+          sh site/install.sh --deb | tee "$RUNNER_TEMP/again.txt"
+          grep -q 'nothing to do' "$RUNNER_TEMP/again.txt"
+      - name: The Homebrew cask bump
+        run: |
+          set -eu
+          tag=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/dokyit/Trek/releases/latest)
+          version=${tag##*/v}
+          curl -fsSL -o "$RUNNER_TEMP/SHA256SUMS" "https://github.com/dokyit/Trek/releases/download/v$version/SHA256SUMS"
+          curl -fsSL -o "$RUNNER_TEMP/trek.rb" https://raw.githubusercontent.com/dokyit/homebrew-trek/main/Casks/trek.rb
+          sed -i -E 's/^  version "[^"]+"$/  version "0.0.1"/' "$RUNNER_TEMP/trek.rb"
+          script/lib/bump-cask.sh "$RUNNER_TEMP/trek.rb" "$version" "$RUNNER_TEMP/SHA256SUMS"
+          grep -qx "  version \"$version\"" "$RUNNER_TEMP/trek.rb"
+          [ "$(script/lib/bump-cask.sh "$RUNNER_TEMP/trek.rb" "$version" "$RUNNER_TEMP/SHA256SUMS")" = unchanged ]
+
+  macos:
+    name: install.sh and npm (macOS)
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Trek.app into a folder of its own, twice
+        run: |
+          set -eu
+          sh site/install.sh --dir "$RUNNER_TEMP/Apps"
+          codesign --verify --deep "$RUNNER_TEMP/Apps/Trek.app"
+          sh site/install.sh --dir "$RUNNER_TEMP/Apps" | tee "$RUNNER_TEMP/again.txt"
+          grep -q 'nothing to do' "$RUNNER_TEMP/again.txt"
+      - name: The npm package, packed and run through npx
+        run: |
+          set -eu
+          cd packaging/npm
+          npm pack --pack-destination "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP"
+          npx --yes "./$(ls trek-desktop-*.tgz)" --dir "$RUNNER_TEMP/Apps" | tee npx.txt
+          grep -q 'nothing to do' npx.txt
+          npx --yes "./$(ls trek-desktop-*.tgz)" --dry-run --force --dir "$RUNNER_TEMP/Apps2" | grep -q 'Dry run'
+
+  windows:
+    name: install.ps1 (Windows)
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Dry run, as `irm … | iex` runs it
+        shell: powershell
+        run: |
+          $env:TREK_DRY_RUN = '1'
+          $env:TREK_INSTALL_DIR = "$env:RUNNER_TEMP\Trek"
+          Get-Content -Raw site\install.ps1 | Invoke-Expression
+      - name: Install, twice (Windows PowerShell 5.1)
+        shell: powershell
+        run: |
+          $dir = "$env:RUNNER_TEMP\Trek"
+          .\site\install.ps1 -Dir $dir
+          if (-not (Test-Path "$dir\trek.exe")) { throw "no trek.exe in $dir" }
+          $out = .\site\install.ps1 -Dir $dir 6>&1 | Out-String
+          Write-Output $out
+          if ($out -notmatch 'nothing to do') { throw 'the second run installed again' }
+      - name: The npm package, packed and run through npx
+        shell: pwsh
+        run: |
+          Push-Location packaging\npm
+          npm pack --pack-destination $env:RUNNER_TEMP
+          Pop-Location
+          Push-Location $env:RUNNER_TEMP
+          $tgz = (Get-ChildItem trek-desktop-*.tgz).Name
+          $out = npx --yes ".\$tgz" --dry-run --force --dir "$env:RUNNER_TEMP\Trek2" | Out-String
+          Write-Output $out
+          if ($out -notmatch 'Dry run') { throw 'npx trek-desktop --dry-run said nothing' }
