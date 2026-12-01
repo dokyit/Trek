@@ -32,7 +32,7 @@ $RepoUrl = "https://github.com/$Repo"
 $Asset = 'Trek-Setup-x86_64.exe'
 if (-not $DryRun -and $env:TREK_DRY_RUN -in @('1', 'true', 'yes')) { $DryRun = $true }
 
-function Step([string]$Text) { Write-Host "• $Text" }
+function Step([string]$Text) { Write-Host "- $Text" }
 function Fail([string]$Text) { throw "install.ps1: $Text" }
 
 if ([Environment]::OSVersion.Platform -ne 'Win32NT') {
