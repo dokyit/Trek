@@ -217,8 +217,9 @@ ember button, with the version and size from GitHub's latest release, never writ
 the other files, what the first launch asks, and then the releases address with a copy button.
 Command line holds only commands that work with the latest release, each with a copy button.
 Panels share one grid cell, so the card is always the tallest panel's height and nothing moves
-when the tab or the version changes. On a phone the rows stack and the tabs lose their icons
-under 400 px.
+when the tab or the version changes. The button says only Download (the tab says which system).
+At the end the card stands on the heading's edge and the line's dot rests just outside it, level
+with Download. On a phone the rows stack and the tabs lose their icons under 400 px.
 
 ### Buttons
 Ember (the one main action), ink (the bar's Download), small line buttons (copy). 56 px and 40 px, rounded

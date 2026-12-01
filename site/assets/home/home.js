@@ -131,6 +131,8 @@
     const groundY = phone.b + 1;
     const end = rect(q("[data-end]"));
     const endY = end.y + end.h / 2, endX = end.x - 14;
+    // The last corner is no wider than the room between the spine and the dot.
+    const Re = Math.max(4, Math.min(R, endX - sL));
     const priv = rect(q(".private-in"));
     const cx = screen.x + screen.w / 2;
 
@@ -140,7 +142,7 @@
       `M${f(cx)} ${f(deskY)}`, `H${f(sR - R)}`, `A${R} ${R} 0 0 1 ${f(sR)} ${f(deskY + R)}`,
       `V${f(groundY - R)}`, `A${R} ${R} 0 0 1 ${f(sR - R)} ${f(groundY)}`,
       `H${f(sL + R)}`, `A${R} ${R} 0 0 0 ${f(sL)} ${f(groundY + R)}`,
-      `V${f(endY - R)}`, `A${R} ${R} 0 0 0 ${f(sL + R)} ${f(endY)}`, `H${f(endX)}`,
+      `V${f(endY - Re)}`, `A${Re} ${Re} 0 0 0 ${f(sL + Re)} ${f(endY)}`, `H${f(endX)}`,
     ].join("");
     main = el("path", { class: "ln", d }, svg);
     const mainP = add(main);

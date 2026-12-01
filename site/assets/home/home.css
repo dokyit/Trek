@@ -250,8 +250,8 @@ main, .bar, .foot { position: relative; z-index: 1; }
    never changes the card's height, and the version arriving from GitHub fills a line kept for it. */
 .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
 .dl { margin-top: 30px; width: 100%; max-width: 560px; }
-.dl-tabs { display: inline-flex; gap: 2px; padding: 3px; border-radius: 12px; background: var(--paper-2); box-shadow: inset 0 0 0 1px var(--line); max-width: 100%; }
-.dl-tabs [role="tab"] { appearance: none; border: 0; margin: 0; display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 12px; border-radius: 9px; background: none; color: var(--ink-2); font: 550 14.5px/1 var(--text); white-space: nowrap; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: background-color 160ms var(--out), color 160ms var(--out); }
+.dl-tabs { display: flex; gap: 2px; padding: 3px; border-radius: 12px; background: var(--paper-2); box-shadow: inset 0 0 0 1px var(--line); max-width: 100%; }
+.dl-tabs [role="tab"] { flex: 1 1 auto; justify-content: center; appearance: none; border: 0; margin: 0; display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 12px; border-radius: 9px; background: none; color: var(--ink-2); font: 550 14.5px/1 var(--text); white-space: nowrap; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: background-color 160ms var(--out), color 160ms var(--out); }
 .dl-tabs [role="tab"][aria-selected="true"] { background: var(--raised); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line), 0 1px 2px rgb(var(--shade) / 0.12); }
 .dl-tabs [role="tab"]:focus-visible { outline-offset: 1px; }
 @media (hover: hover) { .dl-tabs [role="tab"][aria-selected="false"]:hover { color: var(--ink); } }
@@ -267,7 +267,7 @@ main, .bar, .foot { position: relative; z-index: 1; }
 .dl-k { font-weight: 600; color: var(--ink); }
 .dl-v { color: var(--ink-2); min-width: 0; }
 .dl-lead { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; padding: 16px 18px; }
-.dl-lead .btn { flex: none; }
+.dl-lead .btn { flex: none; box-shadow: 0 1px 0 rgb(255 255 255 / 0.3) inset; }
 .dl-meta { display: flex; flex-direction: column; font-size: 14px; line-height: 1.45; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .dl-ver { color: var(--ink); font-weight: 600; }
 .dl-file { display: inline-flex; align-items: baseline; gap: 6px; margin-right: 16px; color: var(--ink); font-weight: 600; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 3px; }
@@ -280,9 +280,12 @@ main, .bar, .foot { position: relative; z-index: 1; }
 .dl-url { font: 400 13.5px/1.4 "JetBrains Mono", ui-monospace, monospace; color: var(--ink-2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-right: auto; }
 @media (hover: hover) { .dl-url:hover { color: var(--ink); } }
 .dl-cmd { align-items: center; padding-top: 10px; padding-bottom: 10px; }
-.cmd { flex: 1; min-width: 0; overflow-x: auto; padding: 8px 11px; border-radius: 10px; background: var(--paper); box-shadow: inset 0 0 0 1px var(--line); scrollbar-width: thin; }
-.cmd code, .dl-hint code { font: 400 13px/1.4 "JetBrains Mono", ui-monospace, monospace; color: var(--ink); white-space: pre; }
-.dl-hint { padding: 0 18px 14px; font-size: 13.5px; color: var(--ink-2); }
+.cmd { flex: 1; min-width: 0; border-radius: 10px; background: var(--paper); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
+.cmd-s { display: block; overflow-x: auto; padding: 8px 11px; scrollbar-width: none; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent calc(100% - 6px)); mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent calc(100% - 6px)); }
+.cmd-s::-webkit-scrollbar { display: none; }
+.cmd-s:focus-visible { outline-offset: -2px; }
+.dl-k small { display: block; font: 500 12.5px/1.3 var(--text); color: var(--ink-2); }
+.cmd code { font: 400 13px/1.4 "JetBrains Mono", ui-monospace, monospace; color: var(--ink); white-space: pre; }
 .copy { appearance: none; flex: none; display: grid; place-items: center; width: 36px; height: 36px; margin: 0; padding: 0; border: 0; border-radius: 10px; background: var(--raised); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); cursor: pointer; visibility: hidden; -webkit-tap-highlight-color: transparent; transition: box-shadow 160ms var(--out), scale 150ms ease-out; }
 .is-live .dl-panel.is-on .copy, .is-live .dl-rel .copy { visibility: visible; }
 .copy:active { scale: 0.94; }
@@ -293,10 +296,10 @@ main, .bar, .foot { position: relative; z-index: 1; }
 .dl-done { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .dl-phone { display: none; margin-top: 14px; font-size: 14px; color: var(--ink-2); max-width: 44ch; }
 @media (hover: none) and (pointer: coarse) { .dl-phone { display: block; } }
-/* At the end the line comes in from the left and its dot rests level with Download, so the
-   block stands a little in from the line's corner. */
-.dl-end { margin-top: 32px; margin-left: 16px; max-width: 640px; }
-.get-phone { margin-top: 22px; margin-left: 16px; font-size: 15.5px; color: var(--ink-2); max-width: 60ch; }
+/* At the end the line comes in from the left and its dot rests level with Download, on the
+   card's edge. */
+.dl-end { margin-top: 32px; max-width: 640px; }
+.get-phone { margin-top: 22px; font-size: 15.5px; color: var(--ink-2); max-width: 60ch; }
 @media (prefers-reduced-motion: reduce) { .dl-tabs [role="tab"], .copy { transition: none; } }
 
 .closing { position: relative; height: clamp(200px, 22vw, 340px); margin-top: clamp(30px, 4vw, 60px); }
@@ -314,16 +317,14 @@ main, .bar, .foot { position: relative; z-index: 1; }
 }
 @media (max-width: 720px) {
   .dl { margin-left: -24px; margin-right: -14px; width: auto; }
-  .dl-end { margin-left: 16px; margin-right: -14px; }
-  .dl-end .dl-tabs { margin-left: -16px; }
-  .get-phone { margin-left: 16px; }
+  .dl-end { margin-left: 0; margin-right: -14px; }
+  .dl-cmd .dl-k small { display: inline; margin-left: 4px; }
   .dl-tabs { display: flex; }
   .dl-tabs [role="tab"] { flex: 1 1 auto; justify-content: center; padding: 0 8px; gap: 6px; font-size: 14px; }
   .dl-row { grid-template-columns: minmax(0, 1fr); padding: 12px 14px; gap: 2px; }
   .dl-lead { padding: 14px; }
   .dl-lead .btn { width: 100%; justify-content: center; }
-  .dl-hint { padding: 0 14px 12px; }
-  :root { --gutter: 34px; }
+    :root { --gutter: 34px; }
   body { font-size: 16px; }
   .bar-links { display: none; }
   .bar-in { padding: 10px 16px; justify-content: space-between; }
