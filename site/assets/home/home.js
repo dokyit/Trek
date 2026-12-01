@@ -2,7 +2,7 @@
    1. The trail: one ink line, laid out from the page's own boxes. It is the desk under Trek's
       window, turns down the right edge, becomes the ground the phone stands on, runs down the left
       edge past everything Trek does (a waymark at each row, and the ground of the drawing beside
-      Native), closes round your computer and phone, and stops at the download. It draws itself as
+      Native), closes round your computer and phone, and stops at the final return to the download. It draws itself as
       the page scrolls. The ember bead is the thread that needs you: it leaves the window's stand
       and travels the line at a steady pace to the phone, where it is answered.
    2. Trek's window on the desk goes through its steps while it is on screen.
@@ -328,7 +328,7 @@
   document.querySelectorAll("img").forEach((im) => { if (!im.complete) im.addEventListener("load", relay, { once: true }); });
   if ("ResizeObserver" in window) {
     const watch = new ResizeObserver(() => { if (main) relay(); });
-    ["[data-screen]", "[data-phones]", ".rows", '[data-ill="native"]', ".private-in", "[data-end]", ".dl-end"].forEach((s) => { const n = document.querySelector(s); if (n) watch.observe(n); });
+    ["[data-screen]", "[data-phones]", ".rows", '[data-ill="native"]', ".private-in", "[data-end]", ".get-action"].forEach((s) => { const n = document.querySelector(s); if (n) watch.observe(n); });
   }
   if (document.fonts) document.fonts.ready.then(() => { if (main) build(); });
   // Anything that changes the page's height (the release's version arriving, the fonts) moves

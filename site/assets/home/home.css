@@ -152,9 +152,12 @@ main, .bar, .foot { position: relative; z-index: 1; }
 .btn-small { height: 40px; padding: 0 16px; border-radius: 11px; font-size: 15px; }
 .btn-ember { background: var(--ember); color: var(--on-ember); box-shadow: 0 1px 0 rgb(255 255 255 / 0.3) inset, 0 10px 24px -12px rgb(var(--shade) / 0.5); }
 .btn-ink { background: var(--ink); color: var(--paper); }
+.btn-line { background: color-mix(in srgb, var(--raised) 88%, transparent); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line), 0 6px 20px -16px rgb(var(--shade) / 0.45); }
+.bar-download { height: 38px; padding-inline: 15px; font-size: 14.5px; }
 @media (hover: hover) {
   .btn-ember:hover { background: var(--ember-hover); translate: 0 -1px; }
   .btn-ink:hover { background: color-mix(in srgb, var(--ink) 86%, var(--ember)); }
+  .btn-line:hover { background: var(--raised); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 34%, transparent), 0 8px 24px -16px rgb(var(--shade) / 0.5); translate: 0 -1px; }
 }
 
 .wrap, .hero, .walk, .every, .private, .get-in { max-width: calc(var(--wide) + 2 * var(--gutter)); margin-left: auto; margin-right: auto; padding-left: var(--gutter); padding-right: var(--gutter); }
@@ -243,13 +246,15 @@ main, .bar, .foot { position: relative; z-index: 1; }
 .get { padding-top: clamp(80px, 9vw, 130px); padding-bottom: clamp(80px, 9vw, 120px); }
 .get h2 { font-size: clamp(3rem, 7vw, 6rem); line-height: 1; }
 .get-lede { margin-top: 14px; font-size: 19px; color: var(--ink-2); }
+.get-action { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 20px; margin-top: 30px; }
+.get-action > span { color: var(--ink-2); font-size: 15.5px; }
 
 /* ---------- Download: tabs over one card ---------- */
 /* The visitor's system is chosen for them; the card holds its main download (the one ember thing),
    then the other file, the first launch and the releases. Panels share one grid cell, so a tab
    never changes the card's height, and the version arriving from GitHub fills a line kept for it. */
 .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
-.dl { margin-top: 30px; width: 100%; max-width: 560px; }
+.dl { margin-top: 30px; width: 100%; max-width: 560px; scroll-margin-top: 86px; }
 .dl-tabs { display: flex; gap: 2px; padding: 3px; border-radius: 12px; background: var(--paper-2); box-shadow: inset 0 0 0 1px var(--line); max-width: 100%; }
 .dl-tabs [role="tab"] { flex: 1 1 auto; justify-content: center; appearance: none; border: 0; margin: 0; display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 12px; border-radius: 9px; background: none; color: var(--ink-2); font: 550 14.5px/1 var(--text); white-space: nowrap; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: background-color 160ms var(--out), color 160ms var(--out); }
 .dl-tabs [role="tab"][aria-selected="true"] { background: var(--raised); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line), 0 1px 2px rgb(var(--shade) / 0.12); }
@@ -296,9 +301,6 @@ main, .bar, .foot { position: relative; z-index: 1; }
 .dl-done { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .dl-phone { display: none; margin-top: 14px; font-size: 14px; color: var(--ink-2); max-width: 44ch; }
 @media (hover: none) and (pointer: coarse) { .dl-phone { display: block; } }
-/* At the end the line comes in from the left and its dot rests level with Download, on the
-   card's edge. */
-.dl-end { margin-top: 32px; max-width: 640px; }
 .get-phone { margin-top: 22px; font-size: 15.5px; color: var(--ink-2); max-width: 60ch; }
 @media (prefers-reduced-motion: reduce) { .dl-tabs [role="tab"], .copy { transition: none; } }
 
@@ -317,7 +319,6 @@ main, .bar, .foot { position: relative; z-index: 1; }
 }
 @media (max-width: 720px) {
   .dl { margin-left: -24px; margin-right: -14px; width: auto; }
-  .dl-end { margin-left: 0; margin-right: -14px; }
   .dl-cmd .dl-k small { display: inline; margin-left: 4px; }
   .dl-tabs { display: flex; }
   .dl-tabs [role="tab"] { flex: 1 1 auto; justify-content: center; padding: 0 8px; gap: 6px; font-size: 14px; }
@@ -331,6 +332,7 @@ main, .bar, .foot { position: relative; z-index: 1; }
   .hero, .walk, .every, .private, .get-in { padding-left: 40px; padding-right: 30px; }
   .hero { padding-bottom: 120px; gap: 36px; }
   .hero h1 { font-size: clamp(2.6rem, 12vw, 3.4rem); }
+  .get-action { align-items: flex-start; flex-direction: column; }
   /* The same screen on its stand, smaller: it takes the page's width but for 16 px a side (the
      line turns down the right edge only below the desk). */
   .desk { margin-left: -24px; margin-right: -14px; }

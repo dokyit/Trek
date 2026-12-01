@@ -115,7 +115,7 @@
         v.textContent = `Version ${rel.version}${a && a.size ? ` · ${mb(a.size)}` : ""}`;
       }
     }
-    for (const a of all("[data-dl]")) a.href = who.build ? href(who.build) : "#install";
+    for (const a of all("[data-dl]")) a.href = who.build ? href(who.build) : "#download";
   }
 
   // Tabs: one selected at a time, arrows and Home/End move along them (and choose as they go),
