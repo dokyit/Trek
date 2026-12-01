@@ -113,7 +113,7 @@ Every agent, one trail, drawn as one ink line that runs the whole page. The firs
 a field of characters, the agents' own output running in rows, that thins out to nothing at the
 desk; there the one line takes over. It is the desk under Trek's window, turns down the right edge,
 becomes the ground the two phones stand on, runs down the left edge past everything Trek does,
-closes round "your computer and phone", and stops at the Download button, over the same field of
+closes round "your computer and phone", and stops at the return to Download, over the same field of
 characters lying still. The ember dot at the line's head is the thread that needs you: it carries
 "Run ./migrate?" from the desk to the phone, where its Allow is tapped, and rests at Download. The
 line is drawn exactly to the dot as the page scrolls, never past it; scrolled to the end, the line
@@ -161,8 +161,8 @@ then the two phones). Everything Trek does is rows hanging off the line: the gro
 on the left, its items run together as a line of text with middots, the Native row with its
 drawing on the right. The privacy box holds the words and a list of what is true on the left and
 the drawing on the right. Download is one block of tabs (macOS, Windows, Linux, Command line)
-over one card, in the first screen under the words and again at the end, where the line stops at
-its Download. Under
+over one card in the first screen under the words. At the end, a compact link returns to that
+single selector and the line stops there. Under
 1000 px the first screen stacks; under 720 px everything is one column and the line runs in the
 side margins. On a phone nothing changes its nature, only its size: the window is still a screen on
 a stand (16 px from each edge), the phones still two iPhones.
@@ -218,11 +218,12 @@ the other files, what the first launch asks, and then the releases address with 
 Command line holds only commands that work with the latest release, each with a copy button.
 Panels share one grid cell, so the card is always the tallest panel's height and nothing moves
 when the tab or the version changes. The button says only Download (the tab says which system).
-At the end the card stands on the heading's edge and the line's dot rests just outside it, level
-with Download. On a phone the rows stack and the tabs lose their icons under 400 px.
+At the end, a compact secondary button returns to this single selector and the line's dot rests
+just outside it. On a phone the rows stack and the tabs lose their icons under 400 px.
 
 ### Buttons
-Ember (the one main action), ink (the bar's Download), small line buttons (copy). 56 px and 40 px, rounded
+Ember (the one main action), line (the bar's Download and the closing return), small line buttons
+(copy). 56 px and 38 to 40 px, rounded
 14 and 11, a pressed scale of 0.96, hover only where there is a hover.
 
 ### Text sizes

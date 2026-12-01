@@ -8,7 +8,8 @@ site/
   index.html            the page, "One line": one ink line runs the whole page from the desk under
                         Trek's window to the download, through a field of characters at the top and
                         the bottom; its ember dot is the thread that needs you, reaching the phone
-                        on the way; everything Trek does, a private-by-default box, the downloads
+                        on the way; everything Trek does, a private-by-default box, one download
+                        selector and a compact return to it
   privacy/index.html    docs/PRIVACY.md in plain words, and what this site itself does
   terms/index.html      the licence and terms of use in plain words (what Apache-2.0 already says)
   remote/               the web remote: Trek's remote for a phone's browser (an Android phone first of
