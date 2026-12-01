@@ -30,6 +30,15 @@
 /apple-touch-icon.png
   Cache-Control: public, max-age=3600
 
+# The command-line installers (docs/INSTALL.md): plain text, so a browser shows them and
+# PowerShell's `irm` hands `iex` a string; kept briefly, since they change in place.
+/install.sh
+  Content-Type: text/plain; charset=utf-8
+  Cache-Control: public, max-age=300
+/install.ps1
+  Content-Type: text/plain; charset=utf-8
+  Cache-Control: public, max-age=300
+
 # The web remote (remote/, a phone's browser driving Trek on the user's own computer). It connects
 # straight to that computer over WebTransport, at whatever address it has on the user's network
 # (connect-src https:), keeps a service worker to open without a connection, may use the

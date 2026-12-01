@@ -524,6 +524,13 @@ jobs do waits for them, so a Linux failure leaves those whole and Linux missing:
   CI's Linux jobs had failed, this commit has no Linux build, and the next release carries it.
 - **The site** shows its Linux card, marked Preview, only once the latest release has a Linux AppImage.
 
+## Checksums, Homebrew, winget and npm
+
+After the publish jobs, the job "Checksums and Homebrew" puts `SHA256SUMS` on the release (the
+command-line installers check downloads against it) and, for a stable release, points the Homebrew
+cask in dokyit/homebrew-trek at it through the `HOMEBREW_TAP_DEPLOY_KEY` deploy key. winget and npm
+don't follow releases by themselves: [INSTALL.md](INSTALL.md) has each method and its steps.
+
 ## Symbols
 
 What ships is stripped, so Trek's own frames in a freeze file (`freeze-<time>.txt`), a panic's

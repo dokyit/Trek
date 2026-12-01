@@ -37,6 +37,7 @@ Measurements and run logs, each as of the day it was made. They record what was 
 
 | Doc | What's in it |
 | --- | --- |
+| [Installing from the command line](INSTALL.md) | install.sh, install.ps1, Homebrew, winget and npm, and how each follows releases |
 | [Releasing](RELEASING.md) | Channels, signing keys, the Release workflow, how an update installs |
 | [Security policy](../SECURITY.md) | Reporting vulnerabilities, supported versions |
 

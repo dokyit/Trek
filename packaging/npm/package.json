@@ -1,0 +1,43 @@
+{
+  "name": "trek-desktop",
+  "version": "1.0.0",
+  "description": "Install Trek, the desktop app for coding agents, from npm: npx trek-desktop",
+  "keywords": [
+    "trek",
+    "installer",
+    "coding-agents",
+    "claude-code",
+    "codex",
+    "desktop"
+  ],
+  "homepage": "https://trekdesktop.com/",
+  "bugs": "https://github.com/dokyit/Trek/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dokyit/Trek.git",
+    "directory": "packaging/npm"
+  },
+  "license": "Apache-2.0",
+  "author": "dokyit",
+  "bin": {
+    "trek-desktop": "bin/trek-desktop.js"
+  },
+  "files": [
+    "bin/trek-desktop.js",
+    "install.sh",
+    "install.ps1",
+    "LICENSE"
+  ],
+  "scripts": {
+    "prepack": "node scripts/copy-installers.js",
+    "test": "node scripts/copy-installers.js && node bin/trek-desktop.js --dry-run"
+  },
+  "engines": {
+    "node": ">=16"
+  },
+  "os": [
+    "darwin",
+    "linux",
+    "win32"
+  ]
+}

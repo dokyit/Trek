@@ -35,6 +35,10 @@ name: Release
 #   APPLE_NOTARY_KEY                an App Store Connect API key's AuthKey_<id>.p8, pasted whole
 #   APPLE_NOTARY_KEY_ID             that key's ID
 #   APPLE_NOTARY_ISSUER_ID          the team's issuer ID (Users and Access › Integrations)
+#
+# Optional: HOMEBREW_TAP_DEPLOY_KEY, the private half of a deploy key with write access to
+# dokyit/homebrew-trek, lets the checksums job bump the cask after a stable release
+# (docs/INSTALL.md, "Homebrew"). Without it that step warns and leaves the cask as it was.
 on:
   workflow_dispatch:
     inputs:
@@ -1181,6 +1185,87 @@ jobs:
           VERSION: ${{ inputs.version }}
           CHANNEL: ${{ inputs.channel }}
         run: script/release-linux.sh "$VERSION" --channel "$CHANNEL" --publish-only --publish
+
+  # SHA256SUMS on the release, for site/install.sh, site/install.ps1 and anyone checking a download
+  # by hand (docs/INSTALL.md), then, for a stable release, the Homebrew cask (dokyit/homebrew-trek)
+  # pointed at it. After every publish job, however each ended, so it lists whatever made it; a
+  # re-run of a failed publish job runs this again and refreshes the list. The sums are GitHub's
+  # own digests of the uploaded files (each asset's `digest`), so nothing is downloaded but a file
+  # without one.
+  checksums:
+    name: Checksums and Homebrew
+    needs: [publish, publish-intel, publish-linux]
+    if: ${{ !cancelled() && inputs.dry_run != true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      VERSION: ${{ inputs.version }}
+      CHANNEL: ${{ inputs.channel }}
+    steps:
+      # script/lib/bump-cask.sh.
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: SHA256SUMS
+        run: |
+          set -euo pipefail
+          version=${VERSION#v}
+          tag=$CHANNEL
+          [[ $CHANNEL == stable ]] && tag="v$version"
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          sums="$RUNNER_TEMP/SHA256SUMS"
+          : > "$sums"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq '.assets[] | [.name, (.digest // "")] | @tsv' |
+            LC_ALL=C sort | while IFS=$'\t' read -r name digest; do
+              [[ $name == SHA256SUMS ]] && continue
+              sha=${digest#sha256:}
+              if ! [[ $digest == sha256:* && $sha =~ ^[0-9a-f]{64}$ ]]; then
+                gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$name" --dir "$RUNNER_TEMP/dl" --clobber
+                sha=$(sha256sum "$RUNNER_TEMP/dl/$name" | cut -d ' ' -f 1)
+                rm -f "$RUNNER_TEMP/dl/$name"
+              fi
+              printf '%s  %s\n' "$sha" "$name" >> "$sums"
+            done
+          [[ -s $sums ]] || { echo "::error::release $tag has no downloads to list"; exit 1; }
+          gh release upload "$tag" --repo "$GITHUB_REPOSITORY" --clobber "$sums"
+          {
+            echo "### SHA256SUMS on $tag"
+            echo
+            echo '```'
+            cat "$sums"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # A deploy key with write access to dokyit/homebrew-trek alone (docs/INSTALL.md, "Homebrew":
+      # how to make a new one). Without it the cask stays where it was and this says so.
+      - name: Homebrew cask
+        if: inputs.channel == 'stable'
+        env:
+          TAP_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ -z $TAP_KEY ]]; then
+            echo "::warning::no HOMEBREW_TAP_DEPLOY_KEY secret: dokyit/homebrew-trek still names the previous release (docs/INSTALL.md, \"Homebrew\")"
+            exit 0
+          fi
+          key="$RUNNER_TEMP/tap_key"
+          (umask 077 && printf '%s\n' "$TAP_KEY" > "$key")
+          export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$RUNNER_TEMP/known_hosts"
+          # GitHub's published host keys, from its API rather than from the first connection.
+          gh api meta --jq '.ssh_keys[] | "github.com " + .' > "$RUNNER_TEMP/known_hosts"
+          git clone --depth 1 git@github.com:dokyit/homebrew-trek.git "$RUNNER_TEMP/tap"
+          result=$(script/lib/bump-cask.sh "$RUNNER_TEMP/tap/Casks/trek.rb" "$VERSION" "$RUNNER_TEMP/SHA256SUMS")
+          echo "$result"
+          if [[ $result == unchanged ]]; then
+            echo "dokyit/homebrew-trek names ${VERSION#v} already." >> "$GITHUB_STEP_SUMMARY"
+          else
+            cd "$RUNNER_TEMP/tap"
+            git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -qam "trek ${VERSION#v}" -m "From $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            git push origin HEAD:main
+            echo "dokyit/homebrew-trek: $result" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          rm -f "$key"
 
   # Every platform's downloads are on the release, and in its manifest: v0.4.6, v0.4.9 and v0.4.10
   # went out without their Windows ones. Run whatever became of the publish jobs, so a release left
