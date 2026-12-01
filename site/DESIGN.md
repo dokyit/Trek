@@ -160,7 +160,9 @@ window on its stand, 5 to 8), its desk line low in the screen. "Walk away" is tw
 then the two phones). Everything Trek does is rows hanging off the line: the group's name and count
 on the left, its items run together as a line of text with middots, the Native row with its
 drawing on the right. The privacy box holds the words and a list of what is true on the left and
-the drawing on the right. Downloads are four columns: macOS, Windows, Phone, Linux (Preview). Under
+the drawing on the right. Download is one block of tabs (macOS, Windows, Linux, Command line)
+over one card, in the first screen under the words and again at the end, where the line stops at
+its Download. Under
 1000 px the first screen stacks; under 720 px everything is one column and the line runs in the
 side margins. On a phone nothing changes its nature, only its size: the window is still a screen on
 a stand (16 px from each edge), the phones still two iPhones.
@@ -208,8 +210,19 @@ Native: a laptop from the front, a notification from Trek sliding out of the scr
 your phone on one direct line ("Direct, over your Wi-Fi"), a note going over and back along it, and
 above it an empty dashed space: "No Trek server, nothing in between". Nothing crosses the box.
 
+### Download (`assets/home/dl.js`)
+Tabs over one card, the visitor's system chosen when the page opens and every block following the
+same tab (arrows, Home and End move along them). A system's panel holds its main download (the
+ember button, with the version and size from GitHub's latest release, never written in the page),
+the other files, what the first launch asks, and then the releases address with a copy button.
+Command line holds only commands that work with the latest release, each with a copy button.
+Panels share one grid cell, so the card is always the tallest panel's height and nothing moves
+when the tab or the version changes. The button says only Download (the tab says which system).
+At the end the card stands on the heading's edge and the line's dot rests just outside it, level
+with Download. On a phone the rows stack and the tabs lose their icons under 400 px.
+
 ### Buttons
-Ember (the one main action), ink (the bar's Download), line (each build). 56 px and 40 px, rounded
+Ember (the one main action), ink (the bar's Download), small line buttons (copy). 56 px and 40 px, rounded
 14 and 11, a pressed scale of 0.96, hover only where there is a hover.
 
 ### Text sizes

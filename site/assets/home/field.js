@@ -106,7 +106,7 @@
     const host = top ? box.closest("section") : box.closest(".get") || box.parentElement;
     // Only real controls and the pictures of Trek keep their touches to themselves; words over the
     // field are part of it.
-    const words = "a, button, input, .btn, .screen, .phones, .links";
+    const words = "a, button, input, .btn, .screen, .phones, .dl, .get-phone";
     const rings = [];
     let raf = 0, lastHover = 0;
     const still = matchMedia("(prefers-reduced-motion: reduce)");

@@ -152,13 +152,9 @@ main, .bar, .foot { position: relative; z-index: 1; }
 .btn-small { height: 40px; padding: 0 16px; border-radius: 11px; font-size: 15px; }
 .btn-ember { background: var(--ember); color: var(--on-ember); box-shadow: 0 1px 0 rgb(255 255 255 / 0.3) inset, 0 10px 24px -12px rgb(var(--shade) / 0.5); }
 .btn-ink { background: var(--ink); color: var(--paper); }
-.btn-line { height: 40px; padding: 0 13px; border-radius: 11px; font-size: 15px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); }
-.btn-line small { font: 500 13px/1 var(--text); opacity: 0.72; font-variant-numeric: tabular-nums; }
-.btn-line.is-yours { box-shadow: inset 0 0 0 2px var(--ember); }
 @media (hover: hover) {
   .btn-ember:hover { background: var(--ember-hover); translate: 0 -1px; }
   .btn-ink:hover { background: color-mix(in srgb, var(--ink) 86%, var(--ember)); }
-  .btn-line:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 40%, transparent); }
 }
 
 .wrap, .hero, .walk, .every, .private, .get-in { max-width: calc(var(--wide) + 2 * var(--gutter)); margin-left: auto; margin-right: auto; padding-left: var(--gutter); padding-right: var(--gutter); }
@@ -167,7 +163,6 @@ main, .bar, .foot { position: relative; z-index: 1; }
 .hero { position: relative; min-height: 100svh; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); gap: clamp(32px, 5vw, 72px); align-items: end; padding-top: 120px; padding-bottom: 140px; }
 .hero h1 { font-size: clamp(3rem, 5.6vw, 5.2rem); line-height: 0.98; font-weight: 680; letter-spacing: -0.026em; }
 .lede { margin-top: 22px; font-size: clamp(17px, 1.45vw, 20px); color: var(--ink-2); max-width: 32ch; line-height: 1.45; }
-.cta { margin-top: 30px; }
 .fine { margin-top: 14px; font-size: 14px; color: var(--ink-2); min-height: 2.6em; max-width: 44ch; font-variant-numeric: tabular-nums; }
 .desk { position: relative; z-index: 1; display: flex; flex-direction: column; }
 .hero-text { position: relative; z-index: 1; }
@@ -248,13 +243,64 @@ main, .bar, .foot { position: relative; z-index: 1; }
 .get { padding-top: clamp(80px, 9vw, 130px); padding-bottom: clamp(80px, 9vw, 120px); }
 .get h2 { font-size: clamp(3rem, 7vw, 6rem); line-height: 1; }
 .get-lede { margin-top: 14px; font-size: 19px; color: var(--ink-2); }
-.get-act { margin-top: 28px; padding-left: 40px; }
-.builds { margin-top: clamp(44px, 6vw, 72px); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 28px; }
-.builds li { border-top: 1px solid var(--line); padding-top: 12px; }
-.builds h3 { font-size: 19px; }
-.builds p { margin-top: 6px; font-size: 14.5px; color: var(--ink-2); }
-.links { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px; }
-.builds .arm { margin-top: 10px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+
+/* ---------- Download: tabs over one card ---------- */
+/* The visitor's system is chosen for them; the card holds its main download (the one ember thing),
+   then the other file, the first launch and the releases. Panels share one grid cell, so a tab
+   never changes the card's height, and the version arriving from GitHub fills a line kept for it. */
+.sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+.dl { margin-top: 30px; width: 100%; max-width: 560px; }
+.dl-tabs { display: flex; gap: 2px; padding: 3px; border-radius: 12px; background: var(--paper-2); box-shadow: inset 0 0 0 1px var(--line); max-width: 100%; }
+.dl-tabs [role="tab"] { flex: 1 1 auto; justify-content: center; appearance: none; border: 0; margin: 0; display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 12px; border-radius: 9px; background: none; color: var(--ink-2); font: 550 14.5px/1 var(--text); white-space: nowrap; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: background-color 160ms var(--out), color 160ms var(--out); }
+.dl-tabs [role="tab"][aria-selected="true"] { background: var(--raised); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line), 0 1px 2px rgb(var(--shade) / 0.12); }
+.dl-tabs [role="tab"]:focus-visible { outline-offset: 1px; }
+@media (hover: hover) { .dl-tabs [role="tab"][aria-selected="false"]:hover { color: var(--ink); } }
+.os { width: 14px; height: 14px; flex: none; fill: currentColor; }
+.os .stroke, .os use { stroke-linecap: round; stroke-linejoin: round; }
+#os-cli .stroke { fill: none; stroke: currentColor; stroke-width: 2.4; }
+.dl-card { margin-top: 10px; border-radius: 16px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); }
+.dl-panels { display: grid; }
+.dl-panel { grid-area: 1 / 1; visibility: hidden; }
+.dl-panel.is-on { visibility: visible; }
+.dl-row { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 4px 16px; align-items: baseline; padding: 13px 18px; border-top: 1px solid var(--line); font-size: 15px; }
+.dl-panel > .dl-row:first-child { border-top: 0; }
+.dl-k { font-weight: 600; color: var(--ink); }
+.dl-v { color: var(--ink-2); min-width: 0; }
+.dl-lead { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; padding: 16px 18px; }
+.dl-lead .btn { flex: none; box-shadow: 0 1px 0 rgb(255 255 255 / 0.3) inset; }
+.dl-meta { display: flex; flex-direction: column; font-size: 14px; line-height: 1.45; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.dl-ver { color: var(--ink); font-weight: 600; }
+.dl-file { display: inline-flex; align-items: baseline; gap: 6px; margin-right: 16px; color: var(--ink); font-weight: 600; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 3px; }
+.dl-file:last-child { margin-right: 0; }
+.dl-file small { font: 500 13px/1 var(--text); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.dl-file[hidden] { display: none; }
+@media (hover: hover) { .dl-file:hover { text-decoration-color: currentColor; } }
+.dl-rel .dl-v, .dl-cmd .dl-v { display: flex; align-items: center; gap: 10px; }
+.dl-rel { align-items: center; }
+.dl-url { font: 400 13.5px/1.4 "JetBrains Mono", ui-monospace, monospace; color: var(--ink-2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-right: auto; }
+@media (hover: hover) { .dl-url:hover { color: var(--ink); } }
+.dl-cmd { align-items: center; padding-top: 10px; padding-bottom: 10px; }
+.cmd { flex: 1; min-width: 0; border-radius: 10px; background: var(--paper); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
+.cmd-s { display: block; overflow-x: auto; padding: 8px 11px; scrollbar-width: none; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent calc(100% - 6px)); mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent calc(100% - 6px)); }
+.cmd-s::-webkit-scrollbar { display: none; }
+.cmd-s:focus-visible { outline-offset: -2px; }
+.dl-k small { display: block; font: 500 12.5px/1.3 var(--text); color: var(--ink-2); }
+.cmd code { font: 400 13px/1.4 "JetBrains Mono", ui-monospace, monospace; color: var(--ink); white-space: pre; }
+.copy { appearance: none; flex: none; display: grid; place-items: center; width: 36px; height: 36px; margin: 0; padding: 0; border: 0; border-radius: 10px; background: var(--raised); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); cursor: pointer; visibility: hidden; -webkit-tap-highlight-color: transparent; transition: box-shadow 160ms var(--out), scale 150ms ease-out; }
+.is-live .dl-panel.is-on .copy, .is-live .dl-rel .copy { visibility: visible; }
+.copy:active { scale: 0.94; }
+@media (hover: hover) { .copy:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 45%, transparent); } }
+.copy svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.copy .c2, .copy.is-done .c1 { display: none; }
+.copy.is-done .c2 { display: inline; }
+.dl-done { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.dl-phone { display: none; margin-top: 14px; font-size: 14px; color: var(--ink-2); max-width: 44ch; }
+@media (hover: none) and (pointer: coarse) { .dl-phone { display: block; } }
+/* At the end the line comes in from the left and its dot rests level with Download, on the
+   card's edge. */
+.dl-end { margin-top: 32px; max-width: 640px; }
+.get-phone { margin-top: 22px; font-size: 15.5px; color: var(--ink-2); max-width: 60ch; }
+@media (prefers-reduced-motion: reduce) { .dl-tabs [role="tab"], .copy { transition: none; } }
 
 .closing { position: relative; height: clamp(200px, 22vw, 340px); margin-top: clamp(30px, 4vw, 60px); }
 .foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 26px; max-width: calc(var(--wide) + 2 * var(--gutter)); margin: 0 auto; padding: 26px var(--gutter) 34px; font-size: 15px; border-top: 1px solid var(--line); }
@@ -262,8 +308,7 @@ main, .bar, .foot { position: relative; z-index: 1; }
 
 /* ---------- Narrow ---------- */
 @media (max-width: 1000px) {
-  .builds { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .hero { grid-template-columns: 1fr; padding-top: 104px; align-items: start; min-height: 0; }
+    .hero { grid-template-columns: 1fr; padding-top: 104px; align-items: start; min-height: 0; }
   .walk { grid-template-columns: 1fr; }
   .private-in { grid-template-columns: 1fr; }
   .ill-private { order: -1; max-width: none; }
@@ -271,14 +316,21 @@ main, .bar, .foot { position: relative; z-index: 1; }
   .row-ill .ill-native { grid-column: 1 / -1; max-width: 460px; justify-self: end; }
 }
 @media (max-width: 720px) {
-  :root { --gutter: 34px; }
+  .dl { margin-left: -24px; margin-right: -14px; width: auto; }
+  .dl-end { margin-left: 0; margin-right: -14px; }
+  .dl-cmd .dl-k small { display: inline; margin-left: 4px; }
+  .dl-tabs { display: flex; }
+  .dl-tabs [role="tab"] { flex: 1 1 auto; justify-content: center; padding: 0 8px; gap: 6px; font-size: 14px; }
+  .dl-row { grid-template-columns: minmax(0, 1fr); padding: 12px 14px; gap: 2px; }
+  .dl-lead { padding: 14px; }
+  .dl-lead .btn { width: 100%; justify-content: center; }
+    :root { --gutter: 34px; }
   body { font-size: 16px; }
   .bar-links { display: none; }
   .bar-in { padding: 10px 16px; justify-content: space-between; }
   .hero, .walk, .every, .private, .get-in { padding-left: 40px; padding-right: 30px; }
   .hero { padding-bottom: 120px; gap: 36px; }
   .hero h1 { font-size: clamp(2.6rem, 12vw, 3.4rem); }
-  .cta .btn { width: 100%; justify-content: center; }
   /* The same screen on its stand, smaller: it takes the page's width but for 16 px a side (the
      line turns down the right edge only below the desk). */
   .desk { margin-left: -24px; margin-right: -14px; }
@@ -296,15 +348,16 @@ main, .bar, .foot { position: relative; z-index: 1; }
   .phone .press { left: calc(6px + (100% - 12px) * 0.42); top: calc(6px + (100% - 12px) * 0.757); width: calc((100% - 12px) * 0.322); height: calc((100% - 12px) * 0.06); }
   .phone .tap { left: calc(6px + (100% - 12px) * 0.581); top: calc(6px + (100% - 12px) * 0.787); }
   .phone img { border-radius: calc((var(--pw) - 16.5px) * 0.15); }
-  .builds { grid-template-columns: 1fr; }
-  .row, .row-ill { grid-template-columns: 1fr; padding: 18px 0 22px; }
+    .row, .row-ill { grid-template-columns: 1fr; padding: 18px 0 22px; }
   .run { font-size: 15.5px; line-height: 1.7; }
   .facts div { grid-template-columns: 1fr; }
   .ill-native { max-width: none; }
   .field { font-size: 11px; line-height: 13px; }
   .fr { height: 13px; }
-  .get-act { padding-left: 0; margin-left: 30px; }
-  .get-act .btn { width: calc(100% - 0px); justify-content: center; }
-  .foot .lockup { width: 100%; }
+    .foot .lockup { width: 100%; }
+}
+@media (max-width: 400px) {
+  .dl-tabs [role="tab"] .os { display: none; }
+  .dl-tabs [role="tab"] { padding: 0 6px; font-size: 13.5px; }
 }
 @media (prefers-reduced-motion: reduce) { .bar { transition: none; } }

@@ -131,6 +131,8 @@
     const groundY = phone.b + 1;
     const end = rect(q("[data-end]"));
     const endY = end.y + end.h / 2, endX = end.x - 14;
+    // The last corner is no wider than the room between the spine and the dot.
+    const Re = Math.max(4, Math.min(R, endX - sL));
     const priv = rect(q(".private-in"));
     const cx = screen.x + screen.w / 2;
 
@@ -140,7 +142,7 @@
       `M${f(cx)} ${f(deskY)}`, `H${f(sR - R)}`, `A${R} ${R} 0 0 1 ${f(sR)} ${f(deskY + R)}`,
       `V${f(groundY - R)}`, `A${R} ${R} 0 0 1 ${f(sR - R)} ${f(groundY)}`,
       `H${f(sL + R)}`, `A${R} ${R} 0 0 0 ${f(sL)} ${f(groundY + R)}`,
-      `V${f(endY - R)}`, `A${R} ${R} 0 0 0 ${f(sL + R)} ${f(endY)}`, `H${f(endX)}`,
+      `V${f(endY - Re)}`, `A${Re} ${Re} 0 0 0 ${f(sL + Re)} ${f(endY)}`, `H${f(endX)}`,
     ].join("");
     main = el("path", { class: "ln", d }, svg);
     const mainP = add(main);
@@ -161,7 +163,7 @@
 
 
     // A waymark at each row of what Trek does; at Native the mark runs on to the drawing's ground.
-    const marks = [...document.querySelectorAll(".every-head, .row, .builds li:first-child")].map(rect).filter((r) => Math.abs(r.x - head.x) < 4);
+    const marks = [...document.querySelectorAll(".every-head, .row")].map(rect).filter((r) => Math.abs(r.x - head.x) < 4);
     for (const r of marks) el("path", { class: "tick", d: `M${f(sL)} ${f(r.y)}H${f(r.x - 10)}` }, svg);
     const nat = q('[data-ill="native"]');
     if (nat && nat.dataset.join) {
@@ -326,7 +328,7 @@
   document.querySelectorAll("img").forEach((im) => { if (!im.complete) im.addEventListener("load", relay, { once: true }); });
   if ("ResizeObserver" in window) {
     const watch = new ResizeObserver(() => { if (main) relay(); });
-    ["[data-screen]", "[data-phones]", ".rows", '[data-ill="native"]', ".private-in", "[data-end]", ".builds"].forEach((s) => { const n = document.querySelector(s); if (n) watch.observe(n); });
+    ["[data-screen]", "[data-phones]", ".rows", '[data-ill="native"]', ".private-in", "[data-end]", ".dl-end"].forEach((s) => { const n = document.querySelector(s); if (n) watch.observe(n); });
   }
   if (document.fonts) document.fonts.ready.then(() => { if (main) build(); });
   // Anything that changes the page's height (the release's version arriving, the fonts) moves
