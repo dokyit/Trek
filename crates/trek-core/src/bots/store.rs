@@ -141,6 +141,10 @@ pub struct TrekBot {
     /// Its conversations: Trek threads, newest last.
     #[serde(default)]
     pub threads: Vec<String>,
+    /// A lead: in a group chat, what the user says without `@` goes to it, and it splits bigger
+    /// requests into parts for the others (`super::group`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lead: bool,
 }
 
 impl TrekBot {

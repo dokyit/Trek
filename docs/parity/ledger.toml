@@ -2261,14 +2261,14 @@ tests = ["crates/trek-app/tests/notes.rs"]
 [[feature]]
 id = "bots"
 area = "Notes"
-what = "Bots: a message page of bots with characters; make Trek's own (a role, a name, a character) or connect ones from Telegram, Manus, OpenAI, xAI, Grok Bot routines and OpenAI-compatible endpoints; give them tasks in a chat (a Trek bot's steps, answer and outcome), several in columns, and set them up, pause, run and schedule them"
+what = "Bots: a message page of bots with characters, and group chats of Trek's bots with @mentions and a lead; make Trek's own (a role, a name, a character) or connect ones from Telegram, Manus, OpenAI, xAI, Grok Bot routines and OpenAI-compatible endpoints; give them tasks in a chat (a Trek bot's steps, answer and outcome), several in columns, and set them up, pause, run and schedule them"
 macos = "yes"
 windows = "yes"
 linux = "yes"
-live = ["route bots", "wait 300", "bots demo", "wait 600", "count open-bots 1", "count bot-row-* 10+", "count bots-needing-you 1", "count bot-composer 1", "count bot-state-needs-you 1", "count bot-result-* 1", "click bot-board", "wait 400", "count bot-column-head* 4", "click bot-board", "wait 400", "click bot-header", "wait 400", "count bot-settings 1", "count bot-avatar* 8+"]
+live = ["route bots", "wait 300", "bots demo", "wait 600", "count open-bots 1", "count bot-row-* 10+", "count bots-needing-you 1", "count bot-composer 1", "count bot-state-needs-you 1", "count bot-result-* 1", "click bot-board", "wait 400", "count bot-column-head* 4", "click bot-board", "wait 400", "click bot-header", "wait 400", "count bot-settings 1", "count bot-avatar* 8+", "bots group", "wait 400", "count group-chat 1", "count group-row-* 1", "count group-handed* 1+", "scroll group-messages 3000", "wait 300", "count group-out* 1+"]
 how = { macos = "Credentials in the login keychain.", windows = "Credentials in Credential Manager (`keychain`).", linux = "Credentials in the Secret Service (`keychain`)." }
-code = ["crates/trek-core/src/bots/mod.rs", "crates/trek-app/src/bots.rs", "crates/trek-app/src/workspace/bots.rs"]
-tests = ["crates/trek-core/src/bots/telegram.rs", "crates/trek-core/src/bots/manus.rs", "crates/trek-core/src/bots/responses.rs", "crates/trek-core/src/bots/custom.rs", "crates/trek-core/src/bots/grok_bot.rs", "crates/trek-core/src/bots/store.rs", "crates/trek-app/src/bots.rs"]
+code = ["crates/trek-core/src/bots/mod.rs", "crates/trek-core/src/bots/group.rs", "crates/trek-app/src/bots.rs", "crates/trek-app/src/bots/group.rs", "crates/trek-app/src/workspace/bots.rs", "crates/trek-app/src/workspace/bot_groups.rs"]
+tests = ["crates/trek-core/src/bots/telegram.rs", "crates/trek-core/src/bots/manus.rs", "crates/trek-core/src/bots/responses.rs", "crates/trek-core/src/bots/custom.rs", "crates/trek-core/src/bots/grok_bot.rs", "crates/trek-core/src/bots/store.rs", "crates/trek-core/src/bots/group.rs", "crates/trek-app/src/bots.rs", "crates/trek-app/src/bots/group.rs", "crates/trek-app/src/workspace/bot_groups.rs"]
 
 [[feature]]
 id = "no-runtime-to-install"

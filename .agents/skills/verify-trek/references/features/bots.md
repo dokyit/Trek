@@ -28,6 +28,18 @@ Bots is a screen under Study: a message page for bots, Trek's own and other plat
   - A Trek bot's message goes on in its newest thread. With New thread on, it starts a new one.
 - An empty chat shows the bot, big, and what to do (`bot-hello`).
 
+**Group chats** (`group-add` in the list's header, `group-row-<id>` in the list): up to twelve of Trek's own bots and you in one chat.
+
+- **New group** (`bots-group-form`): a name, the bots (`group-pick#<n>`, at most 12; a bot on a Google agent on a personal plan is shown greyed with why), and which one leads (`group-lead#<n>`; a bot already marked lead leads when picked). **Make group** (`group-go`). The header's name or **⋯** (`group-header`, `group-settings-open`) opens the same form to change it, or **Remove group** (`group-remove`, asks once; the bots' threads stay).
+- **Lead**: any Trek bot can be marked lead in its settings (`bot-lead`). What you write without `@` goes to the group's lead. It splits a bigger request into parts, each as `@Name what to do` on a line of its own; Trek passes each part on, and when everyone it handed work to has answered, gives the lead their answers to report back.
+- **@mentions**: `@Name` (any case, whole name) gives that bot the message. The composer (`group-composer`) suggests the group's bots after an `@` (`group-mention#<n>`); the line under it lists who's there.
+- **The chat** (`group-chat`, `group-messages`): your messages on the right with "To Maple" under them (`group-to#<n>`); each bot's answer with its character, name and model, drawn as a thread's answer; under it, whom it handed parts to or that it reported back, and **Open thread** (`group-handed#<n>`, `group-open#<n>`). Under the last line, each piece of work under way (`group-out#<n>`): "Wren is working: Reading the benchmark runs" (blue loader), "Quill needs you: Publish the notes" (ember dot, **Review**), or "is next".
+- **Each bot's work in a group is one thread of its own**, titled "<group>: <bot>", whose first message says who the bot is, who's in the group, who leads and how to hand work on. Approvals, Needs you and phone alerts are any thread's. A bot works on one piece at a time; the next waits for its answer. A bot's status and Needs you count include its group threads.
+- **Guardrails**, each said in the group as a soft line (`group-note#<n>`) when it holds something back: a hand-off goes at most 3 bots deep; work never goes back to a bot it came through (no loops), nor to the bot itself; a lead's report ends its round (its @s then aren't passed on); one request leads to at most 16 hand-offs. A bot whose thread fails or is stopped "didn't answer", and the round goes on without it.
+- **Only Trek's bots join groups**: another platform's bot's words are untrusted text and are never handed to an agent. Google agents on a personal plan can't join (docs/google-agents.md).
+- The list row shows the characters stacked, the group's name, how many bots, the newest line ("Maple: …"), who's working (blue), or Needs you (ember), and the count of lines since you looked.
+- Groups are kept in `bots/groups.json` in Trek's data folder, on this computer only.
+
 **Columns** (`bot-board` in the list's header): the picked bot and the busiest others, up to four, as columns (`bot-column#<n>`). Each has its header and state chip (`bot-column-head#<n>`), its chat and its own composer. The list steps aside. A column's header opens that bot.
 
 **Settings** (`bot-settings`, a sheet over the chat):
@@ -110,6 +122,11 @@ The evidence for each verdict is in `docs/bots-research.md`.
 ./.agents/skills/verify-trek/scripts/trek-dev screenshot bots-board
 ./.agents/skills/verify-trek/scripts/trek-dev control click bot-board // click bot-header
 ./.agents/skills/verify-trek/scripts/trek-dev screenshot bots-settings
+./.agents/skills/verify-trek/scripts/trek-dev control bots group     # the demo's group chat: Launch notes
+./.agents/skills/verify-trek/scripts/trek-dev screenshot bots-group
+./.agents/skills/verify-trek/scripts/trek-dev control click group-composer // type @Qu        # suggests Quill
+./.agents/skills/verify-trek/scripts/trek-dev control click group-header
+./.agents/skills/verify-trek/scripts/trek-dev screenshot bots-group-settings
 ./.agents/skills/verify-trek/scripts/trek-dev control click bot-add // click hire-role-docs
 ./.agents/skills/verify-trek/scripts/trek-dev screenshot bots-hire
 ```
@@ -122,6 +139,8 @@ The evidence for each verdict is in `docs/bots-research.md`.
 - Cairn, Release scout: on a timer, weekdays.
 - Wren, Sources and facts: at work.
 
+The demo also makes the group chat **Launch notes**: Maple (marked lead), Quill, Juniper and Wren. You asked for the 0.4.75 notes; Maple handed parts to Quill and Juniper, both answered, Maple reported back; then you asked @Wren, who is at work now. `bots group` opens it.
+
 The others are Trek Helper (Telegram, with people waiting), Cue (Manus, working), Relay (OpenAI), "Lead: morning brief" (Grok Bot) and OpenClaw main (Custom, paused). With no credential, nothing reaches a platform; a message to a Trek bot goes to the mock agent.
 
 To check against a real platform, use only an account the owner provides, and enter its token in Add bot's masked field in the isolated app. Never paste a token into a command line or a log.
@@ -132,12 +151,14 @@ To check against a real platform, use only an account the owner provides, and en
   - `mod.rs`: `Platform`, `Capabilities`, `Provider`, `UNAVAILABLE`, keychain helpers.
   - `http.rs`: the `Transport` trait, reqwest without URLs in errors, and the `Recorded` test transport.
   - `telegram.rs`, `manus.rs`, `responses.rs` (OpenAI and xAI), `grok_bot.rs`, `custom.rs`.
+  - `group.rs`: group chats' rules (mentions, routing, rounds, guardrails) and `bots/groups.json`.
   - `ROLES` and `PALS` (`mod.rs`): New bot's roles and the characters; `store.rs`: `Avatar`, unread counts.
 - **Characters:** `crates/trek-assets/assets/bots/pal-<1..8>-<64|128|256>.png`.
   - `schedule.rs`, `store.rs`.
 - **App:**
   - `crates/trek-app/src/workspace/bots.rs`: state, sending, polling, schedules, alerts, and `bots_demo`.
-  - `crates/trek-app/src/bots.rs`: the page.
+  - `crates/trek-app/src/bots.rs`: the page; `crates/trek-app/src/bots/group.rs`: group chats on it.
+  - `crates/trek-app/src/workspace/bot_groups.rs`: groups' threads: sending each bot its part, its answer back when its turn ends (`group_turn_ended`, from the turn's end in `workspace.rs`), and the demo group.
   - `sidebar.rs` (the row and its count), `root.rs` (the route, and a bot alert's click opens Bots), `command_palette.rs`, `shots.rs` (`route bots`, `bots demo|pick`).
 
 ## Verify
@@ -152,6 +173,8 @@ To check against a real platform, use only an account the owner provides, and en
   - `bots conflict` shows the one-line Take over.
   - Nothing says Paused or Unavailable unless the user paused it.
 - Columns shows four bots, each with a state chip and composer.
+- The group chat (`bots group`): Maple's split with "Maple handed parts to Quill and Juniper", both answers with their characters, "Maple reported back", your "@Wren …" with "To Wren", and Wren's "is working" row in blue. Typing `@Qu` suggests Quill. New group refuses one bot and a 13th.
+- `cargo test -p trek-core bots::group` covers mentions, routing to the lead, the lead's split and report, the loop guard, the hop limit, a report ending its round, a bot that didn't answer, and one piece of work per bot at a time.
 - Settings:
   - It opens from the header.
   - Picking a character changes it in the list at once.

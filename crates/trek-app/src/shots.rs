@@ -4796,6 +4796,12 @@ fn run(ws: &Entity<Workspace>, verb: &str, arg: &str, cx: &mut App) -> anyhow::R
                     cx.notify();
                 }
             }
+            // `bots group`: the demo's group chat.
+            ("bots", "group") => {
+                if let Some(id) = ws.bots.groups.first().map(|g| g.id.clone()) {
+                    ws.select_group(&id, cx);
+                }
+            }
             ("bots", n) if n.starts_with("pick ") => {
                 let n: usize = n["pick ".len()..]
                     .trim()

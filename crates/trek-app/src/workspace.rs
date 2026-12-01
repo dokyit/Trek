@@ -4,6 +4,7 @@ pub mod accounts;
 mod added_agents;
 mod agent_updates;
 pub mod attention;
+pub mod bot_groups;
 pub mod bots;
 mod browser_use;
 pub mod compact_offer;
@@ -7350,6 +7351,8 @@ impl Workspace {
             }
             // A sub-agent reports how its turn ended; a parent stopped by the user isn't woken.
             self.task_turn_ended(id, interrupted, cx);
+            // A bot's turn in a group chat: its answer goes to the group.
+            self.group_turn_ended(id, interrupted, paused, cx);
             self.verification_turn_ended(id, !interrupted && !paused, cx);
             if interrupted {
                 self.forget_wakes(id);

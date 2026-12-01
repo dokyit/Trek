@@ -1,0 +1,1214 @@
+//! A group chat on the Bots page: up to twelve of Trek's bots and the user in one chat. Each
+//! line shows who said it with the bot's character; what a bot handed on, and to whom, is said
+//! under it; a bot at work, or waiting on the user, shows under the last line until it answers.
+//! The composer suggests names after an @. The rules are `trek_core::bots::group`.
+
+use super::{
+    BotsView, Grouping, avatar, caption, clock, day_divider, dot, local_day, mine, one_line, reply,
+    thread_model,
+};
+use crate::scale::{radius, text, to_rems};
+use crate::ui;
+use crate::workspace::{ThreadState, Workspace};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::{Input, Textarea};
+use gpui_kit::component::spinner::Spinner;
+use gpui_kit::component::{ActiveTheme as _, Icon, Selectable as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+use trek_core::bots::group::{self, Group, MOST_BOTS, Speaker};
+use trek_core::bots::{Bot, Platform};
+use trek_core::store::{Item, ToolStatus};
+
+/// The most names the composer suggests after an @.
+const SUGGEST: usize = 6;
+
+impl BotsView {
+    /// The group the page shows, if it shows one.
+    pub(super) fn shown_group(&self, cx: &App) -> Option<Group> {
+        if self.hiring.is_some() || self.adding.is_some() || self.board {
+            return None;
+        }
+        let ws = self.workspace.read(cx);
+        ws.bots
+            .group
+            .as_deref()
+            .and_then(|id| ws.group(id))
+            .cloned()
+    }
+
+    /// New group (`editing` none) or a group's settings.
+    pub(super) fn start_grouping(
+        &mut self,
+        editing: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let g = editing
+            .as_deref()
+            .and_then(|id| self.workspace.read(cx).group(id).cloned());
+        let (name, picked, lead) = match &g {
+            Some(g) => (g.name.clone(), g.members.clone(), g.lead.clone()),
+            None => (String::new(), vec![], None),
+        };
+        self.fields
+            .group_name
+            .update(cx, |s, cx| s.set_value(name, window, cx));
+        self.hiring = None;
+        self.adding = None;
+        self.settings = false;
+        self.board = false;
+        self.grouping = Some(Grouping {
+            editing,
+            picked,
+            lead,
+            error: None,
+            confirm_remove: false,
+        });
+        cx.notify();
+    }
+
+    fn save_group(&mut self, cx: &mut Context<Self>) {
+        let Some(g) = self.grouping.as_ref() else {
+            return;
+        };
+        let name = self.fields.group_name.read(cx).value().to_string();
+        let (editing, picked, lead) = (g.editing.clone(), g.picked.clone(), g.lead.clone());
+        let result = self.workspace.update(cx, |ws, cx| match &editing {
+            Some(id) => ws
+                .group_edit(id, &name, picked, lead, cx)
+                .map(|_| id.clone()),
+            None => ws.group_add(&name, picked, lead, cx),
+        });
+        match result {
+            Ok(id) => {
+                self.grouping = None;
+                self.workspace.update(cx, |ws, cx| ws.select_group(&id, cx));
+            }
+            Err(e) => {
+                if let Some(g) = self.grouping.as_mut() {
+                    g.error = Some(e);
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    pub(super) fn send_group(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        // Return while a name is suggested takes the name.
+        if let Some(g) = self.workspace.read(cx).group(id).cloned()
+            && let Some(name) = self.mention_to_complete(&g, cx)
+        {
+            self.complete_mention(&name, window, cx);
+            return;
+        }
+        let text = self.fields.message.read(cx).value().to_string();
+        if text.trim().is_empty() {
+            return;
+        }
+        self.workspace
+            .update(cx, |ws, cx| ws.group_send(id, &text, cx));
+        self.clear_message(window, cx);
+        cx.notify();
+    }
+
+    /// The groups' rows in the list, each with when it last said anything.
+    pub(super) fn group_rows(
+        &self,
+        ws: &Workspace,
+        query: &str,
+        cx: &Context<Self>,
+    ) -> Vec<(i64, AnyElement)> {
+        let theme = cx.theme().clone();
+        let showing = ws.bots.group.clone();
+        ws.bots
+            .groups
+            .iter()
+            .filter(|g| query.is_empty() || g.name.to_lowercase().contains(query))
+            .map(|g| {
+                let bots = members(ws, g);
+                let (needs, working) = ws.group_state(g);
+                let unread = g.unread();
+                let newest = g.newest();
+                let at = newest.map_or(g.created, |l| l.at);
+                let active = showing.as_deref() == Some(&g.id)
+                    && self.grouping.is_none()
+                    && self.hiring.is_none()
+                    && self.adding.is_none();
+                let line: AnyElement = if needs {
+                    h_flex()
+                        .gap(px(5.))
+                        .child(dot(crate::palette::needs_you(cx)))
+                        .child(
+                            div()
+                                .text_size(to_rems(text::META))
+                                .text_color(crate::palette::needs_you_text(cx))
+                                .child("Needs you"),
+                        )
+                        .into_any_element()
+                } else if working {
+                    h_flex()
+                        .gap(px(5.))
+                        .child(Spinner::new().xsmall().color(crate::palette::working(cx)))
+                        .child(
+                            div()
+                                .truncate()
+                                .text_size(to_rems(text::META))
+                                .text_color(crate::palette::working(cx))
+                                .child(working_words(ws, g)),
+                        )
+                        .into_any_element()
+                } else {
+                    div()
+                        .truncate()
+                        .text_size(to_rems(text::META))
+                        .text_color(theme.muted_foreground)
+                        .child(newest.map(|l| said_by(ws, l)).unwrap_or_default())
+                        .into_any_element()
+                };
+                let id = g.id.clone();
+                let row = v_flex()
+                    .id(SharedString::from(format!("group-row-{}", g.id)))
+                    .test_support()
+                    .role(Role::Button)
+                    .aria_label(format!(
+                        "{}, a group of {} bots{}",
+                        g.name,
+                        g.members.len(),
+                        if unread > 0 {
+                            format!(", {unread} new")
+                        } else {
+                            String::new()
+                        }
+                    ))
+                    .child(
+                        h_flex()
+                            .px(px(10.))
+                            .py(px(9.))
+                            .gap(px(11.))
+                            .rounded(px(radius::CARD))
+                            .cursor_pointer()
+                            .when(active, |el| el.bg(theme.foreground.opacity(0.07)))
+                            .when(!active, |el| {
+                                el.hover(|s| s.bg(theme.foreground.opacity(0.035)))
+                            })
+                            .child(stack(&bots, 38.))
+                            .child(
+                                v_flex()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .gap(px(2.))
+                                    .child(
+                                        h_flex()
+                                            .gap(px(6.))
+                                            .child(
+                                                div()
+                                                    .flex_none()
+                                                    .max_w(px(130.))
+                                                    .truncate()
+                                                    .text_size(px(text::BODY))
+                                                    .font_weight(FontWeight::SEMIBOLD)
+                                                    .child(g.name.clone()),
+                                            )
+                                            .child(
+                                                div()
+                                                    .flex_1()
+                                                    .min_w_0()
+                                                    .truncate()
+                                                    .text_size(to_rems(text::META))
+                                                    .text_color(theme.muted_foreground)
+                                                    .child(format!("{} bots", g.members.len())),
+                                            )
+                                            .when_some(newest, |el, l| {
+                                                el.child(
+                                                    div()
+                                                        .flex_none()
+                                                        .text_size(to_rems(text::META))
+                                                        .text_color(theme.muted_foreground)
+                                                        .child(clock(l.at)),
+                                                )
+                                            }),
+                                    )
+                                    .child(
+                                        h_flex()
+                                            .gap(px(8.))
+                                            .child(div().flex_1().min_w_0().child(line))
+                                            .when(unread > 0, |el| {
+                                                el.child(super::count_badge(unread, needs, cx))
+                                            }),
+                                    ),
+                            ),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.board = false;
+                        this.adding = None;
+                        this.hiring = None;
+                        this.grouping = None;
+                        this.settings = false;
+                        this.files.clear();
+                        this.workspace.update(cx, |ws, cx| ws.select_group(&id, cx));
+                        cx.notify();
+                    }))
+                    .into_any_element();
+                (at, row)
+            })
+            .collect()
+    }
+
+    // ---------- the group's chat ----------
+
+    pub(super) fn group_view(
+        &mut self,
+        g: &Group,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let header = self.group_header(g, cx);
+        let lines = self.group_lines(g, cx);
+        // Opened, or a line came in: to the newest.
+        let count = g.lines.len() + g.outs.len();
+        if self.group_seen_lines.as_ref() != Some(&(g.id.clone(), count)) {
+            self.group_seen_lines = Some((g.id.clone(), count));
+            self.group_scroll.scroll_to_bottom();
+        }
+        let empty = lines.is_empty();
+        let hello = empty.then(|| self.group_hello(g, cx));
+        let composer = self.group_composer(g, window, cx);
+        v_flex()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .child(header)
+            .child(
+                v_flex()
+                    .id("group-chat")
+                    .test_support()
+                    .flex_1()
+                    .min_h_0()
+                    .child(
+                        v_flex()
+                            .id("group-messages")
+                            .test_support()
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.group_scroll)
+                            .items_center()
+                            .px(px(20.))
+                            .py(px(16.))
+                            .child(
+                                v_flex()
+                                    .w_full()
+                                    .max_w(px(super::CHAT_W))
+                                    .gap(px(12.))
+                                    .children(hello)
+                                    .children(lines),
+                            ),
+                    )
+                    .child(composer),
+            )
+            .into_any_element()
+    }
+
+    fn group_header(&self, g: &Group, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let ws = self.workspace.read(cx);
+        let bots = members(ws, g);
+        let lead_bot = g.lead.as_deref().and_then(|l| ws.bot(l)).cloned();
+        let lead = lead_bot.as_ref().map(|b| b.name.clone());
+        let sub = match lead {
+            Some(l) => format!("{} bots · {l} leads", bots.len()),
+            None => format!("{} bots", bots.len()),
+        };
+        let id = g.id.clone();
+        h_flex()
+            .flex_none()
+            .h(px(60.))
+            .px(px(20.))
+            .gap(px(10.))
+            .border_b_1()
+            .border_color(theme.foreground.opacity(0.06))
+            .child(
+                h_flex()
+                    .id("group-header")
+                    .test_support()
+                    .role(Role::Button)
+                    .aria_label(format!("{}: settings", g.name))
+                    .flex_1()
+                    .min_w_0()
+                    .gap(px(11.))
+                    .cursor_pointer()
+                    .child(match lead_bot.as_ref() {
+                        // The lead's character stands for the group; the others are listed right.
+                        Some(l) => avatar(l, 38.),
+                        None => stack(&bots, 38.),
+                    })
+                    .child(
+                        v_flex()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_size(px(text::TITLE))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(g.name.clone()),
+                            )
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_size(to_rems(text::META))
+                                    .text_color(theme.muted_foreground)
+                                    .child(sub),
+                            ),
+                    )
+                    .on_click({
+                        let id = id.clone();
+                        cx.listener(move |this, _, window, cx| {
+                            this.start_grouping(Some(id.clone()), window, cx)
+                        })
+                    }),
+            )
+            // Each bot, to open its own chat.
+            .child(
+                h_flex()
+                    .gap(px(2.))
+                    .children(bots.iter().enumerate().map(|(i, b)| {
+                        let bid = b.id.clone();
+                        div()
+                            .id(("group-member", i))
+                            .test_support()
+                            .role(Role::Button)
+                            .aria_label(format!("Open {}", b.name))
+                            .cursor_pointer()
+                            .rounded_full()
+                            .p(px(2.))
+                            .hover(|s| s.bg(theme.foreground.opacity(0.05)))
+                            .child(avatar(b, 22.))
+                            .on_click(cx.listener(move |this, _, _, cx| this.pick(bid.clone(), cx)))
+                    })),
+            )
+            .child(
+                ui::icon_button(
+                    "group-settings-open",
+                    gpui_kit::component::IconName::Ellipsis,
+                    "Group settings",
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.start_grouping(Some(id.clone()), window, cx)
+                })),
+            )
+            .into_any_element()
+    }
+
+    fn group_hello(&self, g: &Group, cx: &App) -> AnyElement {
+        let ws = self.workspace.read(cx);
+        let bots = members(ws, g);
+        let lead = g
+            .lead
+            .as_deref()
+            .and_then(|l| ws.bot(l))
+            .map(|b| b.name.clone());
+        let line = match lead {
+            Some(l) => format!(
+                "Write @ and a bot's name to give it a task. Without @, {l} takes the request, splits it into parts for the others and reports back."
+            ),
+            None => "Write @ and a bot's name to give it a task. Mark a bot as lead in its settings to have it split bigger requests for the others.".to_string(),
+        };
+        v_flex()
+            .id("group-hello")
+            .test_support()
+            .w_full()
+            .pt(px(60.))
+            .items_center()
+            .gap(px(12.))
+            .child(stack(&bots, 96.))
+            .child(
+                div()
+                    .text_size(px(text::HEADING))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(g.name.clone()),
+            )
+            .child(
+                div()
+                    .max_w(px(420.))
+                    .text_center()
+                    .text_size(px(text::BODY))
+                    .text_color(cx.theme().muted_foreground)
+                    .child(line),
+            )
+            .into_any_element()
+    }
+
+    fn group_lines(&self, g: &Group, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let mut out: Vec<AnyElement> = vec![];
+        let mut day: Option<chrono::NaiveDate> = None;
+        for (i, line) in g.lines.iter().enumerate() {
+            if let Some(d) = local_day(line.at)
+                && day != Some(d)
+            {
+                day = Some(d);
+                out.push(day_divider(d, cx));
+            }
+            let to_names = names(self.workspace.read(cx), &line.to);
+            match &line.from {
+                Speaker::You => {
+                    out.push(mine(&line.text, false, cx));
+                    if !to_names.is_empty() {
+                        out.push(
+                            div()
+                                .id(("group-to", i))
+                                .test_support()
+                                .w_full()
+                                .text_right()
+                                .mt(px(-6.))
+                                .text_size(to_rems(text::META))
+                                .text_color(cx.theme().muted_foreground)
+                                .child(format!("To {}", and_list(&to_names)))
+                                .into_any_element(),
+                        );
+                    }
+                }
+                Speaker::Bot(id) => {
+                    let (bot, model) = {
+                        let ws = self.workspace.read(cx);
+                        (
+                            ws.bot(id).cloned(),
+                            line.thread.as_deref().and_then(|t| thread_model(ws, t)),
+                        )
+                    };
+                    let Some(bot) = bot else {
+                        out.push(trek_note(
+                            i,
+                            &format!("A bot no longer here said: {}", one_line(&line.text, 200)),
+                            cx,
+                        ));
+                        continue;
+                    };
+                    let md = self.answer(&line.id, &line.text, cx);
+                    out.push(reply(
+                        &bot,
+                        model.as_deref(),
+                        &line.text,
+                        Some(md),
+                        false,
+                        cx,
+                    ));
+                    // Whom it answered, when that was another bot (the lead it reports to).
+                    let answered = line
+                        .answers
+                        .as_deref()
+                        .and_then(|a| g.lines.iter().find(|l| l.id == a))
+                        .and_then(|l| match &l.from {
+                            Speaker::Bot(b) if b != id => {
+                                self.workspace.read(cx).bot(b).map(|b| b.name.clone())
+                            }
+                            _ => None,
+                        });
+                    out.push(self.handed_line(i, &bot, line, &to_names, answered, cx));
+                }
+                Speaker::Trek => out.push(trek_note(i, &line.text, cx)),
+            }
+        }
+        // Work under way: each bot at it, or waiting on the user, or next in line.
+        for (i, o) in g.outs.iter().enumerate() {
+            out.push(self.out_row(i, g, o, cx));
+        }
+        out
+    }
+
+    /// Under a bot's line: whom it handed work to, and its thread.
+    fn handed_line(
+        &self,
+        i: usize,
+        bot: &Bot,
+        line: &group::Line,
+        to: &[String],
+        answered: Option<String>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme().clone();
+        let words = match (to.is_empty(), line.report, answered) {
+            (false, _, _) => format!("{} handed parts to {}", bot.name, and_list(to)),
+            (true, true, _) => format!("{} reported back", bot.name),
+            (true, false, Some(n)) => format!("Answered {n}"),
+            (true, false, None) => String::new(),
+        };
+        let thread = line.thread.clone();
+        h_flex()
+            .id(("group-handed", i))
+            .test_support()
+            .mt(px(-6.))
+            .mb(px(6.))
+            .pl(px(14.))
+            .gap(px(6.))
+            .text_size(to_rems(text::META))
+            .text_color(theme.muted_foreground)
+            .child(
+                Icon::new(crate::assets::Lucide::CornerDownRight)
+                    .size(px(11.))
+                    .text_color(theme.muted_foreground),
+            )
+            .when(!words.is_empty(), |el| el.child(words.clone()))
+            .when_some(thread, |el, t| {
+                el.when(!words.is_empty(), |el| el.child("·")).child(
+                    div()
+                        .id(("group-open", i))
+                        .test_support()
+                        .role(Role::Link)
+                        .aria_label(format!("Open {}'s thread", bot.name))
+                        .cursor_pointer()
+                        .hover(|s| s.text_color(theme.foreground).underline())
+                        .child("Open thread")
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.open_thread(t.clone(), cx)),
+                        ),
+                )
+            })
+            .into_any_element()
+    }
+
+    /// A piece of work under way in the group: the bot at it (with what it's doing), waiting on
+    /// the user (with Review), or next.
+    fn out_row(&self, i: usize, g: &Group, o: &group::Out, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let ws = self.workspace.read(cx);
+        let Some(bot) = ws.bot(&o.bot).cloned() else {
+            return div().into_any_element();
+        };
+        let thread = g
+            .threads
+            .get(&o.bot)
+            .cloned()
+            .filter(|t| ws.thread(t).is_some());
+        let state = thread.as_deref().map(|t| ws.thread_state(t));
+        let asks = thread.as_deref().and_then(|t| ws.bot_thread_asks(t));
+        let doing = thread.as_deref().and_then(|t| {
+            ws.bot_transcript(t).iter().rev().find_map(|it| match it {
+                Item::Tool {
+                    title,
+                    status: ToolStatus::Running,
+                    ..
+                } => Some(one_line(title, 60)),
+                _ => None,
+            })
+        });
+        let needs = state == Some(ThreadState::NeedsApproval);
+        // Its turn ended without answering the group (Trek quit, it was interrupted): it says so,
+        // and the group can go on without it.
+        let stopped = o.sent
+            && state
+                .is_some_and(|s| !matches!(s, ThreadState::Working | ThreadState::NeedsApproval));
+        let (gid, sid) = (g.id.clone(), o.bot.clone());
+        let (mark, words, color): (AnyElement, String, Hsla) = if stopped {
+            (
+                Icon::new(crate::assets::Lucide::Pause)
+                    .size(px(11.))
+                    .text_color(theme.muted_foreground)
+                    .into_any_element(),
+                format!("{} stopped before answering", bot.name),
+                theme.muted_foreground,
+            )
+        } else if !o.sent {
+            (
+                Icon::new(crate::assets::Lucide::Clock)
+                    .size(px(11.))
+                    .text_color(theme.muted_foreground)
+                    .into_any_element(),
+                format!(
+                    "{} is next: it's finishing what it was given before",
+                    bot.name
+                ),
+                theme.muted_foreground,
+            )
+        } else if needs {
+            (
+                dot(crate::palette::needs_you(cx)),
+                format!(
+                    "{} needs you: {}",
+                    bot.name,
+                    asks.unwrap_or_else(|| "an approval".into())
+                ),
+                crate::palette::needs_you_text(cx),
+            )
+        } else {
+            (
+                Spinner::new()
+                    .xsmall()
+                    .color(crate::palette::working(cx))
+                    .into_any_element(),
+                match doing {
+                    Some(d) => format!("{} is working: {d}", bot.name),
+                    None => format!("{} is working", bot.name),
+                },
+                crate::palette::working(cx),
+            )
+        };
+        h_flex()
+            .id(("group-out", i))
+            .test_support()
+            .w_full()
+            .gap(px(10.))
+            .px(px(12.))
+            .py(px(8.))
+            .rounded(px(radius::CARD))
+            .border_1()
+            .border_color(theme.foreground.opacity(0.09))
+            .bg(theme.background)
+            .child(avatar(&bot, 22.))
+            .child(mark)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(text::LABEL))
+                    .text_color(color)
+                    .child(words),
+            )
+            .when_some(thread.filter(|_| o.sent), |el, t| {
+                el.child(
+                    Button::new(("group-out-open", i))
+                        .xsmall()
+                        .when(needs, |b| b.primary())
+                        .when(!needs, |b| b.ghost())
+                        .label(if needs { "Review" } else { "Open thread" })
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.open_thread(t.clone(), cx)),
+                        ),
+                )
+            })
+            .when(stopped, |el| {
+                el.child(
+                    Button::new(("group-out-skip", i))
+                        .xsmall()
+                        .ghost()
+                        .label("Go on without it")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.workspace
+                                .update(cx, |ws, cx| ws.group_skip(&gid, &sid, cx))
+                        })),
+                )
+            })
+            .into_any_element()
+    }
+
+    fn group_composer(&self, g: &Group, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let _ = window;
+        let theme = cx.theme().clone();
+        let typed = self.fields.message.read(cx).value().to_string();
+        let ws = self.workspace.read(cx);
+        let bots = members(ws, g);
+        // Names to suggest for the @word being typed.
+        let suggestions: Vec<Bot> = match group::typing_mention(&typed) {
+            Some(word) => {
+                let word = word.to_lowercase();
+                bots.iter()
+                    .filter(|b| b.name.to_lowercase().starts_with(&word))
+                    .filter(|b| !b.name.eq_ignore_ascii_case(word.trim()))
+                    .take(SUGGEST)
+                    .cloned()
+                    .collect()
+            }
+            None => vec![],
+        };
+        v_flex()
+            .flex_none()
+            .items_center()
+            .px(px(20.))
+            .pb(px(16.))
+            .child(
+                v_flex()
+                    .id("group-composer")
+                    .test_support()
+                    .w_full()
+                    .max_w(px(super::CHAT_W))
+                    .p(px(10.))
+                    .gap(px(8.))
+                    .rounded(px(radius::CARD))
+                    .border_1()
+                    .border_color(theme.foreground.opacity(0.09))
+                    .bg(theme.background)
+                    .shadow_sm()
+                    .when(!suggestions.is_empty(), |el| {
+                        el.child(
+                            h_flex()
+                                .id("group-mentions")
+                                .test_support()
+                                .gap(px(4.))
+                                .flex_wrap()
+                                .children(suggestions.iter().enumerate().map(|(i, b)| {
+                                    let name = b.name.clone();
+                                    h_flex()
+                                        .id(("group-mention", i))
+                                        .test_support()
+                                        .role(Role::Button)
+                                        .aria_label(format!("Name {}", b.name))
+                                        .gap(px(6.))
+                                        .px(px(8.))
+                                        .py(px(3.))
+                                        .rounded_full()
+                                        .cursor_pointer()
+                                        // The first is what Return takes.
+                                        .bg(theme.foreground.opacity(if i == 0 {
+                                            0.1
+                                        } else {
+                                            0.04
+                                        }))
+                                        .hover(|s| s.bg(theme.foreground.opacity(0.12)))
+                                        .child(avatar(b, 18.))
+                                        .child(
+                                            div()
+                                                .text_size(px(text::LABEL))
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .child(format!("@{}", b.name)),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_size(to_rems(text::META))
+                                                .text_color(theme.muted_foreground)
+                                                .child(b.role()),
+                                        )
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            this.complete_mention(&name, window, cx)
+                                        }))
+                                })),
+                        )
+                    })
+                    .child(
+                        div().px(px(4.)).text_size(px(text::BODY)).child(
+                            Textarea::new(&self.fields.message)
+                                .aria_label(format!("Message {}", g.name))
+                                .appearance(false)
+                                .text_size(px(text::BODY)),
+                        ),
+                    )
+                    .child(
+                        h_flex()
+                            .gap(px(6.))
+                            .child(
+                                div()
+                                    .text_size(px(text::LABEL))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(theme.muted_foreground)
+                                    .child("@"),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_size(to_rems(text::META))
+                                    .text_color(theme.muted_foreground)
+                                    .child(format!(
+                                        "{} bots · @ and a name gives one the task",
+                                        bots.len()
+                                    )),
+                            )
+                            .child(
+                                Button::new("group-send")
+                                    .small()
+                                    .primary()
+                                    .icon(Icon::new(gpui_kit::component::IconName::ArrowUp))
+                                    .accessibility_label("Send")
+                                    .tooltip("Send")
+                                    .on_click(
+                                        cx.listener(|this, _, window, cx| this.send(window, cx)),
+                                    ),
+                            ),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    /// The first bot of group `g` whose name the @word being typed starts (what Return takes).
+    pub(super) fn mention_to_complete(&self, g: &Group, cx: &App) -> Option<String> {
+        let typed = self.fields.message.read(cx).value().to_string();
+        let word = group::typing_mention(&typed)?.to_lowercase();
+        let ws = self.workspace.read(cx);
+        members(ws, g)
+            .into_iter()
+            .find(|b| {
+                let name = b.name.to_lowercase();
+                name.starts_with(&word) && name != word.trim()
+            })
+            .map(|b| b.name)
+    }
+
+    /// Finish the @word being typed with `name`.
+    fn complete_mention(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let typed = self.fields.message.read(cx).value().to_string();
+        let Some(at) = typed.rfind('@') else { return };
+        let done = format!("{}@{name} ", &typed[..at]);
+        let end = done.len();
+        self.fields.message.update(cx, |s, cx| {
+            s.set_value(done, window, cx);
+            // Typing goes on after the name.
+            s.set_selected_range(end..end, cx);
+            s.focus(window, cx);
+        });
+        cx.notify();
+    }
+
+    // ---------- New group, and a group's settings ----------
+
+    pub(super) fn group_form(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let Some(grouping) = self.grouping.as_ref() else {
+            return div().into_any_element();
+        };
+        let editing = grouping.editing.clone();
+        let picked = grouping.picked.clone();
+        let lead = grouping.lead.clone();
+        let error = grouping.error.clone();
+        let confirm = grouping.confirm_remove;
+        let ws = self.workspace.read(cx);
+        let trek_bots: Vec<(Bot, Option<String>)> = ws
+            .bots
+            .bots
+            .iter()
+            .filter(|b| b.platform == Platform::Trek)
+            .map(|b| (b.clone(), ws.bot_cant_join(b)))
+            .collect();
+        let mut body: Vec<AnyElement> = vec![];
+        body.push(
+            div()
+                .text_size(px(text::DISPLAY_S))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(if editing.is_some() {
+                    "Group settings"
+                } else {
+                    "New group"
+                })
+                .into_any_element(),
+        );
+        body.push(caption(
+            "Up to twelve of your bots in one chat. Write @ and a bot's name to give it a task; without @, the lead splits the request into parts for the others and reports back. Each bot works in a thread of its own.",
+            cx,
+        ));
+        body.push(super::field_row(
+            "Name",
+            Input::new(&self.fields.group_name)
+                .small()
+                .into_any_element(),
+            cx,
+        ));
+        body.push(super::section(
+            format!("Bots · {} of {MOST_BOTS}", picked.len()),
+            cx,
+        ));
+        if trek_bots.len() < 2 {
+            body.push(caption(
+                "A group needs two of Trek's own bots. Make another with New bot.",
+                cx,
+            ));
+        }
+        for (i, (b, cant)) in trek_bots.iter().enumerate() {
+            let on = picked.contains(&b.id);
+            let is_lead = lead.as_deref() == Some(&b.id);
+            let (bid, lid) = (b.id.clone(), b.id.clone());
+            let blocked = cant.is_some() && !on;
+            body.push(
+                h_flex()
+                    .id(("group-pick", i))
+                    .test_support()
+                    .role(Role::CheckBox)
+                    .aria_label(format!(
+                        "{}{}",
+                        b.name,
+                        if on { ", in the group" } else { "" }
+                    ))
+                    .gap(px(11.))
+                    .px(px(10.))
+                    .py(px(7.))
+                    .rounded(px(radius::CARD))
+                    .border_1()
+                    .border_color(if on {
+                        theme.foreground.opacity(0.45)
+                    } else {
+                        theme.foreground.opacity(0.08)
+                    })
+                    .when(!blocked, |el| {
+                        el.cursor_pointer()
+                            .hover(|s| s.bg(theme.foreground.opacity(0.035)))
+                    })
+                    .when(!on, |el| el.opacity(if blocked { 0.45 } else { 0.7 }))
+                    .child(avatar(b, 30.))
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .text_size(px(text::BODY))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child(b.name.clone()),
+                            )
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_size(to_rems(text::META))
+                                    .text_color(theme.muted_foreground)
+                                    .child(cant.clone().unwrap_or_else(|| b.role())),
+                            ),
+                    )
+                    .when(!on && !blocked, |el| {
+                        el.child(
+                            div()
+                                .size(px(15.))
+                                .rounded(px(radius::TAG))
+                                .border_1()
+                                .border_color(theme.foreground.opacity(0.3)),
+                        )
+                    })
+                    .when(on, |el| {
+                        el.child(
+                            Button::new(("group-lead", i))
+                                .xsmall()
+                                .when(is_lead, |b| b.outline())
+                                .when(!is_lead, |b| b.ghost())
+                                .selected(is_lead)
+                                .label(if is_lead { "Lead" } else { "Make lead" })
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    if let Some(g) = this.grouping.as_mut() {
+                                        g.lead = match g.lead.as_deref() == Some(&lid) {
+                                            true => None,
+                                            false => Some(lid.clone()),
+                                        };
+                                    }
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
+                            Icon::new(crate::assets::Lucide::Check)
+                                .size(px(15.))
+                                .text_color(theme.foreground),
+                        )
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if blocked {
+                            return;
+                        }
+                        let Some(g) = this.grouping.as_mut() else {
+                            return;
+                        };
+                        g.error = None;
+                        if let Some(at) = g.picked.iter().position(|p| *p == bid) {
+                            g.picked.remove(at);
+                            if g.lead.as_deref() == Some(&bid) {
+                                g.lead = None;
+                            }
+                        } else if g.picked.len() >= MOST_BOTS {
+                            g.error = Some(format!("A group has at most {MOST_BOTS} bots."));
+                        } else {
+                            g.picked.push(bid.clone());
+                            // The first bot already marked lead leads, unless one was picked.
+                            if g.lead.is_none()
+                                && this
+                                    .workspace
+                                    .read(cx)
+                                    .bot(&bid)
+                                    .and_then(|b| b.trek.as_ref())
+                                    .is_some_and(|t| t.lead)
+                            {
+                                g.lead = Some(bid.clone());
+                            }
+                        }
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            );
+        }
+        if let Some(e) = error {
+            body.push(
+                div()
+                    .id("group-error")
+                    .test_support()
+                    .text_size(px(text::LABEL))
+                    .text_color(crate::palette::failed(cx))
+                    .child(e)
+                    .into_any_element(),
+            );
+        }
+        let gid = editing.clone();
+        body.push(
+            h_flex()
+                .gap(px(8.))
+                .pt(px(4.))
+                .child(
+                    // Ink, not ember: ember is only "needs you" and Send (docs/COLOUR.md).
+                    Button::new("group-go")
+                        .outline()
+                        .label(if editing.is_some() {
+                            "Save"
+                        } else {
+                            "Make group"
+                        })
+                        .on_click(cx.listener(|this, _, _, cx| this.save_group(cx))),
+                )
+                .child(
+                    Button::new("group-cancel")
+                        .ghost()
+                        .label("Cancel")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.grouping = None;
+                            cx.notify();
+                        })),
+                )
+                .child(div().flex_1())
+                .when_some(gid, |el, gid| {
+                    el.child(
+                        Button::new("group-remove")
+                            .small()
+                            .ghost()
+                            .label(if confirm {
+                                "Remove? Its bots' threads stay"
+                            } else {
+                                "Remove group"
+                            })
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let Some(g) = this.grouping.as_mut() else {
+                                    return;
+                                };
+                                if !g.confirm_remove {
+                                    g.confirm_remove = true;
+                                } else {
+                                    this.grouping = None;
+                                    this.workspace
+                                        .update(cx, |ws, cx| ws.group_remove(&gid, cx));
+                                }
+                                cx.notify();
+                            })),
+                    )
+                })
+                .into_any_element(),
+        );
+        v_flex()
+            .id("bots-group-form")
+            .test_support()
+            .flex_1()
+            .h_full()
+            .min_h_0()
+            .overflow_y_scroll()
+            .items_center()
+            .child(
+                v_flex()
+                    .w_full()
+                    .max_w(px(640.))
+                    .px(px(28.))
+                    .py(px(26.))
+                    .gap(px(10.))
+                    .children(body),
+            )
+            .into_any_element()
+    }
+}
+
+/// A group's bots that are still here, in order.
+fn members(ws: &Workspace, g: &Group) -> Vec<Bot> {
+    g.members
+        .iter()
+        .filter_map(|m| ws.bot(m).cloned())
+        .collect()
+}
+
+fn names(ws: &Workspace, ids: &[String]) -> Vec<String> {
+    ids.iter()
+        .filter_map(|id| ws.bot(id).map(|b| b.name.clone()))
+        .collect()
+}
+
+/// "Quill", "Quill and Wren", "Quill, Wren and Juniper".
+pub(super) fn and_list(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// A line as the list shows it: who said it, then what.
+fn said_by(ws: &Workspace, l: &group::Line) -> String {
+    let who = match &l.from {
+        Speaker::You => "You".to_string(),
+        Speaker::Bot(id) => ws.bot(id).map_or("A bot".into(), |b| b.name.clone()),
+        Speaker::Trek => return super::plain(&l.text),
+    };
+    format!("{who}: {}", super::plain(&l.text))
+}
+
+/// Who's at work in a group, in words for its row.
+fn working_words(ws: &Workspace, g: &Group) -> String {
+    let at: Vec<String> = g
+        .outs
+        .iter()
+        .filter(|o| o.sent)
+        .filter_map(|o| ws.bot(&o.bot).map(|b| b.name.clone()))
+        .collect();
+    match at.as_slice() {
+        [] => "Working".into(),
+        [one] => format!("{one} is working"),
+        more => format!("{} are working", and_list(more)),
+    }
+}
+
+/// Trek's own line in a group: what a guardrail held back, a bot that couldn't answer.
+fn trek_note(i: usize, s: &str, cx: &App) -> AnyElement {
+    div()
+        .id(("group-note", i))
+        .test_support()
+        .w_full()
+        .px(px(40.))
+        .text_center()
+        .text_size(to_rems(text::META))
+        .text_color(cx.theme().muted_foreground)
+        .child(SharedString::from(s.to_string()))
+        .into_any_element()
+}
+
+/// Bots' characters overlapping, in a square of `size`: up to three.
+fn stack(bots: &[Bot], size: f32) -> AnyElement {
+    match bots {
+        [] => div().size(px(size)).flex_none().into_any_element(),
+        [one] => avatar(one, size),
+        _ => {
+            let small = size * 0.62;
+            let spots: &[(f32, f32)] = match bots.len() {
+                2 => &[(0., size - small), (size - small, 0.)],
+                _ => &[
+                    (0., size - small),
+                    (size - small, size - small),
+                    (size * 0.19, 0.),
+                ],
+            };
+            let mut el = div().relative().size(px(size)).flex_none();
+            // The first sits in front: drawn last.
+            for (b, (x, y)) in bots.iter().take(3).zip(spots.iter().copied()).rev() {
+                el = el.child(
+                    div()
+                        .absolute()
+                        .left(px(x))
+                        .top(px(y))
+                        .child(avatar(b, small)),
+                );
+            }
+            el.into_any_element()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::and_list;
+
+    #[test]
+    fn names_are_listed_in_words() {
+        assert_eq!(and_list(&[]), "");
+        assert_eq!(and_list(&["Quill".into()]), "Quill");
+        assert_eq!(and_list(&["Quill".into(), "Wren".into()]), "Quill and Wren");
+        assert_eq!(
+            and_list(&["Quill".into(), "Wren".into(), "Juniper".into()]),
+            "Quill, Wren and Juniper"
+        );
+    }
+}

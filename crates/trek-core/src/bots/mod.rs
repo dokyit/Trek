@@ -18,6 +18,7 @@
 
 pub mod custom;
 pub mod grok_bot;
+pub mod group;
 pub mod http;
 pub mod manus;
 pub mod responses;
@@ -29,6 +30,7 @@ use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
+pub use group::Group;
 pub use schedule::Schedule;
 pub use store::{Avatar, Bot, Log, LogEntry, TrekBot};
 
