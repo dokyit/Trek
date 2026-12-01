@@ -341,6 +341,8 @@ pub struct SettingsView {
     workspace: Entity<Workspace>,
     key_inputs: HashMap<&'static str, Entity<InputState>>,
     saved_keys: HashMap<&'static str, SavedKey>,
+    /// Anthropic organization keys need a workspace id (`wrkspc_…`) with the key.
+    anthropic_workspace: Entity<InputState>,
     mcp_name: Entity<InputState>,
     mcp_command: Entity<InputState>,
     /// A header for a remote MCP server being added (shown once the command is a URL); the
@@ -570,6 +572,10 @@ impl SettingsView {
             // What the Keychain holds, not a shell variable: Remove can only remove the former.
             // A quiet read: a key an earlier copy of Trek saved shows as locked, no prompt.
             saved_keys.insert(p.id, SavedKey::of(&secrets::stored_api_key_lookup(p.id)));
+        }
+        let anthropic_workspace = cx.new(|cx| InputState::new(window, cx).placeholder("wrkspc_…"));
+        if let Some(id) = secrets::anthropic_workspace() {
+            anthropic_workspace.update(cx, |s, cx| s.set_value(id, window, cx));
         }
         let subs = vec![cx.observe(&workspace, |_, _, cx| cx.notify())];
         let mut subs = subs;
@@ -814,6 +820,7 @@ impl SettingsView {
             workspace,
             key_inputs,
             saved_keys,
+            anthropic_workspace,
             mcp_name,
             mcp_command,
             mcp_header_name,

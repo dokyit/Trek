@@ -5254,9 +5254,12 @@ impl Workspace {
         let (id, key) = (id.to_string(), key.to_string());
         let (tx, rx) = async_channel::bounded(1);
         let asked = id.clone();
+        let workspace = (id == "anthropic")
+            .then(trek_core::settings::secrets::anthropic_workspace)
+            .flatten();
         trek_core::runtime().spawn(async move {
             let _ = tx
-                .send(trek_agents::check_api_key(&asked, &key).await)
+                .send(trek_agents::check_api_key(&asked, &key, workspace.as_deref()).await)
                 .await;
         });
         let task = cx.spawn(async move |this, cx| {
@@ -5281,6 +5284,11 @@ impl Workspace {
                 ),
             });
         }
+        if let trek_agents::KeyCheck::NeedsWorkspace = found {
+            cx.emit(WorkspaceEvent::Failure {
+                message: "This Anthropic key is for the organization. Paste its workspace ID (wrkspc_…) beside the key. The key itself is fine.".into(),
+            });
+        }
         self.key_checks.insert(id.to_string(), Some(found));
         cx.notify();
     }
@@ -5299,6 +5307,9 @@ impl Workspace {
                 Some(KeyCheck::Works(1)) => "Works · 1 model".to_string(),
                 Some(KeyCheck::Works(n)) => format!("Works · {n} models"),
                 Some(KeyCheck::Refused(_)) => format!("{name} says it isn't valid"),
+                Some(KeyCheck::NeedsWorkspace) => {
+                    "Needs a workspace ID. The key is valid.".to_string()
+                }
                 Some(KeyCheck::Unchecked(_)) => "Saved, not checked".to_string(),
             },
             bad,
@@ -5314,11 +5325,28 @@ impl Workspace {
                 return Err(e);
             }
         }
+        if id == "anthropic" {
+            let _ = secrets::delete_anthropic_workspace();
+        }
         self.forget_keyed_providers();
         self.settings.api_providers.retain(|p| p != id);
         self.direct_models.remove(id);
         self.key_checks.remove(id);
         self.save_settings(cx);
+        Ok(())
+    }
+
+    /// Save Anthropic's workspace id and ask again, so an organization key can be checked.
+    pub fn save_anthropic_workspace(
+        &mut self,
+        id: &str,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<()> {
+        trek_core::settings::secrets::set_anthropic_workspace(id)?;
+        if let Some(key) = trek_core::settings::secrets::api_key("anthropic") {
+            self.check_api_key("anthropic", &key, cx);
+        }
+        cx.notify();
         Ok(())
     }
 
