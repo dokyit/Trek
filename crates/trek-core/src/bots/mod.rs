@@ -18,6 +18,7 @@
 
 pub mod custom;
 pub mod grok_bot;
+pub mod group;
 pub mod http;
 pub mod manus;
 pub mod responses;
@@ -30,6 +31,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 pub use schedule::Schedule;
+pub use group::Group;
 pub use store::{Avatar, Bot, Log, LogEntry, TrekBot};
 
 /// How many of Trek's own bot characters there are to pick from (`Avatar::Pal`), drawn from

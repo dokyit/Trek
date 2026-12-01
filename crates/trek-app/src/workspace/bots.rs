@@ -24,12 +24,25 @@ use trek_core::{AgentId, Effort};
 /// How often bots that receive messages are read, and schedules checked.
 const TICK: Duration = Duration::from_secs(20);
 
+/// How a demo thread ends (`Workspace::demo_thread`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DemoEnd {
+    Done,
+    Seen,
+    Asks(&'static str),
+    Working,
+}
+
 /// A bot's conversation in the alert's tag: Bots opens on it (`crate::root`).
 pub const ALERT_PREFIX: &str = "bot:";
 
 #[derive(Default)]
 pub struct BotsState {
     pub bots: Vec<Bot>,
+    /// Group chats of Trek bots (`trek_core::bots::group`, `super::bot_groups`).
+    pub groups: Vec<bots::Group>,
+    /// The group the page shows, instead of a bot.
+    pub group: Option<String>,
     logs: HashMap<String, Log>,
     /// The bot the page shows.
     pub selected: Option<String>,
@@ -84,6 +97,7 @@ impl Workspace {
         if !self.bots.loaded {
             self.bots.loaded = true;
             self.bots.bots = bots::store::load();
+            self.bots.groups = bots::group::load();
             for b in &self.bots.bots {
                 self.bots
                     .logs
@@ -104,11 +118,11 @@ impl Workspace {
         self.bots.bots.iter().find(|b| b.id == id)
     }
 
-    fn bot_mut(&mut self, id: &str) -> Option<&mut Bot> {
+    pub(super) fn bot_mut(&mut self, id: &str) -> Option<&mut Bot> {
         self.bots.bots.iter_mut().find(|b| b.id == id)
     }
 
-    fn bots_save(&self) {
+    pub(super) fn bots_save(&self) {
         if let Err(e) = bots::store::save(&self.bots.bots) {
             tracing::warn!("couldn't save bots: {e}");
         }
@@ -126,7 +140,7 @@ impl Workspace {
         }
     }
 
-    fn bot_note(&mut self, id: &str, text: impl Into<String>, failed: bool) {
+    pub(super) fn bot_note(&mut self, id: &str, text: impl Into<String>, failed: bool) {
         self.bot_log_mut(id).note(text, failed);
         self.bot_log_save(id);
     }
@@ -142,12 +156,14 @@ impl Workspace {
         self.bots_ensure(cx);
         if self.bot(id).is_some() {
             self.bots.selected = Some(id.to_string());
+            self.bots.group = None;
             self.bots.picks += 1;
         }
         self.navigate(Route::Bots, cx);
     }
 
     pub fn select_bot(&mut self, id: Option<String>, cx: &mut Context<Self>) {
+        self.bots.group = None;
         self.bots.selected = id;
         self.bots.picks += 1;
         cx.notify();
@@ -160,11 +176,14 @@ impl Workspace {
             return Status::Paused;
         }
         if let Some(t) = &bot.trek {
-            if t.threads.iter().any(|id| needing.contains(id)) {
+            // Its work in groups is its too.
+            let groups = self.bot_group_threads(&bot.id);
+            if t.threads.iter().chain(&groups).any(|id| needing.contains(id)) {
                 return Status::NeedsYou;
             }
             if t.threads
                 .iter()
+                .chain(&groups)
                 .any(|id| self.thread_state(id) == super::ThreadState::Working)
             {
                 return Status::Working;
@@ -407,7 +426,7 @@ impl Workspace {
     }
 
     /// Why no bot may run on `agent` in `project`: `None` when one may.
-    fn bot_refusal(agent: &AgentId, project: Option<&std::path::Path>) -> Option<String> {
+    pub(super) fn bot_refusal(agent: &AgentId, project: Option<&std::path::Path>) -> Option<String> {
         trek_core::google::check(agent, project, trek_core::google::Driver::Bot).err()
     }
 
@@ -454,6 +473,7 @@ impl Workspace {
     /// Forget a bot, its log and its credential. Trek bots' threads stay, as any thread.
     pub fn bot_remove(&mut self, id: &str, cx: &mut Context<Self>) {
         let _ = bots::store::remove(&mut self.bots.bots, id);
+        self.groups_drop_bot(id);
         self.bots.logs.remove(id);
         self.bots.errors.remove(id);
         self.bots.conflicts.remove(id);
@@ -614,7 +634,7 @@ impl Workspace {
 
     /// A thread of `bot`'s takes on the agent, model and effort the bot is set to, where they
     /// differ and the agent can run.
-    fn bot_apply_prefs(&mut self, bot: &Bot, thread: &str, cx: &mut Context<Self>) {
+    pub(super) fn bot_apply_prefs(&mut self, bot: &Bot, thread: &str, cx: &mut Context<Self>) {
         let Some(t) = bot.trek.as_ref() else { return };
         let Some(agent) = t.agent.as_deref().map(AgentId::from_key) else {
             return;
@@ -671,7 +691,7 @@ impl Workspace {
         Ok(())
     }
 
-    fn bot_failed(&mut self, id: &str, message: String, cx: &mut Context<Self>) {
+    pub(super) fn bot_failed(&mut self, id: &str, message: String, cx: &mut Context<Self>) {
         self.bot_note(id, message.clone(), true);
         self.bots.errors.insert(id.to_string(), message);
         cx.notify();
@@ -694,18 +714,15 @@ impl Workspace {
         }
     }
 
-    /// Start one of a Trek bot's conversations: a thread on its agent, whose first message says
-    /// who it is and its standing instructions, then `ask`. `routine`: a run of its routine.
-    fn bot_start_thread(
+    /// The agent, model and effort a new thread of Trek bot `id` starts on: its own, else the
+    /// default ones; never a Google agent on a personal plan, which no bot may drive
+    /// (`trek_core::google`): then it says why, and there's none.
+    pub(super) fn bot_thread_prefs(
         &mut self,
         id: &str,
-        ask: &str,
-        images: Vec<PathBuf>,
-        routine: bool,
+        trek: &TrekBot,
         cx: &mut Context<Self>,
-    ) -> Option<String> {
-        let bot = self.bot(id)?.clone();
-        let trek = bot.trek.clone()?;
+    ) -> Option<super::Prefs> {
         let mut prefs = self.draft_prefs.clone();
         if let Some(agent) = trek.agent.as_deref().map(AgentId::from_key)
             && self.ready_agents().contains(&agent)
@@ -718,12 +735,26 @@ impl Workspace {
         }
         prefs.worktree = false;
         prefs.plan = false;
-        // Its own agent, or the default one it falls back to: never a Google agent on a personal
-        // plan, which no bot may drive (`trek_core::google`).
         if let Some(why) = Self::bot_refusal(&prefs.agent, trek.project.as_deref()) {
             self.bot_failed(id, why, cx);
             return None;
         }
+        Some(prefs)
+    }
+
+    /// Start one of a Trek bot's conversations: a thread on its agent, whose first message says
+    /// who it is and its standing instructions, then `ask`. `routine`: a run of its routine.
+    fn bot_start_thread(
+        &mut self,
+        id: &str,
+        ask: &str,
+        images: Vec<PathBuf>,
+        routine: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<String> {
+        let bot = self.bot(id)?.clone();
+        let trek = bot.trek.clone()?;
+        let prefs = self.bot_thread_prefs(id, &trek, cx)?;
         let first = trek.first_message(&bot.name, ask);
         let title = format!("{}: {}", bot.name, trek_core::import_title(ask));
         let made = self.make_thread(
@@ -1194,15 +1225,12 @@ impl Workspace {
             t.last_run = Some(now);
         }
         let mut scout = trek("Wren", "Sources and facts", 5);
-        // (bot, ask, steps, answer, state, minutes ago)
-        #[derive(PartialEq)]
-        enum End {
-            Done,
-            Seen,
-            Asks(&'static str),
-            Working,
+        // Maple leads the demo's group chat.
+        if let Some(t) = maple.trek.as_mut() {
+            t.lead = true;
         }
-        let tasks: Vec<(&mut Bot, &str, Vec<(&str, ToolStatus)>, &str, End, i64)> = vec![
+        // (bot, ask, steps, answer, state, minutes ago)
+        let tasks: Vec<(&mut Bot, &str, Vec<(&str, ToolStatus)>, &str, DemoEnd, i64)> = vec![
             (
                 &mut maple,
                 "What needs me today?",
@@ -1211,7 +1239,7 @@ impl Workspace {
                     ("Checked 3 open pull requests", ToolStatus::Done),
                 ],
                 "Two things. Quill's release notes need your approval before they go to the site, and last night's Windows build failed on the signing step.",
-                End::Seen,
+                DemoEnd::Seen,
                 38,
             ),
             (
@@ -1223,7 +1251,7 @@ impl Workspace {
                     ("Drafted 4 replies", ToolStatus::Done),
                 ],
                 "Two are the same sidebar crash, reproduced on macOS 27. I labelled all five and drafted four replies; the feature request is yours to answer.",
-                End::Done,
+                DemoEnd::Done,
                 12,
             ),
             (
@@ -1235,7 +1263,7 @@ impl Workspace {
                     ("Wrote RELEASE.md", ToolStatus::Done),
                 ],
                 "The notes are in RELEASE.md, twelve changes in four areas. Publishing them to the site needs your OK.",
-                End::Asks("Publish the notes to the site"),
+                DemoEnd::Asks("Publish the notes to the site"),
                 6,
             ),
             (
@@ -1246,7 +1274,7 @@ impl Workspace {
                     ("Checked 2 failing runs", ToolStatus::Done),
                 ],
                 "Six changes shipped yesterday. Two checks fail on the Windows build; both are the same flaky test.",
-                End::Seen,
+                DemoEnd::Seen,
                 95,
             ),
             (
@@ -1257,80 +1285,18 @@ impl Workspace {
                     ("Reading pricing pages", ToolStatus::Running),
                 ],
                 "",
-                End::Working,
+                DemoEnd::Working,
                 1,
             ),
         ];
-        let mut prefs = self.draft_prefs.clone();
-        prefs.worktree = false;
-        prefs.plan = false;
         for (bot, ask, steps, answer, end, ago) in tasks {
             let at = now - ago * min;
             let title = format!("{}: {}", bot.name, trek_core::import_title(ask));
             let Some(t) = bot.trek.clone() else { continue };
             let first = t.first_message(&bot.name, ask);
-            let Ok(thread) = self.make_thread(
-                None,
-                prefs.clone(),
-                &first,
-                false,
-                move |t| t.title = title,
-                cx,
-            ) else {
+            let Some(thread) = self.demo_thread(title, first, steps, answer, end, at, cx) else {
                 continue;
             };
-            let mut items = vec![Item::User {
-                text: first,
-                images: vec![],
-                at: Some(at),
-                resume: None,
-                aside: false,
-            }];
-            for (i, (step, status)) in steps.into_iter().enumerate() {
-                items.push(Item::Tool {
-                    id: format!("demo-{i}"),
-                    title: step.into(),
-                    detail: String::new(),
-                    output: String::new(),
-                    status,
-                });
-            }
-            if !answer.is_empty() {
-                items.push(Item::Assistant {
-                    text: answer.into(),
-                });
-            }
-            if end != End::Working {
-                items.push(Item::TurnEnd {
-                    at: at + 2 * min,
-                    took_secs: 74,
-                });
-            }
-            let live = self.live.entry(thread.clone()).or_default();
-            live.items = trek_core::transcript::Transcript::unsaved(items);
-            live.loaded = true;
-            if let End::Asks(what) = end {
-                live.permissions.push(super::PendingPermission {
-                    request_id: "demo".into(),
-                    title: what.into(),
-                    detail: String::new(),
-                    prompt: None,
-                    after_turn: false,
-                    call: None,
-                });
-            }
-            self.mutate_thread(&thread, cx, |t| {
-                t.updated_at = at + 2 * min;
-                t.run_state = match end {
-                    End::Asks(_) => trek_core::RunState::NeedsYou,
-                    End::Working => trek_core::RunState::Working,
-                    _ => trek_core::RunState::Idle,
-                };
-                t.last_seen_at = match end {
-                    End::Seen => t.updated_at,
-                    _ => at - 1,
-                };
-            });
             if let Some(t) = bot.trek.as_mut() {
                 t.threads.push(thread);
             }
@@ -1466,8 +1432,84 @@ impl Workspace {
         for b in self.bots.bots.clone() {
             self.bot_log_save(&b.id);
         }
+        self.groups_demo(cx);
         self.navigate(Route::Bots, cx);
         cx.notify();
+    }
+
+    /// A made-up thread for the demo, nothing sent to an agent: `first` asked at `at`, these
+    /// steps, this answer, ending as `end`.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn demo_thread(
+        &mut self,
+        title: String,
+        first: String,
+        steps: Vec<(&str, trek_core::store::ToolStatus)>,
+        answer: &str,
+        end: DemoEnd,
+        at: i64,
+        cx: &mut Context<Self>,
+    ) -> Option<String> {
+        let min = 60_000;
+        let mut prefs = self.draft_prefs.clone();
+        prefs.worktree = false;
+        prefs.plan = false;
+        let thread = self
+            .make_thread(None, prefs, &first, false, move |t| t.title = title, cx)
+            .ok()?;
+        let mut items = vec![Item::User {
+            text: first,
+            images: vec![],
+            at: Some(at),
+            resume: None,
+            aside: false,
+        }];
+        for (i, (step, status)) in steps.into_iter().enumerate() {
+            items.push(Item::Tool {
+                id: format!("demo-{i}"),
+                title: step.into(),
+                detail: String::new(),
+                output: String::new(),
+                status,
+            });
+        }
+        if !answer.is_empty() {
+            items.push(Item::Assistant {
+                text: answer.into(),
+            });
+        }
+        if end != DemoEnd::Working {
+            items.push(Item::TurnEnd {
+                at: at + 2 * min,
+                took_secs: 74,
+            });
+        }
+        let live = self.live.entry(thread.clone()).or_default();
+        live.items = trek_core::transcript::Transcript::unsaved(items);
+        live.loaded = true;
+        if let DemoEnd::Asks(what) = end {
+            live.permissions.push(super::PendingPermission {
+                request_id: "demo".into(),
+                title: what.into(),
+                detail: String::new(),
+                prompt: None,
+                after_turn: false,
+                call: None,
+            });
+        }
+        self.mutate_thread(&thread, cx, |t| {
+            t.updated_at = at + 2 * min;
+            t.run_state = match end {
+                DemoEnd::Asks(_) => trek_core::RunState::NeedsYou,
+                DemoEnd::Working => trek_core::RunState::Working,
+                _ => trek_core::RunState::Idle,
+            };
+            t.last_seen_at = match end {
+                DemoEnd::Seen => t.updated_at,
+                _ => at - 1,
+            };
+        });
+        Some(thread)
     }
 
     /// A bot's messages in `conversation`, oldest first.

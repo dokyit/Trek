@@ -11,6 +11,8 @@
 //!
 //! A bot's words are drawn as plain text: no markdown, links or cards, nothing run.
 
+mod group;
+
 use crate::scale::{radius, text, to_rems};
 use crate::ui;
 use crate::workspace::bots::NewTrekBot;
@@ -19,6 +21,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::spinner::Spinner;
+use gpui_kit::component::switch::Switch;
 use gpui_kit::component::text::TextViewState;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _, h_flex, v_flex,
@@ -59,6 +62,18 @@ struct Hiring {
     error: Option<String>,
     /// The schedule fields are open.
     schedule: bool,
+}
+
+/// New group (or a group's settings), under way.
+struct Grouping {
+    /// The group being changed (none: a new one).
+    editing: Option<String>,
+    /// Its bots, in the order picked.
+    picked: Vec<String>,
+    lead: Option<String>,
+    error: Option<String>,
+    /// Remove was pressed once.
+    confirm_remove: bool,
 }
 
 /// One text field and whether it's many lines.
@@ -109,6 +124,7 @@ struct Fields {
     remote: Field,
     message: Entity<TextareaState>,
     search: Entity<InputState>,
+    group_name: Entity<InputState>,
 }
 
 pub struct BotsView {
@@ -118,6 +134,7 @@ pub struct BotsView {
     board: bool,
     adding: Option<Adding>,
     hiring: Option<Hiring>,
+    grouping: Option<Grouping>,
     /// The picked bot's settings sheet is open.
     settings: bool,
     /// The conversation shown, per bot (an external bot with several).
@@ -193,6 +210,7 @@ impl BotsView {
                     .submit_on_enter(true)
             }),
             search: cx.new(|cx| InputState::new(window, cx).placeholder("Search")),
+            group_name: cx.new(|cx| InputState::new(window, cx).placeholder("Launch notes")),
         };
         let mut subs = vec![cx.observe(&workspace, |_, _, cx| cx.notify())];
         subs.push(cx.subscribe_in(
@@ -205,12 +223,15 @@ impl BotsView {
             },
         ));
         subs.push(cx.observe(&fields.search, |_, _, cx| cx.notify()));
+        // What's typed after an @ changes the names suggested.
+        subs.push(cx.observe(&fields.message, |_, _, cx| cx.notify()));
         BotsView {
             workspace,
             focus: cx.focus_handle(),
             board: false,
             adding: None,
             hiring: None,
+            grouping: None,
             settings: false,
             conversation: None,
             fresh: HashSet::new(),
@@ -244,6 +265,7 @@ impl BotsView {
     fn pick(&mut self, id: String, cx: &mut Context<Self>) {
         self.adding = None;
         self.hiring = None;
+        self.grouping = None;
         self.settings = false;
         self.confirm_remove = None;
         self.note = None;
@@ -256,6 +278,7 @@ impl BotsView {
     fn start_hiring(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.clear_fields(window, cx);
         self.adding = None;
+        self.grouping = None;
         self.settings = false;
         self.board = false;
         self.hiring = Some(Hiring {
@@ -271,6 +294,7 @@ impl BotsView {
     fn start_connecting(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.clear_fields(window, cx);
         self.hiring = None;
+        self.grouping = None;
         self.settings = false;
         self.board = false;
         self.adding = Some(Adding {
@@ -358,6 +382,10 @@ impl BotsView {
     // ---------- actions ----------
 
     fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(g) = self.shown_group(cx) {
+            self.send_group(&g.id, window, cx);
+            return;
+        }
         let Some(bot) = self.selected(cx) else { return };
         let text = self.fields.message.read(cx).value().to_string();
         if text.trim().is_empty() && self.files.is_empty() {
@@ -804,18 +832,21 @@ impl BotsView {
             .collect();
         // Newest first, as a messages app has them.
         bots.sort_by_key(|b| std::cmp::Reverse(ws.bot_last(b).map_or(b.created, |(at, _)| at)));
-        let rows: Vec<AnyElement> = bots
+        let showing_group = ws.bots.group.is_some() || self.grouping.is_some();
+        let mut rows: Vec<(i64, AnyElement)> = bots
             .into_iter()
             .map(|bot| {
                 let status = ws.bot_status(bot, &needing);
                 let unread = ws.bot_unread(bot, &needing);
                 let last = ws.bot_last(bot);
+                let at = last.as_ref().map_or(bot.created, |(at, _)| *at);
                 let active = selected.as_deref() == Some(&bot.id)
                     && self.adding.is_none()
-                    && self.hiring.is_none();
+                    && self.hiring.is_none()
+                    && !showing_group;
                 let id = bot.id.clone();
                 let line = row_line(bot, status, last.as_ref().map(|l| l.1.as_str()), cx);
-                v_flex()
+                let row = v_flex()
                     .id(SharedString::from(format!("bot-row-{}", bot.id)))
                     .test_support()
                     .role(Role::Button)
@@ -895,9 +926,14 @@ impl BotsView {
                         this.board = false;
                         this.pick(id.clone(), cx)
                     }))
-                    .into_any_element()
+                    .into_any_element();
+                (at, row)
             })
             .collect();
+        // Groups sit among the bots, by when they last said anything.
+        rows.extend(self.group_rows(ws, &query, cx));
+        rows.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
+        let rows: Vec<AnyElement> = rows.into_iter().map(|(_, r)| r).collect();
         let empty = ws.bots.bots.is_empty();
         let has_search = !query.is_empty();
         v_flex()
@@ -938,6 +974,13 @@ impl BotsView {
                                 this.settings = false;
                                 cx.notify();
                             })),
+                    )
+                    .child(
+                        ui::icon_button("group-add", crate::assets::Lucide::Users, "New group")
+                            .selected(self.grouping.as_ref().is_some_and(|g| g.editing.is_none()))
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.start_grouping(None, window, cx)),
+                            ),
                     )
                     .child(
                         ui::icon_button("bot-add", crate::assets::Lucide::Plus, "New bot")
@@ -2000,6 +2043,23 @@ impl BotsView {
         );
         // Controls.
         body.push(section("Controls", cx));
+        if let Some(t) = &bot.trek {
+            let lead_id = bot.id.clone();
+            body.push(control_row(
+                "Lead",
+                "In a group chat, what you say without @ goes to it, and it splits bigger requests into parts for the others.",
+                Switch::new("bot-lead")
+                    .checked(t.lead)
+                    .small()
+                    .on_click(cx.listener(move |this, on: &bool, _, cx| {
+                        let on = *on;
+                        this.workspace
+                            .update(cx, |ws, cx| ws.bot_mark_lead(&lead_id, on, cx));
+                    }))
+                    .into_any_element(),
+                cx,
+            ));
+        }
         if caps.run_now.yes() {
             body.push(control_row(
                 "Run now",
@@ -2905,11 +2965,14 @@ impl Render for BotsView {
             self.picks = picks;
             self.adding = None;
             self.hiring = None;
+            self.grouping = None;
         }
         let bot = self.selected(cx);
         if let Some(b) = &bot
             && self.adding.is_none()
             && self.hiring.is_none()
+            && self.grouping.is_none()
+            && self.shown_group(cx).is_none()
         {
             self.fill(b, window, cx);
             if self.named_for.as_deref() != Some(&b.id) {
@@ -2935,12 +2998,27 @@ impl Render for BotsView {
             }
         }
         let empty = self.workspace.read(cx).bots.bots.is_empty();
+        let shown_group = self.shown_group(cx);
+        if let Some(g) = &shown_group
+            && self.named_for.as_deref() != Some(&format!("group:{}", g.id))
+        {
+            self.named_for = Some(format!("group:{}", g.id));
+            self.fields.message.update(cx, |s, cx| {
+                s.set_placeholder("Message the group · @ names a bot", window, cx)
+            });
+        }
         let main = if self.hiring.is_some() {
             self.hire_view(cx)
         } else if self.adding.is_some() {
             self.connect_view(cx)
+        } else if self.grouping.is_some() {
+            self.group_form(cx)
         } else if self.board && !empty {
             self.board(window, cx)
+        } else if let Some(g) = &shown_group {
+            let gid = g.id.clone();
+            self.workspace.update(cx, |ws, cx| ws.group_seen(&gid, cx));
+            self.group_view(g, window, cx)
         } else if let Some(b) = &bot {
             let header = self.header(b, cx);
             let chat = self.chat(b, cx);
@@ -2959,7 +3037,9 @@ impl Render for BotsView {
                 if self.settings
                     && !self.board
                     && self.adding.is_none()
-                    && self.hiring.is_none() =>
+                    && self.hiring.is_none()
+                    && self.grouping.is_none()
+                    && shown_group.is_none() =>
             {
                 Some(self.settings_sheet(b, cx))
             }
@@ -2967,7 +3047,10 @@ impl Render for BotsView {
         };
         // Columns take the whole width, as several chats need it.
         let list = (!(self.board && !empty)
-            && (!empty || self.hiring.is_some() || self.adding.is_some()))
+            && (!empty
+                || self.hiring.is_some()
+                || self.adding.is_some()
+                || self.grouping.is_some()))
         .then(|| self.list(cx));
         h_flex()
             .id("bots")
