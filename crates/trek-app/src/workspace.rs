@@ -5266,8 +5266,41 @@ impl Workspace {
                 ),
             });
         }
+        if let trek_agents::KeyCheck::NeedsWorkspace = found {
+            cx.emit(WorkspaceEvent::Toast {
+                message: "Anthropic says this key needs a workspace ID. Add it beside the key in Settings › API Keys.".to_string(),
+                undo: None,
+            });
+        }
         self.key_checks.insert(id.to_string(), Some(found));
         cx.notify();
+    }
+
+    /// What the last check of provider `id`'s key found, if it has answered.
+    pub fn key_check(&self, id: &str) -> Option<&trek_agents::KeyCheck> {
+        self.key_checks.get(id)?.as_ref()
+    }
+
+    /// Save Anthropic's workspace ID (what organization keys need as
+    /// `anthropic-workspace-id`) and ask the provider about the key again with it. An empty
+    /// `workspace_id` removes it.
+    pub fn save_anthropic_workspace(
+        &mut self,
+        workspace_id: &str,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<()> {
+        use trek_core::settings::secrets;
+        let workspace_id = workspace_id.trim();
+        if workspace_id.is_empty() {
+            secrets::delete_provider_option("anthropic", "workspace-id")?;
+        } else {
+            secrets::set_provider_option("anthropic", "workspace-id", workspace_id)?;
+        }
+        if let Some(key) = secrets::stored_api_key("anthropic") {
+            self.check_api_key("anthropic", &key, cx);
+        }
+        self.fetch_direct_models("anthropic", cx);
+        Ok(())
     }
 
     /// What the last check of provider `id`'s key found, in a few words for beside the key, and
@@ -5284,6 +5317,7 @@ impl Workspace {
                 Some(KeyCheck::Works(1)) => "Works · 1 model".to_string(),
                 Some(KeyCheck::Works(n)) => format!("Works · {n} models"),
                 Some(KeyCheck::Refused(_)) => format!("{name} says it isn't valid"),
+                Some(KeyCheck::NeedsWorkspace) => "Needs a workspace ID".to_string(),
                 Some(KeyCheck::Unchecked(_)) => "Saved, not checked".to_string(),
             },
             bad,

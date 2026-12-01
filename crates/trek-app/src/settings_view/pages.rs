@@ -934,6 +934,16 @@ impl SettingsView {
             let id = p.id;
             // What asking the provider about a key just saved found.
             let check = self.workspace.read(cx).key_check_note(id).filter(|_| saved);
+            // Anthropic's organization keys also need a workspace ID: the field shows when the
+            // check asks for one, and while one is saved (to change or remove it).
+            let show_workspace = id == "anthropic"
+                && saved
+                && (matches!(
+                    self.workspace.read(cx).key_check(id),
+                    Some(trek_agents::KeyCheck::NeedsWorkspace)
+                ) || secrets::provider_option("anthropic", "workspace-id").is_some()
+                    || std::env::var("ANTHROPIC_WORKSPACE_ID").is_ok_and(|v| !v.trim().is_empty()));
+            let ws_input = self.anthropic_ws_input.clone();
             let status: SharedString = match (state, from_env) {
                 // Where to find it: Keychain Access lists it by its service name, not "Trek".
                 (SavedKey::Saved, _) if cfg!(target_os = "macos") => format!(
@@ -1010,6 +1020,22 @@ impl SettingsView {
                                 .text_size(px(text::LABEL))
                                 .text_color(if bad { palette::red(cx) } else { muted })
                                 .child(note)
+                        }))
+                        .children(show_workspace.then(|| {
+                            h_flex()
+                                .gap(px(6.))
+                                .w(px(300.))
+                                .child(div().flex_1().child(Input::new(&ws_input).small()))
+                                .child(
+                                    Button::new("save-anthropic-ws")
+                                        .small()
+                                        .outline()
+                                        .label("Save")
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.save_workspace_id(window, cx)
+                                        })),
+                                )
+                                .into_any_element()
                         })),
                 );
             let control = if saved {
@@ -1152,6 +1178,31 @@ impl SettingsView {
                 );
             }
             Err(e) => crate::toast::push(window, format!("Couldn't save the key: {e}"), cx),
+        }
+    }
+
+    /// Save the workspace ID typed for Anthropic's organization keys: into the same store as
+    /// the key, then the provider is asked about the key again with it. Empty removes it.
+    pub(super) fn save_workspace_id(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let value = self.anthropic_ws_input.read(cx).value().trim().to_string();
+        match self
+            .workspace
+            .update(cx, |ws, cx| ws.save_anthropic_workspace(&value, cx))
+        {
+            Ok(()) => {
+                self.anthropic_ws_input
+                    .update(cx, |s, cx| s.set_value("", window, cx));
+                crate::toast::push(
+                    window,
+                    if value.is_empty() {
+                        "Workspace ID removed"
+                    } else {
+                        "Workspace ID saved"
+                    },
+                    cx,
+                );
+            }
+            Err(e) => crate::toast::push(window, format!("Couldn't save it: {e}"), cx),
         }
     }
 

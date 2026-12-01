@@ -341,6 +341,8 @@ pub struct SettingsView {
     workspace: Entity<Workspace>,
     key_inputs: HashMap<&'static str, Entity<InputState>>,
     saved_keys: HashMap<&'static str, SavedKey>,
+    /// Anthropic's workspace ID, for organization keys (shown beside its key when needed).
+    anthropic_ws_input: Entity<InputState>,
     mcp_name: Entity<InputState>,
     mcp_command: Entity<InputState>,
     /// A header for a remote MCP server being added (shown once the command is a URL); the
@@ -592,6 +594,24 @@ impl SettingsView {
                 },
             ));
         }
+        let anthropic_ws_input = cx
+            .new(|cx| InputState::new(window, cx).placeholder("Workspace ID (organization keys)"));
+        if let Some(saved) = secrets::provider_option("anthropic", "workspace-id") {
+            anthropic_ws_input.update(cx, |s, cx| s.set_value(saved, window, cx));
+        }
+        // Return in it saves it, as Save does.
+        subs.push(cx.subscribe_in(
+            &anthropic_ws_input,
+            window,
+            |this: &mut Self, _, event: &gpui_kit::component::input::InputEvent, window, cx| {
+                if matches!(
+                    event,
+                    gpui_kit::component::input::InputEvent::PressEnter { .. }
+                ) {
+                    this.save_workspace_id(window, cx);
+                }
+            },
+        ));
         let mcp_name = cx.new(|cx| InputState::new(window, cx).placeholder("Name, e.g. github"));
         let mcp_command = cx.new(|cx| {
             InputState::new(window, cx).placeholder("A command, a URL, or a server's JSON config")
@@ -814,6 +834,7 @@ impl SettingsView {
             workspace,
             key_inputs,
             saved_keys,
+            anthropic_ws_input,
             mcp_name,
             mcp_command,
             mcp_header_name,

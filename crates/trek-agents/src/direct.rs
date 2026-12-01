@@ -4799,6 +4799,9 @@ async fn anthropic_turn(
             .header("x-api-key", req.key.unwrap_or_default())
             .header("anthropic-version", "2023-06-01")
             .json(&body);
+        if let Some(ws) = anthropic_workspace() {
+            post = post.header("anthropic-workspace-id", ws);
+        }
         if !betas.is_empty() {
             post = post.header("anthropic-beta", betas.join(","));
         }
@@ -5826,6 +5829,9 @@ pub async fn direct_provider_models(
             req = req.header("x-api-key", k);
         }
         req = req.header("anthropic-version", "2023-06-01");
+        if let Some(ws) = anthropic_workspace() {
+            req = req.header("anthropic-workspace-id", ws);
+        }
         let res = req.send().await?;
         if !res.status().is_success() {
             bail!("{} returned {}", provider.name, res.status());
@@ -5855,8 +5861,22 @@ pub enum KeyCheck {
     Works(usize),
     /// The provider answered that the key is not valid (its HTTP status).
     Refused(u16),
+    /// The provider answered that the key is fine but the request needs something else first:
+    /// Anthropic's organization keys must say which workspace to use
+    /// (`anthropic-workspace-id`).
+    NeedsWorkspace,
     /// The provider could not be asked, or answered something that says nothing of the key.
     Unchecked(String),
+}
+
+/// The `anthropic-workspace-id` header for organization-scoped keys:
+/// `ANTHROPIC_WORKSPACE_ID` from the environment, else the value saved beside the key in
+/// Settings › API Keys. `None` for ordinary workspace-scoped keys, which don't need it.
+fn anthropic_workspace() -> Option<String> {
+    std::env::var("ANTHROPIC_WORKSPACE_ID")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .or_else(|| secrets::provider_option("anthropic", "workspace-id"))
 }
 
 /// Ask provider `provider_id` whether `key` is valid, with a request that spends nothing: its
@@ -5878,10 +5898,14 @@ async fn check_api_key_at(provider_id: &str, key: &str, base: Option<&str>) -> K
     };
     let base = base.unwrap_or(provider.base_url).trim_end_matches('/');
     let req = if provider.wire == Wire::Anthropic {
-        client
+        let mut req = client
             .get(format!("{base}/v1/models"))
             .header("x-api-key", key)
-            .header("anthropic-version", "2023-06-01")
+            .header("anthropic-version", "2023-06-01");
+        if let Some(ws) = anthropic_workspace() {
+            req = req.header("anthropic-workspace-id", ws);
+        }
+        req
     } else if provider.id == "openrouter" {
         client.get(format!("{base}/auth/key")).bearer_auth(key)
     } else {
@@ -5894,6 +5918,18 @@ async fn check_api_key_at(provider_id: &str, key: &str, base: Option<&str>) -> K
     let status = res.status();
     // Google answers a key it doesn't know with 400.
     if matches!(status.as_u16(), 400 | 401 | 403) {
+        // Anthropic's organization keys aren't refused: they say a request must name its
+        // workspace. That's a missing setting, not a bad key.
+        if provider.wire == Wire::Anthropic
+            && anthropic_workspace().is_none()
+            && res
+                .text()
+                .await
+                .map(|t| t.contains("anthropic-workspace-id"))
+                .unwrap_or(false)
+        {
+            return KeyCheck::NeedsWorkspace;
+        }
         return KeyCheck::Refused(status.as_u16());
     }
     if !status.is_success() {
@@ -6336,6 +6372,40 @@ mod tests {
             check_api_key_at("openai", "k", Some("http://127.0.0.1:1")).await,
             KeyCheck::Unchecked(_)
         ));
+    }
+
+    #[tokio::test]
+    async fn an_organization_key_that_needs_a_workspace_says_so() {
+        use trek_core::settings::secrets;
+        // ANTHROPIC_WORKSPACE_ID would answer for the saved one; the test needs neither.
+        let env = std::env::var("ANTHROPIC_WORKSPACE_ID").ok();
+        unsafe { std::env::remove_var("ANTHROPIC_WORKSPACE_ID") };
+        let body = r#"{"type":"error","error":{"type":"invalid_request_error","message":"This API key is not scoped to a workspace, so this request must include the anthropic-workspace-id header with the ID of the workspace to use."}}"#;
+        // No workspace saved: the key isn't refused, it needs one.
+        let (url, _) = status_server("400 Bad Request", body).await;
+        assert_eq!(
+            check_api_key_at("anthropic", "sk-ant-org", Some(&url)).await,
+            KeyCheck::NeedsWorkspace
+        );
+        // A workspace saved beside the key goes as the header, and the check passes.
+        secrets::set_provider_option("anthropic", "workspace-id", "wrkspc_1").unwrap();
+        let (url, head) = status_server("200 OK", r#"{"data":[{"id":"claude-x"}]}"#).await;
+        assert_eq!(
+            check_api_key_at("anthropic", "sk-ant-org", Some(&url)).await,
+            KeyCheck::Works(1)
+        );
+        let head = head.await.unwrap();
+        assert!(head.contains("anthropic-workspace-id: wrkspc_1"), "{head}");
+        secrets::delete_provider_option("anthropic", "workspace-id").unwrap();
+        // Any other 400 is still a refusal.
+        let (url, _) = status_server("400 Bad Request", "{}").await;
+        assert_eq!(
+            check_api_key_at("anthropic", "sk-ant", Some(&url)).await,
+            KeyCheck::Refused(400)
+        );
+        if let Some(env) = env {
+            unsafe { std::env::set_var("ANTHROPIC_WORKSPACE_ID", env) };
+        }
     }
 
     #[test]

@@ -1822,6 +1822,21 @@ pub mod secrets {
         keychain::delete(&mcp_env_account(server, var))
     }
 
+    /// A value that goes with `provider`'s key but isn't the key itself (Anthropic's workspace
+    /// ID, which organization keys need as the `anthropic-workspace-id` header). Kept in the
+    /// same store so whatever can read the key can read it.
+    pub fn provider_option(provider: &str, name: &str) -> Option<String> {
+        keychain::read(&format!("{provider}:{name}")).found()
+    }
+
+    pub fn set_provider_option(provider: &str, name: &str, value: &str) -> anyhow::Result<()> {
+        keychain::write(&format!("{provider}:{name}"), value)
+    }
+
+    pub fn delete_provider_option(provider: &str, name: &str) -> anyhow::Result<()> {
+        keychain::delete(&format!("{provider}:{name}"))
+    }
+
     /// The key for `provider`: its environment variable if set, else the one saved in the Keychain.
     pub fn api_key(provider: &str) -> Option<String> {
         api_key_lookup(provider).found()
