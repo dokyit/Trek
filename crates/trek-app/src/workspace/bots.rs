@@ -178,7 +178,11 @@ impl Workspace {
         if let Some(t) = &bot.trek {
             // Its work in groups is its too.
             let groups = self.bot_group_threads(&bot.id);
-            if t.threads.iter().chain(&groups).any(|id| needing.contains(id)) {
+            if t.threads
+                .iter()
+                .chain(&groups)
+                .any(|id| needing.contains(id))
+            {
                 return Status::NeedsYou;
             }
             if t.threads
@@ -426,7 +430,10 @@ impl Workspace {
     }
 
     /// Why no bot may run on `agent` in `project`: `None` when one may.
-    pub(super) fn bot_refusal(agent: &AgentId, project: Option<&std::path::Path>) -> Option<String> {
+    pub(super) fn bot_refusal(
+        agent: &AgentId,
+        project: Option<&std::path::Path>,
+    ) -> Option<String> {
         trek_core::google::check(agent, project, trek_core::google::Driver::Bot).err()
     }
 

@@ -210,10 +210,14 @@ impl Workspace {
             match thread {
                 Some(thread) => {
                     self.bot_apply_prefs(&bot, &thread, cx);
-                    if let Some(why) = self
-                        .thread(&thread)
-                        .and_then(|t| trek_core::google::check(&t.agent, t.cwd.as_deref(), trek_core::google::Driver::Bot).err())
-                    {
+                    if let Some(why) = self.thread(&thread).and_then(|t| {
+                        trek_core::google::check(
+                            &t.agent,
+                            t.cwd.as_deref(),
+                            trek_core::google::Driver::Bot,
+                        )
+                        .err()
+                    }) {
                         self.group_failed(id, &out.bot, &why, cx);
                         continue;
                     }
@@ -253,7 +257,12 @@ impl Workspace {
                             self.send_to(&thread, first, vec![], cx);
                         }
                         Err(e) => {
-                            self.group_failed(id, &out.bot, &format!("its thread didn't start: {e}"), cx);
+                            self.group_failed(
+                                id,
+                                &out.bot,
+                                &format!("its thread didn't start: {e}"),
+                                cx,
+                            );
                             continue;
                         }
                     }
@@ -261,6 +270,11 @@ impl Workspace {
             }
         }
         self.groups_save();
+    }
+
+    /// The user goes on without bot `bot`'s answer (its thread stopped before it answered).
+    pub fn group_skip(&mut self, id: &str, bot: &str, cx: &mut Context<Self>) {
+        self.group_failed(id, bot, "it stopped before answering.", cx);
     }
 
     fn group_failed(&mut self, id: &str, bot: &str, why: &str, cx: &mut Context<Self>) {
@@ -374,16 +388,57 @@ impl Workspace {
         // Each bot's thread in the group, as it would read.
         let mut threads = vec![];
         for (bot, asked, steps, answer, end, ago) in [
-            (&maple, ask, vec![("Read the open milestone", ToolStatus::Done)], report, DemoEnd::Seen, 30),
-            (&quill, split, vec![("Read 12 merged pull requests", ToolStatus::Done), ("Wrote RELEASE.md", ToolStatus::Done)], drafted, DemoEnd::Seen, 28),
-            (&juniper, split, vec![("Read the milestone's issues", ToolStatus::Done)], closes, DemoEnd::Seen, 27),
-            (&wren, check, vec![("Read RELEASE.md", ToolStatus::Done), ("Reading the benchmark runs", ToolStatus::Running)], "", DemoEnd::Working, 3),
+            (
+                &maple,
+                ask,
+                vec![("Read the open milestone", ToolStatus::Done)],
+                report,
+                DemoEnd::Seen,
+                30,
+            ),
+            (
+                &quill,
+                split,
+                vec![
+                    ("Read 12 merged pull requests", ToolStatus::Done),
+                    ("Wrote RELEASE.md", ToolStatus::Done),
+                ],
+                drafted,
+                DemoEnd::Seen,
+                28,
+            ),
+            (
+                &juniper,
+                split,
+                vec![("Read the milestone's issues", ToolStatus::Done)],
+                closes,
+                DemoEnd::Seen,
+                27,
+            ),
+            (
+                &wren,
+                check,
+                vec![
+                    ("Read RELEASE.md", ToolStatus::Done),
+                    ("Reading the benchmark runs", ToolStatus::Running),
+                ],
+                "",
+                DemoEnd::Working,
+                3,
+            ),
         ] {
-            let Some(b) = self.bot(bot).cloned() else { return };
+            let Some(b) = self.bot(bot).cloned() else {
+                return;
+            };
             let t = b.trek.clone().unwrap_or_default();
-            let first = t.first_message(&b.name, &format!("{}\n\n{asked}", group::intro(&g, bot, &members)));
+            let first = t.first_message(
+                &b.name,
+                &format!("{}\n\n{asked}", group::intro(&g, bot, &members)),
+            );
             let title = format!("{}: {}", g.name, b.name);
-            let Some(thread) = self.demo_thread(title, first, steps, answer, end, now - ago * min, cx) else {
+            let Some(thread) =
+                self.demo_thread(title, first, steps, answer, end, now - ago * min, cx)
+            else {
                 return;
             };
             g.threads.insert(bot.clone(), thread.clone());
@@ -391,7 +446,13 @@ impl Workspace {
         }
         let mut lines = vec![
             line("1", Speaker::You, ask, 30, vec![maple.clone()]),
-            line("2", Speaker::Bot(maple.clone()), split, 29, vec![quill.clone(), juniper.clone()]),
+            line(
+                "2",
+                Speaker::Bot(maple.clone()),
+                split,
+                29,
+                vec![quill.clone(), juniper.clone()],
+            ),
             line("3", Speaker::Bot(quill.clone()), drafted, 24, vec![]),
             line("4", Speaker::Bot(juniper.clone()), closes, 23, vec![]),
             line("5", Speaker::Bot(maple.clone()), report, 21, vec![]),
@@ -425,8 +486,7 @@ impl Workspace {
         let needing = self.threads_calling();
         let needs = g.threads.values().any(|t| needing.contains(t));
         let working = g.outs.iter().any(|o| o.sent)
-            || g
-                .threads
+            || g.threads
                 .values()
                 .any(|t| self.thread_state(t) == super::ThreadState::Working);
         (needs, working)
@@ -436,9 +496,9 @@ impl Workspace {
 /// The newest message sent to a thread and what the agent answered after it (its last words in
 /// that turn).
 pub fn last_answer(items: &[Item]) -> Option<(String, String)> {
-    let at = items.iter().rposition(
-        |i| matches!(i, Item::User { aside: false, .. }),
-    )?;
+    let at = items
+        .iter()
+        .rposition(|i| matches!(i, Item::User { aside: false, .. }))?;
     let Item::User { text, .. } = &items[at] else {
         return None;
     };

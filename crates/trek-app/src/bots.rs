@@ -135,6 +135,10 @@ pub struct BotsView {
     adding: Option<Adding>,
     hiring: Option<Hiring>,
     grouping: Option<Grouping>,
+    /// The group chat's scroll, and how many lines it had when last drawn (it follows new ones
+    /// to the bottom, as a chat does).
+    group_scroll: ScrollHandle,
+    group_seen_lines: Option<(String, usize)>,
     /// The picked bot's settings sheet is open.
     settings: bool,
     /// The conversation shown, per bot (an external bot with several).
@@ -232,6 +236,8 @@ impl BotsView {
             adding: None,
             hiring: None,
             grouping: None,
+            group_scroll: ScrollHandle::new(),
+            group_seen_lines: None,
             settings: false,
             conversation: None,
             fresh: HashSet::new(),
@@ -978,9 +984,9 @@ impl BotsView {
                     .child(
                         ui::icon_button("group-add", crate::assets::Lucide::Users, "New group")
                             .selected(self.grouping.as_ref().is_some_and(|g| g.editing.is_none()))
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.start_grouping(None, window, cx)),
-                            ),
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.start_grouping(None, window, cx)
+                            })),
                     )
                     .child(
                         ui::icon_button("bot-add", crate::assets::Lucide::Plus, "New bot")

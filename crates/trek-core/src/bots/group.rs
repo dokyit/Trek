@@ -157,7 +157,10 @@ pub fn check_members(members: &[String], lead: Option<&str>) -> Result<(), Strin
 impl Group {
     pub fn new(name: &str, members: Vec<String>, lead: Option<String>) -> Result<Group, String> {
         let mut seen = std::collections::HashSet::new();
-        let members: Vec<String> = members.into_iter().filter(|m| seen.insert(m.clone())).collect();
+        let members: Vec<String> = members
+            .into_iter()
+            .filter(|m| seen.insert(m.clone()))
+            .collect();
         check_members(&members, lead.as_deref())?;
         let name = name.trim();
         Ok(Group {
@@ -515,7 +518,10 @@ fn intro_report(answers: &[(String, String)]) -> String {
 /// any case, at the start or after a space or punctuation (so an email address names no one);
 /// the longest name wins ("@Trek Helper" over "@Trek").
 pub fn mentions(text: &str, members: &[Member]) -> Vec<String> {
-    let mut sorted: Vec<&Member> = members.iter().filter(|m| !m.name.trim().is_empty()).collect();
+    let mut sorted: Vec<&Member> = members
+        .iter()
+        .filter(|m| !m.name.trim().is_empty())
+        .collect();
     sorted.sort_by_key(|m| std::cmp::Reverse(m.name.chars().count()));
     let lower = text.to_lowercase();
     let mut out: Vec<String> = vec![];
@@ -612,7 +618,13 @@ mod tests {
     fn group() -> Group {
         Group::new(
             "Launch",
-            vec!["lead".into(), "q".into(), "w".into(), "h".into(), "t".into()],
+            vec![
+                "lead".into(),
+                "q".into(),
+                "w".into(),
+                "h".into(),
+                "t".into(),
+            ],
             Some("lead".into()),
         )
         .unwrap()
@@ -717,7 +729,11 @@ mod tests {
             "w" => "@Quill back to you".into(),
             _ => "ok".into(),
         });
-        assert!(g.lines.iter().any(|l| l.from == Speaker::Trek && l.text.contains("loop")));
+        assert!(
+            g.lines
+                .iter()
+                .any(|l| l.from == Speaker::Trek && l.text.contains("loop"))
+        );
         // Quill got its first task and the report from Wren, never Wren's hand-back.
         assert!(g.outs.is_empty());
     }
@@ -752,7 +768,11 @@ mod tests {
             _ => "ok".into(),
         });
         assert_eq!(order, ["lead", "q", "lead"]);
-        assert!(g.lines.iter().any(|l| l.text.contains("a report ends its round")));
+        assert!(
+            g.lines
+                .iter()
+                .any(|l| l.text.contains("a report ends its round"))
+        );
     }
 
     #[test]
