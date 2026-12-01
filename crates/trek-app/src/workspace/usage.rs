@@ -28,6 +28,8 @@ pub type UsageFetch =
 /// The shortest time between two reads of one agent's usage, unless one is asked for (`/usage`,
 /// a limit hit with no reset known).
 pub(super) const READ_EVERY_MS: i64 = 30_000;
+/// Grok's plan usage opens its dashboard. Read it far less often than a CLI status call.
+pub(super) const GROK_READ_EVERY_MS: i64 = 10 * 60_000;
 /// Claude Code's plan usage comes from Anthropic's servers, which answer slowly when asked often:
 /// read it less often than the others.
 const CLAUDE_READ_EVERY_MS: i64 = 120_000;
@@ -93,6 +95,7 @@ pub fn read_agent(
         let status = match (agent, with_usage) {
             (AgentId::ClaudeCode, true) => trek_agents::claude_status(&cwd).await,
             (AgentId::ClaudeCode, false) => trek_agents::claude_commands(&cwd).await,
+            (AgentId::Acp(id), _) if id == "grok" => trek_agents::grok_status().await,
             (_, true) => trek_agents::codex_status(&cwd).await,
             (_, false) => trek_agents::codex_commands(&cwd).await,
         };
@@ -255,14 +258,19 @@ impl Workspace {
         out
     }
 
-    /// Whether there's anything to show of `agent`'s usage. Claude Code and Codex report their
-    /// plan's: once found, before it's read.
+    /// Whether `agent` reports a plan Trek can put on the card before a read comes back.
+    fn reports_plan(&self, agent: &AgentId) -> bool {
+        matches!(agent, AgentId::ClaudeCode | AgentId::Codex) || *agent == super::grok_agent()
+    }
+
+    /// Whether there's anything to show of `agent`'s usage. Claude Code, Codex and Grok report
+    /// their plan's: once found, before it's read.
     fn has_usage(&self, agent: &AgentId) -> bool {
         let key = agent.key();
         self.usage_status(&key).is_some()
             || self.usage_cached.contains_key(&key)
             || self.usage_today.get(&key).is_some_and(|(n, _)| *n > 0)
-            || (matches!(agent, AgentId::ClaudeCode | AgentId::Codex) && self.agent_ready(agent))
+            || (self.reports_plan(agent) && self.agent_ready(agent))
     }
 
     /// What `key`'s agent said this run, if that included its usage.
@@ -313,6 +321,8 @@ impl Workspace {
         if self.usage_shown().contains(agent) {
             if *agent == devin_agent() {
                 self.refresh_devin_usage(cx);
+            } else if *agent == super::grok_agent() {
+                self.refresh_grok_usage(cx);
             } else {
                 self.fetch_usage(agent.clone(), false, cx);
             }
@@ -411,10 +421,28 @@ impl Workspace {
             .find(|r| r.agent == agent)
             .and_then(|r| nearest(r, true))
             .or_else(|| {
+                // In use, but not one of the rows the card shows: its own last reading, the way
+                // the pill follows Claude, Codex and Devin when they are the model in use.
+                self.usage_reading(&agent)
+                    .as_ref()
+                    .and_then(|r| nearest(r, true))
+            })
+            .or_else(|| {
                 rows.iter()
                     .filter_map(|r| nearest(r, false))
                     .max_by(|a, b| a.1.percent.total_cmp(&b.1.percent))
             })
+    }
+
+    /// What `agent` last said of its plan, on the card or not.
+    fn usage_reading(&self, agent: &AgentId) -> Option<UsageRow> {
+        let key = agent.key();
+        if let Some(st) = self.usage_status(&key) {
+            return Some(UsageRow::of_status(agent.clone(), st, None));
+        }
+        self.usage_cached
+            .get(&key)
+            .map(|s| UsageRow::of_snapshot(agent.clone(), s, self.now(), None))
     }
 
     pub fn usage_rows(&self) -> Vec<UsageRow> {
@@ -446,7 +474,9 @@ impl Workspace {
     /// Whether `agent`'s usage can be read on its own (`fetch_usage`): Claude Code's and Codex's,
     /// or any agent's a test answers for. Devin's is read apart (`refresh_devin_usage`).
     fn usage_readable(&self, agent: &AgentId) -> bool {
-        self.usage_fetch.is_some() || matches!(agent, AgentId::ClaudeCode | AgentId::Codex)
+        self.usage_fetch.is_some()
+            || matches!(agent, AgentId::ClaudeCode | AgentId::Codex)
+            || *agent == super::grok_agent()
     }
 
     /// Re-read account, plan, usage limits and commands from the installed vendor CLIs, each on
@@ -455,6 +485,15 @@ impl Workspace {
     /// are read once, without their usage. Devin is asked on its own (`refresh_devin_usage`).
     pub fn refresh_usage(&mut self, cx: &mut Context<Self>) {
         self.read_usage(false, false, cx);
+        if self.wants_grok_usage() {
+            self.refresh_grok_usage(cx);
+        }
+    }
+
+    /// Grok's plan is worth reading: the card shows it, or the thread in use is on it.
+    fn wants_grok_usage(&self) -> bool {
+        let grok = super::grok_agent();
+        self.usage_shown().contains(&grok) || self.usage_in_use().0 == grok
     }
 
     /// `refresh_usage` now, however recently the agents on the card were read (`/usage`, a
@@ -493,6 +532,14 @@ impl Workspace {
     /// Read `agent`'s usage, unless it was read in the last 30 seconds (or is being read) and
     /// `force` isn't set. Its answer lands when it comes, whatever the others are doing.
     pub(super) fn fetch_usage(&mut self, agent: AgentId, force: bool, cx: &mut Context<Self>) {
+        // Grok's plan is a dashboard panel, read on Devin's cadence, not every 30 seconds.
+        if agent == super::grok_agent() && self.usage_fetch.is_none() {
+            if force {
+                self.grok_status_at = 0;
+            }
+            self.refresh_grok_usage(cx);
+            return;
+        }
         self.read_status(agent, true, force, cx);
     }
 
@@ -674,16 +721,21 @@ impl Workspace {
     }
 
     /// A turn on `agent` ended: what it used shows on the card shortly. Its plan's usage is read
-    /// again while the card shows it (at most every 30 seconds; Devin's, at most every ten
-    /// minutes), and today's tokens are summed again.
+    /// again while the card shows it (at most every 30 seconds; Devin's and Grok's, at most
+    /// every ten minutes). Grok is also read when it isn't on the card, because the footer
+    /// follows the model in use. Today's tokens are summed again.
     pub(super) fn usage_after_turn(&mut self, agent: &AgentId, cx: &mut Context<Self>) {
         if self.usage_shown().contains(agent) {
             if *agent == devin_agent() {
                 self.refresh_devin_usage(cx);
+            } else if *agent == super::grok_agent() {
+                self.refresh_grok_usage(cx);
             } else {
                 self.fetch_usage(agent.clone(), false, cx);
             }
             self.read_accounts_of(agent, cx);
+        } else if *agent == super::grok_agent() {
+            self.refresh_grok_usage(cx);
         }
         self.refresh_usage_today(cx);
     }

@@ -44,7 +44,7 @@ pub use limits::{Limit, LimitScope};
 pub use opencode::share_history as share_opencode_history;
 pub use status::{
     AgentStatus, CommandKind, ResetCredit, SlashCommand, USAGE_LATE, UsageLimit, claude_commands,
-    claude_status, codex_commands, codex_consume_reset, codex_status, devin_status,
+    claude_status, codex_commands, codex_consume_reset, codex_status, devin_status, grok_status,
 };
 
 use std::collections::HashMap;

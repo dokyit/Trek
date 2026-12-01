@@ -4,7 +4,7 @@
 //! an account here: it's `Thread::account == None`, and `agent_status` keeps what it says, so
 //! nothing changes for anyone who adds none.
 
-use super::usage::{READ_EVERY_MS, Snapshot, UsageRow};
+use super::usage::{GROK_READ_EVERY_MS, READ_EVERY_MS, Snapshot, UsageRow};
 use super::{Scope, Workspace, WorkspaceEvent};
 use gpui_kit::Context;
 use std::collections::{HashMap, HashSet};
@@ -77,6 +77,7 @@ fn read_account(
         let status = trek_agents::on_account(Some(&account), async {
             match account.agent() {
                 AgentId::ClaudeCode => trek_agents::claude_status(&cwd).await,
+                AgentId::Acp(id) if id == "grok" => trek_agents::grok_status().await,
                 _ => trek_agents::codex_status(&cwd).await,
             }
         })
@@ -395,12 +396,18 @@ impl Workspace {
             None => Rc::new(read_account),
         };
         let now = self.now();
+        // Grok's read opens its dashboard. Not every 30 seconds.
+        let every = if account.agent() == super::grok_agent() {
+            GROK_READ_EVERY_MS
+        } else {
+            READ_EVERY_MS
+        };
         let fresh = self.accounts.inflight.contains(id)
             || self
                 .accounts
                 .fetched
                 .get(id)
-                .is_some_and(|at| now - at < READ_EVERY_MS);
+                .is_some_and(|at| now - at < every);
         if (!force && fresh) || self.agent_updating(&account.agent) {
             return;
         }

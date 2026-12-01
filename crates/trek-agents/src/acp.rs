@@ -135,6 +135,16 @@ impl Agent {
         if let Some(problem) = detect::batch_args_problem(&bin, &args) {
             bail!("{name} can't start: {problem}");
         }
+        // A Grok account has its own home. The leader socket defaults to `~/.grok/leader.sock`
+        // even then, so the account names its own or the two logins share one process.
+        if *agent == AgentId::Acp("grok".into())
+            && let Some(dir) = crate::account_dir("GROK_HOME")
+            && let Some(at) = args.iter().position(|a| a == "agent")
+        {
+            let sock = trek_core::accounts::grok_leader_socket(&dir);
+            args.insert(at + 1, "--leader-socket".into());
+            args.insert(at + 2, sock.display().to_string());
+        }
         let mut command = trek_core::procs::async_command(&bin);
         command
             .args(&args)
@@ -145,6 +155,7 @@ impl Agent {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         crate::strip_channel_env(&mut command);
+        crate::sign_in_as_account(&mut command);
         let mut child = crate::spawn_group(&mut command)
             .with_context(|| format!("failed to start {}", bin.display()))?;
         let stderr = StderrTail::capture(child.stderr.take().unwrap(), "acp");

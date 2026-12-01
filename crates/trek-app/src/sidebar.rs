@@ -2067,9 +2067,13 @@ impl Sidebar {
                 if *open {
                     this.workspace.update(cx, |ws, cx| {
                         ws.refresh_usage(cx);
-                        // Devin's plan takes its terminal UI a few seconds: read only when it's shown.
+                        // Devin's and Grok's plans take a few seconds: read only when the card shows them.
+                        // Grok in use but not on the card is read by `refresh_usage` above.
                         if ws.usage_shown().contains(&crate::workspace::devin_agent()) {
                             ws.refresh_devin_usage(cx);
+                        }
+                        if ws.usage_shown().contains(&crate::workspace::grok_agent()) {
+                            ws.refresh_grok_usage(cx);
                         }
                         ws.refresh_usage_today(cx);
                     });
@@ -2352,7 +2356,7 @@ impl Sidebar {
         let picking = self.usage_picking;
         let picker = picking.then(|| self.usage_picker(cx));
         let ws = self.workspace.read(cx);
-        let loading = ws.usage_loading || ws.devin_loading;
+        let loading = ws.usage_loading || ws.devin_loading || ws.grok_loading;
         let now = ws.now();
         // An agent's own row, then a row for each of its accounts.
         let rows: Vec<_> = ws

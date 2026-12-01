@@ -44,6 +44,10 @@ const CODEX_SHARED: &[&str] = &[
     "plugins",
 ];
 
+/// The same for Grok: settings, skills and hooks, never the login (`auth.json`),
+/// MCP tokens, sessions or memory.
+const GROK_SHARED: &[&str] = &["config.toml", "skills", "hooks", "rules", "workflows"];
+
 /// A login of an agent's beyond the user's normal one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Account {
@@ -66,6 +70,7 @@ pub fn config_var(agent: &AgentId) -> Option<&'static str> {
     match agent {
         AgentId::ClaudeCode => Some("CLAUDE_CONFIG_DIR"),
         AgentId::Codex => Some("CODEX_HOME"),
+        AgentId::Acp(id) if id == "grok" => Some("GROK_HOME"),
         _ => None,
     }
 }
@@ -165,14 +170,53 @@ impl Account {
     /// (`panels::terminal::Job::Setup`).
     pub fn login_command(&self) -> Option<String> {
         let home = self.home()?;
-        let login = crate::catalog::agent_setup(&self.agent)?.login;
+        // An ACP agent's setup is keyed by its id (`grok`), not `acp:grok`.
+        let login = crate::catalog::agent_setup(&self.agent)
+            .or_else(|| {
+                self.agent
+                    .strip_prefix("acp:")
+                    .and_then(crate::catalog::agent_setup)
+            })?
+            .login;
+        let login = match home.var {
+            "GROK_HOME" => {
+                let sock = grok_leader_socket(&home.dir);
+                format!(
+                    "{login} --leader-socket {}",
+                    shell_quote(&sock.display().to_string())
+                )
+            }
+            _ => login.to_string(),
+        };
         Some(with_var(
             home.var,
             &home.dir.display().to_string(),
-            login,
+            &login,
             cfg!(windows),
         ))
     }
+}
+
+/// Where a Grok account's leader listens. The CLI's default is `~/.grok/leader.sock` even when
+/// `GROK_HOME` points somewhere else, so two logins would share one leader. The socket goes in
+/// the account's folder when that path fits a Unix socket; otherwise under the temp directory,
+/// which is only the socket, not the login.
+pub fn grok_leader_socket(dir: &Path) -> PathBuf {
+    let under = dir.join("leader.sock");
+    if under.as_os_str().len() <= 100 {
+        return under;
+    }
+    let id = dir.file_name().and_then(|s| s.to_str()).unwrap_or("acct");
+    let mut path = std::env::temp_dir().join(format!("trek-grok-{id}.sock"));
+    if path.as_os_str().len() > 100 {
+        let short: String = id.chars().take(12).collect();
+        path = std::env::temp_dir().join(format!("tg-{short}.sock"));
+    }
+    path
+}
+
+fn shell_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', r"'\''"))
 }
 
 /// Delete an account's folder (`Account::dir`): the links in it, never what they lead to.
@@ -225,6 +269,14 @@ fn default_home(agent: &AgentId) -> Option<PathBuf> {
             Some(env.unwrap_or_else(|| home.join(".claude")))
         }
         AgentId::Codex => Some(crate::import::codex::codex_home_for(&home)),
+        AgentId::Acp(id) if id == "grok" => {
+            let env = (!paths::isolated())
+                .then(|| std::env::var_os("GROK_HOME"))
+                .flatten()
+                .map(PathBuf::from)
+                .filter(|d| d.is_absolute());
+            Some(env.unwrap_or_else(|| home.join(".grok")))
+        }
         _ => None,
     }
 }
@@ -233,6 +285,7 @@ fn shared(agent: &AgentId) -> &'static [&'static str] {
     match agent {
         AgentId::ClaudeCode => CLAUDE_SHARED,
         AgentId::Codex => CODEX_SHARED,
+        AgentId::Acp(id) if id == "grok" => GROK_SHARED,
         _ => &[],
     }
 }
@@ -414,9 +467,12 @@ mod tests {
     fn only_agents_with_a_config_folder_get_a_variable() {
         assert_eq!(config_var(&AgentId::ClaudeCode), Some("CLAUDE_CONFIG_DIR"));
         assert_eq!(config_var(&AgentId::Codex), Some("CODEX_HOME"));
+        assert_eq!(config_var(&AgentId::Acp("grok".into())), Some("GROK_HOME"));
         assert_eq!(config_var(&AgentId::OpenCode), None);
+        assert_eq!(config_var(&AgentId::Acp("devin".into())), None);
         assert!(!supported(&AgentId::OpenCode));
         assert!(supported(&AgentId::Codex));
+        assert!(supported(&AgentId::Acp("grok".into())));
     }
 
     #[test]
@@ -468,6 +524,12 @@ mod tests {
         let line = a.login_command().unwrap();
         assert!(line.contains("CLAUDE_CONFIG_DIR"), "{line}");
         assert!(line.ends_with("claude auth login"), "{line}");
+        let grok = account("abc", AgentId::Acp("grok".into()), "Work");
+        let line = grok.login_command().unwrap();
+        assert!(line.contains("GROK_HOME="), "{line}");
+        assert!(line.contains("grok login"), "{line}");
+        assert!(line.contains("--leader-socket"), "{line}");
+        assert!(line.contains("leader.sock"), "{line}");
         // The mock signs in to nothing.
         let mock = account("abc", AgentId::Direct("mock".into()), "Mock");
         assert_eq!(mock.login_command(), None);
@@ -515,7 +577,25 @@ mod tests {
         ] {
             assert!(!CLAUDE_SHARED.contains(&private), "{private}");
             assert!(!CODEX_SHARED.contains(&private), "{private}");
+            assert!(!GROK_SHARED.contains(&private), "{private}");
         }
+        for private in ["auth.json", "mcp_credentials.json", "sessions", "memory-v2"] {
+            assert!(!GROK_SHARED.contains(&private), "{private}");
+        }
+    }
+
+    #[test]
+    fn a_long_account_folder_keeps_groks_leader_socket_short_enough() {
+        let long = PathBuf::from(format!(
+            "/Users/{}/Library/Application Support/dev.trek.Trek/accounts/{}",
+            "n".repeat(40),
+            "a".repeat(32)
+        ));
+        let sock = grok_leader_socket(&long);
+        assert!(sock.as_os_str().len() <= 100, "{}", sock.display());
+        assert_eq!(sock.extension().and_then(|e| e.to_str()), Some("sock"));
+        let short = PathBuf::from("/tmp/acct");
+        assert_eq!(grok_leader_socket(&short), short.join("leader.sock"));
     }
 
     /// Without Developer Mode a shared file is a hard link: an edit made in place on either side

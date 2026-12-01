@@ -2283,6 +2283,10 @@ pub struct Workspace {
     devin_status_at: i64,
     /// Devin's plan and quota are being read.
     pub devin_loading: bool,
+    /// When Grok was last asked for its plan and quota (`refresh_grok_usage`).
+    grok_status_at: i64,
+    /// Grok's plan and quota are being read.
+    pub grok_loading: bool,
     /// What each installed ACP agent reported (models, login state), keyed by `AgentId::key()`.
     pub acp_info: HashMap<String, Result<AcpInfo, String>>,
     /// ACP agents currently performing an authentication flow.
@@ -2843,6 +2847,8 @@ impl Workspace {
             archived: vec![],
             devin_status_at: 0,
             devin_loading: false,
+            grok_status_at: 0,
+            grok_loading: false,
             acp_info: HashMap::new(),
             authenticating_agents: HashSet::new(),
             added_agents: AddedAgents::default(),
@@ -3938,10 +3944,13 @@ impl Workspace {
             // Plan limits for its "Left on" tiles (asked at most every 30 seconds).
             self.refresh_usage(cx);
             self.refresh_devin_usage(cx);
+            self.refresh_grok_usage(cx);
         }
         if route == Route::Settings(SettingsPage::Agents) && self.route != route {
-            // Devin's plan for its account line, as Claude Code's and Codex's have theirs.
+            // Devin's and Grok's plans for their account lines, as Claude Code's and Codex's
+            // have theirs.
             self.refresh_devin_usage(cx);
+            self.refresh_grok_usage(cx);
         }
         if self.split_follow(&route) {
             self.save_split(cx);
@@ -4660,6 +4669,9 @@ impl Workspace {
             account: self.account_on(&prefs.agent, prefs.account.clone()),
             ..prefs
         };
+        // A new draft on Grok has no turn to end, so nothing else would read its plan until
+        // housekeeping. The footer follows the model in use.
+        let on_grok = prefs.agent == grok_agent();
         if let Some(id) = self
             .thread_id_in(scope)
             .filter(|id| crate::machines::is_remote(id))
@@ -4815,6 +4827,9 @@ impl Workspace {
             None if *scope == Scope::Ide => self.ide_chat.draft_prefs = prefs,
             None if *scope == Scope::Side => self.side_chat.draft_prefs = prefs,
             None => self.draft_prefs = prefs,
+        }
+        if on_grok {
+            self.refresh_grok_usage(cx);
         }
         cx.notify();
     }
@@ -10095,6 +10110,9 @@ impl Workspace {
                     if this.watches_devin_usage() {
                         this.refresh_devin_usage(cx);
                     }
+                    if this.watches_grok_usage() {
+                        this.refresh_grok_usage(cx);
+                    }
                     this.maybe_check_for_updates(cx);
                     this.maybe_check_agent_updates(cx);
                     this.maybe_restart_for_update(cx);
@@ -10490,6 +10508,7 @@ impl Workspace {
                         ) || std::env::var_os("TREK_OPEN_USAGE").is_some()
                         {
                             this.refresh_devin_usage(cx);
+                            this.refresh_grok_usage(cx);
                         }
                         this.probe_acp_agents(cx);
                         // Default to an agent that's actually installed: the best one ready
@@ -10692,6 +10711,78 @@ impl Workspace {
         self.devin_loading = false;
         self.fill_unknown_resets(cx);
         self.wrap_up_where_due(&devin_agent(), cx);
+        cx.notify();
+    }
+
+    /// Re-read Grok's plan and quota. The dashboard panel takes a few seconds, so it's asked
+    /// only when something shows it (the Usage card, the footer while a Grok model is in use,
+    /// Basecamp, Settings → Agents), at most every ten minutes.
+    pub fn refresh_grok_usage(&mut self, cx: &mut Context<Self>) {
+        if self.grok_loading
+            || now_ms() - self.grok_status_at < usage::GROK_READ_EVERY_MS
+            || trek_core::paths::isolated()
+            || !self.agent_ready(&grok_agent())
+            || self.agent_updating(&grok_agent().key())
+        {
+            return;
+        }
+        self.grok_loading = true;
+        self.grok_status_at = now_ms();
+        let (tx, rx) = async_channel::bounded(1);
+        trek_core::runtime().spawn(async move {
+            let _ = tx.send(trek_agents::grok_status().await).await;
+        });
+        let task = cx.spawn(async move |this, cx| {
+            let Ok(res) = rx.recv().await else { return };
+            let _ = this.update(cx, |this, cx| this.apply_grok_status(res, cx));
+        });
+        self.keep(task);
+        cx.notify();
+    }
+
+    /// Take in what Grok said of its plan and quota. Its models and commands come from its ACP
+    /// session, and stay as they were when this report doesn't include them.
+    pub fn apply_grok_status(&mut self, res: anyhow::Result<AgentStatus>, cx: &mut Context<Self>) {
+        let key = grok_agent().key();
+        match res {
+            Ok(mut st) => {
+                if let Some(old) = self.agent_status.get(&key) {
+                    if st.commands.is_empty() {
+                        st.commands = old.commands.clone();
+                    }
+                    if st.models.is_empty() {
+                        st.models = old.models.clone();
+                    }
+                    // A dashboard that didn't answer this time leaves the last plan on the
+                    // card, as a slow Claude Code read does, rather than blank meters.
+                    if st.limits.is_empty() && st.error.is_some() && !old.limits.is_empty() {
+                        st.limits = old.limits.clone();
+                        st.resets = old.resets.clone();
+                        if st.plan.is_none() {
+                            st.plan = old.plan.clone();
+                        }
+                        if st.note.is_none() {
+                            st.note = old.note.clone();
+                        }
+                        st.error = Some(
+                            "Couldn't refresh this just now. These are from the last reading."
+                                .into(),
+                        );
+                    }
+                }
+                self.usage_unread.remove(&key);
+                self.keep_snapshot(&key, usage::Snapshot::of(&st, self.now()), cx);
+                self.agent_status.insert(key, st);
+            }
+            Err(e) => {
+                if let Some(st) = self.agent_status.get_mut(&key) {
+                    st.error = Some(e.to_string());
+                }
+            }
+        }
+        self.grok_loading = false;
+        self.fill_unknown_resets(cx);
+        self.wrap_up_where_due(&grok_agent(), cx);
         cx.notify();
     }
 
@@ -11002,6 +11093,9 @@ impl Workspace {
                 // Asked for: read even when the Usage card doesn't show it.
                 if agent == devin_agent() {
                     self.refresh_devin_usage(cx);
+                } else if agent == grok_agent() {
+                    self.grok_status_at = 0;
+                    self.refresh_grok_usage(cx);
                 } else {
                     self.fetch_usage(agent.clone(), true, cx);
                 }
@@ -12429,6 +12523,11 @@ impl Workspace {
 /// Devin, the ACP agent whose plan and quota Trek reads (`trek_agents::devin_status`).
 pub fn devin_agent() -> AgentId {
     AgentId::Acp("devin".into())
+}
+
+/// Grok, the ACP agent whose plan and quota Trek reads (`trek_agents::grok_status`).
+pub fn grok_agent() -> AgentId {
+    AgentId::Acp("grok".into())
 }
 
 /// How often Devin is asked for its quota, at most.
