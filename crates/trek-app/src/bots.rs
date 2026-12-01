@@ -1170,7 +1170,7 @@ impl BotsView {
                     }
                     let working = last && state == ThreadState::Working;
                     if !task.answer.is_empty() {
-                        let md = self.answer(&task.answer, cx);
+                        let md = self.answer(&format!("{thread}#{i}"), &task.answer, cx);
                         out.push(reply(
                             bot,
                             model.as_deref(),
@@ -1231,17 +1231,20 @@ impl BotsView {
         out
     }
 
-    /// A Trek bot's answer as markdown, made once per text.
-    fn answer(&self, text_: &str, cx: &mut Context<Self>) -> Entity<TextViewState> {
+    /// A Trek bot's answer as markdown, made once per message: `key` names where it's drawn (a
+    /// thread's task, a group's line), as one view can't be drawn twice in a frame (two bots
+    /// answering in the same words would abort the app).
+    fn answer(&self, key: &str, text_: &str, cx: &mut Context<Self>) -> Entity<TextViewState> {
+        let key = format!("{key}\u{0}{text_}");
         let mut answers = self.answers.borrow_mut();
-        if let Some(md) = answers.get(text_) {
+        if let Some(md) = answers.get(&key) {
             return md.clone();
         }
         if answers.len() > 400 {
             answers.clear();
         }
         let md = cx.new(|cx| TextViewState::markdown(text_, cx));
-        answers.insert(text_.to_string(), md.clone());
+        answers.insert(key, md.clone());
         md
     }
 

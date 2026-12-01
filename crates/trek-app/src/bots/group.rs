@@ -484,7 +484,7 @@ impl BotsView {
                         ));
                         continue;
                     };
-                    let md = self.answer(&line.text, cx);
+                    let md = self.answer(&line.id, &line.text, cx);
                     out.push(reply(
                         &bot,
                         model.as_deref(),
