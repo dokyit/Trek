@@ -48,6 +48,8 @@ Bots is a screen under Study: a message page for bots, Trek's own and other plat
 - **The screen:** "Memory · N" lists notes pinned first, then newest. Each note has Pin (`memory-pin#<n>`, always given first and never dropped for room), Edit (`memory-edit#<n>`, then `memory-save#<n>` or `memory-cancel#<n>`), Forget (`memory-forget#<n>`), and "Learned" or "Added" with when. Add a note with `memory-add` and **Add** (`memory-add-go`).
 - A bot keeps at most 200 notes, the oldest unpinned going first, each at most 400 characters, with secrets scrubbed.
 
+**Browser profile** (a Trek bot's header, `bot-browser`): each of Trek's bots browses in a profile of its own, with its own sign-ins and cookies. The Browser button brings Trek's Browser forward on the bot's newest tab, or a new one, for the user to sign in for the bot or watch it work. **Stop** in the Browser's agent strip takes over, and **Hand back** returns it. Its tabs show its character. Its agent's browser tools stay in its profile, whatever thread of the bot's calls them. Removing the bot removes its profile. Details in browser.md, "Bots' profiles".
+
 **Columns** (`bot-board` in the list's header): the picked bot and the busiest others, up to four, as columns (`bot-column#<n>`). Each has its header and state chip (`bot-column-head#<n>`), its chat and its own composer. The list steps aside. A column's header opens that bot.
 
 **Settings** (`bot-settings`, a sheet over the chat; picking another bot closes it, from the list or from elsewhere: an alert, the palette, `bots pick`):
@@ -165,6 +167,7 @@ The evidence for each verdict is in `docs/bots-research.md`.
 ./.agents/skills/verify-trek/scripts/trek-dev control bots pick 2 // click bot-header // reveal-in bot-settings bot-memory   # Quill's memory
 ./.agents/skills/verify-trek/scripts/trek-dev control bots pick 8 // click bot-header // click bot-replies-off // click bot-replies-relay // key cmd-a // type 'https://trek-replies.<you>.workers.dev' // click bot-replies-on   # Lead: the hint refused, the error wrapping beside the button
 ./.agents/skills/verify-trek/scripts/trek-dev control bots pick 2 // click bot-new-chat // click bot-composer // type 'mock:say Done.\nRemember: the changelog link goes last' // key enter   # Quill learns a note
+./.agents/skills/verify-trek/scripts/trek-dev control bots pick 2 // click bot-browser   # Quill's browser profile: a tab with its character
 ./.agents/skills/verify-trek/scripts/trek-dev control bots group     # the demo's group chat: Launch notes
 ./.agents/skills/verify-trek/scripts/trek-dev screenshot bots-group
 ./.agents/skills/verify-trek/scripts/trek-dev control click group-composer // type @Qu        # suggests Quill
@@ -246,6 +249,7 @@ Then in the isolated app: `control click hire-connect // click add-platform-maus
 - MausBot (a real one from source, as above): with no server running, **Connect to MausBot** says "MausBot isn't running…" (or "isn't on this computer" with no `~/.openmausbot`). With it running, `add-mausbot-code` is the code `GET /api/auth/cli-login` lists; Allow there lists its bots; a message's answer shows in the bot's chat within seconds, the bot Working meanwhile; Pause stops a long answer.
 - Columns shows four bots, each with a state chip and composer.
 - The group chat (`bots group`): Maple's split with "Maple handed parts to Quill and Juniper", both answers with their characters, "Maple reported back", your "@Wren …" with "To Wren", and Wren's "is working" row in blue. Typing `@Qu` suggests Quill. New group refuses one bot and a 13th.
+- Browser profile: Quill's Browser button opens a tab marked with Quill. A cookie a page sets there isn't seen in the user's tab, and `mock:browser <url>` sent to Juniper opens its page in a tab of Juniper's.
 - Memory: Quill's settings list the pinned note first. Sending `mock:say Done.\nRemember: …` in a new thread adds a "Learned" note and a "Remembered" activity line. Pin, Edit, Forget and Add change it at once, and it's still there after a restart. `cargo test -p trek-core bots::memory` covers learning, doubles, pins, room and paths.
 - `cargo test -p trek-core bots::group` covers mentions, routing to the lead, the lead's split and report, the loop guard, the hop limit, a report ending its round, a bot that didn't answer, and one piece of work per bot at a time.
 - Settings:

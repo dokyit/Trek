@@ -664,13 +664,15 @@ pub fn browser_profile(bot_id: &str) -> [u8; 16] {
     if let Ok(u) = uuid::Uuid::parse_str(bot_id) {
         return *u.as_bytes();
     }
+    // FNV-1a, twice from different starts: stable across Trek's versions, as the profile must be.
+    let fnv = |start: u64| {
+        bot_id
+            .bytes()
+            .fold(start, |h, b| (h ^ b as u64).wrapping_mul(0x0100_0000_01b3))
+    };
     let mut out = [0u8; 16];
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for (i, b) in bot_id.bytes().chain(bot_id.bytes().rev()).enumerate() {
-        h ^= b as u64;
-        h = h.wrapping_mul(0x0100_0000_01b3);
-        out[i % 16] ^= (h >> 24) as u8;
-    }
+    out[..8].copy_from_slice(&fnv(0xcbf2_9ce4_8422_2325).to_le_bytes());
+    out[8..].copy_from_slice(&fnv(0x84222325_cbf29ce4).to_le_bytes());
     out
 }
 
