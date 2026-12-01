@@ -955,7 +955,7 @@ impl BotsView {
                         el.child(
                             div()
                                 .size(px(15.))
-                                .rounded(px(4.))
+                                .rounded(px(radius::TAG))
                                 .border_1()
                                 .border_color(theme.foreground.opacity(0.3)),
                         )
