@@ -4793,12 +4793,12 @@ async fn anthropic_turn(
         if request != ThreadRequest::None {
             betas.push(THREADS_BETA);
         }
-        let mut post = req
-            .client
-            .post(req.url)
-            .header("x-api-key", req.key.unwrap_or_default())
-            .header("anthropic-version", "2023-06-01")
-            .json(&body);
+        let mut post = anthropic_auth(
+            req.client.post(req.url),
+            req.key.unwrap_or_default(),
+            trek_core::settings::secrets::anthropic_workspace().as_deref(),
+        )
+        .json(&body);
         if !betas.is_empty() {
             post = post.header("anthropic-beta", betas.join(","));
         }
@@ -5823,9 +5823,14 @@ pub async fn direct_provider_models(
     if provider.wire == Wire::Anthropic {
         let mut req = client.get("https://api.anthropic.com/v1/models");
         if let Some(ref k) = key {
-            req = req.header("x-api-key", k);
+            req = anthropic_auth(
+                req,
+                k,
+                trek_core::settings::secrets::anthropic_workspace().as_deref(),
+            );
+        } else {
+            req = req.header("anthropic-version", "2023-06-01");
         }
-        req = req.header("anthropic-version", "2023-06-01");
         let res = req.send().await?;
         if !res.status().is_success() {
             bail!("{} returned {}", provider.name, res.status());
@@ -5855,17 +5860,40 @@ pub enum KeyCheck {
     Works(usize),
     /// The provider answered that the key is not valid (its HTTP status).
     Refused(u16),
+    /// Anthropic accepted the key's shape but it is scoped to the organization: the request
+    /// needs `anthropic-workspace-id`. The key is not invalid.
+    NeedsWorkspace,
     /// The provider could not be asked, or answered something that says nothing of the key.
     Unchecked(String),
 }
 
-/// Ask provider `provider_id` whether `key` is valid, with a request that spends nothing: its
-/// model list (OpenRouter's key endpoint).
-pub async fn check_api_key(provider_id: &str, key: &str) -> KeyCheck {
-    check_api_key_at(provider_id, key, None).await
+/// `x-api-key`, the API version, and the workspace when an organization key needs one.
+fn anthropic_auth(
+    req: reqwest::RequestBuilder,
+    key: &str,
+    workspace: Option<&str>,
+) -> reqwest::RequestBuilder {
+    let req = req
+        .header("x-api-key", key)
+        .header("anthropic-version", "2023-06-01");
+    match workspace.map(str::trim).filter(|w| !w.is_empty()) {
+        Some(id) => req.header("anthropic-workspace-id", id),
+        None => req,
+    }
 }
 
-async fn check_api_key_at(provider_id: &str, key: &str, base: Option<&str>) -> KeyCheck {
+/// Ask provider `provider_id` whether `key` is valid, with a request that spends nothing: its
+/// model list (OpenRouter's key endpoint). `workspace` is Anthropic's `wrkspc_…` id.
+pub async fn check_api_key(provider_id: &str, key: &str, workspace: Option<&str>) -> KeyCheck {
+    check_api_key_at(provider_id, key, workspace, None).await
+}
+
+async fn check_api_key_at(
+    provider_id: &str,
+    key: &str,
+    workspace: Option<&str>,
+    base: Option<&str>,
+) -> KeyCheck {
     let Some(provider) = direct_provider(provider_id) else {
         return KeyCheck::Unchecked(format!("unknown provider {provider_id}"));
     };
@@ -5878,10 +5906,7 @@ async fn check_api_key_at(provider_id: &str, key: &str, base: Option<&str>) -> K
     };
     let base = base.unwrap_or(provider.base_url).trim_end_matches('/');
     let req = if provider.wire == Wire::Anthropic {
-        client
-            .get(format!("{base}/v1/models"))
-            .header("x-api-key", key)
-            .header("anthropic-version", "2023-06-01")
+        anthropic_auth(client.get(format!("{base}/v1/models")), key, workspace)
     } else if provider.id == "openrouter" {
         client.get(format!("{base}/auth/key")).bearer_auth(key)
     } else {
@@ -5892,7 +5917,15 @@ async fn check_api_key_at(provider_id: &str, key: &str, base: Option<&str>) -> K
         Err(e) => return KeyCheck::Unchecked(e.without_url().to_string()),
     };
     let status = res.status();
-    // Google answers a key it doesn't know with 400.
+    // Google answers a key it doesn't know with 400. Anthropic answers an organization
+    // key that has no workspace with 400 and names the header, which is not a bad key.
+    if status.as_u16() == 400 && provider.wire == Wire::Anthropic {
+        let text = res.text().await.unwrap_or_default();
+        if text.to_ascii_lowercase().contains("anthropic-workspace-id") {
+            return KeyCheck::NeedsWorkspace;
+        }
+        return KeyCheck::Refused(400);
+    }
     if matches!(status.as_u16(), 400 | 401 | 403) {
         return KeyCheck::Refused(status.as_u16());
     }
@@ -6289,7 +6322,7 @@ mod tests {
         let (url, head) =
             status_server("200 OK", r#"{"data":[{"id":"gpt-x"},{"id":"gpt-y"}]}"#).await;
         assert_eq!(
-            check_api_key_at("openai", "sk-good", Some(&url)).await,
+            check_api_key_at("openai", "sk-good", None, Some(&url)).await,
             KeyCheck::Works(2)
         );
         let head = head.await.unwrap();
@@ -6299,17 +6332,37 @@ mod tests {
         // Anthropic's own header and version.
         let (url, head) = status_server("200 OK", r#"{"data":[]}"#).await;
         assert_eq!(
-            check_api_key_at("anthropic", "sk-ant", Some(&url)).await,
+            check_api_key_at("anthropic", "sk-ant", None, Some(&url)).await,
             KeyCheck::Works(0)
         );
         let head = head.await.unwrap();
         assert!(head.starts_with("get /v1/models "), "{head}");
         assert!(head.contains("x-api-key: sk-ant"), "{head}");
+        assert!(!head.contains("anthropic-workspace-id"), "{head}");
+
+        // An organization key without a workspace is not a bad key.
+        let (url, _) = status_server(
+            "400 Bad Request",
+            r#"{"type":"error","error":{"message":"This API key is not scoped to a workspace, so this request must include the anthropic-workspace-id header"}}"#,
+        )
+        .await;
+        assert_eq!(
+            check_api_key_at("anthropic", "sk-ant-org", None, Some(&url)).await,
+            KeyCheck::NeedsWorkspace
+        );
+        // With the workspace, the same check sends the header.
+        let (url, head) = status_server("200 OK", r#"{"data":[{"id":"claude"}]}"#).await;
+        assert_eq!(
+            check_api_key_at("anthropic", "sk-ant-org", Some("wrkspc_1"), Some(&url)).await,
+            KeyCheck::Works(1)
+        );
+        let head = head.await.unwrap();
+        assert!(head.contains("anthropic-workspace-id: wrkspc_1"), "{head}");
 
         // OpenRouter's list answers anyone, so its key endpoint is asked.
         let (url, head) = status_server("200 OK", r#"{"data":{"label":"k"}}"#).await;
         assert_eq!(
-            check_api_key_at("openrouter", "sk-or", Some(&url)).await,
+            check_api_key_at("openrouter", "sk-or", None, Some(&url)).await,
             KeyCheck::Works(0)
         );
         assert!(head.await.unwrap().starts_with("get /auth/key "));
@@ -6317,23 +6370,23 @@ mod tests {
         // A wrong key is refused, whichever way the provider says so.
         let (url, _) = status_server("401 Unauthorized", "{}").await;
         assert_eq!(
-            check_api_key_at("openai", "nope", Some(&url)).await,
+            check_api_key_at("openai", "nope", None, Some(&url)).await,
             KeyCheck::Refused(401)
         );
         let (url, _) = status_server("400 Bad Request", "{}").await;
         assert_eq!(
-            check_api_key_at("google", "nope", Some(&url)).await,
+            check_api_key_at("google", "nope", None, Some(&url)).await,
             KeyCheck::Refused(400)
         );
 
         // A busy provider or no answer at all says nothing about the key.
         let (url, _) = status_server("429 Too Many Requests", "{}").await;
         assert!(matches!(
-            check_api_key_at("openai", "k", Some(&url)).await,
+            check_api_key_at("openai", "k", None, Some(&url)).await,
             KeyCheck::Unchecked(_)
         ));
         assert!(matches!(
-            check_api_key_at("openai", "k", Some("http://127.0.0.1:1")).await,
+            check_api_key_at("openai", "k", None, Some("http://127.0.0.1:1")).await,
             KeyCheck::Unchecked(_)
         ));
     }

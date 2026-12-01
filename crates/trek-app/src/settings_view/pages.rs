@@ -1108,6 +1108,52 @@ impl SettingsView {
                     .into_any_element()
             };
             rows.push(Self::row(title, "", control, cx));
+            if id == "anthropic" {
+                let input = self.anthropic_workspace.clone();
+                let has = trek_core::settings::secrets::anthropic_workspace().is_some();
+                let control = h_flex()
+                    .gap(px(6.))
+                    .w(px(380.))
+                    .child(div().flex_1().child(Input::new(&input).small()))
+                    .child(
+                        Button::new("save-anthropic-workspace")
+                            .small()
+                            .outline()
+                            .label("Save")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.save_anthropic_workspace(window, cx)
+                            })),
+                    )
+                    .when(has, |el| {
+                        el.child(
+                            Button::new("del-anthropic-workspace")
+                                .small()
+                                .ghost()
+                                .label("Remove")
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    if let Err(e) =
+                                        trek_core::settings::secrets::delete_anthropic_workspace()
+                                    {
+                                        crate::toast::push(
+                                            window,
+                                            format!("Couldn't remove the workspace: {e}"),
+                                            cx,
+                                        );
+                                    } else {
+                                        this.anthropic_workspace
+                                            .update(cx, |s, cx| s.set_value("", window, cx));
+                                    }
+                                })),
+                        )
+                    })
+                    .into_any_element();
+                rows.push(Self::row(
+                    "Workspace ID",
+                    "For an organization key. In the Claude Console, open Workspaces and copy the ID (wrkspc_…).",
+                    control,
+                    cx,
+                ));
+            }
         }
         let mut out = vec![];
         // Said before macOS asks anything: why, and what Allow access will bring up.
@@ -1120,6 +1166,22 @@ impl SettingsView {
         }
         out.push(ui::group(rows, cx));
         out
+    }
+
+    /// Save the workspace typed under the Anthropic key, then ask Anthropic again.
+    pub(super) fn save_anthropic_workspace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let id = self.anthropic_workspace.read(cx).value().trim().to_string();
+        if id.is_empty() {
+            crate::toast::push(window, "Paste a workspace ID first", cx);
+            return;
+        }
+        match self
+            .workspace
+            .update(cx, |ws, cx| ws.save_anthropic_workspace(&id, cx))
+        {
+            Ok(()) => crate::toast::push(window, "Workspace saved", cx),
+            Err(e) => crate::toast::push(window, format!("Couldn't save the workspace: {e}"), cx),
+        }
     }
 
     /// Save the key typed for `id` (Save, or Return in the field): into the platform's secret

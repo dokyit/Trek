@@ -1868,6 +1868,37 @@ pub mod secrets {
     pub fn delete_api_key(provider: &str) -> anyhow::Result<()> {
         keychain::delete(provider)
     }
+
+    /// Keychain account for an Anthropic organization key's workspace (`wrkspc_…`).
+    /// Kept apart from the key named `anthropic`.
+    const ANTHROPIC_WORKSPACE: &str = "anthropic-workspace";
+
+    /// Workspace an organization-scoped Anthropic key must name (`anthropic-workspace-id`).
+    /// `ANTHROPIC_WORKSPACE_ID` wins when set, the same way `ANTHROPIC_API_KEY` wins.
+    pub fn anthropic_workspace() -> Option<String> {
+        if !crate::paths::isolated()
+            && let Ok(v) = std::env::var("ANTHROPIC_WORKSPACE_ID")
+            && !v.trim().is_empty()
+        {
+            return Some(v.trim().to_string());
+        }
+        keychain::read(ANTHROPIC_WORKSPACE)
+            .found()
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+    }
+
+    pub fn set_anthropic_workspace(id: &str) -> anyhow::Result<()> {
+        let id = id.trim();
+        if id.is_empty() {
+            anyhow::bail!("Paste a workspace ID first");
+        }
+        keychain::write(ANTHROPIC_WORKSPACE, id)
+    }
+
+    pub fn delete_anthropic_workspace() -> anyhow::Result<()> {
+        keychain::delete(ANTHROPIC_WORKSPACE)
+    }
 }
 
 #[cfg(test)]
