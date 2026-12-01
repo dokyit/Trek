@@ -44,6 +44,8 @@ pub struct BotsState {
     pub groups: Vec<bots::Group>,
     /// The group the page shows, instead of a bot.
     pub group: Option<String>,
+    /// What each bot remembers, read once (`super::bot_memory`).
+    pub(super) memories: std::cell::RefCell<HashMap<String, bots::memory::Memory>>,
     logs: HashMap<String, Log>,
     /// The bot the page shows.
     pub selected: Option<String>,
@@ -763,7 +765,8 @@ impl Workspace {
         let bot = self.bot(id)?.clone();
         let trek = bot.trek.clone()?;
         let prefs = self.bot_thread_prefs(id, &trek, cx)?;
-        let first = trek.first_message(&bot.name, ask);
+        let memory = self.bot_memory_brief(id);
+        let first = trek.first_message_remembering(&bot.name, &memory, ask);
         let title = format!("{}: {}", bot.name, trek_core::import_title(ask));
         let made = self.make_thread(
             trek.project.clone(),
@@ -1441,6 +1444,7 @@ impl Workspace {
             self.bot_log_save(&b.id);
         }
         self.groups_demo(cx);
+        self.memory_demo(cx);
         self.navigate(Route::Bots, cx);
         cx.notify();
     }

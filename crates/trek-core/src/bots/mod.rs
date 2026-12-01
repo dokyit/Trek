@@ -21,6 +21,7 @@ pub mod grok_bot;
 pub mod group;
 pub mod http;
 pub mod manus;
+pub mod memory;
 pub mod responses;
 pub mod schedule;
 pub mod store;

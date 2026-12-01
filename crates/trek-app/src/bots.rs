@@ -12,6 +12,7 @@
 //! A bot's words are drawn as plain text: no markdown, links or cards, nothing run.
 
 mod group;
+mod memory;
 
 use crate::scale::{radius, text, to_rems};
 use crate::ui;
@@ -125,6 +126,8 @@ struct Fields {
     message: Entity<TextareaState>,
     search: Entity<InputState>,
     group_name: Entity<InputState>,
+    memory_add: Entity<InputState>,
+    memory_edit: Entity<InputState>,
 }
 
 pub struct BotsView {
@@ -135,6 +138,8 @@ pub struct BotsView {
     adding: Option<Adding>,
     hiring: Option<Hiring>,
     grouping: Option<Grouping>,
+    /// The memory note being edited in the settings sheet.
+    memory_editing: Option<String>,
     /// The group chat's scroll, and how many lines it had when last drawn (it follows new ones
     /// to the bottom, as a chat does).
     group_scroll: ScrollHandle,
@@ -215,6 +220,11 @@ impl BotsView {
             }),
             search: cx.new(|cx| InputState::new(window, cx).placeholder("Search")),
             group_name: cx.new(|cx| InputState::new(window, cx).placeholder("Launch notes")),
+            memory_add: cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder("Add a note, e.g. Release notes stay under 200 words")
+            }),
+            memory_edit: cx.new(|cx| InputState::new(window, cx)),
         };
         let mut subs = vec![cx.observe(&workspace, |_, _, cx| cx.notify())];
         subs.push(cx.subscribe_in(
@@ -236,6 +246,7 @@ impl BotsView {
             adding: None,
             hiring: None,
             grouping: None,
+            memory_editing: None,
             group_scroll: ScrollHandle::new(),
             group_seen_lines: None,
             settings: false,
@@ -272,6 +283,7 @@ impl BotsView {
         self.adding = None;
         self.hiring = None;
         self.grouping = None;
+        self.memory_editing = None;
         self.settings = false;
         self.confirm_remove = None;
         self.note = None;
@@ -2051,6 +2063,10 @@ impl BotsView {
                 .into_any_element(),
         );
         // Controls.
+        if trek {
+            let memory = self.memory_section(bot, cx);
+            body.extend(memory);
+        }
         body.push(section("Controls", cx));
         if let Some(t) = &bot.trek {
             let lead_id = bot.id.clone();

@@ -238,7 +238,8 @@ impl Workspace {
                         continue;
                     };
                     let ask = format!("{}\n\n{}", group::intro(&g, &out.bot, &members), out.text);
-                    let first = trek.first_message(&bot.name, &ask);
+                    let memory = self.bot_memory_brief(&out.bot);
+                    let first = trek.first_message_remembering(&bot.name, &memory, &ask);
                     let title = format!("{}: {}", g.name, bot.name);
                     let made = self.make_thread(
                         trek.project.clone(),

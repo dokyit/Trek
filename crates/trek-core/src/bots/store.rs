@@ -151,6 +151,12 @@ impl TrekBot {
     /// The first message of one of its conversations: who it is and its standing instructions,
     /// then what's asked. Shown in the thread as sent, so nothing is hidden from the user.
     pub fn first_message(&self, name: &str, ask: &str) -> String {
+        self.first_message_remembering(name, "", ask)
+    }
+
+    /// `first_message`, with what the bot remembers (`super::memory::Memory::brief`) after its
+    /// standing instructions, and how it keeps more.
+    pub fn first_message_remembering(&self, name: &str, memory: &str, ask: &str) -> String {
         let mut out = String::new();
         let role = self.role.trim();
         out.push_str(&match role.is_empty() {
@@ -162,6 +168,12 @@ impl TrekBot {
             out.push_str("\n\nStanding instructions:\n");
             out.push_str(standing);
         }
+        if !memory.trim().is_empty() {
+            out.push_str("\n\n");
+            out.push_str(memory.trim_end());
+        }
+        out.push_str("\n\n");
+        out.push_str(super::memory::HOW);
         out.push_str(NOW);
         out.push_str(ask.trim());
         out
@@ -384,6 +396,7 @@ pub fn save_log(id: &str, log: &Log) -> std::io::Result<()> {
 pub fn remove(bots: &mut Vec<Bot>, id: &str) -> std::io::Result<()> {
     bots.retain(|b| b.id != id);
     let _ = std::fs::remove_file(log_path(id));
+    super::memory::remove(id);
     super::delete_secret(id);
     save(bots)
 }
@@ -451,6 +464,15 @@ mod tests {
         ));
         assert!(m.contains("Standing instructions:\nCheck the changelog."));
         assert!(m.ends_with("\n\nNow: What shipped today?"));
+    }
+
+    #[test]
+    fn the_first_message_carries_what_the_bot_remembers() {
+        let t = TrekBot::default();
+        let m = t.first_message_remembering("Quill", "What you remember:\n- short notes\n", "Go");
+        assert!(m.contains("What you remember:\n- short notes\n\nTo remember something"));
+        assert_eq!(TrekBot::asked(&m), "Go");
+        assert!(t.first_message("Quill", "Go").contains("Remember:"));
     }
 
     #[test]
