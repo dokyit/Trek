@@ -40,6 +40,13 @@ Bots is a screen under Study: a message page for bots, Trek's own and other plat
 - The list row shows the characters stacked, the group's name, how many bots, the newest line ("Maple: …"), who's working (blue), or Needs you (ember), and the count of lines since you looked.
 - Groups are kept in `bots/groups.json` in Trek's data folder, on this computer only.
 
+**Memory** (a Trek bot's settings, `bot-memory`): what the bot has learned, kept on this computer only, in `bots/memory/<id>.json` in Trek's data folder. It's never synced, sent or backed up anywhere by Trek, and it goes when the bot is removed.
+
+- **How a bot learns:** a line in its answer that starts with `Remember:` (after any list mark or bold) is kept, the rest of the line, when the turn ends. Its threads' first message says so. A note said the same way again isn't kept twice. Each one learned is in the Activity ("Remembered: …").
+- **How it's used:** each new thread of the bot's, its own or in a group, starts with its memory after its standing instructions: pinned notes first, then the newest, within 2,000 characters ("N older notes left out for room"). Because Trek keeps it, not the agent, it stays through restarts and switching the bot's agent or model.
+- **The screen:** "Memory · N" lists notes pinned first, then newest. Each note has Pin (`memory-pin#<n>`, always given first and never dropped for room), Edit (`memory-edit#<n>`, then `memory-save#<n>` or `memory-cancel#<n>`), Forget (`memory-forget#<n>`), and "Learned" or "Added" with when. Add a note with `memory-add` and **Add** (`memory-add-go`).
+- A bot keeps at most 200 notes, the oldest unpinned going first, each at most 400 characters, with secrets scrubbed.
+
 **Columns** (`bot-board` in the list's header): the picked bot and the busiest others, up to four, as columns (`bot-column#<n>`). Each has its header and state chip (`bot-column-head#<n>`), its chat and its own composer. The list steps aside. A column's header opens that bot.
 
 **Settings** (`bot-settings`, a sheet over the chat):
@@ -122,6 +129,8 @@ The evidence for each verdict is in `docs/bots-research.md`.
 ./.agents/skills/verify-trek/scripts/trek-dev screenshot bots-board
 ./.agents/skills/verify-trek/scripts/trek-dev control click bot-board // click bot-header
 ./.agents/skills/verify-trek/scripts/trek-dev screenshot bots-settings
+./.agents/skills/verify-trek/scripts/trek-dev control bots pick 2 // click bot-header // reveal-in bot-settings bot-memory   # Quill's memory
+./.agents/skills/verify-trek/scripts/trek-dev control bots pick 2 // click bot-new-chat // click bot-composer // type 'mock:say Done.\nRemember: the changelog link goes last' // key enter   # Quill learns a note
 ./.agents/skills/verify-trek/scripts/trek-dev control bots group     # the demo's group chat: Launch notes
 ./.agents/skills/verify-trek/scripts/trek-dev screenshot bots-group
 ./.agents/skills/verify-trek/scripts/trek-dev control click group-composer // type @Qu        # suggests Quill
@@ -139,6 +148,8 @@ The evidence for each verdict is in `docs/bots-research.md`.
 - Cairn, Release scout: on a timer, weekdays.
 - Wren, Sources and facts: at work.
 
+Quill remembers three notes, one pinned and two learned in its thread.
+
 The demo also makes the group chat **Launch notes**: Maple (marked lead), Quill, Juniper and Wren. You asked for the 0.4.75 notes; Maple handed parts to Quill and Juniper, both answered, Maple reported back; then you asked @Wren, who is at work now. `bots group` opens it.
 
 The others are Trek Helper (Telegram, with people waiting), Cue (Manus, working), Relay (OpenAI), "Lead: morning brief" (Grok Bot) and OpenClaw main (Custom, paused). With no credential, nothing reaches a platform; a message to a Trek bot goes to the mock agent.
@@ -151,6 +162,7 @@ To check against a real platform, use only an account the owner provides, and en
   - `mod.rs`: `Platform`, `Capabilities`, `Provider`, `UNAVAILABLE`, keychain helpers.
   - `http.rs`: the `Transport` trait, reqwest without URLs in errors, and the `Recorded` test transport.
   - `telegram.rs`, `manus.rs`, `responses.rs` (OpenAI and xAI), `grok_bot.rs`, `custom.rs`.
+  - `memory.rs`: each bot's notes, `learned` (its `Remember:` lines) and `brief` (what a thread starts with).
   - `group.rs`: group chats' rules (mentions, routing, rounds, guardrails) and `bots/groups.json`.
   - `ROLES` and `PALS` (`mod.rs`): New bot's roles and the characters; `store.rs`: `Avatar`, unread counts.
 - **Characters:** `crates/trek-assets/assets/bots/pal-<1..8>-<64|128|256>.png`.
@@ -158,6 +170,7 @@ To check against a real platform, use only an account the owner provides, and en
 - **App:**
   - `crates/trek-app/src/workspace/bots.rs`: state, sending, polling, schedules, alerts, and `bots_demo`.
   - `crates/trek-app/src/bots.rs`: the page; `crates/trek-app/src/bots/group.rs`: group chats on it.
+  - `crates/trek-app/src/workspace/bot_memory.rs`: memory read once, changed from the screen, learned when a bot's turn ends (`bot_memory_turn_ended`); `bots/memory.rs` draws it.
   - `crates/trek-app/src/workspace/bot_groups.rs`: groups' threads: sending each bot its part, its answer back when its turn ends (`group_turn_ended`, from the turn's end in `workspace.rs`), and the demo group.
   - `sidebar.rs` (the row and its count), `root.rs` (the route, and a bot alert's click opens Bots), `command_palette.rs`, `shots.rs` (`route bots`, `bots demo|pick`).
 
@@ -174,6 +187,7 @@ To check against a real platform, use only an account the owner provides, and en
   - Nothing says Paused or Unavailable unless the user paused it.
 - Columns shows four bots, each with a state chip and composer.
 - The group chat (`bots group`): Maple's split with "Maple handed parts to Quill and Juniper", both answers with their characters, "Maple reported back", your "@Wren …" with "To Wren", and Wren's "is working" row in blue. Typing `@Qu` suggests Quill. New group refuses one bot and a 13th.
+- Memory: Quill's settings list the pinned note first. Sending `mock:say Done.\nRemember: …` in a new thread adds a "Learned" note and a "Remembered" activity line. Pin, Edit, Forget and Add change it at once, and it's still there after a restart. `cargo test -p trek-core bots::memory` covers learning, doubles, pins, room and paths.
 - `cargo test -p trek-core bots::group` covers mentions, routing to the lead, the lead's split and report, the loop guard, the hop limit, a report ending its round, a bot that didn't answer, and one piece of work per bot at a time.
 - Settings:
   - It opens from the header.

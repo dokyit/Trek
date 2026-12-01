@@ -294,6 +294,9 @@ enum Script {
     Stream(Duration),
     /// A long answer with every kind of block, for reviewing how answers read.
     Prose,
+    /// `mock:say <text>`: answers with the text, `\n` as a line break (a bot's `Remember:` line,
+    /// a lead's `@Name` parts).
+    Say(String),
     /// An answer in TeX math, inline and display (`mock:math`); `stream`: at reading pace.
     Math {
         slow: bool,
@@ -447,6 +450,11 @@ impl Script {
         // words in it (the guide's path and the learner's topic are full of them).
         if let Some(tutor) = Tutor::of(text) {
             return Script::Study(tutor);
+        }
+        // Words to answer with, wherever they are in the message (a bot's first message has who
+        // it is before them).
+        if let Some((_, said)) = text.split_once("mock:say ") {
+            return Script::Say(said.trim().replace("\\n", "\n"));
         }
         // The agent's own command (Trek sends it through as the user typed it).
         if text.trim() == "/compact" {
@@ -677,6 +685,7 @@ pub fn title(request: &str) -> String {
         Script::Long(_) => "Run the full test suite",
         Script::Stream(_) => "Walk through the codebase",
         Script::Prose => "Tour the startup code",
+        Script::Say(_) => "Say something",
         Script::Math { .. } => "Work out the posterior",
         Script::Visualization(_)
         | Script::VisualizationStream(_)
@@ -1383,6 +1392,10 @@ impl Session {
             Script::Plan => self.plan_turn().await?,
             Script::Long(total) => self.long(total).await?,
             Script::Stream(total) => self.stream(total).await?,
+            Script::Say(said) => {
+                let said = said.clone();
+                self.say(&said).await?;
+            }
             Script::Prose => {
                 self.think(PROSE_THOUGHT).await?;
                 // At reading pace, so the answer can be watched (and captured) as it grows.
@@ -4587,6 +4600,13 @@ mod tests {
             "bare `explore` is just a word"
         );
         assert_eq!(Script::parse("mock:prose", false), Script::Prose);
+        assert_eq!(
+            Script::parse(
+                "You are Quill.\n\nNow: mock:say Done.\\nRemember: short",
+                false
+            ),
+            Script::Say("Done.\nRemember: short".into())
+        );
         assert_eq!(
             Script::parse("mock:math", false),
             Script::Math { slow: false }
