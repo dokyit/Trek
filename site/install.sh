@@ -139,7 +139,7 @@ installed_version() { # the version at $target, or nothing
   case $os in
     Darwin)
       plist="$target/Contents/Info.plist"
-      [ -f "$plist" ] && plutil -extract CFBundleShortVersionString raw -o - "$plist" 2> /dev/null || true
+      if [ -f "$plist" ]; then plutil -extract CFBundleShortVersionString raw -o - "$plist" 2> /dev/null || true; fi
       ;;
     Linux)
       if [ "$deb" = 1 ]; then
@@ -272,7 +272,7 @@ StartupWMClass=$APP_ID
 StartupNotify=true
 EOF
   step "added Trek to the app menu ($share/applications/$APP_ID.desktop)"
-  have update-desktop-database && update-desktop-database "$share/applications" > /dev/null 2>&1 || true
+  if have update-desktop-database; then update-desktop-database "$share/applications" > /dev/null 2>&1 || true; fi
 
   case ":$PATH:" in
     *":$dir:"*) say "Run: trek" ;;
