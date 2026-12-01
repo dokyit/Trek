@@ -161,7 +161,7 @@
 
 
     // A waymark at each row of what Trek does; at Native the mark runs on to the drawing's ground.
-    const marks = [...document.querySelectorAll(".every-head, .row, .builds li:first-child")].map(rect).filter((r) => Math.abs(r.x - head.x) < 4);
+    const marks = [...document.querySelectorAll(".every-head, .row")].map(rect).filter((r) => Math.abs(r.x - head.x) < 4);
     for (const r of marks) el("path", { class: "tick", d: `M${f(sL)} ${f(r.y)}H${f(r.x - 10)}` }, svg);
     const nat = q('[data-ill="native"]');
     if (nat && nat.dataset.join) {
@@ -326,7 +326,7 @@
   document.querySelectorAll("img").forEach((im) => { if (!im.complete) im.addEventListener("load", relay, { once: true }); });
   if ("ResizeObserver" in window) {
     const watch = new ResizeObserver(() => { if (main) relay(); });
-    ["[data-screen]", "[data-phones]", ".rows", '[data-ill="native"]', ".private-in", "[data-end]", ".builds"].forEach((s) => { const n = document.querySelector(s); if (n) watch.observe(n); });
+    ["[data-screen]", "[data-phones]", ".rows", '[data-ill="native"]', ".private-in", "[data-end]", ".dl-end"].forEach((s) => { const n = document.querySelector(s); if (n) watch.observe(n); });
   }
   if (document.fonts) document.fonts.ready.then(() => { if (main) build(); });
   // Anything that changes the page's height (the release's version arriving, the fonts) moves
