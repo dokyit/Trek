@@ -33,6 +33,7 @@
 <link rel="preload" href="/assets/fonts/JetBrainsMono-Regular.woff2?v=8a06596f" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/assets/home/home.css?v=6ae66a73">
 <link rel="stylesheet" href="/assets/home/inbox.css?v=b6c87968">
+<noscript><link rel="stylesheet" href="/assets/home/nojs.css?v=a5cda9ef"></noscript>
 <script src="/assets/home/inbox.js?v=43bbd360" defer></script>
 <script src="/assets/home/dl.js?v=8878ec78" defer></script>
 <script src="/assets/home/field.js?v=e7838970" defer></script>
@@ -105,7 +106,7 @@
       </div>
       <div class="dl-card">
        <div class="dl-panels">
-        <div class="dl-panel is-on" role="tabpanel" id="h-p-mac" aria-labelledby="h-t-mac" data-os="mac">
+        <div class="dl-panel is-on" role="tabpanel" id="h-p-mac" aria-labelledby="h-t-mac" data-os="mac" data-name="macOS">
           <div class="dl-row dl-lead">
             <a class="btn btn-ember btn-big" data-build="mac-arm" data-primary href="https://github.com/dokyit/Trek/releases/latest"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg><span>Download</span></a>
             <p class="dl-meta"><span class="dl-ver" data-ver>Latest version</span><span class="dl-req"><span data-chip data-a="Apple silicon" data-b="Intel">Apple silicon</span> · macOS 13 or later</span></p>
@@ -113,25 +114,25 @@
           <div class="dl-row"><span class="dl-k">Other chip</span><span class="dl-v"><a class="dl-file" data-build="mac-intel" data-alt data-label-a="Intel" data-label-b="Apple silicon" href="https://github.com/dokyit/Trek/releases/latest"><span data-alt-label>Intel</span> <small data-size></small></a></span></div>
           <div class="dl-row"><span class="dl-k">First launch</span><span class="dl-v">System Settings, Privacy &amp; Security, Open Anyway. Trek asks once.</span></div>
         </div>
-        <div class="dl-panel" role="tabpanel" id="h-p-win" aria-labelledby="h-t-win" data-os="win">
+        <div class="dl-panel" role="tabpanel" id="h-p-win" aria-labelledby="h-t-win" data-os="win" data-name="Windows">
           <div class="dl-row dl-lead">
-            <a class="btn btn-ember btn-big" data-build="win-setup" data-primary href="https://github.com/dokyit/Trek/releases/latest"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg><span>Download</span></a>
+            <a class="btn btn-ember btn-big" data-build="win-setup" data-primary href="https://github.com/dokyit/Trek/releases/latest/download/Trek-Setup-x86_64.exe"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg><span>Download</span></a>
             <p class="dl-meta"><span class="dl-ver" data-ver>Latest version</span><span class="dl-req"><span>Installer, x64</span> · Windows 11</span></p>
           </div>
           <div class="dl-row"><span class="dl-k">Other file</span><span class="dl-v"><a class="dl-file" data-build="win-zip" href="https://github.com/dokyit/Trek/releases/latest"><span data-alt-label>Zip, no installer</span> <small data-size></small></a></span></div>
           <div class="dl-row"><span class="dl-k">First launch</span><span class="dl-v">SmartScreen asks once. More info, then Run anyway.</span></div>
         </div>
-        <div class="dl-panel" role="tabpanel" id="h-p-linux" aria-labelledby="h-t-linux" data-os="linux">
+        <div class="dl-panel" role="tabpanel" id="h-p-linux" aria-labelledby="h-t-linux" data-os="linux" data-name="Linux">
           <div class="dl-row dl-lead">
             <a class="btn btn-ember btn-big" data-build="linux-appimage" data-primary href="https://github.com/dokyit/Trek/releases/latest"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg><span>Download</span></a>
             <p class="dl-meta"><span class="dl-ver" data-ver>Latest version</span><span class="dl-req"><span data-chip data-a="x86_64 AppImage" data-b="Arm AppImage">x86_64 AppImage</span> · Preview</span></p>
           </div>
           <div class="dl-row"><span class="dl-k">Other files</span><span class="dl-v"><a class="dl-file" data-build="linux-deb" href="https://github.com/dokyit/Trek/releases/latest"><span data-alt-label>.deb</span> <small data-size></small></a><a class="dl-file" data-optional hidden data-build="linux-rpm" href="https://github.com/dokyit/Trek/releases/latest"><span data-alt-label>.rpm</span> <small data-size></small></a><a class="dl-file" data-build="linux-arm" data-alt data-label-a="Arm AppImage" data-label-b="x86_64 AppImage" href="https://github.com/dokyit/Trek/releases/latest"><span data-alt-label>Arm AppImage</span> <small data-size></small></a><a class="dl-file" data-build="linux-deb-arm" href="https://github.com/dokyit/Trek/releases/latest"><span data-alt-label>Arm .deb</span> <small data-size></small></a></span></div>
-          <div class="dl-row"><span class="dl-k">Runs on</span><span class="dl-v">Ubuntu 22.04, Debian 12, Fedora 36 or later.</span></div>
+          <div class="dl-row"><span class="dl-k">Runs on</span><span class="dl-v">Ubuntu 22.04, Debian 12, Fedora 36 or later. Make the AppImage executable, then run it.</span></div>
         </div>
-        <div class="dl-panel" role="tabpanel" id="h-p-cli" aria-labelledby="h-t-cli" data-os="cli">
+        <div class="dl-panel" role="tabpanel" id="h-p-cli" aria-labelledby="h-t-cli" data-os="cli" data-name="Command line">
           <div class="dl-row dl-cmd"><span class="dl-k">macOS <small>gh</small></span><span class="dl-v"><span class="cmd"><span class="cmd-s" tabindex="0" role="group" aria-label="macOS command"><code>gh release download -R dokyit/Trek -p '*darwin-aarch64.dmg'</code></span></span><button type="button" class="copy" data-copy="gh release download -R dokyit/Trek -p '*darwin-aarch64.dmg'" aria-label="Copy the macOS command"><svg viewBox="0 0 24 24" aria-hidden="true"><rect class="c1" x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path class="c1" d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/><path class="c2" d="m6 12.5 4 4 8-9"/></svg></button></span></div>
-          <div class="dl-row dl-cmd"><span class="dl-k">Windows <small>PowerShell</small></span><span class="dl-v"><span class="cmd"><span class="cmd-s" tabindex="0" role="group" aria-label="Windows PowerShell command"><code>iwr https://github.com/dokyit/Trek/releases/latest/download/Trek-Setup-x86_64.exe -OutFile Trek-Setup.exe; .\Trek-Setup.exe</code></span></span><button type="button" class="copy" data-copy="iwr https://github.com/dokyit/Trek/releases/latest/download/Trek-Setup-x86_64.exe -OutFile Trek-Setup.exe; .\Trek-Setup.exe" aria-label="Copy the Windows PowerShell command"><svg viewBox="0 0 24 24" aria-hidden="true"><rect class="c1" x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path class="c1" d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/><path class="c2" d="m6 12.5 4 4 8-9"/></svg></button></span></div>
+          <div class="dl-row dl-cmd"><span class="dl-k">Windows <small>PowerShell</small></span><span class="dl-v"><span class="cmd"><span class="cmd-s" tabindex="0" role="group" aria-label="Windows PowerShell command"><code>iwr https://github.com/dokyit/Trek/releases/latest/download/Trek-Setup-x86_64.exe -OutFile Trek-Setup.exe; if ($?) { .\Trek-Setup.exe }</code></span></span><button type="button" class="copy" data-copy="iwr https://github.com/dokyit/Trek/releases/latest/download/Trek-Setup-x86_64.exe -OutFile Trek-Setup.exe; if ($?) { .\Trek-Setup.exe }" aria-label="Copy the Windows PowerShell command"><svg viewBox="0 0 24 24" aria-hidden="true"><rect class="c1" x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path class="c1" d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/><path class="c2" d="m6 12.5 4 4 8-9"/></svg></button></span></div>
           <div class="dl-row dl-cmd"><span class="dl-k">Linux <small>gh</small></span><span class="dl-v"><span class="cmd"><span class="cmd-s" tabindex="0" role="group" aria-label="Linux command"><code>gh release download -R dokyit/Trek -p 'trek_*_amd64.deb' &amp;&amp; sudo apt install ./trek_*_amd64.deb</code></span></span><button type="button" class="copy" data-copy="gh release download -R dokyit/Trek -p 'trek_*_amd64.deb' &amp;&amp; sudo apt install ./trek_*_amd64.deb" aria-label="Copy the Linux command"><svg viewBox="0 0 24 24" aria-hidden="true"><rect class="c1" x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path class="c1" d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/><path class="c2" d="m6 12.5 4 4 8-9"/></svg></button></span></div>
         </div>
        </div>
@@ -273,7 +274,7 @@
       </div>
       <div class="dl-card">
        <div class="dl-panels">
-        <div class="dl-panel is-on" role="tabpanel" id="e-p-mac" aria-labelledby="e-t-mac" data-os="mac">
+        <div class="dl-panel is-on" role="tabpanel" id="e-p-mac" aria-labelledby="e-t-mac" data-os="mac" data-name="macOS">
           <div class="dl-row dl-lead" data-end>
             <a class="btn btn-ember btn-big" data-build="mac-arm" data-primary href="https://github.com/dokyit/Trek/releases/latest"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg><span>Download</span></a>
             <p class="dl-meta"><span class="dl-ver" data-ver>Latest version</span><span class="dl-req"><span data-chip data-a="Apple silicon" data-b="Intel">Apple silicon</span> · macOS 13 or later</span></p>
@@ -281,25 +282,25 @@
           <div class="dl-row"><span class="dl-k">Other chip</span><span class="dl-v"><a class="dl-file" data-build="mac-intel" data-alt data-label-a="Intel" data-label-b="Apple silicon" href="https://github.com/dokyit/Trek/releases/latest"><span data-alt-label>Intel</span> <small data-size></small></a></span></div>
           <div class="dl-row"><span class="dl-k">First launch</span><span class="dl-v">System Settings, Privacy &amp; Security, Open Anyway. Trek asks once.</span></div>
         </div>
-        <div class="dl-panel" role="tabpanel" id="e-p-win" aria-labelledby="e-t-win" data-os="win">
+        <div class="dl-panel" role="tabpanel" id="e-p-win" aria-labelledby="e-t-win" data-os="win" data-name="Windows">
           <div class="dl-row dl-lead">
-            <a class="btn btn-ember btn-big" data-build="win-setup" data-primary href="https://github.com/dokyit/Trek/releases/latest"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg><span>Download</span></a>
+            <a class="btn btn-ember btn-big" data-build="win-setup" data-primary href="https://github.com/dokyit/Trek/releases/latest/download/Trek-Setup-x86_64.exe"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg><span>Download</span></a>
             <p class="dl-meta"><span class="dl-ver" data-ver>Latest version</span><span class="dl-req"><span>Installer, x64</span> · Windows 11</span></p>
           </div>
           <div class="dl-row"><span class="dl-k">Other file</span><span class="dl-v"><a class="dl-file" data-build="win-zip" href="https://github.com/dokyit/Trek/releases/latest"><span data-alt-label>Zip, no installer</span> <small data-size></small></a></span></div>
           <div class="dl-row"><span class="dl-k">First launch</span><span class="dl-v">SmartScreen asks once. More info, then Run anyway.</span></div>
         </div>
-        <div class="dl-panel" role="tabpanel" id="e-p-linux" aria-labelledby="e-t-linux" data-os="linux">
+        <div class="dl-panel" role="tabpanel" id="e-p-linux" aria-labelledby="e-t-linux" data-os="linux" data-name="Linux">
           <div class="dl-row dl-lead">
             <a class="btn btn-ember btn-big" data-build="linux-appimage" data-primary href="https://github.com/dokyit/Trek/releases/latest"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg><span>Download</span></a>
             <p class="dl-meta"><span class="dl-ver" data-ver>Latest version</span><span class="dl-req"><span data-chip data-a="x86_64 AppImage" data-b="Arm AppImage">x86_64 AppImage</span> · Preview</span></p>
           </div>
           <div class="dl-row"><span class="dl-k">Other files</span><span class="dl-v"><a class="dl-file" data-build="linux-deb" href="https://github.com/dokyit/Trek/releases/latest"><span data-alt-label>.deb</span> <small data-size></small></a><a class="dl-file" data-optional hidden data-build="linux-rpm" href="https://github.com/dokyit/Trek/releases/latest"><span data-alt-label>.rpm</span> <small data-size></small></a><a class="dl-file" data-build="linux-arm" data-alt data-label-a="Arm AppImage" data-label-b="x86_64 AppImage" href="https://github.com/dokyit/Trek/releases/latest"><span data-alt-label>Arm AppImage</span> <small data-size></small></a><a class="dl-file" data-build="linux-deb-arm" href="https://github.com/dokyit/Trek/releases/latest"><span data-alt-label>Arm .deb</span> <small data-size></small></a></span></div>
-          <div class="dl-row"><span class="dl-k">Runs on</span><span class="dl-v">Ubuntu 22.04, Debian 12, Fedora 36 or later.</span></div>
+          <div class="dl-row"><span class="dl-k">Runs on</span><span class="dl-v">Ubuntu 22.04, Debian 12, Fedora 36 or later. Make the AppImage executable, then run it.</span></div>
         </div>
-        <div class="dl-panel" role="tabpanel" id="e-p-cli" aria-labelledby="e-t-cli" data-os="cli">
+        <div class="dl-panel" role="tabpanel" id="e-p-cli" aria-labelledby="e-t-cli" data-os="cli" data-name="Command line">
           <div class="dl-row dl-cmd"><span class="dl-k">macOS <small>gh</small></span><span class="dl-v"><span class="cmd"><span class="cmd-s" tabindex="0" role="group" aria-label="macOS command"><code>gh release download -R dokyit/Trek -p '*darwin-aarch64.dmg'</code></span></span><button type="button" class="copy" data-copy="gh release download -R dokyit/Trek -p '*darwin-aarch64.dmg'" aria-label="Copy the macOS command"><svg viewBox="0 0 24 24" aria-hidden="true"><rect class="c1" x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path class="c1" d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/><path class="c2" d="m6 12.5 4 4 8-9"/></svg></button></span></div>
-          <div class="dl-row dl-cmd"><span class="dl-k">Windows <small>PowerShell</small></span><span class="dl-v"><span class="cmd"><span class="cmd-s" tabindex="0" role="group" aria-label="Windows PowerShell command"><code>iwr https://github.com/dokyit/Trek/releases/latest/download/Trek-Setup-x86_64.exe -OutFile Trek-Setup.exe; .\Trek-Setup.exe</code></span></span><button type="button" class="copy" data-copy="iwr https://github.com/dokyit/Trek/releases/latest/download/Trek-Setup-x86_64.exe -OutFile Trek-Setup.exe; .\Trek-Setup.exe" aria-label="Copy the Windows PowerShell command"><svg viewBox="0 0 24 24" aria-hidden="true"><rect class="c1" x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path class="c1" d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/><path class="c2" d="m6 12.5 4 4 8-9"/></svg></button></span></div>
+          <div class="dl-row dl-cmd"><span class="dl-k">Windows <small>PowerShell</small></span><span class="dl-v"><span class="cmd"><span class="cmd-s" tabindex="0" role="group" aria-label="Windows PowerShell command"><code>iwr https://github.com/dokyit/Trek/releases/latest/download/Trek-Setup-x86_64.exe -OutFile Trek-Setup.exe; if ($?) { .\Trek-Setup.exe }</code></span></span><button type="button" class="copy" data-copy="iwr https://github.com/dokyit/Trek/releases/latest/download/Trek-Setup-x86_64.exe -OutFile Trek-Setup.exe; if ($?) { .\Trek-Setup.exe }" aria-label="Copy the Windows PowerShell command"><svg viewBox="0 0 24 24" aria-hidden="true"><rect class="c1" x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path class="c1" d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/><path class="c2" d="m6 12.5 4 4 8-9"/></svg></button></span></div>
           <div class="dl-row dl-cmd"><span class="dl-k">Linux <small>gh</small></span><span class="dl-v"><span class="cmd"><span class="cmd-s" tabindex="0" role="group" aria-label="Linux command"><code>gh release download -R dokyit/Trek -p 'trek_*_amd64.deb' &amp;&amp; sudo apt install ./trek_*_amd64.deb</code></span></span><button type="button" class="copy" data-copy="gh release download -R dokyit/Trek -p 'trek_*_amd64.deb' &amp;&amp; sudo apt install ./trek_*_amd64.deb" aria-label="Copy the Linux command"><svg viewBox="0 0 24 24" aria-hidden="true"><rect class="c1" x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path class="c1" d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/><path class="c2" d="m6 12.5 4 4 8-9"/></svg></button></span></div>
         </div>
        </div>
