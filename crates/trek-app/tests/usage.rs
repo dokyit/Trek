@@ -759,6 +759,46 @@ fn the_footer_shows_the_usage_of_the_provider_in_use() {
     });
 }
 
+/// Grok's plan still drives the footer when the card's three rows are other providers.
+#[test]
+fn the_footer_follows_grok_when_the_card_shows_other_providers() {
+    run(async |cx| {
+        let trek = open(cx);
+        install(&trek, cx);
+        let grok = AgentId::Acp("grok".into());
+        trek.update(cx, |ws, _| {
+            ws.settings.usage.shown = Some(vec![
+                AgentId::ClaudeCode.key(),
+                AgentId::Codex.key(),
+                devin().key(),
+            ]);
+            ws.agent_status
+                .insert(AgentId::ClaudeCode.key(), plan("Claude Max", 20., None));
+            ws.agent_status
+                .insert(devin().key(), plan("Devin Pro", 78., None));
+            ws.agent_status.insert(
+                grok.key(),
+                AgentStatus {
+                    plan: Some("SuperGrok".into()),
+                    logged_in: true,
+                    limits: vec![limit("Weekly limit", 42.)],
+                    ..Default::default()
+                },
+            );
+            ws.draft_prefs.agent = grok.clone();
+        });
+        assert!(
+            !shown(&trek, cx).contains(&grok),
+            "Grok stays off the card's three"
+        );
+        assert_eq!(
+            trek.read(cx, |ws, _| ws.usage_focus())
+                .map(|(a, l)| (a, l.label, l.percent)),
+            Some((grok, "Weekly limit".into(), 42.))
+        );
+    });
+}
+
 /// A slow answer from Claude Code about its plan's usage leaves the last reading on the card, said
 /// to be the last, rather than blank meters and an error.
 #[test]

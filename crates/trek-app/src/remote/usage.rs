@@ -1,7 +1,7 @@
 //! Plan usage for the phone, as the Mac's Usage card shows it: the providers it shows (picked
 //! there, three at most), each agent's plan and its 5-hour, weekly and per-model windows, and
 //! Codex's granted resets, which the phone can spend. Asking refreshes them as opening the card
-//! does (the agents are asked at most every 30 seconds, Devin every ten minutes).
+//! does (the agents are asked at most every 30 seconds, Devin and Grok every ten minutes).
 
 use super::agent_ref;
 use crate::workspace::Workspace;
@@ -16,11 +16,14 @@ impl Workspace {
     pub(super) fn remote_usage(&mut self, reply: tr::Reply<tr::Usage>, cx: &mut Context<Self>) {
         self.refresh_usage(cx);
         self.refresh_devin_usage(cx);
+        self.refresh_grok_usage(cx);
         cx.spawn(async move |this, cx| {
             let started = std::time::Instant::now();
             while started.elapsed() < WAIT {
                 let busy = this
-                    .read_with(cx, |ws, _| ws.usage_loading || ws.devin_loading)
+                    .read_with(cx, |ws, _| {
+                        ws.usage_loading || ws.devin_loading || ws.grok_loading
+                    })
                     .unwrap_or(false);
                 if !busy {
                     break;
@@ -94,7 +97,7 @@ impl Workspace {
             .collect();
         tr::Usage {
             providers,
-            loading: self.usage_loading || self.devin_loading,
+            loading: self.usage_loading || self.devin_loading || self.grok_loading,
             picked: Some(self.usage_picked()),
         }
     }

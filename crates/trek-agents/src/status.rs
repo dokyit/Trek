@@ -3,6 +3,8 @@
 //! requests on an idle stream-json session. Codex: `account/read`, `account/rateLimits/read`,
 //! `skills/list` (once `plugin/reconcile` answers) and `model/list` on `codex app-server`.
 //! Devin: `devin auth status`, and the quota its terminal UI shows for `/usage`.
+//! Grok: `grok usage --json` when the background service has it, and otherwise the
+//! Usage limit tab of `grok dashboard` (the shell route has no plan JSON).
 
 use crate::codex::{Rpc, RpcLines, await_response, fetch_models, start_app_server};
 use anyhow::{Context as _, Result};
@@ -1177,6 +1179,521 @@ fn devin_note(screen: &str) -> Option<String> {
         .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
+// ---------------------------------------------------------------------------------------------
+// Grok
+
+/// What a Grok plan report parsed into.
+struct GrokParsed {
+    limits: Vec<UsageLimit>,
+    plan: Option<String>,
+    note: Option<String>,
+}
+
+enum GrokReport {
+    /// Plan usage as JSON (`grok usage --json` on the daemon route).
+    Json(String),
+    /// A deployment that meters its own turns.
+    Team,
+    /// The shell route: plan usage is only on the `/usage` panel.
+    Shell,
+}
+
+/// Status of the user's Grok login. The plan's limits come from `grok usage --json` when the
+/// background service reports them, and otherwise from the Usage limit tab of `grok dashboard`,
+/// which sends no prompt and starts no session. Nothing of the login but the email is kept, and
+/// none of it is logged.
+pub async fn grok_status() -> Result<AgentStatus> {
+    let hint = trek_core::catalog::install_hint("grok")
+        .map(|h| h.here())
+        .unwrap_or_default();
+    let bin = detect::which("grok").context(format!("Grok isn't installed ({hint})"))?;
+    let home = grok_config_dir();
+    let socket =
+        crate::account_dir("GROK_HOME").map(|dir| trek_core::accounts::grok_leader_socket(&dir));
+    let mut status = grok_account_status(&home);
+    match grok_usage_json(&bin, &home, socket.as_deref()).await {
+        Ok(GrokReport::Team) => {
+            status.logged_in = true;
+            status.note = Some("Usage limits are managed by your team.".into());
+            return Ok(status);
+        }
+        Ok(GrokReport::Json(text)) => {
+            if let Some(parsed) = grok_limits_from_json(&text) {
+                apply_grok_parsed(&mut status, parsed);
+                return Ok(status);
+            }
+        }
+        Ok(GrokReport::Shell) | Err(_) => {}
+    }
+    // No login file: the dashboard would stop on a sign-in, which isn't a quota.
+    if !status.logged_in {
+        return Ok(status);
+    }
+    let dir = std::env::temp_dir().join("trek-grok-usage");
+    std::fs::create_dir_all(&dir)?;
+    let (bin, home, socket) = (bin.clone(), home.clone(), socket.clone());
+    match tokio::task::spawn_blocking(move || {
+        grok_usage_screen(&bin, &dir, &home, socket.as_deref())
+    })
+    .await?
+    {
+        Ok(screen) => {
+            let now = chrono::Local::now();
+            apply_grok_parsed(
+                &mut status,
+                grok_limits_from_screen(&screen, now.fixed_offset()),
+            );
+            if status.limits.is_empty() && status.note.is_none() {
+                status.add_error(
+                    if screen.contains("Couldn't load usage") || screen.contains("No billing data")
+                    {
+                        "Grok couldn't fetch its quota"
+                    } else {
+                        "Grok didn't report its quota"
+                    },
+                );
+            }
+        }
+        Err(e) => status.add_error(format!("{e:#}")),
+    }
+    Ok(status)
+}
+
+fn apply_grok_parsed(status: &mut AgentStatus, parsed: GrokParsed) {
+    status.limits = parsed.limits;
+    if status.plan.is_none() {
+        status.plan = parsed.plan.clone();
+    }
+    status.note = parsed.note;
+    if let Some(plan) = status.plan.clone() {
+        status.billing = Some(crate::Billing::Plan(Some(plan)));
+    }
+    status.logged_in = status.logged_in || !status.limits.is_empty() || status.plan.is_some();
+}
+
+/// `GROK_HOME` for this read: the account's folder when the task runs on one, else the user's.
+fn grok_config_dir() -> PathBuf {
+    if let Some(dir) = crate::account_dir("GROK_HOME") {
+        return dir;
+    }
+    if !trek_core::paths::isolated()
+        && let Some(value) = std::env::var_os("GROK_HOME")
+    {
+        let path = PathBuf::from(value);
+        if path.is_absolute() {
+            return path;
+        }
+    }
+    trek_core::paths::home().join(".grok")
+}
+
+/// Signed in when `auth.json` names an email. The tokens in that file stay there.
+fn grok_account_status(home: &Path) -> AgentStatus {
+    let email = std::fs::read_to_string(home.join("auth.json"))
+        .ok()
+        .and_then(|text| grok_email(&text));
+    AgentStatus {
+        logged_in: email.is_some(),
+        account: email,
+        ..Default::default()
+    }
+}
+
+fn grok_email(text: &str) -> Option<String> {
+    let value: Value = serde_json::from_str(text).ok()?;
+    value.as_object()?.values().find_map(|account| {
+        account
+            .get("email")
+            .and_then(|e| e.as_str())
+            .map(str::trim)
+            .filter(|e| !e.is_empty())
+            .map(str::to_string)
+    })
+}
+
+async fn grok_usage_json(bin: &Path, home: &Path, socket: Option<&Path>) -> Result<GrokReport> {
+    let mut command = trek_core::procs::async_command(bin);
+    command
+        .arg("usage")
+        .arg("--json")
+        .env("PATH", detect::login_path())
+        .env("GROK_HOME", home);
+    if let Some(socket) = socket {
+        command.arg("--leader-socket").arg(socket);
+    }
+    crate::sign_in_as_account(&mut command);
+    let out = crate::output_group(&mut command, None, Duration::from_secs(15))
+        .await
+        .context("grok usage failed")?;
+    let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    if stdout.contains("Usage limits are managed by your team.")
+        || stderr.contains("Usage limits are managed by your team.")
+    {
+        return Ok(GrokReport::Team);
+    }
+    if stderr.contains("can't show your plan's usage") || stderr.contains("Run /usage") {
+        return Ok(GrokReport::Shell);
+    }
+    if stdout.starts_with('{') {
+        return Ok(GrokReport::Json(stdout));
+    }
+    if !out.status.success() {
+        anyhow::bail!(
+            "{}",
+            stderr.lines().next().unwrap_or("grok usage failed").trim()
+        );
+    }
+    Ok(GrokReport::Shell)
+}
+
+/// `grok dashboard` in `dir`, then `/usage`. The folder is empty and Trek's; trusting it sends
+/// no prompt. The screen once the Usage limit tab is up.
+fn grok_usage_screen(bin: &Path, dir: &Path, home: &Path, socket: Option<&Path>) -> Result<String> {
+    let mut cmd = portable_pty::CommandBuilder::new(bin);
+    cmd.arg("dashboard");
+    if let Some(socket) = socket {
+        cmd.arg("--leader-socket");
+        cmd.arg(socket);
+    }
+    cmd.cwd(dir);
+    cmd.env("PATH", detect::login_path());
+    cmd.env("TERM", "xterm-256color");
+    cmd.env("GROK_AGENT_DASHBOARD", "1");
+    cmd.env("GROK_HOME", home);
+    let mut pty = Pty::start(cmd, 42, 120)?;
+    let result = (|| {
+        let trust = |s: &str| s.contains("trust the contents");
+        let dash = |s: &str| s.contains("New Agent") || s.contains("Dispatch a new agent");
+        let first = pty.pump(Duration::from_secs(20), &|s| trust(s) || dash(s));
+        if trust(&first) && !dash(&first) {
+            std::thread::sleep(Duration::from_millis(700));
+            pty.send(b"y")?;
+            let next = pty.pump(Duration::from_secs(15), &dash);
+            if !dash(&next) {
+                anyhow::bail!("Grok's dashboard didn't open");
+            }
+        } else if !dash(&first) {
+            anyhow::bail!("Grok's dashboard didn't open");
+        }
+        pty.send(b"/usage\r")?;
+        let ready = |s: &str| {
+            s.contains("Usage limit")
+                && (s.contains('%')
+                    || s.contains("managed by your team")
+                    || s.contains("Couldn't load usage")
+                    || s.contains("No billing data"))
+        };
+        let screen = pty.pump(Duration::from_secs(15), &ready);
+        Ok(if ready(&screen) {
+            pty.pump(Duration::from_millis(400), &|_| false)
+        } else {
+            screen
+        })
+    })();
+    let _pids = pty.end(b"\x03\x03");
+    result
+}
+
+/// Plan limits from `grok usage --json`. A session's token JSON (`sessionId`) is not a plan.
+fn grok_limits_from_json(text: &str) -> Option<GrokParsed> {
+    let value: Value = serde_json::from_str(text.trim()).ok()?;
+    if value.get("sessionId").is_some()
+        && value.get("creditUsagePercent").is_none()
+        && value.get("config").is_none()
+        && value.get("monthlyLimit").is_none()
+    {
+        return None;
+    }
+    let plan = json_str(&value, &["subscription_tier", "subscriptionTier"]);
+    let mut limits = Vec::new();
+    if let Some(percent) = json_ratio(&value, "includedUsed", "monthlyLimit")
+        .or_else(|| json_percent(&value, "creditUsagePercent"))
+    {
+        limits.push(UsageLimit {
+            label: "Monthly limit".into(),
+            percent,
+            resets_at: json_period_end(&value),
+            window: "30d".into(),
+        });
+    }
+    if let Some(percent) = json_ratio(&value, "onDemandUsed", "onDemandCap") {
+        limits.push(UsageLimit {
+            label: "Pay-as-you-go".into(),
+            percent,
+            resets_at: None,
+            window: String::new(),
+        });
+    }
+    (!limits.is_empty() || plan.is_some()).then_some(GrokParsed {
+        limits,
+        plan,
+        note: None,
+    })
+}
+
+fn json_str(value: &Value, keys: &[&str]) -> Option<String> {
+    for key in keys {
+        if let Some(text) = value.get(*key).and_then(|v| v.as_str()) {
+            let text = text.trim();
+            if !text.is_empty() {
+                return Some(text.to_string());
+            }
+        }
+    }
+    value
+        .as_object()?
+        .values()
+        .find_map(|child| child.is_object().then(|| json_str(child, keys)).flatten())
+}
+
+fn json_number(value: &Value, key: &str) -> Option<f64> {
+    if let Some(n) = value.get(key).and_then(|v| v.as_f64()) {
+        return Some(n);
+    }
+    value
+        .as_object()?
+        .values()
+        .find_map(|child| child.is_object().then(|| json_number(child, key)).flatten())
+}
+
+fn json_ratio(value: &Value, used: &str, cap: &str) -> Option<f32> {
+    let cap = json_number(value, cap).filter(|n| *n > 0.0)?;
+    let used = json_number(value, used)?;
+    Some(((used / cap) * 100.0).clamp(0.0, 100.0) as f32)
+}
+
+/// `creditUsagePercent` is already 0–100, except a fraction when it is at most 1.
+fn json_percent(value: &Value, key: &str) -> Option<f32> {
+    let n = json_number(value, key)?;
+    let n = if (0.0..=1.0).contains(&n) && n != 1.0 {
+        n * 100.0
+    } else {
+        n
+    };
+    Some((n as f32).clamp(0.0, 100.0))
+}
+
+fn json_period_end(value: &Value) -> Option<i64> {
+    let end = json_str(value, &["end"]).or_else(|| {
+        value
+            .get("currentPeriod")
+            .and_then(|p| json_str(p, &["end"]))
+    })?;
+    chrono::DateTime::parse_from_rfc3339(&end)
+        .ok()
+        .map(|t| t.timestamp_millis())
+}
+
+struct GrokHeading {
+    name: &'static str,
+    window: &'static str,
+    plan: Option<String>,
+    percent: Option<f32>,
+    /// The figure is what is left, not what is used.
+    remaining: bool,
+}
+
+/// `Weekly limit (SuperGrok)` or `Weekly limit left: 75%`.
+fn grok_heading(line: &str) -> Option<GrokHeading> {
+    let (name, window, after) = if let Some(after) = strip_ignore(line, "Weekly limit") {
+        ("Weekly", "7d", after)
+    } else if let Some(after) = strip_ignore(line, "Monthly limit") {
+        ("Monthly", "30d", after)
+    } else if let Some(after) = strip_ignore(line, "Daily limit") {
+        ("Daily", "24h", after)
+    } else {
+        return None;
+    };
+    let mut after = after.trim().trim_start_matches(':').trim();
+    let remaining = after
+        .get(..4)
+        .is_some_and(|s| s.eq_ignore_ascii_case("left"));
+    if remaining {
+        after = after.get(4..).unwrap_or("").trim_start_matches(':').trim();
+    }
+    let mut plan = None;
+    if let Some(rest) = after.strip_prefix('(')
+        && let Some(end) = rest.find(')')
+    {
+        let name = rest[..end].trim();
+        if !name.is_empty() {
+            plan = Some(name.to_string());
+        }
+        after = rest[end + 1..].trim();
+    }
+    Some(GrokHeading {
+        name,
+        window,
+        plan,
+        percent: line_percent(after),
+        remaining,
+    })
+}
+
+fn strip_ignore<'a>(line: &'a str, prefix: &str) -> Option<&'a str> {
+    // Char by char: a usage bar is full of multibyte blocks, and a byte slice of the
+    // prefix length can land inside one.
+    let mut chars = line.chars();
+    for expected in prefix.chars() {
+        let got = chars.next()?;
+        if !got.eq_ignore_ascii_case(&expected) {
+            return None;
+        }
+    }
+    Some(chars.as_str())
+}
+
+fn line_percent(line: &str) -> Option<f32> {
+    let at = line.rfind('%')?;
+    number_before(&line[..at])
+}
+
+/// The Usage limit tab: a heading, a bar with the percent used, and `Resets:`.
+fn grok_limits_from_screen(screen: &str, now: chrono::DateTime<chrono::FixedOffset>) -> GrokParsed {
+    if screen.contains("Usage limits are managed by your team.") {
+        return GrokParsed {
+            limits: vec![],
+            plan: None,
+            note: Some("Usage limits are managed by your team.".into()),
+        };
+    }
+    let lines: Vec<&str> = screen
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+    let mut limits = Vec::new();
+    let mut plan = None;
+    let mut notes = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        if let Some(head) = grok_heading(lines[i]) {
+            if plan.is_none() {
+                plan = head.plan.clone();
+            }
+            let mut percent = head.percent;
+            let mut resets = None;
+            let mut j = i + 1;
+            while j < lines.len() && j < i + 5 && grok_heading(lines[j]).is_none() {
+                if percent.is_none() {
+                    percent = line_percent(lines[j]);
+                }
+                if resets.is_none()
+                    && let Some(rest) = strip_ignore(lines[j], "Resets:")
+                {
+                    resets = grok_reset(rest, now);
+                }
+                j += 1;
+            }
+            if let Some(percent) = percent {
+                let percent = if head.remaining {
+                    (100.0 - percent).clamp(0.0, 100.0)
+                } else {
+                    percent.clamp(0.0, 100.0)
+                };
+                limits.push(UsageLimit {
+                    label: format!("{} limit", head.name),
+                    percent,
+                    resets_at: resets,
+                    window: head.window.into(),
+                });
+            }
+        } else if let Some(percent) = payg_percent(lines[i]) {
+            limits.push(UsageLimit {
+                label: "Pay-as-you-go".into(),
+                percent,
+                resets_at: None,
+                window: String::new(),
+            });
+        } else if lines[i].to_lowercase().starts_with("credits") {
+            notes.push(lines[i].split_whitespace().collect::<Vec<_>>().join(" "));
+        }
+        i += 1;
+    }
+    GrokParsed {
+        limits,
+        plan,
+        note: (!notes.is_empty()).then(|| notes.join(" · ")),
+    }
+}
+
+/// `Pay-as-you-go: 2 used of 10 limit` → percent used.
+fn payg_percent(line: &str) -> Option<f32> {
+    let rest = strip_ignore(line, "Pay-as-you-go:")?;
+    let (used, cap) = rest.split_once("used of")?;
+    let used: f64 = used
+        .trim()
+        .trim_start_matches('$')
+        .replace(',', "")
+        .parse()
+        .ok()?;
+    let cap: f64 = cap
+        .split("limit")
+        .next()?
+        .trim()
+        .trim_start_matches('$')
+        .replace(',', "")
+        .parse()
+        .ok()
+        .filter(|n| *n > 0.0)?;
+    Some(((used / cap) * 100.0).clamp(0.0, 100.0) as f32)
+}
+
+/// `March 2, 09:15`, in `now`'s offset. A date already past is next year.
+fn grok_reset(text: &str, now: chrono::DateTime<chrono::FixedOffset>) -> Option<i64> {
+    use chrono::{Datelike, NaiveDate, NaiveTime, TimeZone};
+    let text = text.trim().trim_matches(|c: char| c == '│' || c == '|');
+    let (date, time) = text.split_once(',')?;
+    let mut parts = date.split_whitespace();
+    let month = month_num(parts.next()?)?;
+    let day: u32 = parts.next()?.parse().ok()?;
+    let (hour, minute) = time.trim().split_once(':')?;
+    let hour: u32 = hour.trim().parse().ok()?;
+    let minute: u32 = minute
+        .split_whitespace()
+        .next()?
+        .trim_end_matches(|c: char| !c.is_ascii_digit())
+        .parse()
+        .ok()?;
+    let at = |year: i32| {
+        let date = NaiveDate::from_ymd_opt(year, month, day)?;
+        let time = NaiveTime::from_hms_opt(hour, minute, 0)?;
+        now.offset()
+            .from_local_datetime(&date.and_time(time))
+            .single()
+    };
+    let this_year = at(now.year())?;
+    let t = if this_year.timestamp() < now.timestamp() - 86_400 {
+        at(now.year() + 1)?
+    } else {
+        this_year
+    };
+    Some(t.timestamp_millis())
+}
+
+fn month_num(name: &str) -> Option<u32> {
+    const MONTHS: [&str; 12] = [
+        "january",
+        "february",
+        "march",
+        "april",
+        "may",
+        "june",
+        "july",
+        "august",
+        "september",
+        "october",
+        "november",
+        "december",
+    ];
+    let name = name.to_lowercase();
+    MONTHS
+        .iter()
+        .position(|m| name.len() >= 3 && m.starts_with(&name))
+        .map(|i| i as u32 + 1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1727,6 +2244,76 @@ mod tests {
         assert_eq!(devin_reset("in 9223372036854775807s", now), None);
         assert_eq!(devin_reset("Jan 2, 9:30 AM (UTC\u{2212}5)", now), None);
         assert_eq!(devin_reset("Jan 2, 9:30 AM (UTC+99999999)", now), None);
+    }
+
+    #[test]
+    fn grok_email_is_the_only_field_kept() {
+        let text = r#"{"https://auth.example/principal":{"email":"ada@example.com","refresh_token":"not-kept","user_id":"not-kept"}}"#;
+        assert_eq!(grok_email(text).as_deref(), Some("ada@example.com"));
+        assert_eq!(grok_email("{}"), None);
+        assert_eq!(grok_email("not json"), None);
+    }
+
+    #[test]
+    fn grok_quota_from_the_usage_tab() {
+        let now = at("2026-01-15T12:00:00+00:00");
+        let screen = "\
+Context usage  Usage limit  Session info
+Weekly limit (SuperGrok)
+██████░░░░░░░░░░░░░░░░░░░░░░░░  40%
+Resets: March 2, 09:15
+Monthly limit (SuperGrok)
+██░░░░░░░░░░░░░░░░░░░░░░░░░░░░  10%
+Resets: April 1, 00:00
+Pay-as-you-go: 2 used of 10 limit
+Credits left: 5
+";
+        let parsed = grok_limits_from_screen(screen, now);
+        assert_eq!(parsed.plan.as_deref(), Some("SuperGrok"));
+        assert_eq!(parsed.limits.len(), 3);
+        assert_eq!(
+            (
+                parsed.limits[0].label.as_str(),
+                parsed.limits[0].percent,
+                parsed.limits[0].window.as_str()
+            ),
+            ("Weekly limit", 40.0, "7d")
+        );
+        assert_eq!(
+            parsed.limits[0].resets_at,
+            Some(at("2026-03-02T09:15:00+00:00").timestamp_millis())
+        );
+        assert_eq!(
+            (parsed.limits[1].label.as_str(), parsed.limits[1].percent),
+            ("Monthly limit", 10.0)
+        );
+        assert_eq!(parsed.limits[2].percent, 20.0);
+        assert_eq!(parsed.note.as_deref(), Some("Credits left: 5"));
+        // "left" is what remains.
+        let left = grok_limits_from_screen("Weekly limit left: 75%\n", now);
+        assert_eq!(left.limits[0].percent, 25.0);
+        let team = grok_limits_from_screen("Usage limits are managed by your team.\n", now);
+        assert!(team.limits.is_empty());
+        assert!(team.note.as_ref().is_some_and(|n| n.contains("team")));
+    }
+
+    #[test]
+    fn grok_quota_from_usage_json() {
+        let parsed = grok_limits_from_json(
+            r#"{"subscription_tier":"SuperGrok","includedUsed":25,"monthlyLimit":100,"config":{"creditUsagePercent":90,"onDemandUsed":1,"onDemandCap":4,"currentPeriod":{"end":"2026-04-01T00:00:00Z"}}}"#,
+        )
+        .unwrap();
+        assert_eq!(parsed.plan.as_deref(), Some("SuperGrok"));
+        assert_eq!(parsed.limits[0].label, "Monthly limit");
+        assert_eq!(parsed.limits[0].percent, 25.0);
+        assert_eq!(
+            parsed.limits[0].resets_at,
+            Some(at("2026-04-01T00:00:00+00:00").timestamp_millis())
+        );
+        assert_eq!(parsed.limits[1].percent, 25.0);
+        let fraction = grok_limits_from_json(r#"{"creditUsagePercent":0.4}"#).unwrap();
+        assert_eq!(fraction.limits[0].percent, 40.0);
+        assert!(grok_limits_from_json(r#"{"sessionId":"s","turns":[]}"#).is_none());
     }
 
     /// Against the installed Devin CLI (signed in): its plan and quota. Sends no prompt.

@@ -28,6 +28,7 @@ impl Workspace {
         if self.agent_status.is_empty() && !self.usage_loading && !self.detecting {
             self.refresh_usage(cx);
             self.refresh_devin_usage(cx);
+            self.refresh_grok_usage(cx);
         }
         let (store, cache) = (self.store.clone(), self.basecamp_cache.clone());
         let work = cx.background_executor().spawn(async move {

@@ -95,8 +95,9 @@ pub struct Resuming {
 /// couldn't say). Claude Code and Codex report them; tests answer for any agent.
 pub type UsageProbe = Rc<dyn Fn(&AgentId, &Path) -> async_channel::Receiver<Option<AgentStatus>>>;
 
-/// Claude Code's, Codex's and Devin's own usage report (`claude_status`, `codex_status`,
-/// `devin_status`), off the main thread, on `account` when one is given.
+/// Claude Code's, Codex's, Devin's and Grok's own usage report (`claude_status`,
+/// `codex_status`, `devin_status`, `grok_status`), off the main thread, on `account` when one
+/// is given.
 fn ask_agent(
     agent: &AgentId,
     cwd: &Path,
@@ -108,7 +109,8 @@ fn ask_agent(
         let status = trek_agents::on_account(account.as_ref(), async {
             match agent {
                 AgentId::ClaudeCode => trek_agents::claude_status(&cwd).await,
-                AgentId::Acp(_) => trek_agents::devin_status().await,
+                AgentId::Acp(id) if id == "devin" => trek_agents::devin_status().await,
+                AgentId::Acp(id) if id == "grok" => trek_agents::grok_status().await,
                 _ => trek_agents::codex_status(&cwd).await,
             }
         })
@@ -232,6 +234,9 @@ impl Workspace {
         } else if unknown && thread.agent == super::devin_agent() {
             self.devin_status_at = 0;
             self.refresh_devin_usage(cx);
+        } else if unknown && thread.agent == super::grok_agent() {
+            self.grok_status_at = 0;
+            self.refresh_grok_usage(cx);
         }
         // Set to carry on by itself, on another account with room. A sub-agent's limit is its
         // parent's to deal with, and a side chat has returned above.
@@ -476,6 +481,21 @@ impl Workspace {
                 && self.devin_status_at == 0
                 && self.threads.iter().any(|t| {
                     t.agent == devin
+                        && self.turn_running(&t.id)
+                        && !trek_agents::limits::is_swe_model(t.model.as_deref())
+                }))
+    }
+
+    /// Grok reports no usage as it works. Reading it opens its dashboard (`refresh_grok_usage`,
+    /// at most every ten minutes): while a turn runs on it and its quota is filling up, or
+    /// isn't known yet.
+    pub(super) fn watches_grok_usage(&self) -> bool {
+        let grok = super::grok_agent();
+        self.filling(&grok)
+            || (self.settings.general.wrap_up_near_limit
+                && self.grok_status_at == 0
+                && self.threads.iter().any(|t| {
+                    t.agent == grok
                         && self.turn_running(&t.id)
                         && !trek_agents::limits::is_swe_model(t.model.as_deref())
                 }))
@@ -733,8 +753,8 @@ impl Workspace {
     }
 
     /// Resume `id`, after making sure the limit has really gone where the agent can say (Claude
-    /// Code, Codex and Devin report their usage windows): still used up, the pause moves to the
-    /// new reset.
+    /// Code, Codex, Devin and Grok report their usage windows): still used up, the pause moves
+    /// to the new reset.
     fn resume_when_clear(&mut self, id: &str, cx: &mut Context<Self>) {
         let Some(t) = self.thread(id).cloned() else {
             return;
@@ -743,7 +763,8 @@ impl Workspace {
         let probe: Option<UsageProbe> = match &self.usage_probe {
             Some(p) => Some(p.clone()),
             None if (matches!(t.agent, AgentId::ClaudeCode | AgentId::Codex)
-                || t.agent == super::devin_agent())
+                || t.agent == super::devin_agent()
+                || t.agent == super::grok_agent())
                 && !trek_core::paths::isolated() =>
             {
                 Some(Rc::new(move |agent: &AgentId, cwd: &Path| {
