@@ -29,6 +29,9 @@ use trek_core::HandHolding;
 /// What a call gets once the user has taken the browser back.
 pub const TOOK_OVER: &str = "The user took over the browser: stop using it and wait for them. (They can hand it back, or carry on with you in their next message.)";
 
+/// What a call for a tab in another browser profile gets.
+const OTHER_PROFILE: &str = "That tab is in another browser profile (the user's, or another bot's): browser_tabs lists this thread's.";
+
 /// How long the strip stays after an agent's last call.
 const STRIP_LINGER: Duration = Duration::from_secs(12);
 /// How long a page gets to load after `browser_open` (and after an action that starts a load).
@@ -60,6 +63,9 @@ pub struct AgentCall {
     pub turn: Option<Instant>,
     /// The Browser may come forward to show it (the setting is on and the thread is in view).
     pub follow: bool,
+    /// The browser profile it works in: the Trek bot whose thread it is (its own sign-ins),
+    /// none for any other thread (the user's).
+    pub profile: Option<String>,
     reply: Option<async_channel::Sender<Reply>>,
 }
 
@@ -87,6 +93,7 @@ impl AgentCall {
             access,
             turn,
             follow,
+            profile: None,
             reply: Some(reply),
         }
     }
@@ -376,6 +383,54 @@ impl BrowserPanel {
         })
     }
 
+    /// Bring profile `profile`'s newest tab to the front, or open one on the start page (a Trek
+    /// bot's, for the user to sign in for it or watch it).
+    pub fn show_profile(
+        &mut self,
+        profile: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match self.newest_in_profile(&profile) {
+            Some(id) => self.show_tab(id, window, cx),
+            None => {
+                self.new_tab_in(super::START_URL, profile, window, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Tab `id`'s browser profile (a Trek bot's id, or none for the user's), open or waiting;
+    /// none when there's no such tab.
+    pub(super) fn profile_of(&self, id: u64) -> Option<Option<String>> {
+        self.tabs
+            .iter()
+            .find(|t| t.id == id)
+            .map(|t| t.profile.clone())
+            .or_else(|| {
+                self.waiting
+                    .iter()
+                    .find(|w| w.id == id)
+                    .map(|w| w.kept.profile.clone())
+            })
+    }
+
+    /// The tab of profile `want` the user or an agent looked at last: an open one, else one
+    /// waiting for its page.
+    pub(super) fn newest_in_profile(&self, want: &Option<String>) -> Option<u64> {
+        self.tabs
+            .iter()
+            .filter(|t| t.profile == *want)
+            .max_by_key(|t| t.seen)
+            .map(|t| t.id)
+            .or_else(|| {
+                self.waiting
+                    .iter()
+                    .find(|w| w.kept.profile == *want)
+                    .map(|w| w.id)
+            })
+    }
+
     /// Every tab in the strip's order, as `browser_tabs` lists them: a suspended or kept tab
     /// waiting for its page with its kept address and title (`browser_switch` loads it).
     fn agent_tab_list(&self) -> Vec<(u64, String, String, bool)> {
@@ -496,6 +551,7 @@ impl Run<'_> {
 
     async fn act(&mut self) -> Result<Value, String> {
         self.ready().await?;
+        self.enter_profile().await?;
         let p = self.call.params.clone();
         let s = |k: &str| p[k].as_str().unwrap_or_default().to_string();
         let r = s("ref");
@@ -869,16 +925,70 @@ impl Run<'_> {
         ))
     }
 
+    /// A call works in its own browser profile (a Trek bot's, or the user's for any other
+    /// thread): the tab in front becomes that profile's newest, or a new tab in it, so one bot's
+    /// sign-ins are never used for another or the user.
+    async fn enter_profile(&mut self) -> Result<(), String> {
+        let want = self.call.profile.clone();
+        let opened = self
+            .this
+            .update_in(self.cx, |p, window, cx| {
+                if p.active_tab().is_some_and(|t| t.profile == want) {
+                    return None;
+                }
+                match p.newest_in_profile(&want) {
+                    Some(id) => {
+                        p.show_tab(id, window, cx);
+                        Some(id)
+                    }
+                    None => {
+                        let id = p.new_tab_in(super::START_URL, want.clone(), window, cx);
+                        p.agent_touched(id);
+                        Some(id)
+                    }
+                }
+            })
+            .map_err(gone)?;
+        let Some(id) = opened else { return Ok(()) };
+        let started = Instant::now();
+        while !self.tab_ids()?.contains(&id) {
+            if started.elapsed() > Duration::from_secs(10) {
+                return Err("The Browser couldn't open a tab in this bot's profile.".into());
+            }
+            self.sleep(Duration::from_millis(100)).await;
+        }
+        Ok(())
+    }
+
+    /// Whether tab `id` is in this call's profile (one in another isn't the call's to use).
+    fn ours(&mut self, id: u64) -> Result<bool, String> {
+        let want = self.call.profile.clone();
+        self.this
+            .update(self.cx, |p, _| p.profile_of(id).is_none_or(|of| of == want))
+            .map_err(gone)
+    }
+
     fn tabs(&mut self) -> Result<Value, String> {
+        let want = self.call.profile.clone();
         let (tabs, active) = self
             .this
-            .update(self.cx, |p, _| (p.agent_tab_list(), p.active))
+            .update(self.cx, |p, _| {
+                let tabs = p
+                    .agent_tab_list()
+                    .into_iter()
+                    .filter(|(id, ..)| p.profile_of(*id).is_none_or(|of| of == want))
+                    .collect::<Vec<_>>();
+                (tabs, p.active)
+            })
             .map_err(gone)?;
         Self::text(core::tabs_text(&tabs, active))
     }
 
     async fn switch(&mut self, tab: Option<u64>) -> Result<Value, String> {
         let tab = tab.ok_or("Which tab? Give its id from browser_tabs.")?;
+        if !self.ours(tab)? {
+            return Err(OTHER_PROFILE.into());
+        }
         // A tab kept from the last launch, or suspended for being idle, has its page made now.
         let ok = self
             .this
@@ -909,6 +1019,11 @@ impl Run<'_> {
     }
 
     async fn close(&mut self, tab: Option<u64>) -> Result<Value, String> {
+        if let Some(t) = tab
+            && !self.ours(t)?
+        {
+            return Err(OTHER_PROFILE.into());
+        }
         let closed = self
             .this
             .update_in(self.cx, |p, window, cx| {

@@ -430,6 +430,14 @@ impl TrekWindow {
                         }
                     }
                     WorkspaceEvent::PaymentFill(_) => {}
+                    WorkspaceEvent::BotBrowser(bot)
+                        if this.workspace.read(cx).main_window == Some(window.window_handle()) =>
+                    {
+                        let bot = bot.clone();
+                        this.right_panel
+                            .update(cx, |p, cx| p.bot_browser(bot, window, cx));
+                    }
+                    WorkspaceEvent::BotBrowser(_) => {}
                     // An agent's iPhone call: the main window's iPhone tool runs it.
                     WorkspaceEvent::PhoneUse(slot)
                         if this.workspace.read(cx).main_window == Some(window.window_handle()) =>

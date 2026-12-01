@@ -1290,6 +1290,20 @@ impl BotsView {
             )
             .when(status.said(), |el| el.child(state_chip(bot, status, cx)))
             .when(trek, |el| {
+                let bid = id.clone();
+                el.child(
+                    ui::icon_button(
+                        "bot-browser",
+                        crate::assets::Lucide::Globe,
+                        format!("{}'s browser: sign in for it, or watch it work", bot.name),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.workspace
+                            .update(cx, |ws, cx| ws.open_bot_browser(&bid, cx));
+                    })),
+                )
+            })
+            .when(trek, |el| {
                 el.child(
                     ui::icon_button(
                         "bot-new-chat",
@@ -3750,6 +3764,11 @@ fn row_line(bot: &Bot, status: Status, last: Option<&str>, cx: &App) -> AnyEleme
         .text_color(color)
         .child(words)
         .into_any_element()
+}
+
+/// A bot's picture at `size`, for elsewhere in Trek (a bot's tabs in the Browser).
+pub(crate) fn bot_avatar(bot: &Bot, size: f32) -> AnyElement {
+    avatar(bot, size)
 }
 
 /// A bot's picture at `size`.

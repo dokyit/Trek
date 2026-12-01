@@ -755,3 +755,42 @@ pub fn content_report(wv: &wry::WebView) -> serde_json::Value {
 /// memory of its own.
 #[cfg(feature = "shots")]
 const TRANSFER_AS_MAPPING: usize = 16384;
+
+/// `config` (or a new configuration) with Trek bot `bot`'s own website data: its cookies and
+/// sign-ins, apart from the user's and every other bot's. macOS 14 keeps a data store per
+/// identifier (`dataStoreForIdentifier:`); on macOS 13 the bot's tab gets one that lasts until
+/// Trek quits, rather than the user's.
+pub fn profile_configuration(
+    config: Option<Retained<objc2_web_kit::WKWebViewConfiguration>>,
+    bot: &str,
+) -> Option<Retained<objc2_web_kit::WKWebViewConfiguration>> {
+    use objc2::MainThreadMarker;
+    use objc2_web_kit::{WKWebViewConfiguration, WKWebsiteDataStore};
+    let mtm = MainThreadMarker::new()?;
+    // SAFETY: on the main thread, with a live configuration that no view was made from yet.
+    unsafe {
+        let config = config.unwrap_or_else(|| WKWebViewConfiguration::new(mtm));
+        let store = if objc2::available!(macos = 14.0) {
+            let id = objc2_foundation::NSUUID::from_bytes(trek_core::bots::browser_profile(bot));
+            WKWebsiteDataStore::dataStoreForIdentifier(&id, mtm)
+        } else {
+            WKWebsiteDataStore::nonPersistentDataStore(mtm)
+        };
+        config.setWebsiteDataStore(&store);
+        Some(config)
+    }
+}
+
+/// Forget Trek bot `bot`'s website data (it was removed). macOS 14 and later; before, there's
+/// none kept to forget.
+pub fn remove_profile(bot: &str) {
+    if objc2::available!(macos = 14.0) {
+        let id = trek_core::bots::browser_profile(bot);
+        use wry::WebViewExtDarwin as _;
+        wry::WebView::remove_data_store(&id, |r| {
+            if let Err(e) = r {
+                tracing::warn!("couldn't remove a bot's browser data: {e}");
+            }
+        });
+    }
+}

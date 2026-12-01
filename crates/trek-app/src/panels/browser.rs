@@ -1093,6 +1093,9 @@ struct Tab {
     /// WebView2 was asked to suspend its page (`native::try_suspend`); it wakes as it's shown.
     #[cfg(windows)]
     suspended: bool,
+    /// The Trek bot whose browser profile it's in (its own sign-ins and cookies); none: the
+    /// user's. Its popups and the links it opens in new tabs are in it too.
+    profile: Option<String>,
 }
 
 /// Tabs where an agent's action that the user didn't approve as a form submission is under way:
@@ -2019,6 +2022,24 @@ pub fn webview_data_dir() -> PathBuf {
     trek_core::paths::data_dir().join("WebKitGTK")
 }
 
+/// Forget Trek bot `bot`'s browser profile (the bot was removed): its cookies, sign-ins and site
+/// data.
+pub fn remove_bot_profile(bot: &str) {
+    #[cfg(target_os = "macos")]
+    webkit::remove_profile(bot);
+    #[cfg(any(windows, target_os = "linux"))]
+    {
+        let dir = trek_core::bots::browser_profile_dir(&webview_data_dir(), bot);
+        if dir.exists()
+            && let Err(e) = std::fs::remove_dir_all(&dir)
+        {
+            tracing::warn!("couldn't remove a bot's browser data: {e}");
+        }
+    }
+    #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
+    let _ = bot;
+}
+
 /// Linux: the one WebKitGTK context every Browser view is made on. Left to itself wry gives each
 /// view a context of its own with its cookies in memory: a sign-in lasted until Trek quit, and
 /// held in that tab alone. On one context with a data folder (`webview_data_dir`), cookies are
@@ -2030,33 +2051,43 @@ pub fn webview_data_dir() -> PathBuf {
 #[cfg(target_os = "linux")]
 mod gtk_context {
     use super::Msg;
-    use std::cell::{Cell, RefCell};
+    use std::cell::RefCell;
     use std::rc::Rc;
 
     thread_local! {
-        /// Made on first use and kept for the app's life. GTK's: the main thread's alone.
-        static CONTEXT: Cell<*mut wry::WebContext> = const { Cell::new(std::ptr::null_mut()) };
+        /// Made on first use and kept for the app's life, one per browser profile (the user's,
+        /// and each Trek bot's, `None` the user's). GTK's: the main thread's alone.
+        static CONTEXTS: RefCell<std::collections::HashMap<Option<String>, *mut wry::WebContext>> =
+            RefCell::new(std::collections::HashMap::new());
         /// The newest Browser's channel, for the context's download handlers.
         static SENDER: RefCell<Option<async_channel::Sender<Msg>>> = const { RefCell::new(None) };
         /// The colours of Trek's pages, which the context's scheme handler serves.
         static VARS: Rc<RefCell<String>> = Rc::default();
     }
 
-    /// The context, and whether no view has been made on it yet (so this one registers what the
+    /// Profile `profile`'s context (a Trek bot's, its data in a folder of its own; none: the
+    /// user's), and whether no view has been made on it yet (so this one registers what the
     /// context holds).
-    pub fn get() -> (&'static mut wry::WebContext, bool) {
-        CONTEXT.with(|c| {
-            let first = c.get().is_null();
-            if first {
-                let dir = super::webview_data_dir();
+    pub fn get(profile: Option<&str>) -> (&'static mut wry::WebContext, bool) {
+        CONTEXTS.with(|contexts| {
+            let mut contexts = contexts.borrow_mut();
+            let key = profile.map(str::to_string);
+            let first = !contexts.contains_key(&key);
+            let ptr = *contexts.entry(key).or_insert_with(|| {
+                let dir = match profile {
+                    Some(bot) => {
+                        trek_core::bots::browser_profile_dir(&super::webview_data_dir(), bot)
+                    }
+                    None => super::webview_data_dir(),
+                };
                 let _ = std::fs::create_dir_all(&dir);
-                c.set(Box::into_raw(Box::new(wry::WebContext::new(Some(dir)))));
-            }
+                Box::into_raw(Box::new(wry::WebContext::new(Some(dir))))
+            });
             // SAFETY: the context is leaked, so it lives as long as the app; only `build_view`
             // takes it, on the main thread, for the one builder it makes and builds right away
             // (it isn't called again meanwhile: a Linux popup is a tab made later), so no two of
             // these borrows are ever alive at once.
-            (unsafe { &mut *c.get() }, first)
+            (unsafe { &mut *ptr }, first)
         })
     }
 
@@ -2388,14 +2419,19 @@ impl BrowserPanel {
         vars: Rc<RefCell<String>>,
         popup: Option<PopupConfig>,
         history: Option<Vec<u8>>,
+        profile: Option<&str>,
     ) -> Option<wry::WebView> {
         #[cfg(target_os = "macos")]
         let (is_popup, popup_vars) = (popup.is_some(), vars.clone());
         let built = {
             let handle = parent;
+            // A bot's tab keeps its data in a folder of its own (`browser_profile_dir`).
             let (t2, t3, t4) = (tx.clone(), tx.clone(), tx.clone());
             #[cfg(windows)]
-            let mut context = wry::WebContext::new(Some(webview_data_dir()));
+            let mut context = wry::WebContext::new(Some(match profile {
+                Some(bot) => trek_core::bots::browser_profile_dir(&webview_data_dir(), bot),
+                None => webview_data_dir(),
+            }));
             // A new view mustn't take the keys from Trek (WebView2 focuses it by default): it gets
             // them when the page is clicked, or after the address bar sends it somewhere.
             #[cfg(windows)]
@@ -2419,7 +2455,7 @@ impl BrowserPanel {
             // Linux: every view on one context with a data folder (`gtk_context`), so sign-ins
             // last past a restart and are the same in every tab.
             #[cfg(target_os = "linux")]
-            let (context, first_on_context) = gtk_context::get();
+            let (context, first_on_context) = gtk_context::get(profile);
             #[cfg(target_os = "linux")]
             let builder = wry::WebViewBuilder::new_with_web_context(context);
             #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
@@ -2429,10 +2465,14 @@ impl BrowserPanel {
             // A popup is made from the configuration WebKit hands over (it keeps its opener);
             // either way the extensions' controller is in it from the start.
             #[cfg(target_os = "macos")]
-            let builder = match popup
-                .map(browser_extensions::with_extensions)
-                .or_else(browser_extensions::webview_configuration)
-            {
+            let builder = match popup.map(browser_extensions::with_extensions).or_else(|| {
+                let config = browser_extensions::webview_configuration();
+                // A bot's tab: its own website data (a popup has its opener's already).
+                match profile {
+                    Some(bot) => webkit::profile_configuration(config, bot),
+                    None => config,
+                }
+            }) {
                 Some(config) => {
                     use wry::WebViewBuilderExtMacos as _;
                     builder.with_webview_configuration(config)
@@ -2650,7 +2690,17 @@ impl BrowserPanel {
     ) -> Option<objc2::rc::Retained<objc2_web_kit::WKWebView>> {
         let id = next_tab_id();
         webkit::own_scripts(&config);
-        let built = Self::build_view(id, &url, dark, parent, tx.clone(), vars, Some(config), None)?;
+        let built = Self::build_view(
+            id,
+            &url,
+            dark,
+            parent,
+            tx.clone(),
+            vars,
+            Some(config),
+            None,
+            None,
+        )?;
         let view = webkit::web_view(&built);
         POPUPS.with(|p| p.borrow_mut().insert(id, built));
         let _ = tx.try_send(Msg::Popup {
@@ -2710,9 +2760,23 @@ impl BrowserPanel {
         let id = next_tab_id();
         let (tx, vars) = (self.tx.clone(), self.page_vars.clone());
         let environment = from.environment;
+        let profile = self
+            .tabs
+            .iter()
+            .find(|t| t.id == opener)
+            .and_then(|t| t.profile.clone());
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
-            let built =
-                Self::build_view(id, &url, dark, &parent, tx, vars, Some(environment), None);
+            let built = Self::build_view(
+                id,
+                &url,
+                dark,
+                &parent,
+                tx,
+                vars,
+                Some(environment),
+                None,
+                profile.as_deref(),
+            );
             let Some(built) = built else {
                 let _ = made.send(None);
                 return;
@@ -2734,8 +2798,21 @@ impl BrowserPanel {
     /// update (see `build_view`), so the tab joins a moment later.
     /// Returns the tab's id.
     fn new_tab(&mut self, url: &str, window: &mut Window, cx: &mut Context<Self>) -> u64 {
+        // A link opened in a new tab stays in the profile of the tab in front.
+        let profile = self.active_tab().and_then(|t| t.profile.clone());
+        self.new_tab_in(url, profile, window, cx)
+    }
+
+    /// Open `url` in a new tab in Trek bot `profile`'s browser profile (none: the user's).
+    fn new_tab_in(
+        &mut self,
+        url: &str,
+        profile: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> u64 {
         let id = next_tab_id();
-        self.open_tab(id, url, None, window, cx);
+        self.open_tab(id, url, None, profile, window, cx);
         id
     }
 
@@ -2745,6 +2822,7 @@ impl BrowserPanel {
         id: u64,
         url: &str,
         history: Option<Vec<u8>>,
+        profile: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -2766,11 +2844,24 @@ impl BrowserPanel {
             passwords::set_enabled(!browser.passwords_off);
         }
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
-            let built = Self::build_view(id, &url, dark, &parent, tx, vars, None, history);
+            let built = Self::build_view(
+                id,
+                &url,
+                dark,
+                &parent,
+                tx,
+                vars,
+                None,
+                history,
+                profile.as_deref(),
+            );
             let _ = this.update_in(cx, |this, window, cx| match built {
                 Some(built) => {
                     let view = cx.new(|cx| WebView::new(built, window, cx));
                     this.add_tab(id, view, &url, dark, None, window, cx);
+                    if let Some(t) = this.tab_mut(id) {
+                        t.profile = profile;
+                    }
                 }
                 None => {
                     this.unavailable = true;
@@ -2813,6 +2904,13 @@ impl BrowserPanel {
         if popup.is_some_and(|(opener, _)| self.agent_unseen.contains(&opener)) {
             self.agent_unseen.insert(id);
         }
+        // A popup is in its opener's profile (WebKit and WebView2 made it from the opener's).
+        let profile = popup.and_then(|(opener, _)| {
+            self.tabs
+                .iter()
+                .find(|t| t.id == opener)
+                .and_then(|t| t.profile.clone())
+        });
         self.tabs.insert(
             at,
             Tab {
@@ -2832,6 +2930,7 @@ impl BrowserPanel {
                 keep_awake: false,
                 #[cfg(windows)]
                 suspended: false,
+                profile,
             },
         );
         if let Some(w) = kept {
@@ -3032,8 +3131,12 @@ impl BrowserPanel {
         if std::mem::replace(&mut w.waking, true) {
             return;
         }
-        let (url, history) = (w.kept.url.clone(), w.kept.history.clone());
-        self.open_tab(id, &url, history, window, cx);
+        let (url, history, profile) = (
+            w.kept.url.clone(),
+            w.kept.history.clone(),
+            w.kept.profile.clone(),
+        );
+        self.open_tab(id, &url, history, profile, window, cx);
     }
 
     /// Put back the tabs kept from the last launch: in the strip as they were, the one in front
@@ -3164,6 +3267,7 @@ impl BrowserPanel {
             zoom: t.zoom,
             history,
             keep_awake: t.keep_awake,
+            profile: t.profile.clone(),
         })
     }
 
@@ -5284,6 +5388,27 @@ impl BrowserPanel {
                     .items_center()
                     .justify_center()
                     .child(icon),
+            )
+            // A Trek bot's tab: its character, as its sign-ins are the bot's, not the user's.
+            .when_some(
+                self.profile_of(id)
+                    .flatten()
+                    .and_then(|bot| self.workspace.read(cx).bot(&bot).cloned()),
+                |el, bot| {
+                    el.child(
+                        div()
+                            .id(("browser-tab-bot", id as usize))
+                            .flex_none()
+                            .tooltip({
+                                let tip = format!("{}'s browser profile", bot.name);
+                                move |window, cx| {
+                                    gpui_kit::component::tooltip::Tooltip::new(tip.clone())
+                                        .build(window, cx)
+                                }
+                            })
+                            .child(crate::bots::bot_avatar(&bot, 16.)),
+                    )
+                },
             )
             .child(div().flex_1().min_w_0().truncate().child(label))
             .when(!active && self.asks.iter().any(|a| a.tab == id), |el| {

@@ -646,10 +646,23 @@ impl Workspace {
         Ok(())
     }
 
+    /// Show Trek bot `id`'s browser profile in the Browser: to sign in for it, or to watch it
+    /// work and take over.
+    pub fn open_bot_browser(&mut self, id: &str, cx: &mut Context<Self>) {
+        if self.bot(id).is_some_and(|b| b.platform == Platform::Trek) {
+            cx.emit(WorkspaceEvent::BotBrowser(id.to_string()));
+        }
+    }
+
     /// Forget a bot, its log and its credential. Trek bots' threads stay, as any thread.
     pub fn bot_remove(&mut self, id: &str, cx: &mut Context<Self>) {
+        let trek = self.bot(id).is_some_and(|b| b.platform == Platform::Trek);
         let _ = bots::store::remove(&mut self.bots.bots, id);
         self.groups_drop_bot(id);
+        // Its browser profile goes with it: no sign-in of the bot's is kept.
+        if trek {
+            crate::panels::browser::remove_bot_profile(id);
+        }
         self.gateway_forget(id);
         self.bots_save();
         self.bots.logs.remove(id);

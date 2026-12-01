@@ -657,6 +657,33 @@ pub fn chat(
     }
 }
 
+/// The browser profile of Trek bot `bot_id`, as WebKit names a data store: 16 bytes, its id's
+/// own when it's Trek's hex (every bot's is), else a hash of it. Its sign-ins and cookies are
+/// kept apart from the user's and every other bot's.
+pub fn browser_profile(bot_id: &str) -> [u8; 16] {
+    if let Ok(u) = uuid::Uuid::parse_str(bot_id) {
+        return *u.as_bytes();
+    }
+    let mut out = [0u8; 16];
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for (i, b) in bot_id.bytes().chain(bot_id.bytes().rev()).enumerate() {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x0100_0000_01b3);
+        out[i % 16] ^= (h >> 24) as u8;
+    }
+    out
+}
+
+/// The folder a bot's browser profile keeps its data in, where the platform's browser keeps it
+/// in a folder (WebView2, WebKitGTK), under `base`: by the bot's id alone.
+pub fn browser_profile_dir(base: &std::path::Path, bot_id: &str) -> std::path::PathBuf {
+    let safe: String = bot_id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect();
+    base.join("bot-profiles").join(safe)
+}
+
 /// The keychain account a bot's credential is saved under (the bot's own, never shared).
 pub fn secret_account(bot_id: &str) -> String {
     format!("bot:{bot_id}")
@@ -744,6 +771,21 @@ pub(crate) fn status_error(r: &http::Response, said: Option<String>) -> Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_bot_has_a_browser_profile_of_its_own_that_stays_put() {
+        let a = Bot::new(Platform::Trek, "A");
+        let b = Bot::new(Platform::Trek, "B");
+        assert_eq!(browser_profile(&a.id), browser_profile(&a.id));
+        assert_ne!(browser_profile(&a.id), browser_profile(&b.id));
+        // An id that isn't Trek's hex still gets one, and a different one.
+        assert_ne!(browser_profile("x"), browser_profile("y"));
+        let base = std::path::Path::new("/data");
+        assert_eq!(
+            browser_profile_dir(base, "../ab"),
+            base.join("bot-profiles").join("ab")
+        );
+    }
 
     #[test]
     fn a_credential_never_prints_its_secret() {

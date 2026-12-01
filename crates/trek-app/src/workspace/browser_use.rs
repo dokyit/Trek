@@ -111,7 +111,7 @@ impl Workspace {
         let follow = self.settings.tools.browser_follow
             && self.mode == Mode::Agents
             && self.in_main(&call.thread);
-        let agent = AgentCall::new(
+        let mut agent = AgentCall::new(
             call.thread.clone(),
             if thread.title.trim().is_empty() {
                 "A thread".to_string()
@@ -125,6 +125,8 @@ impl Workspace {
             follow,
             call.reply,
         );
+        // A Trek bot's thread browses in its own profile: its sign-ins are its own.
+        agent.profile = self.bot_of_thread(&call.thread);
         cx.emit(WorkspaceEvent::BrowserUse(std::rc::Rc::new(
             std::cell::RefCell::new(Some(agent)),
         )));

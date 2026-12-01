@@ -72,6 +72,10 @@ pub struct KeptTab {
     /// being idle or for memory pressure.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub keep_awake: bool,
+    /// The browser profile it's in: a Trek bot's id, whose sign-ins are its own (none: the
+    /// user's own profile).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
 }
 
 impl Default for KeptTab {
@@ -82,6 +86,7 @@ impl Default for KeptTab {
             zoom: 1.0,
             history: None,
             keep_awake: false,
+            profile: None,
         }
     }
 }
@@ -329,6 +334,7 @@ mod tests {
                     zoom: 1.25,
                     history: Some(clean_webkit_history(GET_THEN_GET).unwrap()),
                     keep_awake: true,
+                    profile: Some("0123456789abcdef0123456789abcdef".into()),
                     ..tab("http://127.0.0.1:8765/b.html")
                 },
                 tab("https://example.com/"),

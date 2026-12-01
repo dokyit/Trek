@@ -1798,6 +1798,9 @@ pub enum WorkspaceEvent {
     },
     /// An agent's browser tool call, for the main window's Browser to take (`browser_use`).
     BrowserUse(crate::panels::browser::AgentCallSlot),
+    /// Show a Trek bot's browser profile in the main window's Browser: its newest tab, or a
+    /// new one to sign in for it (Bots › the bot's Browser button).
+    BotBrowser(String),
     /// An agent's iPhone tool call, for the main window's iPhone tool.
     PhoneUse(phone_use::PhoneCallSlot),
     /// A Link purchase's card or Pay Token, for the main window's Browser to fill.

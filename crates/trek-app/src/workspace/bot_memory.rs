@@ -58,7 +58,7 @@ impl Workspace {
     }
 
     /// The Trek bot whose thread (its own, or its thread in a group) `thread` is.
-    fn bot_of_thread(&self, thread: &str) -> Option<String> {
+    pub(crate) fn bot_of_thread(&self, thread: &str) -> Option<String> {
         self.bots
             .bots
             .iter()
