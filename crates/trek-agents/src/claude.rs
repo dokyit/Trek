@@ -505,6 +505,61 @@ pub(crate) fn forces_tool_search(
     !set(TOOL_SEARCH_VAR) && !OTHER_HOST_VARS.iter().any(|name| set(name))
 }
 
+/// The variable that sets Claude Code's auto-compact window, in tokens: it compacts a little
+/// below it (`crate::CLAUDE_COMPACT_RESERVE`), on a model whose own window is larger too, and
+/// reports it as the window (`get_context_usage`'s `maxTokens`; checked against 2.1.335, where
+/// 400000 on a 1M model answers `maxTokens` 400000 and `autoCompactThreshold` 367000). A
+/// larger value than the model's window changes nothing.
+pub(crate) const COMPACT_WINDOW_VAR: &str = "CLAUDE_CODE_AUTO_COMPACT_WINDOW";
+/// The user's own ways to say where Claude Code compacts: the variable above and the
+/// percentage one, in the environment or a settings file's `env`, and the `autoCompactWindow`
+/// setting (top-level, or per model, where `/autocompact` saves it).
+const COMPACT_VARS: &[&str] = &[COMPACT_WINDOW_VAR, "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"];
+const COMPACT_SETTING: &str = "autoCompactWindow";
+/// The smallest window Claude Code takes; a smaller one it reads as this.
+const COMPACT_WINDOW_MIN: u64 = 100_000;
+
+/// Whether `v` has `key` anywhere in it.
+fn has_key(v: &Value, key: &str) -> bool {
+    match v {
+        Value::Object(map) => map.iter().any(|(k, v)| k == key || has_key(v, key)),
+        Value::Array(items) => items.iter().any(|v| has_key(v, key)),
+        _ => false,
+    }
+}
+
+/// What Trek sets `COMPACT_WINDOW_VAR` to for a session that's to compact near `at` tokens
+/// (`SessionConfig::compact_claude_at`): nothing when that's off, or when the user chose for
+/// themselves, in the environment (`var`) or in any of the `settings` file texts Claude Code
+/// reads. Theirs wins untouched.
+pub(crate) fn compact_window(
+    at: Option<u64>,
+    var: &dyn Fn(&str) -> Option<String>,
+    settings: &[String],
+) -> Option<String> {
+    let at = at?;
+    let settings: Vec<Value> = settings
+        .iter()
+        .filter_map(|text| serde_json::from_str(text).ok())
+        .collect();
+    let theirs = COMPACT_VARS.iter().any(|name| {
+        var(name).is_some_and(|v| !v.trim().is_empty())
+            || settings.iter().any(|s| !s["env"][*name].is_null())
+    }) || settings.iter().any(|s| has_key(s, COMPACT_SETTING));
+    (!theirs).then(|| at.max(COMPACT_WINDOW_MIN).to_string())
+}
+
+/// `compact_window` for a session in `cwd`, from this process's environment and the settings
+/// files on disk: for Claude Code itself, and for an ACP agent, which may be built on it.
+pub(crate) fn compact_window_for(cwd: &Path, at: Option<u64>) -> Option<String> {
+    at?;
+    let settings: Vec<String> = settings_files(cwd)
+        .iter()
+        .filter_map(|f| std::fs::read_to_string(f).ok())
+        .collect();
+    compact_window(at, &|name| std::env::var(name).ok(), &settings)
+}
+
 /// `ANTHROPIC_BASE_URL` set to Anthropic's own API, which is no other host.
 fn anthropic_url(name: &str, value: &str) -> bool {
     name == "ANTHROPIC_BASE_URL"
@@ -595,6 +650,13 @@ fn cli_args(config: &SessionConfig) -> Vec<String> {
     }
     if !config.claude_extra_tools {
         denied.extend(LEFT_OUT_TOOLS);
+    }
+    // Handed Trek's computer use, the session lists no skill named `computer-use`: one another
+    // agent app left in the user's folders sends the model to that app's CLI instead (and
+    // Claude's own is for the desktop app's tools, which aren't here). For this session only;
+    // the user's files and settings stay as they are.
+    if crate::has_computer_use(&config.mcp_servers) {
+        settings.insert("skillOverrides".into(), json!({ "computer-use": "off" }));
     }
     if !denied.is_empty() {
         flag(&mut args, "--disallowedTools", &denied.join(","));
@@ -749,6 +811,13 @@ impl Cli {
             .collect();
         if forces_tool_search(&|name| std::env::var(name).ok(), &settings) {
             cmd.env(TOOL_SEARCH_VAR, "true");
+        }
+        if let Some(window) = compact_window(
+            config.compact_claude_at,
+            &|name| std::env::var(name).ok(),
+            &settings,
+        ) {
+            cmd.env(COMPACT_WINDOW_VAR, window);
         }
         crate::sign_in_as_account(&mut cmd);
         let mut child = crate::spawn_group(&mut cmd).context("failed to start claude")?;
@@ -1776,7 +1845,7 @@ pub async fn run(
                         context_requests.insert(c["request_id"].as_str().unwrap_or_default().to_string());
                         write_line(&mut cli.stdin, &c).await?;
                     } else if context_requests.remove(id) {
-                        if let Some(ev) = context_event(r) {
+                        for ev in context_events(r) {
                             if events.send(ev).await.is_err() {
                                 return Ok(());
                             }
@@ -1971,16 +2040,25 @@ pub(crate) fn account_billing(account: &Value) -> Option<Billing> {
     }
 }
 
-/// `Context` from a `get_context_usage` control response (`{subtype, request_id, response}`).
-fn context_event(r: &Value) -> Option<AgentEvent> {
-    if r["subtype"] != "success" {
-        return None;
-    }
+/// `Context` from a `get_context_usage` control response (`{subtype, request_id, response}`),
+/// then where Claude Code says it compacts by itself (`CompactsAt`; none with auto-compact off).
+/// `maxTokens` is the window it works in: its auto-compact window where that's the smaller.
+fn context_events(r: &Value) -> Vec<AgentEvent> {
     let body = &r["response"];
-    Some(AgentEvent::Context {
-        used: body["totalTokens"].as_u64()?,
-        window: body["maxTokens"].as_u64()?,
-    })
+    let (Some(used), Some(window)) = (body["totalTokens"].as_u64(), body["maxTokens"].as_u64())
+    else {
+        return vec![];
+    };
+    if r["subtype"] != "success" {
+        return vec![];
+    }
+    let compacts_at = body["autoCompactThreshold"]
+        .as_u64()
+        .filter(|_| body["isAutoCompactEnabled"] != false);
+    vec![
+        AgentEvent::Context { used, window },
+        AgentEvent::CompactsAt(compacts_at),
+    ]
 }
 
 /// A temp file removed on drop. Only its owner can read it (it can hold a socket token), and
@@ -2666,16 +2744,115 @@ mod tests {
     fn context_usage_response_becomes_context_event() {
         let r = json!({"subtype":"success","request_id":"trek-2","response":{"totalTokens":15568,"maxTokens":1000000,"percentage":2}});
         assert_eq!(
-            context_event(&r),
-            Some(AgentEvent::Context {
-                used: 15568,
-                window: 1_000_000
-            })
+            context_events(&r),
+            vec![
+                AgentEvent::Context {
+                    used: 15568,
+                    window: 1_000_000
+                },
+                AgentEvent::CompactsAt(None),
+            ]
         );
         assert_eq!(
-            context_event(&json!({"subtype":"error","request_id":"x","error":"nope"})),
-            None
+            context_events(&json!({"subtype":"error","request_id":"x","error":"nope"})),
+            vec![]
         );
+        // As 2.1.335 answers with `CLAUDE_CODE_AUTO_COMPACT_WINDOW=400000` on a 1M model: the
+        // window is the auto-compact one, and it says where it compacts.
+        let held = json!({"subtype":"success","request_id":"trek-3","response":{"totalTokens":14897,"maxTokens":400000,"rawMaxTokens":400000,"autoCompactThreshold":367000,"isAutoCompactEnabled":true}});
+        assert_eq!(
+            context_events(&held),
+            vec![
+                AgentEvent::Context {
+                    used: 14897,
+                    window: 400_000
+                },
+                AgentEvent::CompactsAt(Some(367_000)),
+            ]
+        );
+        // With auto-compact turned off there's nothing to count down to.
+        let off = json!({"subtype":"success","request_id":"trek-4","response":{"totalTokens":1,"maxTokens":200000,"autoCompactThreshold":167000,"isAutoCompactEnabled":false}});
+        assert_eq!(context_events(&off)[1], AgentEvent::CompactsAt(None));
+    }
+
+    /// Trek asks Claude Code to compact near 400K unless the user said where themselves: in
+    /// the environment, in a settings file's `env`, or with `autoCompactWindow` (which
+    /// `/autocompact` saves, per model too). Off in Trek's settings, nothing is set.
+    #[test]
+    fn the_compact_window_is_set_unless_the_user_chose_their_own() {
+        let none = |_: &str| None;
+        let at = Some(400_000);
+        assert_eq!(compact_window(at, &none, &[]), Some("400000".into()));
+        assert_eq!(
+            compact_window(
+                at,
+                &none,
+                &["not json".into(), r#"{"env":{"FOO":"1"}}"#.into()]
+            ),
+            Some("400000".into())
+        );
+        // Off in Trek.
+        assert_eq!(compact_window(None, &none, &[]), None);
+        // Claude Code takes nothing under 100K.
+        assert_eq!(
+            compact_window(Some(50_000), &none, &[]),
+            Some("100000".into())
+        );
+        // The user's own value wins, wherever it is.
+        let env = |name: &str| (name == COMPACT_WINDOW_VAR).then(|| "200k".to_string());
+        assert_eq!(compact_window(at, &env, &[]), None);
+        let pct =
+            |name: &str| (name == "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE").then(|| "70".to_string());
+        assert_eq!(compact_window(at, &pct, &[]), None);
+        for theirs in [
+            r#"{"env":{"CLAUDE_CODE_AUTO_COMPACT_WINDOW":"600000"}}"#,
+            r#"{"env":{"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE":80}}"#,
+            r#"{"autoCompactWindow":250000}"#,
+            r#"{"modelOverrides":{"claude-opus-5-5":{"autoCompactWindow":"auto"}}}"#,
+        ] {
+            assert_eq!(
+                compact_window(at, &none, &[theirs.into()]),
+                None,
+                "{theirs}"
+            );
+        }
+        // An empty variable is no choice.
+        let empty = |name: &str| (name == COMPACT_WINDOW_VAR).then(String::new);
+        assert_eq!(compact_window(at, &empty, &[]), Some("400000".into()));
+    }
+
+    /// A session handed Trek's computer use lists no `computer-use` skill of another app's; one
+    /// without it keeps its skills as they are.
+    #[test]
+    fn computer_use_hides_another_apps_computer_use_skill() {
+        let settings = |config: &SessionConfig| -> Option<Value> {
+            let args = cli_args(config);
+            let at = args.iter().position(|a| a == "--settings")?;
+            serde_json::from_str(&args[at + 1]).ok()
+        };
+        let with = SessionConfig {
+            mcp_servers: vec![crate::McpServer::stdio(
+                crate::COMPUTER_SERVER,
+                "trek-mcp",
+                vec!["computer".into()],
+                vec![],
+            )],
+            ..config()
+        };
+        assert_eq!(
+            settings(&with).unwrap()["skillOverrides"],
+            json!({ "computer-use": "off" })
+        );
+        let without = SessionConfig {
+            mcp_servers: vec![crate::McpServer::stdio(
+                "trek-browser",
+                "trek-mcp",
+                vec![],
+                vec![],
+            )],
+            ..config()
+        };
+        assert!(settings(&without).is_none_or(|s| s.get("skillOverrides").is_none()));
     }
 
     #[test]
@@ -3304,6 +3481,7 @@ mod tests {
             instructions: None,
             read_dirs: vec![],
             claude_extra_tools: false,
+            compact_claude_at: None,
             script: false,
             transcript: None,
         }
@@ -3551,6 +3729,7 @@ mod tests {
         let dirs = cli_args(&SessionConfig {
             read_dirs: vec![guides.clone(), "/no/such/dir".into()],
             claude_extra_tools: false,
+            compact_claude_at: None,
             script: false,
             ..config()
         });
@@ -3684,6 +3863,7 @@ mod tests {
             read_only: true,
             read_dirs: vec![guides.clone()],
             claude_extra_tools: false,
+            compact_claude_at: None,
             script: false,
             ..config()
         })

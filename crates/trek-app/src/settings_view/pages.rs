@@ -472,6 +472,24 @@ impl SettingsView {
                         cx,
                     ),
                     Self::row(
+                        "Compact Claude's context at",
+                        "Claude models summarize the conversation when it nears this many tokens, on 1M-context models too. Off leaves it to the agent, and a window you set in Claude Code yourself wins. New sessions use it.",
+                        ui::segmented(
+                            "compact-claude-at",
+                            vec![
+                                (0u64, "Off"),
+                                (200_000, "200K"),
+                                (400_000, "400K"),
+                                (600_000, "600K"),
+                                (800_000, "800K"),
+                            ],
+                            s.general.compact_claude_at,
+                            self.setter(|s, v| s.general.compact_claude_at = v),
+                            cx,
+                        ),
+                        cx,
+                    ),
+                    Self::row(
                         "When a usage limit is reached",
                         match s.general.on_usage_limit {
                             OnUsageLimit::Ask => {

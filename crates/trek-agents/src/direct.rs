@@ -540,6 +540,13 @@ async fn transcript_tool(name: &str, args_json: &str, path: &Path) -> (String, b
 /// Past this share of the model's context window, the next request starts a fresh context.
 const CONTINUE_AT: f64 = 0.85;
 
+/// How many tokens the context holds when the loop goes on in a fresh one: `CONTINUE_AT` of
+/// `window`, or, for a Claude model held to an auto-compact window, where that compacts
+/// (`compacts_at`).
+fn continue_at(window: u64, compacts_at: Option<u64>) -> f64 {
+    compacts_at.map_or(CONTINUE_AT * window as f64, |at| at as f64)
+}
+
 /// What a fresh context's first user message says when it starts mid-answer.
 const CONTINUE_MESSAGE: &str = "Your context was full, so it was started fresh: the system prompt says where things stand. Carry on with the current request from there.";
 
@@ -1014,6 +1021,8 @@ async fn session(
     // How full the context is: tokens in it at the last usage report, and `history`'s length
     // then (what came after is estimated).
     let mut used: Option<(u64, usize)> = None;
+    // Where the model compacts, as last reported (`AgentEvent::CompactsAt`).
+    let mut told_compacts_at: Option<Option<u64>> = None;
     let mut trail = Trail::default();
 
     loop {
@@ -1084,6 +1093,22 @@ async fn session(
                             quirks_model.clone_from(&model);
                         }
                         let (window, caps) = facts.of(provider.id, options.context_window, &model);
+                        // A Claude model compacts where the user's setting says, as Claude Code
+                        // does: its window counts as no larger, and going on afresh comes at the
+                        // same distance below it.
+                        let capped = crate::claude_window(
+                            provider.id,
+                            &model,
+                            window,
+                            config.compact_claude_at,
+                        );
+                        let compacts_at = (capped < window)
+                            .then(|| capped.saturating_sub(crate::CLAUDE_COMPACT_RESERVE));
+                        let window = capped;
+                        if told_compacts_at != Some(compacts_at) {
+                            told_compacts_at = Some(compacts_at);
+                            events.send(AgentEvent::CompactsAt(compacts_at)).await?;
+                        }
                         let estimate_now =
                             |history: &[Value], tools: &[Value], system: &str, used| match used {
                                 Some((tokens, at)) if at <= history.len() => {
@@ -1110,7 +1135,7 @@ async fn session(
                         let fresh_floor = estimate_tokens_of(&base_system, &tools) + 2_000;
                         if force_fresh
                             || (history.len() > 1
-                                && estimate as f64 > CONTINUE_AT * window as f64
+                                && estimate as f64 > continue_at(window, compacts_at)
                                 && fresh_floor < window / 2)
                         {
                             let mut notes = None;
@@ -6523,6 +6548,7 @@ mod tests {
             instructions: None,
             read_dirs: vec![],
             claude_extra_tools: false,
+            compact_claude_at: None,
             script: false,
             transcript: None,
         };
@@ -7448,6 +7474,7 @@ mod tests {
                 instructions: None,
                 read_dirs: vec![],
                 claude_extra_tools: false,
+                compact_claude_at: None,
                 script: false,
                 transcript: None,
             };
@@ -8287,6 +8314,18 @@ mod tests {
         for path in [".gitignore", ".github/workflows/ci.yml", "src/.gitkeep"] {
             assert!(!edit_permission("write_file", HandHolding::Auto, path, &cwd, &none).0);
         }
+    }
+
+    /// A Claude model held to an auto-compact window goes on in a fresh context where Claude
+    /// Code would compact (the window less its reserve); any other at `CONTINUE_AT` of its own.
+    #[test]
+    fn a_claude_model_goes_on_afresh_where_it_is_to_compact() {
+        let window = crate::claude_window("anthropic", "claude-opus-5-5", 1_000_000, Some(400_000));
+        let at = window.saturating_sub(crate::CLAUDE_COMPACT_RESERVE);
+        assert_eq!((window, at), (400_000, 367_000));
+        assert_eq!(continue_at(window, Some(at)), 367_000.);
+        assert_eq!(continue_at(1_000_000, None), 850_000.);
+        assert_eq!(continue_at(200_000, None), 170_000.);
     }
 
     /// At Auto, only the servers of Trek's that ask the user themselves go unasked: computer
@@ -12056,6 +12095,7 @@ print(`line 2: ${text}; lines: ${stdout.trim()}; exit ${exit_code}`);
             instructions: None,
             read_dirs: vec![],
             claude_extra_tools: false,
+            compact_claude_at: None,
             script: false,
             transcript: None,
         };

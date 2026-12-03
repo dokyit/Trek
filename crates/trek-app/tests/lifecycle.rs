@@ -764,6 +764,7 @@ fn the_warm_draft_session_is_dropped_once_idle() {
                 instructions: None,
                 read_dirs: vec![],
                 claude_extra_tools: false,
+                compact_claude_at: None,
                 script: false,
                 transcript: None,
             };

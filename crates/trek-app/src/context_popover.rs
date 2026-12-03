@@ -42,9 +42,21 @@ const BAR: f32 = 8.;
 pub const QUIET: f32 = 0.2;
 /// From this share the ring says how much is used.
 pub const NEAR: f32 = 0.6;
-/// What the agent keeps of the window so compacting has room: a thirtieth, as an estimate — no
-/// agent reports its reserve, so the card says it's one.
+/// What the agent keeps of the window so compacting has room: a thirtieth, as an estimate, for
+/// an agent that doesn't say where it compacts (`reserve`).
 const RESERVE: f64 = 1. / 30.;
+
+/// What the agent keeps free of `window` so compacting has room, with `used` in it: the rest
+/// above where it says it compacts by itself (`compacts_at`: Claude Code, at 367K of the 400K
+/// window Trek starts it with), else `RESERVE` of the window. Never more than is still free:
+/// what's left below it is "until auto-compact".
+fn reserve(used: u64, window: u64, compacts_at: Option<u64>) -> u64 {
+    let kept = match compacts_at {
+        Some(at) if at <= window => window - at,
+        _ => (window as f64 * RESERVE) as u64,
+    };
+    kept.min(window.saturating_sub(used))
+}
 /// How long the messages column takes to fold up once a compaction lands.
 const COLLAPSE: Duration = Duration::from_millis(1_100);
 /// How long the pointer rests on the ring before its tooltip fades in.
@@ -606,10 +618,11 @@ impl Card {
     ) -> Card {
         let window = window.max(1);
         let used = used.min(window);
-        let reserved = ((window as f64 * RESERVE) as u64).min(window.saturating_sub(used));
-        let free = window - used - reserved;
         let id = thread.map(|t| t.id.as_str());
         let live = id.and_then(|id| ws.live.get(id));
+        let compacts_at = live.and_then(|l| l.compacts_at);
+        let reserved = reserve(used, window, compacts_at);
+        let free = window - used - reserved;
         let (messages, transcript_tokens) = live.map(|l| transcript(&l.items)).unwrap_or((0, 0));
         let skills: Vec<String> = thread
             .map(|t| {
@@ -741,7 +754,12 @@ impl Card {
             tokens: reserved,
             share: share(reserved),
             detail: vec![("Kept free so compacting has room to run".into(), None)],
-            note: Some("Estimated: no agent reports its reserve.".into()),
+            note: Some(match compacts_at {
+                Some(at) if at <= window => {
+                    format!("The agent compacts at {} tokens.", fmt_tokens(at))
+                }
+                _ => "Estimated: this agent doesn't report its reserve.".into(),
+            }),
         });
         Card {
             used,
@@ -1841,9 +1859,31 @@ fn tokens_of_len(chars: usize) -> u64 {
 mod tests {
     use super::{
         MCP_SERVER_TOKENS, SKILL_TOKENS, SYSTEM_TOKENS, Split, day_clock, fmt_round, fmt_tokens,
-        split, transcript,
+        reserve, split, transcript,
     };
     use trek_core::store::Item;
+
+    /// "Until auto-compact" is what's free below the reserve: counted to where the agent says
+    /// it compacts, or to a thirtieth below the window's end for one that doesn't say.
+    #[test]
+    fn until_auto_compact_counts_down_to_where_the_agent_compacts() {
+        let until = |used: u64, window: u64, at| window - used - reserve(used, window, at);
+        // Claude Code started with a 400K auto-compact window reports that as its window, and
+        // 367K as where it compacts.
+        assert_eq!(until(15_000, 400_000, Some(367_000)), 352_000);
+        assert_eq!(fmt_round(until(15_000, 400_000, Some(367_000))), "352k");
+        assert_eq!(until(367_000, 400_000, Some(367_000)), 0);
+        // Past it (a turn in flight), nothing is left, and nothing goes negative.
+        assert_eq!(until(390_000, 400_000, Some(367_000)), 0);
+        assert_eq!(reserve(390_000, 400_000, Some(367_000)), 10_000);
+        // A model whose own window is the smaller keeps its own.
+        assert_eq!(until(50_000, 200_000, Some(167_000)), 117_000);
+        // An agent that doesn't say: the estimate, as before.
+        assert_eq!(reserve(0, 300_000, None), 10_000);
+        assert_eq!(until(100_000, 300_000, None), 190_000);
+        // A threshold above the window means nothing here.
+        assert_eq!(reserve(0, 300_000, Some(900_000)), 10_000);
+    }
 
     #[test]
     fn a_transcript_longer_than_the_window_leaves_the_configured_parts_their_share() {

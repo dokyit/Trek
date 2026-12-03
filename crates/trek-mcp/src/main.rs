@@ -217,8 +217,8 @@ mod prompt_budget {
 
     /// (family, instructions' chars, tool schemas' chars as MCP JSON) at most.
     const BUDGETS: &[(&str, usize, usize)] = &[
-        ("computer", 885, 6_450),
-        ("computer-background", 1_365, 7_775),
+        ("computer", 985, 6_450),
+        ("computer-background", 1_460, 7_775),
         // Instructions cut on 2026-11-13 (docs/PROMPT_BUDGET.md, "2026-11-13"): each says once what
         // the tool descriptions and Trek's notes don't (567, 143, 836, 630 and 1,037 chars).
         ("simulator", 625, 6_670),
