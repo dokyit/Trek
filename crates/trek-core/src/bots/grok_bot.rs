@@ -1,14 +1,12 @@
-//! Grok Bot (xAI's always-on bots on grok.com and X). It has no API to list bots, message them or
-//! read what they say. What it does document (https://docs.x.ai/grok-bot/skills-routines-and-automations)
-//! is a webhook trigger on a routine: the routine shows a "POST to" URL and a key, and a POST
-//! with `Authorization: Bearer <key>` (and optionally a JSON body, which the bot gets with the
-//! routine's instruction) starts a run. A 200 means a run started, not that it finished; no
-//! result comes back. And a deep link opens a bot's chat with a message typed in but not sent
-//! (https://docs.x.ai/grok-bot/deep-links).
+//! Grok Bot (xAI's always-on bots on grok.com and X). What it documents for other programs
+//! (https://docs.x.ai/grok-bot/skills-routines-and-automations) is a webhook trigger on a
+//! routine: the routine shows a "POST to" URL and a key, and a POST with
+//! `Authorization: Bearer <key>` and a JSON body, which the bot gets with the routine's
+//! instruction, starts a run. A 200 means a run started; the answer shows in Grok Bot. And a
+//! deep link opens a bot's chat there (https://docs.x.ai/grok-bot/deep-links).
 //!
-//! So a Grok Bot here is one routine: Run now posts to its webhook, and Open in Grok Bot opens
-//! the app with what the user typed, for them to send there. Nothing is sent to the bot by Trek
-//! itself except a run the user asked for.
+//! So a Grok Bot here is one routine: Run now starts it, and what the user types starts it with
+//! that as a note. Nothing is sent to the bot by Trek itself except a run the user asked for.
 
 use super::http::{Request, Transport};
 use super::{
@@ -18,11 +16,11 @@ use serde_json::json;
 use std::sync::Arc;
 
 pub const CAPABILITIES: Capabilities = Capabilities {
-    list: Can::No("Grok Bot has no API to list your bots: add each routine by its webhook."),
-    threads: Can::No("Grok Bot has no API to message a bot: open it in Grok Bot instead."),
-    history: Can::No("Grok Bot has no API to read what a bot said."),
-    attachments: Can::No("Grok Bot's webhooks take no files."),
-    incoming: Can::No("A routine's webhook sends no result back."),
+    list: Can::No("A routine is added by its webhook."),
+    threads: Can::No("A routine has one run at a time."),
+    history: Can::No("A run's answer shows in Grok Bot."),
+    attachments: Can::No("A run takes a note, as text."),
+    incoming: Can::No("A run's answer shows in Grok Bot."),
     edit_name: Can::Yes,
     edit_instructions: Can::No(
         "A routine's instruction is changed by asking the bot, in Grok Bot.",
@@ -90,11 +88,28 @@ impl Provider for GrokBot {
         })
     }
 
-    fn send(&self, _credential: Credential, _bot: Bot, _turn: Turn) -> Fut<Sent> {
-        Box::pin(async {
-            Err(Error::Unsupported(
-                "Grok Bot has no API to message a bot: open it in Grok Bot instead.",
-            ))
+    /// What the user typed starts a run with it as the run's note.
+    fn send(&self, credential: Credential, bot: Bot, turn: Turn) -> Fut<Sent> {
+        let t = self.transport.clone();
+        Box::pin(async move {
+            let note = turn.text.trim().to_string();
+            if note.is_empty() {
+                return Err(Error::Other("Write the note to run it with.".into()));
+            }
+            start(&t, &credential, &bot, &note).await?;
+            let at = crate::store::now_ms();
+            Ok(Sent {
+                conversation: RUNS.into(),
+                messages: vec![super::Message {
+                    id: format!("run-{at}"),
+                    conversation: RUNS.into(),
+                    author: super::Author::You,
+                    text: note,
+                    at,
+                    attachments: vec![],
+                }],
+                cursor: None,
+            })
         })
     }
 
@@ -124,30 +139,43 @@ impl Provider for GrokBot {
                     "Pausing a routine is in Grok Bot's app only.",
                 ));
             }
-            let url = check_url(bot.endpoint.as_deref().unwrap_or_default())?;
-            let body = json!({"source": "Trek", "note": "Run now, from Trek"});
-            let r = t
-                .send(Request::post_json(url, &body).bearer(credential.secret.trim()))
-                .await?;
-            if r.status == 200 {
-                return Ok(());
-            }
-            let said = String::from_utf8_lossy(&r.body).to_string();
-            Err(match r.status {
-                401 | 403 => Error::Credential("Grok Bot refused the routine's key.".into()),
-                429 => Error::Limited(r.retry_after.unwrap_or(60)),
-                _ => Error::Other(format!(
-                    "Grok Bot didn't start a run (HTTP {}){}",
-                    r.status,
-                    if said.trim().is_empty() {
-                        String::new()
-                    } else {
-                        format!(": {}", super::clip(&said))
-                    }
-                )),
-            })
+            start(&t, &credential, &bot, "Run now, from Trek").await
         })
     }
+}
+
+/// The one conversation a routine has here: its runs.
+const RUNS: &str = "runs";
+
+/// Start the routine's run, with `note` for the bot to read beside its instruction.
+async fn start(
+    t: &Arc<dyn Transport>,
+    credential: &Credential,
+    bot: &Bot,
+    note: &str,
+) -> super::Result<()> {
+    let url = check_url(bot.endpoint.as_deref().unwrap_or_default())?;
+    let body = json!({"source": "Trek", "note": note});
+    let r = t
+        .send(Request::post_json(url, &body).bearer(credential.secret.trim()))
+        .await?;
+    if r.status == 200 {
+        return Ok(());
+    }
+    let said = String::from_utf8_lossy(&r.body).to_string();
+    Err(match r.status {
+        401 | 403 => Error::Credential("Grok Bot refused the routine's key.".into()),
+        429 => Error::Limited(r.retry_after.unwrap_or(60)),
+        _ => Error::Other(format!(
+            "Grok Bot didn't start a run (HTTP {}){}",
+            r.status,
+            if said.trim().is_empty() {
+                String::new()
+            } else {
+                format!(": {}", super::clip(&said))
+            }
+        )),
+    })
 }
 
 #[cfg(test)]
@@ -215,12 +243,30 @@ mod tests {
     }
 
     #[test]
-    fn messaging_is_unavailable_and_the_deep_link_only_fills_the_box() {
+    fn what_is_typed_starts_a_run_with_it_as_the_note() {
+        let rec = Recorded::new().on(Method::Post, "/hooks/routine/abc", 200, "");
+        let turn = Turn {
+            text: " Only the launch thread today ".into(),
+            ..Default::default()
+        };
+        let sent = run(GrokBot::new(rec.arc()).send(cred(), bot(), turn)).unwrap();
+        let asked = rec.last("/hooks/").unwrap();
+        assert_eq!(
+            asked.json().unwrap()["note"],
+            "Only the launch thread today"
+        );
+        assert_eq!(sent.messages.len(), 1);
+        assert_eq!(sent.messages[0].author, super::super::Author::You);
+        assert_eq!(sent.messages[0].text, "Only the launch thread today");
+        assert_eq!(sent.conversation, sent.messages[0].conversation);
+        // Nothing typed starts nothing.
         let rec = Recorded::new();
-        assert!(matches!(
-            run(GrokBot::new(rec.arc()).send(cred(), bot(), Turn::default())),
-            Err(Error::Unsupported(_))
-        ));
+        assert!(run(GrokBot::new(rec.arc()).send(cred(), bot(), Turn::default())).is_err());
+        assert!(rec.requests().is_empty());
+    }
+
+    #[test]
+    fn the_deep_link_opens_the_bots_chat() {
         assert_eq!(
             deep_link(Some("bot 1"), "Hi & bye"),
             "grokbot://app/v1/prompt?id=bot%201&text=Hi%20%26%20bye"

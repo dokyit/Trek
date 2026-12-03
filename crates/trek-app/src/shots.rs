@@ -370,6 +370,114 @@ fn self_contained() -> anyhow::Result<()> {
 #[cfg(windows)]
 static BANNERS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
+/// The demo's Telegram, in memory (`bots demo`).
+static TELEGRAM: Mutex<Option<trek_core::bots::fake::Telegram>> = Mutex::new(None);
+
+/// `bots tg <what>`: someone on the demo's Telegram.
+/// - `say <text>`: the paired person writes; `stranger <text>`: someone who isn't paired does.
+/// - `press <label>`: the paired person presses a button under the bot's newest message.
+/// - `file <path> [caption]`: they send a file (a picture as a photo).
+/// - `pair <name>`: someone new opens the pairing link and presses Start.
+/// - `fresh`: nobody is paired and nothing was said (the pairing card shows).
+/// - `down` / `up`: Telegram can't be reached / can again. `other`: another program reads the bot.
+/// - `dump <path>`: what the bot's chat with the paired person shows, written to a file.
+fn bots_telegram(
+    ws: &mut Workspace,
+    what: &str,
+    cx: &mut Context<Workspace>,
+) -> anyhow::Result<()> {
+    use crate::workspace::bot_gateway::DEMO_PERSON;
+    let guard = TELEGRAM.lock().unwrap();
+    let Some(tg) = guard.as_ref() else {
+        anyhow::bail!("bots tg: run `bots demo` first");
+    };
+    let (user, name) = DEMO_PERSON;
+    let bot = ws
+        .bots
+        .bots
+        .iter()
+        .find(|b| b.platform == trek_core::bots::Platform::Telegram)
+        .map(|b| b.id.clone())
+        .ok_or_else(|| anyhow::anyhow!("bots tg: no Telegram bot"))?;
+    let (verb, rest) = what.split_once(' ').unwrap_or((what, ""));
+    match verb {
+        "say" => {
+            tg.says(user, name, rest);
+        }
+        "stranger" => {
+            tg.says(7001, "Jo Park", rest);
+        }
+        "press" => {
+            tg.presses(user, name, rest)
+                .ok_or_else(|| anyhow::anyhow!("bots tg press: no button says {rest:?}"))?;
+        }
+        "file" => {
+            let (path, caption) = rest.split_once(' ').unwrap_or((rest, ""));
+            let bytes = std::fs::read(path)?;
+            let file = Path::new(path)
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_else(|| "file".into());
+            let photo = ["png", "jpg", "jpeg"]
+                .iter()
+                .any(|e| file.to_lowercase().ends_with(e));
+            tg.sends(user, name, &file, &bytes, caption, photo);
+        }
+        "pair" => {
+            let code = ws.bot_pair_code(&bot);
+            tg.says(7002, rest, &format!("/start {}", code.code));
+        }
+        "fresh" => {
+            let people: Vec<String> = ws
+                .bot(&bot)
+                .and_then(|b| b.link.as_ref())
+                .map(|l| l.people.iter().map(|p| p.user.clone()).collect())
+                .unwrap_or_default();
+            for p in people {
+                ws.bot_unpair(&bot, &p, cx);
+            }
+            ws.bot_forget_chats(&bot, cx);
+        }
+        "down" => tg.set_down(true),
+        "up" => tg.set_down(false),
+        "other" => tg.set_other_reader(true),
+        "dump" => {
+            let lines: Vec<String> = tg
+                .showing(&user.to_string())
+                .iter()
+                .map(|o| {
+                    let mut line = format!("[{}] {}", o.id, o.text);
+                    if let Some(f) = &o.file {
+                        line.push_str(&format!("  (file: {f})"));
+                    }
+                    for row in &o.buttons {
+                        for (label, _) in row {
+                            line.push_str(&format!("  [{label}]"));
+                        }
+                    }
+                    if o.edits > 0 {
+                        line.push_str(&format!("  (changed {} times)", o.edits));
+                    }
+                    line
+                })
+                .collect();
+            std::fs::write(
+                rest,
+                format!(
+                    "{}\n\nshown as writing {} times; commands: {:?}\n",
+                    lines.join("\n"),
+                    tg.typing(),
+                    tg.commands()
+                ),
+            )?;
+        }
+        other => {
+            anyhow::bail!("bots tg {other}: say|stranger|press|file|pair|fresh|down|up|other|dump")
+        }
+    }
+    Ok(())
+}
+
 /// The tags of the banners in Windows' notification center under Trek's app id.
 #[cfg(windows)]
 fn banner_tags() -> anyhow::Result<Vec<String>> {
@@ -4787,8 +4895,55 @@ fn run(ws: &Entity<Workspace>, verb: &str, arg: &str, cx: &mut App) -> anyhow::R
             ("route", "notes") => ws.navigate(Route::Notes, cx),
             ("route", "study") => ws.navigate(Route::Study, cx),
             ("route", "bots") => ws.open_bots(cx),
-            // `bots demo`: sample bots of every kind, none with a credential; `bots pick <n>`.
-            ("bots", "demo") => ws.bots_demo(cx),
+            // `bots demo`: sample bots of every kind, none with a real credential; `bots pick
+            // <n>`. Its Telegram bot lives on a Telegram in memory, answered by Quill, with one
+            // person paired: `bots tg …` is that person (and others) on their phone.
+            ("bots", "demo") => {
+                ws.bots_demo(cx);
+                *TELEGRAM.lock().unwrap() = ws.gateway_demo(cx);
+            }
+            ("bots", n) if n.starts_with("tg ") => bots_telegram(ws, n["tg ".len()..].trim(), cx)?,
+            // `bots connect-telegram <file>`: connect a real Telegram bot whose token is the
+            // file's contents, for a check against Telegram itself. The token is never on a
+            // command line or in a log; the isolated app keeps it in memory only.
+            ("bots", n) if n.starts_with("connect-telegram ") => {
+                let path = n["connect-telegram ".len()..].trim();
+                let secret = std::fs::read_to_string(path)?.trim().to_string();
+                anyhow::ensure!(
+                    !secret.is_empty(),
+                    "bots connect-telegram: the file is empty"
+                );
+                ws.bots_ensure(cx);
+                ws.bots_stand_in_clear(trek_core::bots::Platform::Telegram);
+                let check = ws.bot_validate(
+                    trek_core::bots::Platform::Telegram,
+                    secret.clone(),
+                    None,
+                    cx,
+                );
+                cx.spawn(async move |this, cx| {
+                    let account = check.await;
+                    let _ = this.update(cx, |ws, cx| match account {
+                        Ok(account) => {
+                            for remote in account.bots {
+                                if let Err(e) = ws.bot_add(
+                                    trek_core::bots::Platform::Telegram,
+                                    &secret,
+                                    None,
+                                    Some(remote),
+                                    "",
+                                    None,
+                                    cx,
+                                ) {
+                                    tracing::warn!("bots connect-telegram: {e}");
+                                }
+                            }
+                        }
+                        Err(e) => tracing::warn!("bots connect-telegram: {e}"),
+                    });
+                })
+                .detach();
+            }
             // `bots conflict`: the bot on screen is read by something else (Telegram's 409).
             ("bots", "conflict") => {
                 if let Some(id) = ws.bots.selected.clone() {

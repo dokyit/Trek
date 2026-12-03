@@ -46,7 +46,7 @@ pub struct BotsState {
     pub group: Option<String>,
     /// What each bot remembers, read once (`super::bot_memory`).
     pub(super) memories: std::cell::RefCell<HashMap<String, bots::memory::Memory>>,
-    logs: HashMap<String, Log>,
+    pub(super) logs: HashMap<String, Log>,
     /// The bot the page shows.
     pub selected: Option<String>,
     /// Counts picks from anywhere (a row, an alert, the shot driver): the page leaves Add bot
@@ -59,19 +59,21 @@ pub struct BotsState {
     /// External bots their platform says are at work (a Manus agent running).
     pub working: HashSet<String>,
     /// Conversations already alerted, by their newest message's time.
-    alerted: HashMap<(String, String), i64>,
+    pub(super) alerted: HashMap<(String, String), i64>,
     /// Waits to read each bot again after a rate limit, until ms.
-    held: HashMap<String, i64>,
+    pub(super) held: HashMap<String, i64>,
     loaded: bool,
     ticker: Option<Task<()>>,
     /// Ticks in flight, so a slow platform isn't asked twice at once.
-    polling: HashSet<String>,
+    pub(super) polling: HashSet<String>,
     /// Bots something else reads (Telegram's 409), by whether that's a webhook: Trek stops
     /// reading them until the user takes over.
     pub conflicts: HashMap<String, bool>,
     /// Trek bots' transcripts read from the store, by thread, with the thread's `updated_at`
     /// they were read at (a loaded thread's own are used as they are).
     transcripts: std::cell::RefCell<HashMap<String, (i64, Arc<Vec<Item>>)>>,
+    /// Chat apps as a way in to a Trek bot (`super::bot_gateway`).
+    pub gateway: super::bot_gateway::GatewayState,
 }
 
 impl BotsState {
@@ -100,6 +102,13 @@ impl Workspace {
         if !self.bots.loaded {
             self.bots.loaded = true;
             self.bots.bots = bots::store::load();
+            // A chat app's bot from before Trek's bots could answer for one: nobody is paired
+            // and the user answers, as they did, until they pick a bot on its page.
+            for b in self.bots.bots.iter_mut() {
+                if b.link.is_none() && bots::chat(b.platform, Http::shared()).is_some() {
+                    b.link = Some(Default::default());
+                }
+            }
             self.bots.groups = bots::group::load();
             for b in &self.bots.bots {
                 self.bots
@@ -131,11 +140,11 @@ impl Workspace {
         }
     }
 
-    fn bot_log_mut(&mut self, id: &str) -> &mut Log {
+    pub(super) fn bot_log_mut(&mut self, id: &str) -> &mut Log {
         self.bots.logs.entry(id.to_string()).or_default()
     }
 
-    fn bot_log_save(&self, id: &str) {
+    pub(super) fn bot_log_save(&self, id: &str) {
         if let Some(log) = self.bots.logs.get(id)
             && let Err(e) = bots::store::save_log(id, log)
         {
@@ -208,7 +217,16 @@ impl Workspace {
                 None => Status::Idle,
             };
         }
+        // A chat app's bot that a Trek bot answers is what its chats' threads are.
+        let chats: Vec<&String> = bot
+            .link
+            .iter()
+            .filter(|l| l.answers.is_some())
+            .flat_map(|l| l.threads.values())
+            .collect();
         if self.bots.errors.contains_key(&bot.id)
+            || self.bots.conflicts.contains_key(&bot.id)
+            || chats.iter().any(|id| needing.contains(*id))
             || self
                 .bots
                 .logs
@@ -217,7 +235,12 @@ impl Workspace {
         {
             return Status::NeedsYou;
         }
-        if self.bots.busy.contains(&bot.id) || self.bots.working.contains(&bot.id) {
+        if self.bots.busy.contains(&bot.id)
+            || self.bots.working.contains(&bot.id)
+            || chats
+                .iter()
+                .any(|id| self.thread_state(id) == super::ThreadState::Working)
+        {
             return Status::Working;
         }
         Status::Idle
@@ -330,7 +353,7 @@ impl Workspace {
             .count()
     }
 
-    fn credential(&self, bot: &Bot) -> Option<Credential> {
+    pub(super) fn credential(&self, bot: &Bot) -> Option<Credential> {
         let secret = bots::read_secret(&bot.id).unwrap_or_default();
         // A custom endpoint may need no token; every other platform's credential is required.
         if secret.is_empty() && bot.platform != Platform::Custom {
@@ -342,8 +365,8 @@ impl Workspace {
         })
     }
 
-    fn provider(platform: Platform) -> Option<Arc<dyn bots::Provider>> {
-        bots::provider(platform, Http::shared())
+    fn provider(&self, platform: Platform) -> Option<Arc<dyn bots::Provider>> {
+        bots::provider(platform, self.bots_transport(platform))
     }
 
     // ---------- adding ----------
@@ -356,7 +379,7 @@ impl Workspace {
         endpoint: Option<String>,
         cx: &mut Context<Self>,
     ) -> Task<bots::Result<Account>> {
-        let Some(p) = Self::provider(platform) else {
+        let Some(p) = self.provider(platform) else {
             return Task::ready(Err(bots::Error::Unsupported(
                 "Trek's own bots need no credential.",
             )));
@@ -404,6 +427,19 @@ impl Workspace {
         if let Some(m) = model.filter(|m| !m.trim().is_empty()) {
             bot.detail = m.trim().to_string();
             bot.config.model = Some(m.trim().to_string());
+        }
+        // A chat app's bot: who may reach it and who answers, nobody yet.
+        if bots::chat(platform, self.bots_transport(platform)).is_some() {
+            // The lead of Trek's bots answers for it, else the first: changed on its page.
+            let treks = || self.bots.bots.iter().filter(|b| b.trek.is_some());
+            let answers = treks()
+                .find(|b| b.trek.as_ref().is_some_and(|t| t.lead))
+                .or_else(|| treks().next())
+                .map(|b| b.id.clone());
+            bot.link = Some(bots::gateway::Link {
+                answers,
+                ..Default::default()
+            });
         }
         // Reading starts at once; if something else reads it, the first read says so
         // (`Error::Conflict`) and Trek stops until the user takes over.
@@ -484,6 +520,8 @@ impl Workspace {
     pub fn bot_remove(&mut self, id: &str, cx: &mut Context<Self>) {
         let _ = bots::store::remove(&mut self.bots.bots, id);
         self.groups_drop_bot(id);
+        self.gateway_forget(id);
+        self.bots_save();
         self.bots.logs.remove(id);
         self.bots.errors.remove(id);
         self.bots.conflicts.remove(id);
@@ -514,11 +552,18 @@ impl Workspace {
         };
         if bot.platform == Platform::Trek {
             // Its chat goes on in its newest thread (or the one named); the page shows the
-            // answer where it was asked.
+            // answer where it was asked. A chat app's thread goes on only when it's named: what
+            // is typed here isn't answered on someone's phone by surprise.
+            let chats = self.chat_threads();
             let newest = bot
                 .trek
                 .as_ref()
-                .and_then(|t| t.threads.iter().rev().find(|c| self.thread(c).is_some()))
+                .and_then(|t| {
+                    t.threads
+                        .iter()
+                        .rev()
+                        .find(|c| self.thread(c).is_some() && !chats.contains(*c))
+                })
                 .cloned();
             match conversation.filter(|c| self.thread(c).is_some()).or(newest) {
                 Some(thread) => {
@@ -554,7 +599,7 @@ impl Workspace {
             );
             return;
         };
-        let Some(p) = Self::provider(bot.platform) else {
+        let Some(p) = self.provider(bot.platform) else {
             return;
         };
         let log = self.bot_log_mut(id);
@@ -762,10 +807,28 @@ impl Workspace {
         routine: bool,
         cx: &mut Context<Self>,
     ) -> Option<String> {
+        self.bot_start_thread_briefed(id, ask, images, routine, "", cx)
+    }
+
+    /// `bot_start_thread`, with `brief` said after what the bot remembers (a chat app's thread
+    /// is told who writes and how to hand them a file).
+    pub(super) fn bot_start_thread_briefed(
+        &mut self,
+        id: &str,
+        ask: &str,
+        images: Vec<PathBuf>,
+        routine: bool,
+        brief: &str,
+        cx: &mut Context<Self>,
+    ) -> Option<String> {
         let bot = self.bot(id)?.clone();
         let trek = bot.trek.clone()?;
         let prefs = self.bot_thread_prefs(id, &trek, cx)?;
         let memory = self.bot_memory_brief(id);
+        let memory = match brief.is_empty() {
+            true => memory,
+            false => format!("{}\n\n{brief}", memory.trim_end()),
+        };
         let first = trek.first_message_remembering(&bot.name, &memory, ask);
         let title = format!("{}: {}", bot.name, trek_core::import_title(ask));
         let made = self.make_thread(
@@ -812,7 +875,7 @@ impl Workspace {
         let Some(bot) = self.bot(id).cloned() else {
             return;
         };
-        let Some(p) = Self::provider(bot.platform) else {
+        let Some(p) = self.provider(bot.platform) else {
             return;
         };
         let Some(credential) = self.credential(&bot) else {
@@ -884,7 +947,7 @@ impl Workspace {
             cx.notify();
             return Task::ready(Ok(()));
         }
-        let Some(p) = Self::provider(bot.platform) else {
+        let Some(p) = self.provider(bot.platform) else {
             return Task::ready(Err("No adapter for this platform.".into()));
         };
         let Some(credential) = self.credential(&bot) else {
@@ -954,7 +1017,7 @@ impl Workspace {
             }
             return;
         }
-        let Some(p) = Self::provider(bot.platform) else {
+        let Some(p) = self.provider(bot.platform) else {
             return;
         };
         let Some(credential) = self.credential(&bot) else {
@@ -983,6 +1046,7 @@ impl Workspace {
                             Control::RunNow => ws.bot_note(&id, "Started a run", false),
                             Control::TakeOver => {
                                 ws.bots.conflicts.remove(&id);
+                                ws.gateway_reset(&id);
                                 ws.bot_note(&id, "Took over reading it", false);
                                 ws.bot_poll(&id, cx);
                             }
@@ -1003,6 +1067,7 @@ impl Workspace {
         self.bots_save();
         self.bot_note(id, if paused { "Paused" } else { "Resumed" }, false);
         if !paused {
+            self.gateway_reset(id);
             self.bot_poll(id, cx);
         }
         cx.notify();
@@ -1056,12 +1121,14 @@ impl Workspace {
                     && b.platform != Platform::Trek
                     && b.platform.capabilities().incoming.yes()
                     && !self.bots.conflicts.contains_key(&b.id)
+                    && !self.gateway_refused(&b.id)
             })
             .map(|b| b.id.clone())
             .collect();
         for id in reading {
             self.bot_poll(&id, cx);
         }
+        self.gateway_ensure_watch(cx);
     }
 
     /// Read what came in for bot `id`.
@@ -1079,12 +1146,19 @@ impl Workspace {
         {
             return;
         }
-        let Some(p) = Self::provider(bot.platform) else {
+        let Some(p) = self.provider(bot.platform) else {
             return;
         };
         let Some(credential) = self.credential(&bot) else {
             return;
         };
+        // A chat app's bot is read by waiting there for the next message (`super::bot_gateway`).
+        if let Some(chat) = self.bot_chat(&bot) {
+            if !self.bots.conflicts.contains_key(id) && !self.gateway_refused(id) {
+                self.gateway_read(bot, chat, credential, cx);
+            }
+            return;
+        }
         self.bots.polling.insert(id.to_string());
         let fut = p.poll(credential, bot.clone(), bot.cursor.clone());
         let id = id.to_string();
@@ -1139,7 +1213,7 @@ impl Workspace {
 
     /// Someone's message waits on the user: Trek's alert, as a thread's (a banner, the sound, the
     /// phone), once per message, and not while that bot is on screen.
-    fn bot_alert_waiting(&mut self, id: &str, cx: &mut Context<Self>) {
+    pub(super) fn bot_alert_waiting(&mut self, id: &str, cx: &mut Context<Self>) {
         let Some(bot) = self.bot(id).cloned() else {
             return;
         };

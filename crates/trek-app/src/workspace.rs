@@ -4,6 +4,7 @@ pub mod accounts;
 mod added_agents;
 mod agent_updates;
 pub mod attention;
+pub mod bot_gateway;
 pub mod bot_groups;
 mod bot_memory;
 pub mod bots;
@@ -7408,6 +7409,8 @@ impl Workspace {
             }
             // A bot's turn in a group chat: its answer goes to the group.
             self.group_turn_ended(id, interrupted, paused, cx);
+            // A chat app's thread: its answer goes to the chat.
+            self.gateway_turn_ended(id, interrupted, paused, cx);
             self.verification_turn_ended(id, !interrupted && !paused, cx);
             if interrupted {
                 self.forget_wakes(id);

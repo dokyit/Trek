@@ -107,7 +107,9 @@ impl Default for Telegram {
 fn ok(result: Value) -> Result<Response, Unreachable> {
     Ok(Response {
         status: 200,
-        body: json!({"ok": true, "result": result}).to_string().into_bytes(),
+        body: json!({"ok": true, "result": result})
+            .to_string()
+            .into_bytes(),
         retry_after: None,
     })
 }
@@ -138,7 +140,11 @@ fn file_part(body: &[u8]) -> Option<(String, String, Vec<u8>)> {
     let mark = b"; filename=\"";
     let at = body.windows(mark.len()).position(|w| w == mark)?;
     let head = String::from_utf8_lossy(&body[..at]);
-    let field = head.rsplit("name=\"").next()?.trim_end_matches('"').to_string();
+    let field = head
+        .rsplit("name=\"")
+        .next()?
+        .trim_end_matches('"')
+        .to_string();
     let rest = &body[at + mark.len()..];
     let name_end = rest.iter().position(|b| *b == b'"')?;
     let name = String::from_utf8_lossy(&rest[..name_end]).to_string();
@@ -153,7 +159,18 @@ fn file_part(body: &[u8]) -> Option<(String, String, Vec<u8>)> {
 /// Whether Telegram would read `html`: only its own tags, each closed in order, and no stray `<`.
 fn html_reads(html: &str) -> bool {
     const TAGS: [&str; 13] = [
-        "b", "strong", "i", "em", "u", "ins", "s", "strike", "del", "code", "pre", "a",
+        "b",
+        "strong",
+        "i",
+        "em",
+        "u",
+        "ins",
+        "s",
+        "strike",
+        "del",
+        "code",
+        "pre",
+        "a",
         "blockquote",
     ];
     let mut stack: Vec<String> = vec![];
@@ -305,8 +322,7 @@ impl Telegram {
                     {"file_id": id, "file_size": size, "width": 1280, "height": 960},
                 ]);
             } else {
-                message["document"] =
-                    json!({"file_id": id, "file_name": file, "file_size": size});
+                message["document"] = json!({"file_id": id, "file_name": file, "file_size": size});
             }
             json!({"update_id": u, "message": message})
         })
@@ -587,7 +603,10 @@ impl Telegram {
             }
             "getMyShortDescription" => ok(json!({"short_description": s.short_description})),
             "setMyShortDescription" => {
-                s.short_description = body["short_description"].as_str().unwrap_or_default().into();
+                s.short_description = body["short_description"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .into();
                 ok(json!(true))
             }
             "getMyCommands" => ok(s.commands.clone()),

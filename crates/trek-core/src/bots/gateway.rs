@@ -35,6 +35,8 @@ pub const LOCKOUT_MS: i64 = 60 * 60 * 1000;
 pub const CHUNK: usize = 3600;
 /// An answer in more pieces than this goes as a file instead.
 pub const MOST_CHUNKS: usize = 6;
+/// How many threads a bot's chats moved on from are remembered as a chat app's.
+const PAST: usize = 200;
 /// The largest file fetched from a chat (the Bot API's own limit for bots).
 pub const MAX_FETCH: u64 = 20 << 20;
 
@@ -54,6 +56,10 @@ pub struct Link {
     /// in Trek.
     #[serde(default = "yes")]
     pub approve: bool,
+    /// Threads that were a chat's until it moved on (`/new`, an unpairing, another bot
+    /// answering): still known as a chat app's, newest last.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub past: Vec<String>,
 }
 
 fn yes() -> bool {
@@ -67,6 +73,7 @@ impl Default for Link {
             people: vec![],
             threads: BTreeMap::new(),
             approve: true,
+            past: vec![],
         }
     }
 }
@@ -80,7 +87,31 @@ impl Link {
     pub fn unpair(&mut self, user: &str) {
         self.people.retain(|p| p.user != user);
         // A private chat's id is the person's.
-        self.threads.remove(user);
+        self.retire(user);
+    }
+
+    /// `chat` moves on from its thread: its next message starts another.
+    pub fn retire(&mut self, chat: &str) {
+        if let Some(thread) = self.threads.remove(chat) {
+            self.past.push(thread);
+            if self.past.len() > PAST {
+                let extra = self.past.len() - PAST;
+                self.past.drain(..extra);
+            }
+        }
+    }
+
+    /// Every chat moves on from its thread (another bot answers from here on).
+    pub fn retire_all(&mut self) {
+        let chats: Vec<String> = self.threads.keys().cloned().collect();
+        for chat in chats {
+            self.retire(&chat);
+        }
+    }
+
+    /// Whether `thread` is or was a chat's.
+    pub fn knows(&self, thread: &str) -> bool {
+        self.threads.values().any(|t| t == thread) || self.past.iter().any(|t| t == thread)
     }
 
     /// Let `person` reach the bot (once: pairing again changes the name kept).
@@ -392,7 +423,7 @@ pub fn route(
             text: words::help(names.answers),
         }],
         Some(("new" | "reset", rest)) => {
-            link.threads.remove(&chat);
+            link.retire(&chat);
             let mut steps = vec![Step::New { chat }];
             if !rest.is_empty() || !said.files.is_empty() {
                 steps.push(Step::Ask(Said {
@@ -445,7 +476,8 @@ pub mod words {
         }
     }
 
-    const COMMANDS: &str = "/new starts a new thread\n/stop stops what's running\n/status says what it's doing";
+    const COMMANDS: &str =
+        "/new starts a new thread\n/stop stops what's running\n/status says what it's doing";
 
     pub fn new_thread() -> String {
         "Your next message starts a new thread.".into()
@@ -465,7 +497,9 @@ pub mod words {
     }
 
     pub fn too_large(name: &str) -> String {
-        format!("{name} is over 20 MB, which is more than Telegram hands a bot. Send a smaller one.")
+        format!(
+            "{name} is over 20 MB, which is more than Telegram hands a bot. Send a smaller one."
+        )
     }
 
     pub fn fetch_failed(name: &str) -> String {
@@ -479,7 +513,9 @@ pub mod words {
 
     /// A key is asked for: never over chat.
     pub fn secret(bot: &str, name: &str) -> String {
-        format!("{bot} needs {name}. Enter it in Trek on your computer; keys don't go through chat.")
+        format!(
+            "{bot} needs {name}. Enter it in Trek on your computer; keys don't go through chat."
+        )
     }
 
     pub fn allowed(what: &str) -> String {
@@ -987,8 +1023,13 @@ impl Say {
 /// A chat app, as the gateway uses it. Every call is owned and `'static`, as [`super::Provider`]'s.
 pub trait Chat: Send + Sync {
     /// What came in since `cursor`, waiting up to `wait` seconds for something (a long poll).
-    fn read(&self, credential: Credential, bot: Bot, cursor: Option<String>, wait: u64)
-    -> Fut<Poll>;
+    fn read(
+        &self,
+        credential: Credential,
+        bot: Bot,
+        cursor: Option<String>,
+        wait: u64,
+    ) -> Fut<Poll>;
 
     /// Say something in `chat`, in as many messages as it takes (buttons go under the last).
     /// The ids of the messages sent.
@@ -1099,7 +1140,9 @@ mod tests {
             Event::Said(said("77", &format!("/start {}", code.code))),
             10,
         );
-        assert!(matches!(&steps[..], [Step::Paired { chat, person }] if chat == "77" && person.user == "77"));
+        assert!(
+            matches!(&steps[..], [Step::Paired { chat, person }] if chat == "77" && person.user == "77")
+        );
         assert!(link.paired("77"));
         assert_eq!(link.people[0].label(), "Ana Lima (@ana)");
         // The same code again, from someone else: used up.
@@ -1202,17 +1245,36 @@ mod tests {
     #[test]
     fn with_nobody_answering_strangers_are_left_to_the_user() {
         let (mut link, mut door) = (Link::default(), Door::default());
-        let steps = route(&mut link, &mut door, NAMES, Event::Said(said("99", "hi")), 0);
+        let steps = route(
+            &mut link,
+            &mut door,
+            NAMES,
+            Event::Said(said("99", "hi")),
+            0,
+        );
         assert!(steps.is_empty());
     }
 
     #[test]
     fn a_paired_persons_words_go_to_the_bot_and_commands_are_treks() {
         let (mut link, mut door) = (paired(), Door::default());
-        let mut go = |text: &str| route(&mut link, &mut door, NAMES, Event::Said(said("77", text)), 0);
-        assert!(matches!(&go("fix the login bug")[..], [Step::Ask(s)] if s.text == "fix the login bug"));
+        let mut go = |text: &str| {
+            route(
+                &mut link,
+                &mut door,
+                NAMES,
+                Event::Said(said("77", text)),
+                0,
+            )
+        };
+        assert!(
+            matches!(&go("fix the login bug")[..], [Step::Ask(s)] if s.text == "fix the login bug")
+        );
         assert!(matches!(&go("/stop")[..], [Step::Stop { .. }]));
-        assert!(matches!(&go("/status@helper_bot")[..], [Step::Status { .. }]));
+        assert!(matches!(
+            &go("/status@helper_bot")[..],
+            [Step::Status { .. }]
+        ));
         assert!(matches!(&go("/help")[..], [Step::Say { text, .. }] if text.contains("/new")));
         assert!(matches!(&go("/start")[..], [Step::Say { .. }]));
         // A command of the bot's own is the answering bot's to read.
@@ -1226,9 +1288,17 @@ mod tests {
     fn new_drops_the_chats_thread_and_may_carry_the_first_ask() {
         let (mut link, mut door) = (paired(), Door::default());
         link.threads.insert("77".into(), "thread-1".into());
-        let steps = route(&mut link, &mut door, NAMES, Event::Said(said("77", "/new")), 0);
+        let steps = route(
+            &mut link,
+            &mut door,
+            NAMES,
+            Event::Said(said("77", "/new")),
+            0,
+        );
         assert_eq!(steps, [Step::New { chat: "77".into() }]);
         assert!(link.threads.is_empty());
+        // The thread it moved on from is still known as a chat's.
+        assert!(link.knows("thread-1") && !link.knows("thread-2"));
         let steps = route(
             &mut link,
             &mut door,
@@ -1236,7 +1306,9 @@ mod tests {
             Event::Said(said("77", "/new write the notes")),
             0,
         );
-        assert!(matches!(&steps[..], [Step::New { .. }, Step::Ask(s)] if s.text == "write the notes"));
+        assert!(
+            matches!(&steps[..], [Step::New { .. }, Step::Ask(s)] if s.text == "write the notes")
+        );
     }
 
     #[test]
@@ -1329,18 +1401,33 @@ mod tests {
         );
         assert_eq!(
             files,
-            [PathBuf::from("/tmp/chart.png"), PathBuf::from("/tmp/notes.md")]
+            [
+                PathBuf::from("/tmp/chart.png"),
+                PathBuf::from("/tmp/notes.md")
+            ]
         );
         assert!(text.starts_with("Here's the chart."));
-        assert!(text.contains("Attach: /tmp/in-code.txt"), "code is left alone");
-        assert!(text.contains("Attach: relative.txt"), "a relative path isn't a file to send");
+        assert!(
+            text.contains("Attach: /tmp/in-code.txt"),
+            "code is left alone"
+        );
+        assert!(
+            text.contains("Attach: relative.txt"),
+            "a relative path isn't a file to send"
+        );
         assert!(!text.contains("chart.png"));
     }
 
     #[test]
     fn markdown_becomes_telegrams_html() {
-        assert_eq!(html("**Done.** It's `main` now."), "<b>Done.</b> It's <code>main</code> now.");
-        assert_eq!(html("*soft* and _soft_ and ~~gone~~"), "<i>soft</i> and <i>soft</i> and <s>gone</s>");
+        assert_eq!(
+            html("**Done.** It's `main` now."),
+            "<b>Done.</b> It's <code>main</code> now."
+        );
+        assert_eq!(
+            html("*soft* and _soft_ and ~~gone~~"),
+            "<i>soft</i> and <i>soft</i> and <s>gone</s>"
+        );
         assert_eq!(html("## Result"), "<b>Result</b>");
         assert_eq!(html("## **Result**"), "<b>Result</b>");
         assert_eq!(html("- one\n  - two\n* three"), "• one\n  • two\n• three");
@@ -1350,7 +1437,10 @@ mod tests {
             "<a href=\"https://example.com/a?b=1&amp;c=2\">the run</a>"
         );
         assert_eq!(html("see [notes](./notes.md)"), "see notes");
-        assert_eq!(html("> quoted\n> more"), "<blockquote>quoted\nmore</blockquote>");
+        assert_eq!(
+            html("> quoted\n> more"),
+            "<blockquote>quoted\nmore</blockquote>"
+        );
         assert_eq!(html("a < b && c > d"), "a &lt; b &amp;&amp; c &gt; d");
     }
 
@@ -1362,10 +1452,16 @@ mod tests {
         );
         assert_eq!(html("```\nplain\n```"), "<pre>plain</pre>");
         assert_eq!(html("`a*b*c`"), "<code>a*b*c</code>");
-        assert_eq!(html("snake_case_name and 2 * 3 * 4"), "snake_case_name and 2 * 3 * 4");
+        assert_eq!(
+            html("snake_case_name and 2 * 3 * 4"),
+            "snake_case_name and 2 * 3 * 4"
+        );
         assert_eq!(html("a ** b"), "a ** b");
         assert_eq!(html("\\*literal\\*"), "*literal*");
-        assert_eq!(html("| a | b |\n|---|---|\n| 1 | 2 |"), "<pre>| a | b |\n|---|---|\n| 1 | 2 |</pre>");
+        assert_eq!(
+            html("| a | b |\n|---|---|\n| 1 | 2 |"),
+            "<pre>| a | b |\n|---|---|\n| 1 | 2 |</pre>"
+        );
     }
 
     /// Every tag `html` opens it closes, in order: what Telegram refuses otherwise.
@@ -1384,7 +1480,12 @@ mod tests {
                         return false;
                     }
                 }
-                None => stack.push(tag.split_whitespace().next().unwrap_or_default().to_string()),
+                None => stack.push(
+                    tag.split_whitespace()
+                        .next()
+                        .unwrap_or_default()
+                        .to_string(),
+                ),
             }
         }
         stack.is_empty()
@@ -1412,12 +1513,18 @@ mod tests {
     #[test]
     fn a_long_answer_is_cut_between_paragraphs() {
         let para = "word ".repeat(30);
-        let md = (0..10).map(|_| para.trim()).collect::<Vec<_>>().join("\n\n");
+        let md = (0..10)
+            .map(|_| para.trim())
+            .collect::<Vec<_>>()
+            .join("\n\n");
         let pieces = chunks(&md, 400);
         assert!(pieces.len() > 3);
         for p in &pieces {
             assert!(units(p) <= 400, "{}", units(p));
-            assert!(p.starts_with("word") && p.ends_with("word"), "cut at a paragraph");
+            assert!(
+                p.starts_with("word") && p.ends_with("word"),
+                "cut at a paragraph"
+            );
         }
         assert_eq!(
             pieces.join("\n\n").split_whitespace().count(),
@@ -1436,13 +1543,20 @@ mod tests {
         assert!(pieces.len() > 3);
         for p in &pieces {
             assert!(units(p) <= 300, "{}", units(p));
-            assert_eq!(p.matches("```").count() % 2, 0, "fences are paired in {p:?}");
+            assert_eq!(
+                p.matches("```").count() % 2,
+                0,
+                "fences are paired in {p:?}"
+            );
             assert!(balanced(&html(p)));
         }
         assert!(pieces.iter().filter(|p| p.starts_with("```rust")).count() > 1);
         let all = pieces.join("\n");
         for i in 0..60 {
-            assert!(all.contains(&format!("let line_{i} = {i};")), "line {i} kept");
+            assert!(
+                all.contains(&format!("let line_{i} = {i};")),
+                "line {i} kept"
+            );
         }
         assert_eq!(pieces.first().map(String::as_str), Some("Before."));
         assert_eq!(pieces.last().map(String::as_str), Some("After."));
@@ -1462,7 +1576,10 @@ mod tests {
     #[test]
     fn the_brief_says_who_writes_and_how_to_send_a_file() {
         let b = brief("Telegram", "Ana");
-        assert!(b.contains("Ana is writing to you from Telegram") && b.contains("Attach: /absolute/path"));
+        assert!(
+            b.contains("Ana is writing to you from Telegram")
+                && b.contains("Attach: /absolute/path")
+        );
         assert_eq!(commands().len(), 4);
         for w in [
             words::private("B"),

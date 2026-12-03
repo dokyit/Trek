@@ -251,7 +251,7 @@ impl Platform {
                 "Pausing stops its current run in Manus and Trek stops reading it; a message resumes it."
             }
             Platform::Telegram => {
-                "Pausing stops Trek reading its updates. The bot keeps running wherever else it runs."
+                "Pausing stops Trek reading it. Messages wait at Telegram until you resume."
             }
             _ => "Pausing stops Trek sending to it or reading it.",
         }
@@ -473,10 +473,12 @@ impl std::fmt::Display for Error {
                 "The platform asked Trek to wait {s} s before trying again."
             ),
             Error::Conflict { webhook: true } => {
-                f.write_str("This bot's messages go to a webhook, so Trek can't read them too.")
+                f.write_str("This bot's messages go to a webhook. Take over brings them to Trek.")
             }
             Error::Conflict { webhook: false } => {
-                f.write_str("Another program reads this bot's messages, so Trek can't too.")
+                f.write_str(
+                    "Another program is reading this bot's messages. Stop it there, then press Take over.",
+                )
             }
             Error::Other(why) => f.write_str(why),
         }

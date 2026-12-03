@@ -4,13 +4,18 @@
 //! threads, shown as the bot's replies with the steps it took ticked off and a card for how the
 //! task ended; another platform's bot is its conversation there. Columns show several bots'
 //! chats as columns, each with its own composer. Everything else (setup, schedule, controls,
-//! what the platform can't do, activity) is in the bot's settings sheet, behind its header.
+//! activity) is in the bot's settings sheet, behind its header.
 //!
 //! New bot makes one of Trek's own (a role, a name, a character, standing instructions);
-//! Connect adds one from another platform, its credential kept in the keychain only.
+//! Connect adds one from another platform, its credential kept in the keychain only. A Telegram
+//! bot is a way in to one of Trek's: its page pairs a person (a code, as a link and a QR), says
+//! who answers, and shows each chat as it goes (`crate::workspace::bot_gateway`).
 //!
-//! A bot's words are drawn as plain text: no markdown, links or cards, nothing run.
+//! Another platform's words are drawn as plain text: no markdown, links or cards, nothing run.
+//! What Trek's own agents say (a Trek bot's answers, also those it gave in a chat app) is drawn
+//! as any thread's answer is.
 
+mod chat_app;
 mod group;
 mod memory;
 
@@ -32,8 +37,8 @@ use gpui_kit::*;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use trek_core::bots::{
-    Account, Author, Avatar, Bot, Can, Config, Control, PALS, Platform, ROLES, Role as Job,
-    Schedule, Status, TrekBot, UNAVAILABLE,
+    Account, Author, Avatar, Bot, Config, Control, PALS, Platform, ROLES, Role as Job, Schedule,
+    Status, TrekBot,
 };
 use trek_core::store::{Item, ToolStatus};
 use trek_core::{AgentId, Effort};
@@ -144,8 +149,16 @@ pub struct BotsView {
     /// to the bottom, as a chat does).
     group_scroll: ScrollHandle,
     group_seen_lines: Option<(String, usize)>,
+    /// A bot's chat's scroll, and what it showed when last drawn (whose chat, how many
+    /// messages): it opens at the newest and follows new ones there.
+    chat_scroll: ScrollHandle,
+    chat_seen: std::cell::RefCell<Option<(String, Option<String>, usize)>>,
     /// The picked bot's settings sheet is open.
     settings: bool,
+    /// The chat app bot whose pairing card is open in its settings.
+    pairing: Option<String>,
+    /// The Trek bot a chat app's bot is being connected for (it answers, once added).
+    connect_for: Option<String>,
     /// The conversation shown, per bot (an external bot with several).
     conversation: Option<(String, String)>,
     /// Trek bots whose next message starts a new chat (a thread of its own).
@@ -249,7 +262,11 @@ impl BotsView {
             memory_editing: None,
             group_scroll: ScrollHandle::new(),
             group_seen_lines: None,
+            chat_scroll: ScrollHandle::new(),
+            chat_seen: Default::default(),
             settings: false,
+            pairing: None,
+            connect_for: None,
             conversation: None,
             fresh: HashSet::new(),
             files: vec![],
@@ -311,6 +328,7 @@ impl BotsView {
 
     fn start_connecting(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.clear_fields(window, cx);
+        self.connect_for = None;
         self.hiring = None;
         self.grouping = None;
         self.settings = false;
@@ -412,15 +430,6 @@ impl BotsView {
         if bot.paused && bot.platform != Platform::Trek {
             return;
         }
-        if bot.platform == Platform::GrokBot {
-            // Grok Bot takes no messages from programs: the app opens with it typed in, to send there.
-            cx.open_url(&trek_core::bots::grok_bot::deep_link(
-                bot.remote_id.as_deref(),
-                &text,
-            ));
-            self.clear_message(window, cx);
-            return;
-        }
         let files = std::mem::take(&mut self.files);
         if bot.platform == Platform::Trek && self.fresh.remove(&bot.id) {
             self.workspace
@@ -459,20 +468,13 @@ impl BotsView {
         if b.paused && b.platform != Platform::Trek {
             return;
         }
-        if b.platform == Platform::GrokBot {
-            cx.open_url(&trek_core::bots::grok_bot::deep_link(
-                b.remote_id.as_deref(),
-                &text,
-            ));
-        } else {
-            let conversation = match b.platform {
-                Platform::Trek => None,
-                _ => self.conversation_of(&b, cx),
-            };
-            self.workspace.update(cx, |ws, cx| {
-                ws.bot_send(bot, conversation, text, vec![], cx)
-            });
-        }
+        let conversation = match b.platform {
+            Platform::Trek => None,
+            _ => self.conversation_of(&b, cx),
+        };
+        self.workspace.update(cx, |ws, cx| {
+            ws.bot_send(bot, conversation, text, vec![], cx)
+        });
         state.update(cx, |s, cx| s.set_value(String::new(), window, cx));
     }
 
@@ -659,6 +661,11 @@ impl BotsView {
             Ok(Some(id)) => {
                 self.fields.secret.set("", window, cx);
                 self.adding = None;
+                // Connected from a Trek bot's settings: that bot answers.
+                if let Some(answers) = self.connect_for.take() {
+                    self.workspace
+                        .update(cx, |ws, cx| ws.bot_set_answers(&id, Some(answers), cx));
+                }
                 self.pick(id, cx);
             }
             Ok(None) => {}
@@ -1048,10 +1055,17 @@ impl BotsView {
         let trek = bot.platform == Platform::Trek;
         let fresh = self.fresh.contains(&bot.id);
         let id = bot.id.clone();
-        let sub = match bot.platform {
-            Platform::Trek => bot.role(),
-            p if bot.role().is_empty() => p.label().to_string(),
-            p => format!("{} · {}", bot.role(), p.label()),
+        let answers = bot
+            .link
+            .as_ref()
+            .and_then(|l| l.answers.as_deref())
+            .and_then(|a| ws.bot(a))
+            .map(|b| b.name.clone());
+        let sub = match (bot.platform, answers) {
+            (Platform::Trek, _) => bot.role(),
+            (p, Some(a)) => format!("{} · {a} answers", p.label()),
+            (p, None) if bot.role().is_empty() => p.label().to_string(),
+            (p, None) => format!("{} · {}", bot.role(), p.label()),
         };
         h_flex()
             .flex_none()
@@ -1113,13 +1127,6 @@ impl BotsView {
                     })),
                 )
             })
-            .when_some(limits_tip(bot), |el, tip| {
-                el.child(ui::icon_button(
-                    "bot-limits",
-                    gpui_kit::component::IconName::Info,
-                    tip,
-                ))
-            })
             .child(
                 ui::icon_button(
                     "bot-settings-open",
@@ -1157,7 +1164,7 @@ impl BotsView {
                     .collect()
             };
             for thread in threads {
-                let (items, state, asks, model, title) = {
+                let (items, state, asks, model, title, from) = {
                     let ws = self.workspace.read(cx);
                     (
                         ws.bot_transcript(&thread),
@@ -1167,6 +1174,7 @@ impl BotsView {
                         ws.thread(&thread)
                             .map(|t| task_title(&bot.name, &t.title))
                             .unwrap_or_default(),
+                        ws.bot_thread_chat(&thread),
                     )
                 };
                 let tasks = turns(&items);
@@ -1174,6 +1182,12 @@ impl BotsView {
                 for (i, task) in tasks.into_iter().enumerate() {
                     let last = i + 1 == n;
                     divider(task.at, &mut out, cx);
+                    // A chat app's thread says where its asks came from.
+                    if i == 0
+                        && let Some(from) = &from
+                    {
+                        out.push(aside_right(format!("From {from}"), cx));
+                    }
                     if !task.ask.is_empty() {
                         out.push(mine(&task.ask, compact, cx));
                     }
@@ -1218,13 +1232,29 @@ impl BotsView {
             .as_deref()
             .map(|c| log.conversation(c))
             .unwrap_or_default();
+        // What a chat app's bot says is what Trek sent as it: a Trek agent's answer, or the
+        // user's own words.
+        let ours = bot.link.is_some();
         for m in &messages {
             divider(Some(m.at), &mut out, cx);
             out.push(match &m.author {
                 Author::You => mine(&m.text, compact, cx),
+                Author::Bot if ours => {
+                    // A line break in the chat is a line break here (markdown would join them).
+                    let lines = m.text.replace('\n', "  \n");
+                    let md = self.answer(&format!("{}#{}", bot.id, m.id), &lines, cx);
+                    reply(bot, None, &m.text, Some(md), compact, cx)
+                }
                 Author::Bot => reply(bot, None, &m.text, None, compact, cx),
                 Author::Person(name) => person(name, &m.text, compact, cx),
             });
+            // A Grok Bot routine's run: started from here, answered there.
+            if bot.platform == Platform::GrokBot && m.author == Author::You {
+                out.push(aside_right(
+                    format!("Run started {}. Its answer is in Grok Bot.", clock(m.at)),
+                    cx,
+                ));
+            }
             if !m.attachments.is_empty() {
                 out.push(
                     div()
@@ -1262,12 +1292,13 @@ impl BotsView {
 
     fn chat(&self, bot: &Bot, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
-        let (conflict, error, log) = {
+        let (conflict, error, log, offline) = {
             let ws = self.workspace.read(cx);
             (
                 ws.bots.conflicts.get(&bot.id).copied(),
                 ws.bots.errors.get(&bot.id).cloned(),
                 ws.bots.log(&bot.id).cloned().unwrap_or_default(),
+                ws.bot_offline(bot).then(|| ws.bot_unreached(bot)),
             )
         };
         let conversations = log.conversations();
@@ -1275,6 +1306,15 @@ impl BotsView {
         let current = self.conversation_of(bot, cx);
         let messages = self.messages(bot, false, cx);
         let empty = messages.is_empty();
+        // Opened, another chat picked or a message came in: to the newest, as a chat does. An
+        // answer that grows as it's written keeps the newest in view when it was there.
+        let showing = (bot.id.clone(), current.clone(), messages.len());
+        let at_newest =
+            (self.chat_scroll.offset().y + self.chat_scroll.max_offset().y).abs() < px(4.);
+        if at_newest || self.chat_seen.borrow().as_ref() != Some(&showing) {
+            self.chat_scroll.scroll_to_bottom();
+        }
+        *self.chat_seen.borrow_mut() = Some(showing);
         let id = bot.id.clone();
         // Several people write to a Telegram bot: each is a chat of its own, picked above.
         let chats = (bot.platform != Platform::Trek && conversations.len() > 1).then(|| {
@@ -1324,14 +1364,29 @@ impl BotsView {
                 }))
                 .into_any_element()
         });
-        let note = history_note(bot);
+        let strip = self.chat_strip(bot, current.as_deref(), &conversations, cx);
+        let offline_banner = offline.filter(|_| conflict.is_none()).map(|why| {
+            let id = bot.id.clone();
+            banner(
+                "bot-offline",
+                why,
+                Some((
+                    "Try now",
+                    Box::new(cx.listener(move |this, _, _, cx| {
+                        this.workspace.update(cx, |ws, cx| ws.bot_retry(&id, cx))
+                    })) as Click,
+                )),
+                false,
+                cx,
+            )
+        });
         let conflict_banner = conflict.map(|webhook| {
             banner(
                 "bot-conflict",
                 if webhook {
-                    "This bot's messages go to a webhook, so Trek can't read them."
+                    "This bot's messages go to a webhook. Take over brings them to Trek."
                 } else {
-                    "Another program reads this bot's messages, so Trek can't read them too."
+                    "Another program is reading this bot's messages. Stop it there, then press Take over."
                 },
                 Some((
                     "Take over",
@@ -1366,7 +1421,9 @@ impl BotsView {
             .min_h_0()
             .children(chats)
             .children(conflict_banner)
+            .children(offline_banner)
             .children(error_banner)
+            .children(strip)
             .child(
                 v_flex()
                     .id("bot-messages")
@@ -1374,6 +1431,7 @@ impl BotsView {
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
+                    .track_scroll(&self.chat_scroll)
                     .items_center()
                     .px(px(20.))
                     .py(px(16.))
@@ -1382,7 +1440,6 @@ impl BotsView {
                             .w_full()
                             .max_w(px(CHAT_W))
                             .gap(px(12.))
-                            .when_some(note.filter(|_| !empty), |el, n| el.child(soft_note(n, cx)))
                             .children(hello)
                             .children(messages),
                     ),
@@ -1392,7 +1449,10 @@ impl BotsView {
     }
 
     /// What an empty chat says: the bot, big, and what to do.
-    fn hello(&self, bot: &Bot, cx: &App) -> AnyElement {
+    fn hello(&self, bot: &Bot, cx: &mut Context<Self>) -> AnyElement {
+        if bot.link.is_some() {
+            return self.chat_app_hello(bot, cx);
+        }
         let theme = cx.theme();
         let line = match bot.platform {
             Platform::Trek => format!(
@@ -1400,11 +1460,11 @@ impl BotsView {
                 bot.name
             ),
             Platform::Telegram => format!(
-                "Nothing yet. When someone writes to {}, it shows here, and you answer as the bot.",
+                "When someone writes to {}, it shows here, and you answer as the bot.",
                 bot.name
             ),
             Platform::GrokBot => format!(
-                "Type to {} and Grok Bot opens with it, ready to send. Run its routine from settings.",
+                "Send to run {}'s routine in Grok Bot. What you type goes with the run as a note.",
                 bot.name
             ),
             _ => format!("Nothing with {} yet.", bot.name),
@@ -1431,7 +1491,6 @@ impl BotsView {
                     .text_color(theme.muted_foreground)
                     .child(line),
             )
-            .when_some(history_note(bot), |el, n| el.child(soft_note(n, cx)))
             .into_any_element()
     }
 
@@ -1441,15 +1500,18 @@ impl BotsView {
         let paused = bot.paused && bot.platform != Platform::Trek;
         let busy = self.workspace.read(cx).bots.busy.contains(&bot.id);
         let fresh = self.fresh.contains(&bot.id);
-        // A Telegram bot can only answer someone who wrote to it.
-        let nobody = bot.platform == Platform::Telegram && self.conversation_of(bot, cx).is_none();
-        let blocked = paused || nobody;
+        // A chat app's bot writes in a chat: with none yet, there's nowhere to write, and the
+        // page shows how to pair instead.
+        if bot.platform == Platform::Telegram && self.conversation_of(bot, cx).is_none() {
+            return div().into_any_element();
+        }
+        let blocked = paused;
         let picker = match bot.platform {
             Platform::Trek => self.model_picker(bot, cx),
             _ => platform_chip(bot, cx),
         };
         let send_words = if bot.platform == Platform::GrokBot {
-            "Open in Grok Bot"
+            "Run"
         } else {
             "Send"
         };
@@ -1481,10 +1543,7 @@ impl BotsView {
                                         .flex_1()
                                         .text_size(px(text::LABEL))
                                         .text_color(theme.muted_foreground)
-                                        .child(format!(
-                                            "{} is paused: Trek isn't reading it.",
-                                            bot.name
-                                        )),
+                                        .child(format!("{} is paused.", bot.name)),
                                 )
                                 .child(
                                     Button::new("bot-resume")
@@ -1494,17 +1553,6 @@ impl BotsView {
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.control(Control::Resume, cx)
                                         })),
-                                ),
-                        )
-                    })
-                    .when(nobody && !paused, |el| {
-                        el.child(
-                            div()
-                                .px(px(4.))
-                                .text_size(px(text::LABEL))
-                                .text_color(theme.muted_foreground)
-                                .child(
-                                    "A Telegram bot can answer only someone who wrote to it first.",
                                 ),
                         )
                     })
@@ -1541,7 +1589,7 @@ impl BotsView {
                     .child(
                         div().px(px(4.)).text_size(px(text::BODY)).child(
                             Textarea::new(&self.fields.message)
-                                .aria_label(format!("Ask {}", bot.name))
+                                .aria_label(ask_words(bot))
                                 .appearance(false)
                                 .text_size(px(text::BODY)),
                         ),
@@ -2062,10 +2110,16 @@ impl BotsView {
                 })
                 .into_any_element(),
         );
+        if bot.link.is_some() {
+            let chat_app = self.chat_app_section(bot, cx);
+            body.extend(chat_app);
+        }
         // Controls.
         if trek {
             let memory = self.memory_section(bot, cx);
             body.extend(memory);
+            let reached = self.reached_section(bot, cx);
+            body.extend(reached);
         }
         body.push(section("Controls", cx));
         if let Some(t) = &bot.trek {
@@ -2089,7 +2143,7 @@ impl BotsView {
             body.push(control_row(
                 "Run now",
                 if bot.platform == Platform::GrokBot {
-                    "Starts the routine in Grok Bot. Grok Bot says only that it started, not what it did."
+                    "Starts the routine in Grok Bot. Its answer shows there."
                 } else {
                     "Does what it does on its schedule, now."
                 },
@@ -2110,7 +2164,7 @@ impl BotsView {
                 if webhook {
                     "Removes the bot's webhook so its messages come to Trek."
                 } else {
-                    "Stop the other program first: then Trek reads the bot's messages."
+                    "Stop the other program first. Then Trek reads the bot's messages."
                 },
                 Button::new("bot-take-over")
                     .small()
@@ -2153,7 +2207,7 @@ impl BotsView {
             let link = trek_core::bots::grok_bot::deep_link(bot.remote_id.as_deref(), "");
             body.push(control_row(
                 "Open in Grok Bot",
-                "Pausing, editing and scheduling a routine are in Grok Bot's app.",
+                "Its chat, its schedule and what the routine does.",
                 Button::new("bot-open-grok")
                     .small()
                     .outline()
@@ -2194,26 +2248,6 @@ impl BotsView {
             },
             cx,
         ));
-        // What its platform can't do, said once, here.
-        let limits = limits(bot.platform);
-        if !limits.is_empty() {
-            body.push(section(
-                format!("What {} can't do", bot.platform.label()),
-                cx,
-            ));
-            body.push(
-                v_flex()
-                    .id("bot-limits-list")
-                    .test_support()
-                    .gap(px(6.))
-                    .children(limits.into_iter().map(|why| caption(why, cx)))
-                    .child(caption(
-                        "What a bot says is shown as plain text. Nothing in it is run or passed to Trek's agents.",
-                        cx,
-                    ))
-                    .into_any_element(),
-            );
-        }
         // What it did.
         body.push(section("Activity", cx));
         body.push(
@@ -2679,46 +2713,6 @@ impl BotsView {
                             .into_any_element(),
                     );
                 }
-                body.push(
-                    div()
-                        .pt(px(10.))
-                        .text_size(px(text::LABEL))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(theme.muted_foreground)
-                        .child("Not available")
-                        .into_any_element(),
-                );
-                for u in UNAVAILABLE {
-                    body.push(
-                        v_flex()
-                            .id(SharedString::from(format!(
-                                "add-unavailable-{}",
-                                u.name.to_lowercase().replace(' ', "-")
-                            )))
-                            .test_support()
-                            .px(px(14.))
-                            .py(px(6.))
-                            .gap(px(2.))
-                            .child(
-                                h_flex()
-                                    .gap(px(8.))
-                                    .child(
-                                        div()
-                                            .text_size(px(text::BODY))
-                                            .text_color(theme.muted_foreground)
-                                            .child(u.name),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(to_rems(text::META))
-                                            .text_color(theme.muted_foreground)
-                                            .child(u.maker),
-                                    ),
-                            )
-                            .child(caption(u.why, cx))
-                            .into_any_element(),
-                    );
-                }
             }
             Some(p) => {
                 body.push(
@@ -2772,10 +2766,9 @@ impl BotsView {
                             Button::new("add-check")
                                 .small()
                                 .outline()
-                                .label(if p == Platform::GrokBot {
-                                    "Check"
-                                } else {
-                                    "Check and list bots"
+                                .label(match p {
+                                    Platform::GrokBot | Platform::Telegram => "Check",
+                                    _ => "Check and list bots",
                                 })
                                 .loading(adding.checking)
                                 .on_click(cx.listener(|this, _, _, cx| this.check(cx))),
@@ -3002,7 +2995,7 @@ impl Render for BotsView {
             self.fill(b, window, cx);
             if self.named_for.as_deref() != Some(&b.id) {
                 self.named_for = Some(b.id.clone());
-                let name = format!("Ask {}", b.name);
+                let name = ask_words(b);
                 self.fields
                     .message
                     .update(cx, |s, cx| s.set_placeholder(name, window, cx));
@@ -3661,61 +3654,23 @@ fn platform_chip(bot: &Bot, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// What a platform can't do, in its own words (`Capabilities`), for the settings sheet.
-fn limits(platform: Platform) -> Vec<&'static str> {
-    if platform == Platform::Trek {
-        return vec![];
-    }
-    let c = platform.capabilities();
-    let mut out: Vec<&'static str> = vec![];
-    for can in [
-        c.history,
-        c.threads,
-        c.attachments,
-        c.edit_instructions,
-        c.edit_model,
-        c.edit_profile,
-        c.run_now,
-        c.schedules,
-        c.pause,
-    ] {
-        if let Can::No(why) = can
-            && !out.contains(&why)
-        {
-            out.push(why);
-        }
-    }
-    out
-}
-
-/// The "i" beside a bot's name: its platform's limits, in one tooltip.
-fn limits_tip(bot: &Bot) -> Option<String> {
-    let l = limits(bot.platform);
-    (!l.is_empty()).then(|| l.join(" "))
-}
-
-/// Said once, softly, at the top of a chat whose platform has no history to give.
-fn history_note(bot: &Bot) -> Option<&'static str> {
+/// What the composer's box says for `bot`.
+fn ask_words(bot: &Bot) -> String {
     match bot.platform {
-        Platform::Telegram => Some(
-            "Telegram doesn't give bots their history, so messages show from when Trek started reading.",
-        ),
-        Platform::GrokBot => Some(
-            "Grok Bot takes no messages from other apps: what you type opens in Grok Bot, ready to send.",
-        ),
-        _ => None,
+        Platform::GrokBot => format!("Run {} with a note", bot.name),
+        Platform::Telegram => format!("Write as {}", bot.name),
+        _ => format!("Ask {}", bot.name),
     }
 }
 
-fn soft_note(s: &'static str, cx: &App) -> AnyElement {
+/// A quiet line under something of the user's, on the right.
+fn aside_right(s: impl Into<SharedString>, cx: &App) -> AnyElement {
     div()
-        .id("bot-history-note")
-        .test_support()
         .w_full()
-        .text_center()
+        .text_right()
         .text_size(to_rems(text::META))
         .text_color(cx.theme().muted_foreground)
-        .child(s)
+        .child(s.into())
         .into_any_element()
 }
 
@@ -3745,14 +3700,22 @@ fn banner(
         } else {
             theme.foreground.opacity(0.05)
         })
-        .child(div().flex_1().text_size(px(text::LABEL)).child(s.into()))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_size(px(text::LABEL))
+                .child(s.into()),
+        )
         .when_some(action, |el, (label, f)| {
             el.child(
-                Button::new(SharedString::from(format!("{id}-action")))
-                    .xsmall()
-                    .outline()
-                    .label(label)
-                    .on_click(move |e, w, cx| f(e, w, cx)),
+                div().flex_none().child(
+                    Button::new(SharedString::from(format!("{id}-action")))
+                        .xsmall()
+                        .outline()
+                        .label(label)
+                        .on_click(move |e, w, cx| f(e, w, cx)),
+                ),
             )
         })
         .into_any_element()
@@ -3890,8 +3853,8 @@ fn field_row(label: &'static str, field: AnyElement, cx: &App) -> AnyElement {
 }
 
 fn control_row(
-    title: &'static str,
-    detail: &'static str,
+    title: impl Into<SharedString>,
+    detail: impl Into<SharedString>,
     control: AnyElement,
     cx: &App,
 ) -> AnyElement {
@@ -3906,13 +3869,13 @@ fn control_row(
                     div()
                         .text_size(px(text::BODY))
                         .font_weight(FontWeight::MEDIUM)
-                        .child(title),
+                        .child(title.into()),
                 )
                 .child(
                     div()
                         .text_size(px(text::LABEL))
                         .text_color(cx.theme().muted_foreground)
-                        .child(detail),
+                        .child(detail.into()),
                 ),
         )
         .child(control)
@@ -3922,10 +3885,8 @@ fn control_row(
 #[cfg(test)]
 mod tests {
     // Not `super::*`: that brings GPUI's own `test` attribute in over the standard one.
-    use super::{
-        Task, limits, one_line, parse_schedule, plain, short_list, task_title, took_words, turns,
-    };
-    use trek_core::bots::{Platform, TrekBot};
+    use super::{Task, one_line, parse_schedule, plain, short_list, task_title, took_words, turns};
+    use trek_core::bots::TrekBot;
     use trek_core::store::{Item, ToolStatus};
 
     #[test]
@@ -4005,13 +3966,5 @@ mod tests {
         assert_eq!(took_words(42), "42s");
         assert_eq!(took_words(74), "1m 14s");
         assert_eq!(took_words(3720), "1h 2m");
-    }
-
-    #[test]
-    fn a_platforms_limits_are_said_in_its_settings_and_trek_has_none() {
-        assert!(limits(Platform::Trek).is_empty());
-        let telegram = limits(Platform::Telegram);
-        assert!(telegram.iter().any(|w| w.contains("history")));
-        assert!(telegram.iter().all(|w| w.ends_with('.')));
     }
 }

@@ -2,7 +2,7 @@
 
 ## What it does
 
-Bots is a screen under Study: a message page for bots, Trek's own and other platforms', in one list. You give a bot a task in its chat and it does it.
+Bots is a screen under Study: a message page for bots, Trek's own and other platforms', in one list. You give a bot a task in its chat and it does it. A Telegram bot is a way in to one of Trek's bots: you write to it on your phone, the Trek bot does the work on this computer, and the answer comes back in the chat.
 
 **The list** (left, `bot-list`): every bot, newest activity first, with a search box (`bot-list` › Search).
 
@@ -15,22 +15,23 @@ Bots is a screen under Study: a message page for bots, Trek's own and other plat
 
 **The chat** (right, `bot-chat`):
 
-- The header (`bot-header`) has the character, name and role (and platform for others), the state chip (`bot-state-<word>`), **New thread** for Trek bots (`bot-new-chat`), an **i** with the platform's limits (`bot-limits`), and **⋯** for settings (`bot-settings-open`). Clicking the name opens settings too.
-- Messages (`bot-messages`) are grouped by day.
+- The header (`bot-header`) has the character, name and role (and platform for others), the state chip (`bot-state-<word>`), **New thread** for Trek bots (`bot-new-chat`), and **⋯** for settings (`bot-settings-open`). Clicking the name opens settings too.
+- Messages (`bot-messages`) are grouped by day. A chat opens at its newest message and follows new ones there; scrolled up, it stays where you are.
   - Your messages sit on the right, in the ink.
   - **A Trek bot's chat is its threads:** each task shows what you asked, the steps it took as a ticked list (a turning loader on the one at work), its answer, and a card for how it ended (`bot-result-<thread>`): "Publish the notes to the site · Needs you" with **Review**, "Finished in 1m 14s" with **Open**, "Failed", or paused at a usage limit. Review and Open open the thread.
   - A Trek bot's answer is drawn as any thread's answer (markdown), because it comes from Trek's own agent.
-  - Another platform's bot's words are plain text, always.
-- **The composer** (`bot-composer`) reads "Ask <name>".
+  - Another platform's bot's words are plain text, always. What a Telegram bot said is what Trek sent as it (a Trek bot's answer, or your own words), so it's drawn as an answer.
+  - A Trek bot's thread that a chat app started says so over its first ask ("From Telegram · Trek Helper").
+- **The composer** (`bot-composer`) reads "Ask <name>" ("Write as <name>" for a Telegram bot, "Run <name> with a note" for a Grok Bot routine). A Telegram bot with no chat yet has no composer: its page shows how to pair.
   - A Trek bot's has the agent, model and effort picker (`bot-model`): agent › model submenus and an effort list, as the thread composer draws them. Picking changes the bot's next thread and moves its newest one.
   - Other bots show their platform and model (`bot-platform`).
   - Send is `bot-send`; attach is `bot-attach`.
-  - A Trek bot's message goes on in its newest thread. With New thread on, it starts a new one.
+  - A Trek bot's message goes on in its newest thread. With New thread on, it starts a new one. It never goes on in a chat app's thread: what you type in Trek isn't answered on someone's phone.
 - An empty chat shows the bot, big, and what to do (`bot-hello`).
 
 **Group chats** (`group-add` in the list's header, `group-row-<id>` in the list): up to twelve of Trek's own bots and you in one chat.
 
-- **New group** (`bots-group-form`): a name, the bots (`group-pick#<n>`, at most 12; a bot on a Google agent on a personal plan is shown greyed with why), and which one leads (`group-lead#<n>`; a bot already marked lead leads when picked). **Make group** (`group-go`). The header's name or **⋯** (`group-header`, `group-settings-open`) opens the same form to change it, or **Remove group** (`group-remove`, asks once; the bots' threads stay).
+- **New group** (`bots-group-form`): a name, the bots (`group-pick#<n>`, at most 12; a bot on a Google agent on a personal plan isn't offered), and which one leads (`group-lead#<n>`; a bot already marked lead leads when picked). **Make group** (`group-go`). The header's name or **⋯** (`group-header`, `group-settings-open`) opens the same form to change it, or **Remove group** (`group-remove`, asks once; the bots' threads stay).
 - **Lead**: any Trek bot can be marked lead in its settings (`bot-lead`). What you write without `@` goes to the group's lead. It splits a bigger request into parts, each as `@Name what to do` on a line of its own; Trek passes each part on, and when everyone it handed work to has answered, gives the lead their answers to report back.
 - **@mentions**: `@Name` (any case, whole name) gives that bot the message. The composer (`group-composer`) suggests the group's bots after an `@` (`group-mention#<n>`); the line under it lists who's there.
 - **The chat** (`group-chat`, `group-messages`): your messages on the right with "To Maple" under them (`group-to#<n>`); each bot's answer with its character, name and model, drawn as a thread's answer; under it, whom it handed parts to or that it reported back, and **Open thread** (`group-handed#<n>`, `group-open#<n>`). Under the last line, each piece of work under way (`group-out#<n>`): "Wren is working: Reading the benchmark runs" (blue loader), "Quill needs you: Publish the notes" (ember dot, **Review**), or "is next".
@@ -54,8 +55,10 @@ Bots is a screen under Study: a message page for bots, Trek's own and other plat
 - The character and picture picker (`bot-avatars`, `bot-avatar#<n>`, `bot-avatar-image`).
 - Name, role and standing instructions, or the platform's own fields (Telegram's descriptions and commands, a model). Save is `bot-save`; read back is `bot-reload`.
 - A Trek bot's schedule and what it does then.
-- Controls: Run now (`bot-run-now`), Take over (`bot-take-over`), Pause/Resume (`bot-pause`), Open in Grok Bot, Remove (`bot-remove`, asks once).
-- What the platform can't do, in its own words (`bot-limits-list`), and the Activity (`bot-activity`).
+- A Telegram bot's own section: how reading it goes (`bot-reading`), **Answered by** (`bot-answers`), **Approve from Telegram** (`bot-approve-chat`), the people paired (`bot-people`, `bot-person#<n>`, **Unpair** `bot-unpair#<n>`), and the pairing card (`bot-pair-card`; **Pair someone else** `bot-pair` opens it again).
+- A Trek bot's **Chat apps**: the chat app bots it answers for (`bot-reached#<n>`, **Open** `bot-reached-open#<n>`) and **Connect Telegram** (`bot-connect-telegram`), which opens Connect on Telegram and makes this bot the one that answers.
+- Controls: Run now (`bot-run-now`), Take over (`bot-take-over`), Pause/Resume (`bot-pause`), Open in Grok Bot (`bot-open-grok`), Remove (`bot-remove`, asks once).
+- The Activity (`bot-activity`).
 
 **New bot** (`bot-add`, or `bots-empty-add` on the empty page; `bots-hire`):
 
@@ -74,26 +77,31 @@ The evidence for each verdict is in `docs/bots-research.md`.
 - **Trek**: Trek's own bots. Each has a role, standing instructions, an agent and model (any Trek runs) and an optional schedule with a routine.
   - Each conversation and each run is an ordinary thread, whose first message says who the bot is and gives its standing instructions. The bot's chat shows only what was asked.
   - Because they're threads, approvals, questions and failures reach the Inbox and the phone, and the thread asks before acting, as any thread does.
-- **Telegram**: a BotFather token is the bot. A bot added before Trek read new Telegram bots from the start stays paused until the user resumes it.
-  - Trek starts reading what people send it (`getUpdates`, every 20 s) as soon as it's added.
+- **Telegram**: a BotFather token is the bot, and the bot is a way in to one of Trek's bots (`trek_core::bots::gateway`, `crates/trek-app/src/workspace/bot_gateway.rs`).
+  - **Who answers** (`bot-answers`, `bot-answers-hello`): one of Trek's bots (the lead, else the first, when the Telegram bot is added; any other from the menu), or "You, from Trek": then its messages show in Trek and you answer as the bot, by hand.
+  - **Pairing**: the bot's page shows a card (`bot-pair-card`) with a link as a QR (`bot-pair-qr`), **Open Telegram** (`bot-pair-open`), **Copy link** (`bot-pair-copy`) and the same code as eight characters (`bot-pair-code`). Whoever opens the link and presses Start, or sends the code, is paired, by their Telegram id. A code works once, for an hour; five wrong ones from one person lock them out for an hour. Someone who wrote without pairing can be paired from Trek instead: **Pair** over their chat (`bot-chat-pair`). Trek's copy of the chat says "Opened the pairing link", never the code.
+  - **Everyone else** gets one line an hour saying the bot is private. What they write shows in Trek, as before, and never reaches an agent.
+  - **A chat is a thread** of the answering bot's, started with who the bot is, what it remembers, who's writing and how to hand them a file. The next message goes on in it. `/new` starts another, `/stop` stops what's running, `/status` says what it's doing, `/help` lists them; Trek sets them in Telegram's command menu unless the bot has commands of its own.
+  - **While it works** the bot shows as typing at once, and after six seconds one quiet line says the step it's on, changed in place and removed when the answer lands.
+  - **The answer** goes as Telegram's HTML (plain text if Telegram refuses the markup), cut on paragraphs under 4,096 characters, or as `answer.md` when it would take more than six messages. Its `Remember:` lines stay in Trek.
+  - **Approvals and questions** come to the chat with buttons (Allow / Deny, Approve / Keep planning, a button per choice), and to Trek as always. A typed yes or no, or a typed answer to a question, works too. Whichever side answers first settles it, and the chat's message says so without its buttons ("Allowed: …", "Answered in Trek: …"). With **Approve from Telegram** off, the chat only says one waits in Trek. A key is never asked for over chat.
+  - **Files**: a photo reaches the thread as a picture, a document as a file saved under `bots/inbox/<bot>/` in Trek's data folder (20 MB each, Telegram's limit for bots; a larger one, or a voice note, is answered in words). A line `Attach: /absolute/path` in the bot's answer sends that file (a picture as a photo, up to 50 MB).
+  - **Reading** is a long poll (`getUpdates`, waiting 25 s at Telegram), read again the moment it ends, so a message arrives within a second or two. When Telegram can't be reached (sleep, no network) Trek tries again after 2, 4, 8 … 60 s; settings says so (`bot-reading`), and after the second miss a short line over the chat does too, with **Try now** (`bot-offline`, `bot-offline-action`); the reason is in settings. Messages wait at Telegram meanwhile. A 429 waits as long as Telegram says.
   - If Telegram answers 409 Conflict (a webhook, or another program reading it), Trek stops reading and says so in one line over the chat, with **Take over** (`bot-conflict`). For a webhook, Take over drops it (`deleteWebhook`, keeping waiting updates). Another program has to be stopped where it runs.
-  - It answers as the bot in plain text, and sends files as documents.
+  - **Paused**: Trek stops reading; what's written waits at Telegram and comes on Resume.
   - It sets the bot's name, descriptions and commands.
-  - A person's message waits on the user until it's seen or answered, and raises Trek's alert: a banner, a sound and the phone. The alert says who wrote, never what.
-  - Telegram has no API to list bots or read history, so Trek keeps the messages it reads. The chat says once, softly, that messages show from when Trek started reading (`bot-history-note`).
+  - A chat a Trek bot answers doesn't wait on the user (it's read on the phone); what the bot needs of them comes through its thread, as Needs you. A message from someone unpaired, or to a bot you answer by hand, waits on the user until it's seen or answered and raises Trek's alert, which says who wrote, never what.
+  - A group: the bot answers a paired person who names it (`@bot`, a reply to it, or a command), in a thread for the group.
 - **Manus**: lists the account's agents to import, and sends to an agent's main task.
   - It reads the agent's messages every 20 s and shows Working while Manus says the agent is running.
   - Pause stops the agent's run.
 - **OpenAI** and **xAI (Grok API)**: a model with instructions on the user's key, through the Responses API (`store`, `previous_response_id`). Pictures can be attached.
 - **Grok Bot**: one routine per entry.
-  - **Run now** posts to the routine's webhook. Grok Bot says only that a run started, not what it did.
-  - The chat box opens the bot in Grok Bot with the text typed in, for the user to send there.
+  - **Run now** starts the routine by its webhook. What you type in the chat starts a run with that as a note for the bot. The chat says when each run started; its answer shows in Grok Bot (**Open in Grok Bot**).
   - Adding a routine doesn't test it, because a test would start a run.
 - **Custom**: any OpenAI-compatible endpoint, such as OpenClaw's gateway, Meta's Model API or a local server.
   - Its `/models` items import as bots, and it chats through `/chat/completions`.
   - The base URL must be https, or http only to this computer.
-
-**Not available**, listed in Add bot with the reason: OpenAI dots, ChatGPT GPTs and tasks, Meta Muse and Hark Pro.
 
 ### Safety
 
@@ -101,8 +109,10 @@ The evidence for each verdict is in `docs/bots-research.md`.
   - Each one is registered with `session_secrets`, so scrubbing takes it out of anything that leaves Trek.
   - `scrub::redact_secrets` also knows the shapes of Telegram tokens and xAI keys.
   - HTTP errors are reported without their URL, because a Telegram token is part of the URL.
-- **What Trek sends:** nothing reaches a bot unless the user typed it or pressed Run now, or a Trek bot's schedule that the user set comes due.
-- **What a bot says** is untrusted text. It is drawn as text (no Markdown, links or cards), never handed to an agent, and starts nothing.
+- **What Trek sends:** nothing reaches a bot unless the user typed it or pressed Run now, a Trek bot's schedule that the user set comes due, or a person the user paired wrote to a chat app's bot.
+- **Who reaches an agent from a chat app:** only people paired by the code Trek showed (or by Pair in Trek), matched by their numeric id, never their name. Unpair (`bot-unpair#<n>`) ends it at once.
+- **What another platform's bot says** is untrusted text. It is drawn as text (no Markdown, links or cards), never handed to an agent, and starts nothing.
+- **Approvals** asked in a chat are the thread's own: the same request, answered once. Keys and passwords are never asked for or accepted over chat.
 - **The isolated app** keeps credentials in memory only (`keychain`'s isolated store).
 
 ## Reach it as a user
@@ -123,7 +133,16 @@ The evidence for each verdict is in `docs/bots-research.md`.
 ./.agents/skills/verify-trek/scripts/trek-dev screenshot bots-chat              # Quill: steps, answer, "Publish the notes to the site · Needs you"
 ./.agents/skills/verify-trek/scripts/trek-dev control bots pick 1      # Juniper (demo order: Maple, Juniper, Quill, Cairn, Wren, Trek Helper, Cue, Relay, Lead, OpenClaw)
 ./.agents/skills/verify-trek/scripts/trek-dev control click bot-composer // type Draft the replies // key enter
-./.agents/skills/verify-trek/scripts/trek-dev control bots pick 5      # the Telegram one
+./.agents/skills/verify-trek/scripts/trek-dev control bots pick 5      # the Telegram one: Quill answers it, Toby is paired, Ana wrote without pairing
+./.agents/skills/verify-trek/scripts/trek-dev control bots tg say 'mock:say It was the **signing** step.'   # Toby writes from his phone; Quill answers in the chat
+./.agents/skills/verify-trek/scripts/trek-dev control bots tg say mock:permission // wait 1500   # the approval reaches the chat with buttons
+./.agents/skills/verify-trek/scripts/trek-dev control bots tg press Allow
+./.agents/skills/verify-trek/scripts/trek-dev control bots tg file /path/to/a.png "What's in this?"   # a photo in
+./.agents/skills/verify-trek/scripts/trek-dev control bots tg dump /tmp/chat.txt   # what Toby's chat shows, as text
+./.agents/skills/verify-trek/scripts/trek-dev control bots tg stranger hello   # someone unpaired: one private notice, and Pair over their chat
+./.agents/skills/verify-trek/scripts/trek-dev control bots tg down // wait 7000   # no network: retries, then the Try now line; `bots tg up`
+./.agents/skills/verify-trek/scripts/trek-dev control bots tg fresh    # nobody paired, nothing said: the pairing card
+./.agents/skills/verify-trek/scripts/trek-dev control bots tg pair Ada   # someone opens the link and presses Start
 ./.agents/skills/verify-trek/scripts/trek-dev control bots conflict    # as if another program read it: the Take over line
 ./.agents/skills/verify-trek/scripts/trek-dev control click bot-board
 ./.agents/skills/verify-trek/scripts/trek-dev screenshot bots-board
@@ -152,14 +171,19 @@ Quill remembers three notes, one pinned and two learned in its thread.
 
 The demo also makes the group chat **Launch notes**: Maple (marked lead), Quill, Juniper and Wren. You asked for the 0.4.75 notes; Maple handed parts to Quill and Juniper, both answered, Maple reported back; then you asked @Wren, who is at work now. `bots group` opens it.
 
-The others are Trek Helper (Telegram, with people waiting), Cue (Manus, working), Relay (OpenAI), "Lead: morning brief" (Grok Bot) and OpenClaw main (Custom, paused). With no credential, nothing reaches a platform; a message to a Trek bot goes to the mock agent.
+The others are Trek Helper (Telegram), Cue (Manus, working), Relay (OpenAI), "Lead: morning brief" (Grok Bot) and OpenClaw main (Custom, paused). With no credential, nothing reaches a platform; a message to a Trek bot goes to the mock agent.
+
+Trek Helper lives on a Telegram kept in memory (`trek_core::bots::fake::Telegram`), with a token that was never a real one: Quill answers it, Toby is paired, and Ana Lima wrote without pairing. `bots tg …` is the people on that Telegram: `say <text>` and `press <label>` are Toby, `file <path> [caption]` sends his file, `stranger <text>` is someone unpaired, `pair <name>` is someone opening the pairing link, `fresh` empties it back to the pairing card, `down` / `up` take the network away and back, `other` is another program reading the bot, and `dump <path>` writes what Toby's chat shows. What Toby writes goes the whole way round: Trek reads it, Quill's thread runs on the mock agent, and the answer is sent back.
 
 To check against a real platform, use only an account the owner provides, and enter its token in Add bot's masked field in the isolated app. Never paste a token into a command line or a log.
 
 ## Code
 
 - **Core:** `crates/trek-core/src/bots/`
-  - `mod.rs`: `Platform`, `Capabilities`, `Provider`, `UNAVAILABLE`, keychain helpers.
+  - `mod.rs`: `Platform`, `Capabilities`, `Provider`, `chat` (a platform as a chat app), keychain helpers.
+  - `gateway.rs`: a chat app as a way in: `Link` (who answers, who's paired, each chat's thread), pairing codes, `route` (what each message leads to), Trek's words in a chat, Markdown as Telegram's HTML, cutting to size, `Attach:` lines, and the `Chat` trait.
+  - `telegram/chat.rs`: `Chat` for Telegram (the long poll, buttons, edits, typing, files both ways, commands).
+  - `fake.rs`: a Telegram in memory for tests and the isolated app, and credentials built at run time (no token-shaped literal in the source).
   - `http.rs`: the `Transport` trait, reqwest without URLs in errors, and the `Recorded` test transport.
   - `telegram.rs`, `manus.rs`, `responses.rs` (OpenAI and xAI), `grok_bot.rs`, `custom.rs`.
   - `memory.rs`: each bot's notes, `learned` (its `Remember:` lines) and `brief` (what a thread starts with).
@@ -169,10 +193,11 @@ To check against a real platform, use only an account the owner provides, and en
   - `schedule.rs`, `store.rs`.
 - **App:**
   - `crates/trek-app/src/workspace/bots.rs`: state, sending, polling, schedules, alerts, and `bots_demo`.
-  - `crates/trek-app/src/bots.rs`: the page; `crates/trek-app/src/bots/group.rs`: group chats on it.
+  - `crates/trek-app/src/workspace/bot_gateway.rs`: reading a chat app's bot, pairing, a chat's thread, its answer when the turn ends (`gateway_turn_ended`, from the turn's end in `workspace.rs`), the typing and step line, approvals and questions in the chat, files, retries, and `gateway_demo`.
+  - `crates/trek-app/src/bots.rs`: the page; `crates/trek-app/src/bots/group.rs`: group chats on it; `crates/trek-app/src/bots/chat_app.rs`: a chat app's bot on it (the pairing card, who answers, people, the line over a chat).
   - `crates/trek-app/src/workspace/bot_memory.rs`: memory read once, changed from the screen, learned when a bot's turn ends (`bot_memory_turn_ended`); `bots/memory.rs` draws it.
   - `crates/trek-app/src/workspace/bot_groups.rs`: groups' threads: sending each bot its part, its answer back when its turn ends (`group_turn_ended`, from the turn's end in `workspace.rs`), and the demo group.
-  - `sidebar.rs` (the row and its count), `root.rs` (the route, and a bot alert's click opens Bots), `command_palette.rs`, `shots.rs` (`route bots`, `bots demo|pick`).
+  - `sidebar.rs` (the row and its count), `root.rs` (the route, and a bot alert's click opens Bots), `command_palette.rs`, `shots.rs` (`route bots`, `bots demo|pick|conflict|group|tg …`).
 
 ## Verify
 
@@ -181,10 +206,14 @@ To check against a real platform, use only an account the owner provides, and en
 - Quill's chat (the demo's first pick) shows the ask on the right, three ticked steps, its answer with "Quill" and the model, and the "Publish the notes to the site · Needs you · Review" card. Review opens the thread.
 - Sending to a Trek bot stays on the page: the answer arrives in the bot's chat, not in a thread view.
 - A Telegram bot's chat:
-  - Its people are chats above the messages.
-  - The history line is soft and said once.
+  - Its people are chats above the messages. Toby's says "Quill answers Toby here." with **Open thread** once he has written (`bot-chat-answered`); Ana's says "Pair Ana Lima to let Quill answer them." with **Pair** (`bot-chat-pair`).
+  - `bots tg say 'mock:say …'` shows Toby's message and then the bot's answer in his chat, and `bots tg dump` shows the same answer on the Telegram side.
+  - `bots tg say mock:permission` puts "Quill needs your OK" with Allow and Deny in the dump; `bots tg press Allow` turns it into "Allowed: …" and the thread goes on. Answering in Trek instead turns it into "Answered in Trek: …".
+  - `bots tg fresh` shows the pairing card (QR, code, Open Telegram, Copy link) and no composer; `bots tg pair Ada` pairs her and the card gives way to her chat.
+  - `bots tg down` shows "Can't reach Telegram … Trying again in N s" in settings and, after the second miss, the Try now line over the chat; `bots tg up` and Try now clear it.
   - `bots conflict` shows the one-line Take over.
-  - Nothing says Paused or Unavailable unless the user paused it.
+  - Nothing on the page says what a platform can't do: no "Not available" list in Connect, no limits list, no notes about history.
+  - Nothing says Paused unless the user paused it.
 - Columns shows four bots, each with a state chip and composer.
 - The group chat (`bots group`): Maple's split with "Maple handed parts to Quill and Juniper", both answers with their characters, "Maple reported back", your "@Wren …" with "To Wren", and Wren's "is working" row in blue. Typing `@Qu` suggests Quill. New group refuses one bot and a 13th.
 - Memory: Quill's settings list the pinned note first. Sending `mock:say Done.\nRemember: …` in a new thread adds a "Learned" note and a "Remembered" activity line. Pin, Edit, Forget and Add change it at once, and it's still there after a restart. `cargo test -p trek-core bots::memory` covers learning, doubles, pins, room and paths.
@@ -192,11 +221,12 @@ To check against a real platform, use only an account the owner provides, and en
 - Settings:
   - It opens from the header.
   - Picking a character changes it in the list at once.
-  - The platform's limits are listed there.
+  - A Telegram bot's shows Connected, who answers, Approve from Telegram and the people paired; a Trek bot's shows the chat apps it's reached from.
 - New bot fills the name, character and instructions from the role, and Make makes the bot and opens its chat.
 - With no bots, the empty page shows the characters and New bot.
 - Unit tests:
-  - `cargo test -p trek-core bots` runs every adapter against recorded responses, with no account or network (Telegram's 409 and Take over included), and the store's characters, roles and unread counts.
+  - `cargo test -p trek-core bots` runs every adapter against recorded responses, with no account or network (Telegram's 409 and Take over included), the store's characters, roles and unread counts, and the gateway's rules (pairing, lockout, routing, cutting, HTML, buttons, files) against the Telegram in memory.
+  - `cargo test -p trek-app --test bot_gateway` goes the whole way round with the mock agent: a stranger and a code, a message to a thread and its answer back, approvals from the chat or Trek, files in and out, the network dropping, another reader, pause and resume, and removing the answering bot.
   - `cargo test -p trek-app --lib bots` tests how a thread reads as tasks.
 - Check both themes (`control theme paper`, `control theme night`).
 

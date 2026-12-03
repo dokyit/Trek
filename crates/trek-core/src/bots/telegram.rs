@@ -278,9 +278,7 @@ impl Provider for Telegram {
                 files,
                 ..
             } = turn;
-            let chat = conversation.ok_or(Error::Unsupported(
-                "Pick the chat to write in.",
-            ))?;
+            let chat = conversation.ok_or(Error::Unsupported("Pick the chat to write in."))?;
             let token = credential.secret.trim().to_string();
             let mut sent = Sent {
                 conversation: chat.clone(),

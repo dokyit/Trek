@@ -129,7 +129,10 @@ pub(super) fn event(u: &Value, bot: &Bot) -> Option<Event> {
             .next()
             .and_then(|word| word.split_once('@'))
             .is_none_or(|(_, name)| me.trim_start_matches('@') == name.to_ascii_lowercase());
-    let text = match lower.find(&me).filter(|_| mentioned && !raw.starts_with('/')) {
+    let text = match lower
+        .find(&me)
+        .filter(|_| mentioned && !raw.starts_with('/'))
+    {
         // Lower-casing ASCII keeps every byte where it was.
         Some(at) => format!("{}{}", &raw[..at], &raw[at + me.len()..]),
         None => raw.to_string(),
@@ -140,7 +143,12 @@ pub(super) fn event(u: &Value, bot: &Bot) -> Option<Event> {
         user,
         name: who(from),
         handle: from["username"].as_str().map(str::to_string),
-        text: text.split_whitespace().collect::<Vec<_>>().join(" ").trim().to_string(),
+        text: text
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .trim()
+            .to_string(),
         private,
         addressed: private || mentioned || replied || command,
         files: files(m),
@@ -149,7 +157,13 @@ pub(super) fn event(u: &Value, bot: &Bot) -> Option<Event> {
 }
 
 /// A multipart body: `chat_id`, a `caption` when there is one, and one file as `field`.
-fn file_body(field: &str, chat: &str, name: &str, bytes: &[u8], caption: &str) -> (String, Vec<u8>) {
+fn file_body(
+    field: &str,
+    chat: &str,
+    name: &str,
+    bytes: &[u8],
+    caption: &str,
+) -> (String, Vec<u8>) {
     let boundary = format!("trek{}", uuid::Uuid::new_v4().simple());
     let name: String = name
         .chars()
@@ -297,10 +311,8 @@ impl Chat for Telegram {
         let (t, base) = (self.transport.clone(), self.base.clone());
         Box::pin(async move {
             let token = credential.secret.trim().to_string();
-            let pieces = gateway::chunks(
-                &say.text,
-                if say.markdown { gateway::CHUNK } else { 4000 },
-            );
+            let pieces =
+                gateway::chunks(&say.text, if say.markdown { gateway::CHUNK } else { 4000 });
             let n = pieces.len();
             let mut ids = vec![];
             for (i, piece) in pieces.into_iter().enumerate() {
@@ -334,7 +346,11 @@ impl Chat for Telegram {
                             base.clone(),
                             token.clone(),
                             "sendMessage",
-                            Some(dress(text_body(&chat, &clip_units(&piece, MAX_TEXT), false))),
+                            Some(dress(text_body(
+                                &chat,
+                                &clip_units(&piece, MAX_TEXT),
+                                false,
+                            ))),
                         )
                         .await?
                     }
@@ -350,7 +366,14 @@ impl Chat for Telegram {
         let (t, base) = (self.transport.clone(), self.base.clone());
         Box::pin(async move {
             let token = credential.secret.trim().to_string();
-            let text = clip_units(&say.text, if say.markdown { gateway::CHUNK } else { MAX_TEXT });
+            let text = clip_units(
+                &say.text,
+                if say.markdown {
+                    gateway::CHUNK
+                } else {
+                    MAX_TEXT
+                },
+            );
             let dress = |mut body: Value| {
                 body["message_id"] = json!(message.parse::<i64>().unwrap_or_default());
                 // No buttons given: the ones it had go.
@@ -606,7 +629,12 @@ mod tests {
     fn in_a_group_a_mention_or_command_is_for_the_bot_and_chatter_is_not() {
         let (fake, tg) = tg();
         fake.says_in_group(-100, ANA, "Ana Lima", "lunch at one?");
-        fake.says_in_group(-100, ANA, "Ana Lima", "@Trek_Helper_Bot what failed last night?");
+        fake.says_in_group(
+            -100,
+            ANA,
+            "Ana Lima",
+            "@Trek_Helper_Bot what failed last night?",
+        );
         fake.says_in_group(-100, ANA, "Ana Lima", "/status");
         fake.says_in_group(-100, ANA, "Ana Lima", "/status@another_bot");
         let poll = run(tg.read(cred(), bot(), None, 0)).unwrap();
@@ -621,7 +649,10 @@ mod tests {
         assert_eq!(said.len(), 4);
         assert!(!said[0].addressed && !said[0].private);
         assert!(said[1].addressed);
-        assert_eq!(said[1].text, "what failed last night?", "the mention is taken out");
+        assert_eq!(
+            said[1].text, "what failed last night?",
+            "the mention is taken out"
+        );
         assert_eq!(said[1].chat, "-100");
         assert!(said[2].addressed);
         assert!(!said[3].addressed, "a command for another bot");
@@ -630,7 +661,14 @@ mod tests {
     #[test]
     fn photos_files_and_voice_notes_come_as_files_to_fetch() {
         let (fake, tg) = tg();
-        fake.sends(ANA, "Ana Lima", "shot.jpg", b"JPEGDATA", "what's wrong here?", true);
+        fake.sends(
+            ANA,
+            "Ana Lima",
+            "shot.jpg",
+            b"JPEGDATA",
+            "what's wrong here?",
+            true,
+        );
         fake.sends(ANA, "Ana Lima", "plan.pdf", b"%PDF", "", false);
         fake.speaks(ANA, "Ana Lima");
         fake.sends_huge(ANA, "Ana Lima", "build.zip");
@@ -646,9 +684,15 @@ mod tests {
         assert_eq!(said[0].text, "what's wrong here?");
         assert_eq!(said[0].files.len(), 1, "one photo, its largest size");
         assert_eq!(said[0].files[0].kind, FileKind::Image);
-        assert_eq!(run(tg.fetch(cred(), said[0].files[0].clone())).unwrap(), b"JPEGDATA");
+        assert_eq!(
+            run(tg.fetch(cred(), said[0].files[0].clone())).unwrap(),
+            b"JPEGDATA"
+        );
         assert_eq!(said[1].files[0].name, "plan.pdf");
-        assert_eq!(run(tg.fetch(cred(), said[1].files[0].clone())).unwrap(), b"%PDF");
+        assert_eq!(
+            run(tg.fetch(cred(), said[1].files[0].clone())).unwrap(),
+            b"%PDF"
+        );
         assert_eq!(said[2].files[0].kind, FileKind::Voice);
         let e = run(tg.fetch(cred(), said[3].files[0].clone())).unwrap_err();
         assert!(e.to_string().contains("over 20 MB"), "{e}");
@@ -666,7 +710,10 @@ mod tests {
         assert_eq!(ids.len(), 1);
         let out = fake.last().unwrap();
         assert!(out.html);
-        assert_eq!(out.text, "<b>Done.</b> <code>main</code> builds, and 3 &lt; 5.");
+        assert_eq!(
+            out.text,
+            "<b>Done.</b> <code>main</code> builds, and 3 &lt; 5."
+        );
         let long = (0..40)
             .map(|i| format!("Paragraph {i}: {}", "word ".repeat(60)))
             .collect::<Vec<_>>()
@@ -707,9 +754,13 @@ mod tests {
     fn a_message_is_changed_taken_back_and_a_press_answered() {
         let (fake, tg) = tg();
         let rows = vec![vec![("Allow".to_string(), gateway::button("a1", 1))]];
-        let id = run(tg.say(cred(), "77".into(), Say::plain("Run the tests?").buttons(rows)))
-            .unwrap()
-            .remove(0);
+        let id = run(tg.say(
+            cred(),
+            "77".into(),
+            Say::plain("Run the tests?").buttons(rows),
+        ))
+        .unwrap()
+        .remove(0);
         let press = fake.presses(ANA, "Ana Lima", "Allow").unwrap();
         let poll = run(tg.read(cred(), bot(), None, 0)).unwrap();
         let [Event::Pressed(p)] = &poll.events[..] else {
@@ -730,8 +781,13 @@ mod tests {
         assert_eq!(out.text, "Allowed: Run the tests");
         assert!(out.buttons.is_empty(), "its buttons went");
         // The same words again is no error.
-        run(tg.edit(cred(), "77".into(), id.clone(), Say::plain("Allowed: Run the tests")))
-            .unwrap();
+        run(tg.edit(
+            cred(),
+            "77".into(),
+            id.clone(),
+            Say::plain("Allowed: Run the tests"),
+        ))
+        .unwrap();
         run(tg.typing(cred(), "77".into())).unwrap();
         assert_eq!(fake.typing(), 1);
         run(tg.unsay(cred(), "77".into(), id)).unwrap();
@@ -763,7 +819,10 @@ mod tests {
         let (fake, tg) = tg();
         fake.set_down(true);
         let e = run(tg.read(cred(), bot(), None, 30)).unwrap_err();
-        assert!(matches!(&e, Error::Other(why) if why.starts_with("Couldn't reach it")), "{e}");
+        assert!(
+            matches!(&e, Error::Other(why) if why.starts_with("Couldn't reach it")),
+            "{e}"
+        );
         fake.set_down(false);
         fake.set_other_reader(true);
         assert_eq!(
@@ -772,15 +831,26 @@ mod tests {
         );
         fake.set_other_reader(false);
         fake.limit_next(7);
-        assert_eq!(run(tg.read(cred(), bot(), None, 30)).unwrap_err(), Error::Limited(7));
-        assert!(run(tg.read(cred(), bot(), None, 0)).unwrap().events.is_empty());
+        assert_eq!(
+            run(tg.read(cred(), bot(), None, 30)).unwrap_err(),
+            Error::Limited(7)
+        );
+        assert!(
+            run(tg.read(cred(), bot(), None, 0))
+                .unwrap()
+                .events
+                .is_empty()
+        );
     }
 
     #[test]
     fn the_commands_are_set_and_the_pairing_link_starts_the_bot_with_the_code() {
         let (fake, tg) = tg();
         run(tg.commands(cred(), gateway::commands())).unwrap();
-        assert_eq!(fake.commands()[0], ("new".into(), "Start a new thread".into()));
+        assert_eq!(
+            fake.commands()[0],
+            ("new".into(), "Start a new thread".into())
+        );
         assert_eq!(
             pair_link("@trek_helper_bot", "K7QM2XPD"),
             "https://t.me/trek_helper_bot?start=K7QM2XPD"
