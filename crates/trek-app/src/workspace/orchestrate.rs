@@ -191,10 +191,28 @@ impl Workspace {
     ) -> (Vec<McpServer>, Option<String>) {
         let mut servers = self.own_mcp_servers();
         let own = servers.len();
-        servers.extend(self.user_mcp_servers());
         // The mock talks to Trek itself; a real agent needs the server binary.
         let mock = matches!(agent, AgentId::Direct(p) if p == catalog::MOCK_PROVIDER);
         let bin = super::trek_mcp_binary();
+        // Trek's tool server as a command, for the user's servers it stands in front of.
+        let trek_mcp = match (&bin, mock) {
+            (Some(bin), _) => Some(bin.display().to_string()),
+            (None, true) => Some("trek-mcp".to_string()),
+            (None, false) => None,
+        };
+        let theirs = self.session_user_servers(trek_mcp.as_deref());
+        // The remote ones that go through Trek (signed in from it, or with tools off): each is
+        // swapped for `trek-mcp remote` below, once the session has a channel.
+        let through_trek: Vec<String> = self
+            .settings
+            .tools
+            .mcp_servers
+            .iter()
+            .filter(|s| trek_mcp.is_some() && s.is_http() && s.goes_through_trek())
+            .map(|s| s.name.clone())
+            .filter(|name| theirs.iter().any(|s| &s.name == name))
+            .collect();
+        servers.extend(theirs);
         // The server carries the transcript tools every session gets, and the sub-agent tools
         // when they're on.
         let transcript = mock || bin.is_some();
@@ -218,11 +236,21 @@ impl Workspace {
         let Some(ipc) = self
             .ipc
             .as_ref()
-            .filter(|_| transcript || browser || phone || behind.is_some())
+            .filter(|_| {
+                transcript || browser || phone || behind.is_some() || !through_trek.is_empty()
+            })
         else {
             return (servers, None);
         };
         let key = ipc.open_session(thread);
+        if let Some(trek_mcp) = &trek_mcp {
+            for server in servers[own..]
+                .iter_mut()
+                .filter(|s| through_trek.contains(&s.name))
+            {
+                *server = super::mcp::remote_server(&server.name, trek_mcp, ipc.env(&key));
+            }
+        }
         if let Some(McpTransport::Stdio { env, .. }) = behind.map(|i| &mut servers[i].transport) {
             env.extend(ipc.env(&key));
         }
@@ -326,6 +354,10 @@ impl Workspace {
         // And iPhone use, for the iPhone tool.
         if trek_ipc::phone::is_method(&call.method) {
             return self.phone_call(call, cx);
+        }
+        // A remote server of the user's, asked by Trek for the agent.
+        if trek_ipc::remote::is_method(&call.method) {
+            return self.remote_call(call, cx);
         }
         // A secret, through a card: every agent may ask, whatever the settings say.
         if call.method == trek_ipc::SECRET_TOOL {

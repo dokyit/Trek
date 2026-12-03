@@ -27,6 +27,7 @@ pub mod keychain;
 pub mod limit;
 pub mod lineage;
 pub mod mcp;
+pub mod mcp_catalog;
 pub mod media;
 pub mod media_tools;
 pub mod node;

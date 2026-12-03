@@ -327,6 +327,12 @@ async fn serve(
             continue;
         };
         let thread = sessions.lock().unwrap().get(&session).cloned();
+        // A server of the user's is the same in every thread, so a session that isn't in one
+        // yet (warmed up for a draft, its agent listing its tools as it starts) may ask.
+        let thread = match thread {
+            Some(None) if trek_ipc::remote::is_method(method) => Some(Some(String::new())),
+            known => known,
+        };
         let Some(Some(thread)) = thread else {
             let message = match thread {
                 Some(None) => "This session isn't part of a thread yet. Try again in a moment.",
@@ -508,6 +514,14 @@ mod tests {
                 .unwrap_err()
                 .contains("isn't part of a thread yet")
         );
+        // But for a server of the user's, which is the same in every thread: an agent lists
+        // its tools as it starts.
+        assert!(
+            server
+                .client(&warm)
+                .call(trek_ipc::remote::TOOLS, &json!({"server": "linear"}))
+                .is_ok()
+        );
         server.bind(&warm, "thread-2");
         assert!(server.client(&warm).call("list_models", &json!({})).is_ok());
         server.close_session(&warm);
@@ -541,7 +555,11 @@ mod tests {
             seen.iter()
                 .map(|(t, m, _)| (t.as_str(), m.as_str()))
                 .collect::<Vec<_>>(),
-            [("thread-1", "task_status"), ("thread-2", "list_models")]
+            [
+                ("thread-1", "task_status"),
+                ("", "remote_tools"),
+                ("thread-2", "list_models")
+            ]
         );
     }
 

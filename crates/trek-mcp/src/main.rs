@@ -4,12 +4,16 @@
 //! (iOS Simulator via `xcrun simctl` + AXe), `trek-mcp video` (`watch_video`: frames and a
 //! transcript of a video, through ffmpeg), `trek-mcp orchestrate` (sub-agents, run by the Trek
 //! that started the agent), `trek-mcp browser` (browser use in that Trek's own Browser tool) or
-//! `trek-mcp phone` (the user's real iPhone, through that Trek's iPhone tool).
+//! `trek-mcp phone` (the user's real iPhone, through that Trek's iPhone tool). `trek-mcp remote`
+//! and `trek-mcp filter` stand between an agent and an MCP server of the user's own.
 //! JSON-RPC 2.0 messages are read from stdin and written to stdout, one per line. Logs go to
 //! stderr only.
 
 // Trek's Browser tool, which has a web view on every platform (WebKitGTK on Linux).
 mod browser;
+// The user's own MCP servers, as Trek stands between them and an agent.
+mod filter;
+mod remote;
 // Computer use: the Mac's, Windows' and (through X11 and AT-SPI) Linux's.
 mod computer;
 mod desktop;
@@ -35,6 +39,9 @@ USAGE:
     trek-mcp orchestrate  sub-agents: delegate work to other agents and models in Trek
     trek-mcp browser      browser use in Trek's Browser tool (run by the Trek that started the agent)
     trek-mcp phone        the user's real iPhone through Trek's iPhone tool
+    trek-mcp remote NAME  a remote MCP server of the user's, called by the Trek that started the agent
+    trek-mcp filter [--off TOOL]... -- COMMAND [ARGS]...
+                          an MCP server of the user's, without the tools switched off in Trek
     trek-mcp phone-device the iPhone's apps and files over USB, no Xcode (run alone for help)
     trek-mcp mac-update [--status] [--app PATH]
                           update the installed Trek while it's closed (macOS)
@@ -65,6 +72,17 @@ fn main() {
             }
         },
         "browser" => serve(Box::new(browser::Browser::from_env())),
+        "remote" => match std::env::args().nth(2).filter(|n| !n.trim().is_empty()) {
+            Some(name) => remote::serve(name),
+            None => {
+                eprintln!("trek-mcp remote <server name>");
+                std::process::exit(2);
+            }
+        },
+        "filter" => {
+            let rest: Vec<String> = std::env::args().skip(2).collect();
+            std::process::exit(filter::main(&rest));
+        }
         // On Windows: its screen through CoreDevice's services, its apps and files through Apple
         // Mobile Device Service.
         #[cfg(any(target_os = "macos", windows))]

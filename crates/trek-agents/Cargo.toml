@@ -24,6 +24,8 @@ chrono.workspace = true
 chrono-tz = "0.10"
 iana-time-zone = "0.1"
 base64 = "0.22"
+# PKCE's challenge when signing in to a remote MCP server (`mcp_oauth`).
+sha2 = "0.11"
 # The `grep` and `glob` tools of the Direct harness (`direct/search.rs`).
 globset = "0.4"
 ignore = "0.4"

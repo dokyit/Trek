@@ -444,6 +444,25 @@ pub(crate) async fn post(
     initialized: bool,
     msg: Value,
 ) -> Result<(Option<Value>, Option<String>), String> {
+    post_within(client, url, headers, session, initialized, msg, HTTP_TIMEOUT).await
+}
+
+/// What a 401 is called: a server that wants a sign-in or a token (`mcp_remote` renews a
+/// sign-in on it; Settings offers one).
+pub const NEEDS_SIGN_IN: &str = "Needs sign-in or a token (401).";
+/// What a 404 is called (to a request that names a session: the server has dropped it).
+pub(crate) const NOT_FOUND: &str = "Nothing at that address (404).";
+
+/// `post`, through a client whose requests may take `limit` (the words for running out say so).
+pub(crate) async fn post_within(
+    client: &reqwest::Client,
+    url: &str,
+    headers: &[(String, String)],
+    session: Option<&str>,
+    initialized: bool,
+    msg: Value,
+    limit: Duration,
+) -> Result<(Option<Value>, Option<String>), String> {
     let mut req = client
         .post(url)
         .header("Accept", "application/json, text/event-stream")
@@ -459,7 +478,7 @@ pub(crate) async fn post(
     }
     let mut resp = req.body(msg.to_string()).send().await.map_err(|e| {
         if e.is_timeout() {
-            format!("No answer within {} seconds.", HTTP_TIMEOUT.as_secs())
+            format!("No answer within {} seconds.", limit.as_secs())
         } else if e.is_connect() {
             "Couldn't reach it. Is it running, and is the address right?".to_string()
         } else {
@@ -469,9 +488,9 @@ pub(crate) async fn post(
     let status = resp.status();
     if !status.is_success() {
         return Err(match status.as_u16() {
-            401 => "Needs sign-in or a token (401).".to_string(),
+            401 => NEEDS_SIGN_IN.to_string(),
             403 => "Turned away (403). Check its token.".to_string(),
-            404 => "Nothing at that address (404).".to_string(),
+            404 => NOT_FOUND.to_string(),
             405 => "That address doesn't take MCP requests (405).".to_string(),
             code => format!(
                 "The server answered {code} {}.",

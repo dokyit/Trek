@@ -518,6 +518,17 @@ pub struct McpServerConfig {
     pub env: Vec<McpEnvVar>,
     #[serde(default)]
     pub enabled: bool,
+    /// Its tools that are switched off: agents aren't offered them, and a call to one is turned
+    /// down (Trek stands between the agent and the server to see to it).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub off_tools: Vec<String>,
+    /// Signed in from Trek (OAuth): what the sign-in gave is in the Keychain
+    /// (`secrets::mcp_sign_in`), and Trek makes this server's calls itself, so no agent holds it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub signed_in: bool,
+    /// Who signed in (an email or a name), where the sign-in said.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub signed_in_as: String,
 }
 
 impl McpServerConfig {
@@ -530,6 +541,9 @@ impl McpServerConfig {
             headers: vec![],
             env: vec![],
             enabled: true,
+            off_tools: vec![],
+            signed_in: false,
+            signed_in_as: String::new(),
         }
     }
 
@@ -542,6 +556,9 @@ impl McpServerConfig {
             headers,
             env: vec![],
             enabled: true,
+            off_tools: vec![],
+            signed_in: false,
+            signed_in_as: String::new(),
         }
     }
 
@@ -580,6 +597,27 @@ impl McpServerConfig {
 
     pub fn is_http(&self) -> bool {
         self.url.is_some()
+    }
+
+    /// Whether tool `name` is switched on (every tool is unless it was turned off).
+    pub fn tool_on(&self, name: &str) -> bool {
+        !self.off_tools.iter().any(|t| t == name)
+    }
+
+    /// Switch tool `name` on or off.
+    pub fn set_tool(&mut self, name: &str, on: bool) {
+        self.off_tools.retain(|t| t != name);
+        if !on {
+            self.off_tools.push(name.to_string());
+            self.off_tools.sort();
+        }
+    }
+
+    /// Whether Trek stands between agents and this server (`trek-mcp remote` or `trek-mcp
+    /// filter`) rather than hand it over as it is: it's signed in from Trek, or some of its
+    /// tools are switched off.
+    pub fn goes_through_trek(&self) -> bool {
+        (self.is_http() && self.signed_in) || !self.off_tools.is_empty()
     }
 
     /// The command line, or the URL: what the server's row shows.
@@ -648,6 +686,11 @@ impl McpServerConfig {
                 (h.value, h.secret) = (String::new(), true);
             }
         }
+        if self.signed_in
+            && let Some(kept) = renamed.and_then(secrets::mcp_sign_in)
+        {
+            secrets::set_mcp_sign_in(&name, &kept)?;
+        }
         Ok(())
     }
 
@@ -668,6 +711,10 @@ impl McpServerConfig {
             if !same.is_some_and(|k| k.env.iter().any(|n| n.secret && n.name == e.name)) {
                 let _ = secrets::delete_mcp_env(&self.name, &e.name);
             }
+        }
+        // Its sign-in is for its address: gone with the server, or once that changed.
+        if self.signed_in && !same.is_some_and(|k| k.signed_in && k.url == self.url) {
+            secrets::delete_mcp_sign_in(&self.name);
         }
     }
 
@@ -1844,6 +1891,81 @@ pub mod secrets {
         keychain::delete(&mcp_env_account(server, var))
     }
 
+    /// The most of a sign-in one Keychain item holds. Windows' Credential Manager takes 2,560
+    /// bytes an item and keeps text as UTF-16, which is at most twice its UTF-8; a sign-in (two
+    /// tokens, often long ones) can be more, so it's kept in parts.
+    const SIGN_IN_PART: usize = 1200;
+
+    /// The Keychain account for part `n` of what signing in to MCP server `server` gave. Part 0
+    /// starts with how many parts there are.
+    pub fn mcp_sign_in_account(server: &str, n: usize) -> String {
+        match n {
+            0 => format!("mcp-oauth:{server}"),
+            n => format!("mcp-oauth:{server}:{n}"),
+        }
+    }
+
+    /// `text` in parts of at most `SIGN_IN_PART` bytes, cut between characters.
+    fn parts(text: &str) -> Vec<&str> {
+        let mut out = vec![];
+        let mut rest = text;
+        while rest.len() > SIGN_IN_PART {
+            let mut at = SIGN_IN_PART;
+            while !rest.is_char_boundary(at) {
+                at -= 1;
+            }
+            let (part, more) = rest.split_at(at);
+            out.push(part);
+            rest = more;
+        }
+        out.push(rest);
+        out
+    }
+
+    /// Keep what signing in to `server` gave (`trek_agents::mcp_oauth::Saved`, as text).
+    pub fn set_mcp_sign_in(server: &str, text: &str) -> anyhow::Result<()> {
+        let was = mcp_sign_in_parts(server);
+        let parts = parts(text);
+        // The later parts first: part 0 names how many there are, so a save cut short leaves
+        // the old count (and a sign-in that doesn't read, not half of two).
+        for (n, part) in parts.iter().enumerate().skip(1) {
+            keychain::write(&mcp_sign_in_account(server, n), part)?;
+        }
+        keychain::write(
+            &mcp_sign_in_account(server, 0),
+            &format!("{}\n{}", parts.len(), parts[0]),
+        )?;
+        for n in parts.len()..was {
+            let _ = keychain::delete(&mcp_sign_in_account(server, n));
+        }
+        Ok(())
+    }
+
+    /// How many parts `server`'s saved sign-in has (0: none).
+    fn mcp_sign_in_parts(server: &str) -> usize {
+        keychain::read(&mcp_sign_in_account(server, 0))
+            .found()
+            .and_then(|head| head.split_once('\n')?.0.parse().ok())
+            .unwrap_or(0)
+    }
+
+    /// What signing in to `server` gave, if it's still there whole.
+    pub fn mcp_sign_in(server: &str) -> Option<String> {
+        let head = keychain::read(&mcp_sign_in_account(server, 0)).found()?;
+        let (count, first) = head.split_once('\n')?;
+        let mut text = first.to_string();
+        for n in 1..count.parse::<usize>().ok()? {
+            text.push_str(&keychain::read(&mcp_sign_in_account(server, n)).found()?);
+        }
+        Some(text)
+    }
+
+    pub fn delete_mcp_sign_in(server: &str) {
+        for n in (0..mcp_sign_in_parts(server).max(1)).rev() {
+            let _ = keychain::delete(&mcp_sign_in_account(server, n));
+        }
+    }
+
     /// The key for `provider`: its environment variable if set, else the one saved in the Keychain.
     pub fn api_key(provider: &str) -> Option<String> {
         api_key_lookup(provider).found()
@@ -2316,6 +2438,56 @@ keep_in_tray = false
             again.resolved_env().is_empty(),
             "removed, its tokens go too"
         );
+    }
+
+    /// A sign-in is kept in parts small enough for Windows' Credential Manager, follows a
+    /// renamed server, and goes when the server does or its address changes.
+    #[test]
+    fn a_sign_in_is_kept_in_parts_and_follows_its_server() {
+        // Long, with a name outside ASCII where a cut could fall.
+        let long = format!("{{\"who\":\"Zoë Ångström\",\"access\":\"{}é\"}}", "t".repeat(2399));
+        for text in ["short", long.as_str()] {
+            secrets::set_mcp_sign_in("parts", text).unwrap();
+            assert_eq!(secrets::mcp_sign_in("parts").as_deref(), Some(text));
+        }
+        let part = |n| crate::keychain::read(&secrets::mcp_sign_in_account("parts", n)).found();
+        assert!(part(2).is_some(), "three parts");
+        assert!((0..3).all(|n| part(n).unwrap().len() <= 1210));
+        // A shorter one saved over it leaves no stale part behind.
+        secrets::set_mcp_sign_in("parts", "short").unwrap();
+        assert_eq!((part(1), part(2)), (None, None));
+        secrets::delete_mcp_sign_in("parts");
+        assert_eq!(secrets::mcp_sign_in("parts"), None);
+
+        let mut server = McpServerConfig::http("was", "https://mcp.example.com/mcp", vec![]);
+        server.signed_in = true;
+        secrets::set_mcp_sign_in("was", &long).unwrap();
+        let mut renamed = McpServerConfig {
+            name: "now".into(),
+            ..server.clone()
+        };
+        renamed.stash_secrets(Some("was")).unwrap();
+        server.forget_secrets(Some(&renamed));
+        assert_eq!(secrets::mcp_sign_in("was"), None);
+        assert_eq!(secrets::mcp_sign_in("now").as_deref(), Some(long.as_str()));
+        // Edited to another address: the sign-in was for the old one.
+        let moved = McpServerConfig::http("now", "https://other.example.com/mcp", vec![]);
+        renamed.forget_secrets(Some(&moved));
+        assert_eq!(secrets::mcp_sign_in("now"), None);
+
+        // Tools are on unless switched off, and the list stays in order.
+        let mut s = McpServerConfig::stdio("fs", "npx", vec![]);
+        assert!(s.tool_on("write") && !s.goes_through_trek());
+        s.set_tool("write", false);
+        s.set_tool("delete", false);
+        s.set_tool("delete", false);
+        assert_eq!(s.off_tools, ["delete", "write"]);
+        assert!(!s.tool_on("write") && s.tool_on("read") && s.goes_through_trek());
+        let text = toml::to_string(&s).unwrap();
+        assert_eq!(toml::from_str::<McpServerConfig>(&text).unwrap(), s);
+        s.set_tool("write", true);
+        s.set_tool("delete", true);
+        assert!(!toml::to_string(&s).unwrap().contains("off_tools"));
     }
 
     #[test]
