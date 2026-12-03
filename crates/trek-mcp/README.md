@@ -21,16 +21,34 @@ trek-mcp browser      # browser use in Trek's own Browser tool (run by Trek, mac
 |---|---|---|
 | `screenshot` | `region?: {x,y,width,height}` | PNG of the main display (longest side ≤ 1568 px) plus a text block with the logical screen size and scale. `region` returns a higher-detail zoom. |
 | `elements` | `filter?, interactive_only?, menu_bar?, max?, window_id?` | The window's accessibility tree (macOS: Accessibility; Windows: UI Automation) as an outline, one element a line (role, name, value, state, `[frame=x,y,width,height]` in screenshot pixels), with a `[ref=e12]` on each one that can be acted on. `menu_bar` adds the app's menus and their items (Windows: a classic app's Win32 menu, read without opening it). `window_id` (background mode) picks the window. |
-| `press` | `ref, action?: press\|show_menu\|increment\|decrement\|confirm\|cancel` | The element's own accessibility action (Windows: its pattern, Invoke, Toggle, SelectionItem, ExpandCollapse or RangeValue; a Win32 menu item, its command). No pointer or key event, no focus change. Refused if the element changed since it was read. |
+| `press` | `ref` or (background mode) `menu`; `action?: press\|show_menu\|increment\|decrement\|confirm\|cancel` | The element's own accessibility action (Windows: its pattern, Invoke, Toggle, SelectionItem, ExpandCollapse or RangeValue; a Win32 menu item, its command). No pointer or key event, no focus change. Refused if the element changed since it was read. |
 | `click` | `x, y` or `ref`; `button?: left\|right, count?: 1\|2\|3` | Click at screenshot coordinates, or at the centre of the element a ref names. |
 | `move_mouse` | `x, y` | Move the pointer. |
 | `drag` | `from: {x,y}, to: {x,y}` | Left-button drag. |
 | `scroll` | `x, y, dx?, dy?` | Scroll by lines at a point (positive `dy` = down). |
 | `type_text` | `text, ref?` | Type Unicode text (newline → Return, tab → Tab). With `ref`, the field is given the focus first and the reply says what it then holds (Windows: a field that won't take the focus gets the text after what it holds, through its Value pattern, with no key sent). |
 | `key` | `combo` | `"return"`, `"escape"`, `"cmd+shift+t"`, `"alt+left"`, `"f5"`, … |
-| `open_app` | `name` | `open -a <name>`. |
+| `open_app` | `name` | `open -a <name>`. In background mode: the app's window behind the user's, and the reply reads its elements. |
 | `list_windows` | – | On-screen windows (owner, title, pid, bounds in points and screenshot pixels). |
 | `wait` | `ms ≤ 10000`, or `text` / `element`, `gone?`, `timeout_ms? ≤ 60000` | Sleep; or wait until text or an element shows (or goes) and return the fresh outline. |
+
+**Fewer round trips (background mode).** A turn's time is mostly the model's: each call it has to
+make costs it two or three seconds, the tool itself a few tenths. So a reply carries what the next
+call would have asked for. `open_app` answers with the window's outline (a window just opened gets up
+to 1.2 s to fill in: until two readings 100 ms apart agree). A `press`, `click`, `key` or `type_text`
+answers with what it changed in the outline since a reply last gave it whole: the lines that are new
+or read differently (`+`) and those that went (`-`), the whole outline when that's most of it, or
+"Nothing in the window's elements changed". `press` takes a menu bar item by its path
+(`menu: "View > Enter Full Screen"`), found and pressed in one call with no menu opened; a part that
+isn't there is answered with what is. `open_app` answers once the app's window has been up and behind
+the user's for 250 ms; the rest of the watch that puts an app back when it takes the front (3 s for
+a launch) goes on after the reply, between calls, and what it sees then is said with the next reply
+("Since your last call: …"). An app that does come forward before the reply is watched to the end
+first, as before. `.agents/skills/verify-trek/scripts/computer-bench` measures all of it.
+
+With `TREK_MCP_TIMING` naming a file, every tool call of every family adds a line of JSON to it: the
+family and tool, the milliseconds it took, whether it failed, and the size of the text and picture
+it answered with (never what was asked or answered).
 
 All coordinates are pixels in the latest full-screen screenshot (in background mode, the screenshot of
 the window worked in). trek-mcp converts them to screen points with that screenshot's scale, so the

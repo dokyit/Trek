@@ -7,10 +7,19 @@ phone's web remote. The site keeps its own page (`site/DESIGN.md`) and shares em
 review, a secret asked for, a turn a quit cut off) wears ember wherever it shows: its dot in the
 sidebar and the Inbox, the composer's waiting pill, its tab's glyph, the approval and question
 cards, the menu bar or tray icon's dot, the phone's Needs you block, badges and Live Activity.
-Ember also fills **Send** and the actions on what needs you: Allow, "Approve and start", Keep all.
-The rest of a first run's main steps (Get started, Download) wear it too. Nothing else is ember,
-and nothing else is orange or amber. A button that starts something new (the phone's New thread)
+Ember also fills **Send** and the actions on what needs you: Allow, "Approve and start", Keep all,
+and the first button of the card over the composer that asks for a system permission a feature
+needs ("Allow Screen Recording"): an agent's work waits on it. The rest of a first run's main
+steps (Get started, Download) wear it too. Nothing else is ember, and nothing else is orange or
+amber: the browser's own prompts (a site's permission, a passkey) are the browser asking, not an
+agent waiting, and wear the accent. A button that starts something new (the phone's New thread)
 is ink, so it never competes with a row that needs the user.
+
+**Every other main button is the theme's accent, and so is a switch that's on.** Commit, Save,
+Rename, Send feedback and the like, a switch, a ticked box and a picked radio wear the theme's
+accent; Trek's own themes have none, so there they wear Harbour's blue, the working blue standing
+still. On is told from off by more than colour: an on switch is a filled track with its knob at
+the right, an off one a dark well with its knob at the left.
 
 **Working is blue and moves.** A thread at work shows a turning loader in blue, its clock and its
 "Working" or "Running…" words in blue, the menu bar and tray glyph blink with a blue dot, and the
@@ -44,6 +53,9 @@ isn't grey even when nothing is happening.
 | text on ember | `#1F1714` | `#1D1A2C` |
 | **ember-ink**: ember as words and links | `#C23F0F` | `#FF7A3D` |
 | **working** | `#2563C9` | `#7DB3FF` |
+| main button, a switch that's on (Trek's own themes) | `#2563C9` | `#7DB3FF` |
+| the same under the pointer | `#2F6FD6` | `#94C1FF` |
+| text on it | `#FFFFFF` | `#0A101C` |
 | failed (red) | `#CC343A` | `#FF5A5F` |
 | done (emerald) | `#177D4E` | `#3FCF8E` |
 | project badge | `hsl(h 50% 42%)`, `34%` for 90°–190° | `hsl(h 45% 60%)` |
@@ -77,8 +89,9 @@ for any reader.
 ## Themes
 
 Every theme, built-in or the user's, keeps the values above for "needs you", Send, working and
-failed. A theme's `accent` tints links, selection and what's chosen (a picked answer, the active
-tab's line, a switched-on mark); without one, Trek's own themes draw those in the ink. A built-in
+failed. A theme's `accent` tints links, selection, what's chosen (a picked answer, the active
+tab's line), the main button and a switch that's on; without one, Trek's own themes draw the main
+button and what's switched on in Harbour's blue and the rest in the ink. A built-in
 theme never picks an orange or amber accent, which would read as ember (Journal's is olive,
 Alpenglow's is alpenglow pink); one that wants warmth takes ember's own values. Chart series and
 project colours leave out orange and amber.

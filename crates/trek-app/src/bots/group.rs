@@ -669,8 +669,13 @@ impl BotsView {
                 el.child(
                     Button::new(("group-out-open", i))
                         .xsmall()
-                        .when(needs, |b| b.primary())
-                        .when(!needs, |b| b.ghost())
+                        .map(|b| {
+                            if needs {
+                                crate::ui::ember_button(b, cx)
+                            } else {
+                                b.ghost()
+                            }
+                        })
                         .label(if needs { "Review" } else { "Open thread" })
                         .on_click(
                             cx.listener(move |this, _, _, cx| this.open_thread(t.clone(), cx)),

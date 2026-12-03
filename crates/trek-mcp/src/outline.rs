@@ -189,12 +189,22 @@ impl Node {
     /// that can be acted on is kept for what it holds (a card that's clickable as a whole); with
     /// nothing in it, there's nothing to say what it is.
     fn is_plain(&self) -> bool {
-        matches!(
-            self.role.as_str(),
-            "group" | "generic" | "unknown" | "other" | ""
-        ) && self.name.is_empty()
-            && self.value.as_deref().is_none_or(str::is_empty)
-            && (!self.acts || self.children.is_empty())
+        let says_nothing = self.name.is_empty() && self.value.as_deref().is_none_or(str::is_empty);
+        // A table's cell is only where its row keeps what it holds.
+        let holder = match self.role.as_str() {
+            "group" | "generic" | "unknown" | "other" | "" => true,
+            "cell" => !self.acts,
+            _ => false,
+        };
+        says_nothing
+            && ((holder && (!self.acts || self.children.is_empty())) || self.takes_no_room())
+    }
+
+    /// It says where it is, and that's nowhere: no width or no height (a list's separator row, a
+    /// pane folded away). With no name or value either there's nothing of it to read or to act
+    /// on, so only what it holds is shown.
+    fn takes_no_room(&self) -> bool {
+        self.frame.is_some_and(|f| f.w <= 0.0 || f.h <= 0.0) && !self.focused
     }
 
     /// Whether its role or name contains `needle` (lower case).
@@ -910,6 +920,55 @@ mod tests {
     fn with(mut n: Node, children: Vec<Node>) -> Node {
         n.children = children;
         n
+    }
+
+    #[test]
+    fn a_lists_empty_cells_and_rows_that_take_no_room_are_left_out() {
+        // A sidebar as System Settings reads: each row a cell with a button in it, and between
+        // groups a separator row of no height.
+        let row = |name: &str, y: f64| {
+            with(
+                control("row", "", 0.0, y, 232.0, 32.0),
+                vec![with(
+                    framed(node("cell", ""), 10.0, y, 212.0, 32.0),
+                    vec![control("button", name, 17.0, y + 4.0, 80.0, 24.0)],
+                )],
+            )
+        };
+        let separator = with(
+            control("row", "", 0.0, 64.0, 232.0, 0.0),
+            vec![framed(node("cell", ""), 10.0, 64.0, 212.0, 0.0)],
+        );
+        // A cell that says something, or can be acted on with something in it, stays.
+        let named = framed(node("cell", "Total"), 0.0, 100.0, 80.0, 20.0);
+        let card = with(
+            control("cell", "", 0.0, 130.0, 80.0, 20.0),
+            vec![framed(node("text", "Open"), 0.0, 130.0, 40.0, 20.0)],
+        );
+        let mut roots = vec![with(
+            node("outline", "Sidebar"),
+            vec![
+                row("Wi-Fi", 0.0),
+                row("Bluetooth", 32.0),
+                separator,
+                named,
+                card,
+            ],
+        )];
+        number(&mut roots);
+        let mut refs = Refs::new("elements");
+        let out = refs.outline(&roots, &View::default());
+        assert_eq!(
+            out.text,
+            "- outline \"Sidebar\":
+  - row [ref=e1] [frame=0,0,232,32]:
+    - button \"Wi-Fi\" [ref=e2] [frame=17,4,80,24]
+  - row [ref=e3] [frame=0,32,232,32]:
+    - button \"Bluetooth\" [ref=e4] [frame=17,36,80,24]
+  - cell \"Total\" [frame=0,100,80,20]
+  - cell [ref=e5] [frame=0,130,80,20]: Open
+"
+        );
     }
 
     /// A sign-in window, as a platform would read it.

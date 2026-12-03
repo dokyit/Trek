@@ -1429,7 +1429,7 @@ pub fn line_chrome<T: ReviewHost>(
                 .child(
                     Icon::new(IconName::Plus)
                         .size(px(11.))
-                        .text_color(cx.theme().primary_foreground),
+                        .text_color(palette::on_accent(cx)),
                 )
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(move |this: &mut T, _, window, cx| {

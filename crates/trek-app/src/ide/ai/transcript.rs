@@ -1314,7 +1314,7 @@ impl AiTranscript {
                         .child(
                             Button::new(("ai-restate-yes", n))
                                 .xsmall()
-                                .primary()
+                                .map(|b| crate::ui::ember_button(b, cx))
                                 .label("That's right — go ahead")
                                 .on_click(move |_, _, cx| {
                                     ws1.update(cx, |ws, cx| ws.go_ahead(&t1, cx))

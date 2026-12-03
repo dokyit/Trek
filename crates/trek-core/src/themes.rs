@@ -62,7 +62,7 @@
 //! agents = "letter"                    # "logo" (Trek's), "letter" or "none"
 //!
 //! [dark]                               # and [light]: colours, "#RRGGBB" or "#RRGGBBAA"
-//! accent = "#6BDB9A"                   # links, selection, what's chosen (never "needs you" or the main button: ember)
+//! accent = "#6BDB9A"                   # links, selection, what's chosen, the main button (never "needs you" or Send: ember)
 //! on_accent = "#06140C"                # text and icons on an accent fill
 //! window = "#0B0D0C"                   # the window behind everything
 //! sidebar = "#0E1110"                  # the sidebar, title bar and tab bars

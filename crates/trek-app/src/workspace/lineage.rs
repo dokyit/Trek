@@ -39,6 +39,10 @@ pub enum ThreadState {
     Failed,
 }
 
+/// Said of a thread whose worktree's folder is gone: it can't take a turn until the user brings
+/// the folder back, or runs it in the project's folder, from the thread itself.
+const WORKTREE_GONE: &str = "Its worktree folder is gone (removed, as after its branch merged), so it can't run again until the user restores it from the thread.";
+
 impl ThreadState {
     pub fn key(self) -> &'static str {
         match self {
@@ -555,12 +559,13 @@ impl Workspace {
             return ThreadState::Paused;
         }
         let busy = live.is_some_and(|l| {
-            l.turn_started.is_some()
-                || !l.queued.is_empty()
-                || l.preparing
-                || l.background_agents().next().is_some()
+            l.turn_started.is_some() || l.preparing || l.background_agents().next().is_some()
         });
-        if busy || t.run_state == RunState::Working || self.waiting(id) {
+        // Messages waiting to go are work on its way (behind a turn, or once its history is read
+        // or its agent updated). Not ones held because its worktree's folder is gone: those wait
+        // on the user, for as long as it takes, with no turn and no process behind them.
+        let queued = live.is_some_and(|l| !l.queued.is_empty()) && !super::worktree_missing(t);
+        if busy || queued || t.run_state == RunState::Working || self.waiting(id) {
             return ThreadState::Working;
         }
         if t.run_state == RunState::Failed {
@@ -625,6 +630,9 @@ impl Workspace {
                 orch::RESULT_CAP,
                 "Open the thread for the rest."
             ));
+        }
+        if state != ThreadState::Working && super::worktree_missing(t) {
+            v["note"] = json!(WORKTREE_GONE);
         }
         v
     }
@@ -732,6 +740,12 @@ impl Workspace {
         }
         google::check(&t.agent, t.cwd.as_deref(), Driver::SendToThread)?;
         let prompt = prompt.ok_or("send_to_thread needs a prompt: the message.")?;
+        // Held, it would wait for good: no turn can start in a folder that isn't there.
+        if super::worktree_missing(&t) {
+            return Err(format!(
+                "{WORKTREE_GONE} Start a new thread if there's more to do."
+            ));
+        }
         if self.thread_state(id) == ThreadState::NeedsApproval {
             return Err("It's waiting on the user (an approval or a question): only they can answer that. Try again once they have.".into());
         }

@@ -5184,10 +5184,10 @@ fn chip_button(button: Button, cx: &App) -> Button {
     }
 }
 
-/// A card's main action ("Approve and start", Allow, Submit): the theme's primary, ember on every
-/// platform and in every theme. While `off`, the kit's disabled look stands.
-fn go_button(button: Button, _off: bool, _cx: &App) -> Button {
-    button.primary()
+/// A card's main action ("Approve and start", Allow, Submit): ember on every platform and in
+/// every theme, as Send is. While `off`, the kit's disabled look stands.
+fn go_button(button: Button, _off: bool, cx: &App) -> Button {
+    crate::ui::ember_button(button, cx)
 }
 
 /// What a sub-agent row shows.

@@ -3122,7 +3122,12 @@ impl Composer {
             .h(px(look::CONTROL))
             .p_0()
             .rounded(px(fluent::control(radius::FULL)))
-            .bg(look::chip_fill(cx))
+            // The chips' face, as its neighbours in the row wear it.
+            .map(|el| {
+                let face = gpui_kit::component::tactile::chip(cx.theme().foreground, cx).rest;
+                el.bg(face.background())
+                    .when(cx.theme().shadow, |el| el.shadow(face.ringed()))
+            })
             // A child, not `.icon()`: the kit sizes an icon to 3/4 of its button.
             .child(
                 Icon::new(IconName::Plus)
@@ -3948,11 +3953,9 @@ impl Composer {
                 cx.notify();
             }))
             .trigger(
-                // Quiet until models are picked (no fill at rest, as the design's effort chip),
-                // then a chip like the others.
+                // A chip like the others in the row, with or without models picked.
                 Pill::new("consult-pill")
                     .chip()
-                    .ghost(empty)
                     .selected(open)
                     .tooltip(tip)
                     .when(empty, |p| {
@@ -4159,14 +4162,19 @@ impl Composer {
         let elsewhere = main_draft && ws.draft_machine(draft_project.as_deref()).is_some();
         let has_machines = !ws.machines.list.is_empty();
         let theme = cx.theme().clone();
-        // A chip that only says something (no menu): the chips' size and type, no fill.
+        // A chip that only says something (no menu): the chips' size, type and resting face,
+        // and nothing under the pointer.
+        let said = gpui_kit::component::tactile::chip(theme.muted_foreground, cx).rest;
+        let lit = theme.shadow;
         let chip = |id: &'static str| {
             h_flex()
                 .id(id)
                 .h(px(look::CONTROL))
-                .px(px(9.))
+                .px(px(11.))
                 .gap(px(6.))
                 .rounded_pill()
+                .bg(said.background())
+                .when(lit, |el| el.shadow(said.ringed()))
                 .text_size(px(look::LABEL))
                 .text_color(theme.muted_foreground)
         };
@@ -4752,13 +4760,14 @@ impl Render for Composer {
                 .tip(hint.clone())
                 // Ember once there's something to send (the screen's one main action); quiet
                 // ink while the box is empty, so ember isn't on every screen.
-                .bg(if empty {
-                    theme.foreground.opacity(0.08)
-                } else {
-                    fill
-                })
-                .when(!empty, |el| {
-                    el.cursor_pointer().hover(move |s| s.bg(fill_hover))
+                // With something to send it's a raised ember key (`ui::send_faces`): lit from
+                // above, a step brighter under the pointer, sunk while held.
+                .map(|el| {
+                    if empty {
+                        el.bg(theme.foreground.opacity(0.08))
+                    } else {
+                        ui::faced(el.cursor_pointer(), "send", ui::send_faces(cx), window, cx)
+                    }
                 })
                 .child(
                     Icon::new(IconName::ArrowUp)

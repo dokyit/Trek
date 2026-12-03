@@ -259,7 +259,7 @@ pub(crate) fn node_setup_card(ws: &Entity<Workspace>, cx: &App) -> Option<AnyEle
             .child(
                 Button::new("node-install")
                     .small()
-                    .primary()
+                    .map(|b| crate::ui::ember_button(b, cx))
                     .label(label)
                     .on_click(move |_, _, cx| {
                         let then = then.clone();
@@ -447,7 +447,7 @@ impl Onboarding {
                     .gap(px(6.))
                     .child(
                         Button::new("ob-start")
-                            .primary()
+                            .map(|b| crate::ui::ember_button(b, cx))
                             .large()
                             .w_full()
                             .h(px(44.))

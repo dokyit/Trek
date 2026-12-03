@@ -35,6 +35,14 @@ const ON_EMBER: (u32, u32) = (0x1D1A2C, 0x1F1714);
 const EMBER_INK: (u32, u32) = (0xFF7A3D, 0xC23F0F);
 /// Working: calm blue (Night's on navy, Paper's on cool white).
 pub const WORKING: (u32, u32) = (0x7DB3FF, 0x2563C9);
+/// The main button and a switch that's on, in Trek's own themes: Harbour's blue, still (working
+/// is the same blue and moves). A theme with an accent draws them in its accent. Never ember.
+pub const ACTION: (u32, u32) = WORKING;
+/// [`ACTION`] under the pointer, and held down.
+pub const ACTION_HOVER: (u32, u32) = (0x94C1FF, 0x2F6FD6);
+pub const ACTION_ACTIVE: (u32, u32) = (0x6BA5F5, 0x1F58B8);
+/// Text and icons on an [`ACTION`] fill.
+pub const ON_ACTION: (u32, u32) = (0x0A101C, 0xFFFFFF);
 const INDIGO: (u32, u32) = (0x8B8CFF, 0x5B5BD6);
 const EMERALD: (u32, u32) = (0x3FCF8E, 0x177D4E);
 const RED: (u32, u32) = (0xFF5A5F, 0xCC343A);
@@ -46,8 +54,8 @@ const TOKEN: (u32, u32) = (0x86ABF5, 0x3B6AC0);
 pub const LINK: (u32, u32) = EMBER_INK;
 
 /// A Trek theme's accent and the ink drawn on it (`trek_core::themes`). It tints links, selection
-/// and the marks of what's chosen while the theme is in use; never "needs you" or the main
-/// button, which stay ember in every theme.
+/// the marks of what's chosen and the main button while the theme is in use; never "needs you" or
+/// Send, which stay ember in every theme.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Accent {
     pub accent: Hsla,
@@ -85,7 +93,7 @@ pub fn theme_accent(cx: &App) -> Option<Accent> {
 pub fn ember(cx: &App) -> Hsla {
     pick(cx, EMBER)
 }
-/// Ember as a fill under [`on_ember`] text (the main button, a count of what needs you).
+/// Ember as a fill under [`on_ember`] text (Send, Allow, a count of what needs you).
 pub fn ember_fill(cx: &App) -> Hsla {
     pick(cx, EMBER)
 }
@@ -516,7 +524,8 @@ mod tests {
 
     #[test]
     fn ember_is_the_site_s_ember_in_every_place_that_draws_it() {
-        // site/DESIGN.md is the source; the theme file's main-button tokens follow it.
+        // site/DESIGN.md is the source. The theme file's main button is not ember: ember is
+        // "needs you" and Send, and the main button is Harbour's blue.
         let design = include_str!("../../../site/DESIGN.md");
         for (key, value) in [
             ("ember", EMBER.1),
@@ -533,13 +542,32 @@ mod tests {
             ("Trek Night", (|p: (u32, u32)| p.0) as fn((u32, u32)) -> u32),
             ("Trek Paper", |p| p.1),
         ] {
-            assert_eq!(colour(name, "primary.background"), pick(EMBER), "{name}");
+            assert_eq!(colour(name, "primary.background"), pick(ACTION), "{name}");
             assert_eq!(
                 colour(name, "primary.hover.background"),
-                pick(EMBER_HOVER),
+                pick(ACTION_HOVER),
                 "{name}"
             );
-            assert_eq!(colour(name, "primary.foreground"), pick(ON_EMBER), "{name}");
+            assert_eq!(
+                colour(name, "primary.active.background"),
+                pick(ACTION_ACTIVE),
+                "{name}"
+            );
+            assert_eq!(
+                colour(name, "primary.foreground"),
+                pick(ON_ACTION),
+                "{name}"
+            );
+            for key in ["primary.background", "sidebar.primary.background"] {
+                assert_ne!(colour(name, key), pick(EMBER), "{name} {key}");
+            }
+            for fill in [ACTION, ACTION_HOVER, ACTION_ACTIVE] {
+                assert!(
+                    contrast(pick(fill), pick(ON_ACTION)) >= 4.5,
+                    "{name} #{:06X}",
+                    pick(fill)
+                );
+            }
         }
     }
 
