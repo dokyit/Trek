@@ -619,8 +619,10 @@ fn attach_line(line: &str) -> Option<PathBuf> {
     if let Some(home) = path.strip_prefix("~/") {
         return Some(crate::paths::home().join(home));
     }
+    // From the root: `/Users/…`, `C:\Users\…`, and on Windows `/tmp/…` too (an agent in a
+    // POSIX shell writes those; Windows reads them on the current drive).
     let p = PathBuf::from(path);
-    p.is_absolute().then_some(p)
+    (p.is_absolute() || p.has_root()).then_some(p)
 }
 
 /// How long `s` is as Telegram counts it.
