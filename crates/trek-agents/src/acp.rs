@@ -108,12 +108,15 @@ struct Agent {
 }
 
 impl Agent {
-    /// Start `agent`; `resume`: the session it will be asked to reopen.
+    /// Start `agent`; `resume`: the session it will be asked to reopen. `compact_claude_at`
+    /// (`SessionConfig`'s): an agent built on Claude Code compacts there, through the variable
+    /// Claude Code reads, unless the user set their own; other agents don't read it.
     async fn spawn(
         agent: &AgentId,
         cwd: &Path,
         extra: &[String],
         resume: Option<&str>,
+        compact_claude_at: Option<u64>,
     ) -> Result<Agent> {
         let (mut bin, mut args, name) = launch_spec(agent)?;
         args.extend(extra.iter().cloned());
@@ -154,6 +157,9 @@ impl Agent {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        if let Some(window) = crate::claude::compact_window_for(cwd, compact_claude_at) {
+            command.env(crate::claude::COMPACT_WINDOW_VAR, window);
+        }
         crate::strip_channel_env(&mut command);
         crate::sign_in_as_account(&mut command);
         let mut child = crate::spawn_group(&mut command)
@@ -1433,6 +1439,7 @@ pub async fn run(
         &config.cwd,
         &launch_flags(&config),
         config.resume.as_deref(),
+        config.compact_claude_at,
     )
     .await?;
     let mut hand_holding = config.hand_holding;
@@ -2148,7 +2155,7 @@ async fn probe_at(agent_id: &AgentId, home: &Path, cache: &Path) -> Result<AcpIn
     // The session the probe opened, as soon as the agent says: it's deleted however the probe ends.
     let mut opened: Option<String> = None;
     let probe = async {
-        let mut agent = Agent::spawn(&agent_id, &home, &[], None).await?;
+        let mut agent = Agent::spawn(&agent_id, &home, &[], None, None).await?;
         let fs = FsPolicy {
             cwd: home.clone(),
             full_access: false,
@@ -2230,7 +2237,7 @@ pub async fn acp_authenticate(id: &str, method_id: Option<&str>) -> Result<AcpIn
     let home = trek_core::paths::home();
     let mut opened: Option<String> = None;
     let auth_task = async {
-        let mut agent = Agent::spawn(&agent_id, &home, &[], None).await?;
+        let mut agent = Agent::spawn(&agent_id, &home, &[], None, None).await?;
         let fs = FsPolicy {
             cwd: home.clone(),
             full_access: false,
@@ -2519,6 +2526,7 @@ mod tests {
             instructions: None,
             read_dirs: vec![],
             claude_extra_tools: false,
+            compact_claude_at: None,
             script: false,
             transcript: None,
         };
@@ -2618,6 +2626,7 @@ mod tests {
             instructions: None,
             read_dirs: vec![],
             claude_extra_tools: false,
+            compact_claude_at: None,
             script: false,
             transcript: None,
         };
@@ -2748,6 +2757,7 @@ mod tests {
             instructions: None,
             read_dirs: vec![],
             claude_extra_tools: false,
+            compact_claude_at: None,
             script: false,
             transcript: None,
         };
@@ -2795,6 +2805,7 @@ mod tests {
             instructions: None,
             read_dirs: vec![],
             claude_extra_tools: false,
+            compact_claude_at: None,
             script: false,
             transcript: None,
         };
@@ -2874,6 +2885,7 @@ mod tests {
             instructions: None,
             read_dirs: vec![],
             claude_extra_tools: false,
+            compact_claude_at: None,
             script: false,
             transcript: None,
         };
@@ -2922,6 +2934,7 @@ mod tests {
             instructions: None,
             read_dirs: vec![],
             claude_extra_tools: false,
+            compact_claude_at: None,
             script: false,
             transcript: None,
         };
@@ -3047,6 +3060,7 @@ mod tests {
             instructions: None,
             read_dirs: vec![],
             claude_extra_tools: false,
+            compact_claude_at: None,
             script: false,
             transcript: None,
         };

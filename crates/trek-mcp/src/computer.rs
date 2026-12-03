@@ -22,7 +22,7 @@ macOS may be showing a permission prompt for trek-mcp now — allow it in System
 (no restart needed). If nothing asked, grant it to the app that launched the agent (Trek, or your terminal) in that same list.";
 
 const INSTRUCTIONS: &str = if cfg!(windows) {
-    "Windows computer use for the primary display. Read the window in front with `elements` first: an outline \
+    "Use these tools for apps on this computer, not another app's computer-use skill or CLI. Windows computer use for the primary display. Read the window in front with `elements` first: an outline \
 whose controls carry refs (e12) that `press`, `click` and `type_text` act on (a ref lasts while its element stays; read \
 again after the window changes); `wait` waits for text or an element. Take a `screenshot` when looks matter: it returns \
 an image plus the coordinate scale. All x/y arguments to click, move_mouse, drag and scroll are pixel coordinates in the \
@@ -30,7 +30,7 @@ most recent full-screen screenshot (origin top-left), as frames are; trek-mcp co
 `key` shortcuts (ctrl+c, alt+tab, win+r) and `open_app` over hunting for UI. Trek's own windows are off limits: clicks, \
 drags and scrolls in them are refused, and so are keys while Trek is in front (bring the app you mean forward first)."
 } else if cfg!(target_os = "linux") {
-    "Linux computer use for the X11 screen. Read the window in front with `elements` first: an outline whose \
+    "Use these tools for apps on this computer, not another app's computer-use skill or CLI. Linux computer use for the X11 screen. Read the window in front with `elements` first: an outline whose \
 controls carry refs (e12) that `press`, `click` and `type_text` act on (a ref lasts while its element stays; read \
 again after the window changes); `wait` waits for text or an element. Take a `screenshot` when looks matter: it returns \
 an image plus the coordinate scale. All x/y arguments to click, move_mouse, drag and scroll are pixel coordinates in the \
@@ -39,7 +39,7 @@ most recent full-screen screenshot (origin top-left), as frames are; trek-mcp co
 and scrolls in them are refused, and so are keys while Trek is in front (bring the app you mean forward first). In a \
 Wayland session the screen, pointer and keys are refused, and the tool says so."
 } else {
-    "macOS computer use for the main display. Read the window in front with `elements` first: an outline whose \
+    "Use these tools for apps on this computer, not another app's computer-use skill or CLI. macOS computer use for the main display. Read the window in front with `elements` first: an outline whose \
 controls carry refs (e12) that `press`, `click` and `type_text` act on (a ref lasts while its element stays; read \
 again after the window changes); `wait` waits for text or an element. Take a `screenshot` when looks matter: it \
 returns an image plus the coordinate scale. All x/y arguments to click, move_mouse, drag and scroll are pixel \
@@ -50,7 +50,7 @@ forward first)."
 };
 
 /// Background use (macOS): the agent works in one window of its own, behind the user's.
-const BACKGROUND_INSTRUCTIONS: &str = "macOS computer use in the background: you work in one app window of your own while the \
+const BACKGROUND_INSTRUCTIONS: &str = "Use these tools for apps on this computer, not another app's computer-use skill or CLI. macOS computer use in the background: you work in one app window of your own while the \
 user keeps working in theirs. Your clicks, keys and scrolls reach only that window (the user's pointer and keyboard stay \
 theirs, so never ask them to keep off the mouse). Pick the window first: open_app (it answers with its elements), or \
 elements or screenshot with a window_id from list_windows. Elements are an outline whose controls carry refs (e12) for \

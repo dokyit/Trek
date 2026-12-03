@@ -317,6 +317,9 @@ pub struct LiveThread {
     pub billing: Option<Billing>,
     /// Tokens in the context window and the window size, as last reported by the agent.
     pub context: Option<(u64, u64)>,
+    /// How many tokens the context holds when the agent compacts by itself, where it says
+    /// (`AgentEvent::CompactsAt`): the context card counts down to it.
+    pub compacts_at: Option<u64>,
     /// Another agent the user picked: the thread moves when its next message goes.
     pub pending_switch: Option<switching::PendingSwitch>,
     /// Bumped on every transcript change so views can resync cheaply.
@@ -6219,6 +6222,7 @@ impl Workspace {
             instructions,
             read_dirs: vec![trek_core::skills::shipped_root()],
             claude_extra_tools: self.settings.tools.claude_extra_tools,
+            compact_claude_at: self.settings.general.compact_claude_at(),
             script: false,
             transcript: log.map(|(path, _)| path),
         });
@@ -6240,6 +6244,7 @@ impl Workspace {
         live.revived = std::mem::take(&mut live.reaped);
         if !live.revived {
             live.billing = None;
+            live.compacts_at = None;
         }
         live.session_gen += 1;
         let session = live.session_gen;
@@ -6368,6 +6373,7 @@ impl Workspace {
             instructions,
             read_dirs: vec![trek_core::skills::shipped_root()],
             claude_extra_tools: self.settings.tools.claude_extra_tools,
+            compact_claude_at: self.settings.general.compact_claude_at(),
             script: false,
             transcript: None,
         });
@@ -7024,6 +7030,7 @@ impl Workspace {
                         deletions,
                     } => diff = Some((additions, deletions)),
                     AgentEvent::Context { used, window } => live.context = Some((used, window)),
+                    AgentEvent::CompactsAt(at) => live.compacts_at = at,
                     AgentEvent::Usage {
                         model,
                         tokens,
@@ -11258,6 +11265,11 @@ impl Workspace {
                 vec![],
             ));
         }
+        // Paper's own server in its desktop app, the same way, while Paper is open: a session
+        // started with it closed would only be told the server failed.
+        if let Some(paper) = paper_server(tools, trek_core::settings::paper()) {
+            out.push(paper);
+        }
         out
     }
 
@@ -12626,6 +12638,22 @@ pub fn trek_mcp_binary() -> Option<PathBuf> {
     [dir.join(&name), dir.join("../Resources").join(&name)]
         .into_iter()
         .find(|p| p.exists())
+}
+
+/// Paper's MCP server as a session is handed it (`settings::PAPER_SERVER`): when it's on in
+/// Settings › Tools, Paper's server answers (`found`), and the user has no server of their own
+/// by that name (theirs is the one they get).
+pub(crate) fn paper_server(
+    tools: &trek_core::settings::Tools,
+    found: trek_core::settings::Paper,
+) -> Option<McpServer> {
+    use trek_core::settings::{PAPER_SERVER, PAPER_URL, Paper};
+    let theirs = tools
+        .mcp_servers
+        .iter()
+        .any(|s| s.enabled && s.name.trim().eq_ignore_ascii_case(PAPER_SERVER));
+    (tools.paper && found == Paper::Running && !theirs)
+        .then(|| McpServer::http(PAPER_SERVER, PAPER_URL, vec![]))
 }
 
 /// Which of Trek's own MCP servers a session is given, by the name `trek-mcp` takes. The
