@@ -128,7 +128,7 @@ impl SettingsView {
     fn paper_row(&self, s: &trek_core::settings::Settings, cx: &mut Context<Self>) -> AnyElement {
         let state = match self.paper.value {
             None => "Looking for Paper…",
-            Some(Paper::NotInstalled) => "Paper isn't installed on this Mac.",
+            Some(Paper::NotInstalled) => "Paper isn't installed.",
             Some(Paper::Closed) => {
                 "Paper is closed: sessions started while it's open get its server."
             }
