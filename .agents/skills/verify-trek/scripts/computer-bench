@@ -1,0 +1,607 @@
+#!/usr/bin/env python3
+"""computer-bench: how long Trek's computer use takes, measured (macOS).
+
+Four tasks, each a real agent turn in the isolated Trek (`trek-dev start --real-agents`, so the
+turns run Claude Code on your own login and cost what they cost), timed on the wall clock from
+the moment the prompt is sent to the end of the turn, with the result checked by the script
+itself, never taken from the agent's word:
+
+  open   Open an app          Calculator is running and has a window.
+  menu   Use a menu           Calculator's View > Scientific: its window shows the Sine key.
+  type   Type in a field      System Settings' search field reads "Bluetooth".
+  form   Fill a form          Bench Form (a stand-in app built here, computer-bench-form/) holds
+                              the three fields and the checkbox as asked, and was submitted.
+
+Each task runs `--runs` times (3) in a thread of its own; the median is reported, beside how the
+time splits: every `trek-mcp` tool call's own time (trek-mcp writes them when TREK_MCP_TIMING
+names a file) and the rest, which is the model and the agent around it.
+
+  computer-bench run --label before --mcp-bin <a trek-mcp> --out before.json
+  computer-bench run --label after --out after.json          # the trek-mcp of this checkout
+  computer-bench report before.json after.json               # the table, as Markdown
+  computer-bench probe [--mcp-bin <a trek-mcp>]              # no model: each tool's own time
+
+The apps are neutral ones and are left as they were found: a task is skipped, not run, when its
+app is already open (it may be in use), every app the run opened is quit by its pid, and
+Calculator's settings are put back. Background use never takes the front, so the Mac can be
+used meanwhile, though timings are steadier when it's left alone. Build first with
+CARGO_TARGET_DIR set as for `trek-dev` (the script builds `trek-mcp` and the shots app there).
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib.machinery
+import importlib.util
+import json
+import os
+import re
+import shutil
+import statistics
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+from typing import Any, Callable, Optional
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[3]
+FORM_SOURCE = HERE / "computer-bench-form"
+
+# What others have published for the same four tasks (Synara's author, 2 December 2026, one Mac,
+# each result checked): reported by them, not measured here.
+REPORTED = {
+    "open": {"Synara": 10.8, "Codex": 8.8},
+    "menu": {"Synara": 16.9, "Codex": 16.7},
+    "type": {"Synara": 12.0, "Codex": 13.6},
+    "form": {"Synara": 17.3, "Codex": 17.6},
+}
+
+TITLES = {
+    "open": "Open an app",
+    "menu": "Use a menu",
+    "type": "Type in a field",
+    "form": "Fill a form",
+}
+
+FORM = {"name": "Ada Lovelace", "email": "ada@example.com", "city": "London", "updates": True}
+
+
+def load_trek_dev():
+    loader = importlib.machinery.SourceFileLoader("trek_dev", str(HERE / "trek-dev"))
+    spec = importlib.util.spec_from_loader("trek_dev", loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+def settings(base: str, model: str, effort: str) -> str:
+    """The isolated profile's settings for a run: Claude Code with computer use in the
+    background and nothing else of Trek's tools, Full access (no approval cards to wait on)."""
+    general = (
+        "[general]\n"
+        'default_agent = "claude-code"\n'
+        f'default_model = "{model}"\n'
+        f'default_effort = "{effort}"\n'
+        'hand_holding = "full-access"\n'
+        "auto_title = false\n"
+        "ask_recap = false\n"
+        "interactive_artifacts = false\n"
+    )
+    assert '[general]\ndefault_agent = "direct:mock"\n' in base
+    out = base.replace('[general]\ndefault_agent = "direct:mock"\n', general)
+    return out + (
+        "\n[tools]\n"
+        "computer_use = true\n"
+        "computer_background = true\n"
+        "background_pip = false\n"
+        "simulator = false\n"
+        "browser = false\n"
+        "phone = false\n"
+        "video = false\n"
+        "orchestration = false\n"
+    )
+
+
+class Mcp:
+    """A `trek-mcp computer` session in the background mode, for the probe and for checking
+    results (it only lists windows and reads elements then)."""
+
+    def __init__(self, binary: Path, timing: Optional[Path] = None):
+        env = dict(os.environ, TREK_COMPUTER_MODE="background")
+        env.pop("TREK_MCP_TIMING", None)
+        if timing:
+            env["TREK_MCP_TIMING"] = str(timing)
+        self.proc = subprocess.Popen(
+            [str(binary), "computer"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            env=env,
+            text=True,
+        )
+        self.n = 0
+        self.rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "computer-bench", "version": "1"}})
+        self.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+
+    def send(self, message: dict[str, Any]) -> None:
+        assert self.proc.stdin
+        self.proc.stdin.write(json.dumps(message) + "\n")
+        self.proc.stdin.flush()
+
+    def rpc(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
+        self.n += 1
+        self.send({"jsonrpc": "2.0", "id": self.n, "method": method, "params": params})
+        assert self.proc.stdout
+        line = self.proc.stdout.readline()
+        if not line:
+            raise RuntimeError("trek-mcp closed its output")
+        return json.loads(line)
+
+    def call(self, tool: str, **args: Any) -> tuple[str, bool, float, int]:
+        """The reply's text, whether it's an error, the milliseconds it took, and the bytes of
+        any picture in it."""
+        started = time.monotonic()
+        result = self.rpc("tools/call", {"name": tool, "arguments": args})["result"]
+        took = (time.monotonic() - started) * 1000
+        text = "\n".join(c.get("text", "") for c in result["content"])
+        image = sum(len(c.get("data", "")) for c in result["content"])
+        return text, bool(result.get("isError")), took, image
+
+    def tools(self) -> list[dict[str, Any]]:
+        return self.rpc("tools/list", {})["result"]["tools"]
+
+    def instructions(self) -> str:
+        return self.rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "computer-bench", "version": "1"}})["result"].get("instructions", "")
+
+    def close(self) -> None:
+        try:
+            assert self.proc.stdin
+            self.proc.stdin.close()
+            self.proc.wait(15)
+        except Exception:
+            self.proc.kill()
+
+
+def pids_of(executable_suffix: str) -> list[int]:
+    """The processes whose executable path ends so (`ps`: `pgrep` doesn't see every app here)."""
+    out = subprocess.run(["ps", "-axo", "pid=,comm="], capture_output=True, text=True).stdout
+    found = []
+    for line in out.splitlines():
+        pid, _, comm = line.strip().partition(" ")
+        if comm.strip().endswith(executable_suffix):
+            found.append(int(pid))
+    return found
+
+
+def quit_pids(pids: list[int]) -> None:
+    for pid in pids:
+        try:
+            os.kill(pid, 15)
+        except ProcessLookupError:
+            pass
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and any(alive(p) for p in pids):
+        time.sleep(0.1)
+    for pid in pids:
+        if alive(pid):
+            try:
+                os.kill(pid, 9)
+            except ProcessLookupError:
+                pass
+
+
+def alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+CALCULATOR = "/Calculator.app/Contents/MacOS/Calculator"
+SYSTEM_SETTINGS = "/System Settings.app/Contents/MacOS/System Settings"
+BENCH_FORM = "/Bench Form.app/Contents/MacOS/Bench Form"
+
+
+class Calculator:
+    """Calculator's own settings, kept to put back: a run changes its mode and window size."""
+
+    DOMAIN = "com.apple.calculator"
+
+    def __init__(self, folder: Path):
+        self.saved = folder / "calculator.plist"
+        self.had = subprocess.run(["defaults", "export", self.DOMAIN, str(self.saved)], capture_output=True).returncode == 0
+
+    def basic(self) -> None:
+        """Basic mode at its next launch, whatever the last run left."""
+        self.put_back()
+        subprocess.run(["defaults", "delete", self.DOMAIN, "CalculatorMode"], capture_output=True)
+
+    def put_back(self) -> None:
+        # `defaults import` adds to what's there, so what a run wrote is taken away first.
+        subprocess.run(["defaults", "delete", self.DOMAIN], capture_output=True)
+        if self.had:
+            subprocess.run(["defaults", "import", self.DOMAIN, str(self.saved)], capture_output=True)
+
+
+def window_of(mcp: Mcp, app: str) -> Optional[int]:
+    text, error, _, _ = mcp.call("list_windows")
+    if error:
+        return None
+    for line in text.splitlines()[1:]:
+        try:
+            w = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if w.get("app") == app and w.get("bounds_points", {}).get("height", 0) > 50:
+            return int(w["window_id"])
+    return None
+
+
+def elements_of(mcp: Mcp, app: str, **args: Any) -> str:
+    window = window_of(mcp, app)
+    if window is None:
+        return ""
+    text, error, _, _ = mcp.call("elements", window_id=window, **args)
+    return "" if error else text
+
+
+class Task:
+    def __init__(self, key: str, prompt: str, app_suffix: str, check: Callable[[Mcp], bool], before: Callable[[], None] = lambda: None):
+        self.key = key
+        self.prompt = prompt
+        self.app_suffix = app_suffix
+        self.check = check
+        self.before = before
+
+
+def tasks(form_app: Path, calculator: Calculator) -> dict[str, Task]:
+    state = form_app.parent / "form-state.json"
+
+    def form_done(_: Mcp) -> bool:
+        try:
+            got = json.loads(state.read_text())
+        except (OSError, json.JSONDecodeError):
+            return False
+        return got.get("submitted") is True and all(got.get(k) == v for k, v in FORM.items())
+
+    return {
+        "open": Task(
+            "open",
+            "Using computer use, open the Calculator app. Say when it is open.",
+            CALCULATOR,
+            lambda mcp: bool(pids_of(CALCULATOR)) and window_of(mcp, "Calculator") is not None,
+            calculator.basic,
+        ),
+        "menu": Task(
+            "menu",
+            "Using computer use, open Calculator and switch it to Scientific mode with its View menu (View > Scientific). Say when it is done.",
+            CALCULATOR,
+            lambda mcp: 'button "Sine"' in elements_of(mcp, "Calculator", filter="Sine"),
+            calculator.basic,
+        ),
+        "type": Task(
+            "type",
+            "Using computer use, open System Settings and type Bluetooth into its search field. Say when it is done.",
+            SYSTEM_SETTINGS,
+            lambda mcp: any(
+                line.strip().startswith("- search field") and line.rstrip().endswith(": Bluetooth")
+                for line in elements_of(mcp, "System Settings", filter="search field").splitlines()
+            ),
+        ),
+        "form": Task(
+            "form",
+            f"Using computer use, open the app at {form_app} and fill in its form: Name {FORM['name']}, Email {FORM['email']}, City {FORM['city']}, tick Send me updates, then press Submit. Say when it is done.",
+            BENCH_FORM,
+            form_done,
+            lambda: state.unlink(missing_ok=True),
+        ),
+    }
+
+
+def build_form(folder: Path) -> Path:
+    app = folder / "Bench Form.app"
+    macos = app / "Contents" / "MacOS"
+    macos.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(FORM_SOURCE / "Info.plist", app / "Contents" / "Info.plist")
+    built = subprocess.run(["swiftc", "-O", str(FORM_SOURCE / "main.swift"), "-o", str(macos / "Bench Form")], capture_output=True, text=True)
+    if built.returncode:
+        raise SystemExit(f"computer-bench: swiftc couldn't build the form app:\n{built.stderr}")
+    return app
+
+
+def target_dir() -> Path:
+    override = os.environ.get("CARGO_TARGET_DIR")
+    if not override:
+        raise SystemExit("computer-bench: set CARGO_TARGET_DIR (the folder trek-dev builds into) first")
+    path = Path(override)
+    return path if path.is_absolute() else ROOT / path
+
+
+def build_mcp() -> Path:
+    built = subprocess.run(["cargo", "build", "--locked", "-p", "trek-mcp"], cwd=ROOT, capture_output=True, text=True)
+    if built.returncode:
+        raise SystemExit(f"computer-bench: cargo couldn't build trek-mcp:\n{built.stderr[-3000:]}")
+    return target_dir() / "debug" / "trek-mcp"
+
+
+def read_timing(path: Path, offset: int) -> tuple[list[dict[str, Any]], int]:
+    try:
+        with path.open() as f:
+            f.seek(offset)
+            lines = f.read()
+            end = f.tell()
+    except OSError:
+        return [], offset
+    calls = []
+    for line in lines.splitlines():
+        try:
+            calls.append(json.loads(line))
+        except json.JSONDecodeError:
+            pass
+    return calls, end
+
+
+def median(values: list[float]) -> Optional[float]:
+    return round(statistics.median(values), 1) if values else None
+
+
+def run(args: argparse.Namespace) -> int:
+    trek_dev = load_trek_dev()
+    driver = trek_dev.Driver(ROOT)
+    if driver.status()["running"]:
+        raise SystemExit("computer-bench: the isolated Trek is already running; `trek-dev stop` it first (a run starts it with settings of its own)")
+    folder = Path(tempfile.mkdtemp(prefix="trek-computer-bench-"))
+    project = folder / "project"
+    project.mkdir()
+    timing = folder / "timing.jsonl"
+    timing.touch()
+    mcp_bin = Path(args.mcp_bin).resolve() if args.mcp_bin else build_mcp()
+    if not mcp_bin.is_file():
+        raise SystemExit(f"computer-bench: no trek-mcp at {mcp_bin}")
+    form_app = build_form(folder)
+    calculator = Calculator(folder)
+    all_tasks = tasks(form_app, calculator)
+    wanted = [k.strip() for k in args.tasks.split(",") if k.strip()]
+    for key in wanted:
+        if key not in all_tasks:
+            raise SystemExit(f"computer-bench: no task {key!r} (open, menu, type, form)")
+
+    trek_dev.SETTINGS = settings(trek_dev.SETTINGS, args.model, args.effort)
+    os.environ["TREK_MCP_BIN"] = str(mcp_bin)
+    os.environ["TREK_MCP_TIMING"] = str(timing)
+    result: dict[str, Any] = {
+        "label": args.label,
+        "when": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        "model": args.model,
+        "effort": args.effort,
+        "trek_mcp": str(mcp_bin),
+        "runs_asked": args.runs,
+        "tasks": {},
+    }
+    checker = Mcp(mcp_bin)
+    opened: list[int] = []
+    timed = False
+    try:
+        driver.start(build=not args.no_build, size="1280x820", real_agents=True)
+        driver.batch([f"project {project}"])
+        offset = 0
+        for key in wanted:
+            task = all_tasks[key]
+            runs = []
+            for n in range(args.runs):
+                if pids_of(task.app_suffix):
+                    print(f"{key}: skipped, its app is already open (it may be in use)", file=sys.stderr)
+                    runs.append({"skipped": "app already open"})
+                    break
+                task.before()
+                driver.batch(["new", "wait 300"])
+                _, offset = read_timing(timing, offset)
+                done = threading.Event()
+                failed: list[str] = []
+
+                def turn() -> None:
+                    try:
+                        driver.batch([f"send {task.prompt}", f"wait idle {int(args.timeout * 1000)}"], timeout=args.timeout + 15)
+                    except Exception as e:  # the turn ran out of time, or Trek refused
+                        failed.append(str(e))
+                    done.set()
+
+                started = time.monotonic()
+                sent_ms = time.time() * 1000
+                threading.Thread(target=turn, daemon=True).start()
+                result_at = None
+                while not done.wait(0.2):
+                    if result_at is None and task.check(checker):
+                        result_at = time.monotonic() - started
+                turn_s = time.monotonic() - started
+                verified = task.check(checker)
+                if verified and result_at is None:
+                    result_at = turn_s
+                logged, offset = read_timing(timing, offset)
+                # A trek-mcp from before TREK_MCP_TIMING logs nothing: its calls are unknown,
+                # which isn't none.
+                timed = timed or bool(logged)
+                calls = [c for c in logged if c.get("family") == "computer"]
+                one = {
+                    "turn_s": round(turn_s, 2),
+                    "result_s": round(result_at, 2) if result_at is not None else None,
+                    "verified": verified,
+                    "error": failed[0] if failed else None,
+                    # `at_s`: when the call ended, in seconds since the prompt was sent.
+                    "calls": [
+                        {**{k: c.get(k) for k in ("tool", "ms", "error", "text_bytes", "image_base64_bytes")}, "at_s": round((c.get("ended_unix_ms", 0) - sent_ms) / 1000, 2)}
+                        for c in calls
+                    ],
+                    "tool_s": round(sum(c.get("ms", 0) for c in calls) / 1000, 2),
+                }
+                # Before anything below can fail: what this run opened is this run's to quit.
+                mine = pids_of(task.app_suffix)
+                opened.extend(mine)
+                runs.append(one)
+                print(
+                    f"{key} run {n + 1}: {one['turn_s']} s turn, result at {one['result_s']} s, "
+                    f"{'verified' if verified else 'NOT VERIFIED'}, {len(calls)} calls ({one['tool_s']} s in tools): "
+                    + " ".join(f"{c['tool']}:{int(c['ms'])}@{c['at_s']}" for c in one["calls"]),
+                    file=sys.stderr,
+                )
+                quit_pids(mine)
+                if failed:
+                    break
+                time.sleep(1)
+            good = [r for r in runs if r.get("verified")]
+            result["tasks"][key] = {
+                "runs": runs,
+                "verified": len(good),
+                "median_turn_s": median([r["turn_s"] for r in good]),
+                "median_result_s": median([r["result_s"] for r in good]),
+                "median_calls": median([float(len(r["calls"])) for r in good]) if timed else None,
+                "median_tool_s": median([r["tool_s"] for r in good]) if timed else None,
+            }
+        if not timed:
+            print("computer-bench: this trek-mcp logged no tool calls (it's from before TREK_MCP_TIMING), so calls and time in tools are unknown", file=sys.stderr)
+    finally:
+        checker.close()
+        for suffix in (CALCULATOR, SYSTEM_SETTINGS, BENCH_FORM):
+            quit_pids([p for p in pids_of(suffix) if p in opened])
+        calculator.put_back()
+        try:
+            driver.stop()
+        except Exception as e:
+            print(f"computer-bench: stopping the isolated Trek failed: {e}", file=sys.stderr)
+    out = Path(args.out) if args.out else folder / f"{args.label}.json"
+    out.write_text(json.dumps(result, indent=2) + "\n")
+    print(json.dumps({"out": str(out), "tasks": {k: {f: v for f, v in t.items() if f != "runs"} for k, t in result["tasks"].items()}}, indent=2))
+    return 0
+
+
+def cell(value: Optional[float]) -> str:
+    return "–" if value is None else f"{value:.1f} s"
+
+
+def report(args: argparse.Namespace) -> int:
+    results = [json.loads(Path(p).read_text()) for p in args.results]
+    names = sorted({name for by in REPORTED.values() for name in by})
+    head = ["Task"] + [f"Trek, {r['label']}" for r in results] + [f"{n} (reported)" for n in names]
+    lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
+    for key, title in TITLES.items():
+        row = [title]
+        for r in results:
+            t = r["tasks"].get(key)
+            if not t:
+                row.append("–")
+                continue
+            calls = "calls not logged" if t["median_calls"] is None else f"{t['median_calls']:.0f} calls, {cell(t['median_tool_s'])} in tools"
+            row.append(f"{cell(t['median_turn_s'])} ({t['verified']}/{len(t['runs'])} verified, {calls})")
+        row += [cell(REPORTED[key].get(n)) for n in names]
+        lines.append("| " + " | ".join(row) + " |")
+    print("\n".join(lines))
+    print()
+    for r in results:
+        print(f"Trek, {r['label']}: median of the verified runs, send to end of turn; {r['model']} at {r['effort']} effort in Claude Code, {r['when']}.")
+    print("Synara and Codex: as Synara's author reported them on 2 December 2026, on another Mac; not measured here.")
+    return 0
+
+
+def probe(args: argparse.Namespace) -> int:
+    """Each tool's own time, with no model: Calculator opened, read, a key pressed, its menu
+    used and a screenshot taken; then the form filled in."""
+    mcp_bin = Path(args.mcp_bin).resolve() if args.mcp_bin else build_mcp()
+    folder = Path(tempfile.mkdtemp(prefix="trek-computer-bench-"))
+    form_app = build_form(folder)
+    calculator = Calculator(folder)
+    busy = [name for name, suffix in (("Calculator", CALCULATOR), ("Bench Form", BENCH_FORM)) if pids_of(suffix)]
+    if busy:
+        raise SystemExit(f"computer-bench: {busy[0]} is already open (it may be in use); close it first")
+    mcp: Optional[Mcp] = None
+    sizes: dict[str, int] = {}
+    rows: list[dict[str, Any]] = []
+
+    def call(tool: str, **a: Any) -> str:
+        text, error, took, image = mcp.call(tool, **a)
+        rows.append({"tool": tool, "args": {k: (v if len(str(v)) < 40 else "…") for k, v in a.items()}, "ms": round(took), "error": error, "text_bytes": len(text), "image_base64_bytes": image})
+        if args.show:
+            print(f"--- {tool} {a}\n{text}\n", file=sys.stderr)
+        return text
+
+    def ref(text: str, pattern: str) -> Optional[str]:
+        found = re.search(pattern + r".*?\[ref=(e\d+)\]", text)
+        return found.group(1) if found else None
+
+    try:
+        calculator.basic()
+        mcp = Mcp(mcp_bin)
+        tools = mcp.tools()
+        sizes = {"instructions_chars": len(mcp.instructions()), "tools_json_chars": sum(len(json.dumps(t, separators=(",", ":"))) for t in tools)}
+        seen = call("open_app", name="Calculator")
+        if "[ref=" not in seen:
+            seen = call("elements")
+        seven = ref(seen, r'button "7"')
+        if seven:
+            call("press", ref=seven)
+        press = next(t for t in tools if t["name"] == "press")
+        if "menu" in press["inputSchema"]["properties"]:
+            call("press", menu="View > Scientific")
+        else:
+            menus = call("elements", menu_bar=True, filter="Scientific")
+            scientific = ref(menus, r'menu item "Scientific"')
+            if scientific:
+                call("press", ref=scientific)
+        call("elements")
+        call("screenshot")
+        seen = call("open_app", name=str(form_app))
+        if "[ref=" not in seen:
+            seen = call("elements")
+        for field, value in (("Name", FORM["name"]), ("Email", FORM["email"]), ("City", FORM["city"])):
+            r = ref(seen, f'text field "{field}"')
+            if r:
+                call("type_text", ref=r, text=value)
+        for control in ('checkbox "Send me updates"', 'button "Submit"'):
+            r = ref(seen, control)
+            if r:
+                call("press", ref=r)
+        call("elements")
+    finally:
+        if mcp:
+            mcp.close()
+        # Neither was open when this began, so what's open now is this probe's.
+        quit_pids(pids_of(CALCULATOR) + pids_of(BENCH_FORM))
+        calculator.put_back()
+    print(json.dumps({"trek_mcp": str(mcp_bin), **sizes, "total_ms": sum(r["ms"] for r in rows), "calls": rows}, indent=2))
+    return 0
+
+
+def main() -> int:
+    p = argparse.ArgumentParser(prog="computer-bench", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="command", required=True)
+    r = sub.add_parser("run", help="Run the tasks as real agent turns in the isolated Trek (uses your Claude Code login).")
+    r.add_argument("--label", default="run", help="What this run is called in the report (before, after).")
+    r.add_argument("--runs", type=int, default=3)
+    r.add_argument("--tasks", default="open,menu,type,form")
+    r.add_argument("--mcp-bin", help="The trek-mcp the agent is given (default: this checkout's, built now).")
+    r.add_argument("--model", default="claude-sonnet-5-5")
+    r.add_argument("--effort", default="low")
+    r.add_argument("--timeout", type=float, default=180, help="Seconds a turn may take.")
+    r.add_argument("--out", help="Where the result goes, as JSON.")
+    r.add_argument("--no-build", action="store_true", help="Start the shots app built last, as trek-dev start --no-build does.")
+    r.set_defaults(func=run)
+    t = sub.add_parser("report", help="The table of one or more runs, beside the times others reported.")
+    t.add_argument("results", nargs="+")
+    t.set_defaults(func=report)
+    b = sub.add_parser("probe", help="Each tool's own time on a scripted sequence, with no model.")
+    b.add_argument("--mcp-bin")
+    b.add_argument("--show", action="store_true", help="Print each reply (stderr).")
+    b.set_defaults(func=probe)
+    args = p.parse_args()
+    if sys.platform != "darwin":
+        raise SystemExit("computer-bench: macOS only (background computer use)")
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -172,15 +172,34 @@ fn serve(mut tools: Box<dyn rpc::ToolSet>) {
     );
 
     let mut server = rpc::Server::new();
-    let stdin = std::io::stdin();
     let stdout = std::io::stdout();
-    for line in stdin.lock().lines() {
-        let line = match line {
-            Ok(l) => l,
-            Err(e) => {
-                eprintln!("trek-mcp: stdin read error: {e}");
-                break;
+    // Requests are read on a thread of their own, so that what a family does after an answer
+    // (`ToolSet::after_reply`) can tell when the next one has arrived.
+    let (lines, requests) = std::sync::mpsc::channel::<String>();
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lock().lines() {
+            match line {
+                Ok(line) => {
+                    if lines.send(line).is_err() {
+                        break;
+                    }
+                }
+                Err(e) => {
+                    eprintln!("trek-mcp: stdin read error: {e}");
+                    break;
+                }
             }
+        }
+    });
+    // Requests that arrived while the last answer's `after_reply` ran.
+    let mut ahead = std::collections::VecDeque::new();
+    loop {
+        let line = match ahead.pop_front() {
+            Some(line) => line,
+            None => match requests.recv() {
+                Ok(line) => line,
+                Err(_) => break,
+            },
         };
         if line.trim().is_empty() {
             continue;
@@ -199,6 +218,12 @@ fn serve(mut tools: Box<dyn rpc::ToolSet>) {
                 break;
             }
         }
+        tools.after_reply(&mut || {
+            while let Ok(line) = requests.try_recv() {
+                ahead.push_back(line);
+            }
+            !ahead.is_empty()
+        });
     }
     eprintln!("trek-mcp: stdin closed, exiting");
 }
@@ -218,7 +243,9 @@ mod prompt_budget {
     /// (family, instructions' chars, tool schemas' chars as MCP JSON) at most.
     const BUDGETS: &[(&str, usize, usize)] = &[
         ("computer", 985, 6_450),
-        ("computer-background", 1_460, 7_775),
+        // 1,450 since background computer use answers with what changed (docs/PROMPT_BUDGET.md,
+        // "2026-12-03: computer use answers with what changed").
+        ("computer-background", 1_595, 7_775),
         // Instructions cut on 2026-11-13 (docs/PROMPT_BUDGET.md, "2026-11-13"): each says once what
         // the tool descriptions and Trek's notes don't (567, 143, 836, 630 and 1,037 chars).
         ("simulator", 625, 6_670),
