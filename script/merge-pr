@@ -6,6 +6,10 @@
 
 Refuses, saying what to do, unless:
 - the pull request is open and not a draft;
+- GitHub says it merges into its base: not conflicting (mergeable CONFLICTING, state DIRTY), not
+  behind a base whose protection wants it up to date (BEHIND), not blocked by that protection
+  (BLOCKED). While GitHub is still working it out (UNKNOWN, for a few seconds after a push to
+  either branch) it is asked again, for half a minute;
 - the newest CI run of its head commit passed (with no CI run on the head, only a change touching
   no app code, which CI's filters may skip);
 - when it touches app code (script/live-plan.py), some Live run of its head commit passed
@@ -21,6 +25,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LIVE_JOBS = ('Live (macOS)', 'Live (Windows)', 'Live (Linux)')
@@ -58,11 +63,40 @@ class Gh:
     def jobs(self, run_id):
         return self.json(f'repos/{self.repo}/actions/runs/{run_id}/jobs?per_page=100')['jobs']
 
+    def mergeability(self, n):
+        """(mergeable, mergeStateStatus) as GitHub has them: MERGEABLE/CONFLICTING/UNKNOWN and
+        CLEAN/DIRTY/BEHIND/BLOCKED/UNSTABLE/HAS_HOOKS/UNKNOWN."""
+        out = json.loads(subprocess.run(['gh', 'pr', 'view', str(n), '--repo', self.repo, '--json', 'mergeable,mergeStateStatus'],
+                                        check=True, capture_output=True).stdout)
+        return out.get('mergeable') or 'UNKNOWN', out.get('mergeStateStatus') or 'UNKNOWN'
+
     def merge(self, n, args):
         return subprocess.run(['gh', 'pr', 'merge', str(n), *args]).returncode
 
 
-def verdict(n, gh, root=ROOT):
+def merges(n, gh, tries=6, delay=5):
+    """(ok, line): whether GitHub can merge pull request n into its base as it stands. Passing CI
+    and Live on the head say nothing of that: #168 had both while it conflicted with main."""
+    mergeable, state = gh.mergeability(n)
+    for _ in range(tries - 1):
+        if mergeable != 'UNKNOWN':
+            break
+        time.sleep(delay)
+        mergeable, state = gh.mergeability(n)
+    if mergeable == 'CONFLICTING' or state == 'DIRTY':
+        return False, (f'#{n} conflicts with its base (GitHub: mergeable {mergeable}, state {state}): merge the base into it, '
+                       f'resolve, push, and wait for CI (and Live) on the new head')
+    if mergeable == 'UNKNOWN':
+        return False, f"GitHub hasn't worked out yet whether #{n} merges (mergeable UNKNOWN after {tries} tries): try again in a minute"
+    if state == 'BEHIND':
+        return False, (f"#{n} is behind its base, and the base's protection wants it up to date (state BEHIND): "
+                       f'gh pr update-branch {n}, then wait for CI (and Live) on the new head')
+    if state == 'BLOCKED':
+        return False, f"#{n} is blocked by its base's protection (state BLOCKED): a required review or check is missing"
+    return True, f'GitHub can merge it into its base (mergeable {mergeable}, state {state})'
+
+
+def verdict(n, gh, root=ROOT, tries=6, delay=5):
     """(ok, lines): whether pull request n may merge, and why."""
     pr = gh.pr(n)
     sha = pr['head']['sha']
@@ -73,7 +107,8 @@ def verdict(n, gh, root=ROOT):
         return False, [f'#{n} is a draft: mark it ready first (gh pr ready {n})']
     files = gh.files(n)
     app = live_plan.app_code(files, root)
-    ok = True
+    ok, line = merges(n, gh, tries, delay)
+    why.append(line)
 
     ci = sorted(gh.runs('ci.yml', sha), key=lambda r: r.get('created_at', ''), reverse=True)
     if ci:
