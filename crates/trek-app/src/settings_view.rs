@@ -2650,8 +2650,6 @@ impl SettingsView {
             ],
             cx,
         ));
-        out.push(Self::heading("Paper", cx));
-        out.push(ui::group(vec![self.paper_row(&s, cx)], cx));
         out.push(Self::heading("Sub-agents", cx));
         out.push(ui::group(
             vec![
@@ -2961,6 +2959,9 @@ impl SettingsView {
                 )
                 .into_any_element(),
         );
+        // Last on the page, so a row that comes and goes with Paper moves nothing above it.
+        out.push(Self::heading("Paper", cx));
+        out.push(ui::group(vec![self.paper_row(&s, cx)], cx));
         out
     }
 

@@ -1,7 +1,7 @@
 //! Settings › Tools › Connections: Figma. Its desktop app's MCP server (local, no login) can go
 //! to every agent; its remote server signs in only clients in Figma's MCP catalog, which Trek
 //! isn't (and must never pose as), so Trek sets it up through Claude Code and Codex, which are.
-//! And Paper's row, shown further down the page: its desktop app has a local server too, on
+//! And Paper's row, shown at the end of the page: its desktop app has a local server too, on
 //! unless turned off.
 
 use super::SettingsView;
@@ -125,7 +125,7 @@ impl SettingsView {
         }));
     }
 
-    /// Paper's row (below the built-in tools): its switch, and whether a new session gets
+    /// Paper's row (the page's last section): its switch, and whether a new session gets
     /// the server now.
     pub(super) fn paper_row(
         &self,
