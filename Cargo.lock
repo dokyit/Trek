@@ -10050,7 +10050,7 @@ dependencies = [
  "async-channel",
  "base64 0.22.1",
  "futures-util",
- "rand 0.9.5",
+ "rand 0.10.3",
  "rcgen",
  "ring",
  "serde",
