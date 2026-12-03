@@ -62,8 +62,8 @@ async fn connections(
 /// Something else on its port is never handed over.
 #[test]
 fn paper_reaches_new_sessions_while_it_is_open() {
+    let _paper = one_paper_at_a_time();
     run(async |cx| {
-        let _paper = one_paper_at_a_time();
         let trek = open(cx);
         let paper = format!("{PAPER_SERVER} (http: {PAPER_URL})");
         // Installed but closed, or its port taken by another program: a session isn't handed a
@@ -93,8 +93,8 @@ fn paper_reaches_new_sessions_while_it_is_open() {
 /// installed, Open Paper while it's closed, then its switch alone.
 #[test]
 fn papers_row_says_where_it_stands_and_offers_the_next_step() {
+    let _paper = one_paper_at_a_time();
     run(async |cx| {
-        let _paper = one_paper_at_a_time();
         let trek = open(cx);
         connections(&trek, cx, Paper::NotInstalled, |trek, cx| {
             trek.visible(cx, "paper-step")
@@ -129,8 +129,8 @@ fn papers_row_says_where_it_stands_and_offers_the_next_step() {
 /// thread with it written.
 #[test]
 fn papers_sheet_walks_through_connecting_it() {
+    let _paper = one_paper_at_a_time();
     run(async |cx| {
-        let _paper = one_paper_at_a_time();
         let trek = open(cx);
         connections(&trek, cx, Paper::Closed, |trek, cx| {
             trek.visible(cx, "paper")

@@ -11,6 +11,10 @@ use trek_core::store::{Item, ToolStatus};
 fn a_turn_in_paper_leaves_a_card_of_its_frames() {
     run(async |cx| {
         let trek = open(cx);
+        assert!(
+            !trek_app::paper::reachable(),
+            "an isolated run never talks to the Paper on this computer"
+        );
         let id = trek.send(cx, "mock:paper");
         trek.wait_done(cx, &id, RunState::Idle).await;
         trek.render(cx);

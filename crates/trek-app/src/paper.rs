@@ -549,10 +549,4 @@ mod tests {
         assert_eq!(whole(&nodes["nodes"][0]["width"]), 320);
         assert_eq!(whole(&Value::Null), 0);
     }
-
-    /// An isolated run never talks to the Paper on this computer.
-    #[test]
-    fn a_test_run_does_not_reach_paper() {
-        assert!(!reachable());
-    }
 }
