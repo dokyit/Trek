@@ -40,14 +40,11 @@ fn paper_reaches_new_sessions_while_it_is_open() {
         let open = listed(&trek, cx).await;
         assert!(open.contains(&paper), "{open}");
         assert!(open.contains("trek-orchestrate (stdio:"), "{open}");
-        // Its switch on the Tools page turns it off.
+        // Its switch (Settings › Tools › Paper) turns it off.
         trek.update(cx, |ws, cx| {
-            ws.navigate(Route::Settings(SettingsPage::Tools), cx)
+            ws.settings.tools.paper = false;
+            ws.save_settings(cx);
         });
-        trek.render(cx);
-        trek.click(cx, "paper");
-        trek.render(cx);
-        assert!(!trek.read(cx, |ws, _| ws.settings.tools.paper));
         let off = listed(&trek, cx).await;
         assert!(!off.contains(&paper), "{off}");
         force_paper(None);

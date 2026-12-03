@@ -2650,6 +2650,8 @@ impl SettingsView {
             ],
             cx,
         ));
+        out.push(Self::heading("Paper", cx));
+        out.push(ui::group(vec![self.paper_row(&s, cx)], cx));
         out.push(Self::heading("Sub-agents", cx));
         out.push(ui::group(
             vec![

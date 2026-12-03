@@ -122,7 +122,7 @@ mod tests {
     use trek_core::settings::McpEnvVar;
 
     /// Paper's server goes to a session while it's switched on (it is unless turned off) and
-    /// Paper is open; closed or not installed, the session isn't handed a server that would
+    /// Paper is open; closed (or not installed), the session isn't handed a server that would
     /// only fail. A server of the user's own named `paper` is the one they get.
     #[test]
     fn paper_is_handed_over_while_it_is_open_and_switched_on() {
@@ -141,7 +141,6 @@ mod tests {
             }
         );
         assert_eq!(paper(&tools, Paper::Closed), None);
-        assert_eq!(paper(&tools, Paper::NotInstalled), None);
         tools.mcp_servers.push(McpServerConfig::http(
             "Paper",
             "http://127.0.0.1:1/mcp",

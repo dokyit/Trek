@@ -12641,8 +12641,8 @@ pub fn trek_mcp_binary() -> Option<PathBuf> {
 }
 
 /// Paper's MCP server as a session is handed it (`settings::PAPER_SERVER`): when it's on in
-/// Settings › Tools, Paper is installed and its server answers (`found`), and the user has no
-/// server of their own by that name (theirs is the one they get).
+/// Settings › Tools, Paper's server answers (`found`), and the user has no server of their own
+/// by that name (theirs is the one they get).
 pub(crate) fn paper_server(
     tools: &trek_core::settings::Tools,
     found: trek_core::settings::Paper,

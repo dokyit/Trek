@@ -467,7 +467,7 @@ pub struct Tools {
     /// `figma-desktop`. It answers only while Figma is open with the server turned on.
     pub figma_desktop: bool,
     /// Give agents Paper's own MCP server in its desktop app (`PAPER_URL`), as `paper`, while
-    /// Paper is installed and its server answers (`paper`).
+    /// its server answers (`paper`): Paper is installed and open.
     pub paper: bool,
 }
 
@@ -506,14 +506,13 @@ pub const PAPER_SERVER: &str = "paper";
 /// Paper Desktop on this computer, as a session that starts now finds it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Paper {
-    NotInstalled,
-    /// Installed, with nothing listening where its server lives: Paper is closed.
+    /// Nothing listens where its server lives: Paper is closed, or isn't installed.
     Closed,
     /// Its server answers.
     Running,
 }
 
-/// 0: not forced. Else `Paper as u8 + 1` (`force_paper`).
+/// 0: not forced; 1: closed; 2: running (`force_paper`).
 static PAPER_FORCED: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
 /// Say what `paper` answers from now on (`None`: look again), for a test or a check that can't
@@ -521,25 +520,23 @@ static PAPER_FORCED: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::
 pub fn force_paper(state: Option<Paper>) {
     let n = match state {
         None => 0,
-        Some(Paper::NotInstalled) => 1,
-        Some(Paper::Closed) => 2,
-        Some(Paper::Running) => 3,
+        Some(Paper::Closed) => 1,
+        Some(Paper::Running) => 2,
     };
     PAPER_FORCED.store(n, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// Whether Paper Desktop is installed (`/Applications` or the user's own) and its server is up:
-/// something listens on `PAPER_URL`'s port on this computer. Asked when a session starts, so
-/// one begun while Paper is closed isn't handed a server its agent would report as failed. A
+/// Whether Paper Desktop's server is up: something listens on `PAPER_URL`'s port on this
+/// computer, which only an installed, open Paper does. Asked when a session starts, so one
+/// begun while Paper is closed isn't handed a server its agent would report as failed. A
 /// closed port refuses at once; the 150 ms are for a busy one. An isolated process (a test, the
 /// verify app without real agents) finds none: what it shows mustn't depend on the machine.
 /// An answer is kept for two seconds: the context card lists a session's servers each time it
 /// draws, and Paper shouldn't be knocked on that often.
 pub fn paper() -> Paper {
     match PAPER_FORCED.load(std::sync::atomic::Ordering::Relaxed) {
-        1 => return Paper::NotInstalled,
-        2 => return Paper::Closed,
-        3 => return Paper::Running,
+        1 => return Paper::Closed,
+        2 => return Paper::Running,
         _ => {}
     }
     static LAST: std::sync::Mutex<Option<(std::time::Instant, Paper)>> =
@@ -557,16 +554,8 @@ pub fn paper() -> Paper {
 
 /// `paper`, asked of the machine.
 fn look_for_paper() -> Paper {
-    let installed = cfg!(target_os = "macos")
-        && crate::paths::real_agents()
-        && [
-            std::path::PathBuf::from("/Applications"),
-            crate::paths::home().join("Applications"),
-        ]
-        .iter()
-        .any(|dir| dir.join("Paper.app").is_dir());
-    if !installed {
-        return Paper::NotInstalled;
+    if !crate::paths::real_agents() {
+        return Paper::Closed;
     }
     let addr = std::net::SocketAddr::from(([127, 0, 0, 1], 29979));
     match std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(150)) {
