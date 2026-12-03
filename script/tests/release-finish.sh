@@ -386,6 +386,69 @@ touch "$GH_STATE/create-fails"
 refuses "a create that keeps failing fails, after three tries" "$ROOT" github 0.4.61 "$out/release-notes.md" "${assets[@]}"
 same "three tries" "$(grep -c '^release create' "$GH_STATE/log")" "3"
 
+echo "# settled and back: a stable release from a branch of its own, brought to main"
+dev=$(fresh back)
+P=$(at "$dev" HEAD)
+same "a commit with work in it is its own" "$(cd "$dev" && "$LIB" settled HEAD)" "$P"
+git -C "$dev" checkout -q -b release/v0.4.61
+bump "$dev" 0.4.61
+R=$(at "$dev" HEAD)
+git -C "$dev" tag -a v0.4.61 -m "Trek 0.4.61"
+git -C "$dev" push -q origin release/v0.4.61 v0.4.61
+same "a release commit settles on its parent" "$(cd "$dev" && "$LIB" settled HEAD)" "$P"
+passes "a dry run says it would fast-forward" "$dev" back 0.4.61 main --dry-run
+said "as a fast-forward" "a fast-forward to"
+same "and pushes nothing" "$(at "$WORK/back/origin.git" main)" "$P"
+passes "main still where the release was built: fast-forwarded" "$dev" back 0.4.61 main
+same "origin's main is the release commit" "$(at "$WORK/back/origin.git" main)" "$R"
+passes "a second run finds it there" "$dev" back 0.4.61 main
+said "and says so" "has v0.4.61 already"
+
+dev=$(fresh back-moved)
+P=$(at "$dev" HEAD)
+git -C "$dev" checkout -q -b release/v0.4.61
+bump "$dev" 0.4.61
+R=$(at "$dev" HEAD)
+git -C "$dev" tag -a v0.4.61 -m "Trek 0.4.61"
+git -C "$dev" push -q origin release/v0.4.61 v0.4.61
+# Meanwhile main gained work: a file, a crate of its own (at the old version) and a moved dependency.
+git -C "$dev" checkout -q main
+echo 'pub fn c() {}' > "$dev/src/c.rs"
+cat >> "$dev/Cargo.lock" << 'EOF'
+
+[[package]]
+name = "c"
+version = "0.4.60"
+EOF
+sed -i.bak 's/^checksum = "1111"$/checksum = "2222"/' "$dev/Cargo.lock"
+rm -f "$dev/Cargo.lock.bak"
+git -C "$dev" add -A
+git -C "$dev" commit -q -m "More work"
+H=$(at "$dev" HEAD)
+git -C "$dev" push -q origin main
+git -C "$dev" checkout -q release/v0.4.61
+passes "main moved on: the version is merged in" "$dev" back 0.4.61 main
+M=$(at "$WORK/back-moved/origin.git" main)
+same "a merge of main's head and the release" "$(git -C "$WORK/back-moved/origin.git" rev-list --parents -n 1 "$M")" "$M $H $R"
+same "with the new version" "$(git -C "$WORK/back-moved/origin.git" show "$M:Cargo.toml" | grep -c '^version = "0.4.61"$')" "1"
+same "the workspace's packages bumped, main's new one too, the dependency left" \
+  "$(git -C "$WORK/back-moved/origin.git" show "$M:Cargo.lock" | grep '^version = "0' | tr '\n' ' ')" \
+  'version = "0.4.61" version = "0.4.61" version = "0.4.60" version = "0.4.61" '
+same "main's work is all there" "$(git -C "$WORK/back-moved/origin.git" diff --name-only "$H" "$M" | tr '\n' ' ')" "Cargo.lock Cargo.toml "
+git -C "$dev" fetch -q origin main
+same "and the merge settles on main's head, whose CI counts for it" "$(cd "$dev" && "$LIB" settled "$M")" "$H"
+git -C "$dev" checkout -q main
+git -C "$dev" merge -q --ff-only "$M"
+sed -i.bak 's/^version = "0.4.61"$/version = "0.4.99"/' "$dev/Cargo.toml"
+rm -f "$dev/Cargo.toml.bak"
+git -C "$dev" commit -q -am "Someone's own bump"
+git -C "$dev" push -q origin main
+git -C "$dev" checkout -q -b release/v0.4.62 "$M"
+bump "$dev" 0.4.62
+git -C "$dev" tag -a v0.4.62 -m "Trek 0.4.62"
+refuses "a main whose version someone else moved is left alone" "$dev" back 0.4.62 main
+said "and it says why" "set it by hand"
+
 echo "# rehearse: a dry run's push, on a copy"
 dev=$(fresh rehearse)
 P=$(at "$dev" HEAD)

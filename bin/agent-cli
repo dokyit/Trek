@@ -634,8 +634,148 @@ def cmd_merge(a):
     return {"pr": a.number, "merged": not a.dry_run, "dry_run": a.dry_run, "_text": lines}
 
 
+def release_flow():
+    """script/release-flow.py as a module, and its view of this repository."""
+    import importlib.machinery
+    import importlib.util
+    loader = importlib.machinery.SourceFileLoader("release_flow", str(ROOT / "script" / "release-flow.py"))
+    spec = importlib.util.spec_from_loader("release_flow", loader)
+    flow = importlib.util.module_from_spec(spec)
+    loader.exec_module(flow)
+    os.environ.setdefault("TREK_GATE_LOG", "0")
+    # The crash check's key, where `downloads` keeps it.
+    if POSTHOG_KEY_FILE.exists():
+        os.environ.setdefault("TREK_POSTHOG_PERSONAL_KEY", POSTHOG_KEY_FILE.read_text().strip())
+    if POSTHOG_PROJECT_FILE.exists():
+        os.environ.setdefault("TREK_POSTHOG_PROJECT", POSTHOG_PROJECT_FILE.read_text().strip())
+    return flow, flow.Repo(repo_slug() or "dokyit/Trek", cwd=str(ROOT))
+
+
+RELEASE_FLOW = ["./bin/agent-cli release beta      # the batch is merged: the line that cuts a beta of main",
+                "./bin/agent-cli release verify    # in a checkout of the beta's tag: verify-trek's check, recorded on the tag",
+                "./bin/agent-cli release gate      # live checks, verify, soak, crash reports: is the beta ready?",
+                "./bin/agent-cli release promote   # the lines that release the beta's commit as stable"]
+
+
+def release_going(repo):
+    try:
+        return [r["id"] for r in repo.release_runs_going()]
+    except (subprocess.CalledProcessError, ValueError, KeyError) as e:
+        raise CliError(f"couldn't read release.yml's runs: {e}")
+
+
+def release_beta(a):
+    """The line that cuts the next beta from main, once CI passed on main's head."""
+    flow, repo = release_flow()
+    refs = repo.refs()
+    head = refs.get("refs/heads/main")
+    version = a.version or flow.next_version("beta", refs)
+    code = repo.settled(head)
+    going = release_going(repo)
+    ci = repo.ci_passed(code)
+    last = flow.stable_versions(refs)
+    last = "v{}.{}.{}".format(*last[-1]) if last else None
+    nothing = bool(last) and repo.settled(refs[f"refs/tags/{last}"]) == code
+    ready = ci and not going and not nothing
+    cmd = f"gh workflow run release.yml --ref main -f version={version} -f channel=beta"
+    text = [f"next beta: {version}, of main at {head[:8]}"]
+    text.append(f"CI {'passed' if ci else 'has NOT passed'} on {code[:8]}" + ("" if ci else ": wait for it (./bin/agent-cli ci latest --branch main)"))
+    if going:
+        text.append(f"a release run is going ({', '.join(map(str, going))}): wait for it")
+    if nothing:
+        text.append(f"main is {last}'s own code: nothing to put in a beta")
+    text.append(("run: " if ready else "then: ") + cmd)
+    text += [f"after it publishes (~45 min): gh workflow run live.yml --ref v{version}   # only if the gate finds no Live run",
+             f"  git worktree add ../trek-v{version} v{version}, and there: ./bin/agent-cli release verify",
+             "  ./bin/agent-cli release gate, then ./bin/agent-cli release promote"]
+    return {"action": "beta", "version": version, "main": head, "commit": code, "ci_passed": ci, "release_runs_going": going,
+            "nothing_new": nothing, "ready": ready, "command": cmd, "_text": text}
+
+
+def release_gate(a):
+    """Whether a beta may become the stable release (script/release-flow.py gate)."""
+    flow, repo = release_flow()
+    found = flow.gate(repo, a.version)
+    return {"action": "gate", **found, "_text": flow.show(found)}
+
+
+def release_promote(a):
+    """The lines that release a beta's commit as stable; refused until the gate passes."""
+    flow, repo = release_flow()
+    found = flow.gate(repo, a.version)
+    text = flow.show(found)
+    if not found["ready"] and not a.untested:
+        raise CliError("\n".join(text + ["not promoting. Fix what's marked NO, or, for an emergency fix only: release promote --untested"]))
+    refs = repo.refs()
+    head = refs.get("refs/heads/main")
+    going = release_going(repo)
+    if found["ready"]:
+        core, commit, skip = found["beta"].split("-")[0], found["commit"], ""
+    else:
+        # --untested: main's head, as it is, with the workflow's gate switched off.
+        core, commit, skip = flow.next_version("stable", refs), repo.settled(head), " -f skip_beta_check=true"
+        text.append(f"UNTESTED: {core} from main at {head[:8]}, past the beta gate")
+    if repo.settled(head) == commit:
+        cmds = [f"gh workflow run release.yml --ref main -f version={core} -f channel=stable{skip}"]
+        text.append(f"main is still the commit to release ({commit[:8]}): release from main. No push to main until the run ends (it pushes its version there)")
+    else:
+        branch = f"release/v{core}"
+        cmds = [f"gh api repos/{repo.slug}/git/refs -f ref=refs/heads/{branch} -f sha={commit}",
+                f"gh workflow run release.yml --ref {branch} -f version={core} -f channel=stable{skip}"]
+        text.append(f"main has moved on from the beta's commit ({commit[:8]}): release from a branch made there; "
+                    "the run's last job brings the version back to main and removes the branch")
+    if going:
+        text.append(f"a release run is going ({', '.join(map(str, going))}): wait for it first")
+    text += ["run: " + c for c in cmds]
+    return {"action": "promote", "version": core, "beta": found["beta"] if found["ready"] else None, "commit": commit,
+            "untested": not found["ready"], "release_runs_going": going, "commands": cmds, "checks": found["checks"], "_text": text}
+
+
+def release_verify(a):
+    """Run verify-trek's check in this checkout of a beta's tag, and record a pass on the tag."""
+    flow, repo = release_flow()
+    refs = repo.refs()
+    version = (a.version or flow.newest_beta(refs) or "").lstrip("v")
+    tag_commit = refs.get(f"refs/tags/v{version}")
+    if not tag_commit:
+        raise CliError(f"origin has no beta tag v{version}" if version
+                       else f"no beta of {flow.next_version('stable', refs)} has been released: ./bin/agent-cli release beta")
+    commit = repo.settled(tag_commit)
+    here = git("rev-parse", "HEAD")
+    if here not in (tag_commit, commit):
+        raise CliError(f"this checkout is at {(here or '?')[:8]}, not v{version} ({tag_commit[:8]}) or the commit it was built from "
+                       f"({commit[:8]}): git worktree add ../trek-v{version} v{version}, and run it there")
+    if git("status", "--porcelain"):
+        raise CliError("this checkout has changes: the check must run on the beta's own code")
+    check = [str(ROOT / ".agents" / "skills" / "verify-trek" / "scripts" / "trek-dev"), "check"]
+    post = ["gh", "api", f"repos/{repo.slug}/statuses/{tag_commit}", "-f", "state=success", "-f", f"context={flow.VERIFY_CONTEXT}",
+            "-f", f"description=verify-trek check passed on v{version}"]
+    d = {"action": "verify", "version": version, "tag_commit": tag_commit, "commit": commit, "check": " ".join(check), "recorded": False}
+    if a.dry_run or OFFLINE:
+        d["_text"] = [f"dry run: would run {d['check']}", "and on a pass: " + " ".join(shlex.quote(x) for x in post)]
+        return d
+    # Its own output (JSON, long) goes to stderr, so this command's stdout stays one answer.
+    rc = subprocess.run(check, cwd=str(ROOT), stdout=sys.stderr).returncode
+    if rc != 0:
+        raise CliError(f"verify-trek's check failed on v{version} (exit {rc}): nothing recorded")
+    rc, out = run(post, cwd=str(ROOT), timeout=60)
+    if rc != 0:
+        raise CliError(f"the check passed, but recording it failed: {out.strip()[-200:]}")
+    d["recorded"] = True
+    d["_text"] = [f"verify-trek's check passed on v{version}; recorded as the status \"{flow.VERIFY_CONTEXT}\" on {tag_commit[:8]}"]
+    return d
+
+
 def cmd_release(a):
-    """Latest tag, release run state, in-progress guard, and the exact gh line for the next version."""
+    """Release state and the flow: nightly from main, a beta per batch, stable only by promoting a beta that passed its gate."""
+    action = getattr(a, "action", None)
+    if action:
+        if OFFLINE and action != "verify":
+            return {"action": action, "offline": True, "_text": [f"offline: release {action} reads GitHub"]}
+        try:
+            return {"beta": release_beta, "gate": release_gate, "promote": release_promote, "verify": release_verify}[action](a)
+        except (subprocess.CalledProcessError, RuntimeError) as e:
+            raise CliError(f"release {action}: {e}")
     tag = latest_tag()
     d = {"latest_tag": tag, "workspace_version": workspace_version()}
     rels, err = gh_json(["release", "list", "--limit", "1", "--json", "tagName,publishedAt,isPrerelease"]) if gh_ok() else (None, "offline")
@@ -653,12 +793,18 @@ def cmd_release(a):
         d["in_progress"] = any(r["status"] != "completed" for r in runs)
     nxt = next_patch(tag)
     d["next_version"] = nxt
-    d["command"] = f"gh workflow run release.yml --ref main -f version={nxt} -f channel=stable -F notes=@notes.md"
+    betas = [t for t in (git("tag", "--list", f"v{nxt}-beta.*", "--sort=-v:refname") or "").splitlines() if t]
+    d["latest_beta"] = betas[0] if betas else f"none of {nxt}"
+    d["latest_nightly"] = (git("for-each-ref", "--format=%(contents:subject)", "refs/tags/nightly") or "none").replace("Trek ", "")
+    d["nightly"] = "daily at 08:23 UTC from main when it has new app code and CI passed (nightly.yml); by hand: gh workflow run nightly.yml"
+    d["flow"] = RELEASE_FLOW
+    d["command"] = f"gh workflow run release.yml --ref main -f version={nxt}-beta.{len(betas) + 1} -f channel=beta"
     d["watch"] = "gh run list --workflow release.yml --limit 1  # then: agent-cli ci <id>"
     ab = git("rev-list", "--left-right", "--count", "main...origin/main")
     if ab:
         d["main_vs_origin_main"] = "ahead {} behind {}".format(*ab.split())
-    d["rules"] = ["never run script/release.sh locally", "no push to main while a stable release runs (it pushes its bump)",
+    d["rules"] = ["never run script/release.sh locally", "stable only by promoting a beta that passed its gate (release.yml refuses anything else)",
+                  "no push to main while a stable release runs on main (it pushes its bump)",
                   "check origin/main for the Windows agent's commits first", "~45 min; git pull main after"]
     if d.get("in_progress"):
         d["rules"].insert(0, "RELEASE IN PROGRESS: do not push or dispatch")
@@ -2129,7 +2275,16 @@ def build_parser():
     s = add("worktrees", cmd_worktrees, epilog="Replaces: git worktree list; git branch --merged; du -sh <wt>/target.")
     s.add_argument("--fast", action="store_true", help="skip per-worktree git status and du")
     add("disk", cmd_disk, epilog="Prints levers; never deletes anything itself.")
-    add("release", cmd_release, epilog="Prints the dispatch line; never dispatches.")
+    s = add("release", cmd_release, epilog="Prints the gh lines; never dispatches a release. No action: the state of each channel. "
+            "Examples: agent-cli release beta; agent-cli release gate; agent-cli release promote; "
+            "agent-cli release verify --dry-run. The flow: docs/RELEASING.md, \"Nightly, beta, then stable\".")
+    s.add_argument("action", nargs="?", choices=["beta", "verify", "gate", "promote"],
+                   help="beta: the line that cuts the next beta of main. verify: run verify-trek's check in this checkout of the "
+                        "beta's tag and record a pass on the tag. gate: is the beta ready for stable. promote: the lines that "
+                        "release the beta's commit as stable (refused until the gate passes)")
+    s.add_argument("--version", help="the beta (0.4.76-beta.2); default: the next one for beta, the newest for the rest")
+    s.add_argument("--untested", action="store_true", help="promote: past a gate that hasn't passed (an emergency fix only)")
+    s.add_argument("--dry-run", action="store_true", help="verify: say what it would run and record")
     s = add("merge", cmd_merge, epilog="The way agents merge (AGENTS.md). Refuses, saying what to do, when CI or (for app code) Live hasn't passed on the head. "
             "Examples: agent-cli merge 99 --dry-run; agent-cli merge 99; agent-cli merge 99 -- --squash")
     s.add_argument("number", type=int)

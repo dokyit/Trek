@@ -157,6 +157,7 @@ jobs:
           bash script/tests/release-finish.sh
           python3 script/tests/merge-pr.py
           python3 script/tests/ci-gate.py
+          python3 script/tests/release-flow.py
           python3 script/tests/ci-plan.py
           python3 script/tests/ci-cache.py
           zsh ios/scripts/tests/phone-update.sh
@@ -236,6 +237,7 @@ jobs:
           bash script/tests/release-manifests.sh
           bash script/tests/release-finish.sh
           python3 script/tests/ci-gate.py
+          python3 script/tests/release-flow.py
           python3 script/tests/ci-plan.py
           python3 script/tests/ci-cache.py
           zsh ios/scripts/tests/phone-update.sh
