@@ -29,6 +29,8 @@ pub fn tool_kind(title: &str) -> ToolKind {
     match title {
         "Subagent" => ToolKind::Agent,
         "Fetch" => ToolKind::Fetch,
+        // An agent loading tools it holds by name: a tool call, not a search of the project.
+        TOOL_SEARCH => ToolKind::Other,
         t if t.starts_with("Search the web") || t.starts_with("Web") => ToolKind::WebSearch,
         t if t.starts_with("Run") || t.starts_with("Ran") => ToolKind::Command,
         t if t.starts_with("Edit") || t.starts_with("Wr") => ToolKind::Edit,
@@ -218,6 +220,13 @@ pub fn op(title: &str, detail: &str, cwd: Option<&Path>) -> Op {
             file: None,
         };
     }
+    if let Some((verb, text)) = tool_search(title, detail) {
+        return Op {
+            verb,
+            text,
+            file: None,
+        };
+    }
     let path = |d: &str| relative(d, cwd);
     let (verb, text, file) = match tool_kind(title) {
         ToolKind::Command => (String::new(), first_line(detail), None),
@@ -271,6 +280,101 @@ pub fn labelled(title: &str) -> bool {
         || trek_ipc::browser::label(title).is_some()
         || trek_ipc::phone::label(title).is_some()
         || trek_core::paper::is_tool(title)
+        || title == TOOL_SEARCH
+}
+
+/// The call an agent makes for tools it holds by name only (Claude Code keeps most MCP tools
+/// that way until it asks for them).
+const TOOL_SEARCH: &str = "ToolSearch";
+
+/// What a `ToolSearch` call did, in words, then which tools: "Loaded Paper's tools" when the
+/// agent asked for one server's by name (`select:a,b`), "Loaded 6 tools" for a mix, "Looked
+/// for tools" for a keyword search. Never the call's JSON. `detail` is the query, or the
+/// call's arguments as older rows kept them: JSON, cut off mid-name when long, so what's
+/// counted there is only what's whole.
+pub fn tool_search(title: &str, detail: &str) -> Option<(String, String)> {
+    if title != TOOL_SEARCH {
+        return None;
+    }
+    let (query, cut) = search_query(detail);
+    let Some(names) = query.trim().strip_prefix("select:") else {
+        return Some(("Looked for tools".to_string(), query.trim().to_string()));
+    };
+    let mut names: Vec<&str> = names
+        .split(',')
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .collect();
+    if cut {
+        // The last may be half a name.
+        names.pop();
+    }
+    let servers: Vec<Option<String>> = names.iter().map(|n| tool_server(n)).collect();
+    let one = servers
+        .first()
+        .cloned()
+        .flatten()
+        .filter(|s| servers.iter().all(|x| x.as_ref() == Some(s)));
+    let label = match &one {
+        Some(server) if server.ends_with('s') => format!("Loaded {server}' tools"),
+        Some(server) => format!("Loaded {server}'s tools"),
+        None if cut || names.is_empty() => "Loaded tools".to_string(),
+        None if names.len() == 1 => "Loaded 1 tool".to_string(),
+        None => format!("Loaded {} tools", names.len()),
+    };
+    let mut text = names
+        .iter()
+        .map(|n| match &one {
+            // The server is in the label: its tools go by their own names.
+            Some(_) => n.rsplit("__").next().unwrap_or(n).to_string(),
+            None => tool_name(n),
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    if cut && !text.is_empty() {
+        text.push_str(", …");
+    }
+    Some((label, text))
+}
+
+/// A `ToolSearch` call's query, and whether it was cut short: `detail` as it is, or read out of
+/// the call's JSON arguments, whole or clipped.
+fn search_query(detail: &str) -> (String, bool) {
+    let detail = detail.trim();
+    if !detail.starts_with('{') {
+        return (detail.to_string(), false);
+    }
+    if let Ok(args) = serde_json::from_str::<serde_json::Value>(detail) {
+        return (
+            args["query"].as_str().unwrap_or_default().to_string(),
+            false,
+        );
+    }
+    let Some(at) = detail.find("\"query\":") else {
+        return (String::new(), true);
+    };
+    let rest = detail[at + "\"query\":".len()..].trim_start();
+    let rest = rest.strip_prefix('"').unwrap_or(rest);
+    match rest.find('"') {
+        Some(end) => (rest[..end].to_string(), false),
+        None => (rest.trim_end_matches('…').to_string(), true),
+    }
+}
+
+/// The MCP server a tool belongs to, as people name it: Paper, Trek for Trek's own (its
+/// browser, computer use and the rest are one to the reader), a claude.ai connector by its
+/// own name, any other as its owner named it. `None` for a tool that isn't an MCP server's.
+fn tool_server(tool: &str) -> Option<String> {
+    let (server, _) = tool.strip_prefix("mcp__")?.split_once("__")?;
+    Some(if server == trek_core::paper::SERVER {
+        "Paper".to_string()
+    } else if server == "trek" || server.starts_with("trek-") {
+        "Trek".to_string()
+    } else if let Some(connector) = server.strip_prefix("claude_ai_") {
+        connector.replace('_', " ")
+    } else {
+        server.to_string()
+    })
 }
 
 /// A tool call's arguments as someone would say them, when they came as a JSON object (an MCP
@@ -386,6 +490,11 @@ pub fn phrase(title: &str, detail: &str, headline: Option<&str>) -> String {
     }
     if trek_core::paper::is_tool(title) {
         return "Designing in Paper".to_string();
+    }
+    if let Some((label, _)) = tool_search(title, detail) {
+        return label
+            .replacen("Loaded", "Loading", 1)
+            .replacen("Looked", "Looking", 1);
     }
     let specific = match tool_kind(title) {
         ToolKind::Edit => Some(format!(
@@ -690,10 +799,80 @@ pub fn lines_label(added: u32, removed: u32) -> (Option<String>, Option<String>)
 mod tests {
     use super::{
         Place, ToolKind, Trail, command_phrase, headline, labelled, lines_label, op, phrase,
-        placement, summarize, tool_kind, trail,
+        placement, summarize, tool_kind, tool_search, trail,
     };
     use std::path::Path;
     use trek_core::store::{Item, ToolStatus};
+
+    /// A call for tools the agent held by name says which it loaded, in words: one server's by
+    /// that server's name, a mix by how many, a keyword search as a search. Never its JSON, and
+    /// an older row whose arguments were cut off counts only the names that are whole.
+    #[test]
+    fn loading_tools_reads_as_which_were_loaded() {
+        let said = |detail: &str| tool_search("ToolSearch", detail).expect("a ToolSearch row");
+        let both = |label: &str, text: &str| (label.to_string(), text.to_string());
+        assert_eq!(
+            said("select:mcp__paper__get_guide,mcp__paper__get_basic_info"),
+            both("Loaded Paper's tools", "get_guide, get_basic_info")
+        );
+        assert_eq!(
+            said("select:mcp__github__get_issue, mcp__github__list_issues"),
+            both("Loaded github's tools", "get_issue, list_issues")
+        );
+        // Trek's own servers are one to the reader; a name ending in s takes a bare apostrophe.
+        assert_eq!(
+            said("select:mcp__trek-browser__browser_open,mcp__trek-computer__click").0,
+            "Loaded Trek's tools"
+        );
+        assert_eq!(
+            said("select:mcp__claude_ai_Google_Sheets__get_values").0,
+            "Loaded Google Sheets' tools"
+        );
+        assert_eq!(
+            said("select:mcp__paper__get_guide,mcp__github__get_issue,NotebookEdit"),
+            both(
+                "Loaded 3 tools",
+                "paper get_guide, github get_issue, NotebookEdit"
+            )
+        );
+        assert_eq!(said("select:NotebookEdit").0, "Loaded 1 tool");
+        assert_eq!(
+            said("notebook jupyter"),
+            both("Looked for tools", "notebook jupyter")
+        );
+        // The call's arguments, as rows kept them before the query alone was: whole, then cut
+        // off mid-name.
+        assert_eq!(
+            said(r#"{"max_results":5,"query":"select:mcp__paper__get_guide"}"#),
+            both("Loaded Paper's tools", "get_guide")
+        );
+        assert_eq!(
+            said(r#"{"query":"select:mcp__paper__get_guide,mcp__paper__get_basic_info,mcp__pa…"#),
+            both("Loaded Paper's tools", "get_guide, get_basic_info, …")
+        );
+        assert_eq!(
+            said(r#"{"query":"select:mcp__paper__get_guide,Read,mcp__gith…"#).0,
+            "Loaded tools"
+        );
+        assert_eq!(tool_search("Search", "select:a"), None);
+
+        // It's a tool call, not a search of the project, and its row is words alone.
+        assert_eq!(tool_kind("ToolSearch"), ToolKind::Other);
+        assert!(labelled("ToolSearch"));
+        let o = op("ToolSearch", "select:mcp__paper__get_guide", None);
+        assert_eq!(
+            (o.verb.as_str(), o.text.as_str()),
+            ("Loaded Paper's tools", "get_guide")
+        );
+        assert_eq!(
+            phrase("ToolSearch", "select:mcp__paper__get_guide", None),
+            "Loading Paper's tools"
+        );
+        assert_eq!(
+            phrase("ToolSearch", "slack send", None),
+            "Looking for tools"
+        );
+    }
     #[test]
     fn a_tools_json_arguments_are_said_in_words() {
         let phone = |tool: &str, args: &str| {

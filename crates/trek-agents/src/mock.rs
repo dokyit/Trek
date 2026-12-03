@@ -2074,6 +2074,14 @@ impl Session {
         const FILE: &str = r#"{"file":{"id":"01MOCKPAPERFILE","name":"Scratchpad"},"contentHash":{"full":"mock"}}"#;
         let answer = |result: &str| format!("{FILE}\n{result}");
         self.say("I'll draw that in Paper.").await?;
+        // As Claude Code does first: it holds Paper's tools by name until it asks for them.
+        self.tool(
+            "ToolSearch",
+            "select:mcp__paper__get_guide,mcp__paper__get_basic_info,mcp__paper__create_artboard,mcp__paper__write_html,mcp__paper__finish_working_on_nodes",
+            "5 tools loaded.",
+            30,
+        )
+        .await?;
         self.tool(
             "mcp__paper__get_guide",
             r#"{"topic":"paper-mcp-instructions"}"#,

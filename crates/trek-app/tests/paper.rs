@@ -76,6 +76,23 @@ fn a_turn_in_paper_leaves_a_card_of_its_frames() {
             trek.rows(cx)
         );
 
+        // The call that loaded Paper's tools says so, in words.
+        let loaded = items
+            .iter()
+            .find_map(|i| match i {
+                Item::Tool { title, detail, .. } if title == "ToolSearch" => {
+                    Some(trek_app::activity::op(title, detail, None))
+                }
+                _ => None,
+            })
+            .expect("the call for Paper's tools");
+        assert_eq!(loaded.verb, "Loaded Paper's tools");
+        assert!(
+            loaded.text.starts_with("get_guide, get_basic_info"),
+            "{}",
+            loaded.text
+        );
+
         // Its calls read as what they did in Paper, not as raw tool names.
         let op = |tool: &str, detail: &str| {
             trek_app::activity::op(&format!("mcp__paper__{tool}"), detail, None)

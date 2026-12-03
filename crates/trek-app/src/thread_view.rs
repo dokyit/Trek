@@ -1921,10 +1921,12 @@ impl ThreadView {
         let ours = orch::tool_label(&title).or_else(|| orch::spawn_failed_label(&title));
         // Paper's tools read as what they did in Paper, then the name or text they were given
         // (never ids or the HTML they drew with).
-        let paper = trek_core::paper::label(&title)
-            .map(|label| (label, trek_core::paper::about(&title, &detail)));
-        let code = activity.is_none() && paper.is_none();
-        let (label, detail) = match (ours, paper) {
+        // A call for tools the agent held by name reads as which it loaded, never as JSON.
+        let worded = trek_core::paper::label(&title)
+            .map(|label| (label, trek_core::paper::about(&title, &detail)))
+            .or_else(|| crate::activity::tool_search(&title, &detail));
+        let code = activity.is_none() && worded.is_none();
+        let (label, detail) = match (ours, worded) {
             (Some(l), _) => (l.to_string(), SharedString::default()),
             (None, _) if subagent => (detail.clone(), SharedString::default()),
             (None, Some((label, about))) => (label, about.into()),

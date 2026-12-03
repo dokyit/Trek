@@ -450,21 +450,25 @@ impl SettingsView {
     }
 
     /// Paper's next step, as a button: get it, or open it. Nothing once it's connected.
-    fn paper_step(view: &Entity<Self>, id: &'static str, found: Option<Paper>) -> Option<Button> {
+    /// `main`: it's the one thing to do next where it's drawn (a step of the sheet), so it's
+    /// the main button there; on the page it's a row's action like any other.
+    fn paper_step(
+        view: &Entity<Self>,
+        id: &'static str,
+        found: Option<Paper>,
+        main: bool,
+    ) -> Option<Button> {
+        let kind = |b: Button| if main { b.primary() } else { b.outline() };
         match found? {
             Paper::NotInstalled => Some(
-                Button::new(id)
-                    .small()
-                    .outline()
+                kind(Button::new(id).small())
                     .icon(crate::assets::Lucide::Download)
                     .label("Get Paper")
                     .on_click(|_, _, cx| cx.open_url(trek_core::paper::DOWNLOAD)),
             ),
             Paper::Closed => Some({
                 let view = view.clone();
-                Button::new(id)
-                    .small()
-                    .outline()
+                kind(Button::new(id).small())
                     .label("Open Paper")
                     .on_click(move |_, _, cx| view.update(cx, |this, cx| this.open_paper(cx)))
             }),
@@ -483,7 +487,7 @@ impl SettingsView {
         let connected = found == Some(Paper::Running);
         let controls = h_flex()
             .gap_2()
-            .children(Self::paper_step(&view, "paper-step", found))
+            .children(Self::paper_step(&view, "paper-step", found, false))
             .child(
                 Button::new("paper-setup")
                     .small()
@@ -518,6 +522,9 @@ impl SettingsView {
         let view = cx.entity();
         window.open_dialog(cx, move |dialog, _, cx| {
             let done = view.clone();
+            // One main button at a time: a step still to do is it, and Done once none is.
+            let found = view.read(cx).paper.value.as_ref().map(|s| s.found);
+            let step_left = matches!(found, Some(Paper::NotInstalled | Paper::Closed));
             dialog
                 .title("Connect Paper")
                 .w(px(560.))
@@ -535,12 +542,15 @@ impl SettingsView {
                                 .label("Learn more")
                                 .on_click(|_, _, cx| cx.open_url(trek_core::paper::DOCS)),
                         )
-                        .child(Button::new("paper-done").primary().label("Done").on_click(
-                            move |_, window, cx| {
-                                done.update(cx, |this, _| this.paper_sheet = false);
-                                window.close_dialog(cx);
-                            },
-                        )),
+                        .child(
+                            Button::new("paper-done")
+                                .map(|b| if step_left { b.outline() } else { b.primary() })
+                                .label("Done")
+                                .on_click(move |_, window, cx| {
+                                    done.update(cx, |this, _| this.paper_sheet = false);
+                                    window.close_dialog(cx);
+                                }),
+                        ),
                 )
         });
     }
@@ -736,7 +746,7 @@ impl SettingsView {
                         } else {
                             "Free to download from paper.design."
                         },
-                        Self::paper_step(view, "paper-sheet-get", found.filter(|f| *f == Paper::NotInstalled))
+                        Self::paper_step(view, "paper-sheet-get", found.filter(|f| *f == Paper::NotInstalled), true)
                             .map(IntoElement::into_any_element),
                         cx,
                     ))
@@ -749,7 +759,7 @@ impl SettingsView {
                             (None, true) => "Paper is open.".to_string(),
                             _ => "Its server starts with the app; agents work in the file in front.".to_string(),
                         },
-                        Self::paper_step(view, "paper-sheet-open", found.filter(|f| *f == Paper::Closed))
+                        Self::paper_step(view, "paper-sheet-open", found.filter(|f| *f == Paper::Closed), true)
                             .map(IntoElement::into_any_element),
                         cx,
                     ))
