@@ -882,8 +882,13 @@ impl WindowTitle {
 /// The title bar's switch between the two layouts: `[💬 Agents | </> Editor]` (⌥⌘E).
 fn mode_switch(mode: crate::workspace::Mode, cx: &App) -> impl IntoElement {
     use crate::workspace::Mode;
+    use gpui_kit::component::tactile;
     let theme = cx.theme().clone();
     let ring = crate::ui::focus_ring(cx);
+    let lit = theme.shadow;
+    let well = tactile::well(cx).rest;
+    let key = tactile::thumb(theme.foreground, cx);
+    let quiet = tactile::quiet(theme.muted_foreground, theme.foreground, cx);
     h_flex()
         .id("mode-switch")
         .test_support()
@@ -892,9 +897,11 @@ fn mode_switch(mode: crate::workspace::Mode, cx: &App) -> impl IntoElement {
         .p(px(2.))
         .gap(px(2.))
         .rounded(px(fluent::control(radius::BUTTON)))
-        .bg(theme.foreground.opacity(0.05))
+        // A well with the layout on show as a raised key in it, as `ui::segmented` has them.
+        .bg(well.background())
         .border_1()
-        .border_color(theme.foreground.opacity(0.07))
+        .border_color(well.border)
+        .when(lit, |el| el.shadow(well.shadows()))
         .children(
             [
                 (
@@ -925,13 +932,15 @@ fn mode_switch(mode: crate::workspace::Mode, cx: &App) -> impl IntoElement {
                     .text_size(px(text::LABEL))
                     .cursor_pointer()
                     .when(on, |el| {
-                        el.bg(theme.foreground.opacity(0.12))
+                        el.bg(key.background())
                             .text_color(theme.foreground)
                             .font_weight(FontWeight::MEDIUM)
+                            .when(lit, |el| el.shadow(key.ringed()))
                     })
                     .when(!on, |el| {
                         el.text_color(theme.muted_foreground)
-                            .hover(|s| s.text_color(theme.foreground))
+                            .hover(|s| s.text_color(theme.foreground).bg(quiet.hover.background()))
+                            .active(|s| s.bg(quiet.pressed.background()))
                     })
                     .child(icon.size(px(13.)))
                     .child(label)

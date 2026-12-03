@@ -58,7 +58,8 @@ fn a_theme_puts_up_its_whole_look_and_trek_puts_back_what_the_user_had() {
         assert!(dark);
         assert_eq!(font, "JetBrains Mono NL");
         assert_eq!(background, hex(0x0B0D0C));
-        // The theme's accent tints what's chosen; "needs you" and the main button stay ember.
+        // The theme's accent tints what's chosen and the main button; "needs you" and Send stay
+        // ember.
         assert_eq!(ember, hex(0xFF7A3D), "ember is the same in every theme");
         assert_eq!(cx.update(|cx| trek_app::palette::accent(cx)), hex(0x6BDB9A));
         assert_eq!(cx.update(|cx| trek_app::palette::send(cx)), hex(0xFF7A3D));
@@ -66,7 +67,7 @@ fn a_theme_puts_up_its_whole_look_and_trek_puts_back_what_the_user_had() {
             cx.update(|cx| trek_app::palette::on_send(cx)),
             hex(0x1D1A2C)
         );
-        assert_eq!(cx.update(|cx| cx.theme().primary), hex(0xFF7A3D));
+        assert_eq!(cx.update(|cx| cx.theme().primary), hex(0x6BDB9A));
         assert_eq!(gpui_kit::corner_scale(), 0.25);
         assert_eq!(
             cx.update(|cx| trek_app::themes::conversation_font(cx)),
