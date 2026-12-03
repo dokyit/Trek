@@ -676,11 +676,16 @@ impl Interactivity {
     where
         Self: Sized,
     {
-        debug_assert!(
-            self.hover_listener.is_none(),
-            "calling on_hover more than once on the same element is not supported"
-        );
-        self.hover_listener = Some(Box::new(listener));
+        // Trek: a second listener joins the first (they're told in the order given), so a
+        // component can follow the pointer for its own look (`gpui-component`'s `tactile`)
+        // on an element whose caller listens too.
+        self.hover_listener = Some(match self.hover_listener.take() {
+            Some(first) => Box::new(move |hovered, window, cx| {
+                first(hovered, window, cx);
+                listener(hovered, window, cx);
+            }),
+            None => Box::new(listener),
+        });
     }
 
     /// Sets how [`Self::on_hover`] responds to key presses while the mouse is stationary.

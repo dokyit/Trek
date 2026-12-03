@@ -1269,25 +1269,8 @@ impl SettingsView {
                     .items_start()
                     .when(!locked, |el| el.cursor_pointer())
                     .when(locked, |el| el.opacity(0.5))
-                    .child(
-                        div()
-                            .mt(px(2.))
-                            .size(px(16.))
-                            .flex_none()
-                            .rounded_full()
-                            .border_1()
-                            .border_color(if selected {
-                                palette::accent(cx)
-                            } else {
-                                theme.foreground.opacity(0.25)
-                            })
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .when(selected, |el| {
-                                el.child(div().size(px(8.)).rounded_full().bg(palette::accent(cx)))
-                            }),
-                    )
+                    .group("level")
+                    .child(ui::radio_mark(selected, (!locked).then_some("level"), cx).mt(px(2.)))
                     .child(
                         v_flex()
                             .flex_1()

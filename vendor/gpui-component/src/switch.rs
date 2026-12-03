@@ -2,6 +2,7 @@ use crate::{
     ActiveTheme, Disableable, FocusableExt, Side, Sizable, Size, StyledExt, ThemeStyled as _,
     text::Text, tooltip::ComponentTooltip,
 };
+use gpui::StatefulInteractiveElement as _;
 use gpui::{
     App, Background, ElementId, Hsla, InteractiveElement, IntoElement, ParentElement as _,
     RenderOnce, SharedString, StyleRefinement, Styled, Window, div, prelude::FluentBuilder as _,
@@ -169,17 +170,54 @@ impl RenderOnce for Switch {
             .clone();
         let is_focused = focus_handle.is_focused(window);
 
-        let checked_bg = self
-            .color
-            .map(Background::from)
-            .unwrap_or(cx.theme().tokens.primary.into());
-        let unchecked_bg: Background = cx.theme().tokens.switch.into();
+        // Trek: a switch that's on wears what "chosen" wears (the theme's accent, else its ink;
+        // `progress_bar` holds it), never the main button's colour. Its track is a well and its
+        // knob a small raised key (`crate::tactile`); under the pointer the track's edge comes up.
+        let (hovered, set_hover) = crate::tactile::hover(&self.id, window, cx);
+        let hover_t = crate::tactile::eased(&self.id, hovered && !self.disabled, window, cx);
+        let lit = cx.theme().shadow;
+        let on_fill = self.color.unwrap_or(cx.theme().progress_bar);
+        // On a dark theme a pale ink (Night's) stays light, so on is plainly not off, and comes
+        // a step toward the window colour so the white knob still shows on it. Off is a well:
+        // darker than the page it's cut into.
+        let dark = cx.theme().is_dark();
+        let on_fill = if dark && on_fill.l > 0.8 {
+            crate::tactile::mix(cx.theme().background, on_fill, 0.78)
+        } else {
+            on_fill
+        };
+        let off_fill = if dark {
+            crate::tactile::mix(cx.theme().switch, gpui::black(), 0.45)
+        } else {
+            cx.theme().switch
+        };
+        let ink = cx.theme().foreground;
+        let checked_bg: Background =
+            crate::tactile::mix(on_fill, cx.theme().background, 0.10 * hover_t).into();
+        let unchecked_bg: Background = crate::tactile::mix(off_fill, ink, 0.14 * hover_t).into();
+        let track_edge = ink.opacity(if checked { 0. } else { 0.14 + 0.12 * hover_t });
+        let track_shade = vec![gpui::BoxShadow {
+            color: gpui::black().opacity(if cx.theme().is_dark() { 0.35 } else { 0.12 }),
+            offset: gpui::point(px(0.), px(1.)),
+            blur_radius: px(2.),
+            spread_radius: px(0.),
+            inset: true,
+        }];
+        // Off and disabled, the knob steps back with its track.
+        let knob_fill = if self.disabled {
+            crate::tactile::mix(cx.theme().switch, cx.theme().switch_thumb, 0.55)
+        } else if dark && !checked {
+            crate::tactile::mix(cx.theme().switch, cx.theme().switch_thumb, 0.8)
+        } else {
+            cx.theme().switch_thumb
+        };
+        let (knob_face, knob_shadows) = crate::tactile::knob(knob_fill, cx);
         // GPUI's element opacity multiplies each primitive's alpha instead of
         // compositing the subtree as one group, so fading the whole control
         // would let the track show through the thumb. Fading the track alone
         // lands on the pixels a grouped fade would: the thumb is `background`.
         let disabled_bg = if checked { checked_bg } else { unchecked_bg }.opacity(0.5);
-        let toggle_bg: Background = cx.theme().tokens.switch_thumb.into();
+        let toggle_bg: Background = knob_face;
         let disabled_label_color = cx.theme().muted_foreground;
 
         let (bg_width, bg_height) = match self.size {
@@ -232,6 +270,7 @@ impl RenderOnce for Switch {
                 .tab_stop(self.tab_stop)
                 .tab_index(self.tab_index)
                 .track_focus(&focus_handle)
+                .on_hover(move |hovered, _, cx| set_hover(*hovered, cx))
                 .h_flex()
                 .gap_2()
                 .items_start()
@@ -257,8 +296,9 @@ impl RenderOnce for Switch {
                         // lands within a few values of `switch.background`
                         // in both default modes.
                         .border_1()
-                        .border_color(cx.theme().transparent)
+                        .border_color(track_edge)
                         .p(inset - px(1.))
+                        .when(lit && !self.disabled, |this| this.shadow(track_shade))
                         .when(!checked, |this| this.bg(unchecked_bg))
                         .styles(|styles| {
                             styles
@@ -277,7 +317,8 @@ impl RenderOnce for Switch {
                                 .rounded(radius)
                                 .size(bar_width)
                                 .left(thumb_x)
-                                .bg(toggle_bg),
+                                .bg(toggle_bg)
+                                .when(lit && !self.disabled, |this| this.shadow(knob_shadows)),
                         ),
                 )
                 .when_some(self.label, |this, label| {

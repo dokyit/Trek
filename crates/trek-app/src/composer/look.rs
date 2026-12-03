@@ -204,13 +204,15 @@ pub fn chip_button(
     cx: &App,
 ) -> gpui_kit::component::button::Button {
     use gpui_kit::component::Sizable as _;
-    let fill = chip_fill(cx);
+    // The chips' face, as `ui::Pill` wears it: a quiet fill with a hairline and a lip.
+    let face = gpui_kit::component::tactile::chip(cx.theme().foreground, cx).rest;
     quiet_button(button, cx)
         .small()
         .h(px(CONTROL))
         .px(px(11.))
         .rounded(px(fluent::control(radius::FULL)))
-        .bg(fill)
+        .bg(face.background())
+        .when(cx.theme().shadow, |el| el.shadow(face.ringed()))
         .child(
             h_flex()
                 .gap(px(6.))
@@ -241,59 +243,34 @@ pub fn segmented<T: Copy + PartialEq + 'static, L: Into<SharedString>>(
     on_pick: impl Fn(T, &mut Window, &mut App) + Clone + 'static,
     cx: &App,
 ) -> AnyElement {
-    let theme = cx.theme().clone();
-    // Night's card is darker than the track on it, which would sink the thumb Paper raises.
-    let thumb = if dark(cx) { pressed(cx) } else { card_fill(cx) };
-    let ring = theme.foreground.opacity(if dark(cx) { 0.12 } else { 0.07 });
+    // The track is a well and the chosen option a raised key in it, as `ui::segmented` has them.
+    let well = gpui_kit::component::tactile::well(cx).rest;
     h_flex()
         .h(px(CONTROL))
         .p(px(2.))
         .gap(px(2.))
         .rounded_pill()
-        .bg(chip_fill(cx))
+        .bg(well.background())
+        .when(cx.theme().shadow, |el| el.shadow(well.ringed()))
         .children(
             options
                 .into_iter()
                 .enumerate()
                 .map(move |(i, (value, label))| {
-                    let selected = value == current;
                     let on_pick = on_pick.clone();
-                    div()
-                        .id((id, i))
-                        .test_support()
-                        .h_full()
-                        .px(px(11.))
-                        .flex()
-                        .items_center()
-                        .map(|el| {
-                            if fluent::WINDOWS {
-                                el.rounded(px(fluent::THUMB_RADIUS))
-                            } else {
-                                el.rounded_full()
-                            }
-                        })
-                        .text_size(px(LABEL))
-                        .cursor_pointer()
-                        .when(selected, |el| {
-                            el.bg(thumb)
-                                .border_1()
-                                .border_color(ring)
-                                .shadow(fluent::card_shadow(vec![BoxShadow {
-                                    color: hsla(0., 0., 0., 0.05),
-                                    offset: point(px(0.), px(1.)),
-                                    blur_radius: px(2.),
-                                    spread_radius: px(0.),
-                                    inset: false,
-                                }]))
-                                .text_color(theme.foreground)
-                                .font_weight(FontWeight::MEDIUM)
-                        })
-                        .when(!selected, |el| {
-                            el.text_color(theme.muted_foreground)
-                                .hover(|s| s.text_color(theme.foreground))
-                        })
-                        .child(label.into())
-                        .on_click(move |_, window, cx| on_pick(value, window, cx))
+                    crate::ui::Segment {
+                        id: (id, i).into(),
+                        label: label.into(),
+                        selected: value == current,
+                        radius: px(if fluent::WINDOWS {
+                            fluent::THUMB_RADIUS
+                        } else {
+                            radius::FULL
+                        }),
+                        text: LABEL,
+                        ring: None,
+                        on_pick: std::rc::Rc::new(move |window, cx| on_pick(value, window, cx)),
+                    }
                 }),
         )
         .into_any_element()

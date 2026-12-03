@@ -4752,13 +4752,14 @@ impl Render for Composer {
                 .tip(hint.clone())
                 // Ember once there's something to send (the screen's one main action); quiet
                 // ink while the box is empty, so ember isn't on every screen.
-                .bg(if empty {
-                    theme.foreground.opacity(0.08)
-                } else {
-                    fill
-                })
-                .when(!empty, |el| {
-                    el.cursor_pointer().hover(move |s| s.bg(fill_hover))
+                // With something to send it's a raised ember key (`ui::send_faces`): lit from
+                // above, a step brighter under the pointer, sunk while held.
+                .map(|el| {
+                    if empty {
+                        el.bg(theme.foreground.opacity(0.08))
+                    } else {
+                        ui::faced(el.cursor_pointer(), "send", ui::send_faces(cx), window, cx)
+                    }
                 })
                 .child(
                     Icon::new(IconName::ArrowUp)

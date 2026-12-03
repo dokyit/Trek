@@ -8,7 +8,8 @@ pub use gpui_base::{FocusableExt, RoleOverride, StyledExt, box_shadow, h_flex, v
 
 use crate::ActiveTheme as _;
 
-const FOCUS_RING_WIDTH: Pixels = px(3.);
+// Trek: 2 px (the kit has 3), a band no heavier than the edge and lip of a control.
+const FOCUS_RING_WIDTH: Pixels = px(2.);
 const FOCUS_RING_OPACITY: f32 = 0.5;
 
 /// Ink every layer of a surface's shadow carries — the `rgb(0 0 0 / 0.1)`

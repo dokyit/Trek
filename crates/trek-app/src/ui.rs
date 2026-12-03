@@ -3,6 +3,7 @@
 use crate::fluent::{self, PillExt as _};
 use crate::scale::{radius, text, to_rems};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::tactile;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
@@ -469,10 +470,13 @@ pub fn nav_row(
                 .font_weight(FontWeight::MEDIUM)
         })
         .when(!active, |el| {
-            el.text_color(theme.foreground.opacity(0.82)).hover(|s| {
-                s.bg(theme.foreground.opacity(0.045))
-                    .text_color(theme.foreground)
-            })
+            // A list answers the pointer at once, and sinks a step while held.
+            el.text_color(theme.foreground.opacity(0.82))
+                .hover(|s| {
+                    s.bg(theme.foreground.opacity(0.055))
+                        .text_color(theme.foreground)
+                })
+                .active(|s| s.bg(theme.foreground.opacity(0.10)))
         })
         .children(fluent::selection_bar(active, cx))
         .child(icon.size(px(15.)).text_color(if active {
@@ -825,7 +829,8 @@ pub fn divider(cx: &App) -> impl IntoElement {
     div().w(px(1.)).h(px(14.)).bg(cx.theme().border)
 }
 
-/// Segmented control: a quiet track; the chosen option is a filled chip, never an accent colour.
+/// Segmented control: the track is a well, the chosen option a raised key in it (`tactile`),
+/// never an accent colour. The others' words brighten under the pointer.
 pub fn segmented<T: Copy + PartialEq + 'static, L: Into<SharedString>>(
     id: &'static str,
     options: Vec<(T, L)>,
@@ -833,55 +838,134 @@ pub fn segmented<T: Copy + PartialEq + 'static, L: Into<SharedString>>(
     on_pick: impl Fn(T, &mut Window, &mut App) + Clone + 'static,
     cx: &App,
 ) -> AnyElement {
-    let theme = cx.theme().clone();
     let ring = focus_ring(cx);
+    let well = tactile::well(cx).rest;
     h_flex()
         .h(px(30.))
         .p(px(2.))
         .gap(px(2.))
         .rounded(px(fluent::control(radius::BUTTON)))
-        .bg(theme.foreground.opacity(0.05))
+        .bg(well.background())
         .border_1()
-        .border_color(theme.foreground.opacity(0.06))
+        .border_color(well.border)
+        .when(cx.theme().shadow, |el| el.shadow(well.shadows()))
         .children(
             options
                 .into_iter()
                 .enumerate()
                 .map(move |(i, (value, label))| {
-                    let selected = value == current;
                     let on_pick = on_pick.clone();
-                    div()
-                        .id((id, i))
-                        // One of a set the keyboard reaches, read as a radio button.
-                        .role(Role::RadioButton)
-                        .aria_toggled(if selected {
-                            gpui_kit::accesskit::Toggled::True
-                        } else {
-                            gpui_kit::accesskit::Toggled::False
-                        })
-                        .reachable_with(ring.clone())
-                        .test_support()
-                        .h_full()
-                        .px(px(11.))
-                        .flex()
-                        .items_center()
-                        .rounded(px(fluent::pick(fluent::THUMB_RADIUS, radius::CONTROL)))
-                        .text_size(px(text::BODY))
-                        .cursor_pointer()
-                        .when(selected, |el| {
-                            el.bg(theme.foreground.opacity(0.12))
-                                .text_color(theme.foreground)
-                                .font_weight(FontWeight::MEDIUM)
-                        })
-                        .when(!selected, |el| {
-                            el.text_color(theme.muted_foreground)
-                                .hover(|s| s.text_color(theme.foreground))
-                        })
-                        .child(label.into())
-                        .on_click(move |_, window, cx| on_pick(value, window, cx))
+                    Segment {
+                        id: (id, i).into(),
+                        label: label.into(),
+                        selected: value == current,
+                        radius: px(fluent::pick(fluent::THUMB_RADIUS, radius::CONTROL)),
+                        text: text::BODY,
+                        ring: Some(ring.clone()),
+                        on_pick: std::rc::Rc::new(move |window, cx| on_pick(value, window, cx)),
+                    }
                 }),
         )
         .into_any_element()
+}
+
+/// One option of a segmented control: a raised key when chosen; otherwise its words, which
+/// brighten over a faint fill as the pointer comes over (eased, `tactile::EASE`).
+#[derive(IntoElement)]
+pub(crate) struct Segment {
+    pub id: ElementId,
+    pub label: SharedString,
+    pub selected: bool,
+    pub radius: Pixels,
+    /// The label's size, in px.
+    pub text: f32,
+    /// The keyboard focus ring: with one, the option is a Tab stop read as a radio button.
+    pub ring: Option<Vec<BoxShadow>>,
+    pub on_pick: std::rc::Rc<dyn Fn(&mut Window, &mut App)>,
+}
+
+impl RenderOnce for Segment {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let (hovered, set_hover) = tactile::hover(&self.id, window, cx);
+        let t = tactile::eased(&self.id, hovered && !self.selected, window, cx);
+        let theme = cx.theme();
+        let lit = theme.shadow;
+        let face = if self.selected {
+            tactile::thumb(theme.foreground, cx)
+        } else {
+            let quiet = tactile::quiet(theme.muted_foreground, theme.foreground, cx);
+            quiet.rest.toward(&quiet.hover, t)
+        };
+        let pressed = tactile::quiet(theme.foreground, theme.foreground, cx).pressed;
+        let (selected, on_pick) = (self.selected, self.on_pick);
+        div()
+            .id(self.id)
+            .when_some(self.ring, |el, ring| {
+                // One of a set the keyboard reaches, read as a radio button.
+                el.role(Role::RadioButton)
+                    .aria_toggled(if selected {
+                        gpui_kit::accesskit::Toggled::True
+                    } else {
+                        gpui_kit::accesskit::Toggled::False
+                    })
+                    .reachable_with(ring)
+            })
+            .test_support()
+            .h_full()
+            .px(px(11.))
+            .flex()
+            .items_center()
+            .rounded(self.radius)
+            .text_size(px(self.text))
+            .cursor_pointer()
+            .bg(face.background())
+            .text_color(face.fg)
+            .when(selected, |el| {
+                el.font_weight(FontWeight::MEDIUM)
+                    .when(lit, |el| el.shadow(face.ringed()))
+            })
+            .when(!selected, |el| {
+                el.active(move |s| s.bg(pressed.background()))
+            })
+            .on_hover(move |hovered, _, cx| set_hover(*hovered, cx))
+            .child(self.label)
+            .on_click(move |_, window, cx| on_pick(window, cx))
+    }
+}
+
+/// A hand-built control wearing tactile `faces`: its fill, edge (a ring inside its bounds), lip
+/// and drop, eased toward the hovered face under the pointer and the pressed one while held.
+/// For what the kit's Button can't be (the round Send). `id` is the element's own.
+pub fn faced<E: StatefulInteractiveElement + Styled>(
+    el: E,
+    id: impl Into<ElementId>,
+    faces: tactile::Faces,
+    window: &mut Window,
+    cx: &mut App,
+) -> E {
+    let id = id.into();
+    let (hovered, set_hover) = tactile::hover(&id, window, cx);
+    let t = tactile::eased(&id, hovered, window, cx);
+    let face = faces.rest.toward(&faces.hover, t);
+    let pressed = faces.pressed;
+    let lit = cx.theme().shadow;
+    let el = el.bg(face.background()).text_color(face.fg);
+    let el = if lit { el.shadow(face.ringed()) } else { el };
+    el.on_hover(move |hovered, _, cx| set_hover(*hovered, cx))
+        .active(move |s| {
+            let s = s.bg(pressed.background());
+            if lit { s.shadow(pressed.ringed()) } else { s }
+        })
+}
+
+/// The Send button's faces: ember, the one orange key in the app (`palette::send`).
+pub fn send_faces(cx: &App) -> tactile::Faces {
+    tactile::solid(
+        crate::palette::send(cx),
+        crate::palette::ember_hover(cx),
+        crate::palette::on_send(cx),
+        cx,
+    )
 }
 
 /// A flat list of settings rows between hairlines (no enclosing card).
@@ -994,26 +1078,54 @@ fn quiet_headings(notes: &str) -> String {
         .join("\n")
 }
 
-/// A quiet text link that opens `url` in the browser, with the external-link arrow.
+/// A quiet text link that opens `url` in the browser, with the external-link arrow. Its words
+/// sit on a soft underline; under the pointer both come up to the ink (eased).
 pub fn web_link(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
     url: String,
-    cx: &App,
+    _cx: &App,
 ) -> AnyElement {
-    let color = cx.theme().muted_foreground;
-    h_flex()
-        .id(id.into())
-        .test_support()
-        .gap(px(4.))
-        .text_size(px(text::LABEL))
-        .text_color(color)
-        .cursor_pointer()
-        .hover(|s| s.text_color(cx.theme().foreground))
-        .child(label.into())
-        .child(Icon::new(crate::assets::Lucide::SquareArrowOutUpRight).size(px(11.)))
-        .on_click(move |_, _, cx| cx.open_url(&url))
-        .into_any_element()
+    WebLink {
+        id: id.into(),
+        label: label.into(),
+        url,
+    }
+    .into_any_element()
+}
+
+#[derive(IntoElement)]
+struct WebLink {
+    id: ElementId,
+    label: SharedString,
+    url: String,
+}
+
+impl RenderOnce for WebLink {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let (hovered, set_hover) = tactile::hover(&self.id, window, cx);
+        let t = tactile::eased(&self.id, hovered, window, cx);
+        let theme = cx.theme();
+        let ink = tactile::mix(theme.muted_foreground, theme.foreground, t);
+        let url = self.url;
+        h_flex()
+            .id(self.id)
+            .test_support()
+            .gap(px(4.))
+            .text_size(px(text::LABEL))
+            .text_color(ink)
+            .cursor_pointer()
+            .on_hover(move |hovered, _, cx| set_hover(*hovered, cx))
+            .active(|s| s.opacity(0.7))
+            .child(
+                div()
+                    .text_decoration_1()
+                    .text_decoration_color(tactile::underline(ink, t))
+                    .child(self.label),
+            )
+            .child(Icon::new(crate::assets::Lucide::SquareArrowOutUpRight).size(px(11.)))
+            .on_click(move |_, _, cx| cx.open_url(&url))
+    }
 }
 
 /// MonoCode-style composer pill: a soft filled chip that can trigger a popover.
@@ -1152,82 +1264,68 @@ impl KeyboardReachable for Stateful<Div> {
 }
 
 impl RenderOnce for Pill {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        if self.chip {
-            return self.render_chip(cx).into_any_element();
-        }
-        let theme = cx.theme();
-        h_flex()
-            .id(self.id)
-            // A button to a screen reader, also when a popover takes its clicks (no `on_click`).
-            .role(Role::Button)
-            .keyboard_reachable(cx)
-            .test_support()
-            .h(px(28.))
-            .px(px(10.))
-            .gap(px(6.))
-            .rounded(px(fluent::control(radius::BUTTON)))
-            .text_size(to_rems(text::LABEL))
-            .cursor_pointer()
-            .when(self.ghost, |el| el.px(px(7.)))
-            .when(self.small, |el| {
-                el.h(px(22.))
-                    .px(px(7.))
-                    .gap(px(4.))
-                    .rounded(px(fluent::control(radius::CONTROL)))
-                    .text_size(px(text::LABEL))
-            })
-            .bg(theme.foreground.opacity(match (self.selected, self.ghost) {
-                (true, _) => 0.12,
-                (false, true) => 0.0,
-                (false, false) => 0.065,
-            }))
-            .hover(|s| s.bg(theme.foreground.opacity(0.11)))
-            // Pressed: a step past the hover, on pointer-down.
-            .active(|s| s.bg(theme.foreground.opacity(0.16)))
-            .when(self.flexible, |el| el.min_w_0().flex_shrink(1.))
-            .when(!self.flexible, |el| el.flex_none())
-            .overflow_hidden()
-            .children(self.children)
-            .when_some(self.tooltip, |el, t| el.tip(t))
-            .when_some(self.on_click, |el, f| {
-                el.on_click(move |e, w, cx| f(e, w, cx))
-            })
-            .into_any_element()
-    }
-}
-
-impl Pill {
-    fn render_chip(self, cx: &App) -> AnyElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         use crate::composer::look;
-        let (fill, hover, pressed) = (look::chip_fill(cx), look::chip_hover(cx), look::pressed(cx));
+        // A chip is a key at half strength; a ghost one has nothing at rest (`tactile`). Either
+        // way the pointer brings its fill up over `tactile::EASE`, and a press sinks it.
+        let (hovered, set_hover) = tactile::hover(&self.id, window, cx);
+        let t = tactile::eased(&self.id, hovered && !self.selected, window, cx);
+        let theme = cx.theme();
+        let lit = theme.shadow;
+        let ink = theme.foreground;
+        let faces = if self.ghost {
+            tactile::quiet(ink, ink, cx)
+        } else {
+            tactile::chip(ink, cx)
+        };
+        let face = faces.at(self.selected, t);
+        let pressed = faces.pressed;
+        let chip = self.chip;
         h_flex()
             .id(self.id)
             // A button to a screen reader, also when a popover takes its clicks (no `on_click`).
             .role(Role::Button)
             .keyboard_reachable(cx)
             .test_support()
-            .h(px(look::CONTROL))
-            .px(px(11.))
             .gap(px(6.))
-            .rounded_pill()
-            .text_size(px(look::LABEL))
-            .text_color(cx.theme().muted_foreground)
             .cursor_pointer()
-            .when(self.ghost, |el| el.px(px(9.)))
-            .when(self.small, |el| {
-                el.h(px(24.))
-                    .px(px(8.))
-                    .gap(px(4.))
-                    .text_size(px(text::LABEL))
+            .map(|el| {
+                if chip {
+                    el.h(px(look::CONTROL))
+                        .px(px(11.))
+                        .rounded_pill()
+                        .text_size(px(look::LABEL))
+                        .text_color(theme.muted_foreground)
+                        .when(self.ghost, |el| el.px(px(9.)))
+                        .when(self.small, |el| {
+                            el.h(px(24.))
+                                .px(px(8.))
+                                .gap(px(4.))
+                                .text_size(px(text::LABEL))
+                        })
+                } else {
+                    el.h(px(28.))
+                        .px(px(10.))
+                        .rounded(px(fluent::control(radius::BUTTON)))
+                        .text_size(to_rems(text::LABEL))
+                        .when(self.ghost, |el| el.px(px(7.)))
+                        .when(self.small, |el| {
+                            el.h(px(22.))
+                                .px(px(7.))
+                                .gap(px(4.))
+                                .rounded(px(fluent::control(radius::CONTROL)))
+                                .text_size(px(text::LABEL))
+                        })
+                }
             })
-            .map(|el| match (self.selected, self.ghost) {
-                (true, _) => el.bg(pressed),
-                (false, true) => el,
-                (false, false) => el.bg(fill),
+            .bg(face.background())
+            .when(lit, |el| el.shadow(face.ringed()))
+            .on_hover(move |hovered, _, cx| set_hover(*hovered, cx))
+            // Pressed: the key sinks, on pointer-down.
+            .active(move |s| {
+                let s = s.bg(pressed.background());
+                if lit { s.shadow(pressed.ringed()) } else { s }
             })
-            .hover(move |s| s.bg(if self.selected { pressed } else { hover }))
-            .active(move |s| s.bg(pressed))
             .when(self.flexible, |el| el.min_w_0().flex_shrink(1.))
             .when(!self.flexible, |el| el.flex_none())
             .overflow_hidden()
@@ -1236,7 +1334,6 @@ impl Pill {
             .when_some(self.on_click, |el, f| {
                 el.on_click(move |e, w, cx| f(e, w, cx))
             })
-            .into_any_element()
     }
 }
 
@@ -1265,32 +1362,77 @@ pub fn check_row(
 ) -> Stateful<Div> {
     let theme = cx.theme();
     let accent = crate::palette::accent(cx);
+    let on_accent = crate::palette::on_accent(cx);
+    // Off, the box is a small well whose edge comes up under the pointer; on, it's filled with
+    // what "chosen" wears and carries a check.
+    let well = tactile::well(cx);
+    let lit = theme.shadow;
     h_flex()
         .id(id)
+        .group("check-row")
         .gap(px(8.))
         .text_size(px(text::BODY))
         .when(!disabled, |el| el.cursor_pointer())
         .when(disabled, |el| el.opacity(0.55))
         .child(
             div()
-                .size(px(14.))
+                .size(px(15.))
                 .flex_none()
                 .rounded(px(radius::TAG))
                 .border_1()
-                .border_color(if on {
-                    accent
-                } else {
-                    theme.foreground.opacity(0.3)
-                })
                 .flex()
                 .items_center()
                 .justify_center()
-                .when(on, |el| {
-                    // scale: ok, the box's mark, a glyph
-                    el.child(div().size(px(7.)).rounded(px(1.)).bg(accent))
+                .map(|el| {
+                    if on {
+                        el.bg(accent).border_color(accent).child(
+                            Icon::new(IconName::Check)
+                                .size(px(11.))
+                                .text_color(on_accent),
+                        )
+                    } else {
+                        el.bg(well.rest.background())
+                            .border_color(theme.foreground.opacity(0.3))
+                            .when(lit, |el| el.shadow(well.rest.shadows()))
+                            .when(!disabled, |el| {
+                                el.group_hover("check-row", |s| {
+                                    s.border_color(theme.foreground.opacity(0.55))
+                                })
+                            })
+                    }
                 }),
         )
         .child(label.into())
+}
+
+/// A radio button's mark, 16 px: a round well while off (its edge comes up when the row named
+/// `hover_group` is under the pointer), and while on the mark of what's chosen with its dot.
+pub fn radio_mark(on: bool, hover_group: Option<&'static str>, cx: &App) -> Div {
+    let theme = cx.theme();
+    let accent = crate::palette::accent(cx);
+    let well = tactile::well(cx).rest;
+    let ink = theme.foreground;
+    div()
+        .size(px(16.))
+        .flex_none()
+        .rounded_full()
+        .border_1()
+        .flex()
+        .items_center()
+        .justify_center()
+        .map(|el| {
+            if on {
+                el.border_color(accent)
+                    .child(div().size(px(8.)).rounded_full().bg(accent))
+            } else {
+                el.bg(well.background())
+                    .border_color(ink.opacity(0.36))
+                    .when(theme.shadow, |el| el.shadow(well.shadows()))
+                    .when_some(hover_group, |el, group| {
+                        el.group_hover(group, move |s| s.border_color(ink.opacity(0.6)))
+                    })
+            }
+        })
 }
 
 /// A row inside a menu surface.
@@ -1306,7 +1448,10 @@ pub fn menu_row(id: impl Into<ElementId>, active: bool, cx: &App) -> Stateful<Di
         .text_size(to_rems(text::LABEL))
         .cursor_pointer()
         .when(active, |el| el.bg(theme.list_active))
+        // A list answers the pointer at once (`trek_motion`'s table: no travel in a menu), and
+        // sinks a step while held.
         .hover(|s| s.bg(theme.list_active))
+        .active(|s| s.bg(theme.foreground.opacity(0.12)))
         .children(fluent::selection_bar(active, cx))
 }
 
