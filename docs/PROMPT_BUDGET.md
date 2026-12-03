@@ -362,6 +362,26 @@ Not done:
 - **`ListAgents`** (268): it lists what `SendMessage` reaches, Claude Code's own sub-agents and
   teammates among them, which Trek doesn't replace.
 
+## 2026-12-03: computer use answers with what changed
+
+Background computer use was made to need fewer calls (crates/trek-mcp/README.md, "Fewer round
+trips"): `open_app` answers with the window's elements, an action with what it changed, and
+`press` takes a menu item's path. The instructions say so in place of "read again after the window
+changes", and `press` has one more argument. In characters, as the budget test counts them:
+
+| trek-computer (background) | Before | After |
+| --- | ---: | ---: |
+| Instructions | 1,240 | 1,362 |
+| Tool schemas | 7,213 | 7,378 |
+
+About +30 and +40 o200k tokens a request (not re-measured with the tokenizer: the characters at
+this doc's ratio for the same text). Both are inside the budgets set on 2026-11-09 (1,365 and
+7,775), so those stand; the instructions now have 3 characters of headroom, so the next sentence
+added needs one taken out or a new budget. In front, and on Windows and Linux, nothing changed.
+What it buys, measured with `computer-bench` on Claude Code (Sonnet 5.5, low effort): a turn that
+opens an app, uses a menu, types in a field or fills a form makes 1, 2, 2 and 6 calls where it made
+2, 4, 4 and 9.
+
 ## The budget tests
 
 - `crates/trek-app/src/workspace/prompt_budget.rs` builds the notes with `agent_notes`, the function

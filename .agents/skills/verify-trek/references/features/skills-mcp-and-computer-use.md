@@ -2,6 +2,8 @@
 
 ## What it does
 
+How long computer use takes is measured by `scripts/computer-bench` (see "Speed" below).
+
 Discovers agent skills across supported homes, lets users enable/disable them, and configures Trek’s built-in computer/simulator/browser/delegation tools plus additional MCP servers (browser use: see [Browser](browser.md)). The composer exposes matching `$` skill mentions.
 
 On the Mac, computer use works **in the background** by default (Settings → Tools & MCP → Computer use → Work in the background): the agent picks one window (`open_app` opens an app behind the user's windows; `screenshot` with a `window_id` picks an open one), sees just that window even when covered, and its clicks, keys and scrolls go to that window's app alone. The user's pointer, keyboard and front app are untouched. `open_app` never starts a second copy of an app: a running app's frontmost window is used (one with no window gets a reopen; `new_window: true` asks it for one more with cmd+n), and only an app that isn't running is launched, by the path of its best copy (/Applications first, build output last). The app in front is the user's while they're at the Mac, reading included: `open_app` (with `new_window` too: a second window of the same app would take their keys) and every click or key there are refused with a message to ask them, and Trek shows "Waiting: you're using …". They're away when the screen is locked (or another user's session is in front), the display is asleep, the screen saver is on, or they've given no input for 5 minutes (input background use posts itself doesn't count). The agent's window stays its own on another Space, a full-screen one included: it's captured from the window server's own copy (`SLSHWCaptureWindowList`; `screencapture -l` gives nothing there) and input goes to it as usual, with a note that it's out of the user's sight. A window that's listed but not yet on screen (just opened) gets 3 s to show; a minimised window, a hidden app's or a closed one is let go and said as such (`desktop/spaces.rs`). Text is typed a character a key event (an event carrying several makes apps like Calculator keep only the first). `trek-mcp` and the iPhone helper (`trek-phone-helper`, iPhone Mirroring taps) never check themselves in as an app (no `GetProcessForPID` or other Process Manager call; process serial numbers come from `lsappinfo`, and tests fail on such a call), so neither shows as a second Trek in the Dock. `trek-mcp computer` (with `TREK_COMPUTER_MODE=background`) reports each step to Trek over the session's IPC channel (`computer_activity`), and Trek shows it in a floating picture-in-picture window: the agent's window live, where it last pointed, what it's doing and for which thread. The picture has Stop (the thread's turn ends, as its own Stop does), folds to a pill or is put away, and comes back from the menu bar icon (Show Background Use), the command palette, or the thread's working bar ("… in the background · Show"). It closes a few seconds after the turn ends.
@@ -44,3 +46,24 @@ To check that an app which takes the front is put back, use a stand-in, not the 
 
 This `verify-trek` skill appears with its description, toggles persist, `$` results match enabled skills, MCP rows report actionable startup failures, and removal affects only the selected server. Background use: the picture opens at the screen's bottom right without taking focus, follows each step (its caption and the pointer), folds and unfolds, is put away and brought back, stops the agent with its Stop, and closes after the turn; the working bar's chip says where the agent works. The front: after `open_app` of an app that takes the front (at launch, or for one more window), the user's app is the active one, their window is on top and has the keyboard, the app was in front for a few frames at most, and the reply says how often and for how long; "stays there" isn't said of a window that went back. Elements: the outline names what the window shows with frames that match its screenshot, a ref stays the same across readings while its element stays, a pressed checkbox reads as checked afterwards, text typed by ref is in the field, a ref to something that has gone or changed is refused with nothing done, and through all of it the front app is the same and the pointer makes no jump.
 
+## Speed
+
+`scripts/computer-bench` times four tasks as real agent turns in the isolated app (Claude Code on
+your own login: it's `start --real-agents`, so run it only when asked to measure): open an app
+(Calculator), use a menu (Calculator's View > Scientific), type in a field (System Settings'
+search) and fill a form (Bench Form, a stand-in app it builds from `scripts/computer-bench-form/`).
+Each result is checked by the script (the process list, the window's elements read by a second
+`trek-mcp`, the form's own state file), each task runs three times in a thread of its own, and the
+median is what's reported, with every tool call's own time beside it (`TREK_MCP_TIMING`).
+
+```sh
+export CARGO_TARGET_DIR=<this checkout's target>     # as for trek-dev
+./.agents/skills/verify-trek/scripts/computer-bench run --label before --mcp-bin <an older trek-mcp> --out before.json
+./.agents/skills/verify-trek/scripts/computer-bench run --label after --out after.json
+./.agents/skills/verify-trek/scripts/computer-bench report before.json after.json   # the table, beside what others reported
+./.agents/skills/verify-trek/scripts/computer-bench probe                           # no model: each tool's own time
+```
+
+A task whose app is already open is skipped (it may be in use); the apps a run opened are quit by
+pid and Calculator's settings are put back. The model's own speed moves a turn by seconds from one
+run to the next, so compare medians, and runs made close together.

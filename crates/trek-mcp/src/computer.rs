@@ -52,10 +52,11 @@ forward first)."
 /// Background use (macOS): the agent works in one window of its own, behind the user's.
 const BACKGROUND_INSTRUCTIONS: &str = "macOS computer use in the background: you work in one app window of your own while the \
 user keeps working in theirs. Your clicks, keys and scrolls reach only that window (the user's pointer and keyboard stay \
-theirs, so never ask them to keep off the mouse). Pick the window first: open_app, or elements or screenshot with a \
-window_id from list_windows. Read it with elements first: an outline whose controls carry refs (e12) that press, click \
-and type_text act on (a ref lasts while its element stays; read again after the window changes); wait waits for text \
-or an element. Take a screenshot when looks matter: it shows just that window, even when others cover it; x/y for \
+theirs, so never ask them to keep off the mouse). Pick the window first: open_app (it answers with its elements), or \
+elements or screenshot with a window_id from list_windows. Elements are an outline whose controls carry refs (e12) for \
+press, click and type_text; a ref lasts while its element stays. A press, click, key or typing answers with what it \
+changed, so don't read elements again after one; send steps you already know together in one message. wait waits for \
+text or an element. Take a screenshot when looks matter: it shows just that window, even when others cover it; x/y for \
 click, move_mouse, drag and scroll are pixels in its latest screenshot (origin top-left), as frames are. Trek's own \
 windows are off limits. Work only in apps the user isn't using: the app in front is theirs while they're at the Mac, \
 if only reading, and acting there is refused until they switch. While they're away (screen locked or asleep, or 5 \
@@ -196,6 +197,32 @@ pub struct Computer {
     /// afresh.
     refs: Refs,
     listed: Option<i64>,
+    /// In the background: the window whose elements a reply last gave whole and unfiltered, and
+    /// the lines it gave, for saying what an action changed since (`changed`).
+    seen: Option<(i64, Vec<String>)>,
+    /// The watches on apps just opened that are still to be kept, after the reply
+    /// (`after_reply`).
+    unsettled: Vec<Unsettled>,
+    /// What such a watch saw after its reply went out, for the next reply.
+    late: String,
+    /// How long an app that was launched, or asked for one more window, is watched in all
+    /// (`LAUNCH_SETTLE`, `SETTLE`); a test sets its own.
+    launch_settle: Duration,
+    window_settle: Duration,
+}
+
+/// A watch on an app the agent has just opened that goes on after `open_app` has answered: the
+/// app showed its window and stayed behind for `FIRST_SETTLE`, so the agent isn't kept waiting
+/// for the rest of the watch (`Computer::after_reply`).
+struct Unsettled {
+    watch: Watch,
+    /// The app, as a reply names it.
+    app: String,
+    /// When the whole watch began being timed, and the least it lasts from then.
+    started: std::time::Instant,
+    least: Duration,
+    /// What the watch had seen when `open_app` answered, which that reply said.
+    said: String,
 }
 
 /// The window background use works in. An app with no window yet has `id` 0: keys reach it,
@@ -423,6 +450,11 @@ impl Default for Computer {
             front: None,
             refs: Refs::new("elements"),
             listed: None,
+            seen: None,
+            unsettled: vec![],
+            late: String::new(),
+            launch_settle: LAUNCH_SETTLE,
+            window_settle: SETTLE,
         }
     }
 }
@@ -589,6 +621,22 @@ impl Computer {
         }
         Ok(())
     }
+}
+
+/// The app `open_app` is asked for: its `name`, or what an agent that guessed at the argument
+/// called it. Answering "missing `name`" costs it a whole turn to say the same thing again.
+fn app_named(args: &Value) -> Result<&str, String> {
+    [
+        "name",
+        "app",
+        "app_name",
+        "application",
+        "bundle_id",
+        "path",
+    ]
+    .into_iter()
+    .find_map(|key| opt_str(args, key))
+    .map_or_else(|| arg_str(args, "name"), Ok)
 }
 
 /// Tools that post mouse or keyboard events or read a window's elements, and so need
@@ -837,7 +885,7 @@ impl Computer {
     }
 
     fn open_app(&mut self, args: &Value) -> ToolResult {
-        let name = arg_str(args, "name")?.trim();
+        let name = app_named(args)?.trim();
         if name.is_empty() {
             return Err("name is empty".into());
         }
@@ -1184,13 +1232,14 @@ move_mouse, drag and scroll: they go to this window alone, behind the user's, wi
         };
         self.tell(activity("click", doing.into(), &w, Some((px, py)), None));
         Ok(vec![text(format!(
-            "{what} at ({}, {}) in {}'s window (window {SCREEN_UNITS} {}, {}), in the background.{raised}{}",
+            "{what} at ({}, {}) in {}'s window (window {SCREEN_UNITS} {}, {}), in the background.{raised}{}{}",
             fmt_num(x),
             fmt_num(y),
             w.owner,
             fmt_num(px),
             fmt_num(py),
-            self.elsewhere()
+            self.elsewhere(),
+            self.changed()
         ))])
     }
 
@@ -1294,10 +1343,11 @@ move_mouse, drag and scroll: they go to this window alone, behind the user's, wi
         let raised = self.post_watched(&w, &Input::Type(s.to_string()))?;
         self.tell(activity("type", typing(s), &w, None, None));
         Ok(vec![text(format!(
-            "Typed {} characters into {}, in the background.{raised}{}",
+            "Typed {} characters into {}, in the background.{raised}{}{}",
             s.chars().count(),
             w.owner,
-            self.elsewhere()
+            self.elsewhere(),
+            self.changed()
         ))])
     }
 
@@ -1308,9 +1358,10 @@ move_mouse, drag and scroll: they go to this window alone, behind the user's, wi
         let raised = self.post_watched(&w, &Input::Key(parsed))?;
         self.tell(activity("key", format!("Pressing {combo}"), &w, None, None));
         Ok(vec![text(format!(
-            "Pressed {combo} in {}, in the background.{raised}{}",
+            "Pressed {combo} in {}, in the background.{raised}{}{}",
             w.owner,
-            self.elsewhere()
+            self.elsewhere(),
+            self.changed()
         ))])
     }
 
@@ -1653,30 +1704,98 @@ move_mouse, drag and scroll: they go to this window alone, behind the user's, wi
     /// since it last came forward (an app can come forward more than once as it starts: Chrome
     /// does), `WATCH_MAX` at most.
     fn settle(&self, watch: Option<&mut Watch>, least: Duration) {
-        let Some(watch) = watch else {
-            return;
-        };
-        let started = std::time::Instant::now();
-        loop {
-            self.look(Some(watch));
-            if watch.end.is_some() {
-                return;
+        if let Some(watch) = watch {
+            self.settle_from(watch, std::time::Instant::now(), least);
+        }
+    }
+
+    /// `settle`, timed from `started`.
+    fn settle_from(&self, watch: &mut Watch, started: std::time::Instant, least: Duration) {
+        while !self.settled(watch, started, least) {
+            sleep(LOOK);
+        }
+    }
+
+    /// One look at the windows for `watch`, kept since `started` for `least` at least: whether
+    /// the watch is over.
+    fn settled(&self, watch: &mut Watch, started: std::time::Instant, least: Duration) -> bool {
+        self.look(Some(watch));
+        if watch.end.is_some() {
+            return true;
+        }
+        let now = std::time::Instant::now();
+        let until = watch
+            .last
+            .map_or(started + least, |last| (last + QUIET).max(started + least));
+        if watch.since.is_none() {
+            if now >= until && watch.quiet >= QUIET_LOOKS {
+                return true;
             }
-            let now = std::time::Instant::now();
-            let until = watch
-                .last
-                .map_or(started + least, |last| (last + QUIET).max(started + least));
-            if watch.since.is_none() {
-                if now >= until && watch.quiet >= QUIET_LOOKS {
-                    return;
+            if now >= started + WATCH_MAX {
+                watch.end = Some(End::Keeps);
+                return true;
+            }
+        }
+        false
+    }
+
+    /// The watches on apps just opened, kept on now that `open_app` has answered: each to its
+    /// end, or until the agent's next call is `waiting` while every app is behind (they go on
+    /// after that call's reply). What one sees from here on is said with the next reply
+    /// (`late`).
+    fn keep_watching(&mut self, waiting: &mut dyn FnMut() -> bool) {
+        let mut kept = std::mem::take(&mut self.unsettled);
+        while !kept.is_empty() {
+            let mut i = 0;
+            while i < kept.len() {
+                let one = &mut kept[i];
+                if !self.settled(&mut one.watch, one.started, one.least) {
+                    i += 1;
+                    continue;
                 }
-                if now >= started + WATCH_MAX {
-                    watch.end = Some(End::Keeps);
-                    return;
+                let over = kept.remove(i);
+                let said = over.watch.said(&over.app);
+                if said != over.said {
+                    self.late.push_str(&said);
                 }
+            }
+            if kept.is_empty() || (kept.iter().all(|k| k.watch.since.is_none()) && waiting()) {
+                break;
             }
             sleep(LOOK);
         }
+        self.unsettled = kept;
+    }
+
+    /// Once an app that was opened has shown its window and stayed behind it for `FIRST_SETTLE`
+    /// (`watch` has seen that much), `open_app` answers, and the rest of `least` is watched
+    /// after the reply. An app that came forward meanwhile is watched to the end first, as
+    /// before, so the reply says what it did.
+    fn settle_or_defer(&mut self, mut watch: Option<Watch>, least: Duration, app: &str) -> String {
+        let Some(mut seen) = watch.take() else {
+            return String::new();
+        };
+        let started = std::time::Instant::now();
+        if least <= FIRST_SETTLE {
+            self.settle_from(&mut seen, started, least);
+            return seen.said(app);
+        }
+        self.settle_from(&mut seen, started, FIRST_SETTLE);
+        if seen.came > 0 || seen.end.is_some() {
+            if seen.end.is_none() {
+                self.settle_from(&mut seen, started, least);
+            }
+            return seen.said(app);
+        }
+        let said = seen.said(app);
+        self.unsettled.push(Unsettled {
+            watch: seen,
+            app: app.to_string(),
+            started,
+            least,
+            said: said.clone(),
+        });
+        said
     }
 
     /// Waits up to `wait` for a window of process `pid` that isn't one of `before` (`pid` 0: any
@@ -1748,7 +1867,7 @@ move_mouse, drag and scroll: they go to this window alone, behind the user's, wi
     /// instance: a running app's own window is used (or it's asked for one); only an app that
     /// isn't running is launched, from the copy `pick` chooses, by its path.
     fn bg_open_app(&mut self, args: &Value) -> ToolResult {
-        let name = arg_str(args, "name")?.trim();
+        let name = app_named(args)?.trim();
         if name.is_empty() {
             return Err("name is empty".into());
         }
@@ -1799,13 +1918,13 @@ move_mouse, drag and scroll: they go to this window alone, behind the user's, wi
             return Err(format!("{} {was}.", in_use(&app.name)));
         }
         if !new_window && let Some(w) = theirs.first().cloned() {
-            let reply = format!(
-                "{was}, so nothing was launched. Working in its window{} (window_id {}), behind the user's: read it with elements, or take a screenshot to see it.",
+            let working = format!(
+                "{was}, so nothing was launched. Working in its window{} (window_id {}), behind the user's",
                 titled(&w),
                 w.id
             );
             self.work_in(w);
-            return Ok(vec![text(reply)]);
+            return Ok(vec![text(self.opened(working, "", false))]);
         }
         // Ask the running app for a window: a reopen when it has none (as a click on its Dock
         // icon does), else its own New Window (cmd+n), sent to it alone.
@@ -1834,10 +1953,11 @@ move_mouse, drag and scroll: they go to this window alone, behind the user's, wi
         }
         .map_err(|e| format!("{was}, but asking it for a window failed: {e}"))?;
         let found = self.new_window_of(&mut watch, app.pid, &app.name, &before, WINDOW_WAIT);
-        if found.is_some() {
-            self.settle(watch.as_mut(), SETTLE);
-        }
-        let order = watch.map(|w| w.said(&app.name)).unwrap_or_default();
+        let order = if found.is_some() {
+            self.settle_or_defer(watch, self.window_settle, &app.name)
+        } else {
+            watch.map(|w| w.said(&app.name)).unwrap_or_default()
+        };
         // Never a second instance: say so if the system started one anyway.
         let others = |apps: &[RunningApp]| -> Vec<i64> {
             apps.iter()
@@ -1858,13 +1978,17 @@ move_mouse, drag and scroll: they go to this window alone, behind the user's, wi
             .unwrap_or_default();
         match found {
             Some(w) => {
-                let reply = format!(
-                    "{was}, so nothing was launched: {asked}. Working in its new window{} (window_id {}): read it with elements, or take a screenshot to see it.{order}{second}",
+                let working = format!(
+                    "{was}, so nothing was launched: {asked}. Working in its new window{} (window_id {})",
                     titled(&w),
                     w.id
                 );
                 self.work_in(w);
-                Ok(vec![text(reply)])
+                Ok(vec![text(self.opened(
+                    working,
+                    &format!("{order}{second}"),
+                    true,
+                ))])
             }
             None => {
                 self.work_in_windowless(&app.name, app.pid);
@@ -1913,24 +2037,29 @@ move_mouse, drag and scroll: they go to this window alone, behind the user's, wi
         {
             found = self.new_window_of(&mut watch, pid, name, &before, WINDOW_WAIT / 2);
         }
-        if let Some(w) = &found {
-            if let Some(watch) = watch.as_mut() {
-                watch.pid = w.pid;
-                watch.name = w.owner.clone();
+        let called = found
+            .as_ref()
+            .map_or(name, |w| w.owner.as_str())
+            .to_string();
+        let order = match &found {
+            Some(w) => {
+                if let Some(watch) = watch.as_mut() {
+                    watch.pid = w.pid;
+                    watch.name = w.owner.clone();
+                }
+                self.settle_or_defer(watch, self.launch_settle, &called)
             }
-            self.settle(watch.as_mut(), LAUNCH_SETTLE);
-        }
-        let called = found.as_ref().map_or(name, |w| w.owner.as_str());
-        let order = watch.map(|w| w.said(called)).unwrap_or_default();
+            None => watch.map(|w| w.said(&called)).unwrap_or_default(),
+        };
         match found {
             Some(w) => {
-                let reply = format!(
-                    "{launched}. Working in its window{} (window_id {}): read it with elements, or take a screenshot to see it.{order}",
+                let working = format!(
+                    "{launched}. Working in its window{} (window_id {})",
                     titled(&w),
                     w.id
                 );
                 self.work_in(w);
-                Ok(vec![text(reply)])
+                Ok(vec![text(self.opened(working, &order, true))])
             }
             None if pid > 0 => {
                 self.work_in_windowless(name, pid);
@@ -1943,6 +2072,212 @@ move_mouse, drag and scroll: they go to this window alone, behind the user's, wi
             )),
         }
     }
+}
+
+/// What a reply says of the window's elements after something was done in it.
+impl Computer {
+    /// The window worked in, read whole in the default view: its id, the line that says whose
+    /// elements they are, and the outline's lines. They're what the next `changed` compares with.
+    fn look_at(&mut self) -> Result<(i64, String, Vec<String>), String> {
+        let scope = self.scope()?;
+        let read = self.read(&scope, false)?;
+        let view = Self::view(&scope, None, false, outline::DEFAULT_MAX);
+        let said = self.outlined(&scope, &read, &view);
+        let header = said.lines().next().unwrap_or_default().to_string();
+        Ok((scope.w.id, header, body_lines(&said)))
+    }
+
+    /// Wait `time`, keeping the watch on an app just opened meanwhile.
+    fn pause(&mut self, time: Duration) {
+        if !self.unsettled.is_empty() {
+            let until = std::time::Instant::now() + time;
+            self.keep_watching(&mut || std::time::Instant::now() >= until);
+        } else {
+            sleep(time);
+        }
+    }
+
+    /// `open_app`'s reply: `working` (what was opened and the window worked in) and `order`
+    /// (what the watch saw), then that window's elements, so the agent needn't ask for them. A
+    /// window that's `fresh` (it has only just opened) gets `READY` to fill in first. Where the
+    /// elements can't be read, the reply says to read them or to look, as it always did.
+    fn opened(&mut self, working: String, order: &str, fresh: bool) -> String {
+        let deadline = std::time::Instant::now() + READY;
+        let mut last: Option<Vec<String>> = None;
+        loop {
+            let late = std::time::Instant::now() >= deadline;
+            match self.look_at() {
+                Ok((id, header, body)) => {
+                    // A window with nothing in it yet reads as its own line alone.
+                    let steady = body.len() > 1 && last.as_ref() == Some(&body);
+                    if !fresh || steady || late {
+                        let said = format!("{working}.{order}\n\n{header}\n\n{}", body.join("\n"));
+                        self.seen = Some((id, body));
+                        return said;
+                    }
+                    last = Some(body);
+                }
+                Err(_) if fresh && !late && self.desktop.has_elements() => {}
+                Err(_) => {
+                    return format!(
+                        "{working}: read it with elements, or take a screenshot to see it.{order}"
+                    );
+                }
+            }
+            self.pause(READY_POLL);
+        }
+    }
+
+    /// For the reply to an action behind (a press, click, key or typing): what it changed in the
+    /// window's elements, so the agent needn't read them again to go on. The lines that are new
+    /// or read differently (`+`) and those that went (`-`), against what a reply last gave; the
+    /// whole outline when that's most of it, or when none was given yet. Nothing where the
+    /// window has no elements to read. A window the action closed is said as such.
+    fn changed(&mut self) -> String {
+        if self.mode != Mode::Background
+            || !self.desktop.has_elements()
+            || self.target.as_ref().is_none_or(|t| t.window.id == 0)
+        {
+            return String::new();
+        }
+        let before = self.seen.take();
+        let same = |now: &(i64, String, Vec<String>)| {
+            before
+                .as_ref()
+                .is_some_and(|(id, lines)| *id == now.0 && *lines == now.2)
+        };
+        let mut now = self.look_at();
+        // Nothing yet: some changes take a moment to show.
+        if now.as_ref().is_ok_and(same) {
+            self.pause(RELOOK);
+            now = self.look_at();
+        }
+        let (id, header, body) = match now {
+            Ok(now) => now,
+            // The window went with the action: what became of it, and what to do.
+            Err(e) if self.target.is_none() => return format!(" {e}"),
+            Err(_) => {
+                self.seen = before;
+                return String::new();
+            }
+        };
+        let said = match before.filter(|(was, _)| *was == id) {
+            None => format!("\n\n{header}\n\n{}", body.join("\n")),
+            Some((_, was)) => {
+                let (added, removed) = changes(&was, &body);
+                if added.is_empty() && removed.is_empty() {
+                    " Nothing in the window's elements changed.".to_string()
+                } else if added.len() + removed.len() > CHANGES_MAX
+                    || (added.len() + removed.len()) * 2 > was.len() + body.len()
+                {
+                    format!(
+                        "\n\nMuch of the window changed. {header}\n\n{}",
+                        body.join("\n")
+                    )
+                } else {
+                    let mut said = String::from(
+                        "\n\nChanged in the window's elements (+ as it reads now, - gone; the rest and their refs stay):",
+                    );
+                    for (mark, lines) in [("+", added), ("-", removed)] {
+                        for line in lines {
+                            let line = line.trim_start();
+                            said.push_str(&format!(
+                                "\n{mark} {}",
+                                line.strip_prefix("- ").unwrap_or(line)
+                            ));
+                        }
+                    }
+                    said
+                }
+            }
+        };
+        self.seen = Some((id, body));
+        said
+    }
+}
+
+/// A menu's or a menu item's name as a `menu` path is matched against it: whatever its case, and
+/// without the dots a name that opens a dialog ends in.
+fn menu_name(name: &str) -> String {
+    name.trim()
+        .trim_end_matches(['…', '.'])
+        .trim()
+        .to_lowercase()
+}
+
+/// The nearest menu or menu item below `node` called `wanted` (as `menu_name` has it): its own
+/// children first, then theirs through whatever holds them without a name of its own to go by
+/// (the group a menu's items are in). The names passed on the way are noted in `named`.
+fn named_below<'a>(node: &'a Node, wanted: &str, named: &mut Vec<String>) -> Option<&'a Node> {
+    let mut level: Vec<&Node> = node.children.iter().collect();
+    // A menu's items sit a level or two down, inside the menu's own group.
+    for _ in 0..4 {
+        if let Some(found) = level
+            .iter()
+            .find(|n| n.role.starts_with("menu") && menu_name(&n.name) == wanted)
+        {
+            return Some(found);
+        }
+        let items: Vec<&Node> = level
+            .iter()
+            .copied()
+            .filter(|n| n.role.starts_with("menu") && !n.name.trim().is_empty())
+            .collect();
+        if !items.is_empty() {
+            named.extend(items.iter().map(|n| n.name.trim().to_string()));
+            return None;
+        }
+        level = level.iter().flat_map(|n| n.children.iter()).collect();
+        if level.is_empty() {
+            break;
+        }
+    }
+    None
+}
+
+/// An outline as `Computer::outlined` says it, without the line that says whose it is: the lines
+/// one reading is compared with the next by.
+fn body_lines(outlined: &str) -> Vec<String> {
+    outlined
+        .lines()
+        .skip(1)
+        .filter(|l| !l.trim().is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// The lines of `now` that aren't in `was` and those of `was` that aren't in `now`, each in its
+/// order, keeping the longest run of lines the two share (as a diff does).
+fn changes<'a>(was: &'a [String], now: &'a [String]) -> (Vec<&'a str>, Vec<&'a str>) {
+    // Longest common subsequence, by length from each pair of ends on.
+    let (n, m) = (was.len(), now.len());
+    let mut common = vec![vec![0u32; m + 1]; n + 1];
+    for i in (0..n).rev() {
+        for j in (0..m).rev() {
+            common[i][j] = if was[i] == now[j] {
+                common[i + 1][j + 1] + 1
+            } else {
+                common[i + 1][j].max(common[i][j + 1])
+            };
+        }
+    }
+    let (mut added, mut removed) = (vec![], vec![]);
+    let (mut i, mut j) = (0, 0);
+    while i < n && j < m {
+        if was[i] == now[j] {
+            i += 1;
+            j += 1;
+        } else if common[i + 1][j] >= common[i][j + 1] {
+            removed.push(was[i].as_str());
+            i += 1;
+        } else {
+            added.push(now[j].as_str());
+            j += 1;
+        }
+    }
+    removed.extend(was[i..].iter().map(String::as_str));
+    added.extend(now[j..].iter().map(String::as_str));
+    (added, removed)
 }
 
 /// The window whose elements are read and acted on, and how its frames map to the pixels the
@@ -2183,6 +2518,13 @@ impl Computer {
         );
         let mut said = self.outlined(&scope, &read, &view);
         if self.mode == Mode::Background {
+            let whole = view.filter.is_none()
+                && !view.interactive_only
+                && max == outline::DEFAULT_MAX
+                && !flag("menu_bar");
+            if whole {
+                self.seen = Some((scope.w.id, body_lines(&said)));
+            }
             let w = &scope.w;
             if self.users_window().is_some_and(|f| f.pid == w.pid) {
                 said.push_str(&format!(
@@ -2268,7 +2610,7 @@ impl Computer {
     /// `press`: an element's own accessibility action, by ref. No pointer or key event is made
     /// and nothing is given the focus.
     fn press(&mut self, args: &Value) -> ToolResult {
-        let r = arg_str(args, "ref")?;
+        let menu = opt_str(args, "menu").filter(|m| !m.trim().is_empty());
         let action = match opt_str(args, "action") {
             None => Action::Press,
             Some(a) => Action::parse(a).ok_or_else(|| {
@@ -2277,7 +2619,11 @@ impl Computer {
                 )
             })?,
         };
-        let (scope, now) = self.found_again(r)?;
+        let (scope, now) = match (menu, opt_str(args, "ref")) {
+            (Some(_), Some(_)) => return Err("Give ref or menu, not both.".into()),
+            (Some(path), None) => self.menu_item(path)?,
+            (None, _) => self.found_again(arg_str(args, "ref")?)?,
+        };
         let w = scope.w.clone();
         if self.mode == Mode::Background {
             self.keep_out_of_users_app(&w)?;
@@ -2323,18 +2669,61 @@ impl Computer {
         match done {
             Performed::Done => {
                 let after = self.desktop.element_at(&w, &now.place).ok().flatten();
+                let after = after_action(&now, after.as_ref());
+                let changed = self.changed();
                 Ok(vec![text(format!(
-                    "{} {what} by its own accessibility action: no pointer or key was sent.{}{raised}{place}",
+                    "{} {what} by its own accessibility action: no pointer or key was sent.{after}{raised}{place}{changed}",
                     action.did(),
-                    after_action(&now, after.as_ref())
                 ))])
             }
             // Not an error and not retried: whether it happened is for the agent to look at.
-            Performed::Unknown(why) => Ok(vec![text(format!(
-                "Outcome unknown: {what} was asked to {} by its own accessibility action, but {why}, so it may or may not have happened (an action that opens a dialog often ends this way). It was not tried again: read the elements, or take a screenshot, to see what happened before doing anything more.{raised}{place}",
-                action.name()
-            ))]),
+            Performed::Unknown(why) => {
+                let changed = self.changed();
+                Ok(vec![text(format!(
+                    "Outcome unknown: {what} was asked to {} by its own accessibility action, but {why}, so it may or may not have happened (an action that opens a dialog often ends this way). It was not tried again: read the elements, or take a screenshot, to see what happened before doing anything more.{raised}{place}{changed}",
+                    action.name()
+                ))])
+            }
         }
+    }
+
+    /// The menu item `path` names in the app's menu bar ("View > Scientific"), read without
+    /// opening a menu: `press` then asks the item itself, as it does one named by a ref from
+    /// `elements` with `menu_bar`. Each part is a menu's or an item's name, whatever its case and
+    /// with or without the "…" a name ends in. Where a part isn't found, what there is at that
+    /// level is said, so the next call can name it.
+    fn menu_item(&mut self, path: &str) -> Result<(Scope, Node), String> {
+        let scope = self.scope()?;
+        let read = self.read(&scope, true)?;
+        let Some(bar) = read.roots.get(1) else {
+            return Err(format!(
+                "{} has no menu bar to read. Nothing was done.",
+                scope.w.owner
+            ));
+        };
+        let mut at = bar;
+        let mut under = "the menu bar".to_string();
+        for part in path.split('>').map(str::trim).filter(|p| !p.is_empty()) {
+            let wanted = menu_name(part);
+            let mut named = vec![];
+            let Some(found) = named_below(at, &wanted, &mut named) else {
+                named.dedup();
+                return Err(format!(
+                    "No menu item {part:?} in {under}. It has: {}. Nothing was done.",
+                    if named.is_empty() {
+                        "nothing that can be read".to_string()
+                    } else {
+                        named.join(", ")
+                    }
+                ));
+            };
+            at = found;
+            under = format!("{}", found.describe());
+        }
+        if std::ptr::eq(at, bar) {
+            return Err("menu is empty: give the item's path, e.g. \"File > Save\".".into());
+        }
+        Ok((scope, at.clone()))
     }
 
     /// `click` with a ref: the element's centre, for a control that ignores `press`.
@@ -2398,11 +2787,12 @@ impl Computer {
                     None,
                 ));
                 Ok(vec![text(format!(
-                    "{did} {what} at its centre ({}, {}) in {}'s window, in the background{revealed}.{raised}{}",
+                    "{did} {what} at its centre ({}, {}) in {}'s window, in the background{revealed}.{raised}{}{}",
                     fmt_num(px),
                     fmt_num(py),
                     w.owner,
-                    self.elsewhere()
+                    self.elsewhere(),
+                    self.changed()
                 ))])
             }
             Mode::Front => Ok(vec![text(format!(
@@ -2496,7 +2886,7 @@ impl Computer {
             ),
         };
         Ok(vec![text(format!(
-            "{} {} characters {} {what}{how}{reads}{raised}{}",
+            "{} {} characters {} {what}{how}{reads}{raised}{}{}",
             if added { "Added" } else { "Typed" },
             s.chars().count(),
             if added { "to" } else { "into" },
@@ -2504,7 +2894,8 @@ impl Computer {
                 self.elsewhere()
             } else {
                 String::new()
-            }
+            },
+            self.changed()
         ))])
     }
 
@@ -2564,6 +2955,9 @@ impl Computer {
             if met || waited >= within {
                 let view = Self::view(&scope, None, false, outline::DEFAULT_MAX);
                 let outlined = self.outlined(&scope, &read, &view);
+                if self.mode == Mode::Background {
+                    self.seen = Some((scope.w.id, body_lines(&outlined)));
+                }
                 let outlined = outlined.trim_end();
                 return if met {
                     Ok(vec![text(format!(
@@ -2611,6 +3005,17 @@ const SETTLE: Duration = Duration::from_millis(if cfg!(test) { 0 } else { 1500 }
 /// …and once an app that was launched shows its window: a cold start goes on for a while, and
 /// can take the front more than once (Chrome does).
 const LAUNCH_SETTLE: Duration = Duration::from_millis(if cfg!(test) { 0 } else { 3000 });
+/// How much of that watch `open_app` waits out before it answers, when the app has stayed behind
+/// so far: the rest is kept after the reply (`Computer::after_reply`), while the agent reads it.
+const FIRST_SETTLE: Duration = Duration::from_millis(if cfg!(test) { 0 } else { 250 });
+/// How long a window just opened gets to fill in before `open_app` answers with its elements
+/// (until two readings a `READY_POLL` apart agree), and how long an action's reply waits to look
+/// once more when the first look found nothing changed.
+const READY: Duration = Duration::from_millis(if cfg!(test) { 0 } else { 1200 });
+const READY_POLL: Duration = Duration::from_millis(if cfg!(test) { 0 } else { 100 });
+const RELOOK: Duration = Duration::from_millis(if cfg!(test) { 0 } else { 150 });
+/// The most changed lines an action's reply lists before it gives the whole outline instead.
+const CHANGES_MAX: usize = 40;
 /// After the app last came forward it's watched this much longer, and for this many looks at
 /// least (tests go by the looks: their time is no time), but never longer than `WATCH_MAX`.
 const QUIET: Duration = Duration::from_millis(if cfg!(test) { 0 } else { 1500 });
@@ -2976,7 +3381,7 @@ for finding your way.",
                 name: "open_app",
                 description: pick(
                     OPEN_APP_DESCRIPTION,
-                    "Work in a macOS app, by name, e.g. \"Safari\", \"Notes\", \"TextEdit\", behind the user's windows. Running already: its frontmost window is used and nothing is launched. Not running: it's launched behind (never brought forward). Refused while it's the app the user is using. Read its elements next.",
+                    "Work in a macOS app, by name, e.g. \"Safari\", \"Notes\", \"TextEdit\", behind the user's windows. Running already: its frontmost window is used and nothing is launched. Not running: it's launched behind (never brought forward). Refused while it's the app the user is using. Answers with the window's elements.",
                 ),
                 input_schema: if behind {
                     json!({
@@ -3031,23 +3436,53 @@ for finding your way.",
                 ),
                 input_schema: json!({"type": "object", "properties": props}),
             });
+            let mut props = json!({
+                "ref": {"type": "string", "description": "From elements, e.g. \"e12\""},
+                "action": {"type": "string", "enum": ["press", "show_menu", "increment", "decrement", "confirm", "cancel"], "default": "press", "description": "show_menu: its context menu. The rest: for an element whose line lists them"},
+            });
+            if behind {
+                props["menu"] = json!({"type": "string", "description": "Instead of ref: a menu bar item by its path, e.g. \"View > Enter Full Screen\" (no menu opens)"});
+            }
             tools.push(ToolDef {
                 name: "press",
-                description: "An element's own action (a button's press), by its ref: no pointer or key is sent and nothing takes the focus. Refused if the element changed since you read it. If a control ignores it, click with its ref.",
-                input_schema: json!({
-                    "type": "object",
-                    "properties": {
-                        "ref": {"type": "string", "description": "From elements, e.g. \"e12\""},
-                        "action": {"type": "string", "enum": ["press", "show_menu", "increment", "decrement", "confirm", "cancel"], "default": "press", "description": "show_menu: its context menu. The rest: for an element whose line lists them"},
-                    },
-                    "required": ["ref"],
-                }),
+                description: pick(
+                    "An element's own action (a button's press), by its ref: no pointer or key is sent and nothing takes the focus. Refused if the element changed since you read it. If a control ignores it, click with its ref.",
+                    "An element's own action (a button's press), by its ref, or a menu bar item's by its `menu` path: no pointer or key is sent and nothing takes the focus. Refused if the element changed since you read it. If a control ignores it, click with its ref.",
+                ),
+                input_schema: if behind {
+                    json!({"type": "object", "properties": props})
+                } else {
+                    json!({"type": "object", "properties": props, "required": ["ref"]})
+                },
             });
         }
         tools
     }
 
     fn call(&mut self, name: &str, args: &Value) -> ToolResult {
+        // What the watch on an app just opened saw after `open_app` had answered.
+        let late = std::mem::take(&mut self.late);
+        let result = self.dispatch(name, args);
+        if late.is_empty() {
+            return result;
+        }
+        let note = format!("Since your last call:{late}");
+        match result {
+            Ok(mut content) => {
+                content.push(text(note));
+                Ok(content)
+            }
+            Err(e) => Err(format!("{e}\n\n{note}")),
+        }
+    }
+
+    fn after_reply(&mut self, waiting: &mut dyn FnMut() -> bool) {
+        self.keep_watching(waiting);
+    }
+}
+
+impl Computer {
+    fn dispatch(&mut self, name: &str, args: &Value) -> ToolResult {
         if needs_accessibility(name, args) && !self.desktop.may_post_input() {
             self.desktop.ask_to_post_input();
             return Err(format!(
@@ -3112,6 +3547,11 @@ mod tests {
             front: None,
             refs: Refs::new("elements"),
             listed: None,
+            seen: None,
+            unsettled: vec![],
+            late: String::new(),
+            launch_settle: LAUNCH_SETTLE,
+            window_settle: SETTLE,
         }
     }
 
@@ -5599,8 +6039,18 @@ mod tests {
         let c = behind(&behind_the_users().with_elements(form()));
         let tools = c.tools();
         let tool = |name: &str| tools.iter().find(|t| t.name == name).unwrap();
-        assert_eq!(tool("press").input_schema["required"], json!(["ref"]));
+        // In the background `press` takes a ref or a menu item's path, so neither is required.
+        assert!(tool("press").input_schema["properties"]["menu"].is_object());
+        assert!(tool("press").input_schema["required"].is_null());
         assert!(tool("elements").input_schema["properties"]["window_id"].is_object());
+        let in_front = on(&behind_the_users().with_elements(form()));
+        let press = in_front
+            .tools()
+            .into_iter()
+            .find(|t| t.name == "press")
+            .unwrap();
+        assert_eq!(press.input_schema["required"], json!(["ref"]));
+        assert!(press.input_schema["properties"]["menu"].is_null());
         for (name, takes) in [("click", "ref"), ("type_text", "ref"), ("wait", "text")] {
             assert!(
                 tool(name).input_schema["properties"][takes].is_object(),
@@ -5633,7 +6083,11 @@ mod tests {
         let said = reply(c.call("press", &json!({"ref": "e2"})));
         assert_eq!(
             said,
-            "Pressed checkbox \"Agree\" by its own accessibility action: no pointer or key was sent. It's now checked."
+            "Pressed checkbox \"Agree\" by its own accessibility action: no pointer or key was sent. It's now checked.
+
+Changed in the window's elements (+ as it reads now, - gone; the rest and their refs stay):
++ checkbox \"Agree\" [ref=e2] [checked] [frame=20,80,100,18]
+- checkbox \"Agree\" [ref=e2] [unchecked] [frame=20,80,100,18]"
         );
         // The element's own action and nothing else: no input was posted, nothing was focused.
         assert_eq!(
@@ -5776,11 +6230,245 @@ mod tests {
     }
 
     #[test]
+    fn open_app_takes_the_name_under_what_an_agent_calls_it() {
+        assert_eq!(app_named(&json!({"name": "Notes"})), Ok("Notes"));
+        assert_eq!(app_named(&json!({"app": "Notes"})), Ok("Notes"));
+        assert_eq!(
+            app_named(&json!({"bundle_id": "com.apple.Notes"})),
+            Ok("com.apple.Notes")
+        );
+        // `name` wins, and nothing else is taken for it.
+        assert_eq!(
+            app_named(&json!({"name": "Notes", "app": "Mail"})),
+            Ok("Notes")
+        );
+        assert_eq!(
+            app_named(&json!({"new_window": true})),
+            Err("Missing or non-string argument `name`".into())
+        );
+    }
+
+    #[test]
+    fn changes_are_the_lines_that_differ_in_their_order() {
+        let lines = |text: &str| text.lines().map(str::to_string).collect::<Vec<_>>();
+        let was = lines("a\nb\nc\nd");
+        assert_eq!(changes(&was, &was), (vec![], vec![]));
+        // One line reads differently, one is new, one went.
+        let now = lines("a\nB\nc\ne\nf");
+        assert_eq!(changes(&was, &now), (vec!["B", "e", "f"], vec!["b", "d"]));
+        // From nothing, and to nothing.
+        assert_eq!(changes(&[], &was), (vec!["a", "b", "c", "d"], vec![]));
+        assert_eq!(changes(&was, &[]), (vec![], vec!["a", "b", "c", "d"]));
+        // A line that moved is said once as gone and once as it reads now.
+        let moved = lines("b\nc\nd\na");
+        assert_eq!(changes(&was, &moved), (vec!["a"], vec!["a"]));
+    }
+
+    #[test]
+    fn open_app_answers_with_the_windows_elements() {
+        // Running already: its window is worked in, and the reply reads it.
+        let fake = behind_the_users().with_elements(form());
+        fake.running
+            .borrow_mut()
+            .push(running("Safari", "com.apple.Safari", 42));
+        let mut c = behind(&fake);
+        let said = reply(c.call("open_app", &json!({"name": "Safari"})));
+        assert_eq!(
+            said,
+            "Safari was already running (pid 42, /Applications/Safari.app), so nothing was launched. Working in its window “Docs” (window_id 7), behind the user's.
+
+Elements of Safari's window “Docs” (window_id 7). frame=x,y,width,height in pixels of its screenshot (800x600).
+
+- window \"Docs\" [frame=0,0,800,600]:
+  - text field \"Name\" [ref=e1] [actions=confirm] [frame=20,40,200,22]: Ada
+  - checkbox \"Agree\" [ref=e2] [unchecked] [frame=20,80,100,18]
+  - button \"Save\" [ref=e3] [frame=700,560,80,24]
+  - button \"Publish\" [ref=e4] [disabled] [frame=600,560,80,24]
+  - text field \"Password\" [ref=e5] [secure] [frame=20,120,200,22]
+  - button \"Far down\" [ref=e6] [offscreen] [frame=20,900,80,24]
+  - text \"Saved 2 minutes ago\" [frame=20,570,200,16]"
+        );
+        // Its refs are good at once, with no `elements` call between, and the press's reply
+        // says what it changed against that first reading.
+        let said = reply(c.call("press", &json!({"ref": "e2"})));
+        assert!(
+            said.ends_with(
+                "+ checkbox \"Agree\" [ref=e2] [checked] [frame=20,80,100,18]\n- checkbox \"Agree\" [ref=e2] [unchecked] [frame=20,80,100,18]"
+            ),
+            "{said}"
+        );
+        // A window with no elements to read: the reply says to read or look, as before.
+        let fake = behind_the_users();
+        fake.running
+            .borrow_mut()
+            .push(running("Safari", "com.apple.Safari", 42));
+        let mut c = behind(&fake);
+        assert_eq!(
+            reply(c.call("open_app", &json!({"name": "Safari"}))),
+            "Safari was already running (pid 42, /Applications/Safari.app), so nothing was launched. Working in its window “Docs” (window_id 7), behind the user's: read it with elements, or take a screenshot to see it."
+        );
+    }
+
+    #[test]
+    fn an_action_behind_answers_with_what_it_changed() {
+        let (fake, mut c, _) = reading_the_form();
+        // A key that changes nothing says so, so the agent needn't read to find out.
+        assert_eq!(
+            reply(c.call("key", &json!({"combo": "tab"}))),
+            "Pressed tab in Safari, in the background. Nothing in the window's elements changed."
+        );
+        // What appeared since, whatever brought it: the new line, with a ref that's good at once.
+        fake.redraw(|roots| {
+            roots[0]
+                .children
+                .push(control("button", "Undo", 7, (500.0, 560.0, 80.0, 24.0)));
+        });
+        let said = reply(c.call("click", &json!({"ref": "e3"})));
+        assert_eq!(
+            said,
+            "Clicked button \"Save\" at its centre (740, 572) in Safari's window, in the background.
+
+Changed in the window's elements (+ as it reads now, - gone; the rest and their refs stay):
++ button \"Undo\" [ref=e7] [frame=500,560,80,24]"
+        );
+        c.call("press", &json!({"ref": "e7"})).unwrap();
+        // Most of the window different: the whole outline, as `elements` gives it.
+        fake.redraw(|roots| {
+            roots[0].children = vec![
+                control("button", "Back", 20, (20.0, 20.0, 80.0, 24.0)),
+                control("button", "Done", 21, (120.0, 20.0, 80.0, 24.0)),
+            ];
+        });
+        let said = reply(c.call("type_text", &json!({"text": "x"})));
+        assert_eq!(
+            said,
+            "Typed 1 characters into Safari, in the background.
+
+Much of the window changed. Elements of Safari's window “Docs” (window_id 7). frame=x,y,width,height in pixels of its screenshot (800x600).
+
+- window \"Docs\" [frame=0,0,800,600]:
+  - button \"Back\" [ref=e8] [frame=20,20,80,24]
+  - button \"Done\" [ref=e9] [frame=120,20,80,24]"
+        );
+        // A filtered reading isn't what the next reply compares with: the whole one still is.
+        c.call("elements", &json!({"filter": "Done"})).unwrap();
+        assert!(
+            reply(c.call("key", &json!({"combo": "tab"})))
+                .ends_with("Nothing in the window's elements changed.")
+        );
+    }
+
+    #[test]
+    fn an_action_before_any_reading_answers_with_the_whole_outline() {
+        let fake = behind_the_users().with_elements(form());
+        let mut c = behind(&fake);
+        c.call("screenshot", &json!({"window_id": 7})).unwrap();
+        let said = reply(c.call("key", &json!({"combo": "tab"})));
+        assert!(
+            said.starts_with(
+                "Pressed tab in Safari, in the background.\n\nElements of Safari's window “Docs” (window_id 7)."
+            ),
+            "{said}"
+        );
+        assert!(said.contains("- button \"Save\" [ref=e3]"), "{said}");
+        // Where a window has no elements to read, an action's reply is as it was.
+        let fake = behind_the_users();
+        let mut c = behind(&fake);
+        c.call("screenshot", &json!({"window_id": 7})).unwrap();
+        assert_eq!(
+            reply(c.call("key", &json!({"combo": "tab"}))),
+            "Pressed tab in Safari, in the background."
+        );
+    }
+
+    #[test]
+    fn press_takes_a_menu_item_by_its_path() {
+        let (fake, mut c, _) = reading_the_form();
+        // Whatever its case, and without the dots its name ends in: no menu opens, the item is
+        // asked itself.
+        let said = reply(c.call("press", &json!({"menu": "file > save"})));
+        assert!(
+            said.starts_with(
+                "Pressed menu item \"Save…\" by its own accessibility action: no pointer or key was sent."
+            ),
+            "{said}"
+        );
+        assert_eq!(
+            acted(&fake),
+            vec![Event::Perform {
+                window: 7,
+                identity: 10,
+                action: Action::Press
+            }]
+        );
+        // A part that isn't there: what there is at that level, and nothing done.
+        assert_eq!(
+            c.call("press", &json!({"menu": "File > Export"})),
+            Err(
+                "No menu item \"Export\" in menu \"File\". It has: Save…. Nothing was done.".into()
+            )
+        );
+        assert_eq!(
+            c.call("press", &json!({"menu": "Edit > Copy"})),
+            Err("No menu item \"Edit\" in the menu bar. It has: File. Nothing was done.".into())
+        );
+        assert_eq!(
+            c.call("press", &json!({"menu": "File > Save", "ref": "e3"})),
+            Err("Give ref or menu, not both.".into())
+        );
+        assert_eq!(acted(&fake).len(), 1);
+    }
+
+    #[test]
+    fn the_watch_on_an_opened_app_goes_on_after_open_app_answers() {
+        // TextEdit comes forward a few looks after its window shows: later than `open_app`
+        // waits before it answers, when the whole watch is longer than that.
+        let fake = launching_textedit(Recording {
+            jumps_forward: true,
+            comes_after: Some(40),
+            ..behind_the_users()
+        });
+        let mut c = behind(&fake);
+        c.launch_settle = Duration::from_millis(20);
+        let said = reply(c.call("open_app", &json!({"name": "TextEdit"})));
+        // The reply didn't wait for it, and says nothing of it.
+        assert!(!said.contains("brought its window forward"), "{said}");
+        assert_eq!(c.unsettled.len(), 1);
+        // The next request already waiting: the watch is left for after that one's answer.
+        c.after_reply(&mut || true);
+        assert_eq!(c.unsettled.len(), 1);
+        // Nothing waiting: watched to its end, the window put back behind the user's.
+        c.after_reply(&mut || false);
+        assert!(c.unsettled.is_empty());
+        assert!(
+            fake.events()
+                .iter()
+                .any(|e| matches!(e, Event::BringForward(_) | Event::Raise(_))),
+            "{:?}",
+            fake.events()
+        );
+        // What it saw is said with the next reply, once.
+        let said = c
+            .call("list_windows", &json!({}))
+            .unwrap()
+            .iter()
+            .filter_map(|c| c["text"].as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(
+            said.contains("Since your last call: TextEdit brought its window forward; it was put back behind the user's Notes window."),
+            "{said}"
+        );
+        let again = c.call("list_windows", &json!({})).unwrap();
+        assert_eq!(again.len(), 1);
+    }
+
+    #[test]
     fn click_by_ref_clicks_the_elements_centre_behind() {
         let (fake, mut c, _) = reading_the_form();
         assert_eq!(
             reply(c.call("click", &json!({"ref": "e3", "count": 2}))),
-            "Double-clicked button \"Save\" at its centre (740, 572) in Safari's window, in the background."
+            "Double-clicked button \"Save\" at its centre (740, 572) in Safari's window, in the background. Nothing in the window's elements changed."
         );
         // Through the same path as a click at x and y: to the window, in its own points.
         assert_eq!(
@@ -5836,7 +6524,12 @@ mod tests {
         let (fake, mut c, _) = reading_the_form();
         assert_eq!(
             reply(c.call("type_text", &json!({"ref": "e1", "text": " L."}))),
-            "Typed 3 characters into text field \"Name\"; it now reads \"Ada L.\"."
+            "Typed 3 characters into text field \"Name\"; it now reads \"Ada L.\".
+
+Changed in the window's elements (+ as it reads now, - gone; the rest and their refs stay):
++ Focused: text field \"Name\" [ref=e1]
++ text field \"Name\" [ref=e1] [focused] [actions=confirm] [frame=20,40,200,22]: Ada L.
+- text field \"Name\" [ref=e1] [actions=confirm] [frame=20,40,200,22]: Ada"
         );
         // Asked for the focus through accessibility (no click), then typed to its window.
         assert_eq!(
@@ -5856,9 +6549,19 @@ mod tests {
         reply(c.call("type_text", &json!({"ref": "e1", "text": "!"})));
         assert_eq!(acted(&fake).len(), 3);
         // A secure field's value is never read back.
-        assert_eq!(
-            reply(c.call("type_text", &json!({"ref": "e5", "text": "hunter2"}))),
-            "Typed 7 characters into text field \"Password\". It's a secure field, so what it holds isn't read."
+        let said = reply(c.call("type_text", &json!({"ref": "e5", "text": "hunter2"})));
+        assert!(
+            said.starts_with(
+                "Typed 7 characters into text field \"Password\". It's a secure field, so what it holds isn't read.\n\nChanged in the window's elements"
+            ),
+            "{said}"
+        );
+        // Nor does what changed say it: the field's line holds no value.
+        assert!(
+            said.contains(
+                "+ text field \"Password\" [ref=e5] [focused] [secure] [frame=20,120,200,22]\n"
+            ) && !said.contains("hunter2"),
+            "{said}"
         );
         assert!(
             c.call("type_text", &json!({"ref": "e1", "text": ""}))
@@ -5871,9 +6574,11 @@ mod tests {
         fake.click_focuses = true;
         c.desktop = Box::new(fake.clone());
         let said = reply(c.call("type_text", &json!({"ref": "e1", "text": "x"})));
-        assert_eq!(
-            said,
-            "Typed 1 characters into text field \"Name\" (it took the focus from a click in it, not when asked); it now reads \"Adax\"."
+        assert!(
+            said.starts_with(
+                "Typed 1 characters into text field \"Name\" (it took the focus from a click in it, not when asked); it now reads \"Adax\".\n\nChanged in the window's elements"
+            ),
+            "{said}"
         );
         assert_eq!(
             acted(&fake)[1],
