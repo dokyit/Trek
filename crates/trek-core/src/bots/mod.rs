@@ -4,9 +4,11 @@
 //! Every platform is one adapter behind [`Provider`]: validate a credential and list what that
 //! account has to import, send a message, poll for replies, read and change a bot's
 //! configuration, and pause, resume or run it, each only where the platform has an API for it.
-//! What a platform can't do is said in its [`Capabilities`] (with why), so the page shows it as
-//! unavailable rather than hiding or faking it. A new platform is a new module here and a line
-//! in [`provider`].
+//! What a platform can't do is said in its [`Capabilities`]: the page shows a control only where
+//! the platform has it. A new platform is a new module here and a line in [`provider`].
+//!
+//! A chat app's bot (Telegram) is also a way in to one of Trek's own: people paired with it
+//! write to it from their phone, and the Trek bot answers there ([`gateway`]).
 //!
 //! Trek's own bots ([`Platform::Trek`]) run as ordinary Trek threads on any agent or model Trek
 //! supports (a role, standing instructions, an optional schedule): the app drives them through
@@ -17,6 +19,8 @@
 //! instructions, and nothing is ever sent to a bot that the user didn't type.
 
 pub mod custom;
+pub mod fake;
+pub mod gateway;
 pub mod grok_bot;
 pub mod group;
 pub mod http;
@@ -169,7 +173,7 @@ impl Platform {
                 "A role and standing instructions, on any agent or model Trek runs, on a schedule if you like."
             }
             Platform::Telegram => {
-                "A bot you made with @BotFather: read what people send it and answer as it."
+                "Reach one of your Trek bots from Telegram: write to it on your phone, and it works on this computer and answers there."
             }
             Platform::Openai => {
                 "A model with instructions on your OpenAI API key; OpenAI keeps the conversation."
@@ -181,7 +185,7 @@ impl Platform {
                 "Your Manus agents: message them and read what they say, by a Manus API key."
             }
             Platform::GrokBot => {
-                "Run a Grok Bot routine by its webhook. Grok Bot has no API to message a bot or read its answers."
+                "Start a Grok Bot routine from Trek, by its webhook. Its answer shows in Grok Bot."
             }
             Platform::Custom => {
                 "Any bot behind an OpenAI-compatible endpoint: OpenClaw's gateway, Meta's Model API, a local server."
@@ -313,45 +317,6 @@ impl Capabilities {
     };
 }
 
-/// A platform that was asked about and has no API Trek could use, shown in Add bot as
-/// unavailable with why (docs/bots-research.md has the evidence).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Unavailable {
-    pub name: &'static str,
-    pub maker: &'static str,
-    pub why: &'static str,
-    pub docs: Option<&'static str>,
-}
-
-/// Platforms asked for that have no API Trek can use (as of November 2026; evidence in
-/// docs/bots-research.md).
-pub const UNAVAILABLE: &[Unavailable] = &[
-    Unavailable {
-        name: "OpenAI dots",
-        maker: "OpenAI",
-        why: "OpenAI's dots have no API. Their one way in is MCP Events, which needs a public server Trek doesn't run. Make an OpenAI API bot, or a Trek bot.",
-        docs: Some("https://developers.openai.com/plugins/build/mcp-events"),
-    },
-    Unavailable {
-        name: "ChatGPT GPTs and tasks",
-        maker: "OpenAI",
-        why: "Custom GPTs and scheduled tasks live in ChatGPT only; no API lists or runs them.",
-        docs: Some("https://help.openai.com/en/articles/10291617-scheduled-tasks-in-chatgpt"),
-    },
-    Unavailable {
-        name: "Meta Muse",
-        maker: "Meta",
-        why: "The Muse agent has no API to message it. Its models are on Meta's Model API: add them as a Custom bot at https://api.meta.ai/v1.",
-        docs: Some("https://ai.developer.meta.com/docs/"),
-    },
-    Unavailable {
-        name: "Hark Pro",
-        maker: "Hark",
-        why: "Hark has published no developer API.",
-        docs: None,
-    },
-];
-
 /// A conversation with a bot: a Telegram chat, an API conversation, a Trek thread.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Conversation {
@@ -478,6 +443,8 @@ impl Status {
 pub struct Poll {
     pub messages: Vec<Message>,
     pub cursor: Option<String>,
+    /// What a chat app's people did, for the gateway to act on ([`gateway::route`]).
+    pub events: Vec<gateway::Event>,
 }
 
 /// What a platform said went wrong, in words fit for a toast (never with the credential).
@@ -635,6 +602,17 @@ pub fn provider(
     }
 }
 
+/// `platform` as a chat app people reach a Trek bot through (`None` where it isn't one).
+pub fn chat(
+    platform: Platform,
+    transport: Arc<dyn http::Transport>,
+) -> Option<Arc<dyn gateway::Chat>> {
+    match platform {
+        Platform::Telegram => Some(Arc::new(telegram::Telegram::new(transport))),
+        _ => None,
+    }
+}
+
 /// The keychain account a bot's credential is saved under (the bot's own, never shared).
 pub fn secret_account(bot_id: &str) -> String {
     format!("bot:{bot_id}")
@@ -682,34 +660,6 @@ pub(crate) fn status_error(r: &http::Response, said: Option<String>) -> Error {
         401 | 403 => Error::Credential(said),
         429 => Error::Limited(r.retry_after.unwrap_or(30)),
         _ => Error::Other(said),
-    }
-}
-
-/// Credentials of each platform's shape for tests, built at run time: no provider-token literal
-/// is written in the source (secret scanning would flag it, and Trek's rule forbids them).
-#[cfg(test)]
-pub(crate) mod fake {
-    /// The secret part of each, distinct from the shapes' fixed prefixes.
-    pub const BODY: &str = "x";
-
-    /// A Telegram bot token: `<bot id>:AA` and 33 more characters.
-    pub fn telegram_token() -> String {
-        format!("{}:{}", "123456789", "AA".to_owned() + &BODY.repeat(33))
-    }
-
-    /// An OpenAI project key: `sk-proj-` and 32 characters.
-    pub fn openai_key() -> String {
-        ["sk", "proj", &BODY.repeat(32)].join("-")
-    }
-
-    /// An xAI key: `xai-` and 24 characters.
-    pub fn xai_key() -> String {
-        ["xai", &BODY.repeat(24)].join("-")
-    }
-
-    /// The run of secret characters every one of them carries, to look for in what was said.
-    pub fn secret_run() -> String {
-        BODY.repeat(20)
     }
 }
 
@@ -791,13 +741,6 @@ mod tests {
             );
         }
         assert!(!Status::Idle.said());
-    }
-
-    #[test]
-    fn every_unavailable_platform_says_why() {
-        for u in UNAVAILABLE {
-            assert!(u.why.ends_with('.') && !u.name.is_empty(), "{}", u.name);
-        }
     }
 
     #[test]

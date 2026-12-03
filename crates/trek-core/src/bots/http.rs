@@ -166,8 +166,9 @@ impl Transport for Http {
     }
 }
 
-/// The most of an answer read (a page of updates or a reply is far smaller).
-const MAX_BODY: usize = 8 << 20;
+/// The most of an answer read: a file someone sent a bot is at most 20 MB (a page of updates or
+/// a reply is far smaller).
+const MAX_BODY: usize = 21 << 20;
 
 /// What went wrong, without the URL reqwest would put in it.
 fn words(e: reqwest::Error) -> Unreachable {

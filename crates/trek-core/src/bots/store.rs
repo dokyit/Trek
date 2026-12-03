@@ -45,6 +45,9 @@ pub struct Bot {
     /// Its picture (none: one of Trek's characters, picked by its id).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub avatar: Option<Avatar>,
+    /// A chat app's bot: who may reach it and which Trek bot answers them (`super::gateway`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<super::gateway::Link>,
 }
 
 /// A bot's picture.
@@ -88,6 +91,7 @@ impl Bot {
             cursor: None,
             created: crate::store::now_ms(),
             avatar: None,
+            link: None,
         }
     }
 
