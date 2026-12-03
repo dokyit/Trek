@@ -1361,8 +1361,8 @@ pub fn check_row(
     cx: &App,
 ) -> Stateful<Div> {
     let theme = cx.theme();
-    let accent = crate::palette::accent(cx);
-    let on_accent = crate::palette::on_accent(cx);
+    let accent = theme.primary;
+    let on_accent = theme.primary_foreground;
     // Off, the box is a small well whose edge comes up under the pointer; on, it's filled with
     // what "chosen" wears and carries a check.
     let well = tactile::well(cx);
@@ -1409,7 +1409,7 @@ pub fn check_row(
 /// `hover_group` is under the pointer), and while on the mark of what's chosen with its dot.
 pub fn radio_mark(on: bool, hover_group: Option<&'static str>, cx: &App) -> Div {
     let theme = cx.theme();
-    let accent = crate::palette::accent(cx);
+    let accent = theme.primary;
     let well = tactile::well(cx).rest;
     let ink = theme.foreground;
     div()
@@ -1433,6 +1433,23 @@ pub fn radio_mark(on: bool, hover_group: Option<&'static str>, cx: &App) -> Div 
                     })
             }
         })
+}
+
+/// `button` as an action on what needs the user (Allow, "Approve and start", Review) or a first
+/// run's main step: ember, as Send is. Every other main action is `.primary()`, the theme's
+/// accent (docs/COLOUR.md).
+pub fn ember_button(
+    button: gpui_kit::component::button::Button,
+    cx: &App,
+) -> gpui_kit::component::button::Button {
+    use gpui_kit::component::button::{ButtonCustomVariant, ButtonVariants as _};
+    button.custom(
+        ButtonCustomVariant::new(cx)
+            .color(crate::palette::send(cx))
+            .hover(crate::palette::ember_hover(cx))
+            .active(crate::palette::ember_hover(cx))
+            .foreground(crate::palette::on_send(cx)),
+    )
 }
 
 /// A row inside a menu surface.

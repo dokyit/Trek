@@ -412,7 +412,7 @@ pub fn token(t: Token, cx: &App) -> Hsla {
         // A plugin's "accent" is the theme's accent (the ink in Trek's own): ember is kept for
         // what needs the user.
         Token::Accent => crate::palette::accent(cx),
-        Token::OnAccent => theme.primary_foreground,
+        Token::OnAccent => crate::palette::on_accent(cx),
         Token::Text => theme.foreground,
         Token::Muted => theme.muted_foreground,
         Token::Window => theme.background,

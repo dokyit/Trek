@@ -864,7 +864,7 @@ impl Onboarding {
                 .child(div().flex_1())
                 .child(
                     Button::new("ob-next")
-                        .primary()
+                        .map(|b| crate::ui::ember_button(b, cx))
                         .label("Done")
                         .on_click(cx.listener(|this, _, _, cx| this.finish(cx))),
                 )
@@ -889,7 +889,7 @@ impl Onboarding {
             ))
             .child(
                 Button::new("ob-next")
-                    .primary()
+                    .map(|b| crate::ui::ember_button(b, cx))
                     .label(if last { "Start a thread" } else { "Continue" })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if last {

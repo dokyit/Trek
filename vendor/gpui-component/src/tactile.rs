@@ -207,8 +207,8 @@ pub fn key(fg: Hsla, cx: &App) -> Faces {
             fg,
         };
         Faces {
-            rest: face(0.15, 0.07, 0.17, white(0.09), 0.34),
-            hover: face(0.23, 0.13, 0.32, white(0.14), 0.34),
+            rest: face(0.25, 0.13, 0.17, white(0.20), 0.42),
+            hover: face(0.36, 0.21, 0.30, white(0.28), 0.46),
             pressed: face(0.045, 0.07, 0.24, black(0.34), 0.),
             chosen: face(0.16, 0.16, 0.26, white(0.), 0.),
         }
@@ -223,8 +223,8 @@ pub fn key(fg: Hsla, cx: &App) -> Faces {
             fg,
         };
         Faces {
-            rest: face(0., 0.04, 0.15, white(0.9), 0.07),
-            hover: face(0.025, 0.075, 0.27, white(0.9), 0.10),
+            rest: face(0., 0.065, 0.19, white(1.), 0.11),
+            hover: face(0.035, 0.115, 0.34, white(1.), 0.17),
             pressed: face(0.10, 0.07, 0.27, black(0.10), 0.),
             chosen: face(0.09, 0.09, 0.24, white(0.), 0.),
         }
@@ -247,15 +247,15 @@ pub fn chip(fg: Hsla, cx: &App) -> Faces {
     };
     if dark {
         Faces {
-            rest: face(0.10, 0.055, 0.12, white(0.08)),
-            hover: face(0.16, 0.10, 0.22, white(0.12)),
+            rest: face(0.16, 0.10, 0.10, white(0.10)),
+            hover: face(0.25, 0.16, 0.22, white(0.17)),
             pressed: face(0.05, 0.07, 0.15, black(0.26)),
             chosen: face(0.14, 0.14, 0.20, white(0.)),
         }
     } else {
         Faces {
-            rest: face(0.03, 0.055, 0.07, white(0.85)),
-            hover: face(0.055, 0.09, 0.15, white(0.85)),
+            rest: face(0.025, 0.07, 0.11, white(0.95)),
+            hover: face(0.06, 0.115, 0.22, white(0.95)),
             pressed: face(0.105, 0.085, 0.17, black(0.07)),
             chosen: face(0.085, 0.085, 0.15, white(0.)),
         }
@@ -280,15 +280,15 @@ pub fn solid(fill: Hsla, fill_hover: Hsla, fg: Hsla, cx: &App) -> Faces {
     // Under the pointer the top of the key catches more light, its edge darkens and its drop
     // deepens; the fill itself barely moves, so the key reads as lit rather than washed out.
     let lit = Face {
-        top: mix(fill, w, 0.22),
-        bottom: mix(fill, fill_hover, 0.2),
-        border: mix(fill, k, 0.32),
-        lip: white(0.62),
-        drop: black(drop + 0.14),
+        top: mix(fill_hover, w, 0.30),
+        bottom: fill_hover,
+        border: mix(fill, k, 0.36),
+        lip: white(0.54),
+        drop: black(drop + 0.16),
         fg,
     };
     Faces {
-        rest: face(fill, 0.14, 0.26, white(0.36), drop),
+        rest: face(fill, 0.19, 0.30, white(0.46), drop),
         hover: lit,
         pressed: Face {
             top: mix(fill, k, 0.16),
@@ -391,10 +391,10 @@ pub fn thumb(fg: Hsla, cx: &App) -> Face {
     let mut face = key(fg, cx).rest;
     if cx.theme().is_dark() {
         let ink = glaze(cx);
-        face.top = ink.opacity(0.27);
-        face.bottom = ink.opacity(0.18);
-        face.border = ink.opacity(0.22);
-        face.lip = white(0.11);
+        face.top = ink.opacity(0.32);
+        face.bottom = ink.opacity(0.20);
+        face.border = ink.opacity(0.20);
+        face.lip = white(0.17);
         face.drop = black(0.40);
     }
     face
@@ -418,7 +418,7 @@ pub fn knob(fill: Hsla, cx: &App) -> (Background, Vec<BoxShadow>) {
             inset: false,
         },
         BoxShadow {
-            color: black(if dark { 0.25 } else { 0.10 }),
+            color: black(if dark { 0.12 } else { 0.10 }),
             offset: point(px(0.), px(0.)),
             blur_radius: px(0.),
             spread_radius: px(0.5),

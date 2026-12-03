@@ -234,8 +234,8 @@ pub fn circle(id: impl Into<ElementId>) -> Stateful<Div> {
         .justify_center()
 }
 
-/// The design's segmented control: a pill track on the chips' fill; the chosen option is a
-/// near-white thumb (1 px ring, faint shadow) with a medium label, the others muted.
+/// The composer's and the sheets' segmented control, at the chips' height: a well track, the
+/// chosen option a raised thumb with a medium label, the others muted.
 pub fn segmented<T: Copy + PartialEq + 'static, L: Into<SharedString>>(
     id: &'static str,
     options: Vec<(T, L)>,
@@ -249,7 +249,8 @@ pub fn segmented<T: Copy + PartialEq + 'static, L: Into<SharedString>>(
         .h(px(CONTROL))
         .p(px(2.))
         .gap(px(2.))
-        .rounded_pill()
+        // One shape for every segmented control: `ui::segmented`'s.
+        .rounded(px(fluent::control(radius::BUTTON)))
         .bg(well.background())
         .when(cx.theme().shadow, |el| el.shadow(well.ringed()))
         .children(
@@ -262,11 +263,7 @@ pub fn segmented<T: Copy + PartialEq + 'static, L: Into<SharedString>>(
                         id: (id, i).into(),
                         label: label.into(),
                         selected: value == current,
-                        radius: px(if fluent::WINDOWS {
-                            fluent::THUMB_RADIUS
-                        } else {
-                            radius::FULL
-                        }),
+                        radius: px(fluent::pick(fluent::THUMB_RADIUS, radius::CONTROL)),
                         text: LABEL,
                         ring: None,
                         on_pick: std::rc::Rc::new(move |window, cx| on_pick(value, window, cx)),

@@ -176,16 +176,9 @@ impl RenderOnce for Switch {
         let (hovered, set_hover) = crate::tactile::hover(&self.id, window, cx);
         let hover_t = crate::tactile::eased(&self.id, hovered && !self.disabled, window, cx);
         let lit = cx.theme().shadow;
-        let on_fill = self.color.unwrap_or(cx.theme().progress_bar);
-        // On a dark theme a pale ink (Night's) stays light, so on is plainly not off, and comes
-        // a step toward the window colour so the white knob still shows on it. Off is a well:
-        // darker than the page it's cut into.
+        let on_fill = self.color.unwrap_or(cx.theme().primary);
         let dark = cx.theme().is_dark();
-        let on_fill = if dark && on_fill.l > 0.8 {
-            crate::tactile::mix(cx.theme().background, on_fill, 0.78)
-        } else {
-            on_fill
-        };
+        // Off is a well: darker than the page it's cut into.
         let off_fill = if dark {
             crate::tactile::mix(cx.theme().switch, gpui::black(), 0.45)
         } else {

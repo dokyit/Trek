@@ -1208,6 +1208,9 @@ impl ButtonVariant {
                 cx,
             ),
             Self::Info => filled(theme.button_info, theme.button_info_hover, normal.fg, cx),
+            // A custom button with a fill of its own (Trek's ember actions) is a solid key; one
+            // that's clear at rest keeps its own flat states.
+            Self::Custom(c) if c.color.a >= 1. => filled(c.color, c.hover, c.foreground, cx),
             Self::Custom(_) => return None,
         })
     }

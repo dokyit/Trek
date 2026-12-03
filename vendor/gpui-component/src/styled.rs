@@ -10,7 +10,8 @@ use crate::ActiveTheme as _;
 
 // Trek: 2 px (the kit has 3), a band no heavier than the edge and lip of a control.
 const FOCUS_RING_WIDTH: Pixels = px(2.);
-const FOCUS_RING_OPACITY: f32 = 0.5;
+// Trek: a soft wash of the ring colour (the theme's main colour) around a full-strength edge.
+const FOCUS_RING_OPACITY: f32 = 0.3;
 
 /// Ink every layer of a surface's shadow carries — the `rgb(0 0 0 / 0.1)`
 /// shadcn/ui spends at each elevation.
