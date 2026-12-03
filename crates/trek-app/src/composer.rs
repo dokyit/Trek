@@ -2579,6 +2579,33 @@ impl Composer {
         .detach();
     }
 
+    /// Bring what's open in Paper to the message: a picture of what's selected there, and a note
+    /// with the file, page, artboards, selection and Paper's guide (`paper::selection`), so the
+    /// agent starts from them without asking Paper first.
+    pub fn attach_paper(&mut self, cx: &mut Context<Self>) {
+        let dir = mentions::snapshot_path()
+            .parent()
+            .map(std::path::Path::to_path_buf)
+            .unwrap_or_else(std::env::temp_dir);
+        let (tx, rx) = async_channel::bounded(1);
+        trek_core::runtime().spawn(async move {
+            let _ = tx.send(crate::paper::selection(&dir).await).await;
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(found) = rx.recv().await else { return };
+            let _ = this.update(cx, |this, cx| match found {
+                Ok(selection) => {
+                    this.outbox.add(selection.picture);
+                    this.outbox.add_files([selection.note]);
+                    this.toast(format!("From Paper: {}", selection.summary), cx);
+                    cx.notify();
+                }
+                Err(why) => this.toast(why, cx),
+            });
+        })
+        .detach();
+    }
+
     /// Files going with the next message that aren't images (videos, PDFs, folders): tiles on the
     /// strip beside the images, mentioned after the message as `@path` as it goes.
     pub fn add_files(&mut self, files: &[PathBuf], cx: &mut Context<Self>) {
@@ -3114,6 +3141,7 @@ impl Composer {
         };
         let theme = cx.theme().clone();
         let restate = self.restate;
+        let paper_on = self.workspace.read(cx).settings.tools.paper;
         look::quiet_button(gpui_kit::component::button::Button::new("attach"), cx)
             .accessibility_label("Attach")
             // A 30 px circle on the chips' fill.
@@ -3207,6 +3235,23 @@ impl Composer {
                     menu = menu.item(
                         item.icon(icon)
                             .on_click(move |_, _, cx| me.update(cx, |c, cx| c.snapshot(mode, cx))),
+                    );
+                }
+                // What's selected in Paper, while Paper is here and handed to agents. Its state
+                // is the last one seen (a menu can't wait on a socket); looking again is
+                // started for the next time the menu opens.
+                std::thread::spawn(trek_core::paper::found);
+                if paper_on
+                    && matches!(
+                        trek_core::paper::last(),
+                        Some(trek_core::paper::Paper::Running | trek_core::paper::Paper::Closed)
+                    )
+                {
+                    let me = h.clone();
+                    menu = menu.separator().item(
+                        named("Paper's selection", "plus-paper")
+                            .icon(crate::assets::Lucide::Layers)
+                            .on_click(move |_, _, cx| me.update(cx, |c, cx| c.attach_paper(cx))),
                     );
                 }
                 menu.separator()

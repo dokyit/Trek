@@ -127,7 +127,8 @@ mod tests {
     #[test]
     fn paper_is_handed_over_while_it_is_open_and_switched_on() {
         use trek_agents::McpTransport;
-        use trek_core::settings::{PAPER_SERVER, PAPER_URL, Paper, Tools};
+        use trek_core::paper::{Paper, SERVER as PAPER_SERVER, URL as PAPER_URL};
+        use trek_core::settings::Tools;
         let paper = crate::workspace::paper_server;
         let mut tools = Tools::default();
         assert!(tools.paper, "on by default");
@@ -140,7 +141,9 @@ mod tests {
                 headers: vec![]
             }
         );
-        assert_eq!(paper(&tools, Paper::Closed), None);
+        for not_paper in [Paper::Closed, Paper::NotInstalled, Paper::Foreign] {
+            assert_eq!(paper(&tools, not_paper), None, "{not_paper:?}");
+        }
         tools.mcp_servers.push(McpServerConfig::http(
             "Paper",
             "http://127.0.0.1:1/mcp",

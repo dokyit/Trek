@@ -22,10 +22,9 @@ fn a_pasted_config_adds_its_servers_checks_them_and_edits_keep_their_tokens() {
     run(async |cx| {
         let trek = open(cx);
         trek.update(cx, |ws, cx| {
-            ws.navigate(Route::Settings(SettingsPage::Tools), cx)
+            ws.navigate(Route::Settings(SettingsPage::Connections), cx)
         });
-        // Tall enough for the servers without scrolling (the page above them grew by the Mac's
-        // Passkeys section).
+        // Tall enough for the servers without scrolling, below the page's apps.
         cx.simulate_window_resize(
             trek.window,
             gpui_kit::size(gpui_kit::px(1280.), gpui_kit::px(4400.)),
@@ -193,7 +192,7 @@ fn a_command_line_with_its_token_in_front_is_one_server() {
     run(async |cx| {
         let trek = open(cx);
         trek.update(cx, |ws, cx| {
-            ws.navigate(Route::Settings(SettingsPage::Tools), cx)
+            ws.navigate(Route::Settings(SettingsPage::Connections), cx)
         });
         // Tall enough for the servers without scrolling.
         cx.simulate_window_resize(
@@ -247,7 +246,7 @@ fn a_token_an_earlier_copy_saved_is_named_as_locked_and_sent_once_allowed() {
             s.tools.mcp_servers = vec![server];
         });
         trek.update(cx, |ws, cx| {
-            ws.navigate(Route::Settings(SettingsPage::Tools), cx)
+            ws.navigate(Route::Settings(SettingsPage::Connections), cx)
         });
         cx.simulate_window_resize(
             trek.window,

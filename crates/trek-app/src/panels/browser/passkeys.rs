@@ -65,7 +65,7 @@ thread_local! {
 
 static NEXT: AtomicU64 = AtomicU64::new(1);
 
-/// Whether new views get Trek's passkeys: the user's setting (Settings › Tools & MCP › Browser ›
+/// Whether new views get Trek's passkeys: the user's setting (Settings › Tools › Browser ›
 /// Passkeys), as the panel last read it.
 static ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
@@ -313,7 +313,7 @@ impl PasskeyAsk {
                 yes: vec!["OK".into()],
                 ..just(
                     format!("On {site}: Trek already has a passkey for this account"),
-                    "Nothing will be added. Sign in with it, or delete it in Settings › Tools & MCP › Browser › Passkeys first.",
+                    "Nothing will be added. Sign in with it, or delete it in Settings › Tools › Browser › Passkeys first.",
                 )
             },
             Request::Create(c) => BarWords {

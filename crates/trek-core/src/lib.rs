@@ -33,6 +33,7 @@ pub mod node;
 pub mod notes;
 pub mod open_in;
 pub mod orchestrate;
+pub mod paper;
 pub mod paths;
 pub mod permission_rules;
 pub mod plugins;

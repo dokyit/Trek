@@ -109,7 +109,7 @@ impl Workspace {
         if !self.phone_tools() {
             return fail(
                 call,
-                "The iPhone tools are off in Trek's settings (Tools & MCP), or Trek has none on this system.",
+                "The iPhone tools are off in Trek's settings (Tools), or Trek has none on this system.",
             );
         }
         if self.main_window.is_none() {

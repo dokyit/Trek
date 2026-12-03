@@ -165,6 +165,7 @@ pub fn placement(item: &Item) -> Place {
             if orch::task_of_row(id).is_some()
                 || trek_core::lineage::of_row(id).is_some()
                 || crate::pr_card::of_row(id).is_some()
+                || crate::paper_card::of_row(id).is_some()
                 || title == "Subagent" =>
         {
             Place::Own
@@ -205,6 +206,15 @@ pub fn op(title: &str, detail: &str, cwd: Option<&Path>) -> Op {
         return Op {
             verb: label.to_string(),
             text: said(detail),
+            file: None,
+        };
+    }
+    // Paper's tools read as what they did in Paper, then the name or text they were given
+    // (never ids or the HTML they drew with).
+    if let Some(label) = trek_core::paper::label(title) {
+        return Op {
+            verb: label,
+            text: trek_core::paper::about(title, detail),
             file: None,
         };
     }
@@ -260,6 +270,7 @@ pub fn labelled(title: &str) -> bool {
         || orch::spawn_failed_label(title).is_some()
         || trek_ipc::browser::label(title).is_some()
         || trek_ipc::phone::label(title).is_some()
+        || trek_core::paper::is_tool(title)
 }
 
 /// A tool call's arguments as someone would say them, when they came as a JSON object (an MCP
@@ -372,6 +383,9 @@ pub fn phrase(title: &str, detail: &str, headline: Option<&str>) -> String {
     }
     if trek_ipc::phone::is_tool(title) {
         return "Using your iPhone".to_string();
+    }
+    if trek_core::paper::is_tool(title) {
+        return "Designing in Paper".to_string();
     }
     let specific = match tool_kind(title) {
         ToolKind::Edit => Some(format!(

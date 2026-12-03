@@ -355,6 +355,9 @@ enum Script {
     Told,
     /// List the MCP servers the session was given (`SessionConfig::mcp_servers`).
     Mcp,
+    /// Design in Paper as an agent would through Paper's MCP server: its calls and what Paper
+    /// answers them with, though nothing is called (`mock:paper`).
+    Paper,
     /// Use the computer in the background, as far as Trek can tell (`mock:background`).
     Background,
     /// Watch a test clip with Trek's `watch_video`, and link it (`mock:video`).
@@ -605,6 +608,7 @@ impl Script {
                 }
                 "told" if w.starts_with("mock:") => Script::Told,
                 "mcp" if w.starts_with("mock:") => Script::Mcp,
+                "paper" if w.starts_with("mock:") => Script::Paper,
                 "background" if w.starts_with("mock:") => Script::Background,
                 "video" if w.starts_with("mock:") => Script::Video,
                 "computer" if w.starts_with("mock:") => Script::Computer,
@@ -710,6 +714,7 @@ pub fn title(request: &str) -> String {
         Script::Transcript(_) => "Search the transcript",
         Script::Told => "What Trek said",
         Script::Mcp => "List the MCP servers",
+        Script::Paper => "Design a hello frame in Paper",
         Script::Background => "Check the page in the background",
         Script::Video => "Watch the demo clip",
         Script::Computer => "List the open windows",
@@ -1531,6 +1536,7 @@ impl Session {
                 };
                 self.say(&text).await?;
             }
+            Script::Paper => self.paper().await?,
             Script::Told => {
                 let text = match self
                     .instructions
@@ -2059,6 +2065,59 @@ impl Session {
             ok: true,
         })
         .await
+    }
+
+    /// What an agent's turn in Paper looks like from outside: the guide, a look at the file,
+    /// two artboards drawn, and its word that it's done (which Paper asks of every agent). The
+    /// answers are shaped as Paper Desktop's are: the file acted on, then the result.
+    async fn paper(&mut self) -> Step {
+        const FILE: &str = r#"{"file":{"id":"01MOCKPAPERFILE","name":"Scratchpad"},"contentHash":{"full":"mock"}}"#;
+        let answer = |result: &str| format!("{FILE}\n{result}");
+        self.say("I'll draw that in Paper.").await?;
+        self.tool(
+            "mcp__paper__get_guide",
+            r#"{"topic":"paper-mcp-instructions"}"#,
+            &answer("Paper MCP instructions: work in small steps, and finish what you start."),
+            40,
+        )
+        .await?;
+        self.tool(
+            "mcp__paper__get_basic_info",
+            "{}",
+            &answer(r#"{"fileName":"Scratchpad","pageName":"Page 1","pageId":"p-1-0","artboardCount":0,"artboards":[]}"#),
+            40,
+        )
+        .await?;
+        self.tool(
+            "mcp__paper__create_artboard",
+            r#"{"fileId":"01MOCKPAPERFILE","name":"Hello World","styles":{"width":"480px","height":"320px"}}"#,
+            &answer(r#"{"id":"6-0","name":"Hello World","worldX":0,"worldY":0,"width":480,"height":320}"#),
+            60,
+        )
+        .await?;
+        self.tool(
+            "mcp__paper__write_html",
+            r#"{"fileId":"01MOCKPAPERFILE","targetNodeId":"6-0","mode":"insert-children","html":"<h1>Hello World</h1>"}"#,
+            &answer(r#"{"createdNodes":[{"id":"7-0","name":"Hello World","component":"Text"}]}"#),
+            60,
+        )
+        .await?;
+        self.tool(
+            "mcp__paper__create_artboard",
+            r#"{"fileId":"01MOCKPAPERFILE","name":"Mobile","styles":{"width":"390px","height":"844px"}}"#,
+            &answer(r#"{"id":"8-0","name":"Mobile","worldX":560,"worldY":0,"width":390,"height":844}"#),
+            60,
+        )
+        .await?;
+        self.tool(
+            "mcp__paper__finish_working_on_nodes",
+            r#"{"fileId":"01MOCKPAPERFILE","nodeIds":["6-0","8-0"]}"#,
+            &answer("OK"),
+            40,
+        )
+        .await?;
+        self.say("Two frames are in Paper: Hello World and Mobile.")
+            .await
     }
 
     async fn tools(&mut self) -> Step {
@@ -4834,6 +4893,7 @@ mod tests {
         );
         assert_eq!(Script::parse("mock:told", false), Script::Told);
         assert_eq!(Script::parse("mock:mcp", false), Script::Mcp);
+        assert_eq!(Script::parse("mock:paper", false), Script::Paper);
         assert_eq!(Script::parse("mock:video", false), Script::Video);
         assert_eq!(Script::parse("mock:computer", false), Script::Computer);
         assert_eq!(
