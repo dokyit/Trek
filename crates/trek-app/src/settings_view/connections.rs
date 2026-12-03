@@ -1,6 +1,7 @@
 //! Settings › Tools › Connections: Figma. Its desktop app's MCP server (local, no login) can go
 //! to every agent; its remote server signs in only clients in Figma's MCP catalog, which Trek
 //! isn't (and must never pose as), so Trek sets it up through Claude Code and Codex, which are.
+//! And Paper, whose desktop app has a local server too: on unless turned off, wherever Paper is.
 
 use super::SettingsView;
 use crate::palette;
@@ -12,7 +13,7 @@ use gpui_kit::component::{ActiveTheme as _, IconName, Sizable as _, StyledExt as
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use trek_core::AgentId;
-use trek_core::settings::{FIGMA_DESKTOP_SERVER, FIGMA_DESKTOP_URL};
+use trek_core::settings::{FIGMA_DESKTOP_SERVER, FIGMA_DESKTOP_URL, PAPER_SERVER, Paper};
 
 /// Figma's remote MCP server.
 pub(super) const FIGMA_REMOTE_URL: &str = "https://mcp.figma.com/mcp";
@@ -121,6 +122,24 @@ impl SettingsView {
                 cx.notify();
             });
         }));
+    }
+
+    /// Paper's row: its switch, and under what it does, whether a new session gets it now.
+    fn paper_row(&self, s: &trek_core::settings::Settings, cx: &mut Context<Self>) -> AnyElement {
+        let state = match self.paper.value {
+            None => "Looking for Paper…",
+            Some(Paper::NotInstalled) => "Paper isn't installed on this Mac.",
+            Some(Paper::Closed) => "Paper is closed: sessions started while it's open get its server.",
+            Some(Paper::Running) => "Paper is open.",
+        };
+        Self::row(
+            "Paper",
+            format!(
+                "Gives agents Paper's own MCP server ({PAPER_SERVER}) to read and edit the design open in Paper, whichever agent runs. {state}"
+            ),
+            self.switch("paper", s.tools.paper, |s, v| s.tools.paper = v),
+            cx,
+        )
     }
 
     /// The Connections group at the top of the Tools page.
@@ -252,6 +271,7 @@ impl SettingsView {
                 cx,
             ));
         }
+        rows.push(self.paper_row(&s, cx));
         vec![
             // The page's first section: no room above it for one before.
             div().pb(px(10.)).text_size(px(text::BODY)).font_semibold().child("Connections").into_any_element(),

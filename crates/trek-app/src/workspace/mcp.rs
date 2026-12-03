@@ -121,6 +121,37 @@ mod tests {
     use super::*;
     use trek_core::settings::McpEnvVar;
 
+    /// Paper's server goes to a session while it's switched on (it is unless turned off) and
+    /// Paper is open; closed or not installed, the session isn't handed a server that would
+    /// only fail. A server of the user's own named `paper` is the one they get.
+    #[test]
+    fn paper_is_handed_over_while_it_is_open_and_switched_on() {
+        use trek_agents::McpTransport;
+        use trek_core::settings::{PAPER_SERVER, PAPER_URL, Paper, Tools};
+        let paper = crate::workspace::paper_server;
+        let mut tools = Tools::default();
+        assert!(tools.paper, "on by default");
+        let server = paper(&tools, Paper::Running).expect("handed over");
+        assert_eq!(server.name, PAPER_SERVER);
+        assert_eq!(
+            server.transport,
+            McpTransport::Http {
+                url: PAPER_URL.into(),
+                headers: vec![]
+            }
+        );
+        assert_eq!(paper(&tools, Paper::Closed), None);
+        assert_eq!(paper(&tools, Paper::NotInstalled), None);
+        tools
+            .mcp_servers
+            .push(McpServerConfig::http("Paper", "http://127.0.0.1:1/mcp", vec![]));
+        assert_eq!(paper(&tools, Paper::Running), None, "theirs is the one");
+        tools.mcp_servers[0].enabled = false;
+        assert!(paper(&tools, Paper::Running).is_some());
+        tools.paper = false;
+        assert_eq!(paper(&tools, Paper::Running), None, "switched off");
+    }
+
     fn env(name: &str, value: &str) -> McpEnvVar {
         McpEnvVar {
             name: name.into(),

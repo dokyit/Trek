@@ -26,6 +26,7 @@ fn main() {
         instructions: None,
         read_dirs: vec![],
         claude_extra_tools: false,
+        compact_claude_at: None,
         script: false,
         transcript: None,
     });

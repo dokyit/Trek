@@ -438,6 +438,7 @@ async fn bench(
         instructions,
         read_dirs: vec![],
         claude_extra_tools: false,
+        compact_claude_at: None,
         script: args.script,
         transcript: None,
     };

@@ -466,6 +466,9 @@ pub struct Tools {
     /// Give agents the Figma desktop app's Dev Mode MCP server (`FIGMA_DESKTOP_URL`), as
     /// `figma-desktop`. It answers only while Figma is open with the server turned on.
     pub figma_desktop: bool,
+    /// Give agents Paper's own MCP server in its desktop app (`PAPER_URL`), as `paper`, while
+    /// Paper is installed and its server answers (`paper`).
+    pub paper: bool,
 }
 
 impl Default for Tools {
@@ -485,6 +488,7 @@ impl Default for Tools {
             claude_extra_tools: false,
             mcp_servers: vec![],
             figma_desktop: false,
+            paper: true,
         }
     }
 }
@@ -493,6 +497,83 @@ impl Default for Tools {
 pub const FIGMA_DESKTOP_URL: &str = "http://127.0.0.1:3845/mcp";
 /// The name Trek gives it in a session.
 pub const FIGMA_DESKTOP_SERVER: &str = "figma-desktop";
+
+/// Paper Desktop's MCP server (paper.design): local, no login, up while Paper is open.
+pub const PAPER_URL: &str = "http://127.0.0.1:29979/mcp";
+/// The name Trek gives it in a session.
+pub const PAPER_SERVER: &str = "paper";
+
+/// Paper Desktop on this computer, as a session that starts now finds it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Paper {
+    NotInstalled,
+    /// Installed, with nothing listening where its server lives: Paper is closed.
+    Closed,
+    /// Its server answers.
+    Running,
+}
+
+/// 0: not forced. Else `Paper as u8 + 1` (`force_paper`).
+static PAPER_FORCED: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Say what `paper` answers from now on (`None`: look again), for a test or a check that can't
+/// depend on what's installed where it runs.
+pub fn force_paper(state: Option<Paper>) {
+    let n = match state {
+        None => 0,
+        Some(Paper::NotInstalled) => 1,
+        Some(Paper::Closed) => 2,
+        Some(Paper::Running) => 3,
+    };
+    PAPER_FORCED.store(n, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether Paper Desktop is installed (`/Applications` or the user's own) and its server is up:
+/// something listens on `PAPER_URL`'s port on this computer. Asked when a session starts, so
+/// one begun while Paper is closed isn't handed a server its agent would report as failed. A
+/// closed port refuses at once; the 150 ms are for a busy one. An isolated process (a test, the
+/// verify app without real agents) finds none: what it shows mustn't depend on the machine.
+/// An answer is kept for two seconds: the context card lists a session's servers each time it
+/// draws, and Paper shouldn't be knocked on that often.
+pub fn paper() -> Paper {
+    match PAPER_FORCED.load(std::sync::atomic::Ordering::Relaxed) {
+        1 => return Paper::NotInstalled,
+        2 => return Paper::Closed,
+        3 => return Paper::Running,
+        _ => {}
+    }
+    static LAST: std::sync::Mutex<Option<(std::time::Instant, Paper)>> =
+        std::sync::Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((at, found)) = *last
+        && at.elapsed() < std::time::Duration::from_secs(2)
+    {
+        return found;
+    }
+    let found = look_for_paper();
+    *last = Some((std::time::Instant::now(), found));
+    found
+}
+
+/// `paper`, asked of the machine.
+fn look_for_paper() -> Paper {
+    let installed = cfg!(target_os = "macos")
+        && crate::paths::real_agents()
+        && [
+            std::path::PathBuf::from("/Applications"),
+            crate::paths::home().join("Applications"),
+        ]
+        .iter()
+        .any(|dir| dir.join("Paper.app").is_dir());
+    if !installed {
+        return Paper::NotInstalled;
+    }
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], 29979));
+    match std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(150)) {
+        Ok(_) => Paper::Running,
+        Err(_) => Paper::Closed,
+    }
+}
 
 /// One of the user's MCP servers: a command Trek starts (stdio), or a remote server at `url`
 /// (streamable HTTP). Servers saved before HTTP was supported have only `command` and `args`.
@@ -1013,6 +1094,23 @@ pub struct General {
     /// what loads without asking (`artifact::net::OPEN_SOURCES`). Public https hosts by name
     /// (`artifact::net::clean_hosts`).
     pub artifact_hosts: Vec<String>,
+    /// Claude models compact their conversation by themselves when it nears this many tokens
+    /// (`COMPACT_CLAUDE_AT` to start with), on models whose window is larger too: Claude Code
+    /// and ACP agents built on it are started with `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, and
+    /// Trek's own loop counts a Claude model's window as no larger. 0: left to the agent. A
+    /// value the user set for Claude Code themselves (its variable or its settings) wins.
+    pub compact_claude_at: u64,
+}
+
+/// Where Claude models compact unless the user chose otherwise: long before a 1M window fills,
+/// since every request re-reads (and pays for) what the conversation holds.
+pub const COMPACT_CLAUDE_AT: u64 = 400_000;
+
+impl General {
+    /// `compact_claude_at` as a session is given it: `None` when it's off.
+    pub fn compact_claude_at(&self) -> Option<u64> {
+        (self.compact_claude_at > 0).then_some(self.compact_claude_at)
+    }
 }
 
 impl Default for General {
@@ -1036,6 +1134,7 @@ impl Default for General {
             ask_recap: true,
             interactive_artifacts: true,
             artifact_hosts: vec![],
+            compact_claude_at: COMPACT_CLAUDE_AT,
         }
     }
 }
@@ -2159,6 +2258,14 @@ keep_in_tray = false
             s.tools.computer_use && !s.tools.figma_desktop,
             "the Figma desktop server is opt-in"
         );
+        assert!(s.tools.paper, "Paper's server is on unless turned off");
+        assert_eq!(
+            s.general.compact_claude_at(),
+            Some(COMPACT_CLAUDE_AT),
+            "Claude compacts near 400K unless told otherwise"
+        );
+        let off: Settings = toml::from_str("[general]\ncompact_claude_at = 0\n").unwrap();
+        assert_eq!(off.general.compact_claude_at(), None);
         let gh = &s.tools.mcp_servers[0];
         assert_eq!(
             *gh,

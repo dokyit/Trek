@@ -388,6 +388,8 @@ pub struct SettingsView {
     unlocking_secrets: bool,
     /// Whether the Figma desktop app's MCP server answers (Tools › Connections).
     figma_desktop: Probe<bool>,
+    /// Paper Desktop on this Mac, for the Tools page's row (`connections.rs`).
+    paper: Probe<trek_core::settings::Paper>,
     snapshots: Probe<SnapshotsProbe>,
     /// Local Models: which servers' tools are installed, and where Ollama answers.
     local: Probe<local_models::LocalProbe>,
@@ -652,6 +654,7 @@ impl SettingsView {
             if route != Route::Settings(SettingsPage::Tools) {
                 this.tools.invalidate();
                 this.figma_desktop.invalidate();
+                this.paper.invalidate();
             }
             if route != Route::Settings(SettingsPage::Snapshots) {
                 this.snapshots.invalidate();
@@ -685,6 +688,7 @@ impl SettingsView {
                 if window.is_window_active() {
                     this.tools.invalidate();
                     this.figma_desktop.invalidate();
+                    this.paper.invalidate();
                     this.snapshots.invalidate();
                     cx.notify();
                 }
@@ -847,6 +851,7 @@ impl SettingsView {
             secret_scan: Probe::default(),
             unlocking_secrets: false,
             figma_desktop: Probe::default(),
+            paper: Probe::default(),
             snapshots: Probe::default(),
             local: Probe::default(),
             icon_file: Probe::default(),
@@ -893,6 +898,7 @@ impl SettingsView {
             SettingsPage::Tools => {
                 self.probe(|this| &mut this.tools, ToolsProbe::read, cx);
                 self.probe_figma_desktop(cx);
+                self.probe(|this| &mut this.paper, trek_core::settings::paper, cx);
                 self.scan_locked_secrets(cx);
             }
             SettingsPage::Agents => self.scan_locked_secrets(cx),

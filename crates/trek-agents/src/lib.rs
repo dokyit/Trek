@@ -89,6 +89,12 @@ pub struct SessionConfig {
     /// (`claude::LEFT_OUT_TOOLS`); without it they're left out of the session. Other agents
     /// ignore it.
     pub claude_extra_tools: bool,
+    /// A Claude model compacts its conversation by itself when it nears this many tokens, on a
+    /// model whose window is larger too (Settings › General; `None`: left to the agent). Claude
+    /// Code and ACP agents are started with `claude::COMPACT_WINDOW_VAR` unless the user set
+    /// their own (`claude::compact_window`); a Direct session counts a Claude model's window
+    /// as no larger (`claude_window`). Other models ignore it.
+    pub compact_claude_at: Option<u64>,
     /// Offer the `script` tool (`trek-script`: a program that calls the other tools). Direct
     /// sessions only; off in Trek for now (`trek-bench --script on` turns it on).
     pub script: bool,
@@ -745,6 +751,10 @@ pub enum AgentEvent {
         used: u64,
         window: u64,
     },
+    /// How many tokens the context holds when the agent compacts by itself, where it says
+    /// (Claude Code, and a Direct session held to `SessionConfig::compact_claude_at`). `None`:
+    /// it doesn't say, or won't.
+    CompactsAt(Option<u64>),
     /// Tokens the running turn used on `model` (`None`: the session's own), sent as the agent
     /// reports them, before the turn's `TurnComplete`. A turn may send several: one per model
     /// it used, or one per request. `cost`: what they cost at API prices, as the agent said or
@@ -1059,12 +1069,47 @@ pub(crate) fn asks_for_itself(name: &str) -> bool {
 /// `tool_search_note`'s words.
 const TREK_TOOLS: &[(&str, &str)] = &[
     ("trek-browser", "the browser"),
-    ("trek-computer", "computer use"),
+    (COMPUTER_SERVER, "computer use"),
+    (trek_core::settings::PAPER_SERVER, "Paper designs"),
     ("trek-phone", "the user's iPhone"),
     ("trek-simulator", "the iOS Simulator"),
     (trek_core::media::VIDEO_SERVER, "watching video"),
     (trek_core::orchestrate::SERVER, "sub-agents and threads"),
 ];
+
+/// Trek's computer-use server, as sessions name it.
+pub const COMPUTER_SERVER: &str = "trek-computer";
+
+/// What an agent handed Trek's computer use is told beside its tools: another agent app may
+/// have left a `computer-use` skill of its own in the user's folders (Orca's, in
+/// `~/.agents/skills`, sends every agent to its CLI), and an agent that reads it would work
+/// through that app instead of the window Trek shows the user. The server's own instructions
+/// say the same (`trek-mcp`'s `computer.rs`) for agents that pass those on.
+pub const COMPUTER_USE_NOTE: &str = "For apps on this computer use Trek's trek-computer tools, not another app's computer-use skill or CLI.";
+
+/// Whether `servers` hand over Trek's computer use.
+pub fn has_computer_use(servers: &[McpServer]) -> bool {
+    servers.iter().any(|s| s.name == COMPUTER_SERVER)
+}
+
+/// What Claude Code keeps free below its auto-compact window: room for the answer (20,000) and
+/// a buffer (13,000), as 2.1.335 has them. A window of 400,000 compacts at 367,000.
+pub const CLAUDE_COMPACT_RESERVE: u64 = 33_000;
+
+/// Whether `model` of Direct provider `provider` is one of Anthropic's Claude models, by any
+/// route (Anthropic's API, or a gateway that names it `anthropic/claude-…`).
+pub fn is_claude_model(provider: &str, model: &str) -> bool {
+    provider == "anthropic" || model.to_ascii_lowercase().contains("claude")
+}
+
+/// The window a Direct session counts for `model`: its own (`window`), or for a Claude model
+/// `compact_at` when that's smaller, as Claude Code counts its auto-compact window.
+pub fn claude_window(provider: &str, model: &str, window: u64, compact_at: Option<u64>) -> u64 {
+    match compact_at {
+        Some(at) if is_claude_model(provider, model) => window.min(at),
+        _ => window,
+    }
+}
 
 /// Whether `agent` keeps MCP tools out of the model's sight until it runs a tool search: Codex
 /// sends neither their names nor the servers' instructions (docs/PROMPT_BUDGET.md), so it's told
@@ -1082,20 +1127,28 @@ pub fn tool_search_note(servers: &[McpServer]) -> Option<String> {
         .map(|(_, what)| *what)
         .collect();
     (!found.is_empty()).then(|| {
-        format!(
+        let line = format!(
             "Trek's tools ({}) are MCP servers you reach with a tool search: look there before saying you can't.",
             found.join(", ")
-        )
+        );
+        if has_computer_use(servers) {
+            format!("{line} {COMPUTER_USE_NOTE}")
+        } else {
+            line
+        }
     })
 }
 
 /// The notes `agent` gets with its first message: `notes`, and for an agent that hides MCP tools
-/// until it searches, the line saying Trek's are there.
+/// until it searches, the line saying Trek's are there. One handed Trek's computer use is told
+/// to use it (`COMPUTER_USE_NOTE`), in that line or by itself.
 pub fn message_notes(agent: &AgentId, notes: &str, servers: &[McpServer]) -> String {
-    match defers_mcp_tools(agent)
-        .then(|| tool_search_note(servers))
-        .flatten()
-    {
+    let line = if defers_mcp_tools(agent) {
+        tool_search_note(servers)
+    } else {
+        has_computer_use(servers).then(|| COMPUTER_USE_NOTE.to_string())
+    };
+    match line {
         Some(line) => format!("{}\n\n{line}", notes.trim()),
         None => notes.to_string(),
     }
@@ -2676,6 +2729,55 @@ mod tests {
         assert_eq!(message_notes(&AgentId::Codex, "Notes.", &[]), "Notes.");
     }
 
+    /// An agent handed Trek's computer use is told to use it rather than another app's skill
+    /// or CLI: Codex in its tool-search line, the others that take notes in a message by itself.
+    #[test]
+    fn computer_use_is_named_as_the_way_to_use_apps() {
+        let server = |name: &str| McpServer::stdio(name, "trek-mcp", vec![], vec![]);
+        let with = vec![server("trek-browser"), server(COMPUTER_SERVER)];
+        let without = vec![server("trek-browser")];
+        assert!(COMPUTER_USE_NOTE.contains("not another app's computer-use skill or CLI"));
+        let line = tool_search_note(&with).unwrap();
+        assert!(
+            line.starts_with("Trek's tools (the browser, computer use)")
+                && line.ends_with(COMPUTER_USE_NOTE),
+            "{line}"
+        );
+        assert!(!tool_search_note(&without).unwrap().contains("skill"));
+        assert_eq!(
+            message_notes(&AgentId::OpenCode, "Notes.", &with),
+            format!("Notes.\n\n{COMPUTER_USE_NOTE}")
+        );
+        assert_eq!(message_notes(&AgentId::OpenCode, "Notes.", &without), "Notes.");
+    }
+
+    /// Paper's server is one of the tools Codex is told a tool search reaches.
+    #[test]
+    fn paper_is_named_among_the_tools_handed_over() {
+        let paper = McpServer::http(
+            trek_core::settings::PAPER_SERVER,
+            trek_core::settings::PAPER_URL,
+            vec![],
+        );
+        let line = tool_search_note(&[paper]).unwrap();
+        assert!(line.starts_with("Trek's tools (Paper designs)"), "{line}");
+    }
+
+    /// A Direct session counts a Claude model's window as no larger than where it's to compact;
+    /// other models, and a setting that's off, keep their own.
+    #[test]
+    fn a_claude_model_s_window_stops_where_it_compacts() {
+        let at = Some(400_000);
+        assert_eq!(claude_window("anthropic", "claude-opus-5-5", 1_000_000, at), 400_000);
+        assert_eq!(
+            claude_window("openrouter", "anthropic/claude-sonnet-5", 1_000_000, at),
+            400_000
+        );
+        assert_eq!(claude_window("anthropic", "claude-haiku-5-5", 200_000, at), 200_000);
+        assert_eq!(claude_window("openai", "gpt-5.5", 1_000_000, at), 1_000_000);
+        assert_eq!(claude_window("anthropic", "claude-opus-5-5", 1_000_000, None), 1_000_000);
+    }
+
     #[test]
     fn only_a_session_s_first_message_carries_the_project_notes() {
         let (tx, rx) = async_channel::unbounded();
@@ -2780,6 +2882,7 @@ mod tests {
             instructions: None,
             read_dirs: vec![],
             claude_extra_tools: false,
+            compact_claude_at: None,
             script: false,
             transcript: None,
         });
@@ -2865,6 +2968,7 @@ mod live_usage {
             instructions: None,
             read_dirs: vec![],
             claude_extra_tools: false,
+            compact_claude_at: None,
             script: false,
             read_only: false,
             transcript: None,
@@ -2989,6 +3093,7 @@ mod live_usage {
             instructions: None,
             read_dirs: vec![],
             claude_extra_tools: false,
+            compact_claude_at: None,
             script: false,
             read_only: false,
             transcript: None,
@@ -3074,6 +3179,7 @@ mod live_usage {
             instructions: None,
             read_dirs: vec![],
             claude_extra_tools: false,
+            compact_claude_at: None,
             script: false,
             read_only: false,
             transcript: None,

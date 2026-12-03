@@ -362,6 +362,24 @@ Not done:
 - **`ListAgents`** (268): it lists what `SendMessage` reaches, Claude Code's own sub-agents and
   teammates among them, which Trek doesn't replace.
 
+## 2026-12-03: computer use says it's the way to use apps
+
+Orca (another agent app) leaves a `computer-use` skill in `~/.agents/skills` that sends every
+agent to its `orca computer` CLI; agents Trek runs read that folder, so with Trek's computer use
+on they could take Orca's route. Trek now says, only in sessions handed `trek-computer`
+(Tools › Computer use, off by default; nothing is added to a default session):
+
+| Where | Who reads it | Chars before → after |
+| --- | --- | --- |
+| trek-computer's instructions, first sentence (in front / background) | agents that pass server instructions on (Claude Code, Trek's own loop) | 805 → 892 / 1,241 → 1,328 |
+| Codex's tool-search line, ending with `COMPUTER_USE_NOTE` | Codex (it hides server instructions) | 200 → 303 |
+| `COMPUTER_USE_NOTE` after the first-message notes | OpenCode, ACP agents | 0 → 102 |
+
+Budgets raised to the new size plus about 10%: computer 985, computer-background 1,460, the
+tool-search line 335; Codex's notes with everything on are 4,037 chars (budget 4,150, was 4,000). Claude Code is also started with `skillOverrides: {"computer-use": "off"}`
+for such a session (in `--settings`, so nothing of the user's changes): the skill isn't listed,
+which costs nothing and takes a line out of its skill list.
+
 ## The budget tests
 
 - `crates/trek-app/src/workspace/prompt_budget.rs` builds the notes with `agent_notes`, the function
@@ -371,8 +389,8 @@ Not done:
   3,697: one and three characters of headroom, so the next sentence added needs one taken out
   or a new budget), that the wrapper stays small,
   and that each piece goes in once. It also builds Codex's first-message notes with
-  `trek_agents::message_notes`: the tool-search line is held to 220 chars and Codex's notes with
-  everything on to 4,000 (3,944 on 2026-11-26).
+  `trek_agents::message_notes`: the tool-search line is held to 335 chars (220 until 2026-12-03) and
+  Codex's notes with everything on to 4,150 (4,000 until then; 3,944 on 2026-11-26).
 - `crates/trek-mcp/src/main.rs`, `prompt_budget`: each family's server instructions and tool schemas,
   as `initialize` and `tools/list` return them, against a per-family budget, and all of them
   together (45,000 chars since 2026-11-13; 46,200 since elements; 40,500 before). Since

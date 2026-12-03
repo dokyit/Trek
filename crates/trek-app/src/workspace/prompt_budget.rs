@@ -20,10 +20,13 @@ const DEFAULT_NOTES_CHARS: usize = 3_250;
 /// With a verification skill too: the most any session is told (every note is on by default).
 const ALL_NOTES_CHARS: usize = 3_700;
 /// The line Codex gets naming Trek's tools (`trek_agents::tool_search_note`), with every tool on:
-/// about 50 o200k tokens.
-const TOOL_SEARCH_LINE_CHARS: usize = 220;
-/// Codex's first-message notes with every tool on and a verification skill: the most it's told.
-const CODEX_NOTES_CHARS: usize = 4_000;
+/// about 80 o200k tokens. Raised on 2026-12-03 from 220: with computer use on it ends with
+/// `trek_agents::COMPUTER_USE_NOTE` (102 chars), so another app's computer-use skill doesn't
+/// take the work (docs/PROMPT_BUDGET.md, "2026-12-03").
+const TOOL_SEARCH_LINE_CHARS: usize = 335;
+/// Codex's first-message notes with every tool on and a verification skill: the most it's told
+/// (4,037 measured on 2026-12-03 with the computer-use sentence; the budget was 4,000).
+const CODEX_NOTES_CHARS: usize = 4_150;
 
 /// Where Trek keeps its skills on a Mac, as the notes name it.
 fn skills() -> Option<&'static Path> {
