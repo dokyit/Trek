@@ -211,8 +211,9 @@ jobs:
           TREK_POSTHOG_PROJECT: ${{ vars.TREK_POSTHOG_PROJECT }}
         run: |
           set -uo pipefail
-          TREK_GATE_LOG=0 python3 script/release-flow.py stable-ok "$GITHUB_SHA" "$VERSION" | tee "$RUNNER_TEMP/gate"
-          ready=${PIPESTATUS[0]}
+          # The gate's own exit (pipefail), kept: the shell runs with -e, and a "no" is an answer here.
+          ready=0
+          TREK_GATE_LOG=0 python3 script/release-flow.py stable-ok "$GITHUB_SHA" "$VERSION" | tee "$RUNNER_TEMP/gate" || ready=$?
           {
             echo "### Tested in beta"
             echo
