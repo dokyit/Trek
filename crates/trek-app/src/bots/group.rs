@@ -812,7 +812,7 @@ impl BotsView {
                             .child(
                                 Button::new("group-send")
                                     .small()
-                                    .primary()
+                                    .map(|b| crate::ui::ember_button(b, cx))
                                     .icon(Icon::new(gpui_kit::component::IconName::ArrowUp))
                                     .accessibility_label("Send")
                                     .tooltip("Send")

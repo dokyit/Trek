@@ -1614,7 +1614,8 @@ impl BotsView {
                             .child(
                                 Button::new("bot-send")
                                     .small()
-                                    .primary()
+                                    // Send is ember everywhere (docs/COLOUR.md).
+                                    .map(|b| crate::ui::ember_button(b, cx))
                                     .icon(Icon::new(gpui_kit::component::IconName::ArrowUp))
                                     .accessibility_label(send_words)
                                     .tooltip(send_words)
@@ -3622,8 +3623,11 @@ fn result_card(
             .child(
                 Button::new(SharedString::from(format!("bot-open-{open}")))
                     .xsmall()
-                    .when(main, |b| b.primary())
-                    .when(!main, |b| b.ghost())
+                    // Review is for what needs you: ember, as Allow is.
+                    .map(|b| match main {
+                        true => crate::ui::ember_button(b, cx),
+                        false => b.ghost(),
+                    })
                     .label(if main { "Review" } else { "Open" })
                     .on_click(
                         cx.listener(move |this, _, _, cx| this.open_thread(open.clone(), cx)),
