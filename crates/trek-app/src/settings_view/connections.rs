@@ -129,7 +129,9 @@ impl SettingsView {
         let state = match self.paper.value {
             None => "Looking for Paper…",
             Some(Paper::NotInstalled) => "Paper isn't installed on this Mac.",
-            Some(Paper::Closed) => "Paper is closed: sessions started while it's open get its server.",
+            Some(Paper::Closed) => {
+                "Paper is closed: sessions started while it's open get its server."
+            }
             Some(Paper::Running) => "Paper is open.",
         };
         Self::row(

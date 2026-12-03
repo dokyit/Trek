@@ -142,9 +142,11 @@ mod tests {
         );
         assert_eq!(paper(&tools, Paper::Closed), None);
         assert_eq!(paper(&tools, Paper::NotInstalled), None);
-        tools
-            .mcp_servers
-            .push(McpServerConfig::http("Paper", "http://127.0.0.1:1/mcp", vec![]));
+        tools.mcp_servers.push(McpServerConfig::http(
+            "Paper",
+            "http://127.0.0.1:1/mcp",
+            vec![],
+        ));
         assert_eq!(paper(&tools, Paper::Running), None, "theirs is the one");
         tools.mcp_servers[0].enabled = false;
         assert!(paper(&tools, Paper::Running).is_some());

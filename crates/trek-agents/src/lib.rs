@@ -2748,7 +2748,10 @@ mod tests {
             message_notes(&AgentId::OpenCode, "Notes.", &with),
             format!("Notes.\n\n{COMPUTER_USE_NOTE}")
         );
-        assert_eq!(message_notes(&AgentId::OpenCode, "Notes.", &without), "Notes.");
+        assert_eq!(
+            message_notes(&AgentId::OpenCode, "Notes.", &without),
+            "Notes."
+        );
     }
 
     /// Paper's server is one of the tools Codex is told a tool search reaches.
@@ -2768,14 +2771,23 @@ mod tests {
     #[test]
     fn a_claude_model_s_window_stops_where_it_compacts() {
         let at = Some(400_000);
-        assert_eq!(claude_window("anthropic", "claude-opus-5-5", 1_000_000, at), 400_000);
+        assert_eq!(
+            claude_window("anthropic", "claude-opus-5-5", 1_000_000, at),
+            400_000
+        );
         assert_eq!(
             claude_window("openrouter", "anthropic/claude-sonnet-5", 1_000_000, at),
             400_000
         );
-        assert_eq!(claude_window("anthropic", "claude-haiku-5-5", 200_000, at), 200_000);
+        assert_eq!(
+            claude_window("anthropic", "claude-haiku-5-5", 200_000, at),
+            200_000
+        );
         assert_eq!(claude_window("openai", "gpt-5.5", 1_000_000, at), 1_000_000);
-        assert_eq!(claude_window("anthropic", "claude-opus-5-5", 1_000_000, None), 1_000_000);
+        assert_eq!(
+            claude_window("anthropic", "claude-opus-5-5", 1_000_000, None),
+            1_000_000
+        );
     }
 
     #[test]

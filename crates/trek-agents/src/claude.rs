@@ -2784,17 +2784,25 @@ mod tests {
         let at = Some(400_000);
         assert_eq!(compact_window(at, &none, &[]), Some("400000".into()));
         assert_eq!(
-            compact_window(at, &none, &["not json".into(), r#"{"env":{"FOO":"1"}}"#.into()]),
+            compact_window(
+                at,
+                &none,
+                &["not json".into(), r#"{"env":{"FOO":"1"}}"#.into()]
+            ),
             Some("400000".into())
         );
         // Off in Trek.
         assert_eq!(compact_window(None, &none, &[]), None);
         // Claude Code takes nothing under 100K.
-        assert_eq!(compact_window(Some(50_000), &none, &[]), Some("100000".into()));
+        assert_eq!(
+            compact_window(Some(50_000), &none, &[]),
+            Some("100000".into())
+        );
         // The user's own value wins, wherever it is.
         let env = |name: &str| (name == COMPACT_WINDOW_VAR).then(|| "200k".to_string());
         assert_eq!(compact_window(at, &env, &[]), None);
-        let pct = |name: &str| (name == "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE").then(|| "70".to_string());
+        let pct =
+            |name: &str| (name == "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE").then(|| "70".to_string());
         assert_eq!(compact_window(at, &pct, &[]), None);
         for theirs in [
             r#"{"env":{"CLAUDE_CODE_AUTO_COMPACT_WINDOW":"600000"}}"#,
@@ -2802,7 +2810,11 @@ mod tests {
             r#"{"autoCompactWindow":250000}"#,
             r#"{"modelOverrides":{"claude-opus-5-5":{"autoCompactWindow":"auto"}}}"#,
         ] {
-            assert_eq!(compact_window(at, &none, &[theirs.into()]), None, "{theirs}");
+            assert_eq!(
+                compact_window(at, &none, &[theirs.into()]),
+                None,
+                "{theirs}"
+            );
         }
         // An empty variable is no choice.
         let empty = |name: &str| (name == COMPACT_WINDOW_VAR).then(String::new);
@@ -2832,7 +2844,12 @@ mod tests {
             json!({ "computer-use": "off" })
         );
         let without = SessionConfig {
-            mcp_servers: vec![crate::McpServer::stdio("trek-browser", "trek-mcp", vec![], vec![])],
+            mcp_servers: vec![crate::McpServer::stdio(
+                "trek-browser",
+                "trek-mcp",
+                vec![],
+                vec![],
+            )],
             ..config()
         };
         assert!(settings(&without).is_none_or(|s| s.get("skillOverrides").is_none()));

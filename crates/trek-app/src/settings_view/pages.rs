@@ -473,7 +473,7 @@ impl SettingsView {
                     ),
                     Self::row(
                         "Compact Claude's context at",
-                        "Claude models summarize the conversation by themselves when it nears this many tokens, on 1M-context models too: every request re-reads all of it. Off leaves it to the agent. A window you set in Claude Code yourself wins. New sessions use it.",
+                        "Claude models summarize the conversation when it nears this many tokens, on 1M-context models too. Off leaves it to the agent, and a window you set in Claude Code yourself wins. New sessions use it.",
                         ui::segmented(
                             "compact-claude-at",
                             vec![

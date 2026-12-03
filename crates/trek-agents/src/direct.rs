@@ -1096,8 +1096,12 @@ async fn session(
                         // A Claude model compacts where the user's setting says, as Claude Code
                         // does: its window counts as no larger, and going on afresh comes at the
                         // same distance below it.
-                        let capped =
-                            crate::claude_window(provider.id, &model, window, config.compact_claude_at);
+                        let capped = crate::claude_window(
+                            provider.id,
+                            &model,
+                            window,
+                            config.compact_claude_at,
+                        );
                         let compacts_at = (capped < window)
                             .then(|| capped.saturating_sub(crate::CLAUDE_COMPACT_RESERVE));
                         let window = capped;
