@@ -1047,3 +1047,96 @@ fn a_thread_follows_a_few_cards_at_most() {
         assert_eq!(watching, trek_app::workspace::PR_WATCHERS);
     });
 }
+
+/// A card in a narrow column (a split's pane, a small window): the lines changed stay whole and
+/// inside the card, under the badge if need be; the branch names and the commit count give way.
+#[test]
+fn a_narrow_cards_lines_changed_stay_whole() {
+    use gpui_kit::{px, size};
+    run(async |cx| {
+        let trek = open(cx);
+        let gh = FakeGh::new("narrow");
+        let commit = serde_json::json!({"messageHeadline": "A step", "oid": "11de3be"});
+        let view = serde_json::json!({
+            "number": 43, "title": "Refresh sessions in the auth middleware",
+            "url": "https://github.com/acme/web/pull/43",
+            "state": "OPEN", "mergeable": "MERGEABLE",
+            "headRefName": "feat/refresh-sessions-in-the-middleware",
+            "baseRefName": "main", "headRefOid": "11de3be", "additions": 94, "deletions": 6,
+            "statusCheckRollup": [], "commits": [commit.clone(), commit.clone(), commit],
+        });
+        std::fs::write(gh.dir.join("view.json"), view.to_string()).unwrap();
+        let id = trek.quiet_thread(cx);
+        let path = gh.path();
+        trek.update(cx, |ws, cx| {
+            ws.pr_checks.set_gh_path(Some(path));
+            ws.apply_events(
+                &id,
+                vec![
+                    tool("toolu_narrow", "gh pr checks 43"),
+                    finished("toolu_narrow", CHECKS_43),
+                ],
+                cx,
+            )
+        });
+        let_watchers_look(cx);
+        let card = cards(&trek, cx, &id).remove(0).1;
+        assert_eq!((card.added, card.removed), (Some(94), Some(6)), "{card:?}");
+        let drawn = |trek: &common::Trek, cx: &mut gpui_kit::TestAppContext, name: &'static str| {
+            trek.render(cx);
+            (0..20u64).find_map(|ix| trek.bounds(cx, (name, ix)))
+        };
+        let wide = drawn(&trek, cx, "pr-stats").expect("the lines changed");
+        for width in [760., 640.] {
+            cx.simulate_window_resize(trek.window, size(px(width), px(700.)));
+            trek.render(cx);
+            let head = drawn(&trek, cx, "pr-head").expect("the card's header");
+            let stats = drawn(&trek, cx, "pr-stats").expect("the lines changed");
+            assert_eq!(stats.size.width, wide.size.width, "cut short at {width}");
+            assert!(
+                stats.right() <= head.right() - px(15.),
+                "past the card's edge at {width}: {stats:?} in {head:?}"
+            );
+            // What gives way is never drawn over them.
+            if let Some(commits) = drawn(&trek, cx, "pr-commits") {
+                assert!(commits.right() <= stats.left(), "{commits:?} {stats:?}");
+            }
+        }
+    });
+}
+
+/// The card's Merge asks the `gh` its looks ask (a made-up one here, as in the isolated app,
+/// where there is no other): the card ends merged, its branch deleted.
+#[test]
+fn merge_asks_the_gh_the_card_looks_with() {
+    run(async |cx| {
+        let trek = open(cx);
+        let gh = FakeGh::new("merge");
+        let id = trek.quiet_thread(cx);
+        let path = gh.path();
+        trek.update(cx, |ws, cx| {
+            ws.pr_checks.set_gh_path(Some(path));
+            ws.apply_events(
+                &id,
+                vec![
+                    tool("toolu_merge", "gh pr checks 43"),
+                    finished("toolu_merge", CHECKS_43),
+                ],
+                cx,
+            )
+        });
+        let_watchers_look(cx);
+        let (row, card) = cards(&trek, cx, &id).remove(0);
+        assert_eq!(card.phase, Phase::Ready, "{card:?}");
+        assert_eq!(gh.calls("pr merge"), 0);
+        // GitHub has it merged once asked.
+        gh.pr(43, "MERGED");
+        trek.update(cx, |ws, cx| ws.pr_merge(&id, &row, cx));
+        let_watchers_look(cx);
+        assert_eq!(gh.calls("--merge --delete-branch"), 1);
+        assert_eq!(gh.calls("pr merge"), 1);
+        let card = cards(&trek, cx, &id).remove(0).1;
+        assert_eq!(card.phase, Phase::Merged, "{card:?}");
+        assert!(card.branch_deleted && !card.merging, "{card:?}");
+    });
+}
