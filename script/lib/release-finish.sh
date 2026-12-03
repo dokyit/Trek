@@ -23,6 +23,12 @@
 #       when they aren't all there, leave them when they are, and publish a draft.
 #   release-finish.sh state <version> <channel> <start commit> <run id> [<branch>]
 #       What a failed run left on origin and GitHub, and the command that resumes it, as Markdown.
+#   release-finish.sh settled <commit>
+#       The commit whose CI counts for <commit>: itself, or the first parent it differs from only by
+#       the workspace version (a release commit, or the merge that brought one back to main).
+#   release-finish.sh back <version> <main> [--dry-run]
+#       After a stable release from a branch of its own: bring v<version> to origin's <main>, as a
+#       fast-forward or a merge that changes only the version there.
 #   release-finish.sh rehearse <version> <branch>
 #       For a dry run, with release.sh's bump in the working tree: commit it as release.sh would, in a
 #       throwaway copy of this repository, check it with is-bump, and push it there twice with push.
@@ -43,7 +49,7 @@ workspace_version() {
 no() { echo "$*" >&2; }
 
 is_bump() {
-  local version=${2#v} commit parent old new subject raw line added count
+  local version=${2#v} commit parent old new subject
   [[ $version =~ $SEMVER ]] || { no "$version is not a version"; return 1; }
   commit=$(git rev-parse -q --verify "$1^{commit}") || { no "no commit $1"; return 1; }
   # One parent, and it's here (the workflow's gate checks out two commits deep).
@@ -57,6 +63,14 @@ is_bump() {
   [[ -n $old ]] || { no "${parent:0:8} has no [workspace.package] version"; return 1; }
   [[ $new == "$version" ]] || { no "${commit:0:8} sets version ${new:-(none)}, not $version"; return 1; }
   [[ $old != "$new" ]] || { no "${commit:0:8} doesn't change the version (it was $old already)"; return 1; }
+  only_version "$parent" "$commit" "$old" "$version" || return 1
+  echo "${commit:0:8} \"Release v$version\" is its parent ${parent:0:8} with only the version changed ($old → $version, $COUNT lines in Cargo.toml and Cargo.lock)"
+}
+
+# Is <commit>'s tree <parent>'s with nothing changed but the workspace version, <old> to <version>?
+# The number of version lines goes into COUNT; why not, to stderr.
+only_version() {
+  local parent=$1 commit=$2 old=$3 version=$4 raw line added count
   # Only Cargo.toml and Cargo.lock, modified in place (no new, deleted or renamed file, no mode
   # change), and Cargo.toml among them.
   raw=$(git diff --raw --no-renames --no-abbrev "$parent" "$commit")
@@ -108,7 +122,96 @@ is_bump() {
     no "${commit:0:8}: $line"
     return 1
   fi
-  echo "${commit:0:8} \"Release v$version\" is its parent ${parent:0:8} with only the version changed ($old → $version, $count lines in Cargo.toml and Cargo.lock)"
+  COUNT=$count
+}
+
+# The commit whose CI vouches for <commit>: <commit> itself, or, while a commit is its first parent
+# with only the version changed (a "Release v<version>", or the merge that brings one back to main:
+# `back` below), that parent. Stops at a parent that isn't fetched.
+settled() {
+  local commit parent old new
+  commit=$(git rev-parse -q --verify "$1^{commit}") || die "no commit $1"
+  while parent=$(git rev-parse -q --verify "$commit^1" 2> /dev/null) && git cat-file -e "$parent^{commit}" 2> /dev/null; do
+    old=$(workspace_version "$parent")
+    new=$(workspace_version "$commit")
+    [[ -n $old && -n $new && $old != "$new" ]] || break
+    only_version "$parent" "$commit" "$old" "$new" 2> /dev/null || break
+    commit=$parent
+  done
+  echo "$commit"
+}
+
+# A stable release made from a branch of its own (a beta's commit, promoted: docs/RELEASING.md,
+# "Beta first, then stable") leaves "Release v<version>" and its tag off <main>. Bring the version
+# to origin's <main>: a fast-forward when <main> is still the commit the release was built from,
+# else a merge commit whose tree is <main>'s with only the version changed (its own Cargo.toml line
+# and the workspace's packages in Cargo.lock, the ones the release bumped and any <main> has added
+# since), so nothing a beta hasn't tested reaches a release through it. Retried when <main> moves
+# under the push. --dry-run pushes nothing and says what it would.
+back() {
+  local version=${1#v} main=$2 dry=${3:-} tag release base head old keep toml lock tree commit attempts delay i=0
+  tag=v$version
+  release=$(git rev-parse -q --verify "refs/tags/$tag^{commit}") || die "back: no tag $tag here"
+  base=$(git rev-parse "$release^1")
+  old=$(workspace_version "$base")
+  is_bump "$release" "$version" > /dev/null || die "back: $tag isn't only the version bump of its parent"
+  attempts=${TREK_PUSH_ATTEMPTS:-4}
+  delay=${TREK_PUSH_DELAY:-5}
+  while :; do
+    git fetch -q origin "+refs/heads/$main:refs/remotes/origin/$main" || die "back: couldn't fetch $main from origin"
+    head=$(git rev-parse "refs/remotes/origin/$main")
+    if git merge-base --is-ancestor "$release" "$head"; then
+      echo "• origin's $main (${head:0:8}) has $tag already"
+      return 0
+    fi
+    if [[ $head == "$base" ]]; then
+      commit=$release
+      echo "• origin's $main is the commit $tag was built from (${base:0:8}): a fast-forward to ${release:0:8}"
+    else
+      git merge-base --is-ancestor "$base" "$head" || die "back: origin's $main (${head:0:8}) doesn't have ${base:0:8}, the commit $tag was built from"
+      [[ $(workspace_version "$head") == "$old" ]] \
+        || die "back: origin's $main is at version $(workspace_version "$head"), not $old as when $tag was built: set it by hand"
+      # Packages of the workspace the release left at the old version on purpose (none, usually).
+      keep=$(git show "$release:Cargo.lock" | awk -v old="version = \"$old\"" '
+        /^\[\[package\]\]/ { flush() } { if ($0 ~ /^name = /) name = $3; if ($0 ~ /^source = /) src = 1; if ($0 == old) at = 1 }
+        function flush() { if (at && !src) printf "%s ", name; name = ""; src = 0; at = 0 }
+        END { flush() }')
+      toml=$(git show "$head:Cargo.toml" | sed '/^\[workspace\.package\]/,/^\[/s/^version = ".*"/version = "'"$version"'"/' | git hash-object -w --stdin)
+      lock=$(git show "$head:Cargo.lock" | awk -v old="version = \"$old\"" -v new="version = \"$version\"" -v keep="$keep" '
+        BEGIN { k = split(keep, a, " "); for (j = 1; j <= k; j++) kept[a[j]] = 1 }
+        function flush(  j) {
+          for (j = 1; j <= n; j++) print (j == at && !src && !(name in kept)) ? new : buf[j]
+          n = 0; name = ""; src = 0; at = 0
+        }
+        /^\[\[package\]\]/ { flush() }
+        { buf[++n] = $0; if ($0 ~ /^name = /) name = $3; if ($0 ~ /^source = /) src = 1; if ($0 == old && !at) at = n }
+        END { flush() }' | git hash-object -w --stdin)
+      tree=$(
+        export GIT_INDEX_FILE; GIT_INDEX_FILE=$(mktemp)
+        git read-tree "$head"
+        git update-index --cacheinfo "100644,$toml,Cargo.toml" --cacheinfo "100644,$lock,Cargo.lock"
+        git write-tree
+        rm -f "$GIT_INDEX_FILE"
+      )
+      commit=$(git commit-tree "$tree" -p "$head" -p "$release" -m "Merge release $tag into $main")
+      only_version "$head" "$commit" "$old" "$version" || die "back: the merge would change more than the version"
+      echo "• origin's $main has moved on to ${head:0:8}: a merge of $tag that changes only the version ($old → $version, $COUNT lines)"
+    fi
+    if [[ $dry == --dry-run ]]; then
+      echo "• dry run: not pushing ${commit:0:8} to $main"
+      return 0
+    fi
+    # Never forced: when <main> moved since it was read, origin refuses and the next try merges onto it.
+    if git push origin "$commit:refs/heads/$main"; then
+      echo "• origin's $main is at ${commit:0:8}, with $tag"
+      return 0
+    fi
+    i=$((i + 1))
+    (( i < attempts )) || die "back: gave up after $attempts pushes. By hand, on $main: git merge $tag (only the version lines of Cargo.toml and Cargo.lock differ)"
+    echo "• the push was refused (attempt $i of $attempts); reading origin's $main again in ${delay}s"
+    sleep "$delay"
+    delay=$((delay * 2))
+  done
 }
 
 # Origin's <branch> tip and the commit its tag v<version> is on (peeled; empty when absent) into
@@ -372,5 +475,7 @@ case $cmd in
   github) (( $# >= 3 )) || die "github <version> <notes file> <asset>..."; github "$@" ;;
   state) (( $# >= 4 )) || die "state <version> <channel> <start commit> <run id> [<branch>]"; state "$@" ;;
   rehearse) (( $# == 2 )) || die "rehearse <version> <branch>"; rehearse "$@" ;;
+  settled) (( $# == 1 )) || die "settled <commit>"; settled "$@" ;;
+  back) (( $# == 2 || $# == 3 )) || die "back <version> <main> [--dry-run]"; back "$@" ;;
   *) die "unknown command $cmd" ;;
 esac

@@ -85,6 +85,109 @@ version commits on `main` and a nightly never blocks the next beta.
 still name the old `trek-app/trek` placeholder are migrated on load). It can also be a template with
 `{channel}` (`http://127.0.0.1:8765/{channel}.json`) or one manifest URL ending in `.json`.
 
+## Nightly, beta, then stable
+
+Work reaches users in three steps, each from a commit the one before it tested. A stable release is
+never whatever `main` is that day: it is a beta that held up, built again from the beta's own commit.
+(0.4.73 to 0.4.75 went out in two days, each straight from `main`.)
+
+| Step | When | From | How |
+|---|---|---|---|
+| Nightly | once a day, by itself | `main`'s head, when it has app code the last nightly lacks and CI passed on it | `.github/workflows/nightly.yml` dispatches `release.yml` |
+| Beta | when a batch of pull requests has merged | `main`'s head, CI passed | `./bin/agent-cli release beta` prints the line |
+| Stable | when the beta passed its gate | the beta's commit, not `main` as it is by then | `./bin/agent-cli release promote` prints the lines |
+
+```sh
+./bin/agent-cli release            # each channel's last version, runs going, the next line
+./bin/agent-cli release beta       # the batch is merged: gh workflow run release.yml … -f channel=beta
+./bin/agent-cli release verify     # in a checkout of the beta's tag: verify-trek's check, recorded on the tag
+./bin/agent-cli release gate       # is the beta ready? one line per check
+./bin/agent-cli release promote    # the gh lines that release it as stable; refused until the gate passes
+```
+
+`agent-cli` prints the `gh` lines and never dispatches a release itself (`verify` is the one that
+acts: it runs the check and writes a commit status). The rules are enforced where a release is made,
+in `release.yml`, so a dispatch typed by hand meets them too.
+
+**Nightly.** `nightly.yml` runs at 08:23 UTC on a Linux runner for well under a minute and, most
+days nothing merged, stops there (`script/release-flow.py nightly`). It dispatches
+`<next stable version>-nightly.<date>` only when all of these hold:
+
+- `main`'s head has code the last nightly wasn't built from. A release commit, or the merge that
+  brings one back to `main`, changes only the version and counts as the commit under it; so do
+  commits that touch no app code (`script/live-plan.py`: the docs, the site, the iPhone app).
+- CI passed on that commit (`script/ci-gate.py`, as for any release). Still running or failed: no
+  nightly, and the next day's run takes it.
+- No other release run is queued or going. A release holds two of the account's five macOS runners
+  for most of an hour, and a stable one on `main` pushes its version there.
+- Today's nightly isn't out already.
+
+`gh workflow run nightly.yml` decides now; `-f dry_run=true` says what it would dispatch. A pull
+request that changes the workflow or the scripts it runs gets a dry run of it as a check. With more
+than a hundred commits since the last nightly, the notes are one line with a compare link instead of
+every subject.
+
+**Beta.** One per batch: `./bin/agent-cli release beta` names the next version (`0.4.76-beta.1`,
+then `.2` for a fix to the same batch), says whether CI has passed on `main`'s head and prints the
+dispatch. The beta's tag, `v0.4.76-beta.1`, is `main`'s head with only the version changed
+("Channels" above); that head is the commit the stable release will be built from. A fix found in
+beta merges to `main` like anything else and goes out as the next beta, which starts the gate again.
+
+**Stable.** `./bin/agent-cli release promote` runs the gate below and prints:
+
+- while `main` is still the beta's commit: `gh workflow run release.yml --ref main -f version=0.4.76
+  -f channel=stable`, the release as it always was. Don't push to `main` until it ends.
+- when `main` has moved on (the usual case after a day's soak): two lines. The first makes a branch
+  `release/v0.4.76` at the beta's commit (`gh api repos/dokyit/Trek/git/refs …`), the second
+  dispatches `release.yml` on it. `release.sh` commits `Release v0.4.76` there and tags it, so
+  nothing merged since the beta is in the build, and pushes to `main` meanwhile don't disturb the
+  run. Its last job, **Version back to main**, brings the version to `main`
+  (`script/lib/release-finish.sh back`): a merge commit whose tree is `main`'s with only the version
+  changed (Cargo.toml's line and the workspace's own packages in Cargo.lock, those `main` has added
+  since too), so `main` has the tag in its history and its next release starts from the right
+  version. Then it deletes the branch, once every platform is out. If it can't (someone set another
+  version on `main`), it says so and what to do by hand; the release itself is out by then.
+
+That merge commit, like a release commit, is pushed by the workflow's token, so CI doesn't run on
+it. It doesn't need to: the gates take CI on the commit under it, having proved from the diff that
+only the version differs (`release-finish.sh settled`).
+
+### The beta gate
+
+`release.yml`'s first job has a step **Tested in beta** for a stable release
+(`script/release-flow.py stable-ok <commit> <version>`); `./bin/agent-cli release gate` runs the same
+checks from a terminal. A stable release goes on only when the newest beta of its version was built
+from the commit being released, and:
+
+| Check | Passes when | If it doesn't |
+|---|---|---|
+| `beta` | the tag `v<version>-beta.N` is the newest beta of that version and is only the version bump of a commit | a later beta supersedes this one: promote that |
+| `published` | the beta feed (`beta.json`) carries it for Apple silicon and Windows | its release run hasn't finished, or failed |
+| `ci` | CI passed on that commit | |
+| `live` | a Live run passed on macOS, Windows and Linux, of that commit (every push to `main` starts one) or of the beta's tag | `gh workflow run live.yml --ref v<beta>` (a later push to `main` cancels an earlier one's run) |
+| `verify` | the tag's commit has the status `verify-trek`: success | in a checkout of the tag (`git worktree add ../trek-v<beta> v<beta>`), `./bin/agent-cli release verify` runs `trek-dev check` and records a pass |
+| `soak` | the beta has been out for 24 hours (the feed's `pub_date`; the repository variable `TREK_BETA_SOAK_HOURS` changes it) | wait; the line says how long |
+| `crashes` | PostHog has no `$exception` event whose `crashed_version` is the beta (Trek sends a crash that way at its next launch, from users who allow crash reports) | read the reports, fix, cut the next beta |
+
+The crash check needs a PostHog *personal* API key that can read the project (the project key in the
+app can only add events): the secret `POSTHOG_PERSONAL_API_KEY` for the workflow, and
+`~/.trek-bench/posthog-personal.key` for `agent-cli` (where `agent-cli downloads` reads it), with
+the project id in the variable `TREK_POSTHOG_PROJECT` or `~/.trek-bench/posthog-project`. Without a
+key the check is skipped, its line says so, and the soak is the beta's age alone. It also says how
+many installs ran the beta: no crashes from no installs proves little, and the maintainer's own
+installs count. `./bin/agent-cli release crashes [--version 0.4.76-beta.1]` asks the same of any
+version (the latest stable release by default), to watch a beta while it soaks; a dry run of a stable
+release tries it too, so a key that stopped working is found before a promotion needs it.
+
+A dry run reports what the gate found without enforcing it. **`-f skip_beta_check=true`** releases a
+commit past the gate, for a fix that can't wait a day (`./bin/agent-cli release promote --untested`
+prints that line, from `main`'s head); the run's summary keeps what the gate said. It isn't the way
+to ship a batch.
+
+Tests: `python3 script/tests/release-flow.py` (the next versions, when a nightly goes, each check of
+the gate; git and GitHub are stand-ins) and `bash script/tests/release-finish.sh` (the version
+brought back to a `main` that moved, on throwaway repositories). CI's script tests run both.
+
 ## Publishing
 
 ```sh
@@ -191,7 +294,8 @@ is the sure way to start it (GitHub documents `workflow_dispatch` as a default-b
 
 Inputs: `version`, `channel` (stable, beta or nightly; stable by default), optional `notes` (Markdown, used
 as `--notes`; empty means the commit subjects as usual; the install block is added to the release body
-either way) and `dry_run`. Run it on the branch you release
+either way), `dry_run`, and the two overrides for an emergency fix, `skip_ci_check` and
+`skip_beta_check` ("The beta gate" above). Run it on the branch you release
 from: a stable release commits `Release v<version>` to that branch and pushes it (as the runner's
 `github-actions[bot]`, so CI doesn't run on that commit, and a protected branch would refuse the push
 before anything is published), and a beta or nightly is built from its head. The macOS job and the Windows `build` job run in
@@ -218,7 +322,9 @@ release from wherever the last one stopped:
 - The gate (`ci-passed`) takes CI on the parent for exactly that commit: one parent, the message
   `Release v<version>` for the version asked for, and a diff that touches only Cargo.toml's
   `[workspace.package]` version and the workspace packages' version lines in Cargo.lock
-  (`release-finish.sh is-bump`). Any other commit needs its own CI pass ("The CI gate" below); `skip_ci_check` stays the
+  (`release-finish.sh is-bump`). The same goes for another version's release commit at `main`'s
+  head, and for the merge that brought a release back from its branch: CI on the commit it changes
+  only the version of counts (`release-finish.sh settled`). Any other commit needs its own CI pass ("The CI gate" below); `skip_ci_check` stays the
   emergency override. (The workflow's token pushes that commit, and pushes by it don't start CI.)
 - A GitHub release that already exists is finished, not refused: this platform's archive, signature and
   disk image are uploaded with its entry merged into `stable.json` only if they aren't all there already,
