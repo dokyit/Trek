@@ -283,7 +283,7 @@ impl SettingsView {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(radius::CONTROL + 1.))
+            .rounded(px(radius::CONTROL))
             .overflow_hidden()
             .when(!filled, |el| el.bg(cx.theme().foreground.opacity(0.06)))
             .child(inner)

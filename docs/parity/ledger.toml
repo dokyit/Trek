@@ -1817,10 +1817,22 @@ what = "Agents get the MCP servers set up in Trek"
 macos = "yes"
 windows = "yes"
 linux = "yes"
-live = ["route settings:tools", "wait 300", "reveal mcp-add", "count mcp-add 1", "count mcp-command 1"]
+live = ["route settings:connections", "wait 300", "reveal mcp-add", "count mcp-add 1", "count mcp-command 1"]
 how = { macos = "The server's command, as it is.", windows = "Node won't start a `.cmd`, so for Claude Code and ACP agents a server started through a batch script (npx.cmd) runs under `cmd /c`; when cmd.exe can't carry its arguments (`& | < > ^ %`, a quote, a line break, a space in its folder) and the script is npm's shim (Node's own npx.cmd, a global package's), it goes to Node and the script the shim would run, global npm included. Codex is given the script, which it quotes itself. A batch script of the user's own can't be given such arguments: it's left out, with a notice saying why." }
 code = ["crates/trek-agents/src/lib.rs", "crates/trek-agents/src/acp.rs", "crates/trek-agents/src/mcp_check.rs", "crates/trek-core/src/mcp.rs"]
 tests = ["crates/trek-agents/src/lib.rs", "crates/trek-agents/src/tests_cmd_args.rs"]
+
+[[feature]]
+id = "paper"
+area = "Agents"
+what = "Paper: agents design on Paper Desktop's canvas through its own MCP server, with where it stands in Settings › Connections and a card of the frames a turn drew"
+macos = "yes"
+windows = "yes"
+linux = "yes"
+live = ["route settings:connections", "wait 300", "count paper-status 1"]
+how = { macos = "Found by its bundle id in /Applications or the user's own Applications folder, and opened by that id.", windows = "Found as Paper.exe in the per-user Programs folder, where its installer puts it, and started from there. Whether it's open is read from its server's port, as everywhere. The folder hasn't been checked on a PC with Paper installed: if it's elsewhere, a closed Paper reads as not installed, and an open one still connects.", linux = "Found at /opt/Paper/paper and started from there; open or not is read from the port. Not checked on a machine with Paper installed, as on Windows." }
+code = ["crates/trek-core/src/paper.rs"]
+tests = ["crates/trek-core/src/paper.rs", "crates/trek-app/tests/connections.rs", "crates/trek-app/tests/paper.rs"]
 
 [[feature]]
 id = "lean-requests"
