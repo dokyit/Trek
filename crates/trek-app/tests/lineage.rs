@@ -749,6 +749,123 @@ fn an_agent_starts_a_thread_in_a_worktree_or_another_project() {
     });
 }
 
+/// How many threads `id` started count as at work, as `list_threads` tells its agent.
+fn at_work(trek: &Trek, cx: &TestAppContext, id: &str) -> u64 {
+    trek.read(cx, |ws, _| {
+        ws.list_threads(id)["this_thread"]["working"]
+            .as_u64()
+            .unwrap()
+    })
+}
+
+/// A thread in a worktree of its own that `mock:start-worktree-thread` started with `prompt`:
+/// (the thread that started it, the thread).
+async fn worktree_thread(trek: &Trek, cx: &mut TestAppContext, prompt: &str) -> (String, String) {
+    common::make_repo(trek, cx);
+    let id = trek.send(cx, &format!("mock:start-worktree-thread {prompt}"));
+    trek.wait_done(cx, &id, RunState::Idle).await;
+    let new = started(trek, cx, &id).pop().expect("a thread");
+    (id, new)
+}
+
+fn remove_worktree(trek: &Trek, cx: &TestAppContext, id: &str) {
+    let wt = trek
+        .read(cx, |ws, _| ws.thread(id).and_then(|t| t.worktree.clone()))
+        .expect("a worktree of its own");
+    std::fs::remove_dir_all(&wt.path).expect("remove the worktree");
+}
+
+/// A thread whose worktree folder is gone (its branch merged, the folder cleaned up) can't run
+/// until the user brings the folder back: a message its starter sends it is refused rather than
+/// held for good, and it doesn't count as at work.
+#[test]
+fn a_message_to_a_thread_whose_worktree_is_gone_is_refused() {
+    run(async |cx| {
+        let trek = open(cx);
+        let (id, new) = worktree_thread(&trek, cx, "explain the startup").await;
+        wait_state(&trek, cx, &new, ThreadState::Finished).await;
+        remove_worktree(&trek, cx, &new);
+        let err = trek
+            .update(cx, |ws, cx| {
+                ws.send_to_thread(&id, &new, Some("Stop here: it's merged."), cx)
+            })
+            .unwrap_err();
+        assert!(err.contains("worktree folder is gone"), "{err}");
+        cx.run_until_parked();
+        assert_eq!(state(&trek, cx, &new), ThreadState::Finished);
+        assert_eq!(at_work(&trek, cx, &id), 0);
+        let status = trek.read(cx, |ws, _| ws.thread_status(&id, &new)).unwrap();
+        assert_eq!(status["status"], "finished", "{status}");
+        assert!(
+            status["note"]
+                .as_str()
+                .is_some_and(|n| n.contains("worktree folder is gone")),
+            "{status}"
+        );
+    });
+}
+
+/// The four threads that stayed "working" for a week: each paused at a usage limit, was sent a
+/// message by the thread that started it (kept for the reset), and lost its worktree folder
+/// before the limit reset. At the reset the message can't go (no folder to run in) and is held
+/// with the thread; that isn't work, and it leaves its starter room to start threads.
+#[test]
+fn a_message_held_for_a_missing_worktree_doesnt_keep_its_thread_at_work() {
+    run(async |cx| {
+        let trek = open(cx);
+        let exec = cx.executor();
+        let (start, base) = (exec.now(), trek_core::store::now_ms());
+        trek.update(cx, move |ws, _| {
+            ws.clock = trek_app::workspace::Clock::new(move || {
+                base + (exec.now() - start).as_millis() as i64
+            })
+        });
+        let (id, new) = worktree_thread(&trek, cx, "mock:limit 5s").await;
+        let thread = new.clone();
+        trek.wait(cx, "the limit to pause the thread", |ws| {
+            ws.pause(&thread).is_some() && !ws.turn_running(&thread)
+        })
+        .await;
+        assert_eq!(state(&trek, cx, &new), ThreadState::Paused);
+        let sent = trek
+            .update(cx, |ws, cx| {
+                ws.send_to_thread(&id, &new, Some("Stop here: it's merged."), cx)
+            })
+            .expect("kept for the reset");
+        assert_eq!(sent["status"], "paused", "{sent}");
+        let pause = trek.read(cx, |ws, _| ws.pause(&new).cloned()).unwrap();
+        assert!(pause.resume && pause.queued.len() == 1, "{pause:?}");
+        remove_worktree(&trek, cx, &new);
+        // The reset, and the minute after it.
+        let session = trek
+            .read(cx, |ws, _| {
+                ws.thread(&new).and_then(|t| t.native_id.clone())
+            })
+            .expect("a session");
+        trek_agents::mock::lift_limit(&session);
+        let now = trek.read(cx, |ws, _| ws.now());
+        let wait = (pause.resets_at.unwrap() - now + trek_core::limit::RESUME_GRACE_MS) / 1000;
+        for _ in 0..(wait as u64 + 60).div_ceil(5) {
+            cx.executor()
+                .advance_clock(std::time::Duration::from_secs(5));
+            cx.run_until_parked();
+        }
+        let thread = new.clone();
+        trek.wait(cx, "the pause to end", |ws| ws.pause(&thread).is_none())
+            .await;
+        cx.run_until_parked();
+        // The message is still the thread's, unsent.
+        assert_eq!(trek.read(cx, |ws, _| ws.queued(&new)), 1);
+        assert!(!trek.read(cx, |ws, _| ws.turn_running(&new)));
+        assert_eq!(state(&trek, cx, &new), ThreadState::Finished);
+        assert_eq!(at_work(&trek, cx, &id), 0);
+        trek.update(cx, |ws, cx| {
+            ws.start_agent_thread(&id, &json!({ "prompt": "hi" }), cx)
+        })
+        .expect("room for a thread");
+    });
+}
+
 /// Wake-up blocks about threads it started in `id`'s transcript.
 fn wakes_in(ws: &trek_app::workspace::Workspace, id: &str) -> usize {
     ws.live.get(id).map_or(0, |l| {

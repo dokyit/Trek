@@ -7,9 +7,12 @@ phone's web remote. The site keeps its own page (`site/DESIGN.md`) and shares em
 review, a secret asked for, a turn a quit cut off) wears ember wherever it shows: its dot in the
 sidebar and the Inbox, the composer's waiting pill, its tab's glyph, the approval and question
 cards, the menu bar or tray icon's dot, the phone's Needs you block, badges and Live Activity.
-Ember also fills **Send** and the actions on what needs you: Allow, "Approve and start", Keep all.
-The rest of a first run's main steps (Get started, Download) wear it too. Nothing else is ember,
-and nothing else is orange or amber. A button that starts something new (the phone's New thread)
+Ember also fills **Send** and the actions on what needs you: Allow, "Approve and start", Keep all,
+and the first button of the card over the composer that asks for a system permission a feature
+needs ("Allow Screen Recording"): an agent's work waits on it. The rest of a first run's main
+steps (Get started, Download) wear it too. Nothing else is ember, and nothing else is orange or
+amber: the browser's own prompts (a site's permission, a passkey) are the browser asking, not an
+agent waiting, and wear the accent. A button that starts something new (the phone's New thread)
 is ink, so it never competes with a row that needs the user.
 
 **Every other main button is the theme's accent, and so is a switch that's on.** Commit, Save,
