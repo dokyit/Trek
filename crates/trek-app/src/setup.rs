@@ -407,8 +407,11 @@ pub fn ask_card(ws: &Entity<Workspace>, cx: &App) -> Option<AnyElement> {
         let ws = ws.clone();
         Button::new(SharedString::from(format!("ask-grant-{}", p.key())))
             .small()
-            .when(p == missing[0].0, |b| b.primary())
-            .when(p != missing[0].0, |b| b.outline())
+            // An agent's work waits on it: ember, as the approval card's Allow is.
+            .map(|b| match p == missing[0].0 {
+                true => crate::ui::ember_button(b, cx),
+                false => b.outline(),
+            })
             .label(label)
             .on_click(move |_, _, cx| ws.update(cx, |ws, cx| ws.grant_for_ask(p, cx)))
             .into_any_element()
