@@ -380,6 +380,28 @@ tool-search line 335; Codex's notes with everything on are 4,037 chars (budget 4
 for such a session (in `--settings`, so nothing of the user's changes): the skill isn't listed,
 which costs nothing and takes a line out of its skill list.
 
+## 2026-12-03: computer use answers with what changed
+
+Background computer use was made to need fewer calls (crates/trek-mcp/README.md, "Fewer round
+trips"): `open_app` answers with the window's elements, an action with what it changed, and
+`press` takes a menu item's path. The instructions say so in place of "read again after the window
+changes", and `press` has one more argument. In characters, as the budget test counts them:
+
+| trek-computer (background) | Before | After |
+| --- | ---: | ---: |
+| Instructions | 1,328 | 1,450 |
+| Tool schemas | 7,213 | 7,378 |
+
+"Before" is with the sentence of the section above, which stays first; this adds 122 characters
+after it. About +30 and +40 o200k tokens a request (not re-measured with the tokenizer: the
+characters at this doc's ratio for the same text). The instructions' budget set above (1,460, for
+1,328) would have left 10 characters, so it's raised to the new size plus about 10%: 1,595. The
+tool schemas are inside their budget of 2026-11-09 (7,775), which stands, as does the total for
+everything on (45,000). In front, and on Windows and Linux, nothing changed.
+What it buys, measured with `computer-bench` on Claude Code (Sonnet 5.5, low effort): a turn that
+opens an app, uses a menu, types in a field or fills a form makes 1, 2, 2 and 6 calls where it made
+2, 4, 4 and 9.
+
 ## The budget tests
 
 - `crates/trek-app/src/workspace/prompt_budget.rs` builds the notes with `agent_notes`, the function

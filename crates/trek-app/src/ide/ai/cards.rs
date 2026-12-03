@@ -122,7 +122,7 @@ pub fn approval(
                 .child(
                     Button::new("ai-allow")
                         .xsmall()
-                        .primary()
+                        .map(|b| crate::ui::ember_button(b, cx))
                         .label("Allow")
                         .on_click(respond(Decision::Allow)),
                 ),
@@ -296,7 +296,7 @@ pub fn questions(
                 .child(
                     Button::new("ai-q-send")
                         .xsmall()
-                        .primary()
+                        .map(|b| crate::ui::ember_button(b, cx))
                         .label("Answer")
                         .disabled(!complete)
                         .on_click(move |_, window, cx| submit(window, cx)),
@@ -358,7 +358,7 @@ pub fn plan(
                 .child(
                     Button::new("ai-plan-build")
                         .xsmall()
-                        .primary()
+                        .map(|b| crate::ui::ember_button(b, cx))
                         .label("Approve and start")
                         .on_click(move |_, _, cx| {
                             ws3.update(cx, |ws, cx| ws.approve_plan(&id3, &rid3, cx))

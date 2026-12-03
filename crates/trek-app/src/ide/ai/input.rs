@@ -1160,7 +1160,6 @@ impl Render for AiInput {
                 .items_center()
                 .justify_center()
         };
-        let (ember, hover) = (palette::send(cx), palette::ember_hover(cx));
         let send = if running {
             square("ai-stop")
                 .cursor_pointer()
@@ -1176,19 +1175,26 @@ impl Render for AiInput {
                 .into_any_element()
         } else {
             square("ai-send")
-                .bg(if empty {
-                    theme.foreground.opacity(0.08)
-                } else {
-                    ember
+                .map(|el| {
+                    if empty {
+                        el.bg(theme.foreground.opacity(0.08))
+                    } else {
+                        ui::faced(
+                            el.cursor_pointer(),
+                            "ai-send",
+                            ui::send_faces(cx),
+                            window,
+                            cx,
+                        )
+                    }
                 })
-                .when(!empty, |el| el.cursor_pointer().hover(move |s| s.bg(hover)))
                 .child(
                     Icon::new(IconName::ArrowUp)
                         .size(px(13.))
                         .text_color(if empty {
                             theme.muted_foreground
                         } else {
-                            gpui_kit::white()
+                            palette::on_send(cx)
                         }),
                 )
                 .on_click(

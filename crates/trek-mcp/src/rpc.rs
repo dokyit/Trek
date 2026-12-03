@@ -47,6 +47,10 @@ pub trait ToolSet {
     fn take_tools_changed(&mut self) -> bool {
         false
     }
+    /// Called once a call's answer has been written: what the family still has to do that the
+    /// agent needn't wait for. `waiting` says whether the next request has arrived, which is
+    /// when to leave the rest for after that one's answer.
+    fn after_reply(&mut self, _waiting: &mut dyn FnMut() -> bool) {}
 }
 
 /// The notification that the tool list changed, as a line to write.
@@ -203,13 +207,78 @@ impl Server {
             }
         };
         eprintln!("trek-mcp: tools/call {name}");
-        Ok(match tools.call(name, &args) {
+        let started = std::time::Instant::now();
+        let outcome = tools.call(name, &args);
+        timing::note(tools.family(), name, started.elapsed(), &outcome);
+        Ok(match outcome {
             Ok(content) => json!({ "content": content }),
             Err(message) => {
                 eprintln!("trek-mcp: {name} failed: {message}");
                 json!({ "content": [text(message)], "isError": true })
             }
         })
+    }
+}
+
+/// How long each tool call took, for measuring (`bench/computer-use`): with `TREK_MCP_TIMING`
+/// naming a file, every call adds a line of JSON to it (when it ended, the family and tool, the
+/// milliseconds it took, whether it failed, and how much text and image it answered with).
+/// Nothing of what was asked or answered is written, and without the variable nothing is.
+pub mod timing {
+    use super::ToolResult;
+    use serde_json::{Value, json};
+    use std::io::Write as _;
+    use std::time::Duration;
+
+    pub const ENV: &str = "TREK_MCP_TIMING";
+
+    /// The line for one call.
+    pub fn line(family: &str, tool: &str, took: Duration, outcome: &ToolResult) -> Value {
+        let (mut text, mut image) = (0, 0);
+        match outcome {
+            Ok(content) => {
+                for block in content {
+                    text += block
+                        .get("text")
+                        .and_then(Value::as_str)
+                        .map_or(0, str::len);
+                    image += block
+                        .get("data")
+                        .and_then(Value::as_str)
+                        .map_or(0, str::len);
+                }
+            }
+            Err(message) => text = message.len(),
+        }
+        json!({
+            "family": family,
+            "tool": tool,
+            "ms": (took.as_secs_f64() * 1000.0).round(),
+            "error": outcome.is_err(),
+            "text_bytes": text,
+            "image_base64_bytes": image,
+        })
+    }
+
+    pub fn note(family: &str, tool: &str, took: Duration, outcome: &ToolResult) {
+        let Some(path) = std::env::var_os(ENV).filter(|p| !p.is_empty()) else {
+            return;
+        };
+        let mut line = line(family, tool, took, outcome);
+        line["ended_unix_ms"] = json!(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis() as u64)
+        );
+        line["pid"] = json!(std::process::id());
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+        {
+            // One write a line: several servers can share the file.
+            let _ = file.write_all(format!("{line}\n").as_bytes());
+        }
     }
 }
 
@@ -383,6 +452,32 @@ mod tests {
         .unwrap();
         assert_eq!(r["error"]["code"], METHOD_NOT_FOUND);
         assert_eq!(r["id"], 8);
+    }
+
+    #[test]
+    fn a_timing_line_says_how_long_and_how_much_but_not_what() {
+        let took = std::time::Duration::from_micros(12_400);
+        let answered: ToolResult = Ok(vec![
+            image_png("QUJDRA==".into()),
+            text("Screenshot of a window"),
+        ]);
+        assert_eq!(
+            timing::line("computer", "screenshot", took, &answered),
+            json!({
+                "family": "computer",
+                "tool": "screenshot",
+                "ms": 12.0,
+                "error": false,
+                "text_bytes": 22,
+                "image_base64_bytes": 8,
+            })
+        );
+        let refused: ToolResult = Err("Nothing was done.".into());
+        let line = timing::line("computer", "press", took, &refused);
+        assert_eq!(line["error"], true);
+        assert_eq!(line["text_bytes"], 17);
+        // Nothing asked or answered is in it, only sizes.
+        assert!(!line.to_string().contains("Nothing was done"));
     }
 
     #[test]

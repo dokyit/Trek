@@ -196,12 +196,38 @@ fn colours(palette: &Palette, dark: bool) -> Map<String, Value> {
             set!("tab.active.background", raised);
         }
     }
-    // The accent tints links, selection and what's chosen. The main button (`primary`) keeps
-    // Trek's ember in every theme, as "needs you" does: one colour, one meaning (docs/COLOUR.md).
+    // The accent tints links, selection, what's chosen and the main button (`primary`, which a
+    // switch that's on wears too). Ember is never the kit's: it's "needs you" and Send, drawn by
+    // `palette` (docs/COLOUR.md).
     if let Some(accent) = palette.accent.map(opaque) {
         let rgb = accent >> 8;
         let toward = if dark { 0xFFFFFFFF } else { 0x000000FF };
         let pressed = mix(accent, toward, 0.12);
+        let on = palette.on_accent.map(opaque).unwrap_or_else(|| {
+            let (white, ink) = (0xFFFFFF, 0x111111);
+            if core::contrast(rgb, white) >= core::contrast(rgb, ink) {
+                0xFFFFFFFF
+            } else {
+                0x111111FF
+            }
+        });
+        for key in ["primary.background", "sidebar.primary.background"] {
+            set!(key, accent);
+        }
+        // Focus is told by the same colour: the edge of what has the keyboard.
+        set!("ring", (rgb << 8) | 0xB3);
+        for key in ["primary.foreground", "sidebar.primary.foreground"] {
+            set!(key, on);
+        }
+        // Under the pointer the fill moves away from its ink, so the label reads at least as
+        // well as at rest.
+        let away = if core::contrast(on >> 8, 0xFFFFFF) < core::contrast(on >> 8, 0x000000) {
+            0x000000FF
+        } else {
+            0xFFFFFFFF
+        };
+        set!("primary.hover.background", mix(accent, away, 0.10));
+        set!("primary.active.background", mix(accent, away, 0.18));
         for key in ["progress.bar.background", "drag.border", "link"] {
             set!(key, accent);
         }
@@ -1450,9 +1476,10 @@ mod tests {
             .unwrap();
         let c = colours(&console.dark, true);
         assert_eq!(c["background"], "#0B0D0CFF");
-        // The main button stays Trek's ember; the accent takes links and selection.
-        assert_eq!(c["primary.background"], "#FF7A3D");
-        assert_eq!(c["primary.foreground"], "#1D1A2C");
+        // The accent takes the main button, links and selection; ember is never the kit's.
+        assert_eq!(c["primary.background"], "#6BDB9AFF");
+        assert_eq!(c["primary.foreground"], "#06140CFF");
+        assert_eq!(c["ring"], "#6BDB9AB3");
         assert_eq!(c["link"], "#6BDB9AFF");
         assert_eq!(c["sidebar.background"], "#0E1110FF");
         assert_eq!(c["popover.background"], "#121615FF");
