@@ -2089,12 +2089,36 @@ impl Computer {
 
     /// Wait `time`, keeping the watch on an app just opened meanwhile.
     fn pause(&mut self, time: Duration) {
+        let until = std::time::Instant::now() + time;
         if !self.unsettled.is_empty() {
-            let until = std::time::Instant::now() + time;
             self.keep_watching(&mut || std::time::Instant::now() >= until);
-        } else {
-            sleep(time);
         }
+        // The watches can be over before the time is.
+        sleep(until.saturating_duration_since(std::time::Instant::now()));
+    }
+
+    /// The watches kept for after the reply that have since seen their app come forward,
+    /// watched to the end now: a reply that's still to be written says what the app did, as it
+    /// would have had it come forward a moment sooner. Answers with what's new to say.
+    fn forward_finished(&mut self) -> String {
+        let mut said = String::new();
+        let mut i = 0;
+        while i < self.unsettled.len() {
+            let one = &self.unsettled[i];
+            if one.watch.came == 0 && one.watch.end.is_none() {
+                i += 1;
+                continue;
+            }
+            let mut over = self.unsettled.remove(i);
+            if over.watch.end.is_none() {
+                self.settle_from(&mut over.watch, over.started, over.least);
+            }
+            let now = over.watch.said(&over.app);
+            if now != over.said {
+                said.push_str(&now);
+            }
+        }
+        said
     }
 
     /// `open_app`'s reply: `working` (what was opened and the window worked in) and `order`
@@ -2111,6 +2135,7 @@ impl Computer {
                     // A window with nothing in it yet reads as its own line alone.
                     let steady = body.len() > 1 && last.as_ref() == Some(&body);
                     if !fresh || steady || late {
+                        let order = format!("{order}{}", self.forward_finished());
                         let said = format!("{working}.{order}\n\n{header}\n\n{}", body.join("\n"));
                         self.seen = Some((id, body));
                         return said;
@@ -2119,6 +2144,7 @@ impl Computer {
                 }
                 Err(_) if fresh && !late && self.desktop.has_elements() => {}
                 Err(_) => {
+                    let order = format!("{order}{}", self.forward_finished());
                     return format!(
                         "{working}: read it with elements, or take a screenshot to see it.{order}"
                     );
@@ -2907,7 +2933,7 @@ impl Computer {
             if !(0.0..=10_000.0).contains(&ms) {
                 return Err("ms must be between 0 and 10000".into());
             }
-            std::thread::sleep(Duration::from_millis(ms as u64));
+            self.pause(Duration::from_millis(ms as u64));
             return Ok(vec![text(format!("Waited {} ms.", ms as u64))]);
         }
         let (needle, by_text) = match (opt_str(args, "text"), opt_str(args, "element")) {
@@ -2935,7 +2961,7 @@ impl Computer {
                 // An app too busy to answer has said nothing either way: it's asked again
                 // until the time is up.
                 Err(_) if started.elapsed() < within => {
-                    std::thread::sleep(WAIT_POLL);
+                    self.pause(WAIT_POLL);
                     continue;
                 }
                 Err(e) => return Err(e),
@@ -2982,7 +3008,7 @@ impl Computer {
                     ))
                 };
             }
-            std::thread::sleep(WAIT_POLL);
+            self.pause(WAIT_POLL);
         }
     }
 }
@@ -3460,9 +3486,10 @@ for finding your way.",
     }
 
     fn call(&mut self, name: &str, args: &Value) -> ToolResult {
-        // What the watch on an app just opened saw after `open_app` had answered.
-        let late = std::mem::take(&mut self.late);
         let result = self.dispatch(name, args);
+        // What the watch on an app just opened saw after `open_app` had answered: since the
+        // last reply, or while this call waited.
+        let late = std::mem::take(&mut self.late);
         if late.is_empty() {
             return result;
         }
@@ -6461,6 +6488,31 @@ Much of the window changed. Elements of Safari's window “Docs” (window_id 7)
         );
         let again = c.call("list_windows", &json!({})).unwrap();
         assert_eq!(again.len(), 1);
+    }
+
+    #[test]
+    fn a_wait_keeps_the_watch_on_an_app_just_opened() {
+        let fake = launching_textedit(Recording {
+            jumps_forward: true,
+            comes_after: Some(40),
+            ..behind_the_users()
+        });
+        let mut c = behind(&fake);
+        c.launch_settle = Duration::from_millis(400);
+        reply(c.call("open_app", &json!({"name": "TextEdit"})));
+        assert_eq!(c.unsettled.len(), 1);
+        let put_back = |fake: &Recording| {
+            fake.events()
+                .iter()
+                .any(|e| matches!(e, Event::BringForward(_) | Event::Raise(_)))
+        };
+        assert!(!put_back(&fake));
+        // TextEdit comes forward while the agent waits: it's put back then, not when the wait
+        // is over, and the wait still takes its time.
+        let started = std::time::Instant::now();
+        assert_eq!(reply(c.call("wait", &json!({"ms": 60}))), "Waited 60 ms.");
+        assert!(started.elapsed() >= Duration::from_millis(60));
+        assert!(put_back(&fake), "{:?}", fake.events());
     }
 
     #[test]

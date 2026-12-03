@@ -386,6 +386,7 @@ def run(args: argparse.Namespace) -> int:
     }
     checker = Mcp(mcp_bin)
     opened: list[int] = []
+    timed = False
     try:
         driver.start(build=not args.no_build, size="1280x820", real_agents=True)
         driver.batch([f"project {project}"])
@@ -422,8 +423,11 @@ def run(args: argparse.Namespace) -> int:
                 verified = task.check(checker)
                 if verified and result_at is None:
                     result_at = turn_s
-                calls, offset = read_timing(timing, offset)
-                calls = [c for c in calls if c.get("family") == "computer"]
+                logged, offset = read_timing(timing, offset)
+                # A trek-mcp from before TREK_MCP_TIMING logs nothing: its calls are unknown,
+                # which isn't none.
+                timed = timed or bool(logged)
+                calls = [c for c in logged if c.get("family") == "computer"]
                 one = {
                     "turn_s": round(turn_s, 2),
                     "result_s": round(result_at, 2) if result_at is not None else None,
@@ -436,6 +440,9 @@ def run(args: argparse.Namespace) -> int:
                     ],
                     "tool_s": round(sum(c.get("ms", 0) for c in calls) / 1000, 2),
                 }
+                # Before anything below can fail: what this run opened is this run's to quit.
+                mine = pids_of(task.app_suffix)
+                opened.extend(mine)
                 runs.append(one)
                 print(
                     f"{key} run {n + 1}: {one['turn_s']} s turn, result at {one['result_s']} s, "
@@ -443,8 +450,6 @@ def run(args: argparse.Namespace) -> int:
                     + " ".join(f"{c['tool']}:{int(c['ms'])}@{c['at_s']}" for c in one["calls"]),
                     file=sys.stderr,
                 )
-                mine = pids_of(task.app_suffix)
-                opened.extend(mine)
                 quit_pids(mine)
                 if failed:
                     break
@@ -455,9 +460,11 @@ def run(args: argparse.Namespace) -> int:
                 "verified": len(good),
                 "median_turn_s": median([r["turn_s"] for r in good]),
                 "median_result_s": median([r["result_s"] for r in good]),
-                "median_calls": median([float(len(r["calls"])) for r in good]),
-                "median_tool_s": median([r["tool_s"] for r in good]),
+                "median_calls": median([float(len(r["calls"])) for r in good]) if timed else None,
+                "median_tool_s": median([r["tool_s"] for r in good]) if timed else None,
             }
+        if not timed:
+            print("computer-bench: this trek-mcp logged no tool calls (it's from before TREK_MCP_TIMING), so calls and time in tools are unknown", file=sys.stderr)
     finally:
         checker.close()
         for suffix in (CALCULATOR, SYSTEM_SETTINGS, BENCH_FORM):
@@ -486,7 +493,11 @@ def report(args: argparse.Namespace) -> int:
         row = [title]
         for r in results:
             t = r["tasks"].get(key)
-            row.append("–" if not t else f"{cell(t['median_turn_s'])} ({t['verified']}/{len(t['runs'])} verified, {t['median_calls'] or 0:.0f} calls, {cell(t['median_tool_s'])} in tools)")
+            if not t:
+                row.append("–")
+                continue
+            calls = "calls not logged" if t["median_calls"] is None else f"{t['median_calls']:.0f} calls, {cell(t['median_tool_s'])} in tools"
+            row.append(f"{cell(t['median_turn_s'])} ({t['verified']}/{len(t['runs'])} verified, {calls})")
         row += [cell(REPORTED[key].get(n)) for n in names]
         lines.append("| " + " | ".join(row) + " |")
     print("\n".join(lines))
@@ -504,11 +515,11 @@ def probe(args: argparse.Namespace) -> int:
     folder = Path(tempfile.mkdtemp(prefix="trek-computer-bench-"))
     form_app = build_form(folder)
     calculator = Calculator(folder)
-    busy = [name for name, suffix in (("Calculator", CALCULATOR),) if pids_of(suffix)]
+    busy = [name for name, suffix in (("Calculator", CALCULATOR), ("Bench Form", BENCH_FORM)) if pids_of(suffix)]
     if busy:
         raise SystemExit(f"computer-bench: {busy[0]} is already open (it may be in use); close it first")
-    calculator.basic()
-    mcp = Mcp(mcp_bin)
+    mcp: Optional[Mcp] = None
+    sizes: dict[str, int] = {}
     rows: list[dict[str, Any]] = []
 
     def call(tool: str, **a: Any) -> str:
@@ -523,6 +534,8 @@ def probe(args: argparse.Namespace) -> int:
         return found.group(1) if found else None
 
     try:
+        calculator.basic()
+        mcp = Mcp(mcp_bin)
         tools = mcp.tools()
         sizes = {"instructions_chars": len(mcp.instructions()), "tools_json_chars": sum(len(json.dumps(t, separators=(",", ":"))) for t in tools)}
         seen = call("open_app", name="Calculator")
@@ -554,7 +567,9 @@ def probe(args: argparse.Namespace) -> int:
                 call("press", ref=r)
         call("elements")
     finally:
-        mcp.close()
+        if mcp:
+            mcp.close()
+        # Neither was open when this began, so what's open now is this probe's.
         quit_pids(pids_of(CALCULATOR) + pids_of(BENCH_FORM))
         calculator.put_back()
     print(json.dumps({"trek_mcp": str(mcp_bin), **sizes, "total_ms": sum(r["ms"] for r in rows), "calls": rows}, indent=2))

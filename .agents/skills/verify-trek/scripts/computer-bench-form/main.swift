@@ -62,8 +62,15 @@ final class Form: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSWindow
         write()
     }
 
-    func controlTextDidChange(_ note: Notification) { write() }
-    @objc func changed() { write() }
+    func controlTextDidChange(_ note: Notification) { edited() }
+    @objc func changed() { edited() }
+
+    /// A form changed after it was sent isn't the one that was sent.
+    func edited() {
+        submitted = false
+        status.stringValue = "Not submitted"
+        write()
+    }
 
     @objc func send() {
         submitted = true

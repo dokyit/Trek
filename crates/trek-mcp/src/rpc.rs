@@ -276,7 +276,8 @@ pub mod timing {
             .append(true)
             .open(path)
         {
-            let _ = writeln!(file, "{line}");
+            // One write a line: several servers can share the file.
+            let _ = file.write_all(format!("{line}\n").as_bytes());
         }
     }
 }
