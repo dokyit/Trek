@@ -175,7 +175,9 @@ app can only add events): the secret `POSTHOG_PERSONAL_API_KEY` for the workflow
 the project id in the variable `TREK_POSTHOG_PROJECT` or `~/.trek-bench/posthog-project`. Without a
 key the check is skipped, its line says so, and the soak is the beta's age alone. It also says how
 many installs ran the beta: no crashes from no installs proves little, and the maintainer's own
-installs count.
+installs count. `./bin/agent-cli release crashes [--version 0.4.76-beta.1]` asks the same of any
+version (the latest stable release by default), to watch a beta while it soaks; a dry run of a stable
+release tries it too, so a key that stopped working is found before a promotion needs it.
 
 A dry run reports what the gate found without enforcing it. **`-f skip_beta_check=true`** releases a
 commit past the gate, for a fix that can't wait a day (`./bin/agent-cli release promote --untested`

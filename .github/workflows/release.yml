@@ -224,6 +224,13 @@ jobs:
           if [[ $ready == 0 ]]; then exit 0; fi
           if [[ $DRY_RUN == true || $SKIP == true ]]; then
             echo "Not enforced: dry run ($DRY_RUN), skip_beta_check ($SKIP)."
+            if [[ $DRY_RUN == true ]]; then
+              # A gate that stopped before its crash check (no beta yet) hasn't tried the PostHog
+              # key: a dry run tries it on the latest stable release, so a key that doesn't work
+              # is found here and not at the promotion.
+              echo "The crash check, tried on the latest stable release:"
+              python3 script/release-flow.py crashes | tee -a "$GITHUB_STEP_SUMMARY" || true
+            fi
             exit 0
           fi
           echo "::error::${VERSION#v} hasn't passed as a beta on this commit (above). Cut a beta and promote it once it has (./bin/agent-cli release beta, then release promote), or run again with skip_beta_check for an emergency fix."

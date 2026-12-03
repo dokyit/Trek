@@ -209,6 +209,16 @@ class Gate(unittest.TestCase):
         self.assertTrue(found['ready'])
         self.assertIsNone(found['checks'][-1]['ok'])
 
+    def test_the_crash_check_alone(self):
+        repo = Fake()
+        self.assertEqual(flow.crash_check(repo, '0.4.75'), (True, 'no crash reports from the 4 installs that ran 0.4.75 (PostHog asked)'))
+        repo.crash = (3, 2, 4)
+        ok, why = flow.crash_check(repo, '0.4.75')
+        self.assertFalse(ok)
+        self.assertIn('3 crash reports from 2 of the 4 installs', why)
+        repo.crash = 'PostHog answered 401'
+        self.assertIsNone(flow.crash_check(repo, '0.4.75')[0])
+
     def test_feed_still_on_the_last_beta(self):
         repo = Fake()
         repo.feeds['beta']['version'] = '0.4.70-beta.1'

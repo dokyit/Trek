@@ -25,6 +25,10 @@
           soak       it has been out for TREK_BETA_SOAK_HOURS (default 24)
           crashes    PostHog has no `$exception` event whose crashed_version is this beta
                      (skipped, and said so, without a personal API key)
+    python3 script/release-flow.py crashes [VERSION] [--json]
+        The gate's crash check alone, of any version (default: the latest stable release): how
+        many crash reports PostHog has for it, from how many of the installs that ran it. Exit 0
+        with none, 1 with some, 2 when PostHog couldn't be asked.
     python3 script/release-flow.py stable-ok COMMIT VERSION [--json]
         For the release workflow: may COMMIT be released as stable VERSION? Only when the newest
         beta of VERSION was built from COMMIT's code and passes the gate above.
@@ -356,15 +360,20 @@ def gate(repo, beta=None, now=None, soak_hours=None, resuming=False):
     else:
         check('soak', False, f"{beta} isn't out yet")
 
-    found = repo.crashes(beta)
-    if isinstance(found, str):
-        check('crashes', None, f'not asked: {found}. The soak is its age alone')
-    elif found[0]:
-        check('crashes', False, f'{found[0]} crash reports from {found[1]} of the {found[2]} installs that ran {beta} '
-                                f"(PostHog: event $exception, crashed_version {beta})")
-    else:
-        check('crashes', True, f'no crash reports from the {found[2]} installs that ran {beta}')
+    ok, why = crash_check(repo, beta)
+    check('crashes', ok, why + ('' if ok is not None else '. The soak is its age alone'))
     return done()
+
+
+def crash_check(repo, version):
+    """(ok, why) of the crash reports PostHog has for <version>; ok is None when it couldn't be asked."""
+    found = repo.crashes(version)
+    if isinstance(found, str):
+        return None, f'not asked: {found}'
+    if found[0]:
+        return False, (f'{found[0]} crash reports from {found[1]} of the {found[2]} installs that ran {version} '
+                       f'(PostHog: event $exception, crashed_version {version})')
+    return True, f'no crash reports from the {found[2]} installs that ran {version} (PostHog asked)'
 
 
 def stable_ok(repo, commit, version, **kw):
@@ -415,6 +424,12 @@ def main(argv):
         else:
             print('\n'.join(said))
         return 0
+    if args[0] == 'crashes' and len(args) <= 2:
+        version = args[1].lstrip('v') if len(args) == 2 else '{}.{}.{}'.format(*stable_versions(repo.refs())[-1])
+        ok, why = crash_check(repo, version)
+        print(json.dumps({'version': version, 'ok': ok, 'why': why}) if as_json
+              else f"{ {True: 'ok  ', False: 'NO  ', None: '--  '}[ok] }{'crashes':<10} {version}: {why}")
+        return {True: 0, False: 1, None: 2}[ok]
     if args[0] == 'gate' and len(args) <= 2:
         found = gate(repo, args[1] if len(args) == 2 else None)
     elif args[0] == 'stable-ok' and len(args) == 3:

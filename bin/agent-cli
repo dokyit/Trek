@@ -699,6 +699,15 @@ def release_gate(a):
     return {"action": "gate", **found, "_text": flow.show(found)}
 
 
+def release_crashes(a):
+    """Crash reports PostHog has for a version (default: the latest stable release): the gate's crash check alone."""
+    flow, repo = release_flow()
+    version = (a.version or "{}.{}.{}".format(*flow.stable_versions(repo.refs())[-1])).lstrip("v")
+    ok, why = flow.crash_check(repo, version)
+    mark = {True: "ok  ", False: "NO  ", None: "--  "}[ok]
+    return {"action": "crashes", "version": version, "ok": ok, "why": why, "_text": [f"{mark}crashes    {version}: {why}"]}
+
+
 def release_promote(a):
     """The lines that release a beta's commit as stable; refused until the gate passes."""
     flow, repo = release_flow()
@@ -773,7 +782,8 @@ def cmd_release(a):
         if OFFLINE and action != "verify":
             return {"action": action, "offline": True, "_text": [f"offline: release {action} reads GitHub"]}
         try:
-            return {"beta": release_beta, "gate": release_gate, "promote": release_promote, "verify": release_verify}[action](a)
+            return {"beta": release_beta, "gate": release_gate, "promote": release_promote, "verify": release_verify,
+                    "crashes": release_crashes}[action](a)
         except (subprocess.CalledProcessError, RuntimeError) as e:
             raise CliError(f"release {action}: {e}")
     tag = latest_tag()
@@ -2278,10 +2288,11 @@ def build_parser():
     s = add("release", cmd_release, epilog="Prints the gh lines; never dispatches a release. No action: the state of each channel. "
             "Examples: agent-cli release beta; agent-cli release gate; agent-cli release promote; "
             "agent-cli release verify --dry-run. The flow: docs/RELEASING.md, \"Nightly, beta, then stable\".")
-    s.add_argument("action", nargs="?", choices=["beta", "verify", "gate", "promote"],
+    s.add_argument("action", nargs="?", choices=["beta", "verify", "gate", "promote", "crashes"],
                    help="beta: the line that cuts the next beta of main. verify: run verify-trek's check in this checkout of the "
                         "beta's tag and record a pass on the tag. gate: is the beta ready for stable. promote: the lines that "
-                        "release the beta's commit as stable (refused until the gate passes)")
+                        "release the beta's commit as stable (refused until the gate passes). crashes: the crash reports PostHog has "
+                        "for --version (default: the latest stable release)")
     s.add_argument("--version", help="the beta (0.4.76-beta.2); default: the next one for beta, the newest for the rest")
     s.add_argument("--untested", action="store_true", help="promote: past a gate that hasn't passed (an emergency fix only)")
     s.add_argument("--dry-run", action="store_true", help="verify: say what it would run and record")
