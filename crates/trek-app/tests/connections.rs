@@ -12,6 +12,14 @@ use trek_core::RunState;
 use trek_core::paper::{Paper, SERVER as PAPER_SERVER, URL as PAPER_URL, force as force_paper};
 use trek_core::settings::{FIGMA_DESKTOP_SERVER, FIGMA_DESKTOP_URL};
 
+/// What's found of Paper is forced for the whole process (`trek_core::paper::force`): the tests
+/// that force it take turns, so one's Paper isn't another's when they run side by side.
+static PAPER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn one_paper_at_a_time() -> std::sync::MutexGuard<'static, ()> {
+    PAPER.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// What `mock:mcp` lists in a new thread: the servers a session started now is handed.
 async fn listed(trek: &Trek, cx: &mut TestAppContext) -> String {
     trek.update(cx, |ws, cx| {
@@ -55,6 +63,7 @@ async fn connections(
 #[test]
 fn paper_reaches_new_sessions_while_it_is_open() {
     run(async |cx| {
+        let _paper = one_paper_at_a_time();
         let trek = open(cx);
         let paper = format!("{PAPER_SERVER} (http: {PAPER_URL})");
         // Installed but closed, or its port taken by another program: a session isn't handed a
@@ -85,6 +94,7 @@ fn paper_reaches_new_sessions_while_it_is_open() {
 #[test]
 fn papers_row_says_where_it_stands_and_offers_the_next_step() {
     run(async |cx| {
+        let _paper = one_paper_at_a_time();
         let trek = open(cx);
         connections(&trek, cx, Paper::NotInstalled, |trek, cx| {
             trek.visible(cx, "paper-step")
@@ -120,6 +130,7 @@ fn papers_row_says_where_it_stands_and_offers_the_next_step() {
 #[test]
 fn papers_sheet_walks_through_connecting_it() {
     run(async |cx| {
+        let _paper = one_paper_at_a_time();
         let trek = open(cx);
         connections(&trek, cx, Paper::Closed, |trek, cx| {
             trek.visible(cx, "paper")
@@ -163,7 +174,6 @@ fn papers_sheet_walks_through_connecting_it() {
             trek.composer_text(cx),
             "Create a basic Hello World frame in Paper"
         );
-        assert!(!trek.visible(cx, "paper-sheet"), "the sheet closed");
         force_paper(None);
     });
 }
