@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>https://trekdesktop.com/</loc><lastmod>2026-11-22</lastmod></url>
+  <url><loc>https://trekdesktop.com/</loc><lastmod>2026-12-04</lastmod></url>
+  <url><loc>https://trekdesktop.com/compare/claude-desktop/</loc><lastmod>2026-12-04</lastmod></url>
+  <url><loc>https://trekdesktop.com/compare/codex-app/</loc><lastmod>2026-12-04</lastmod></url>
+  <url><loc>https://trekdesktop.com/compare/t3-code/</loc><lastmod>2026-12-04</lastmod></url>
+  <url><loc>https://trekdesktop.com/compare/conductor/</loc><lastmod>2026-12-04</lastmod></url>
   <url><loc>https://trekdesktop.com/privacy/</loc><lastmod>2026-11-22</lastmod></url>
   <url><loc>https://trekdesktop.com/terms/</loc><lastmod>2026-11-22</lastmod></url>
   <url><loc>https://trekdesktop.com/blog/</loc><lastmod>2026-11-28</lastmod></url>

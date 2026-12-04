@@ -1,0 +1,31 @@
+# The home and compare pages
+
+`build.py` writes `site/index.html` and `site/compare/<slug>/index.html`. Then stamp the links:
+
+```sh
+python3 script/site/ask/build.py && python3 script/site/stamp.py site
+```
+
+- The home page's questions, answers and section layout are in `build.py` (`QA`, `sections()`);
+  the FAQPage markup is made from the same `QA`, so it always says what the page says.
+- Each compare page is `content/compare-<slug>.md`: front matter, an "At a glance" table, then
+  sections. Facts about the other product come from its own pages, listed under "Sources";
+  facts about Trek go no further than the README.
+- `data.json` holds the full feature list ("Everything Trek does") and the system icons.
+- `spots-b.json` is where the explorable window's rows are after Allow.
+
+## Where the captures come from
+
+All of `site/assets/img/ask/` are real captures of Trek's isolated test app, never drawn or edited:
+
+- `w-a-*`, `w-b-*` (the explorable window, before and after Allow), `approval`, `review`,
+  `subagents`, `pr`, `terminal`: masters from `script/site/masters.sh`, taken for the round-2 site directions (December 2026),
+  cropped and saved at 2x with half-size `@1x` copies, Paper and Night.
+  Two were cut tighter from the same files with `dwebp`/`cwebp`: `approval` to 2520x424 from x 0,
+  y 34 (no line cut at the top or bottom edge, no empty right margin), `subagents` to 1788x604
+  from the top (drops the bottom row).
+- `worktree-paper.webp`, `worktree-night.webp` (and `@1x`): the "New thread runs in" menu, from the
+  isolated app (`trek-dev start`, a demo Git project with three changed files, `control type x`,
+  `control key "backspace shift-enter shift-enter shift-enter shift-enter shift-enter"` so the empty
+  draft is tall enough that nothing sits under the menu, `control click env-place`, then
+  `screenshot main` in each theme), cut 506x268 at (1014, 500); see `worktree-origin.json`.

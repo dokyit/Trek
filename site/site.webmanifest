@@ -4,8 +4,8 @@
   "description": "Every agent. One trail. A free, open-source desktop app for Mac, Windows and Linux that runs your coding agents side by side.",
   "start_url": "/",
   "display": "browser",
-  "background_color": "#F2EFF6",
-  "theme_color": "#F2EFF6",
+  "background_color": "#F4F6FA",
+  "theme_color": "#F4F6FA",
   "icons": [
     {
       "src": "/assets/img/icon-192.png?v=85d71c70",

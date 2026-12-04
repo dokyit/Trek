@@ -1,39 +1,44 @@
 # trekdesktop.com
 
-Trek's website: one page, a privacy page, a short terms page and a not-found page. Plain HTML, CSS and a little
-JavaScript. There is no framework and no build step; the folder is served as it is.
+Trek's website: the home page, four compare pages, a blog, a privacy page, a short terms page and a
+not-found page. Plain HTML, CSS and a little JavaScript. There is no framework and nothing to build
+before serving; the folder is served as it is.
 
 ```
 site/
-  index.html            the page, "One line": one ink line runs the whole page from the desk under
-                        Trek's window to the download, through a field of characters at the top and
-                        the bottom; its ember dot is the thread that needs you, reaching the phone
-                        on the way; everything Trek does, a private-by-default box, one download
-                        selector and a compact return to it
+  index.html            the page, "Ask": the page is a Trek thread. The visitor's question
+                        ("Can I run Claude Code and Codex side by side?") is the prompt, the headline
+                        is the answer, and the download card is the one Inbox item waiting on the
+                        visitor; it turns to "You said yes" after a download or a copied command.
+                        The sidebar lists the questions the page answers, each answered below with a
+                        real capture. The questions and answers are also its FAQPage markup.
+  compare/<slug>/       Trek beside Claude desktop, the Codex app, T3 Code and Conductor, with the
+                        sources each fact came from
+  index.html and compare/ are written by script/site/ask/build.py from one set of words
+                        (script/site/ask/content/*.md for the compare pages). Edit there, build,
+                        then stamp; never edit the output by hand.
+  blog/                 the weekly posts (script/site/blog makes them)
   privacy/index.html    docs/PRIVACY.md in plain words, and what this site itself does
   terms/index.html      the licence and terms of use in plain words (what Apache-2.0 already says)
   remote/               the web remote: Trek's remote for a phone's browser (an Android phone first of
                         all), which pairs from Trek's QR code and talks to Trek on the user's computer
                         over WebTransport. A web app of its own; docs/MOBILE.md, "The web remote"
   404.html
-  assets/home/          the home page's own files: home.css (its styles), home.js (the line, the
-                        dot, the phones coming together), field.js (the character field and its
-                        ripples), inbox.css and inbox.js (Trek's window, redrawn so it can act),
-                        dl.js (the download for the visitor's computer, from GitHub's API)
-  assets/home/page.css  the privacy, terms and not-found pages' reading column, on top of home.css
-  assets/home/page.js   their bar and the line down the column (the ember dot as far as you have
-                        read); they use field.js for the band of characters at their top
+  assets/ask/           every page's files (home, compare, blog, privacy, terms, not found): ask.css (all their styles, Paper by day
+                        and Night after dark), pre.js (before the first paint: script is on, the
+                        visitor's system, a phone, and whether the opening plays), ask.js (the
+                        download card, the explorable window, the sidebar's marker, the opening and
+                        the motion, with the Web Animations API)
+  assets/img/ask/       the real captures those pages show, Paper and Night, at 2x with half-size
+                        copies (@1x); where each came from is in script/site/ask/README.md
   assets/fonts/         Bricolage Grotesque, Hanken Grotesk and JetBrains Mono, with their OFL licences
-  assets/img/           mark.svg (the shipping mark, the only copy of its shape), home/paper.webp
-                        (the page's paper), features/ (the iPhone app's captures), icons, the
-                        share image
+  assets/img/           mark.svg (the shipping mark, the only copy of its shape), icons, the share
+                        image
   _headers  _redirects  Cloudflare Pages: security headers, caching, short addresses
-  robots.txt  sitemap.xml  site.webmanifest  favicon.ico  favicon.svg  apple-touch-icon.png
-  DESIGN.md             the design record: colours, type, layout, components, the rules, and
-                        where each thing comes from
+  robots.txt  sitemap.xml  site.webmanifest  favicon.ico  favicon.svg  apple-touch-icon.png  llms.txt
+  DESIGN.md             the design record
   PRODUCT.md            who the site is for and what it has to say
-  .impeccable/          the design tool's notes: the direction for the home page (surfaces/),
-                        the design record as data (design.json), review screenshots (review/)
+  .impeccable/          the design tool's notes
 ```
 
 ## Preview it
@@ -51,18 +56,27 @@ Any static server will do for the rest. Addresses in the pages start at `/`, so 
 root; opening `index.html` from the disk won't find its styles. `_headers` and `_redirects` only
 take effect on Cloudflare.
 
-Three views are worth a look before a change goes out:
+Four views are worth a look before a change goes out:
+
+- **The opening.** On a first visit to the home page in a session, the first exchange plays as a
+  live Trek thread: the composer types the question and sends it, the agent works ("Breaking
+  trail…"), the answer streams in, the download arrives in the Inbox, then "Show me." brings the
+  window up (on a phone it ends on the card). The window is painted faintly behind it from the
+  first frame (so it is the page's largest paint at once) and brightens and rises into place. Every
+  box is laid out from the first paint and only opacity and transform move, so nothing shifts.
+  Colour transitions sit on hover states only, so a change of system theme mid-play repaints at once. Any click, key, scroll or touch ends it. Reduce
+  Motion, crawlers, a link to a section and a return in the same session get the page at once; so
+  does a page whose script never arrives, after 2.6 s. To see it again, open a new tab or clear the
+  `trek-opening` key from session storage.
 
 - **Paper and Night.** The page follows the system's light or dark setting and has no switch of
   its own. Change the system setting, or the browser's emulation of it, to see the other theme.
 - **Without the script, and with Reduce Motion on.** Nothing is hidden waiting for the script:
-  the window lies flat, every section is there, and each loop stays a still picture (its poster). Every download link leads to the latest release. The page must say the
-  same things in both.
-- **On a phone, under 720 px, in Safari itself** (the iOS Simulator will do; a desktop browser's
-  phone mode is not enough). The first screen's window is the same screen on its stand as on a
-  desktop, smaller: sidebar left, thread right, one shape (760 to 476). The two phones are upright
-  and in an iPhone's proportions.
-- **Pictures in their own proportions.** `home.css` says `img { height: auto }`: an `img` with
+  every section is there, the window is one still capture, and the download card's systems still
+  switch (they are radio buttons). Every download link leads to the latest release.
+- **On a phone, under 720 px.** The sidebar becomes a bar with the waiting download in it, and the
+  card's main action sends the page to a computer; the installers stay under it, quieter.
+- **Pictures in their own proportions.** `ask.css` says `img { height: auto }`: an `img` with
   `width` and `height` attributes is otherwise drawn at the attribute's height whatever its width,
   and stretched. `script/site/test/pictures.test.mjs` checks every image on every page, in Node
   and in a browser at five widths.
@@ -98,15 +112,12 @@ the API doesn't answer, every link leads to the latest release page.
 
 These places say a state in words, and should be read again when it changes:
 
-- `index.html`, the download list: the first launch. Today the Mac build is signed but not
-  notarized and the Windows build has no code signature. Change the words the day that changes,
-  and not before.
-- `index.html`, the iPhone row of the download list: the iPhone app is built from source. Change
-  it when it is in TestFlight or the App Store.
-- `index.html`, the download list, the page's description and its structured data: the systems
-  Trek needs (macOS 13 or later, Windows 11, iOS 26).
-- `assets/home/dl.js`: the names of a release's files (`BUILDS`); Linux is a preview, and the page
-  says so in the download list and the feature list.
+- `script/site/ask/build.py`, the download card (`panes()`): the first launch. Today the Mac build
+  is signed but not notarized and the Windows build has no code signature. Change the words the day
+  that changes, and not before.
+- `build.py`, the card, the page's description and its structured data: the systems Trek needs
+  (macOS 13 or later, Windows 11), and Linux as a preview, which the hero and the closing say too.
+- `assets/ask/ask.js`: the names of a release's files (`BUILDS`), which the card's buttons point at.
 
 ## Type
 
@@ -135,29 +146,21 @@ staged in a line beside each picture.
 
 | File in `assets/img/` | What it is | How it is shown |
 |---|---|---|
-| `features/iphone-poster.webp`, `features/iphone-night.webp` | The iPhone app answering an approval for `./migrate`, Paper and Night, 590 by 1276 px | The front phone in "Walk away", at its own pixels (295 points) |
-| `features/iphone-threads-paper.webp`, `features/iphone-threads-night.webp` | The iPhone app's Threads list, Paper and Night | The phone behind it |
-| `home/paper.webp` | A 512 px seamless paper tile, written by `script/site/make_paper.py` | Under the whole home page, soft-light |
+| `ask/*` | The app's real captures, Paper and Night, 2x with half-size `@1x` copies; where each came from is in `script/site/ask/README.md` | The home and compare pages |
 | `og.jpg` | The share image, 1200 by 630 px: the headline over the character field, one line ending in the ember dot, drawn from the page itself by `script/site/make_og.mjs` | In link previews |
 | `mark.svg`, the icons, `favicon.*`, `apple-touch-icon.png` | The shipping mark. `mark.svg` is the only copy of its shape; `script/site/make_icons.py` draws the icons from it | The bar, the footer, the browser and the web manifest |
 
-**Trek's window on the home page is redrawn**, in HTML (`assets/home/inbox.*`), so it can show one
-thread stop, rise to the top and be answered; its threads are staged and the page says it is
-redrawn. Its colours and type follow the real app's Paper and Night captures.
+**Trek's window on the home page** is real captures, one per state, with places in it that answer
+a click (`tw()` in `build.py`). On a phone it shows one part of the window at the app's own size,
+scrolled sideways, rather than the whole window shrunk. Keep a picture's name when replacing it and
+run `script/site/stamp.py`, which gives its links a new address.
 
-**The iPhone pictures** come from the iPhone app's demo mode (`-TrekDemo YES`, see
-`ios/README.md`) through `xcrun simctl io … screenshot` (`iphone_masters.sh`). Each has its origin
-in a `.json` file of the same name beside it. Keep a picture's name when replacing it and run
-`script/site/stamp.py`, which gives its links a new address.
-
-**The drawings** (the laptop with Trek's notification beside Native, the computer and phone in the
-privacy box) are inline SVG in `index.html`, ink lines on the page's paper with one ember part, and
-move by CSS alone.
-
-The privacy, terms and not-found pages are in the same system: home.css for the tokens, type,
-paper, bar and footer, page.css for a reading column of at most 68 characters, a short band of the
-character field at their top, and the line down the column's left with the ember dot as far as you
-have read. Privacy has a contents list; every heading has an id to link to.
+**The reading pages** (the blog, privacy, terms and the missing page) are the same thread as the
+home page, drawn by `build.py`: the visitor's question as a bubble, the page's title and lede, one
+reading column of at most 68 characters (`.prose` in `ask.css`), the page's sections in the
+sidebar, and the closing band with the download. Privacy and terms are written in
+`script/site/ask/content/privacy.html` and `terms.html` (a JSON line, then the body); blog posts in
+`script/site/blog/posts/`. Every heading has an id to link to.
 
 The earlier home page's photographs, illustrations and themes loop, and the scripts that made
 them, are gone. `masters.sh`, `site_assets.sh` and `feature_media.sh` stay for captures of the
@@ -169,10 +172,9 @@ app.
 
 - Headlines at a weight of 500 to 700, never light. No italics, no bold lead-ins, no two-tone
   headlines, no pill or label above a heading.
-- One line, one ember dot. The line is drawn to the dot and no further; scrolled to the end, it
-  is whole and the dot rests at Download. Ember is the dot, the one button and the drawings' one
-  part that needs you.
-- Pictures of the iPhone app are real captures; the window on the desk is redrawn and says so.
+- Ember is for what needs the visitor and nothing else: the waiting download card, its button and
+  the sidebar's waiting row. Work in progress is blue, done is green.
+- Every picture of the app is a real capture, never redrawn.
 - The mark is never scenery: it is in the bar and the footer only.
 - Nothing outdoors: no hills, trails or mountains anywhere on the page.
 - The page reads whole without its script and with Reduce Motion on.
@@ -182,5 +184,6 @@ app.
 
 Every claim on the home page is true today and stays within what this repository's `README.md`
 says. The privacy page follows `docs/PRIVACY.md`. No testimonials, no logos of other companies on the home page (the web remote shows the agents'
-own marks, as the app does, with the trademark note in `NOTICE`), no competitors' names, and
-nothing that isn't shipped.
+own marks, as the app does, with the trademark note in `NOTICE`). Other apps are named only on
+the compare pages and in the home page's links to them, with facts from their own pages and the
+sources listed. Nothing that isn't shipped.
