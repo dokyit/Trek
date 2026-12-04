@@ -31,7 +31,7 @@
 <link rel="manifest" href="/site.webmanifest?v=02e339f4">
 <link rel="preload" href="/assets/fonts/BricolageGrotesque.woff2?v=a79fdb52" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/HankenGrotesk.woff2?v=e9201edd" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/ask/ask.css?v=b2670ff3">
+<link rel="stylesheet" href="/assets/ask/ask.css?v=30a5e8b5">
 <script src="/assets/ask/pre.js?v=f7523556"></script>
 <script src="/assets/ask/ask.js?v=7e75b792" defer></script>
 <script type="application/ld+json">
@@ -87,7 +87,7 @@
       "name": "Can I run Claude Code and Codex side by side?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Yes. In one window, with one inbox. Trek is a free, open-source desktop app for Mac, Windows and Linux. Each thread has its own agent and model, and two threads can sit side by side."
+        "text": "Yes. In one window, with one inbox. Trek is a free, open-source desktop app for Mac, Windows and Linux (a preview). Each thread has its own agent and model, and two threads can sit side by side."
       }
     },
     {
@@ -95,7 +95,7 @@
       "name": "How does the Inbox work?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "One inbox. What needs you is on top. Every thread from every agent sits in one sidebar. A thread that waits on an approval, a question or a plan goes to the top, with the reason in words. Answer it from the keyboard."
+        "text": "One inbox. What needs you is on top. Every thread from every agent sits in one sidebar. A thread that waits on an approval, a question or a plan goes to the top, with the reason in words."
       }
     },
     {
@@ -119,7 +119,7 @@
       "name": "Can each agent work in its own git worktree?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Yes. Give each thread its own. On a new thread in a Git project, pick New worktree before you send. Trek makes the checkout on a trek/ branch off the branch you're on, and copies your .env files into it. The thread runs there with whichever agent you picked, so Claude Code in one thread and Codex in another never edit the same files. From the thread you can commit, push, open a pull request or merge the branch back."
+        "text": "Yes. Give each thread its own. On a new thread in a Git project, pick New worktree before you send. Trek makes the checkout on a trek/ branch off the branch you're on. The thread runs there with whichever agent you picked, so Claude Code in one thread and Codex in another never edit the same files. From the thread you can commit, push, open a pull request or merge the branch back."
       }
     },
     {
@@ -168,7 +168,7 @@
 <section class="hero" id="top" aria-labelledby="top-q">
   <h1 class="q q-first" id="top-q">Can I run Claude Code and Codex side by side?</h1>
   <p class="answer"><span class="w">Yes.</span> <span class="w">In one window,</span> <span class="w">with one inbox.</span></p>
-  <p class="lede">Trek is a free, open-source desktop app for Mac, Windows and Linux. Each thread has its own agent and model.</p>
+  <p class="lede">Trek is a free, open-source desktop app for Mac, Windows and Linux (a preview). Each thread has its own agent and model.</p>
   <div class="ask-card" id="download">
     <p class="ask-card-h"><i class="p-dot" aria-hidden="true"></i><b>Download Trek</b><span data-wait>Waiting on you</span></p>
     <div class="get" data-get>
@@ -215,8 +215,8 @@
 
 <section class="sec spot" id="features" aria-labelledby="features-q">
   <h2 class="q" id="features-q">How does the Inbox work?</h2>
-  <div class="spot-text"><p class="say" data-rise>One inbox. What needs you is on top.</p><p class="body" data-rise>Every thread from every agent sits in one sidebar. A thread that waits on an approval, a question or a plan goes to the top, with the reason in words. Answer it from the keyboard.</p></div>
-  <figure class="crop crop-wide" data-rise><picture><source media="(prefers-color-scheme: dark)" srcset="/assets/img/ask/approval-night@1x.webp 1360w, /assets/img/ask/approval-night.webp?v=f715c9f8 2720w" sizes="(max-width: 720px) 1034px, (max-width: 1440px) 100vw, 1360px" width="1360" height="250"><img class="" src="/assets/img/ask/approval-paper.webp?v=7797cfb3" srcset="/assets/img/ask/approval-paper@1x.webp 1360w, /assets/img/ask/approval-paper.webp?v=7797cfb3 2720w" sizes="(max-width: 720px) 1034px, (max-width: 1440px) 100vw, 1360px" width="1360" height="250" alt="Trek&#x27;s Inbox with Migrate the schema on top, waiting to run ./scripts/migrate.sh, beside the approval card with Deny and Allow." loading="lazy" decoding="async"></picture></figure>
+  <div class="spot-text"><p class="say" data-rise>One inbox. What needs you is on top.</p><p class="body" data-rise>Every thread from every agent sits in one sidebar. A thread that waits on an approval, a question or a plan goes to the top, with the reason in words.</p></div>
+  <figure class="crop crop-wide" data-rise><picture><source media="(prefers-color-scheme: dark)" srcset="/assets/img/ask/approval-night@1x.webp 1360w, /assets/img/ask/approval-night.webp?v=e7c98b89 2720w" sizes="(max-width: 720px) 1109px, (max-width: 1440px) 100vw, 1360px" width="1360" height="233"><img class="" src="/assets/img/ask/approval-paper.webp?v=9cf0d425" srcset="/assets/img/ask/approval-paper@1x.webp 1360w, /assets/img/ask/approval-paper.webp?v=9cf0d425 2720w" sizes="(max-width: 720px) 1109px, (max-width: 1440px) 100vw, 1360px" width="1360" height="233" alt="Trek&#x27;s Inbox with Migrate the schema on top, waiting to run ./scripts/migrate.sh, beside the approval card with Deny and Allow." loading="lazy" decoding="async"></picture></figure>
 </section>
 
 <section class="sec spot" id="undo" aria-labelledby="undo-q">
@@ -233,14 +233,14 @@
     <div data-rise><h3>API keys and local models</h3><ul class="names" data-names><li>Anthropic</li><li>OpenAI</li><li>Gemini</li><li>OpenRouter</li><li>DeepSeek</li><li>xAI</li><li>Mistral</li><li>Groq</li><li>Ollama</li><li>LM Studio</li><li>llama.cpp</li><li>MLX</li><li>any OpenAI-compatible endpoint</li></ul></div>
   </div>
   <div class="sub" data-rise>
-    <figure class="crop crop-sub"><picture><source media="(prefers-color-scheme: dark)" srcset="/assets/img/ask/subagents-night@1x.webp 894w, /assets/img/ask/subagents-night.webp?v=7f613695 1788w" sizes="(max-width: 720px) 650px, (max-width: 974px) 100vw, 894px" width="894" height="344"><img class="" src="/assets/img/ask/subagents-paper.webp?v=9cd93e9f" srcset="/assets/img/ask/subagents-paper@1x.webp 894w, /assets/img/ask/subagents-paper.webp?v=9cd93e9f 1788w" sizes="(max-width: 720px) 650px, (max-width: 974px) 100vw, 894px" width="894" height="344" alt="A Codex thread in Trek. It has sent two sub-agents ahead, Map the HTTP routes and Audit error handling, and both show as running in the thread." loading="lazy" decoding="async"></picture></figure>
+    <figure class="crop crop-sub"><picture><source media="(prefers-color-scheme: dark)" srcset="/assets/img/ask/subagents-night@1x.webp 894w, /assets/img/ask/subagents-night.webp?v=fed3f776 1788w" sizes="(max-width: 720px) 740px, (max-width: 974px) 100vw, 894px" width="894" height="302"><img class="" src="/assets/img/ask/subagents-paper.webp?v=05c635b5" srcset="/assets/img/ask/subagents-paper@1x.webp 894w, /assets/img/ask/subagents-paper.webp?v=05c635b5 1788w" sizes="(max-width: 720px) 740px, (max-width: 974px) 100vw, 894px" width="894" height="302" alt="A Codex thread in Trek. It has sent two sub-agents ahead, Map the HTTP routes and Audit error handling, and both show as running in the thread." loading="lazy" decoding="async"></picture></figure>
     <div class="sub-cap"><h3>Sub-agents, in their thread</h3><p>Here Codex has sent two ahead. Each has its own row and its own clock.</p></div>
   </div>
 </section>
 
 <section class="sec wt" id="worktrees" aria-labelledby="worktrees-q">
   <h2 class="q" id="worktrees-q">Can each agent work in its own git worktree?</h2>
-  <div class="wt-text"><p class="say" data-rise>Yes. Give each thread its own.</p><p class="body" data-rise>On a new thread in a Git project, pick New worktree before you send. Trek makes the checkout on a trek/ branch off the branch you're on, and copies your .env files into it. The thread runs there with whichever agent you picked, so Claude Code in one thread and Codex in another never edit the same files. From the thread you can commit, push, open a pull request or merge the branch back.</p>
+  <div class="wt-text"><p class="say" data-rise>Yes. Give each thread its own.</p><p class="body" data-rise>On a new thread in a Git project, pick New worktree before you send. Trek makes the checkout on a trek/ branch off the branch you're on. The thread runs there with whichever agent you picked, so Claude Code in one thread and Codex in another never edit the same files. From the thread you can commit, push, open a pull request or merge the branch back.</p>
     <p class="wt-more" data-rise><a class="text-link" href="/blog/parallel-coding-agents-git-worktrees/">Worktrees step by step, with the git commands</a></p></div>
   <div class="wt-pics" data-rise>
     <figure class="crop crop-menu"><picture><source media="(prefers-color-scheme: dark)" srcset="/assets/img/ask/worktree-night.webp?v=877a0b73 500w" sizes="(max-width: 330px) 100vw, 250px" width="250" height="130"><img class="" src="/assets/img/ask/worktree-paper.webp?v=dd0750d2" srcset="/assets/img/ask/worktree-paper.webp?v=dd0750d2 500w" sizes="(max-width: 330px) 100vw, 250px" width="250" height="130" alt="Trek&#x27;s menu for where a new thread runs: Local, the project folder, or New worktree, a branch of its own." loading="lazy" decoding="async"></picture><figcaption>Where a new thread runs.</figcaption></figure>

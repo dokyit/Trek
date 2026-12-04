@@ -204,15 +204,15 @@ def card(n, cid=None):
 # also the FAQ markup), and the section's own layout. A question whose answer is a picture or a
 # list ("Show me.", the full list, the compare links) is left out of the FAQ markup.
 WT_BODY = ("On a new thread in a Git project, pick New worktree before you send. Trek makes the checkout on a trek/ branch "
-           "off the branch you're on, and copies your .env files into it. The thread runs there with whichever agent you "
+            "off the branch you're on. The thread runs there with whichever agent you "
            "picked, so Claude Code in one thread and Codex in another never edit the same files. From the thread you can "
            "commit, push, open a pull request or merge the branch back.")
 QA = [
     ("top", "Can I run Claude Code and Codex side by side?", "Yes. In one window, with one inbox.",
-     "Trek is a free, open-source desktop app for Mac, Windows and Linux. Each thread has its own agent and model, and two threads can sit side by side."),
+     "Trek is a free, open-source desktop app for Mac, Windows and Linux (a preview). Each thread has its own agent and model, and two threads can sit side by side."),
     ("look", "Show me.", None, None),
     ("features", "How does the Inbox work?", "One inbox. What needs you is on top.",
-     "Every thread from every agent sits in one sidebar. A thread that waits on an approval, a question or a plan goes to the top, with the reason in words. Answer it from the keyboard."),
+     "Every thread from every agent sits in one sidebar. A thread that waits on an approval, a question or a plan goes to the top, with the reason in words."),
     ("undo", "Can I undo what an agent did?", "Review every turn. Undo any of them.",
      "Each turn shows the files it changed. Keep or undo the agent's hunks one by one. Undo a turn and the files roll back too. Edit it, retry it or fork it."),
     ("agents", "Which agents does it run?", "The agents you already use.",
@@ -245,7 +245,7 @@ def hero():
     return f"""<section class="hero" id="top" aria-labelledby="top-q">
   <h1 class="q q-first" id="top-q">{Q["top"][0]}</h1>
   <p class="answer"><span class="w">Yes.</span> <span class="w">In one window,</span> <span class="w">with one inbox.</span></p>
-  <p class="lede">Trek is a free, open-source desktop app for Mac, Windows and Linux. Each thread has its own agent and model.</p>
+  <p class="lede">Trek is a free, open-source desktop app for Mac, Windows and Linux (a preview). Each thread has its own agent and model.</p>
   {card("h", "download")}
 </section>"""
 
@@ -265,7 +265,7 @@ def sections():
 <section class="sec spot" id="features" aria-labelledby="features-q">
   {ask("features")}
   <div class="spot-text">{say("features")}{body("features")}</div>
-  <figure class="crop crop-wide" data-rise>{pic("approval", 1360, 250, "Trek's Inbox with Migrate the schema on top, waiting to run ./scripts/migrate.sh, beside the approval card with Deny and Allow.", phone=190)}</figure>
+  <figure class="crop crop-wide" data-rise>{pic("approval", 1360, 233, "Trek's Inbox with Migrate the schema on top, waiting to run ./scripts/migrate.sh, beside the approval card with Deny and Allow.", phone=190)}</figure>
 </section>
 
 <section class="sec spot" id="undo" aria-labelledby="undo-q">
@@ -282,7 +282,7 @@ def sections():
     <div data-rise><h3>API keys and local models</h3><ul class="names" data-names>{models}</ul></div>
   </div>
   <div class="sub" data-rise>
-    <figure class="crop crop-sub">{pic("subagents", 894, 344, "A Codex thread in Trek. It has sent two sub-agents ahead, Map the HTTP routes and Audit error handling, and both show as running in the thread.", phone=250)}</figure>
+    <figure class="crop crop-sub">{pic("subagents", 894, 302, "A Codex thread in Trek. It has sent two sub-agents ahead, Map the HTTP routes and Audit error handling, and both show as running in the thread.", phone=250)}</figure>
     <div class="sub-cap"><h3>Sub-agents, in their thread</h3><p>Here Codex has sent two ahead. Each has its own row and its own clock.</p></div>
   </div>
 </section>

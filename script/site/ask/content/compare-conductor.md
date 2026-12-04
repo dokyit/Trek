@@ -6,7 +6,7 @@ slug: /compare/conductor/
 
 # Trek vs Conductor
 
-Conductor is a Mac app for running coding agents in parallel, each in its own workspace, and its site now says it is built at Meta. Trek is a free, open-source desktop app for Mac, Windows and Linux that runs coding agents side by side from one inbox.
+Conductor is a Mac app for running coding agents in parallel, each in its own workspace, and its site says its team is joining Meta. Trek is a free, open-source desktop app for Mac, Windows and Linux that runs coding agents side by side from one inbox.
 
 ## At a glance
 
