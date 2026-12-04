@@ -105,6 +105,8 @@ pub enum Route {
     Notes,
     /// Study: learning anything with an agent as a tutor (`crate::study`).
     Study,
+    /// A page of Study past its starter: reviewing, a concept map, a book (`crate::study`).
+    StudyPage(StudyPage),
     /// Bots: bots from other platforms and Trek's own (`crate::bots`).
     Bots,
     /// A file open in the in-app editor.
@@ -117,6 +119,18 @@ pub enum Route {
         page: String,
     },
     Onboarding,
+}
+
+/// Study's pages past its starter, each drawn by the Study screen (`crate::study`).
+#[derive(Debug, Clone, PartialEq)]
+pub enum StudyPage {
+    /// Recall practice: the cards due, one at a time (`trek_core::study::review`). `deck`: one
+    /// map's slug, or every map's cards.
+    Review { deck: Option<String> },
+    /// One topic's concept map, drawn as a graph.
+    Map { path: PathBuf },
+    /// A book the tutor wrote, open at its chapter.
+    Book { dir: PathBuf },
 }
 
 /// Spends one reset credit by id (`Workspace::reset_consumer`).
@@ -3917,6 +3931,7 @@ impl Workspace {
                     | Route::Basecamp
                     | Route::Notes
                     | Route::Study
+                    | Route::StudyPage(_)
                     | Route::Bots
                     | Route::Page { .. }
                     | Route::Onboarding
@@ -4351,6 +4366,7 @@ impl Workspace {
                 | Route::Basecamp
                 | Route::Notes
                 | Route::Study
+                | Route::StudyPage(_)
                 | Route::Bots
                 | Route::Page { .. }
                 | Route::Settings(_)),
@@ -5781,6 +5797,8 @@ impl Workspace {
         if text.is_empty() && images.is_empty() {
             return;
         }
+        // A card's answer the card marked wrong goes in the learner's question bank.
+        self.study_message_sent(&id, &text);
         // Typed while a secret's card is up, it may be the secret: before anything keeps the
         // words (a command's row, a message held or queued), they go back.
         if typed && self.hold_reply_for_secret(&id, &text, &images, cx) {

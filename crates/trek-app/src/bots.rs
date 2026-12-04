@@ -73,6 +73,8 @@ struct Hiring {
     error: Option<String>,
     /// The schedule fields are open.
     schedule: bool,
+    /// The folder it works in (a Study partner's study folder; none: its own).
+    folder: Option<std::path::PathBuf>,
 }
 
 /// New group (or a group's settings), under way.
@@ -330,6 +332,7 @@ impl BotsView {
             agent: None,
             error: None,
             schedule: false,
+            folder: None,
         });
         cx.notify();
     }
@@ -377,10 +380,38 @@ impl BotsView {
         f.role
             .set(if role.key == "own" { "" } else { role.title }, window, cx);
         f.instructions.set(role.instructions, window, cx);
+        // A Study partner starts from its guide and the study folder, with its daily review
+        // nudge on the schedule (shown, so it can be changed or cleared); another role picked
+        // after it starts without them.
+        let is_partner = |r: &Job| r.key == trek_core::bots::partner::KEY;
+        if self
+            .hiring
+            .as_ref()
+            .and_then(|h| h.role)
+            .is_some_and(is_partner)
+        {
+            f.schedule.set("", window, cx);
+            f.routine.set("", window, cx);
+        }
+        let partner = is_partner(role).then(crate::study_partner::template);
+        let error = match &partner {
+            Some(Ok(t)) => {
+                f.instructions.set(&t.instructions, window, cx);
+                f.schedule.set(&t.schedule, window, cx);
+                f.routine.set(&t.routine, window, cx);
+                None
+            }
+            Some(Err(e)) => Some(format!("Couldn't set up the study folder: {e}")),
+            None => None,
+        };
         if let Some(h) = self.hiring.as_mut() {
             h.role = Some(role);
             h.avatar = Avatar::Pal(role.pal);
-            h.error = None;
+            h.error = error;
+            h.folder = partner.and_then(Result::ok).map(|t| t.folder);
+            if h.folder.is_some() {
+                h.schedule = true;
+            }
         }
         cx.notify();
     }
@@ -825,6 +856,7 @@ impl BotsView {
             schedule,
             routine: self.fields.routine.value(cx),
             avatar: None,
+            project: hiring.folder.clone(),
         };
         let avatar = hiring.avatar.clone();
         let made = self.workspace.update(cx, |ws, cx| ws.bot_add_trek(new, cx));
@@ -2545,6 +2577,7 @@ impl BotsView {
         let now = hiring.avatar.clone();
         let agent = hiring.agent.clone();
         let schedule = hiring.schedule;
+        let folder = hiring.folder.clone();
         let error = hiring.error.clone();
         let mut body: Vec<AnyElement> = vec![];
         body.push(
@@ -2624,6 +2657,27 @@ impl BotsView {
                 self.fields.instructions.view("Standing instructions"),
                 cx,
             ));
+            if let Some(folder) = &folder {
+                body.push(field_row(
+                    "Works in",
+                    div()
+                        .id("hire-folder")
+                        .test_support()
+                        .text_size(px(text::BODY))
+                        .child(format!(
+                            "{} (your study folder: its conversations are study sessions)",
+                            folder
+                                .strip_prefix(trek_core::paths::home())
+                                .map_or_else(
+                                    |_| folder.clone(),
+                                    |r| std::path::Path::new("~").join(r)
+                                )
+                                .display()
+                        ))
+                        .into_any_element(),
+                    cx,
+                ));
+            }
             let (ready, label) = {
                 let ws = self.workspace.read(cx);
                 (

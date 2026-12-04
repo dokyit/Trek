@@ -48,6 +48,7 @@ pub mod session_log;
 pub mod session_secrets;
 pub mod settings;
 pub mod skills;
+pub mod speech;
 pub mod store;
 pub mod study;
 pub mod themes;

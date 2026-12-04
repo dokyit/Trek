@@ -249,7 +249,7 @@ pub fn request(ws: &Workspace) -> Request {
             paths::chats_dir(),
             "Folders of threads without a project, with what the agents made in them",
         ),
-        keep(trek_core::study::dir(), "Your study folder"),
+        keep(trek_core::study::root(), "Your study folder"),
     ];
     let agents_home = paths::agents_home();
     if agents_home.starts_with(paths::data_dir()) {

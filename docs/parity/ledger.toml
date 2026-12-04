@@ -362,6 +362,31 @@ code = ["crates/trek-app/src/artifact/mod.rs", "crates/trek-core/src/artifact.rs
 tests = ["crates/trek-app/tests/study.rs", "crates/trek-core/src/study_card_test.js", "crates/trek-core/src/artifact.rs"]
 
 [[feature]]
+id = "study-read-aloud"
+area = "Composer"
+what = "Read an answer aloud in the system's voice"
+macos = "yes"
+windows = "yes"
+linux = "partial"
+live_skip = "What it does is heard, not seen, and a CI runner has no voice to hear; the button is there only where a voice is installed, which differs by runner. Each platform's way of running its voice (the text on standard input, never in a command line) is tested in crates/trek-core/src/speech.rs."
+how = { macos = "`say`.", windows = "Windows' speech synthesizer (System.Speech) through PowerShell, the text and voice in its standard input and environment." }
+note = "Linux: needs espeak-ng, espeak or Speech Dispatcher's spd-say installed; with none of them there's no Read aloud button. Bundling a voice would bring it everywhere."
+code = ["crates/trek-core/src/speech.rs", "crates/trek-app/src/speech.rs"]
+tests = ["crates/trek-core/src/speech.rs"]
+
+[[feature]]
+id = "study-learners"
+area = "Composer"
+what = "Several learners on one computer, each with a study folder of their own"
+macos = "yes"
+windows = "yes"
+linux = "yes"
+live = ["route study", "wait 300", "count study-learner 1"]
+note = "Windows: a learner's folder is matched under the study folder ignoring case, as Windows' file system does."
+code = ["crates/trek-core/src/study/learners.rs"]
+tests = ["crates/trek-core/src/study/learners.rs", "crates/trek-app/tests/study.rs"]
+
+[[feature]]
 id = "shortcuts"
 area = "Composer"
 what = "Keyboard shortcuts"

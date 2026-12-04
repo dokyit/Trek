@@ -100,6 +100,9 @@ pub struct NewTrekBot {
     pub schedule: Option<bots::Schedule>,
     pub routine: String,
     pub avatar: Option<Avatar>,
+    /// The folder it works in (none: a folder of its own for each conversation). The study
+    /// folder makes its conversations study sessions (a Study partner, `bots::partner`).
+    pub project: Option<PathBuf>,
 }
 
 impl Workspace {
@@ -543,7 +546,11 @@ impl Workspace {
         if new.name.trim().is_empty() {
             anyhow::bail!("Give the bot a name.");
         }
-        if let Some(why) = new.agent.as_ref().and_then(|a| Self::bot_refusal(a, None)) {
+        if let Some(why) = new
+            .agent
+            .as_ref()
+            .and_then(|a| Self::bot_refusal(a, new.project.as_deref()))
+        {
             anyhow::bail!(why);
         }
         let mut bot = Bot::new(Platform::Trek, &new.name);
@@ -556,6 +563,7 @@ impl Workspace {
             effort: new.effort.map(|e| e.as_str().to_string()),
             schedule: new.schedule,
             routine: new.routine.trim().to_string(),
+            project: new.project,
             ..Default::default()
         });
         bot.detail = bot
@@ -897,14 +905,23 @@ impl Workspace {
         };
         let first = trek.first_message_remembering(&bot.name, &memory, ask);
         let title = format!("{}: {}", bot.name, trek_core::import_title(ask));
-        let made = self.make_thread(
-            trek.project.clone(),
-            prefs,
-            &first,
-            false,
-            move |t| t.title = title,
-            cx,
-        );
+        // In the study folder (a Study partner), it's a study session: in no project, as
+        // Study's own are (`study_partner::start_thread`).
+        let study = trek
+            .project
+            .as_deref()
+            .is_some_and(crate::study_partner::is_study_folder);
+        let made = match study {
+            true => crate::study_partner::start_thread(self, prefs, &first, title, ask, cx),
+            false => self.make_thread(
+                trek.project.clone(),
+                prefs,
+                &first,
+                false,
+                move |t| t.title = title,
+                cx,
+            ),
+        };
         let thread = match made {
             Ok(t) => t,
             Err(e) => {
