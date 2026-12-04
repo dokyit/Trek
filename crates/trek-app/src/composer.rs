@@ -2159,11 +2159,10 @@ impl Composer {
         self.screenclip.is_some()
     }
 
-    #[cfg(any(test, feature = "test-support", feature = "shots"))]
     /// Send what's typed as an aside: to a side chat beside this study session, open in the
     /// tools panel, so the session's question stays unanswered.
     fn send_aside(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let text = self.text(cx).trim().to_string();
+        let text = self.input.read(cx).value().trim().to_string();
         let Some(thread) = self
             .workspace
             .read(cx)
