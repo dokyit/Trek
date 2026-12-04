@@ -16,6 +16,7 @@ Nothing here runs on the live site: the output is plain HTML that needs no build
 """
 import html
 import json
+import math
 import re
 from pathlib import Path
 
@@ -81,7 +82,7 @@ def pic(name, w, h, alt, cls="", lazy=True, sizes=None, phone=None):
         src = f"/assets/img/ask/{name}-{theme}"
         return f"{src}@1x.webp {w}w, {src}.webp {w * 2}w" if has(f"{name}-{theme}@1x") else f"{src}.webp {w * 2}w"
     # On a phone a crop is drawn at a fixed height (phone), scrolled sideways: say its real width.
-    sz = sizes or ((f"(max-width: 720px) {round(w * phone / h)}px, " if phone else "") + f"(max-width: {w + 80}px) 100vw, {w}px")
+    sz = sizes or ((f"(max-width: 720px) {math.ceil(w * phone / h)}px, " if phone else "") + f"(max-width: {w + 80}px) 100vw, {w}px")
     load = ' loading="lazy" decoding="async"' if lazy else ' fetchpriority="high"'
     return (f'<picture><source media="(prefers-color-scheme: dark)" srcset="{srcset("night")}" sizes="{sz}" width="{w}" height="{h}">'
             f'<img class="{cls}" src="/assets/img/ask/{name}-paper.webp" srcset="{srcset("paper")}" sizes="{sz}" width="{w}" height="{h}" alt="{html.escape(alt)}"{load}></picture>')

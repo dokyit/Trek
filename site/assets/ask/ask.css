@@ -577,8 +577,8 @@ html.js[data-os0="linux"] .get:not(.is-set) .get-top, html.js[data-os0="linux"] 
   .foot-in { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px 16px; padding: 20px 0 28px; }
   .foot nav { grid-column: 1 / -1; grid-row: 2; gap: 6px 20px; }
   .foot .who { grid-column: 2; grid-row: 1; margin: 0; font-size: 14px; }
-  .wt-pics { flex-direction: column; align-items: stretch; }
-  .crop-pr { flex: none; }
+  .wt-pics { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .d-ask .look .tw-scroll { margin-inline: -16px; padding-inline: 16px; }
   .doc-picks .pick { padding: 20px 18px 22px; }
   .table { overflow: visible; }
   .table table { min-width: 0; }
