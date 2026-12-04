@@ -224,8 +224,6 @@ QA = [
     ("private", "Where does my code go?", "No account. No Trek server.",
      "Threads, keys and settings stay on your computer. Prompts and code go to the agents you choose, through their own tools, as they do in a terminal. Trek never reads their logins."),
     ("compare", "How is it different from what I use now?", None, None),
-    ("install", "How do I get it?", "Download it. It's free.",
-     "Trek runs on macOS 13 or later, on Apple silicon and Intel, and on Windows 11. Linux is a preview for Ubuntu 22.04, Debian 12 and Fedora 36 or later. You can also install it from a terminal with Homebrew, npm, a shell script or PowerShell."),
 ]
 Q = {k: (q, say, body) for k, q, say, body in QA}
 
@@ -347,12 +345,12 @@ def side(items, back=False, need="#download"):
 
 
 def closing():
-    """The last exchange and the footer, across the whole width: no empty column beside it."""
-    return f"""<section class="close" id="install" aria-labelledby="install-q">
+    """The closing line, the download beside it, and the footer, across the whole width: no empty
+    column beside it."""
+    return f"""<section class="close" id="install" aria-labelledby="install-h">
   <div class="close-in">
-    {ask("install")}
     <div class="close-say">
-      <p class="close-h"><span class="w">Download it.</span> <span class="w">It's free.</span></p>
+      <h2 class="close-h" id="install-h"><span class="w">Every agent.</span> <span class="w">One trail.</span></h2>
       <p class="close-lede">Free and open source, for macOS, Windows and Linux. No account, and no Trek server.</p>
     </div>
     {card("c")}
@@ -537,7 +535,7 @@ def doc(path, slug, name, who):
   <div class="doc-body">{"".join(out)}</div>
   <nav class="doc-also vs" aria-labelledby="also-h"><h2 id="also-h" data-rise>More comparisons</h2><ul class="vs-list">{also}</ul></nav>
 </article>"""
-    parts = [("#top", question)] + [(f"#{s['id']}", s["title"]) for s in secs] + [("#install", "How do I get it?")]
+    parts = [("#top", question)] + [(f"#{s['id']}", s["title"]) for s in secs]
     return page(head(fm["title"], fm["description"], fm["slug"], fm["description"], ld), side(parts, back=True, need="#install"), main_html)
 
 

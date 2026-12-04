@@ -1,7 +1,7 @@
 {
   "name": "Trek",
   "short_name": "Trek",
-  "description": "A free, open-source desktop app for Mac, Windows and Linux that runs your coding agents side by side.",
+  "description": "Every agent. One trail. A free, open-source desktop app for Mac, Windows and Linux that runs your coding agents side by side.",
   "start_url": "/",
   "display": "browser",
   "background_color": "#F4F6FA",

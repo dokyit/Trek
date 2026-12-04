@@ -13,7 +13,7 @@ Trek and T3 Code are close neighbours. Both are free and open source, both run t
 | | Trek | T3 Code |
 | --- | --- | --- |
 | Agents it runs | Claude Code, Codex, OpenCode, Cursor, GitHub Copilot and more, any ACP agent, API keys and local models | Claude Code, Codex, Cursor, OpenCode, Grok Build, Antigravity, Kiro, Pi, Muse Code, fx, any ACP agent. Local models: no |
-| Price | Free | Free. Its relay, T3 Connect, is free for up to 3 host machines |
+| Price | Free. Your agents' own plans still apply | Free. Its relay, T3 Connect, is free for up to 3 host machines |
 | Source | Open source, Apache-2.0 | Open source, MIT |
 | Platforms | macOS 13 or later, Windows 11 x64, Linux (a preview) | macOS, Windows, Linux, a web app, iOS and Android apps |
 | Account needed | No Trek account. Each agent uses its own login | Each agent's own login. A T3 Connect account for its relay. Your local network and Tailscale work too |

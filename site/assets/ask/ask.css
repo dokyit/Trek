@@ -498,15 +498,15 @@ html.js[data-os0="linux"] .get:not(.is-set) .get-top, html.js[data-os0="linux"] 
 /* ---- the last exchange and the footer: across the whole page, on the sidebar's tint, so the
    sidebar ends where the thread does and nothing beside it is left empty ---- */
 .thread main { padding-bottom: clamp(80px, 9vw, 136px); }
-.close { background: var(--bg); box-shadow: inset 0 1px 0 var(--bd); }
-.close-in { container: close / inline-size; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 500px); column-gap: clamp(32px, 5vw, 96px); align-items: center; max-width: 1360px; margin-inline: auto; padding: clamp(36px, 4.4vw, 64px) clamp(24px, 5vw, 72px) clamp(44px, 5vw, 72px); }
+.close { padding-inline: clamp(24px, 5vw, 72px); background: var(--bg); box-shadow: inset 0 1px 0 var(--bd); }
+.close-in { container: close / inline-size; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 500px); column-gap: clamp(32px, 5vw, 96px); align-items: center; max-width: 1360px; margin-inline: auto; padding: clamp(36px, 4.4vw, 64px) 0 clamp(44px, 5vw, 72px); }
 .close-in > .q { grid-column: 1 / -1; margin-bottom: clamp(18px, 2.4vw, 32px); }
 /* Two lines, sized from the room beside the card, as the first answer is. */
 .close-h { font: 700 clamp(44px, calc((100cqw - 500px - 5vw) / 5.2), 112px)/0.96 var(--display); letter-spacing: -0.04em; }
 .close-h .w { display: block; white-space: nowrap; }
 .close-lede { margin-top: 20px; max-width: 34ch; font-size: clamp(17.5px, 1.45vw, 20.5px); color: var(--ink-2); }
 .close .ask-card { justify-self: end; max-width: 500px; }
-.foot { max-width: 1360px; margin-inline: auto; padding-inline: clamp(24px, 5vw, 72px); }
+.foot { max-width: 1360px; margin-inline: auto; }
 .foot-in { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 32px; padding: 22px 0 26px; border-top: 1px solid var(--bd-2); font-size: 15px; color: var(--ink-2); }
 .foot nav { display: flex; flex-wrap: wrap; gap: 8px 24px; }
 .foot .lockup { color: var(--ink); font-size: 22px; }

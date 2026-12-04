@@ -13,7 +13,7 @@ Both apps put Claude Code in a window, so you can run sessions and review change
 | | Trek | Claude desktop (Code tab) |
 | --- | --- | --- |
 | Agents it runs | Claude Code, Codex, OpenCode, Cursor, GitHub Copilot and more, any ACP agent, API keys and local models | Claude Code, with a model picker |
-| Price | Free | Claude Code needs a Pro, Max, Ultra, Team or Enterprise plan, or a third-party provider such as Amazon Bedrock |
+| Price | Free. Your agents' own plans still apply | Claude Code needs a Pro, Max, Ultra, Team or Enterprise plan, or a third-party provider such as Amazon Bedrock |
 | Source | Open source, Apache-2.0 | Not stated on its site |
 | Platforms | macOS 13 or later, Windows 11 x64, Linux (a preview) | macOS, Windows x64 and ARM64, Linux (beta, Ubuntu and Debian) |
 | Account needed | No Trek account. Each agent uses its own login | A Claude account, or a third-party provider set up for the app |
@@ -41,7 +41,7 @@ Claude desktop includes Claude Code, so there is no CLI to install. Trek uses th
 - You use Claude Code and at least one other agent, and want them in one window.
 - You want one agent to ask another for a second opinion.
 - You want an open-source app you can read and build.
-- You want to undo any turn, with the files rolled back too.
+- You want one inbox that puts the thread waiting on you on top.
 
 ## Pick Claude desktop if
 

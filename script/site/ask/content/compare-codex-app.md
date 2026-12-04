@@ -13,7 +13,7 @@ OpenAI's Codex app is the desktop home for Codex, and OpenAI's documentation now
 | | Trek | Codex app |
 | --- | --- | --- |
 | Agents it runs | Codex, Claude Code, OpenCode, Cursor, GitHub Copilot and more, any ACP agent, API keys and local models | Codex |
-| Price | Free | Included in ChatGPT Free, Go, Plus, Pro, Business, Edu and Enterprise plans |
+| Price | Free. Your agents' own plans still apply | Included in ChatGPT Free, Go, Plus, Pro, Business, Edu and Enterprise plans |
 | Source | Open source, Apache-2.0 | The Codex CLI and SDK are open source. The desktop app is not listed as open source |
 | Platforms | macOS 13 or later, Windows 11 x64, Linux (a preview) | macOS, Windows, Linux (a preview) |
 | Account needed | No Trek account. Each agent uses its own login | A ChatGPT account |

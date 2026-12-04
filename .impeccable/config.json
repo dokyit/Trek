@@ -48,8 +48,8 @@
         "files": [
           "site/remote/remote.css"
         ],
-        "createdAt": "2026-11-27T04:18:50.779Z",
-        "reason": "Claude: L817 is the Markdown blockquote rule (.md blockquote, 3px in the neutral --border colour), the standard way a quote is marked in rendered answers, not an accent card; added 2026-11-14 in #24, untouched this session"
+        "createdAt": "2026-11-29T00:18:07.274Z",
+        "reason": "the 3px rule is the markdown blockquote bar (.md blockquote) in the neutral --border colour, matching how the Mac app draws quotes; not a coloured card accent"
       },
       {
         "rule": "low-contrast",
@@ -160,13 +160,16 @@
         "reason": "user confirmed: he asked for a moving ASCII field at the top and bottom of the site on 2026-11-22 and approved the result; it is decorative, aria-hidden and stops under Reduce Motion"
       },
       {
-        "rule": "side-tab",
-        "value": "*",
-        "files": [
-          "site/remote/remote.css"
-        ],
-        "createdAt": "2026-11-29T00:18:07.274Z",
-        "reason": "the 3px rule is the markdown blockquote bar (.md blockquote) in the neutral --border colour, matching how the Mac app draws quotes; not a coloured card accent"
+        "rule": "design-system-font",
+        "value": "- 3.4vw)/6.3),80px)/0.97 \"bricolage grotesque\", ui-sans-serif, system-ui, sans-serif",
+        "createdAt": "2026-12-04T00:35:20.328Z",
+        "reason": "Claude: false positive. Bricolage Grotesque is the site's documented display face; the detector reads the calc() size in the CSS font shorthand as part of the family name."
+      },
+      {
+        "rule": "design-system-font",
+        "value": "- 5vw)/5.2),112px)/0.96 \"bricolage grotesque\", ui-sans-serif, system-ui, sans-serif",
+        "createdAt": "2026-12-04T00:35:20.364Z",
+        "reason": "Claude: false positive. Bricolage Grotesque is the site's documented display face; the detector reads the calc() size in the CSS font shorthand as part of the family name."
       }
     ]
   }

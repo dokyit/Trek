@@ -13,7 +13,7 @@ Conductor is a Mac app for running coding agents in parallel, each in its own wo
 | | Trek | Conductor |
 | --- | --- | --- |
 | Agents it runs | Claude Code, Codex, OpenCode, Cursor, GitHub Copilot and more, any ACP agent, API keys and local models | Claude Code, Codex, Cursor, OpenCode, Muse Code, Antigravity |
-| Price | Free | Free to use. Cloud workspaces need a Pro, Team or Enterprise plan. Prices: not stated on its site |
+| Price | Free. Your agents' own plans still apply | Free to use. Cloud workspaces need a Pro, Team or Enterprise plan. Prices: not stated on its site |
 | Source | Open source, Apache-2.0 | Not stated on its site |
 | Platforms | macOS 13 or later, Windows 11 x64, Linux (a preview) | Mac, with an iOS app. Not on Windows or Linux yet |
 | Account needed | No Trek account. Each agent uses its own login | A GitHub login and at least one agent. A Conductor account for local use: not stated on its site |

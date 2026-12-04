@@ -61,12 +61,12 @@ the iPhone app.
 
 ## Brand Commitments
 
-- The name Trek. No outdoors language: no trails, summits or hikes in the copy or the art.
+- The name Trek, and the line "Every agent. One trail." It closes the home page.
 - The home page is "Ask": the page is a Trek thread. The visitor's question is the prompt, the
   headline is the answer, and the download card is the one Inbox item waiting on the visitor. The
   sidebar lists the questions the page answers, each answered with a real capture. Ember marks only
   that waiting card and its button. The mark (the shipping one, in the sidebar and footer only) is
-  never scenery. The lowercase "trek" wordmark in Bricolage Grotesque.
+  never scenery, and nothing outdoors appears on the page. The lowercase "trek" wordmark in Bricolage Grotesque.
 - Desktop leads. The iPhone app is built from source, so the phone is not the pitch.
 - The owner's standing requirements for the site: it should look official and professional; clean,
   modern and a little minimal; nothing that reads as AI-made (default typefaces, italic or bold
