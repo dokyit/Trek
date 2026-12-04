@@ -9,7 +9,8 @@ pages are drawn by script/site/ask/build.py, in the site's one look (ask.css): t
 its sections are listed in the sidebar, and it ends on the closing band with the download. Each
 has its description, canonical link, Open Graph tags and BlogPosting JSON-LD; site/blog/index.html
 lists them all. No inline styles or scripts: the site's CSP forbids them (JSON-LD is data, not
-script). Add each new post to site/sitemap.xml and site/llms.txt by hand. See site/blog/CADENCE.md.
+script). script/site/ask/build.py also writes these pages, and its pages.py adds each post to
+site/sitemap.xml, site/llms.txt and site/llms-full.txt. See site/blog/CADENCE.md.
 """
 import sys
 from pathlib import Path

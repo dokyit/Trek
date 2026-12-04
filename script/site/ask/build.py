@@ -18,6 +18,7 @@ import html
 import json
 import math
 import re
+import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -30,10 +31,63 @@ LATEST = "https://github.com/dokyit/Trek/releases/latest"
 ORIGIN = "https://trekdesktop.com"
 
 TITLE = "Trek: run Claude Code, Codex and more side by side"
-DESC = ("Trek is a free, open-source desktop app for Mac, Windows and Linux. It runs Claude Code, Codex "
-        "and your other coding agents side by side, in one window with one inbox.")
+DESC = ("Trek is a free, open-source desktop app for Mac, Windows and Linux that runs Claude Code, Codex "
+        "and your other coding agents side by side, with one inbox.")
 OG_DESC = "A free, open-source desktop app that runs Claude Code, Codex and your other coding agents side by side, in one window with one inbox."
 OG_ALT = "Can I run Claude Code and Codex side by side? Yes. In one window, with one inbox. Beside it, Trek on a Mac with Claude Code and Codex threads."
+
+
+# ---- who Trek is, on every page ----
+# Every page carries the same Organization and SoftwareApplication, so search engines and AI
+# assistants tie each page to this Trek (the app at trekdesktop.com, source at dokyit/Trek) and to
+# no other product of the same name. The version is the latest GitHub release's, read when the
+# site is built; offline, the version already in the built home page is kept.
+ORG_ID = ORIGIN + "/#org"
+APP_ID = ORIGIN + "/#app"
+REPO = "https://github.com/dokyit/Trek"
+
+
+def release_version():
+    try:
+        req = urllib.request.Request("https://api.github.com/repos/dokyit/Trek/releases/latest",
+                                     headers={"Accept": "application/vnd.github+json", "User-Agent": "trekdesktop-site-build"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return json.load(r)["tag_name"].lstrip("v")
+    except Exception:
+        m = re.search(r'"softwareVersion": "([^"]+)"', (SITE / "index.html").read_text()) if (SITE / "index.html").exists() else None
+        return m.group(1) if m else None
+
+
+VERSION = release_version()
+
+
+def org_ld():
+    return {"@context": "https://schema.org", "@type": "Organization", "@id": ORG_ID, "name": "Trek",
+            "alternateName": ["Trek Desktop", "trekdesktop.com"], "url": ORIGIN + "/",
+            "logo": {"@type": "ImageObject", "url": ORIGIN + "/assets/img/icon-512.png", "width": 512, "height": 512},
+            "description": "Makers of Trek, a free, open-source desktop app that runs coding agents side by side.",
+            "sameAs": [REPO, "https://x.com/trekdesktop"]}
+
+
+def app_ld():
+    d = {"@context": "https://schema.org", "@type": "SoftwareApplication", "@id": APP_ID, "name": "Trek",
+         "alternateName": ["Trek Desktop", "Trek for coding agents"],
+         "description": ("A free, open-source desktop app that runs coding agents side by side, from one inbox. It runs Claude Code, "
+                         "Codex, OpenCode, Droid, Cursor, GitHub Copilot and other ACP agents, and API and local models. Each thread "
+                         "can run in its own git worktree."),
+         "disambiguatingDescription": "The open-source desktop app for coding agents at trekdesktop.com, with its source at github.com/dokyit/Trek.",
+         "applicationCategory": "DeveloperApplication",
+         "operatingSystem": "macOS, Windows, Linux",
+         "softwareRequirements": "macOS 13 or later (Apple silicon or Intel), Windows 11 (x64), or Linux (preview: Ubuntu 22.04, Debian 12, Fedora 36 or later)",
+         "url": ORIGIN + "/", "image": ORIGIN + "/assets/img/icon-512.png", "screenshot": ORIGIN + "/assets/img/og.jpg",
+         "downloadUrl": LATEST, "installUrl": ORIGIN + "/#install", "releaseNotes": REPO + "/releases",
+         "license": {"@type": "CreativeWork", "name": "Apache-2.0", "url": "https://www.apache.org/licenses/LICENSE-2.0"},
+         "isAccessibleForFree": True, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
+         "author": {"@type": "Person", "name": "Toby Dokyi", "url": "https://github.com/dokyit"},
+         "publisher": {"@id": ORG_ID}, "sameAs": [REPO, "https://www.npmjs.com/package/trek-desktop"]}
+    if VERSION:
+        d["softwareVersion"] = VERSION
+    return d
 
 # The feature rows, as the earlier home page grouped them (data.json). Desktop leads: the phone
 # group is left out, and so is the iPhone line in Tools.
@@ -54,17 +108,23 @@ COPY = ('<svg viewBox="0 0 24 24" aria-hidden="true"><rect class="c1" x="8.5" y=
 SHARE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4"/><path d="m7 9 5-5 5 5"/><path d="M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></svg>'
 INBOX = '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="stroke" d="M4 13h4l1.5 3h5L16 13h4M4 13l2.5-7h11L20 13v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/></svg>'
 
-AGENTS = "Claude Code, Codex, OpenCode, Cursor, GitHub Copilot, Factory Droid, Kimi, Qwen Code, Grok, Devin, Goose, Amp, Pi".split(", ")
-MODELS = "Anthropic, OpenAI, Gemini, OpenRouter, DeepSeek, xAI, Mistral, Groq, Ollama, LM Studio, llama.cpp, MLX".split(", ")
-# slug, link name, the product as a question names it, one line
-COMPARE = [
-    ("claude-desktop", "Trek vs Claude desktop", "the Claude desktop app", "Claude Code in Anthropic's own app, or beside your other agents."),
-    ("codex-app", "Trek vs the Codex app", "the Codex app", "Codex in OpenAI's own app, or beside your other agents."),
-    ("t3-code", "Trek vs T3 Code", "T3 Code", "Two open-source apps for the agents you already pay for."),
-    ("conductor", "Trek vs Conductor", "Conductor", "A Mac app for parallel agents, or one window on Mac, Windows and Linux."),
-]
+AGENTS = "Claude Code, Codex, OpenCode, Cursor, GitHub Copilot, Droid, Kimi, Qwen Code, Grok, Devin, Antigravity CLI, Goose, Amp, Pi".split(", ")
+MODELS = "Anthropic, OpenAI, Gemini, OpenRouter, DeepSeek, xAI, Mistral, Groq, Ollama, LM Studio, llama.cpp or MLX (Mac)".split(", ")
+# slug, link name, the product as a question names it, one line: from each compare page's front
+# matter (content/compare-<slug>.md: link, who, line, order).
+def front(text):
+    fm = {}
+    if text.startswith("---"):
+        for line in text.split("---", 2)[1].strip().splitlines():
+            k, v = line.split(":", 1)
+            fm[k.strip()] = v.strip().strip('"')
+    return fm
+
+
+COMPARE = [(f.stem.removeprefix("compare-"), fm["link"], fm["who"], fm["line"]) for f, fm in sorted(
+    ((f, front(f.read_text())) for f in (HERE / "content").glob("compare-*.md")), key=lambda x: int(x[1].get("order", 99)))]
 FACTS = [
-    ("Your agents, your providers", "Prompts and code go to the agents you choose, through their own tools, as they do in a terminal. Trek never reads their logins."),
+    ("Your agents, your providers", "Prompts and code go to the agents and providers you choose, through their own tools or your API keys, as they do in a terminal. Trek never copies or sends their logins."),
     ("Usage data only with a yes", "Trek asks once. Say no and it sends nothing but feedback you choose to send."),
     ("Never in usage data", "Prompts, code, file names, paths, transcripts, keys and account emails."),
 ]
@@ -206,7 +266,7 @@ def card(n, cid=None):
 # list ("Show me.", the full list, the compare links) is left out of the FAQ markup.
 WT_BODY = ("On a new thread in a Git project, pick New worktree before you send. Trek makes the checkout on a trek/ branch "
             "off the branch you're on. The thread runs there with whichever agent you "
-           "picked, so Claude Code in one thread and Codex in another never edit the same files. From the thread you can "
+           "picked, so Claude Code in one thread and Codex in another don't edit each other's files. From the thread you can "
            "commit, push, open a pull request or merge the branch back.")
 QA = [
     ("top", "Can I run Claude Code and Codex side by side?", "Yes. In one window, with one inbox.",
@@ -215,15 +275,15 @@ QA = [
     ("features", "How does the Inbox work?", "One inbox. What needs you is on top.",
      "Every thread from every agent sits in one sidebar. A thread that waits on an approval, a question or a plan goes to the top, with the reason in words."),
     ("undo", "Can I undo what an agent did?", "Review every turn. Undo any of them.",
-     "Each turn shows the files it changed. Keep or undo the agent's hunks one by one. Undo a turn and the files roll back too. Edit it, retry it or fork it."),
+     "Each turn shows the files it changed. Comment on a line and send it to the agent. Undo a turn and, in a git repository, its files go back too. Edit it, retry it or fork it."),
     ("agents", "Which agents does it run?", "The agents you already use.",
-     "Trek drives each vendor's own CLI, so your subscriptions work as they do in the terminal. Trek never reads or stores those credentials. Ask one agent to check another's plan."),
+     "Trek drives each vendor's own CLI, so your subscriptions work as they do in the terminal. Trek never copies or sends those credentials. Ask one agent to check another's plan."),
     ("worktrees", "Can each agent work in its own git worktree?", "Yes. Give each thread its own.", WT_BODY),
     ("more", "What else is in the window?", "A terminal, a Browser and an editor.",
      "A real terminal next to every thread. A Browser your agents can drive, with element picking and devtools. An editor beside the agent, where you keep or undo its hunks."),
     ("every", "What is the full list?", None, None),
     ("private", "Where does my code go?", "On your computer, and to the agents you choose.",
-     "Threads, keys and settings are kept on your computer. Prompts and code go to the agents you choose, through their own tools, as they do in a terminal. Trek never reads their logins."),
+     "Threads, keys and settings are kept on your computer. Prompts and code go to the agents and providers you choose, through their own tools or your API keys, as they do in a terminal. Trek never copies or sends their logins."),
     ("compare", "How is it different from what I use now?", None, None),
 ]
 Q = {k: (q, say, body) for k, q, say, body in QA}
@@ -256,7 +316,7 @@ def hero():
 def sections():
     rows = "".join(f'<details class="row"{" open" if i < 1 else ""}><summary><h3>{n}</h3><span class="n">{c}</span><span class="pm" aria-hidden="true"></span></summary><ul class="run">{items}</ul></details>' for i, (n, c, items) in enumerate(ROWS))
     agents = "".join(f"<li>{a}</li>" for a in AGENTS) + "<li>any agent that speaks ACP</li>"
-    models = "".join(f"<li>{a}</li>" for a in MODELS) + "<li>any OpenAI-compatible endpoint</li>"
+    models = "".join(f"<li>{a}</li>" for a in MODELS)
     facts = "".join(f"<div data-rise><dt>{k}</dt><dd>{v}</dd></div>" for k, v in FACTS)
     vs = "".join(f'<li><a href="/compare/{slug}/"><span class="vs-name">{name}</span><span class="vs-line">{line}</span>{ARROW}</a></li>' for slug, name, _, line in COMPARE)
     return f"""
@@ -268,7 +328,7 @@ def sections():
 <section class="sec spot" id="features" aria-labelledby="features-q">
   {ask("features")}
   <div class="spot-text">{say("features")}{body("features")}</div>
-  <figure class="crop crop-wide" data-rise>{pic("approval", 1260, 212, "Trek's Inbox with Migrate the schema on top, waiting to run ./scripts/migrate.sh, beside the approval card with Deny and Allow.", phone=190)}</figure>
+  <figure class="crop crop-wide" data-rise>{pic("approval", 1260, 212, "Trek's Inbox with Migrate the schema on top, waiting to run ./scripts/migrate.sh, beside Claude Code's approval card with Deny, Allow for session, Always allow and Allow.", phone=190)}</figure>
 </section>
 
 <section class="sec spot" id="undo" aria-labelledby="undo-q">
@@ -293,7 +353,7 @@ def sections():
 <section class="sec wt" id="worktrees" aria-labelledby="worktrees-q">
   {ask("worktrees")}
   <div class="wt-text">{say("worktrees")}{body("worktrees")}
-    <p class="wt-more" data-rise><a class="text-link" href="/blog/parallel-coding-agents-git-worktrees/">Worktrees step by step, with the git commands</a></p></div>
+    <p class="wt-more" data-rise><a class="text-link" href="/guides/parallel-coding-agents-git-worktrees/">Worktrees step by step, with the git commands</a></p></div>
   <div class="wt-pics" data-rise>
     <figure class="crop crop-menu">{pic("worktree", 253, 134, "Trek's menu for where a new thread runs: Local, the project folder, or New worktree, a branch of its own.")}<figcaption>Where a new thread runs.</figcaption></figure>
     <figure class="crop crop-pr">{pic("pr", 611, 246, "A pull request card in a Trek thread: Refresh sessions in the auth middleware, number 128, its branch feat/session-refresh drawn beside main, ready to merge with no conflicts and three checks passed, with a Merge button.", phone=200)}<figcaption>The branch's pull request, live in its thread.</figcaption></figure>
@@ -326,6 +386,7 @@ def sections():
   {ask("compare")}
   <p class="say" data-rise>Trek beside the app you use now.</p>
   <ul class="vs-list">{vs}</ul>
+  <p class="doc-hub"><a class="text-link" href="/compare/">All of them in one table</a> · <a class="text-link" href="/guides/">Guides</a> · <a class="text-link" href="/features/">Features</a></p>
 </section>
 """
 
@@ -363,6 +424,9 @@ def closing(who="© 2026 Trek. Apache-2.0."):
     <nav aria-label="Footer">
       <a class="text-link" href="https://github.com/dokyit/Trek">GitHub</a>
       <a class="text-link" href="https://github.com/dokyit/Trek/releases">Releases</a>
+      <a class="text-link" href="/features/">Features</a>
+      <a class="text-link" href="/compare/">Compare</a>
+      <a class="text-link" href="/guides/">Guides</a>
       <a class="text-link" href="/blog/">Blog</a>
       <a class="text-link" href="/privacy/">Privacy</a>
       <a class="text-link" href="/terms/">Terms</a>
@@ -374,7 +438,7 @@ def closing(who="© 2026 Trek. Apache-2.0."):
 
 
 def head(title, desc, canon, og_desc, ld, og_type="website", extra="", index=True):
-    lds = "\n".join(f'<script type="application/ld+json">\n{json.dumps(x, indent=2, ensure_ascii=False)}\n</script>' for x in ld)
+    lds = "\n".join(f'<script type="application/ld+json">\n{json.dumps(x, indent=2, ensure_ascii=False)}\n</script>' for x in [org_ld(), app_ld(), *ld])
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -428,18 +492,16 @@ def faq_ld(pairs):
 
 
 def home():
-    pairs = [(q, f"{s} {b}") for _, q, s, b in QA if s]
+    # The FAQ markup says only what the page shows: the first answer's words are the hero's lede,
+    # and "Where does my code go?" is answered by its facts.
+    lede = html.unescape(re.sub(r"<[^>]+>", "", re.search(r'<p class="lede">(.*?)</p>', hero(), re.S).group(1)))
+    shown = {"top": lede, "private": " ".join(d for _, d in FACTS[:2])}
+    pairs = [(q, f"{s} {shown.get(k, b)}") for k, q, s, b in QA if s]
     ld = [
-        {"@context": "https://schema.org", "@type": "WebSite", "name": "Trek", "alternateName": ["Trek for coding agents", "Trek Desktop"], "url": f"{ORIGIN}/"},
-        {"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Trek", "alternateName": "Trek for coding agents",
-         "description": "A native desktop app that runs your coding agents side by side, from one inbox: Claude Code, Codex, OpenCode, Cursor, Copilot, API and local models. Each thread can run in its own git worktree.",
-         "applicationCategory": "DeveloperApplication",
-         "operatingSystem": "macOS 13 or later (Apple silicon and Intel), Windows 11 (x64), Linux (preview: Ubuntu 22.04, Debian 12, Fedora 36 or later; x86_64 and Arm)",
-         "url": f"{ORIGIN}/", "image": f"{ORIGIN}/assets/img/icon-512.png",
-         "downloadUrl": LATEST, "installUrl": f"{ORIGIN}/#install",
-         "releaseNotes": "https://github.com/dokyit/Trek/releases", "license": "https://www.apache.org/licenses/LICENSE-2.0",
-         "isAccessibleForFree": True, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
-         "author": {"@type": "Person", "name": "Toby Dokyi", "url": "https://github.com/dokyit"}, "sameAs": ["https://github.com/dokyit/Trek"]},
+        {"@context": "https://schema.org", "@type": "WebSite", "@id": ORIGIN + "/#website", "name": "Trek",
+         "alternateName": ["Trek for coding agents", "Trek Desktop"], "url": f"{ORIGIN}/", "publisher": {"@id": ORG_ID}},
+        {"@context": "https://schema.org", "@type": "SoftwareSourceCode", "name": "Trek", "codeRepository": REPO,
+         "programmingLanguage": "Rust", "license": "https://www.apache.org/licenses/LICENSE-2.0", "targetProduct": {"@id": APP_ID}},
         faq_ld(pairs),
     ]
     items = [(f"#{k}", q) for k, q, _, _ in QA]
@@ -448,7 +510,7 @@ def home():
 
 # ---- the compare pages, from content/*.md ----
 def inline(s):
-    s = html.escape(s, quote=False)
+    s = html.escape(s.replace("{{version}}", VERSION or "0.4"), quote=False)
     s = re.sub(r"`([^`]+)`", r"<code>\1</code>", s)
     s = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", r'<a class="text-link" href="\2">\1</a>', s)
     # A source line, "Label: https://…", links its label, so a phone never breaks a long address.
@@ -459,12 +521,9 @@ def inline(s):
 
 def md(text):
     """Front matter, the intro, then sections of headings, paragraphs, lists and tables."""
-    fm, rest = {}, text
+    fm, rest = front(text), text
     if text.startswith("---"):
-        _, raw, rest = text.split("---", 2)
-        for line in raw.strip().splitlines():
-            k, v = line.split(":", 1)
-            fm[k.strip()] = v.strip().strip('"')
+        rest = text.split("---", 2)[2]
     intro, secs, faq = [], [], []
     cur = intro
     lines, i = rest.strip().splitlines(), 0
@@ -484,7 +543,8 @@ def md(text):
                 while i < len(lines) and not lines[i].strip():
                     i += 1
                 a = lines[i].strip(); i += 1
-                faq.append((q, a))
+                # The markup carries what a reader sees: link text without its address, code without backticks.
+                faq.append(tuple(re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", x).replace("`", "") for x in (q, a)))
                 cur.append(f'<details class="qa"><summary><h3>{inline(q)}</h3><span class="pm" aria-hidden="true"></span></summary><p>{inline(a)}</p></details>')
             else:
                 cur.append(f"<h3>{inline(q)}</h3>")
@@ -507,9 +567,14 @@ def md(text):
 
 def doc(path, slug, name, who):
     fm, intro, secs, faq = md(path.read_text())
-    ld = [{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [
-        {"@type": "ListItem", "position": 1, "name": "Trek", "item": f"{ORIGIN}/"},
-        {"@type": "ListItem", "position": 2, "name": fm["h1"], "item": ORIGIN + fm["slug"]}]}]
+    checked = fm["checked"]
+    ld = [crumbs3("Compare", "/compare/", fm["h1"], fm["slug"]),
+          {"@context": "https://schema.org", "@type": "Article", "headline": fm["h1"], "description": fm["description"],
+           "datePublished": fm.get("date", checked), "dateModified": checked, "url": ORIGIN + fm["slug"],
+           "mainEntityOfPage": {"@type": "WebPage", "@id": ORIGIN + fm["slug"]}, "image": ORIGIN + "/assets/img/og.jpg",
+           "inLanguage": "en", "author": AUTHOR, "publisher": {"@id": ORG_ID},
+           "about": [{"@id": APP_ID}] + [{"@type": "SoftwareApplication", "name": n.strip(), "url": u.strip()}
+                                        for n, u in (x.split(" = ") for x in fm["about"].split(" | "))]}]
     if faq:
         ld.append(faq_ld(faq))
     by = {s["id"]: s for s in secs}
@@ -517,14 +582,15 @@ def doc(path, slug, name, who):
     def sec(s, cls=""):
         return f'<section class="doc-sec {cls}" id="{s["id"]}" aria-labelledby="{s["id"]}-h"><h2 id="{s["id"]}-h" data-rise>{inline(s["title"])}</h2>{"".join(s["html"])}</section>'
     out, done = [], set()
+    picks = [x for x in secs if x["id"].endswith("-does-better") or x["id"].startswith("pick-")]
     for s in secs:
         if s["id"] in done:
             continue
         if s["id"] == "where-they-are-alike" and "where-they-differ" in by:
             out.append(f'<div class="doc-pair">{sec(s)}{sec(by["where-they-differ"])}</div>'); done |= {s["id"], "where-they-differ"}
-        elif s["id"] == "pick-trek-if":
-            other = next(x for x in secs if x["id"].startswith("pick-") and x["id"] != "pick-trek-if")
-            out.append(f'<div class="doc-pair doc-picks">{sec(s, "pick pick-trek")}{sec(other, "pick")}</div>'); done |= {s["id"], other["id"]}
+        elif s in picks and len(picks) == 2:
+            a, b = picks
+            out.append(f'<div class="doc-pair doc-picks">{sec(a, "pick")}{sec(b, "pick")}</div>'); done |= {a["id"], b["id"]}
         else:
             out.append(sec(s, "doc-" + s["id"]))
             done.add(s["id"])
@@ -534,14 +600,18 @@ def doc(path, slug, name, who):
   <p class="q q-first">{html.escape(question)}</p>
   <header class="doc-head">
     <h1 id="doc-h">{html.escape(fm["h1"])}</h1>
-    <div class="doc-intro">{intro}</div>
+    <div class="doc-intro">{intro}<time class="read-date" datetime="{checked}">Checked against each product’s own pages on {long_date(checked)}, with Trek {VERSION or "0.4"}</time></div>
   </header>
+  <div class="doc-body">{out[0]}</div>
   <div class="doc-window">{tw("split")}</div>
-  <div class="doc-body">{"".join(out)}</div>
-  <nav class="doc-also vs" aria-labelledby="also-h"><h2 id="also-h" data-rise>More comparisons</h2><ul class="vs-list">{also}</ul></nav>
+  <div class="doc-body">{"".join(out[1:])}</div>
+  <nav class="doc-also vs" aria-labelledby="also-h"><h2 id="also-h" data-rise>More comparisons</h2><ul class="vs-list">{also}</ul>
+    <p class="doc-hub"><a class="text-link" href="/compare/">All comparisons in one table</a> · <a class="text-link" href="/guides/best-apps-to-run-coding-agents/">The best apps to run several coding agents at once</a></p></nav>
 </article>"""
     parts = [("#top", question)] + [(f"#{s['id']}", s["title"]) for s in secs]
-    return page(head(fm["title"], fm["description"], fm["slug"], fm["description"], ld), side(parts, back=True, need="#install"), main_html)
+    return page(head(fm["title"], fm["description"], fm["slug"], fm["description"], ld, "article",
+                     f'<meta property="article:modified_time" content="{checked}">\n'),
+                side(parts, back=True, need="#install"), main_html)
 
 
 # ---- the reading pages: the blog, privacy, terms and the missing page ----
@@ -570,6 +640,13 @@ def crumbs(name, path):
         {"@type": "ListItem", "position": 2, "name": name, "item": ORIGIN + path}]}
 
 
+def crumbs3(hub, hub_path, name, path):
+    return {"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [
+        {"@type": "ListItem", "position": 1, "name": "Trek", "item": f"{ORIGIN}/"},
+        {"@type": "ListItem", "position": 2, "name": hub, "item": ORIGIN + hub_path},
+        {"@type": "ListItem", "position": 3, "name": name, "item": ORIGIN + path}]}
+
+
 def read(*, path, title, desc, og_desc, ld, question, h1, lede, prose="", after="", date=None,
          og_type="article", extra="", index=True, who="© 2026 Trek. Apache-2.0.", parts=None):
     when = f'<time class="read-date" datetime="{date}">{long_date(date)}</time>' if date else ""
@@ -596,8 +673,12 @@ def posts():
     return sorted(out, key=lambda p: (p["date"], p.get("order", 0)), reverse=True)
 
 
+def post_href(p):
+    return p.get("moved") or f"/blog/{p['slug']}/"
+
+
 def post_list(items):
-    return "".join(f'<li><a href="/blog/{p["slug"]}/"><span class="vs-name">{html.escape(p["title"])}</span>'
+    return "".join(f'<li><a href="{post_href(p)}"><span class="vs-name">{html.escape(p["title"])}</span>'
                    f'<span class="vs-line">{html.escape(p["description"])}</span>{ARROW}</a></li>' for p in items)
 
 
@@ -605,8 +686,11 @@ def blog_pages():
     """Each post at /blog/<slug>/, with BlogPosting JSON-LD, and the list at /blog/."""
     all_posts, pages = posts(), {}
     for p in all_posts:
+        if p.get("moved"):
+            continue
         path = f"/blog/{p['slug']}/"
-        ld = [{"@context": "https://schema.org", "@type": "BlogPosting", "headline": p["title"],
+        ld = [crumbs3("Blog", "/blog/", p["title"], path),
+              {"@context": "https://schema.org", "@type": "BlogPosting", "headline": p["title"],
                "description": p["description"], "datePublished": p["date"], "dateModified": p.get("modified", p["date"]),
                "url": ORIGIN + path, "mainEntityOfPage": {"@type": "WebPage", "@id": ORIGIN + path},
                "image": ORIGIN + "/assets/img/og.jpg", "inLanguage": "en", "keywords": p["keywords"],
@@ -621,17 +705,17 @@ def blog_pages():
             path=path, title=p["title"] + " · Trek", desc=p["description"], og_desc=p["description"], ld=ld,
             question=p.get("question", p["title"]), h1=html.escape(p["title"]), lede=p["lede"], prose=p["body"],
             after=after, date=p["date"], extra=extra)
-    ld = [{"@context": "https://schema.org", "@type": "Blog", "name": "Trek blog", "url": ORIGIN + "/blog/",
+    ld = [crumbs("Blog", "/blog/"), {"@context": "https://schema.org", "@type": "Blog", "name": "Trek blog", "url": ORIGIN + "/blog/",
            "description": "Short posts about running coding agents like Claude Code and Codex.", "publisher": PUBLISHER,
            "blogPost": [{"@type": "BlogPosting", "headline": p["title"], "url": f"{ORIGIN}/blog/{p['slug']}/",
-                         "datePublished": p["date"], "author": AUTHOR} for p in all_posts]}]
+                         "datePublished": p["date"], "author": AUTHOR} for p in all_posts if not p.get("moved")]}]
     listing = f'<nav class="vs read-list" aria-label="Posts"><ul class="vs-list">{post_list(all_posts)}</ul></nav>'
     desc = "Short posts about running coding agents like Claude Code and Codex. You don’t need Trek for any of them."
     pages["blog/index.html"] = read(
         path="/blog/", title="Blog · Trek", desc=desc, og_desc=desc, ld=ld, og_type="website",
         question="Do you write about running agents?", h1="Blog",
         lede="Short posts about running coding agents. You don’t need Trek for any of them.", after=listing,
-        parts=[(f"/blog/{p['slug']}/", p["title"]) for p in all_posts])
+        parts=[(post_href(p), p["title"]) for p in all_posts])
     return pages
 
 
@@ -646,6 +730,7 @@ def legal(slug):
 def lost():
     places = [("/", "Can I run Claude Code and Codex side by side?", "The home page: what Trek is, with real captures."),
               ("/#compare", "How is it different from what I use now?", "Trek beside the app you use now."),
+              ("/guides/", "Guides", "How to run several coding agents at once, by hand and with Trek."),
               ("/blog/", "Blog", "Short posts about running coding agents.")]
     links = "".join(f'<li><a href="{h}"><span class="vs-name">{html.escape(n)}</span><span class="vs-line">{html.escape(l)}</span>{ARROW}</a></li>' for h, n, l in places)
     return read(path="/404.html", title="Page not found: Trek", desc="This page isn’t here.", og_desc="This page isn’t here.",
@@ -668,4 +753,6 @@ if __name__ == "__main__":
     for slug in ("privacy", "terms"):
         write(SITE / slug / "index.html", legal(slug))
     write(SITE / "404.html", lost())
+    import pages  # guides, features, the hubs, sitemap.xml, llms.txt and llms-full.txt
+    pages.main()
     print("index.html", (SITE / "index.html").stat().st_size // 1024, "KB; window states:", ", ".join(tw_states()))

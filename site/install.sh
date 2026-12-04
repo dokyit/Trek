@@ -294,7 +294,7 @@ install_deb() {
     step "installing the .deb with sudo apt-get"
     sudo apt-get update -qq && sudo apt-get install -y "$tmp/$asset"
   fi
-  step "installed Trek $version with apt (apt updates it with the rest of the system)"
+  step "installed Trek $version with apt (Trek says when a new version is out; install the new .deb to update)"
   say "Run: trek"
 }
 

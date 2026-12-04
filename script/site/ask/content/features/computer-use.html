@@ -1,0 +1,40 @@
+{"slug": "computer-use", "order": 4, "date": "2026-12-04", "title": "Computer use in the background on a Mac · Trek features", "h1": "Background computer use on a Mac for coding agents", "link": "Background computer use", "description": "On a Mac, a Trek agent can use one app window behind yours while you keep the pointer and keyboard. Off by default. On Windows and Linux X11 it works in front.", "lede": "Yes. Trek, the ChatGPT desktop app and the Claude desktop app each let an agent work in the background on a Mac. Trek does it for every agent it runs. The agent works in one app window behind yours, reading its controls, clicking and typing, while you keep the pointer and keyboard. On Windows, and on Linux in an X11 session, it works in front.", "question": "Can a coding agent use other apps on my Mac without taking over my screen?", "keywords": ["computer use background Mac", "coding agent computer use", "Claude Code computer use", "agent control Mac apps", "AI agent desktop automation"], "faq": [["Can it use an app’s menus?", "Yes. In the background on a Mac, the agent can press a menu bar item by its path, such as Enter Full Screen in the View menu, and no menu opens on screen."], ["Can it read small text in a window?", "Yes. Its screenshot tool can zoom into one area of the window it works in, or of the screen when it works in front, so the agent can take a closer look."], ["Which agents can use it?", "Every agent Trek runs, once the setting is on. That means Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and other ACP agents, and API and local models. It follows the thread’s hand-holding level."]], "sources": [["The computer-use server (crates/trek-mcp/src/computer.rs)", "https://github.com/dokyit/Trek/blob/main/crates/trek-mcp/src/computer.rs"], ["The floating picture (crates/trek-app/src/background_use.rs)", "https://github.com/dokyit/Trek/blob/main/crates/trek-app/src/background_use.rs"], ["Model Context Protocol", "https://modelcontextprotocol.io/"], ["Computer Use, ChatGPT docs", "https://learn.chatgpt.com/docs/computer-use"], ["Use Claude Code Desktop", "https://code.claude.com/docs/en/desktop"], ["Claude desktop app on Linux", "https://code.claude.com/docs/en/desktop-linux"]], "related": ["/features/browser/", "/guides/agent-checks-its-change-in-a-browser/", "/features/inbox/", "/compare/claude-code/"], "modified": "2026-12-04"}
+<h2 id="turn-it-on">Turn it on</h2>
+<p>Open Settings › Tools &amp; MCP › Computer use. On a Mac it has these rows, in order:</p>
+<ul>
+<li>Computer use tools, off until you turn it on.</li>
+<li>Accessibility, so Trek can click and type for the agent. Allow Accessibility opens the system setting.</li>
+<li>Screen Recording, so Trek can take screenshots of other apps.</li>
+<li>Work in the background, on by default.</li>
+<li>Show what they’re doing, a small live picture of the window the agent is using. It shows while Work in the background is on, and is on by default too.</li>
+</ul>
+<p>A change applies to new sessions.</p>
+
+<h2 id="how-it-works">How it works</h2>
+<p>Trek gives each agent an MCP server called <code>trek-computer</code>. The agent first picks a window: it opens an app, or picks one from the list of windows. It reads the window as an outline of its controls, and takes a screenshot when looks matter. The screenshot shows just that window, even when other windows cover it. Its clicks, keys and scrolls go only to that window.</p>
+<p>The tools are <code>list_windows</code>, <code>open_app</code>, <code>elements</code>, <code>screenshot</code>, <code>click</code>, <code>press</code>, <code>type_text</code>, <code>key</code>, <code>scroll</code>, <code>drag</code>, <code>move_mouse</code> and <code>wait</code>. If an app is already open, the agent uses it rather than opening a second copy.</p>
+<p>Each click, key and scroll is a tool call, so the thread’s <a href="/features/inbox/#how-much-each-agent-asks">hand-holding level</a> decides whether it asks you first, as it does for the agent’s other tools. At Full access nothing asks.</p>
+
+<h2 id="what-the-agent-cant-use">What the agent can’t use</h2>
+<ul>
+<li>Your pointer and keyboard. The agent never moves them in background mode.</li>
+<li>The app in front, while you’re at the Mac, even if you are only reading. If the agent needs it, it waits, and Trek shows <code>Waiting: you're using</code> and the app’s name.</li>
+<li>Trek’s own windows. Agents can’t use Trek itself.</li>
+</ul>
+<p>Trek counts you as away when the screen is locked, the display is asleep, the screen saver is on, or after five minutes with no input. Then the agent may use any app, including the one you left in front.</p>
+<p>Some apps, such as games and drawing canvases, ignore input that doesn’t come from the real mouse. The agent is told to say so rather than keep trying. For those, turn off Work in the background, and the agent works in front with the real pointer.</p>
+
+<h2 id="watch-it-work">Watch it work</h2>
+<p>With Show what they’re doing on, a small floating window shows the agent’s window live, where it last pointed, and what it is doing, such as typing a word. It has Stop, which ends the thread’s turn. You can fold it to a pill or put it away and bring it back from the menu bar icon.</p>
+
+<h2 id="platforms">Platforms</h2>
+<p>Working in the background is Mac only. Computer use runs on Windows and on Linux too, in front: the agent uses the real pointer and keyboard, so you leave the computer to it while it works.</p>
+<ul>
+<li>Windows asks for no permission. Agents can’t reach apps running as administrator.</li>
+<li>Linux asks for no permission. Computer use needs an X11 session, and there it works in front. A Wayland session is refused, with a message that says why.</li>
+</ul>
+<p>Trek tells each agent to use these tools for apps on this computer, rather than another app’s computer-use skill or command line.</p>
+
+<h2 id="other-apps">Other apps</h2>
+<p>As of 4 December 2026, OpenAI’s <a href="https://learn.chatgpt.com/docs/computer-use">ChatGPT desktop app</a> has computer use on macOS and Windows, with ChatGPT Work and Codex, in supported regions. On macOS it can run a task in the background while you keep working elsewhere. On Windows it can’t, so it moves the pointer and takes the foreground while it works.</p>
+<p>Anthropic’s <a href="https://code.claude.com/docs/en/desktop">Claude desktop app</a> has computer use in its Code tab on macOS and Windows, on Pro, Max and Ultra plans. It isn’t on Team or Enterprise plans, and on macOS it needs macOS 14 or later. On macOS it can also run in the background, in the apps you’ve approved, while you keep working. Its <a href="https://code.claude.com/docs/en/desktop-linux">Linux beta</a> has no computer use.</p>
