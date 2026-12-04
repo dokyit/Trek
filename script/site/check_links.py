@@ -38,7 +38,8 @@ class Page(HTMLParser):
 
 
 pages = {}
-for f in [site / "index.html", site / "privacy" / "index.html", site / "terms" / "index.html", site / "404.html", *sorted((site / "compare").glob("*/index.html"))]:
+# Every page of the site, except the web remote (an app with its own checks) and the design notes.
+for f in sorted(x for x in site.rglob("*.html") if x.relative_to(site).parts[0] not in ("remote", ".impeccable")):
     p = Page()
     p.feed(f.read_text())
     pages[f] = p
@@ -58,10 +59,10 @@ def local(path):
 for f, p in pages.items():
     here = "/" + str(f.relative_to(site)).replace("index.html", "")
     if p.h1 != 1:
-        print(f"BAD {f.name}: {p.h1} h1"); bad += 1
+        print(f"BAD {f.relative_to(site)}: {p.h1} h1"); bad += 1
     for img in p.imgs:
         if "alt" not in img or "width" not in img or "height" not in img:
-            print(f"BAD {f.name}: img without alt/width/height: {img.get('src')}"); bad += 1
+            print(f"BAD {f.relative_to(site)}: img without alt/width/height: {img.get('src')}"); bad += 1
     for href in p.links + p.assets:
         if href.startswith("mailto:"):
             if href != "mailto:support@trekdesktop.com":
@@ -77,17 +78,17 @@ for f, p in pages.items():
         else:
             t = local(href)
             if not t.exists():
-                print(f"BAD {f.name}: missing {href}"); bad += 1
+                print(f"BAD {f.relative_to(site)}: missing {href}"); bad += 1
                 continue
             frag = href.split("#")[1] if "#" in href else ""
             target_page = pages.get(t)
         if frag and target_page is not None and frag not in target_page.ids and not frag.startswith("i-") and frag not in ("mark", "way", "stack1", "stack2", "stack3", "stack4"):
-            print(f"BAD {f.name}: no #{frag}"); bad += 1
+            print(f"BAD {f.relative_to(site)}: no #{frag}"); bad += 1
         if frag and target_page is not None and (frag.startswith("i-") or frag in ("mark", "way", "stack1", "stack2", "stack3", "stack4")) and frag not in target_page.ids:
-            print(f"BAD {f.name}: no symbol #{frag}"); bad += 1
+            print(f"BAD {f.relative_to(site)}: no symbol #{frag}"); bad += 1
 
 # css urls
-css = "".join(f.read_text() for f in sorted((site / "assets" / "home").glob("*.css")))
+css = "".join(f.read_text() for f in sorted((site / "assets").glob("*/*.css")))
 for u in re.findall(r'url\("([^"]+)"\)', css):
     if not local(u).exists():
         print("BAD css url", u); bad += 1

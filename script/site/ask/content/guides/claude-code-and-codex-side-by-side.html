@@ -1,0 +1,44 @@
+{"slug": "claude-code-and-codex-side-by-side", "order": 2, "date": "2026-11-28", "modified": "2026-12-04", "title": "Run Claude Code and Codex side by side · Trek", "h1": "Run Claude Code and Codex side by side", "link": "Run Claude Code and Codex side by side", "description": "Run Claude Code and Codex on one project, with two terminals, one AGENTS.md for both and a worktree each, and let one review the other’s plan. Then do it in Trek.", "lede": "Install both CLIs, start claude and codex in two terminal panes in one folder, keep shared rules in AGENTS.md, and give each agent its own git worktree when both edit. Here is each step by hand, then the same in Trek.", "question": "How do I run Claude Code and Codex side by side?", "keywords": ["Claude Code and Codex", "AGENTS.md CLAUDE.md", "run two coding agents", "Codex review Claude plan"], "faq": [["Does Claude Code read AGENTS.md?", "Yes, from v2.1.277, in place of <code>CLAUDE.md</code> when a project has none. To have it read both, set Project instructions to <code>claude-md-and-agents-md</code> in <code>/config</code>."], ["Does Codex read CLAUDE.md?", "Not by default. Codex reads <code>AGENTS.md</code>. You can add other file names to <code>project_doc_fallback_filenames</code> in its config."], ["Do I need two subscriptions?", "You need a sign-in for each. Claude Code needs Pro, Max, Ultra, Team, Enterprise, a Console account or a cloud provider such as Amazon Bedrock. Codex works on any ChatGPT plan, Free included, or an API key."], ["Can Trek install Claude Code for me?", "Yes. When no agent is ready, the new-thread screen offers to install Claude Code and sign you in, without a terminal. If Claude Code or Codex is installed but signed out, it offers to sign you in to that one, Claude Code first."]], "sources": [["Set up Claude Code", "https://code.claude.com/docs/en/setup"], ["How Claude remembers your project (CLAUDE.md and AGENTS.md)", "https://code.claude.com/docs/en/memory"], ["Run Claude Code programmatically", "https://code.claude.com/docs/en/headless"], ["Codex CLI", "https://learn.chatgpt.com/docs/codex/cli"], ["AGENTS.md in Codex", "https://learn.chatgpt.com/docs/agent-configuration/agents-md"], ["Non-interactive mode, Codex", "https://learn.chatgpt.com/docs/non-interactive-mode"], ["Command line reference, Codex", "https://learn.chatgpt.com/docs/developer-commands"], ["What a handover carries (crates/trek-core/src/handover.rs)", "https://github.com/dokyit/Trek/blob/main/crates/trek-core/src/handover.rs"], ["Codex plugin for Claude Code", "https://github.com/openai/codex-plugin-cc"], ["Pricing, Codex docs", "https://learn.chatgpt.com/docs/pricing"], ["Installing an agent from the new-thread screen (crates/trek-app/src/workspace/setup.rs)", "https://github.com/dokyit/Trek/blob/main/crates/trek-app/src/workspace/setup.rs"], ["Panes, Windows Terminal docs", "https://learn.microsoft.com/en-us/windows/terminal/panes"]], "related": ["/guides/parallel-coding-agents-git-worktrees/", "/guides/coding-agent-waiting-for-approval/", "/features/delegation/", "/features/inbox/", "/compare/claude-code/", "/compare/codex-app/"]}
+<h2 id="install-both">Install both</h2>
+<p><a href="https://code.claude.com/docs/en/setup">Claude Code</a>, on macOS, Linux or WSL:</p>
+<pre><code>curl -fsSL https://claude.ai/install.sh | bash</code></pre>
+<p><a href="https://learn.chatgpt.com/docs/codex/cli">Codex</a>, on macOS or Linux:</p>
+<pre><code>curl -fsSL https://chatgpt.com/codex/install.sh | sh</code></pre>
+<p>On Windows, both have a PowerShell installer, <code>irm https://claude.ai/install.ps1 | iex</code> for Claude Code and <code>powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"</code> for Codex. Both are also on npm and Homebrew. Run <code>claude</code> and <code>codex</code> once each to sign in.</p>
+
+<h2 id="two-terminals">Two terminals</h2>
+<p>Split your terminal window in two. In Windows Terminal, <code>Alt+Shift++</code> <a href="https://learn.microsoft.com/en-us/windows/terminal/panes">splits it side by side</a>. In tmux, <code>Ctrl-b %</code> does. Start <code>claude</code> in one pane and <code>codex</code> in the other, in the same project folder.</p>
+<p>Each agent keeps its own login, history and settings. Neither knows the other is there. To see which one is waiting for an answer, you look at each pane. To have each agent notify you when it waits, see <a href="/guides/coding-agent-waiting-for-approval/">how to know when a coding agent is waiting for approval</a>.</p>
+
+<h2 id="share-one-agents-md">Share one AGENTS.md between Claude Code and Codex</h2>
+<p>Codex reads <code>AGENTS.md</code>. Claude Code reads <code>CLAUDE.md</code>, and <a href="https://code.claude.com/docs/en/memory">since version 2.1.277</a> it also reads <code>AGENTS.md</code> when the project has no <code>CLAUDE.md</code> or <code>CLAUDE.local.md</code>. So write your rules once, in <code>AGENTS.md</code>.</p>
+<p>If you also need a <code>CLAUDE.md</code> for rules only Claude should follow, start it with an import line. Claude Code then reads both, and never reads <code>AGENTS.md</code> twice.</p>
+<pre><code>@AGENTS.md
+
+## Claude Code
+Use plan mode for changes under src/billing/.</code></pre>
+
+<h2 id="give-each-agent-its-own-git-worktree">Give each agent its own git worktree</h2>
+<p>If both agents change code at the same time, put each in its own git worktree. Then neither runs tests on the other’s half-made change. <a href="/guides/parallel-coding-agents-git-worktrees/">The worktree guide</a> has the commands and the things that break, such as missing <code>.env</code> files and two dev servers on one port.</p>
+
+<h2 id="have-codex-review-claude-codes-plan">Have Codex review Claude Code’s plan</h2>
+<p>A second agent reads the plan without the first one’s assumptions. Have one write a plan, then ask the other to review it before any code changes. Both CLIs take a prompt on the command line and read piped input, so the plan can go straight from a file to the other agent.</p>
+<pre><code>cat PLAN.md | codex exec "Review this plan from another agent. List risks and missing steps."
+cat PLAN.md | claude -p "Review this plan from another agent. List risks and missing steps."</code></pre>
+<p><code>codex exec</code> <a href="https://learn.chatgpt.com/docs/non-interactive-mode">runs read-only</a> unless you pass <code>--sandbox workspace-write</code>. To review code that is already written, <code>codex review --uncommitted</code> reads your staged, unstaged and untracked changes.</p>
+<p>If you work in Claude Code, OpenAI’s <a href="https://github.com/openai/codex-plugin-cc">Codex plugin for Claude Code</a> lets you use Codex from inside it, for code reviews or to hand Codex a task. Add its marketplace and install it from Claude Code’s prompt.</p>
+<pre><code>/plugin marketplace add openai/codex-plugin-cc
+/plugin install codex@openai-codex</code></pre>
+<p>Then run <code>/reload-plugins</code> and <code>/codex:setup</code>, which tells you whether Codex is ready. <code>/codex:review</code> runs a read-only Codex review of your uncommitted changes, or of your branch against a base such as <code>main</code>. <code>/codex:rescue</code> hands Codex a task, such as investigating a bug or trying a fix. The plugin needs Node.js 18.18 or later, and its usage counts against your Codex limits.</p>
+
+<h2 id="with-trek">With Trek</h2>
+<p>Trek runs the <code>claude</code> and <code>codex</code> you installed, signed in as they already are. Each thread has its own agent and model, so Claude Code works in one thread and Codex in another, in one window.</p>
+<ul>
+<li>Press ⌘\, or Ctrl+\ on Windows and Linux, to open a second thread beside the one you’re in. Each pane has its own agent, composer and scroll position.</li>
+<li>Pick New worktree from the composer’s Local chip, and each thread works on a branch of its own, with your <code>.env</code> copied in.</li>
+<li>When either agent waits for an approval, its thread goes to the Inbox, above your projects in the sidebar, with what it wants to run. Both agents use the same approval card.</li>
+<li>For a review, use <a href="/features/delegation/">Consult</a> in the composer. The thread’s agent asks the other for advice before it acts, the other only reads, and the answer comes back into the same thread.</li>
+<li>To move a conversation from one agent to the other, pick a model of the other agent. Your next message moves the thread and carries a recap: the conversation, the open to-do list, the changes made so far and where the work stands. You can read it before it goes.</li>
+</ul>
+<!--pic:w-a-split|Claude Code and Codex in two panes of one Trek window.-->
+<p>More on <a href="/features/delegation/">agents that ask other agents</a> and <a href="/features/inbox/">the Inbox</a>.</p>

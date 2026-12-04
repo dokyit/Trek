@@ -31,9 +31,100 @@
 <link rel="manifest" href="/site.webmanifest?v=02e339f4">
 <link rel="preload" href="/assets/fonts/BricolageGrotesque.woff2?v=a79fdb52" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/HankenGrotesk.woff2?v=e9201edd" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/ask/ask.css?v=6e745248">
+<link rel="stylesheet" href="/assets/ask/ask.css?v=85057441">
 <script src="/assets/ask/pre.js?v=dc3fceae"></script>
 <script src="/assets/ask/ask.js?v=43a8d08c" defer></script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "Organization",
+  "@id": "https://trekdesktop.com/#org",
+  "name": "Trek",
+  "alternateName": [
+    "Trek Desktop",
+    "trekdesktop.com"
+  ],
+  "url": "https://trekdesktop.com/",
+  "logo": {
+    "@type": "ImageObject",
+    "url": "https://trekdesktop.com/assets/img/icon-512.png?v=2977f318",
+    "width": 512,
+    "height": 512
+  },
+  "description": "Makers of Trek, a free, open-source desktop app that runs coding agents side by side.",
+  "sameAs": [
+    "https://github.com/dokyit/Trek",
+    "https://x.com/trekdesktop"
+  ]
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "@id": "https://trekdesktop.com/#app",
+  "name": "Trek",
+  "alternateName": [
+    "Trek Desktop",
+    "Trek for coding agents"
+  ],
+  "description": "A free, open-source desktop app that runs coding agents side by side, from one inbox. It runs Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and other ACP agents, and API and local models. Each thread can run in its own git worktree.",
+  "disambiguatingDescription": "The open-source desktop app for coding agents at trekdesktop.com, with its source at github.com/dokyit/Trek.",
+  "applicationCategory": "DeveloperApplication",
+  "operatingSystem": "macOS, Windows, Linux",
+  "softwareRequirements": "macOS 13 or later (Apple silicon or Intel), Windows 11 (x64), or Linux (preview: Ubuntu 22.04, Debian 12, Fedora 36 or later)",
+  "url": "https://trekdesktop.com/",
+  "image": "https://trekdesktop.com/assets/img/icon-512.png?v=2977f318",
+  "screenshot": "https://trekdesktop.com/assets/img/og.jpg?v=c62d9575",
+  "downloadUrl": "https://github.com/dokyit/Trek/releases/latest",
+  "installUrl": "https://trekdesktop.com/#install",
+  "releaseNotes": "https://github.com/dokyit/Trek/releases",
+  "license": {
+    "@type": "CreativeWork",
+    "name": "Apache-2.0",
+    "url": "https://www.apache.org/licenses/LICENSE-2.0"
+  },
+  "isAccessibleForFree": true,
+  "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "USD"
+  },
+  "author": {
+    "@type": "Person",
+    "name": "Toby Dokyi",
+    "url": "https://github.com/dokyit"
+  },
+  "publisher": {
+    "@id": "https://trekdesktop.com/#org"
+  },
+  "sameAs": [
+    "https://github.com/dokyit/Trek",
+    "https://www.npmjs.com/package/trek-desktop"
+  ],
+  "softwareVersion": "0.4.75"
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "Trek",
+      "item": "https://trekdesktop.com/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 2,
+      "name": "Blog",
+      "item": "https://trekdesktop.com/blog/"
+    }
+  ]
+}
+</script>
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -61,28 +152,6 @@
         "name": "Toby Dokyi",
         "url": "https://github.com/dokyit"
       }
-    },
-    {
-      "@type": "BlogPosting",
-      "headline": "Run coding agents in parallel with git worktrees",
-      "url": "https://trekdesktop.com/blog/parallel-coding-agents-git-worktrees/",
-      "datePublished": "2026-11-28",
-      "author": {
-        "@type": "Person",
-        "name": "Toby Dokyi",
-        "url": "https://github.com/dokyit"
-      }
-    },
-    {
-      "@type": "BlogPosting",
-      "headline": "Run Claude Code and Codex side by side",
-      "url": "https://trekdesktop.com/blog/claude-code-and-codex-side-by-side/",
-      "datePublished": "2026-11-28",
-      "author": {
-        "@type": "Person",
-        "name": "Toby Dokyi",
-        "url": "https://github.com/dokyit"
-      }
     }
   ]
 }
@@ -103,7 +172,7 @@
     <p class="side-h"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="stroke" d="M4 13h4l1.5 3h5L16 13h4M4 13l2.5-7h11L20 13v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/></svg>Inbox <span data-inbox-n>1</span></p>
     <a class="side-need" href="#install"><i class="p-dot" aria-hidden="true"></i><span>Download Trek</span><small data-wait>Waiting on you</small></a>
     <p class="side-h side-h2">On this page</p>
-    <ol class="side-qs" data-qs><li class="side-thumb" aria-hidden="true"></li><li><a href="#top" data-spy="top">Do you write about running agents?</a></li><li><a href="/blog/claude-code-phone-notifications/" data-spy="blog/claude-code-phone-notifications/">Get a phone notification when Claude Code needs approval</a></li><li><a href="/blog/parallel-coding-agents-git-worktrees/" data-spy="blog/parallel-coding-agents-git-worktrees/">Run coding agents in parallel with git worktrees</a></li><li><a href="/blog/claude-code-and-codex-side-by-side/" data-spy="blog/claude-code-and-codex-side-by-side/">Run Claude Code and Codex side by side</a></li></ol>
+    <ol class="side-qs" data-qs><li class="side-thumb" aria-hidden="true"></li><li><a href="#top" data-spy="top">Do you write about running agents?</a></li><li><a href="/blog/claude-code-phone-notifications/" data-spy="blog/claude-code-phone-notifications/">Get a phone notification when Claude Code needs approval</a></li><li><a href="/guides/parallel-coding-agents-git-worktrees/" data-spy="guides/parallel-coding-agents-git-worktrees/">Run coding agents in parallel with git worktrees</a></li><li><a href="/guides/claude-code-and-codex-side-by-side/" data-spy="guides/claude-code-and-codex-side-by-side/">Run Claude Code and Codex side by side</a></li></ol>
     <a class="side-back" href="/">All questions</a>
   </nav>
   <nav class="side-links" aria-label="Site"><a href="/#features">Features</a><a href="/#compare">Compare</a><a href="https://github.com/dokyit/Trek">GitHub</a></nav>
@@ -118,7 +187,7 @@
     <div class="doc-intro"><p>Short posts about running coding agents. You don’t need Trek for any of them.</p></div>
   </header>
   
-  <nav class="vs read-list" aria-label="Posts"><ul class="vs-list"><li><a href="/blog/claude-code-phone-notifications/"><span class="vs-name">Get a phone notification when Claude Code needs approval</span><span class="vs-line">Claude Code waits when it needs your yes. A Notification hook and ntfy can tell your phone. Trek can also let you answer from it.</span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></a></li><li><a href="/blog/parallel-coding-agents-git-worktrees/"><span class="vs-name">Run coding agents in parallel with git worktrees</span><span class="vs-line">Two agents in one folder edit the same files. Give each one its own git worktree. This post shows the commands. Trek can do it for you.</span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></a></li><li><a href="/blog/claude-code-and-codex-side-by-side/"><span class="vs-name">Run Claude Code and Codex side by side</span><span class="vs-line">Run claude and codex in two terminal panes. Share one AGENTS.md. Give each its own worktree. Trek puts both in one window.</span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></a></li></ul></nav>
+  <nav class="vs read-list" aria-label="Posts"><ul class="vs-list"><li><a href="/blog/claude-code-phone-notifications/"><span class="vs-name">Get a phone notification when Claude Code needs approval</span><span class="vs-line">Claude Code waits when it needs your yes. A Notification hook and ntfy can tell your phone. Trek can also let you answer from it.</span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></a></li><li><a href="/guides/parallel-coding-agents-git-worktrees/"><span class="vs-name">Run coding agents in parallel with git worktrees</span><span class="vs-line">Two agents in one folder edit the same files. Give each one its own git worktree. This post shows the commands. Trek can do it for you.</span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></a></li><li><a href="/guides/claude-code-and-codex-side-by-side/"><span class="vs-name">Run Claude Code and Codex side by side</span><span class="vs-line">Run claude and codex in two terminal panes. Share one AGENTS.md. Give each its own worktree. Trek puts both in one window.</span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></a></li></ul></nav>
 </article>
 </main>
 </div>
@@ -165,6 +234,9 @@
     <nav aria-label="Footer">
       <a class="text-link" href="https://github.com/dokyit/Trek">GitHub</a>
       <a class="text-link" href="https://github.com/dokyit/Trek/releases">Releases</a>
+      <a class="text-link" href="/features/">Features</a>
+      <a class="text-link" href="/compare/">Compare</a>
+      <a class="text-link" href="/guides/">Guides</a>
       <a class="text-link" href="/blog/">Blog</a>
       <a class="text-link" href="/privacy/">Privacy</a>
       <a class="text-link" href="/terms/">Terms</a>

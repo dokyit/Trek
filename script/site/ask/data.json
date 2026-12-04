@@ -3,23 +3,23 @@
  "rows": [
   {
    "name": "Agents",
-   "items": "<li>Your CLI agents, with the logins you have</li><li>Any ACP agent, from the registry or your own</li><li>API keys and local models</li><li>Several accounts for one agent</li><li>Agents ask agents for a second opinion</li><li>Sub-agents, shown in their thread</li><li>Hand work off to a fresh thread</li><li>Four hand-holding levels, plus Plan mode</li><li>Rules that allow, ask or refuse commands</li><li>Your MCP servers and skills, for every agent</li><li>Agent CLIs kept up to date</li>"
+   "items": "<li>Your CLI agents, with the logins you have</li><li>Any ACP agent, from the registry or your own</li><li>API keys and local models</li><li>Several accounts for Claude Code, Codex or Grok</li><li>Agents ask agents for a second opinion</li><li>Sub-agents, shown in their thread</li><li>Hand work off to a fresh thread</li><li>Four hand-holding levels, plus Plan mode</li><li>Rules that allow, ask or deny commands, edits and tools</li><li>Your MCP servers and skills, for every agent</li><li>Agent CLI updates, one click away</li>"
   },
   {
    "name": "Inbox and threads",
-   "items": "<li>One inbox, with what needs you on top</li><li>The reason in words: a question, a plan, a command</li><li>Answer an approval from the keyboard</li><li>Pin, snooze, rename and settle</li><li>Search everything, and a command palette</li><li>Undo any turn, and files roll back</li><li>Edit, retry or fork a turn</li><li>Two threads side by side</li><li>A side chat that leaves the thread alone</li><li>Your history from Claude Code, Codex and OpenCode</li><li>Share a thread as a link</li><li>Basecamp, today across every agent</li><li>Notes, with pictures</li><li>What an agent left running, with its output</li><li>Agents keep working with the window closed</li>"
+   "items": "<li>One inbox, with what needs you on top</li><li>The reason in words: a question, a plan, a command</li><li>Answer an approval from the keyboard</li><li>Pin, snooze, rename and settle</li><li>Search everything, and a command palette</li><li>Undo any turn, and in git its files go back</li><li>Edit, retry or fork a turn</li><li>Two threads side by side</li><li>A side chat that leaves the thread alone</li><li>Your history from Claude Code, Codex and OpenCode</li><li>Share a thread as a link</li><li>Basecamp, today across every agent</li><li>Notes, with pictures</li><li>What an agent left running, with its output</li><li>Agents keep working with the window closed</li>"
   },
   {
    "name": "Code and review",
-   "items": "<li>Each turn\u2019s changes, to review or undo</li><li>Comment on lines and send them to the agent</li><li>Keep or undo, hunk by hunk</li><li>A worktree for a thread</li><li>Commit, push and pull requests</li><li>Failing checks go back to the agent</li><li>Live cards for pull requests and CI runs</li><li>An editor with language servers</li><li>A file explorer and a real terminal</li>"
+   "items": "<li>Each turn\u2019s changes, to review or undo</li><li>Comment on lines and send them to the agent</li><li>Keep or undo hunk by hunk, in the editor</li><li>A worktree for a thread</li><li>Commit, push, and pull requests from worktrees</li><li>Failing checks go back to the agent</li><li>Live cards for pull requests and CI runs</li><li>An editor with language servers</li><li>A file explorer and a real terminal</li>"
   },
   {
    "name": "Tools",
-   "items": "<li>A browser your agents can drive</li><li>Devtools and element picking</li><li>Tracker blocking and extensions <em class=\"tag\">Fuller on Mac</em></li><li>The iOS Simulator <em class=\"tag\">Mac</em></li><li>Your real iPhone, for you and your agents <em class=\"tag\">Not on Linux</em></li><li>Computer use, by element or screenshot <em class=\"tag\">Not on Linux</em></li><li>Computer use in the background <em class=\"tag\">Mac</em></li><li>Agents watch videos, with a transcript</li><li>Charts, math and live pages in answers</li><li>Dictation <em class=\"tag\">Not on Linux</em></li><li>Snapshots of a window or the screen <em class=\"tag\">Not on Linux</em></li>"
+   "items": "<li>A browser your agents can drive</li><li>Devtools and element picking</li><li>Tracker blocking and extensions <em class=\"tag\">Mac and Windows</em></li><li>The iOS Simulator <em class=\"tag\">Mac</em></li><li>Your real iPhone, for you and your agents <em class=\"tag\">Not on Linux</em></li><li>Computer use, by element or screenshot <em class=\"tag\">X11 on Linux</em></li><li>Computer use in the background <em class=\"tag\">Mac</em></li><li>Agents watch videos, with a transcript <em class=\"tag\">Linux needs whisper</em></li><li>Charts, math and live pages in answers</li><li>Dictation <em class=\"tag\">Not on Linux</em></li><li>Snapshots of a window or the screen</li>"
   },
   {
    "name": "Away from your desk",
-   "items": "<li>Trek for iPhone <em class=\"tag\">Built from source</em></li><li>A remote in any phone\u2019s browser</li><li>Notifications on your phone, if you want them</li><li>Threads on your other computers</li><li>Pairing over your network or Tailscale</li>"
+   "items": "<li>Trek for iPhone <em class=\"tag\">Built from source</em></li><li>A remote in your phone\u2019s browser, such as Chrome</li><li>Notifications on your phone, if you want them</li><li>Threads on your other computers</li><li>Pairing over your network or Tailscale</li>"
   },
   {
    "name": "Make it yours",
@@ -27,7 +27,7 @@
   },
   {
    "name": "Native",
-   "items": "<li>A menu bar or tray icon: idle, working, needs you</li><li>A badge and notifications</li><li>Updates itself, never mid-turn</li><li>Rust, drawn on the GPU</li><li>macOS 13 or later, Apple silicon and Intel</li><li>Windows 11, x64</li><li>Linux <em class=\"tag\">Preview</em></li><li>Delete all Trek data in one step</li>"
+   "items": "<li>A menu bar or tray icon: idle, working, needs you</li><li>A badge and notifications</li><li>Updates itself, never mid-turn (not a Linux .deb or tarball)</li><li>Rust, drawn on the GPU</li><li>macOS 13 or later, Apple silicon and Intel</li><li>Windows 11, x64</li><li>Linux <em class=\"tag\">Preview</em></li><li>Delete all Trek data in one step</li>"
   }
  ]
 }

@@ -1,0 +1,62 @@
+{"slug": "inbox", "order": 1, "date": "2026-12-04", "title": "One inbox for every coding agent's approvals · Trek features", "h1": "One inbox for every agent that needs you", "link": "Inbox and approvals", "description": "Open a waiting thread from Trek’s Inbox and answer its approval card by click or key, whichever agent asked.", "lede": "Trek lists every thread waiting on you in an Inbox above your projects, with the reason on each row, for Claude Code, Codex and every other agent it runs. You answer in the same card, whichever agent asked.", "question": "How do I see which of my coding agents is waiting on me?", "keywords": ["coding agent approvals", "Claude Code approval notifications", "Codex approvals", "agent inbox", "run multiple coding agents"], "faq": [["Does a thread show twice, in the Inbox and in its project?", "No. A thread leaves its project’s list while it is in the Inbox. Mark all read, in the Inbox, clears the threads that only finished, and the ones that need you stay."], ["Can I answer an approval from the keyboard?", "Yes. On a Mac, ⌥⌘Y allows and ⌥⌘N denies. On Windows and Linux it is Alt+Shift+Y and Alt+Shift+N. The keys work once the card has been on screen for 700 milliseconds, so a key you were already pressing doesn’t answer it."], ["Does it work the same for every agent?", "Yes. Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and other ACP agents, and API and local models all raise the same card and the same Inbox row."]], "sources": [["What puts a thread in the Inbox (crates/trek-app/src/workspace/attention.rs)", "https://github.com/dokyit/Trek/blob/main/crates/trek-app/src/workspace/attention.rs"], ["Permission rules (crates/trek-core/src/permission_rules.rs)", "https://github.com/dokyit/Trek/blob/main/crates/trek-core/src/permission_rules.rs"], ["The levels and the modes they set (crates/trek-core/src/types.rs)", "https://github.com/dokyit/Trek/blob/main/crates/trek-core/src/types.rs"], ["Claude Code permission modes", "https://code.claude.com/docs/en/permissions"], ["The sidebar and its Inbox (crates/trek-app/src/sidebar.rs)", "https://github.com/dokyit/Trek/blob/main/crates/trek-app/src/sidebar.rs"], ["Agent view, Claude Code docs", "https://code.claude.com/docs/en/agent-view"]], "related": ["/guides/coding-agent-waiting-for-approval/", "/features/worktrees/", "/features/delegation/", "/guides/claude-code-and-codex-side-by-side/", "/compare/claude-code/"], "modified": "2026-12-04"}
+<h2 id="what-lands-in-the-inbox">What lands in the Inbox</h2>
+<p>Above your projects in the sidebar is a section called Inbox. Each row is a thread, with a second line that says why it is there, such as <code>Waiting: run cargo test?</code>. The rows come in this order:</p>
+<ol>
+<li>Threads waiting on you: an approval, a question, a plan to review, a secret it asked for, or a sub-agent of the thread that needs you.</li>
+<li>Threads whose last turn failed, and threads whose pull request has a failing check. A failing check’s row has Send to agent.</li>
+<li>Turns cut short when Trek closed, with Resume.</li>
+<li>Threads that finished while you weren’t looking. Turns cut short and finished threads show five at first, and Show N more shows the rest.</li>
+</ol>
+<p>A thread that is only working isn’t in the Inbox. It stays in its project’s list with a loader. When nothing needs you, the section is gone. With no threads listed at all, the list says Inbox zero.</p>
+
+<h2 id="the-approval-card">The approval card</h2>
+<p>When an agent asks to do something, the thread shows a card such as Claude Code wants to: Run command, with the whole command in a box you can scroll. It has up to four buttons, from left to right:</p>
+<ul>
+<li>Deny</li>
+<li>Allow for session</li>
+<li>Always allow…, which drafts a rule from the request for you to check</li>
+<li>Allow</li>
+</ul>
+<!--pic:approval|A thread waiting in the Inbox, and its approval card.-->
+<p>Each button has a key: ⌥⌘N, ⌥⌘S, ⌥⌘A and ⌥⌘Y on a Mac, and Alt+Shift with the same letters on Windows and Linux. To say no and explain why, type in the composer and send. Trek declines the request and sends your words as the reason.</p>
+<p>Questions and plans get their own cards. A question has Skip and Answer. A plan says Nothing has been changed yet, with Keep planning and Approve and start.</p>
+
+<h2 id="how-much-each-agent-asks">How much each agent asks</h2>
+<p>Each thread has a hand-holding level, set in the composer. ⌘⇧A, or Ctrl+Shift+A, moves through them.</p>
+<div class="table">
+<table>
+<thead><tr><th scope="col">Level</th><th scope="col">What it asks about</th><th scope="col">Claude Code’s mode</th><th scope="col">Codex’s sandbox and approval policy</th></tr></thead>
+<tbody>
+<tr><th scope="row">Supervised</th><td>Every edit and command</td><td><code>default</code></td><td><code>read-only</code>, <code>on-request</code></td></tr>
+<tr><th scope="row">Auto-accept edits, the default</th><td>Commands. Edits apply</td><td><code>acceptEdits</code></td><td><code>workspace-write</code>, <code>on-request</code></td></tr>
+<tr><th scope="row">Auto</th><td>Actions an automatic reviewer flags as risky</td><td><code>auto</code></td><td><code>workspace-write</code>, <code>on-request</code></td></tr>
+<tr><th scope="row">Full access</th><td>No approvals, and no sandbox</td><td><code>bypassPermissions</code></td><td><code>danger-full-access</code>, <code>never</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>At Auto, Trek also sets Codex’s approvals reviewer to <code>auto_review</code>. Full access shows greyed out until you turn on Allow Full access in Settings › Permissions, and ⌘⇧A skips it until then. Even at Full access, questions, plans and requests for a secret still stop for you.</p>
+<p>Other agents get the same card, and Trek answers their requests by the level. Settings › Permissions also holds rules for commands, file edits, web fetches and tools. Each rule allows, asks or denies. An Ask rule still asks at Full access, and a Deny rule wins at every level.</p>
+
+<h2 id="moving-between-waiting-threads">Moving between waiting threads</h2>
+<ul>
+<li>⌘⇧I, or Ctrl+Shift+I, opens the next thread that needs you, in the Inbox’s order.</li>
+<li>⌘⇧B, or Ctrl+Shift+B, takes you back to the thread where you last sent a prompt.</li>
+<li>⌘\, or Ctrl+\, opens a second thread beside the one you’re in, so you can answer one and watch the other. The window shows two at most.</li>
+</ul>
+
+<h2 id="notifications">Notifications</h2>
+<p>Settings › Notifications sets how Trek tells you. Alerts can be Banner &amp; sound, Banner, Sound or Off, and by default they come only while Trek is in the background. A banner reads like the Inbox row, for example <code>Waiting: run cargo test? · Fix the build</code>. The Dock badge on a Mac, the taskbar badge on Windows and the launcher badge on Linux count the threads that need you. The menu bar or tray icon shows a dot when one does.</p>
+<p>A thread on screen in the window you’re using never alerts you.</p>
+
+<h2 id="keeping-the-list-short">Keeping the list short</h2>
+<ul>
+<li>Settle, ⌘E or Ctrl+E, moves a thread out of the Inbox into Settled.</li>
+<li>Snooze hides a thread for an hour, three hours, until tomorrow morning or for a week. It comes back early if it needs you.</li>
+<li>In Settings › General, Trek settles finished threads after three days by default, and when their work is merged. A thread that is waiting on you never settles by itself.</li>
+</ul>
+
+<h2 id="claude-code-alone">If Claude Code is your only agent</h2>
+<p>Claude Code’s own <a href="https://code.claude.com/docs/en/agent-view">agent view</a>, opened with <code>claude agents</code>, lists your background sessions and puts the ones that need your input at the top. <a href="/guides/coding-agent-waiting-for-approval/">The approvals guide</a> compares the apps that show which sessions are waiting.</p>
+
+<h2 id="platforms">Platforms</h2>
+<p>The Inbox, the cards and the levels are the same on macOS, Windows and Linux. Only the keys differ: ⌘ on a Mac, Ctrl or Alt+Shift elsewhere.</p>

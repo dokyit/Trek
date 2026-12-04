@@ -1,6 +1,8 @@
-# The home and compare pages
+# The site's pages
 
-`build.py` writes `site/index.html` and `site/compare/<slug>/index.html`. Then stamp the links:
+`build.py` writes every page: the home page, the compare pages, the blog, privacy, terms and the
+missing page, then (through `pages.py`) the guides, the feature pages, the three hubs (`/compare/`,
+`/guides/`, `/features/`), `sitemap.xml`, `llms.txt` and `llms-full.txt`. Then stamp the links:
 
 ```sh
 python3 script/site/ask/build.py && python3 script/site/stamp.py site
@@ -11,6 +13,18 @@ python3 script/site/ask/build.py && python3 script/site/stamp.py site
 - Each compare page is `content/compare-<slug>.md`: front matter, an "At a glance" table, then
   sections. Facts about the other product come from its own pages, listed under "Sources";
   facts about Trek go no further than the README.
+- Each compare page's front matter also feeds the `/compare/` table (`product`, `agents`,
+  `platforms`, `licence`, `price`), the page's date (`checked`: the day its facts were last checked
+  against the other product's pages, shown on the page and used as its `lastmod`) and its Article
+  markup (`about`: `Name = https://…` pairs).
+- Guides and feature pages are `content/guides/<slug>.html` and `content/features/<slug>.html`:
+  a JSON first line, then the body as HTML (see `pages.py`). A guide shows the manual way first, then
+  Trek. Their `faq` is shown on the page and is also its FAQPage markup; `sources` lists the outside
+  docs each fact came from; `related` links other pages of the site.
+- Every page carries the same Organization and SoftwareApplication markup (`org_ld`, `app_ld`). Its
+  `softwareVersion` is the latest GitHub release's when the site is built.
+- After a change is live, `python3 script/site/indexnow.py` sends the sitemap's addresses to Bing
+  and the other IndexNow engines (the key is `site/<key>.txt`).
 - `data.json` holds the full feature list ("Everything Trek does") and the system icons.
 - `spots-b.json` is where the explorable window's rows are after Allow.
 
