@@ -256,7 +256,7 @@ impl BookPage {
                 .px(px(10.))
                 .py(px(6.))
                 .gap(px(10.))
-                .rounded(px(6.))
+                .rounded(px(crate::fluent::control(crate::scale::radius::CONTROL)))
                 .text_size(px(text::BODY))
                 .when(on, |el| el.bg(theme.foreground.opacity(0.06)))
                 .when(!exists, |el| {

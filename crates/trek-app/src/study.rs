@@ -1581,7 +1581,7 @@ impl StudyView {
                 .py(px(8.))
                 .gap(px(4.))
                 .items_center()
-                .rounded(px(6.))
+                .rounded(px(fluent::control(radius::CONTROL)))
                 .when(is_today, |el| el.bg(theme.foreground.opacity(0.05)))
                 .tip(tip)
                 .child(
@@ -1832,7 +1832,7 @@ impl StudyView {
                     };
                     div()
                         .size(px(11.))
-                        .rounded(px(2.))
+                        .rounded(px(fluent::control(radius::TAG)))
                         .bg(theme.foreground.opacity(a))
                 }))
             }));

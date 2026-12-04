@@ -103,6 +103,7 @@ pub fn thumbnail(
     let colors: Vec<(Hsla, Hsla)> = marks.iter().map(|m| dot_colors(*m, cx)).collect();
     let line = cx.theme().foreground.opacity(0.16);
     // Dots shrink a little on a crowded map, so it reads as a constellation, not a smear.
+    // scale: ok (40 and 16 count ideas; they aren't sizes)
     let r = if n > 40 {
         2.25
     } else if n > 16 {
