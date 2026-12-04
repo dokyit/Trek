@@ -21,7 +21,7 @@ mod memory;
 
 use crate::scale::{radius, text, to_rems};
 use crate::ui;
-use crate::workspace::bots::NewTrekBot;
+use crate::workspace::bots::{MausBotSignIn, NewTrekBot};
 use crate::workspace::{Route, ThreadState, Workspace};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
@@ -58,6 +58,11 @@ struct Adding {
     error: Option<String>,
     /// Which of the account's bots to import.
     picked: Vec<bool>,
+    /// MausBot: the sign-in waiting for Allow there, with the code it shows.
+    signing: Option<MausBotSignIn>,
+    /// MausBot: where it answers and the session it gave Trek, once allowed (the credential the
+    /// bots picked are added with).
+    session: Option<(String, String)>,
 }
 
 /// Hire a bot, under way.
@@ -339,6 +344,8 @@ impl BotsView {
             account: None,
             error: None,
             picked: vec![],
+            signing: None,
+            session: None,
         });
         cx.notify();
     }
@@ -558,6 +565,10 @@ impl BotsView {
         let Some(platform) = self.adding.as_ref().and_then(|a| a.platform) else {
             return;
         };
+        if platform == Platform::MausBot {
+            self.mausbot_connect(cx);
+            return;
+        }
         let secret = self.fields.secret.value(cx);
         let endpoint = Some(self.fields.endpoint.value(cx)).filter(|e| !e.trim().is_empty());
         if secret.trim().is_empty() && platform != Platform::Custom {
@@ -598,6 +609,109 @@ impl BotsView {
         .detach();
     }
 
+    /// Connect MausBot: find it on this computer, ask it to let Trek in, and wait while the
+    /// person checks the code and presses Allow there. Then list its bots, as Check does.
+    fn mausbot_connect(&mut self, cx: &mut Context<Self>) {
+        let task = self.workspace.update(cx, |ws, cx| ws.mausbot_sign_in(cx));
+        if let Some(a) = self.adding.as_mut() {
+            a.checking = true;
+            a.error = None;
+            a.account = None;
+            a.signing = None;
+            a.session = None;
+        }
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let sign_in = match task.await {
+                Ok(s) => s,
+                Err(e) => {
+                    let _ = this.update(cx, |this, cx| this.mausbot_failed(e.to_string(), cx));
+                    return;
+                }
+            };
+            let id = sign_in.id.clone();
+            let _ = this.update(cx, |this, cx| {
+                if let Some(a) = this.adding.as_mut() {
+                    a.signing = Some(sign_in.clone());
+                }
+                cx.notify();
+            });
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(1))
+                    .await;
+                // Left Connect, or started again: this sign-in is no longer asked about.
+                let Ok(Some(task)) = this.update(cx, |this, cx| {
+                    let waiting = this
+                        .adding
+                        .as_ref()
+                        .and_then(|a| a.signing.as_ref())
+                        .is_some_and(|s| s.id == id);
+                    waiting.then(|| {
+                        this.workspace
+                            .update(cx, |ws, cx| ws.mausbot_signed_in(sign_in.clone(), cx))
+                    })
+                }) else {
+                    return;
+                };
+                match task.await {
+                    Ok(None) => continue,
+                    Ok(Some(token)) => {
+                        let base = sign_in.base.clone();
+                        let _ = this.update(cx, |this, cx| this.mausbot_allowed(base, token, cx));
+                        return;
+                    }
+                    Err(e) => {
+                        let _ = this.update(cx, |this, cx| this.mausbot_failed(e.to_string(), cx));
+                        return;
+                    }
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn mausbot_failed(&mut self, error: String, cx: &mut Context<Self>) {
+        if let Some(a) = self.adding.as_mut() {
+            a.checking = false;
+            a.signing = None;
+            a.error = Some(error);
+        }
+        cx.notify();
+    }
+
+    /// MausBot let Trek in: list its bots with the session it gave.
+    fn mausbot_allowed(&mut self, base: String, token: String, cx: &mut Context<Self>) {
+        let task = self.workspace.update(cx, |ws, cx| {
+            ws.bot_validate(Platform::MausBot, token.clone(), Some(base.clone()), cx)
+        });
+        if let Some(a) = self.adding.as_mut() {
+            a.signing = None;
+            a.session = Some((base, token));
+        }
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(a) = this.adding.as_mut() {
+                    a.checking = false;
+                    match result {
+                        Ok(account) => {
+                            a.picked = vec![true; account.bots.len()];
+                            a.account = Some(account);
+                        }
+                        Err(e) => {
+                            a.session = None;
+                            a.error = Some(e.to_string());
+                        }
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     /// Import what Connect checked: the account's bots picked, or one named by hand.
     fn import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(adding) = self.adding.as_ref() else {
@@ -606,8 +720,13 @@ impl BotsView {
         let Some(platform) = adding.platform else {
             return;
         };
-        let secret = self.fields.secret.value(cx);
-        let endpoint = Some(self.fields.endpoint.value(cx)).filter(|e| !e.trim().is_empty());
+        let (secret, endpoint) = match &adding.session {
+            Some((base, token)) => (token.clone(), Some(base.clone())),
+            None => (
+                self.fields.secret.value(cx),
+                Some(self.fields.endpoint.value(cx)).filter(|e| !e.trim().is_empty()),
+            ),
+        };
         let name = self.fields.name.value(cx);
         let model = Some(self.fields.model.value(cx)).filter(|m| !m.trim().is_empty());
         let remotes: Vec<_> = adding
@@ -1463,6 +1582,10 @@ impl BotsView {
                 "Send to run {}'s routine in Grok Bot. What you type goes with the run as a note.",
                 bot.name
             ),
+            Platform::MausBot => format!(
+                "Ask {} something. It works in MausBot on this computer, and its answer shows here.",
+                bot.name
+            ),
             _ => format!("Nothing with {} yet.", bot.name),
         };
         v_flex()
@@ -2059,7 +2182,10 @@ impl BotsView {
         ]
         .iter()
         .any(|c| c.yes());
-        let remote = matches!(bot.platform, Platform::Telegram | Platform::Manus);
+        let remote = matches!(
+            bot.platform,
+            Platform::Telegram | Platform::Manus | Platform::MausBot
+        );
         let rid = bot.id.clone();
         body.push(
             h_flex()
@@ -2603,7 +2729,7 @@ impl BotsView {
                     Button::new("hire-connect")
                         .xsmall()
                         .ghost()
-                        .label("Connect one from Telegram, Manus, OpenAI, xAI, Grok Bot or your own endpoint")
+                        .label("Connect one from Telegram, MausBot, Manus, OpenAI, xAI, Grok Bot or your own endpoint")
                         .on_click(
                             cx.listener(|this, _, window, cx| this.start_connecting(window, cx)),
                         ),
@@ -2626,6 +2752,78 @@ impl BotsView {
                     .py(px(26.))
                     .gap(px(12.))
                     .children(body),
+            )
+            .into_any_element()
+    }
+
+    /// Connect › MausBot before its bots are listed: Connect, then the code MausBot shows beside
+    /// Allow while Trek waits for it.
+    fn mausbot_sign_in_view(&self, adding: &Adding, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        if adding.session.is_some() {
+            return div().into_any_element();
+        }
+        let Some(sign_in) = &adding.signing else {
+            let mut note = h_flex().gap(px(10.)).child(caption(
+                "Chat only. Kept in your system keychain, never in a file or a log.",
+                cx,
+            ));
+            if let Some(url) = Platform::MausBot.credential_page() {
+                note = note.child(ui::web_link(
+                    "add-credential-page",
+                    "Get MausBot",
+                    url.to_string(),
+                    cx,
+                ));
+            }
+            return v_flex()
+                .gap(px(12.))
+                .child(note)
+                .child(
+                    h_flex().child(
+                        Button::new("add-check")
+                            .small()
+                            .outline()
+                            .label("Connect to MausBot")
+                            .loading(adding.checking)
+                            .on_click(cx.listener(|this, _, _, cx| this.check(cx))),
+                    ),
+                )
+                .into_any_element();
+        };
+        v_flex()
+            .id("add-mausbot-allow")
+            .test_support()
+            .gap(px(7.))
+            .p(px(16.))
+            .rounded(px(radius::CARD))
+            .border_1()
+            .border_color(theme.foreground.opacity(0.09))
+            .child(
+                div()
+                    .text_size(px(text::BODY))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Press Allow in MausBot"),
+            )
+            .child(caption(
+                "MausBot shows a card asking to let Trek in, with this code. Check it matches, then press Allow.",
+                cx,
+            ))
+            .child(
+                div()
+                    .id("add-mausbot-code")
+                    .test_support()
+                    .pt(px(2.))
+                    .font_family(theme.mono_font_family.clone())
+                    .text_size(px(text::HEADING))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(sign_in.code.clone()),
+            )
+            .child(
+                h_flex()
+                    .gap(px(8.))
+                    .child(Spinner::new().xsmall().color(crate::palette::working(cx)))
+                    .child(caption("Waiting for Allow", cx)),
             )
             .into_any_element()
     }
@@ -2726,6 +2924,9 @@ impl BotsView {
                                     a.platform = None;
                                     a.account = None;
                                     a.error = None;
+                                    a.checking = false;
+                                    a.signing = None;
+                                    a.session = None;
                                 }
                                 cx.notify();
                             })),
@@ -2739,39 +2940,43 @@ impl BotsView {
                         .into_any_element(),
                 );
                 body.push(caption(p.blurb(), cx));
-                if let Some(e) = p.endpoint() {
-                    body.push(field_row(e, self.fields.endpoint.view(e), cx));
-                }
-                let label = p.credential().unwrap_or("Credential");
-                body.push(field_row(label, self.fields.secret.view(label), cx));
-                let mut note = h_flex().gap(px(10.)).child(caption(
-                    "Kept in your system keychain only. Never in a file or a log.",
-                    cx,
-                ));
-                if let Some(url) = p.credential_page() {
-                    note = note.child(ui::web_link(
-                        "add-credential-page",
-                        "Where to get it",
-                        url.to_string(),
+                if p == Platform::MausBot {
+                    body.push(self.mausbot_sign_in_view(adding, cx));
+                } else {
+                    if let Some(e) = p.endpoint() {
+                        body.push(field_row(e, self.fields.endpoint.view(e), cx));
+                    }
+                    let label = p.credential().unwrap_or("Credential");
+                    body.push(field_row(label, self.fields.secret.view(label), cx));
+                    let mut note = h_flex().gap(px(10.)).child(caption(
+                        "Kept in your system keychain only. Never in a file or a log.",
                         cx,
                     ));
+                    if let Some(url) = p.credential_page() {
+                        note = note.child(ui::web_link(
+                            "add-credential-page",
+                            "Where to get it",
+                            url.to_string(),
+                            cx,
+                        ));
+                    }
+                    body.push(note.into_any_element());
+                    body.push(
+                        h_flex()
+                            .child(
+                                Button::new("add-check")
+                                    .small()
+                                    .outline()
+                                    .label(match p {
+                                        Platform::GrokBot | Platform::Telegram => "Check",
+                                        _ => "Check and list bots",
+                                    })
+                                    .loading(adding.checking)
+                                    .on_click(cx.listener(|this, _, _, cx| this.check(cx))),
+                            )
+                            .into_any_element(),
+                    );
                 }
-                body.push(note.into_any_element());
-                body.push(
-                    h_flex()
-                        .child(
-                            Button::new("add-check")
-                                .small()
-                                .outline()
-                                .label(match p {
-                                    Platform::GrokBot | Platform::Telegram => "Check",
-                                    _ => "Check and list bots",
-                                })
-                                .loading(adding.checking)
-                                .on_click(cx.listener(|this, _, _, cx| this.check(cx))),
-                        )
-                        .into_any_element(),
-                );
                 if let Some(account) = &adding.account {
                     body.push(
                         div()
@@ -2793,6 +2998,7 @@ impl BotsView {
                                 false,
                                 cx,
                             )
+                            .test_support()
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if let Some(p) =
                                     this.adding.as_mut().and_then(|a| a.picked.get_mut(i))
@@ -2804,7 +3010,9 @@ impl BotsView {
                             .into_any_element(),
                         );
                     }
-                    if account.bots.is_empty() {
+                    // A MausBot bot is made in MausBot: with none, there's nothing to add.
+                    let named = account.bots.is_empty() && p != Platform::MausBot;
+                    if named {
                         body.push(field_row("Name", self.fields.name.view("Name"), cx));
                         if p.capabilities().edit_model.yes() {
                             body.push(field_row("Model", self.fields.model.view("Model"), cx));
@@ -2824,26 +3032,28 @@ impl BotsView {
                         }
                     }
                     let count = adding.picked.iter().filter(|p| **p).count();
-                    body.push(
-                        h_flex()
-                            .child(
-                                Button::new("add-import")
-                                    .small()
-                                    .primary()
-                                    .label(if account.bots.is_empty() {
-                                        "Add bot".to_string()
-                                    } else if count == 1 {
-                                        "Add 1 bot".into()
-                                    } else {
-                                        format!("Add {count} bots")
-                                    })
-                                    .disabled(!account.bots.is_empty() && count == 0)
-                                    .on_click(
-                                        cx.listener(|this, _, window, cx| this.import(window, cx)),
-                                    ),
-                            )
-                            .into_any_element(),
-                    );
+                    if named || !account.bots.is_empty() {
+                        body.push(
+                            h_flex()
+                                .child(
+                                    Button::new("add-import")
+                                        .small()
+                                        .primary()
+                                        .label(if account.bots.is_empty() {
+                                            "Add bot".to_string()
+                                        } else if count == 1 {
+                                            "Add 1 bot".into()
+                                        } else {
+                                            format!("Add {count} bots")
+                                        })
+                                        .disabled(!account.bots.is_empty() && count == 0)
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.import(window, cx)
+                                        })),
+                                )
+                                .into_any_element(),
+                        );
+                    }
                 }
                 if let Some(e) = &adding.error {
                     body.push(
@@ -2996,6 +3206,16 @@ impl Render for BotsView {
                 self.fields
                     .message
                     .update(cx, |s, cx| s.set_placeholder(name, window, cx));
+            }
+            // A message that didn't go comes back, to send again.
+            if self.fields.message.read(cx).value().is_empty()
+                && let Some(text) = self
+                    .workspace
+                    .update(cx, |ws, _| ws.bots.unsent.remove(&b.id))
+            {
+                self.fields
+                    .message
+                    .update(cx, |s, cx| s.set_value(text, window, cx));
             }
             // Looking at a chat is seeing it.
             if !self.board {

@@ -145,6 +145,7 @@ unclaimed = [
 "crates/trek-core/src/agent_update.rs" = 75
 "crates/trek-core/src/artifact.rs" = 3
 "crates/trek-core/src/basecamp.rs" = 3
+"crates/trek-core/src/bots/mausbot.rs" = 1
 "crates/trek-core/src/browser_tabs.rs" = 1
 "crates/trek-core/src/catalog.rs" = 3
 "crates/trek-core/src/checkpoint.rs" = 6

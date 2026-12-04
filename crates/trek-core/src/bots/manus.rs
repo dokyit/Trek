@@ -204,11 +204,11 @@ impl Provider for Manus {
                 .collect();
             messages.reverse();
             Ok(Poll {
-                events: vec![],
                 messages,
-                cursor: working(&v)
-                    .map(|w| if w { "running".into() } else { "idle".into() })
-                    .or(cursor),
+                cursor,
+                // No status in the newest page: not at work.
+                working: Some(working(&v).unwrap_or(false)),
+                ..Default::default()
             })
         })
     }
@@ -372,7 +372,7 @@ mod tests {
         );
         assert_eq!(poll.messages[1].author, Author::Bot);
         assert_eq!(poll.messages[1].attachments, ["plan.md"]);
-        assert_eq!(poll.cursor.as_deref(), Some("running"));
+        assert_eq!(poll.working, Some(true));
         assert!(
             rec.last("listMessages")
                 .unwrap()
