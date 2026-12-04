@@ -995,3 +995,41 @@ fn a_narrow_panes_composer_stays_inside_it() {
         assert!(inside(&trek, cx, "split-pane-right", "consult-pill").is_none());
     });
 }
+
+/// The other pane at its narrowest leaves this one about 650 points, its thread waiting on a yes:
+/// the pill that says so is wider than the send button it stands in for, so the pills drop their
+/// words that much sooner and the model pill keeps its name (it was down to its glyph).
+#[test]
+fn a_wide_pane_waiting_on_a_yes_keeps_the_models_name() {
+    run(async |cx| {
+        let trek = open(cx);
+        let b = thread(&trek, cx, "first thread").await;
+        to_draft(&trek, cx);
+        let a = trek.send(cx, "mock:permission");
+        trek.wait_needs_you(cx, &a).await;
+        open_beside(&trek, cx, &a, &b);
+        let at = trek.bounds(cx, "split-divider").expect("divider").center();
+        trek.window(cx, |window, cx| window.drag(at, point(px(1270.), at.y), cx));
+        trek.render(cx);
+        trek.render(cx);
+        let (label, card) = trek.window(cx, |window, _| {
+            let left = window.within("split-pane-left");
+            (
+                left.try_find("model-pill-label")
+                    .filter(|e| e.visible())
+                    .map(|e| e.bounds()),
+                left.try_find("composer-card").map(|e| e.bounds()),
+            )
+        });
+        let card = card.expect("the left pane's composer");
+        assert!(
+            card.size.width > px(600.) && card.size.width < px(690.),
+            "the left pane is the wide one, narrower than the pills with their words: {card:?}"
+        );
+        let label = label.expect("the model's name in the left pane");
+        assert!(
+            label.size.width >= px(40.),
+            "the model's name is cut: {label:?}"
+        );
+    });
+}

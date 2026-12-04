@@ -1140,3 +1140,84 @@ fn merge_asks_the_gh_the_card_looks_with() {
         assert!(card.branch_deleted && !card.merging, "{card:?}");
     });
 }
+
+/// Two threads side by side, the card in the pane without the focus, the other pane's terminal
+/// open under them: one press on Merge both gives the card's pane the focus and merges. The
+/// focus moving hides the dock (it follows the focus) and the transcript, kept at its end, slides
+/// down under the pointer: moved as the button went down, the focus left the button somewhere
+/// else by the time it came up, and it took a second press.
+#[test]
+fn one_press_on_a_card_in_the_other_pane_is_enough() {
+    use gpui_kit::test::TestWindowExt as _;
+    use trek_app::workspace::split::Pane;
+    run(async |cx| {
+        let trek = open(cx);
+        let gh = FakeGh::new("beside");
+        let left = trek.quiet_thread(cx);
+        let right = trek.quiet_thread(cx);
+        let path = gh.path();
+        let long = (1..=30)
+            .map(|n| format!("Paragraph {n} of what the agent found."))
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        trek.update(cx, |ws, cx| {
+            ws.pr_checks.set_gh_path(Some(path));
+            ws.apply_events(
+                &left,
+                vec![
+                    AgentEvent::TextDelta(long),
+                    tool("toolu_beside", "gh pr checks 43"),
+                    finished("toolu_beside", CHECKS_43),
+                ],
+                cx,
+            );
+            ws.navigate(trek_app::workspace::Route::Thread(left.clone()), cx);
+            ws.open_beside(&right, cx);
+        });
+        let_watchers_look(cx);
+        trek.render(cx);
+        let focus = |trek: &common::Trek, cx: &gpui_kit::TestAppContext| {
+            trek.read(cx, |ws, _| ws.split.as_ref().expect("a split").focus)
+        };
+        assert_eq!(focus(&trek, cx), Pane::Right);
+        // The right pane's thread has its terminal open.
+        trek.window(cx, |window, cx| {
+            window.within("split-pane-right").click("open-terminal", cx)
+        });
+        trek.render(cx);
+        assert!(trek.visible(cx, "terminal-dock"));
+        assert_eq!(focus(&trek, cx), Pane::Right);
+        let (_, card) = cards(&trek, cx, &left).remove(0);
+        assert_eq!(card.phase, Phase::Ready, "{card:?}");
+        let merge = (0..20usize)
+            .map(|ix| ("pr-merge", ix))
+            .find(|&id| trek.bounds(cx, id).is_some())
+            .expect("the card's Merge");
+        let head = |trek: &common::Trek, cx: &mut gpui_kit::TestAppContext| {
+            (0..20usize)
+                .find_map(|ix| trek.bounds(cx, ("pr-head", ix)))
+                .expect("the card")
+        };
+        let pressed_at = head(&trek, cx);
+        gh.pr(43, "MERGED");
+        trek.window(cx, |window, cx| {
+            window.within("split-pane-left").click(merge, cx)
+        });
+        assert_eq!(focus(&trek, cx), Pane::Left);
+        trek.render(cx);
+        assert!(
+            !trek.visible(cx, "terminal-dock"),
+            "the dock follows the focus"
+        );
+        let_watchers_look(cx);
+        assert_eq!(gh.calls("pr merge"), 1, "the first press merged");
+        let card = cards(&trek, cx, &left).remove(0).1;
+        assert_eq!(card.phase, Phase::Merged, "{card:?}");
+        // What made it hard: the card is somewhere else once the focus has moved.
+        let now = head(&trek, cx);
+        assert_ne!(
+            now.origin.y, pressed_at.origin.y,
+            "the card didn't move: {now:?}"
+        );
+    });
+}

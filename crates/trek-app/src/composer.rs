@@ -4548,6 +4548,8 @@ impl Attaching for Composer {
     }
 }
 
+/// Below this card width the pills are down to their icons, the model pill keeping its name.
+const COMPACT: f32 = 600.;
 /// Below this card width the composer's pills get their narrowest form.
 const NARROW: f32 = 440.;
 /// How much sooner they do with the context ring out: its own place, and room for a model name
@@ -4779,7 +4781,11 @@ impl Render for Composer {
         if context.is_none() {
             self.context_open = false;
         }
-        let compact = self.width.get() < px(600.);
+        // The pills keep their words down to this card width; the pill that says what the turn
+        // waits for is wider than the send button it stands in for, so they go that much sooner
+        // (else the model pill is squeezed to its glyph).
+        let compact_below = COMPACT + if awaiting.is_some() { AWAIT_ROOM } else { 0. };
+        let compact = self.width.get() < px(compact_below);
         // Past `QUIET`, or while Compact now runs and says what it freed: the compaction itself
         // drops the window below it, and the card must stay.
         let ring_out = context.is_some_and(|(used, window)| {
@@ -5144,7 +5150,7 @@ impl Render for Composer {
                         footer_fit(w.as_f32(), footer_ask),
                     )
                 };
-                if crossed(600.) || crossed(narrow_below) || kept(before) != kept(after) {
+                if crossed(compact_below) || crossed(narrow_below) || kept(before) != kept(after) {
                     let me = me.clone();
                     cx.defer(move |cx| {
                         let _ = me.update(cx, |_, cx| cx.notify());

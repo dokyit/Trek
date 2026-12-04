@@ -219,8 +219,11 @@ impl TrekWindow {
     }
 
     /// A press in the pane without the focus moves the focus there, and goes on to do what it was
-    /// for. Another button's (a menu's) takes the keyboard along now, for the menu to give it back
-    /// to; the left button's settles when it's released (`pane_press_ended`).
+    /// for. Another button's (a menu's) moves it now and takes the keyboard along, for the menu to
+    /// give it back to. The left button's moves it when it's released (`pane_press_ended`): the
+    /// focus moving changes what's on screen (the terminal dock and the tools panel follow it, and
+    /// a transcript kept at its end slides with them), and a button that has left the pointer by
+    /// the release isn't clicked. It took a second press.
     fn pane_pressed(
         &mut self,
         pane: Pane,
@@ -229,24 +232,27 @@ impl TrekWindow {
         cx: &mut Context<Self>,
     ) {
         let was = self.focused_composer(window, cx);
-        self.workspace.update(cx, |ws, cx| ws.focus_pane(pane, cx));
         if button == MouseButton::Left {
-            self.pane_press = Some(was);
-        } else {
-            let now = self.focused_composer(window, cx);
-            now.update(cx, |c, cx| c.focus(window, cx));
+            self.pane_press = Some((pane, was));
+            return;
         }
+        self.workspace.update(cx, |ws, cx| ws.focus_pane(pane, cx));
+        let now = self.focused_composer(window, cx);
+        now.update(cx, |c, cx| c.focus(window, cx));
     }
 
-    /// The press that moved the focus is over: typing goes to the pane it moved to. The keyboard
-    /// stays where the press put it if that's a text field of the pane's own or a selection to
-    /// copy, and where it was if that's nothing to do with the panes (the terminal dock). A press
-    /// on an answer's text, which takes the keyboard to select with, gives it up if it selected
-    /// nothing.
+    /// The left button is let go after a press in the pane without the focus: the focus moves
+    /// there now, before what was pressed hears of the click (this runs as the release is
+    /// captured, and nothing is laid out again until the release has been handled). Then typing
+    /// goes to that pane. The keyboard stays where the press put it if that's a text field of the
+    /// pane's own or a selection to copy, and where it was if that's nothing to do with the panes
+    /// (the terminal dock). A press on an answer's text, which takes the keyboard to select with,
+    /// gives it up if it selected nothing.
     pub(super) fn pane_press_ended(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(was) = self.pane_press.take() else {
+        let Some((pane, was)) = self.pane_press.take() else {
             return;
         };
+        self.workspace.update(cx, |ws, cx| ws.focus_pane(pane, cx));
         cx.defer_in(window, move |this, window, cx| {
             let on_text = window
                 .context_stack()
