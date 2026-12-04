@@ -25,6 +25,7 @@ pub mod grok_bot;
 pub mod group;
 pub mod http;
 pub mod manus;
+pub mod mausbot;
 pub mod memory;
 pub mod responses;
 pub mod schedule;
@@ -139,14 +140,19 @@ pub enum Platform {
     Manus,
     /// A Grok Bot routine on grok.com, run through the webhook the routine gives.
     GrokBot,
+    /// A MausBot (OpenMausBot) bot on this computer, through MausBot's own server and a session
+    /// the person allows there.
+    #[serde(rename = "mausbot")]
+    MausBot,
     /// Any bot behind an OpenAI-compatible endpoint (OpenClaw's gateway, a local server…).
     Custom,
 }
 
 impl Platform {
-    pub const ALL: [Platform; 7] = [
+    pub const ALL: [Platform; 8] = [
         Platform::Trek,
         Platform::Telegram,
+        Platform::MausBot,
         Platform::Manus,
         Platform::Openai,
         Platform::Xai,
@@ -162,6 +168,7 @@ impl Platform {
             Platform::Xai => "xAI (Grok API)",
             Platform::Manus => "Manus",
             Platform::GrokBot => "Grok Bot",
+            Platform::MausBot => "MausBot",
             Platform::Custom => "Custom",
         }
     }
@@ -187,6 +194,9 @@ impl Platform {
             Platform::GrokBot => {
                 "Start a Grok Bot routine from Trek, by its webhook. Its answer shows in Grok Bot."
             }
+            Platform::MausBot => {
+                "Your MausBot bots on this computer: message them and read what they say, once you allow Trek in MausBot."
+            }
             Platform::Custom => {
                 "Any bot behind an OpenAI-compatible endpoint: OpenClaw's gateway, Meta's Model API, a local server."
             }
@@ -202,6 +212,7 @@ impl Platform {
             Platform::Xai => Some("xAI API key"),
             Platform::Manus => Some("Manus API key"),
             Platform::GrokBot => Some("The routine's webhook key"),
+            Platform::MausBot => Some("A sign-in you allow in MausBot"),
             Platform::Custom => Some("Bearer token (optional)"),
         }
     }
@@ -217,6 +228,7 @@ impl Platform {
             Platform::Xai => Some("https://console.x.ai"),
             Platform::Manus => Some("https://open.manus.ai/docs/v2/authentication"),
             Platform::GrokBot => Some("https://docs.x.ai/grok-bot/skills-routines-and-automations"),
+            Platform::MausBot => Some("https://www.openmausbot.com/download"),
             Platform::Custom => {
                 Some("https://github.com/dokyit/Trek/blob/main/docs/bots-research.md#custom")
             }
@@ -230,6 +242,7 @@ impl Platform {
             Platform::Openai | Platform::Xai => responses::CAPABILITIES,
             Platform::Manus => manus::CAPABILITIES,
             Platform::GrokBot => grok_bot::CAPABILITIES,
+            Platform::MausBot => mausbot::CAPABILITIES,
             Platform::Custom => custom::CAPABILITIES,
         }
     }
@@ -252,6 +265,9 @@ impl Platform {
             }
             Platform::Telegram => {
                 "Pausing stops Trek reading it. Messages wait at Telegram until you resume."
+            }
+            Platform::MausBot => {
+                "Pausing stops what it's doing in MausBot, and Trek stops reading it until you resume."
             }
             _ => "Pausing stops Trek sending to it or reading it.",
         }
@@ -445,6 +461,11 @@ pub struct Poll {
     pub cursor: Option<String>,
     /// What a chat app's people did, for the gateway to act on ([`gateway::route`]).
     pub events: Vec<gateway::Event>,
+    /// Whether the platform says the bot is at work (`None`: it doesn't say).
+    pub working: Option<bool>,
+    /// Read again this soon, in ms: the bot is at work and its platform is cheap to ask (a
+    /// server on this computer). `None`: at the next regular read.
+    pub again_in: Option<u64>,
 }
 
 /// What a platform said went wrong, in words fit for a toast (never with the credential).
@@ -600,6 +621,7 @@ pub fn provider(
         Platform::Xai => Some(Arc::new(responses::Responses::xai(transport))),
         Platform::Manus => Some(Arc::new(manus::Manus::new(transport))),
         Platform::GrokBot => Some(Arc::new(grok_bot::GrokBot::new(transport))),
+        Platform::MausBot => Some(Arc::new(mausbot::MausBot::new(transport))),
         Platform::Custom => Some(Arc::new(custom::Custom::new(transport))),
     }
 }
@@ -707,7 +729,12 @@ mod tests {
 
     #[test]
     fn bot_credentials_are_scrubbed_by_their_shape() {
-        for token in [fake::telegram_token(), fake::xai_key(), fake::openai_key()] {
+        for token in [
+            fake::telegram_token(),
+            fake::xai_key(),
+            fake::openai_key(),
+            fake::mausbot_session(),
+        ] {
             let said = crate::scrub::redact_secrets(&format!("getMe with {token} failed"));
             assert!(!said.contains(&fake::secret_run()), "{said}");
             assert!(said.contains("[redacted]"), "{said}");

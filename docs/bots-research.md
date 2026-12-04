@@ -25,7 +25,7 @@ The late-2026 "always-on agent" products all give each agent its own cloud compu
 Almost none of them has an API to message the agent. Each offers at most one way in: a webhook, an MCP event push, or (for Manus) a developer API. The real APIs are found in three other kinds of service:
 
 - **Developer platforms:** the xAI and OpenAI APIs, and Meta's Model API.
-- **Self-hosted agents:** OpenClaw and OpenMausBot.
+- **Self-hosted agents:** OpenClaw and MausBot (OpenMausBot).
 - **Chat-bot platforms:** Telegram, Discord and Slack.
 
 ## Summary
@@ -37,9 +37,10 @@ Almost none of them has an API to message the agent. Each offers at most one way
 | openai dots | OpenAI dots | OpenAI | **Partial, not built** | MCP Events needs a public HTTPS MCP server Trek doesn't run. Left out. |
 | (OpenAI, general) | Responses API | OpenAI | **Real** | Same adapter as xAI. The Assistants API shut down on 2026-08-26. |
 | muse version | Meta Muse (the agent) | Meta | **No API** | Left out. Its Muse Spark models are on Meta's Model API, which Trek reaches through Custom. |
-| openbot | OpenClaw gateway, or OpenMausBot | open source | **Real** / partial | OpenClaw's OpenAI-compatible gateway works through Custom, which lists its agents as models. |
+| openbot | OpenClaw gateway | open source | **Real** | OpenClaw's OpenAI-compatible gateway works through Custom, which lists its agents as models. |
 | open dot | OpenDots templates, or OpenClaw | open source | Depends on the deployment | Through Custom when it serves the OpenAI-compatible shape. |
-| mause | Manus (Cue), or MausBot | Manus / open source | **Real** (Manus) | Manus adapter: lists agents, sends messages, reads replies, stops runs. **Open question for the owner.** |
+| mause | MausBot (OpenMausBot), confirmed by the owner | Supamaus Software, open source | **Real** | MausBot adapter: finds MausBot on this computer, signs in chat only once the person allows it there, lists bots, sends messages, shows replies, stops runs. |
+| (Cue) | Manus | Manus | **Real** | Manus adapter: lists agents, sends messages, reads replies, stops runs. |
 | hark | Hark Pro | Hark | **No API** | Left out. No developer docs were found. |
 | telegram configured bot | Telegram Bot API | Telegram | **Real** | Telegram adapter: a way in to one of Trek's bots (pair, write, it answers in the chat; approvals and files too), or read and answer chats as the bot by hand; name, descriptions and commands. |
 | etc. | Custom HTTP | — | **Real** | Any OpenAI-compatible endpoint, with `/models` and `/chat/completions`. |
@@ -159,12 +160,7 @@ Formerly Clawdbot, then Moltbot ([lore](https://docs.openclaw.ai/start/lore)). A
 
 ### OpenMausBot
 
-Also called MausBot, formerly OpenGrokBot ([GitHub](https://github.com/milind-soni/OpenMausBot)). An open-source, local-first Grok Bot alternative.
-
-- It has a local HTTP and SSE harness on `127.0.0.1:8799`, but it isn't documented as stable.
-- It has webhook triggers on `127.0.0.1:8800`, plus a CLI and an MCP server.
-
-**Partial.** Not built.
+This is MausBot, "mause": see [MausBot](#mausbot--mause) below.
 
 ### OpenDots
 
@@ -174,9 +170,74 @@ Self-hosted templates from CopilotKit and others, usually AG-UI or OpenAI-compat
 
 Intel's OpenBot is a smartphone robot.
 
-## Manus — "mause"
+## MausBot — "mause"
 
-"mause" sounds like **MausBot** (OpenMausBot's app, above), but the likelier *bot platform* is **Manus**, whose Cue personal agent launched on 2026-09-28 with Manus 2.0 ([blog](https://manus.im/en/blog/introducing-manus-2-0)).
+"mause" is **MausBot** ([mausbot.com](https://mausbot.com)): "Open Source Grok Bot — MausBot, your team of AI bots". The owner confirmed it on 2026-12-03 with a screenshot of mausbot.com.
+
+It's open source as **OpenMausBot**, formerly OpenGrokBot ([GitHub](https://github.com/milind-soni/OpenMausBot)), under Apache-2.0 apart from its `enterprise/` folder. It's made by Supamaus Software (Milind Soni and Omkar Satpute).
+
+- A free desktop app for macOS, Windows and Linux: a chat app where each bot is an agent.
+- Each bot runs on the user's own `claude` or `codex` CLI login, Grok Build, or an API key (OpenRouter, DeepSeek, custom endpoints).
+- One server on this computer owns every agent process. Transcripts, keys and events live in `~/.openmausbot`.
+
+Everything below was read in the source at commit [8cb875b](https://github.com/milind-soni/OpenMausBot/tree/8cb875b29d769a1f7b1af1f0b974ad07cfe046d3) (version 0.1.193, 2026-12-04), then tried against that server built from source.
+
+### Ways in
+
+| Way in | What it gives | Used? |
+|---|---|---|
+| The local server, `127.0.0.1:8799`, with a session | What MausBot's own `openmausbot` command does: list bots, send, read, see a turn at work, stop | **Yes** |
+| Bot API: `POST /hooks/api/bots/<id>/messages` on the webhook receiver (`127.0.0.1:8800`) ([docs](https://github.com/milind-soni/OpenMausBot/blob/8cb875b29d769a1f7b1af1f0b974ad07cfe046d3/docs/bot-api.md#calling-it)) | One bot per key, and its reply or `working`. No list, no stop. The bot runs confined, with no tools ([docs](https://github.com/milind-soni/OpenMausBot/blob/8cb875b29d769a1f7b1af1f0b974ad07cfe046d3/docs/bot-api.md#what-a-call-may-do)) | No |
+| The `openmausbot` command ([docs](https://github.com/milind-soni/OpenMausBot/blob/8cb875b29d769a1f7b1af1f0b974ad07cfe046d3/docs/headless-cli.md)) | The same server calls, from a shell. It needs Node or the CLI installed | No: Trek makes the calls itself |
+| The local MCP server, `openmausbot mcp` on stdio ([docs](https://github.com/milind-soni/OpenMausBot/blob/8cb875b29d769a1f7b1af1f0b974ad07cfe046d3/docs/mcp-server.md)) | The same calls as MCP tools, for an agent | No |
+| The remote MCP link `mcp.mausbot.com/mcp/move/<key>` | MausBot's Cloud plan, not in the open-source repo | No |
+
+### The local server
+
+**Finding it.**
+- MausBot's own command looks on ports 8799, 18799 and 28799 ([client.ts:24](https://github.com/milind-soni/OpenMausBot/blob/8cb875b29d769a1f7b1af1f0b974ad07cfe046d3/server/headless/client.ts#L24)).
+- It accepts only a `GET /api/health` that answers `"app": "openmausbot"` ([mcp-server.ts:98](https://github.com/milind-soni/OpenMausBot/blob/8cb875b29d769a1f7b1af1f0b974ad07cfe046d3/scripts/mcp-server.ts#L98)).
+- The desktop app moves to the next port when 8799 is taken ([docs](https://github.com/milind-soni/OpenMausBot/blob/8cb875b29d769a1f7b1af1f0b974ad07cfe046d3/docs/mcp-server.md#connection-discovery)).
+
+**Who may do what.**
+- A program on the same computer may read without a session.
+- The desktop app refuses any change from one ([request-auth.ts:787-789](https://github.com/milind-soni/OpenMausBot/blob/8cb875b29d769a1f7b1af1f0b974ad07cfe046d3/server/request-auth.ts#L787-L789), [docs](https://github.com/milind-soni/OpenMausBot/blob/8cb875b29d769a1f7b1af1f0b974ad07cfe046d3/docs/headless-cli.md#L70-L74)).
+- A change needs a session, sent as `Authorization: Bearer omb_sess_…` ([request-auth.ts:728](https://github.com/milind-soni/OpenMausBot/blob/8cb875b29d769a1f7b1af1f0b974ad07cfe046d3/server/request-auth.ts#L728)).
+
+**Getting a session**, the way `openmausbot login` does ([login.ts:78-110](https://github.com/milind-soni/OpenMausBot/blob/8cb875b29d769a1f7b1af1f0b974ad07cfe046d3/server/headless/login.ts#L78-L110)):
+1. `POST /api/auth/cli-login {label, scope: "client", verifierHash}` returns `201 {id, code, expiresAt, intervalMs}`. Asking needs no session: the route is served before the auth gate ([cli-login.ts:89-120](https://github.com/milind-soni/OpenMausBot/blob/8cb875b29d769a1f7b1af1f0b974ad07cfe046d3/server/routes/cli-login.ts#L89-L120), [139-150](https://github.com/milind-soni/OpenMausBot/blob/8cb875b29d769a1f7b1af1f0b974ad07cfe046d3/server/routes/cli-login.ts#L139-L150)).
+2. MausBot shows the person a card with the same eight-character code. Nothing is granted until they press Allow.
+3. `POST /api/auth/cli-login/<id> {verifier}` returns `202` while it waits, `200 {token, session}` once allowed, `403` when denied, and `404` once it has ended, after ten minutes ([cli-login.ts:122-137](https://github.com/milind-soni/OpenMausBot/blob/8cb875b29d769a1f7b1af1f0b974ad07cfe046d3/server/routes/cli-login.ts#L122-L137)).
+
+A `client` session can chat and stop runs, but can't change a bot or a setting ([cli-login.ts:109](https://github.com/milind-soni/OpenMausBot/blob/8cb875b29d769a1f7b1af1f0b974ad07cfe046d3/server/routes/cli-login.ts#L109), [request-auth.ts:373-425](https://github.com/milind-soni/OpenMausBot/blob/8cb875b29d769a1f7b1af1f0b974ad07cfe046d3/server/request-auth.ts#L373-L425)). It lasts 30 days and renews while it's used, up to 180 days ([docs](https://github.com/milind-soni/OpenMausBot/blob/8cb875b29d769a1f7b1af1f0b974ad07cfe046d3/docs/headless-cli.md#L101)).
+
+**Calls.** Each is in the `client` scope ([request-auth.ts:373](https://github.com/milind-soni/OpenMausBot/blob/8cb875b29d769a1f7b1af1f0b974ad07cfe046d3/server/request-auth.ts#L373), [384](https://github.com/milind-soni/OpenMausBot/blob/8cb875b29d769a1f7b1af1f0b974ad07cfe046d3/server/request-auth.ts#L384), [392](https://github.com/milind-soni/OpenMausBot/blob/8cb875b29d769a1f7b1af1f0b974ad07cfe046d3/server/request-auth.ts#L392), [394](https://github.com/milind-soni/OpenMausBot/blob/8cb875b29d769a1f7b1af1f0b974ad07cfe046d3/server/request-auth.ts#L394), [413](https://github.com/milind-soni/OpenMausBot/blob/8cb875b29d769a1f7b1af1f0b974ad07cfe046d3/server/request-auth.ts#L413)).
+- `GET /api/bots?messages=0` returns `{bots: [{id, name, title, threadId, modelSelection, tasks: [{threadId, busy, activity}]}]}`.
+- `POST /api/bots/<id>/messages {text, threadId, sendId}` returns `202 {threadId, message}`. The same `sendId` never sends twice ([mcp-server.ts:839-842](https://github.com/milind-soni/OpenMausBot/blob/8cb875b29d769a1f7b1af1f0b974ad07cfe046d3/scripts/mcp-server.ts#L839-L842)).
+- `GET /api/threads/<id>/messages?limit=50` returns `{messages: [{id, at, role, kind, text, card, tool}]}`.
+  - What the person and the bot said is `kind: "text"`.
+  - `digest` and `activity` rows are MausBot's own bookkeeping.
+  - A message with a `card` is a question or an approval.
+- `GET /api/threads/<id>/job` returns `{state, conversation: {busy, activity, queued}}`. With `wait` and `version`, the server holds it until the job changes ([docs](https://github.com/milind-soni/OpenMausBot/blob/8cb875b29d769a1f7b1af1f0b974ad07cfe046d3/docs/headless-cli.md#L290-L294)).
+- `POST /api/bots/<id>/interrupt {threadId}` presses Stop ([run.ts:31-33](https://github.com/milind-soni/OpenMausBot/blob/8cb875b29d769a1f7b1af1f0b974ad07cfe046d3/server/headless/run.ts#L31-L33)).
+- Errors: `401` when the session ended or was revoked, `403` without the scope, `404` for no such bot or conversation, `409` when busy.
+
+### Verdict and adapter
+
+**Real API.** The `MausBot` adapter (`trek_core::bots::mausbot`):
+
+- **Connect** finds MausBot on this computer and asks it to let Trek in, chat only. Trek shows the code MausBot shows, and the person presses Allow there. The session is kept in the keychain, like any bot's key. Connecting again gives the bots already added the new session.
+- **Import** lists MausBot's bots, each with the conversation it has open.
+- **Messages** go to that conversation. Trek reads it every 20 seconds, and every 1.5 seconds while the bot is at work, so the answer shows as it lands. It keeps what the person and the bot said, the bot's questions, and turns that failed.
+- **Pause** presses Stop in MausBot.
+- **When MausBot doesn't answer**, Trek says whether it isn't running or isn't installed (its app, or its data folder, [data-dir.ts:55](https://github.com/milind-soni/OpenMausBot/blob/8cb875b29d769a1f7b1af1f0b974ad07cfe046d3/server/data-dir.ts#L55)).
+- **Left out:** changing a bot (a chat-only session can't), files, answering a bot's approvals from Trek, its other conversations, and routines.
+
+Tried end to end on 2026-12-03: the server built from source and run with `openmausbot serve`, a bot made on the owner's `claude` login, and Trek's isolated app connected through the Allow card (the code matched). "Reply with the word pong" was sent from Trek and its "pong" showed within seconds, Working meanwhile. Pause stopped a long answer (MausBot logged "You stopped this" and wrote nothing more), connecting again kept the bots and their chats, and with the server stopped Trek said MausBot isn't on this computer. The stills are in iCloud, `Trek/bots-mausbot-2026-12-04/`.
+
+## Manus (Cue)
+
+Manus was the first reading of "mause". The owner has since confirmed MausBot (above), and the Manus adapter stays: it works. Manus's Cue personal agent launched on 2026-09-28 with Manus 2.0 ([blog](https://manus.im/en/blog/introducing-manus-2-0)).
 
 ### The Manus API v2
 
@@ -207,9 +268,7 @@ The Manus API v2 ([docs](https://open.manus.ai/docs/llms.txt)) was checked page 
 - shows Working while the newest status is `running`;
 - maps Pause to `task.stop`.
 
-Editing and schedules show as unavailable.
-
-**Ask the owner:** did "mause" mean Manus, or MausBot (OpenMausBot)?
+Editing and schedules aren't offered.
 
 ## Hark Pro — "hark"
 

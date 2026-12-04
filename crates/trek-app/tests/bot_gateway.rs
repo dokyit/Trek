@@ -602,3 +602,144 @@ fn removing_the_answering_bot_hands_its_chats_back_to_the_user() {
         assert_eq!(status, Status::NeedsYou);
     });
 }
+
+/// A MausBot bot on this computer, through the workspace: the message goes, Trek reads again
+/// soon while MausBot works and the answer shows; Pause presses Stop in MausBot; and a message
+/// MausBot won't take comes back to the composer instead of being lost.
+#[test]
+fn a_mausbot_bot_answers_in_its_chat_stops_on_pause_and_keeps_what_didnt_go() {
+    use trek_core::bots::http::{Method, Recorded};
+    run(async |cx| {
+        let trek = open(cx);
+        let now = trek_core::store::now_ms();
+        let said = |at: i64, role: &str, text: &str| {
+            format!(
+                r#"{{"id":"{role}{at}","at":{at},"role":"{role}","kind":"text","text":"{text}"}}"#
+            )
+        };
+        let ask = said(now, "user", "Reply with the word pong");
+        let answer = said(now + 900, "bot", "pong");
+        let page = |m: &[&str]| format!(r#"{{"messages":[{}],"hasMore":false}}"#, m.join(","));
+        let job = |busy: bool| {
+            format!(
+                r#"{{"state":"{}","now":{now},"conversation":{{"busy":{busy},"activity":"idle","queued":0}}}}"#,
+                if busy { "running" } else { "idle" }
+            )
+        };
+        let mb = Recorded::new()
+            // Read once added: nothing said yet.
+            .once(Method::Get, "/api/threads/t1/messages", 200, &page(&[]))
+            .once(Method::Get, "/api/threads/t1/job", 200, &job(false))
+            // The message goes, and MausBot is at work on it.
+            .once(
+                Method::Post,
+                "/api/bots/b1/messages",
+                202,
+                &format!(r#"{{"ok":true,"threadId":"t1","message":{ask}}}"#),
+            )
+            .once(Method::Get, "/api/threads/t1/messages", 200, &page(&[&ask]))
+            .once(Method::Get, "/api/threads/t1/job", 200, &job(true))
+            // Read again soon after: its answer.
+            .on(
+                Method::Get,
+                "/api/threads/t1/messages",
+                200,
+                &page(&[&ask, &answer]),
+            )
+            .on(Method::Get, "/api/threads/t1/job", 200, &job(false))
+            .on(
+                Method::Post,
+                "/api/bots/b1/interrupt",
+                200,
+                r#"{"ok":true}"#,
+            )
+            // MausBot ended Trek's sign-in: the next message doesn't go.
+            .on(
+                Method::Post,
+                "/api/bots/b1/messages",
+                401,
+                r#"{"error":"Sign in."}"#,
+            );
+        let id = trek.update(cx, |ws, cx| {
+            ws.bots_stand_in(Platform::MausBot, mb.arc());
+            ws.bot_add(
+                Platform::MausBot,
+                &fake::mausbot_session(),
+                Some("http://127.0.0.1:8799".into()),
+                Some(bots::Remote {
+                    id: "b1".into(),
+                    name: "Pinger".into(),
+                    detail: "Answers pings".into(),
+                    conversation: Some("t1".into()),
+                }),
+                "",
+                None,
+                cx,
+            )
+            .expect("a MausBot bot")
+        });
+        let first = mb.clone();
+        trek.wait_until(cx, "Trek to read it once added", move |_, _| {
+            first.last("/api/threads/t1/job").is_some()
+        })
+        .await;
+
+        trek.update(cx, |ws, cx| {
+            ws.bot_send(&id, None, "Reply with the word pong".into(), vec![], cx)
+        });
+        let bot = id.clone();
+        trek.wait(cx, "MausBot's answer in the chat", move |ws| {
+            ws.bots.log(&bot).is_some_and(|l| {
+                l.conversation("t1")
+                    .iter()
+                    .any(|m| m.author == Author::Bot && m.text == "pong")
+            })
+        })
+        .await;
+        let sent = mb.last("/api/bots/b1/messages").and_then(|r| r.json());
+        let sent = sent.expect("the message went to MausBot");
+        assert_eq!(sent["text"], "Reply with the word pong");
+        assert_eq!(sent["threadId"], "t1");
+        trek.read(cx, |ws, _| {
+            let log = ws.bots.log(&id).unwrap().conversation("t1");
+            assert_eq!(
+                log.iter().filter(|m| m.author == Author::You).count(),
+                1,
+                "what was sent shows once: {log:?}"
+            );
+            assert!(!ws.bots.working.contains(&id), "answered, it isn't at work");
+        });
+
+        // Pause presses Stop in MausBot.
+        trek.update(cx, |ws, cx| ws.bot_control(&id, Control::Pause, cx));
+        let stop = mb.clone();
+        trek.wait_until(cx, "Stop in MausBot", move |_, _| {
+            stop.last("/api/bots/b1/interrupt").is_some()
+        })
+        .await;
+        trek.update(cx, |ws, cx| ws.bot_control(&id, Control::Resume, cx));
+        let bot = id.clone();
+        trek.wait(cx, "the bot to be resumed", move |ws| {
+            ws.bot(&bot).is_some_and(|b| !b.paused)
+        })
+        .await;
+
+        // Refused: it says why, and what was typed is kept to send again.
+        trek.update(cx, |ws, cx| {
+            ws.bot_send(&id, None, "Are you there?".into(), vec![], cx)
+        });
+        let bot = id.clone();
+        trek.wait(cx, "MausBot to refuse it", move |ws| {
+            ws.bots.errors.contains_key(&bot)
+        })
+        .await;
+        trek.read(cx, |ws, _| {
+            let error = &ws.bots.errors[&id];
+            assert!(error.contains("Connect MausBot again"), "{error}");
+            assert_eq!(
+                ws.bots.unsent.get(&id).map(String::as_str),
+                Some("Are you there?")
+            );
+        });
+    });
+}

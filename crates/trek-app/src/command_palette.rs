@@ -1189,7 +1189,7 @@ impl CommandPalette {
                 "Bots",
                 Action::Bots,
             ),
-            "bot telegram manus openai grok xai agent assistant routine schedule",
+            "bot telegram mausbot manus openai grok xai agent assistant routine schedule",
         );
         add(
             Entry::new(
