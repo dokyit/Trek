@@ -14,7 +14,7 @@
 #   Trek-<v>-linux-<arch>.AppImage   one file to download and run; updates itself (the update
 #                                    manifest points at it). Mounted by the static type2 runtime:
 #                                    no libfuse2 needed.
-#   trek_<debv>_<amd64|arm64>.deb    apt installs it with what it needs; apt updates it
+#   trek_<v>_<amd64|arm64>.deb       apt installs it with what it needs; apt updates it
 #   Trek-<v>-linux-<arch>.tar.gz     the binaries, desktop file and icon, to put anywhere
 #
 # What Trek needs from the system, in every format: glibc 2.35 or later (Ubuntu 22.04, Debian 12,
@@ -220,7 +220,10 @@ Description: Every coding agent, one trail
  Trek runs Claude Code, Codex, OpenCode and other coding agents side by
  side in one window, with their threads, changes, terminals and a browser.
 EOF
-  name="trek_${deb_version}_${deb_arch}.deb"
+  # Named with the release version, not the Debian one: GitHub renames an uploaded file whose name
+  # has a ~ (to a .), so trek_0.4.1~beta.2_amd64.deb would reach the release as another name.
+  # apt orders packages by the control file's Version above, never by the file's name.
+  name="trek_${version}_${deb_arch}.deb"
   # Owned by root whoever builds it.
   dpkg-deb --root-owner-group --build "$pkg" "$out/$name" >/dev/null
   made+=("$name")

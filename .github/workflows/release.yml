@@ -1411,12 +1411,11 @@ jobs:
         run: |
           set -euo pipefail
           . "$RUNNER_TEMP/want.sh"
-          # Debian orders 0.4.1~beta.2 before 0.4.1: the .deb's version (script/bundle-linux.sh).
-          deb=${version/-/\~}
+          # The .deb is named with the release version (script/bundle-linux.sh: GitHub renames a ~).
           files=()
           for arch in x86_64 aarch64; do
             debarch=amd64; [[ $arch == aarch64 ]] && debarch=arm64
-            files+=("Trek-$version-linux-$arch.AppImage" "Trek-$version-linux-$arch.AppImage.minisig" "Trek-$version-linux-$arch.tar.gz" "trek_${deb}_$debarch.deb" "Trek-$version-linux-$arch.debug.tar.gz")
+            files+=("Trek-$version-linux-$arch.AppImage" "Trek-$version-linux-$arch.AppImage.minisig" "Trek-$version-linux-$arch.tar.gz" "trek_${version}_$debarch.deb" "Trek-$version-linux-$arch.debug.tar.gz")
           done
           want "the Linux preview" "${files[@]}"
 
