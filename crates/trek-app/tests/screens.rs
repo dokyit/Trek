@@ -1185,7 +1185,11 @@ fn an_update_shows_every_release_it_brings_and_the_history_before_it() {
             // The page's top: what the update brings.
             scroll(cx, 5000.);
             assert!(trek.visible(cx, "update-notes"), "what the update brings");
-            assert!(trek.visible(cx, "compare-link"));
+            // Releases and betas have tags to compare; nightlies don't.
+            assert_eq!(
+                trek.visible(cx, "compare-link"),
+                !current.pre.starts_with("nightly")
+            );
             // Under the settings (a PC's have one more row): the installed release before it.
             scroll(cx, -5000.);
             assert!(

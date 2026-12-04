@@ -443,7 +443,7 @@ fn new(id: &str, out: &mut dyn std::io::Write) -> Result<(), String> {
             MANIFEST,
             format!(
                 "id = \"{id}\"\nname = \"{name}\"\nversion = \"0.1.0\"\ndescription = \"\"\ntrek = \">={}\"\nmain = \"main.js\"\n\n[[slot]]\nat = \"composer.actions\"\nui = \"ui/button.json\"\n\n[[command]]\nid = \"hello\"\ntitle = \"Say hello\"\nrun = \"hello\"\n",
-                trek_version()
+                trek_release()
             ),
         ),
         (
