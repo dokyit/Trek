@@ -19,7 +19,7 @@ here = Path(__file__).parent
 site = Path(sys.argv[1])
 BASE = "https://trekdesktop.com"
 OG = "/assets/img/og.jpg?v=17d9dd23"
-OG_ALT = "Every agent. One trail. A field of characters over one ink line that ends in an ember dot."
+OG_ALT = "Can I run Claude Code and Codex side by side? Yes. In one window, with one inbox. Beside it, Trek on a Mac with Claude Code and Codex threads."
 MONTHS = "January February March April May June July August September October November December".split()
 
 

@@ -1,6 +1,6 @@
 # Trek
 
-> Trek is a free, open-source app for Mac, Windows and Linux that runs your coding agents side by side: Claude Code, Codex, OpenCode, Cursor, Copilot, API and local models. When one needs you, it finds you, at your desk or on your phone.
+> Trek is a free, open-source desktop app for Mac, Windows and Linux that runs your coding agents side by side, in one window with one inbox: Claude Code, Codex, OpenCode, Cursor, Copilot, API and local models. Each thread can run in its own git worktree.
 
 Licensed Apache-2.0. No account and no Trek server: threads, keys and settings stay on your computer.
 
@@ -18,7 +18,8 @@ Licensed Apache-2.0. No account and no Trek server: threads, keys and settings s
 - One inbox: running and waiting threads on top
 - Undo any turn: edit, retry or fork, and files roll back too
 - Imports your Claude Code, Codex and OpenCode history
-- Changes per turn, worktrees, pull request cards, a built-in editor and a terminal
+- A git worktree per thread when you ask for one: Local (the project folder) or New worktree (a branch of its own); commit, push, open a pull request or merge from the thread
+- Changes per turn, pull request cards, a built-in editor and a terminal
 - A Browser agents can drive, an iOS Simulator mirror (macOS), and opt-in computer use
 - Trek for iPhone: answer approvals away from your desk
 - Start and follow threads on your other machines
@@ -29,6 +30,10 @@ Licensed Apache-2.0. No account and no Trek server: threads, keys and settings s
 - [Home](https://trekdesktop.com/)
 - [Privacy](https://trekdesktop.com/privacy/)
 - [Terms](https://trekdesktop.com/terms/)
+- [Trek vs Claude desktop](https://trekdesktop.com/compare/claude-desktop/)
+- [Trek vs the Codex app](https://trekdesktop.com/compare/codex-app/)
+- [Trek vs T3 Code](https://trekdesktop.com/compare/t3-code/)
+- [Trek vs Conductor](https://trekdesktop.com/compare/conductor/)
 - [Blog](https://trekdesktop.com/blog/)
 
 ## Blog

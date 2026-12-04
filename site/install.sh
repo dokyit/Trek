@@ -261,7 +261,7 @@ install_appimage() {
 Type=Application
 Name=Trek
 GenericName=Coding agents
-Comment=Every agent, one trail.
+Comment=Run your coding agents side by side
 Exec=$target %U
 Icon=$APP_ID
 Terminal=false

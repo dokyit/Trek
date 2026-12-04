@@ -1,39 +1,45 @@
 # trekdesktop.com
 
-Trek's website: one page, a privacy page, a short terms page and a not-found page. Plain HTML, CSS and a little
-JavaScript. There is no framework and no build step; the folder is served as it is.
+Trek's website: the home page, four compare pages, a blog, a privacy page, a short terms page and a
+not-found page. Plain HTML, CSS and a little JavaScript. There is no framework and nothing to build
+before serving; the folder is served as it is.
 
 ```
 site/
-  index.html            the page, "One line": one ink line runs the whole page from the desk under
-                        Trek's window to the download, through a field of characters at the top and
-                        the bottom; its ember dot is the thread that needs you, reaching the phone
-                        on the way; everything Trek does, a private-by-default box, one download
-                        selector and a compact return to it
+  index.html            the page, "Ask": the page is a Trek thread. The visitor's question
+                        ("Can I run Claude Code and Codex side by side?") is the prompt, the headline
+                        is the answer, and the download card is the one Inbox item waiting on the
+                        visitor; it turns to "You said yes" after a download or a copied command.
+                        The sidebar lists the questions the page answers, each answered below with a
+                        real capture. The questions and answers are also its FAQPage markup.
+  compare/<slug>/       Trek beside Claude desktop, the Codex app, T3 Code and Conductor, with the
+                        sources each fact came from
+  index.html and compare/ are written by script/site/ask/build.py from one set of words
+                        (script/site/ask/content/*.md for the compare pages). Edit there, build,
+                        then stamp; never edit the output by hand.
+  blog/                 the weekly posts (script/site/blog makes them)
   privacy/index.html    docs/PRIVACY.md in plain words, and what this site itself does
   terms/index.html      the licence and terms of use in plain words (what Apache-2.0 already says)
   remote/               the web remote: Trek's remote for a phone's browser (an Android phone first of
                         all), which pairs from Trek's QR code and talks to Trek on the user's computer
                         over WebTransport. A web app of its own; docs/MOBILE.md, "The web remote"
   404.html
-  assets/home/          the home page's own files: home.css (its styles), home.js (the line, the
-                        dot, the phones coming together), field.js (the character field and its
-                        ripples), inbox.css and inbox.js (Trek's window, redrawn so it can act),
-                        dl.js (the download for the visitor's computer, from GitHub's API)
-  assets/home/page.css  the privacy, terms and not-found pages' reading column, on top of home.css
-  assets/home/page.js   their bar and the line down the column (the ember dot as far as you have
-                        read); they use field.js for the band of characters at their top
+  assets/ask/           the home and compare pages' files: ask.css (all their styles, Paper by day
+                        and Night after dark), pre.js (before the first paint: script is on, and the
+                        visitor's system), ask.js (the download card, the explorable window, the
+                        sidebar's marker and the motion, with the Web Animations API)
+  assets/img/ask/       the real captures those pages show, Paper and Night, at 2x with half-size
+                        copies (@1x); where each came from is in script/site/ask/README.md
+  assets/home/          the blog, privacy, terms and not-found pages' files: home.css, page.css,
+                        page.js and field.js (the band of characters at their top)
   assets/fonts/         Bricolage Grotesque, Hanken Grotesk and JetBrains Mono, with their OFL licences
   assets/img/           mark.svg (the shipping mark, the only copy of its shape), home/paper.webp
-                        (the page's paper), features/ (the iPhone app's captures), icons, the
-                        share image
+                        (the reading pages' paper), icons, the share image
   _headers  _redirects  Cloudflare Pages: security headers, caching, short addresses
-  robots.txt  sitemap.xml  site.webmanifest  favicon.ico  favicon.svg  apple-touch-icon.png
-  DESIGN.md             the design record: colours, type, layout, components, the rules, and
-                        where each thing comes from
+  robots.txt  sitemap.xml  site.webmanifest  favicon.ico  favicon.svg  apple-touch-icon.png  llms.txt
+  DESIGN.md             the design record (still describes the earlier "One line" home page)
   PRODUCT.md            who the site is for and what it has to say
-  .impeccable/          the design tool's notes: the direction for the home page (surfaces/),
-                        the design record as data (design.json), review screenshots (review/)
+  .impeccable/          the design tool's notes
 ```
 
 ## Preview it
@@ -56,13 +62,11 @@ Three views are worth a look before a change goes out:
 - **Paper and Night.** The page follows the system's light or dark setting and has no switch of
   its own. Change the system setting, or the browser's emulation of it, to see the other theme.
 - **Without the script, and with Reduce Motion on.** Nothing is hidden waiting for the script:
-  the window lies flat, every section is there, and each loop stays a still picture (its poster). Every download link leads to the latest release. The page must say the
-  same things in both.
-- **On a phone, under 720 px, in Safari itself** (the iOS Simulator will do; a desktop browser's
-  phone mode is not enough). The first screen's window is the same screen on its stand as on a
-  desktop, smaller: sidebar left, thread right, one shape (760 to 476). The two phones are upright
-  and in an iPhone's proportions.
-- **Pictures in their own proportions.** `home.css` says `img { height: auto }`: an `img` with
+  every section is there, the window is one still capture, and the download card's systems still
+  switch (they are radio buttons). Every download link leads to the latest release.
+- **On a phone, under 720 px.** The sidebar becomes a bar with the waiting download in it, and the
+  card's main action sends the page to a computer; the installers stay under it, quieter.
+- **Pictures in their own proportions.** `ask.css` and `home.css` say `img { height: auto }`: an `img` with
   `width` and `height` attributes is otherwise drawn at the attribute's height whatever its width,
   and stretched. `script/site/test/pictures.test.mjs` checks every image on every page, in Node
   and in a browser at five widths.
