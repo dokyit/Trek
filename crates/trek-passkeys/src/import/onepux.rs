@@ -65,7 +65,7 @@ pub(super) fn read(bytes: &[u8]) -> Result<Imported, ImportError> {
             continue;
         }
         if text(item.get("categoryUuid")) != "001" {
-            out.skip(Skip::NoPassword);
+            out.skip(Skip::NotALogin);
             continue;
         }
         let overview = item.get("overview");
@@ -153,7 +153,8 @@ mod tests {
         assert_eq!(got.passwords[1].origin, "https://alt.example.com");
         assert_eq!(got.passwords[0].password.as_str(), pw);
         assert_eq!(got.skipped.get(&Skip::Archived), Some(&1));
-        assert_eq!(got.skipped.get(&Skip::NoPassword), Some(&1));
+        assert_eq!(got.skipped.get(&Skip::NotALogin), Some(&1));
+        assert_eq!(got.skipped.get(&Skip::NoPassword), None);
     }
 
     #[test]

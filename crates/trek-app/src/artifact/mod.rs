@@ -1587,9 +1587,9 @@ impl ArtifactState {
                 ..Default::default()
             }
         } else {
+            let ws = cx.try_global::<crate::workspace::GlobalWorkspace>();
             core::Extras {
-                replies: cx
-                    .try_global::<crate::workspace::GlobalWorkspace>()
+                replies: ws
                     .map(|ws| ws.0.read(cx).card_replies(&self.doc.written))
                     .unwrap_or_default(),
                 can_dictate: crate::dictate::available(),
@@ -1597,6 +1597,9 @@ impl ArtifactState {
                 kept: cx
                     .try_global::<Registry>()
                     .and_then(|r| r.kept.get(&self.doc.hash).cloned()),
+                // Where `trek.send` goes (`send`): a card on a page of its own has nowhere.
+                in_thread: ws
+                    .is_some_and(|ws| ws.0.read(cx).card_thread(&self.doc.written).is_some()),
             }
         };
         let spec = native::Spec {

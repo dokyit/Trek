@@ -86,7 +86,7 @@ fn read_items(obj: &serde_json::Map<String, Value>) -> Result<Imported, ImportEr
         let login = match (item.get("type").and_then(Value::as_u64), item.get("login")) {
             (Some(1), Some(login)) if login.is_object() => login,
             _ => {
-                out.skip(Skip::NoPassword);
+                out.skip(Skip::NotALogin);
                 continue;
             }
         };
@@ -464,7 +464,9 @@ pub(crate) mod tests {
         assert_eq!(b64(&k.pkcs8), key);
         assert_eq!(got.passkeys[1].credential_id, vec![9u8; 32]);
         assert_eq!(got.passkeys[1].created, None);
-        assert_eq!(got.skipped.get(&Skip::NoPassword), Some(&1));
+        // The secure note.
+        assert_eq!(got.skipped.get(&Skip::NotALogin), Some(&1));
+        assert_eq!(got.skipped.get(&Skip::NoPassword), None);
     }
 
     #[test]

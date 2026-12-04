@@ -930,6 +930,45 @@ fn a_maps_cards_come_up_for_review_and_a_rating_schedules_them() {
     });
 }
 
+/// Back on Study's home after Review, the Today row counts what Review left: with every card
+/// rated Easy nothing is waiting, so the row has no Review button. (It once showed the counts
+/// from before Review until Study was left and opened again.)
+#[test]
+fn the_home_counts_what_review_left_on_coming_back() {
+    run(async |cx| {
+        let dir = study::dir();
+        map_with_cards(&dir);
+        let trek = open(cx);
+        trek.update(cx, |ws, cx| ws.navigate(Route::Study, cx));
+        cx.run_until_parked();
+        trek.render(cx);
+        assert!(trek.visible(cx, "study-review-start"), "two new cards wait");
+        trek.click(cx, "study-review-start");
+        cx.run_until_parked();
+        trek.render(cx);
+        for _ in 0..2 {
+            trek.click(cx, "study-show-answer");
+            trek.render(cx);
+            // Easy: a new card goes days ahead, so it isn't waiting today.
+            trek.click(cx, ("study-rate", 3usize));
+            cx.run_until_parked();
+            trek.render(cx);
+        }
+        assert_eq!(study::review::Store::load(&dir).states.len(), 2);
+        trek.update(cx, |ws, cx| ws.navigate(Route::Study, cx));
+        cx.run_until_parked();
+        trek.render(cx);
+        assert!(
+            trek.visible(cx, "study-review-today"),
+            "the row stays, saying all done"
+        );
+        assert!(
+            !trek.visible(cx, "study-review-start"),
+            "nothing is waiting after Review, so the home offers none"
+        );
+    });
+}
+
 /// A map's card opens the map drawn as a trail of its ideas; an idea opens with what it rests
 /// on and its recall cards.
 #[test]
