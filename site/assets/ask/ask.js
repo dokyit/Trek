@@ -348,10 +348,13 @@
   for (const el of all("[data-tw]")) windowOf(el);
 
   /* ---- 3. the page ---- */
-  // A change of system theme repaints at once: nothing fades through a mix of both.
+  // A change of system theme repaints at once: nothing fades through a mix of both. Turning
+  // transitions off also cuts short any that the change has already started.
+  let retheme = 0;
   dark.addEventListener("change", () => {
     root.classList.add("is-retheme");
-    requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove("is-retheme")));
+    clearTimeout(retheme);
+    retheme = setTimeout(() => root.classList.remove("is-retheme"), 200);
   });
   // Rise on scroll. Brothers arrive one after the other.
   if (!calm && "IntersectionObserver" in window) {
@@ -489,7 +492,7 @@
       comp.classList.remove("is-typing");
     }
     // Send: the words leave the composer and settle as the bubble, where it sits on the page.
-    // When the words would break into lines differently in the bubble (a narrow screen), they
+    // When the words take more than one line (a narrow screen) they may break differently, so they
     // don't fly: the composer goes first and the bubble settles in its place.
     function send(bubble) {
       play(parts.send, [{ transform: "scale(1)" }, { transform: "scale(0.86)" }, { transform: "scale(1)" }], { duration: 260, easing: "ease-out", fill: "none" });
@@ -499,11 +502,14 @@
       const bs = getComputedStyle(bubble);
       const lh = parseFloat(fs.lineHeight) || 26;
       const lines = (h, st) => Math.round((h - parseFloat(st.paddingTop) - parseFloat(st.paddingBottom)) / lh);
-      const fly = lines(from.height, fs) === lines(to.height, bs);
+      // Only one line each side is sure to break the same way.
+      const fly = lines(from.height, fs) === 1 && lines(to.height, bs) === 1;
       show(bubble);
       bubble.style.position = "relative";
       bubble.style.zIndex = "3";
-      if (!fly) return { fly, done: play(bubble, [{ opacity: 0, transform: "scale(0.97)" }, { opacity: 1, transform: "none" }], { duration: 320, delay: 150 }).finished };
+      // The composer stays blank (no placeholder, no caret) until it has landed or gone.
+      comp.classList.add("is-quiet");
+      if (!fly) return { fly, done: play(bubble, [{ opacity: 0, transform: "translateY(6px) scale(0.94)" }, { opacity: 1, transform: "none" }], { duration: 300, delay: 200 }).finished };
       const dx = from.left + parseFloat(fs.paddingLeft) - (to.left + parseFloat(bs.paddingLeft));
       const dy = from.top + parseFloat(fs.paddingTop) - (to.top + parseFloat(bs.paddingTop));
       parts.text.textContent = "";
@@ -527,9 +533,9 @@
     const needs = all(".side-need, .side-h [data-inbox-n]");
 
     (async () => {
-      await wait(late ? 40 : phone ? 120 : 150);
-      await type(parts.q1.textContent.trim(), late ? 7 : phone ? 17 : 21);
-      await wait(110 * k);
+      await wait(late ? 40 : phone ? 100 : 110);
+      await type(parts.q1.textContent.trim(), late ? 7 : phone ? 16 : 19);
+      await wait(100 * k);
       const sent = send(parts.q1);
       const settled = sent.done;
       // The composer goes down to where the next question will be, once the words have left
@@ -539,17 +545,18 @@
       if (room && sent.fly) {
         const t = q2.getBoundingClientRect();
         down = `translateY(${Math.round(t.top + t.height / 2 - (c.top + c.height / 2))}px)`;
-        play(comp, [{ transform: "none" }, { transform: down }], { duration: 560, delay: 120, easing: GLIDE });
+        play(comp, [{ transform: "none" }, { transform: down }], { duration: 560, delay: 80, easing: GLIDE }).finished.then(() => comp.classList.remove("is-quiet"), () => {});
       } else {
-        play(comp, [{ opacity: 1 }, { opacity: 0, transform: "translateY(6px)" }], { duration: 160, easing: "ease-in" });
+        play(comp, [{ opacity: 1 }, { opacity: 0, transform: "translateY(6px)" }], { duration: 110, easing: "ease-in" });
       }
-      // The agent at work: Trek's trail word, shimmering, for a moment.
-      await wait(90 * k);
+      // The agent at work: Trek's trail word, one sweep of its shimmer, once the composer has
+      // cleared its row.
+      await wait((room && sent.fly ? 220 : 120) * k);
       parts.work.classList.add("is-on");
-      const work = play(parts.work, [{ opacity: 0, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }], { duration: 200 });
-      await wait(300 * k);
+      const work = play(parts.work, [{ opacity: 0 }, { opacity: 1 }], { duration: 140 });
+      await wait(400 * k);
       work.cancel();
-      await play(parts.work, [{ opacity: 1 }, { opacity: 0 }], { duration: 120, easing: "ease-in" }).finished;
+      await play(parts.work, [{ opacity: 1 }, { opacity: 0 }], { duration: 100, easing: "ease-in" }).finished;
       // The answer streams in as an agent's reply does, word by word: "Yes.", then the line,
       // then the words under it.
       play(answerWords[0], [{ opacity: 0 }, { opacity: 1 }], { duration: 240 });

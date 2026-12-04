@@ -193,7 +193,8 @@
         "rule": "gradient-text",
         "value": "*",
         "files": [
-          "site/index.html"
+          "site/**/*.html",
+          "site/assets/ask/ask.css"
         ],
         "createdAt": "2026-12-04T02:40:58.083Z",
         "reason": "sanctioned: the opening's working label (.op-work) is Trek's own shimmer, a highlight band swept across the trail word as in the app's working bar (crates/trek-app/src/working_bar.rs, shimmer); it shows for half a second, in the page's ink tokens, not a decorative gradient headline"

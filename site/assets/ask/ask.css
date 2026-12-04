@@ -649,6 +649,9 @@ html.js[data-os0="linux"] .get:not(.is-set) .get-top, html.js[data-os0="linux"] 
 .op-comp.is-typing .op-text { animation: none; }
 .op-ph::before { content: attr(data-t); color: var(--ink-2); }
 .op-comp.has-text .op-ph { display: none; }
+.op-ph { transition: opacity 200ms var(--out); }
+.op-comp.is-quiet .op-ph { opacity: 0; transition: none; }
+.op-comp.is-quiet .op-text { background: none; }
 .op-send { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; background: var(--surface); color: var(--ink-2); transition: background-color 140ms, color 140ms; }
 .op-send svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .op-comp.has-text .op-send { background: var(--ember); color: var(--on-ember); }
@@ -656,7 +659,7 @@ html.js[data-os0="linux"] .get:not(.is-set) .get-top, html.js[data-os0="linux"] 
 /* While the agent works: Trek's own trail word, shimmering, where the answer will be. */
 .op .op-work { display: block; position: absolute; grid-area: 2 / 1 / 3 / 2; top: 6px; left: 0; margin: 0; font: 550 clamp(15.5px, 1.2vw, 17.5px)/1.3 var(--text); opacity: 0; pointer-events: none; }
 .op-work::before { content: attr(data-t); background: linear-gradient(90deg, var(--ink-2) 0 38%, var(--ink) 50%, var(--ink-2) 62% 100%) 0 0 / 260% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; }
-.op-work.is-on::before { animation: op-shim 0.8s linear infinite; }
+.op-work.is-on::before { animation: op-shim 0.5s linear infinite; }
 @keyframes op-shim { from { background-position: 100% 0; } to { background-position: 0 0; } }
 .op-t { display: inline-block; }
 /* What arrives later waits, in its own place. */
@@ -671,5 +674,5 @@ html.js[data-os0="linux"] .get:not(.is-set) .get-top, html.js[data-os0="linux"] 
 @keyframes op-gone { to { visibility: hidden; } }
 /* The frame the opening hands over: nothing transitions into the end state. */
 .op-end, .op-end *, .is-retheme, .is-retheme * { transition: none !important; }
-.get-share.is-nudge { animation: op-nudge 820ms var(--spring); }
+.get-share.is-nudge { animation: op-nudge 700ms var(--out); }
 @keyframes op-nudge { 0% { transform: none; } 30% { transform: scale(1.035); } 100% { transform: none; } }
