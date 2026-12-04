@@ -7,7 +7,7 @@ mod coming_from;
 mod connections;
 mod keyboard;
 mod local_models;
-mod mobile;
+pub(crate) mod mobile;
 mod pages;
 mod plugins;
 pub mod privacy;
