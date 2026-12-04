@@ -179,6 +179,15 @@
         "value": "- 5vw)/5.3),112px)/0.96 \"bricolage grotesque\", ui-sans-serif, system-ui, sans-serif",
         "createdAt": "2026-12-04T00:35:20.364Z",
         "reason": "Claude: false positive. Bricolage Grotesque is the site's documented display face; the detector reads the calc() size in the CSS font shorthand as part of the family name."
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "site/**/*.html"
+        ],
+        "createdAt": "2026-12-04T02:06:18.336Z",
+        "reason": "false positive: the closing band (.close) insets its content with its own padding-inline (24px on a phone, up to the thread content edge past 1100px), measured in Chrome at 360 to 1920; the rule flags it even with a plain 40px padding"
       }
     ]
   }
