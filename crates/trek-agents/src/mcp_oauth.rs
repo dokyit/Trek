@@ -258,7 +258,9 @@ pub async fn discover(url: &str) -> Result<Door, String> {
     let path = server.path().trim_end_matches('/');
     let mut places: Vec<String> = asked.resource_metadata.clone().into_iter().collect();
     if !path.is_empty() {
-        places.push(format!("{origin}/.well-known/oauth-protected-resource{path}"));
+        places.push(format!(
+            "{origin}/.well-known/oauth-protected-resource{path}"
+        ));
     }
     places.push(format!("{origin}/.well-known/oauth-protected-resource"));
     let mut about = None;
@@ -289,7 +291,10 @@ pub async fn discover(url: &str) -> Result<Door, String> {
     for place in issuer_documents(&issuer_url) {
         if let Some(doc) = document(&client, &place).await {
             // A document that names another issuer isn't this one's.
-            if doc["issuer"].as_str().is_some_and(|i| same_address(i, &issuer)) {
+            if doc["issuer"]
+                .as_str()
+                .is_some_and(|i| same_address(i, &issuer))
+            {
                 metadata = Some(doc);
                 break;
             }
@@ -536,7 +541,10 @@ async fn token_request(
         .map_err(|e| Refused::Later(unreachable(e)))?;
     let status = resp.status();
     let body: Value = resp.json().await.unwrap_or(Value::Null);
-    let Some(access) = body["access_token"].as_str().filter(|_| status.is_success()) else {
+    let Some(access) = body["access_token"]
+        .as_str()
+        .filter(|_| status.is_success())
+    else {
         let why = refusal(&body).unwrap_or_else(|| format!("it answered {}", status.as_u16()));
         // A server error isn't a no: the sign-in may still stand.
         return Err(if status.is_server_error() {
@@ -622,7 +630,9 @@ pub async fn begin(url: &str, was: Option<&Saved>) -> Result<Begun, String> {
         None => {
             let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
                 .await
-                .map_err(|e| format!("Couldn't open a port for the browser to come back to: {e}"))?;
+                .map_err(|e| {
+                    format!("Couldn't open a port for the browser to come back to: {e}")
+                })?;
             let port = listener.local_addr().map_err(|e| e.to_string())?.port();
             let redirect = format!("http://127.0.0.1:{port}{CALLBACK}");
             let (id, secret, method) = register(&client, &found, &redirect).await?;
@@ -774,14 +784,8 @@ impl SignIn {
                 Some(Err(why))
             };
             let reply = match &answer {
-                Some(Ok(_)) => page(
-                    "Signed in",
-                    "You can close this tab and go back to Trek.",
-                ),
-                Some(Err(_)) => page(
-                    "Not signed in",
-                    "Trek says why. You can close this tab.",
-                ),
+                Some(Ok(_)) => page("Signed in", "You can close this tab and go back to Trek."),
+                Some(Err(_)) => page("Not signed in", "Trek says why. You can close this tab."),
                 None => "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
                     .to_string(),
             };
@@ -929,10 +933,22 @@ mod tests {
                 "https://auth.example.com/tenant1/.well-known/openid-configuration",
             ]
         );
-        assert!(covers("https://mcp.example.com/mcp", "https://mcp.example.com/mcp/"));
-        assert!(covers("https://mcp.example.com/mcp", "https://mcp.example.com/mcp/acme"));
-        assert!(!covers("https://mcp.example.com/mcp", "https://mcp.example.com/mcp2"));
-        assert!(!covers("https://other.example.com/mcp", "https://mcp.example.com/mcp"));
+        assert!(covers(
+            "https://mcp.example.com/mcp",
+            "https://mcp.example.com/mcp/"
+        ));
+        assert!(covers(
+            "https://mcp.example.com/mcp",
+            "https://mcp.example.com/mcp/acme"
+        ));
+        assert!(!covers(
+            "https://mcp.example.com/mcp",
+            "https://mcp.example.com/mcp2"
+        ));
+        assert!(!covers(
+            "https://other.example.com/mcp",
+            "https://mcp.example.com/mcp"
+        ));
         // Only https, or this computer.
         assert!(safe("http://mcp.example.com/mcp").is_err());
         assert!(safe("http://127.0.0.1:9/mcp").is_ok());
@@ -982,7 +998,11 @@ mod tests {
     }
 
     fn json_reply(body: Value) -> String {
-        reply("200 OK", "Content-Type: application/json\r\n", &body.to_string())
+        reply(
+            "200 OK",
+            "Content-Type: application/json\r\n",
+            &body.to_string(),
+        )
     }
 
     /// A server that wants a sign-in, and the sign-in, on one port: `answer` gets each
@@ -999,7 +1019,9 @@ mod tests {
                     return;
                 };
                 let (line, head, body) = request(&mut sock).await;
-                let _ = sock.write_all(answer(&line, &head, &body, &me).as_bytes()).await;
+                let _ = sock
+                    .write_all(answer(&line, &head, &body, &me).as_bytes())
+                    .await;
                 let _ = sock.shutdown().await;
             }
         });
@@ -1014,7 +1036,8 @@ mod tests {
 
     /// An ID token for `email` (unsigned: Trek only reads who it's for).
     fn id_token(email: &str) -> String {
-        let part = |v: Value| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(v.to_string());
+        let part =
+            |v: Value| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(v.to_string());
         format!(
             "{}.{}.sig",
             part(json!({ "alg": "none" })),
@@ -1092,7 +1115,11 @@ mod tests {
             panic!("it wants a sign-in");
         };
         let open = url::Url::parse(&sign_in.url).unwrap();
-        assert!(sign_in.url.starts_with(&format!("{base}/api/auth/authorize?")));
+        assert!(
+            sign_in
+                .url
+                .starts_with(&format!("{base}/api/auth/authorize?"))
+        );
         let q: HashMap<String, String> = open.query_pairs().into_owned().collect();
         assert_eq!(q["response_type"], "code");
         assert_eq!(q["client_id"], "trek-1");
@@ -1107,11 +1134,19 @@ mod tests {
         let issuer = format!("{base}/api/auth");
         let browser = tokio::spawn(async move {
             let client = reqwest::Client::new();
-            let stray = client.get(format!("{redirect}?code=x&state=someone-elses")).send().await.unwrap();
+            let stray = client
+                .get(format!("{redirect}?code=x&state=someone-elses"))
+                .send()
+                .await
+                .unwrap();
             assert_eq!(stray.status().as_u16(), 404);
             let back = client
                 .get(&redirect)
-                .query(&[("code", "the-code"), ("state", state.as_str()), ("iss", issuer.as_str())])
+                .query(&[
+                    ("code", "the-code"),
+                    ("state", state.as_str()),
+                    ("iss", issuer.as_str()),
+                ])
                 .send()
                 .await
                 .unwrap();
@@ -1130,40 +1165,65 @@ mod tests {
 
         // Renewed: the new tokens replace the old, and who it is stays.
         let fresh = refresh(&saved).await.unwrap();
-        assert_eq!((fresh.access.as_str(), fresh.refresh.as_deref()), ("a-2", Some("r-2")));
+        assert_eq!(
+            (fresh.access.as_str(), fresh.refresh.as_deref()),
+            ("a-2", Some("r-2"))
+        );
         assert_eq!(fresh.who.as_deref(), Some("pat@example.com"));
-        assert!(fresh.expires_at.is_some_and(|at| at > now() + 1700 && at <= now() + 1800));
+        assert!(
+            fresh
+                .expires_at
+                .is_some_and(|at| at > now() + 1700 && at <= now() + 1800)
+        );
         // The spent one is turned down: that's a sign-in over, not a hiccup.
         assert_eq!(
             refresh(&saved).await,
-            Err(Refused::SignInAgain("The refresh token was used before".into()))
+            Err(Refused::SignInAgain(
+                "The refresh token was used before".into()
+            ))
         );
 
-        // Signing in again while the port is free carries on as the same client.
+        // Signing in again while the port is free carries on as the same client. Tests running
+        // alongside open ports too, and one may have taken it since: then Trek registers afresh,
+        // for the port it has.
         let Begun::Browser(again) = begin(&server, Some(&saved)).await.unwrap() else {
             panic!("it still wants a sign-in");
         };
-        assert_eq!(again.port, saved.port);
-        assert_eq!(REGISTERED.load(Ordering::SeqCst), 1, "not registered twice");
+        let registered = REGISTERED.load(Ordering::SeqCst);
+        if again.port == saved.port {
+            assert_eq!(registered, 1, "not registered twice");
+        } else {
+            assert_eq!(registered, 2, "a new port is a new registration");
+            assert!(again.redirect.contains(&format!(":{}/", again.port)));
+        }
     }
 
     #[tokio::test]
     async fn a_sign_in_that_cant_be_trusted_or_used_says_why() {
         // No registration: the words say what to do instead.
-        let (base, _a) = serve(|line, _, _, me| match line.split_whitespace().collect::<Vec<_>>()[..] {
-            ["POST", "/mcp", _] => reply("401 Unauthorized", "WWW-Authenticate: Bearer\r\n", ""),
-            ["GET", "/.well-known/oauth-protected-resource/mcp", _] => reply("404 Not Found", "", ""),
-            // The fallback place, with no path.
-            ["GET", "/.well-known/oauth-protected-resource", _] => json_reply(json!({ "authorization_servers": [me] })),
-            ["GET", "/.well-known/oauth-authorization-server", _] => json_reply(json!({
-                "issuer": me,
-                "authorization_endpoint": format!("{me}/authorize"),
-                "token_endpoint": format!("{me}/token"),
-                "code_challenge_methods_supported": ["S256"],
-            })),
-            _ => reply("404 Not Found", "", ""),
-        })
-        .await;
+        let (base, _a) =
+            serve(
+                |line, _, _, me| match line.split_whitespace().collect::<Vec<_>>()[..] {
+                    ["POST", "/mcp", _] => {
+                        reply("401 Unauthorized", "WWW-Authenticate: Bearer\r\n", "")
+                    }
+                    ["GET", "/.well-known/oauth-protected-resource/mcp", _] => {
+                        reply("404 Not Found", "", "")
+                    }
+                    // The fallback place, with no path.
+                    ["GET", "/.well-known/oauth-protected-resource", _] => {
+                        json_reply(json!({ "authorization_servers": [me] }))
+                    }
+                    ["GET", "/.well-known/oauth-authorization-server", _] => json_reply(json!({
+                        "issuer": me,
+                        "authorization_endpoint": format!("{me}/authorize"),
+                        "token_endpoint": format!("{me}/token"),
+                        "code_challenge_methods_supported": ["S256"],
+                    })),
+                    _ => reply("404 Not Found", "", ""),
+                },
+            )
+            .await;
         let Door::SignIn(found) = discover(&format!("{base}/mcp")).await.unwrap() else {
             panic!("it wants a sign-in");
         };
@@ -1171,7 +1231,10 @@ mod tests {
         // Nothing asked for, so nothing is added.
         assert_eq!(found.scope, None);
         let said = begin(&format!("{base}/mcp"), None).await.err().unwrap();
-        assert!(said.contains("doesn't let apps register themselves"), "{said}");
+        assert!(
+            said.contains("doesn't let apps register themselves"),
+            "{said}"
+        );
 
         // Metadata that names another issuer, and a sign-in without PKCE, aren't used.
         let (base, _b) = serve(|line, _, _, me| match line.split_whitespace().collect::<Vec<_>>()[..] {
@@ -1187,12 +1250,19 @@ mod tests {
 
         // A server that answers without a token has no sign-in; one that says nothing useful
         // says so.
-        let (base, _c) = serve(|line, _, _, _| match line.split_whitespace().collect::<Vec<_>>()[..] {
-            ["POST", "/open", _] => json_reply(json!({ "jsonrpc": "2.0", "id": 1, "result": {} })),
-            ["POST", "/mcp", _] => reply("401 Unauthorized", "WWW-Authenticate: Bearer\r\n", ""),
-            _ => reply("404 Not Found", "", ""),
-        })
-        .await;
+        let (base, _c) =
+            serve(
+                |line, _, _, _| match line.split_whitespace().collect::<Vec<_>>()[..] {
+                    ["POST", "/open", _] => {
+                        json_reply(json!({ "jsonrpc": "2.0", "id": 1, "result": {} }))
+                    }
+                    ["POST", "/mcp", _] => {
+                        reply("401 Unauthorized", "WWW-Authenticate: Bearer\r\n", "")
+                    }
+                    _ => reply("404 Not Found", "", ""),
+                },
+            )
+            .await;
         assert_eq!(discover(&format!("{base}/open")).await, Ok(Door::Open));
         let said = discover(&format!("{base}/mcp")).await.err().unwrap();
         assert!(said.contains("doesn't say where"), "{said}");
@@ -1234,7 +1304,9 @@ mod tests {
                     Ok(Door::SignIn(found)) if found.register.is_none() => {
                         Ok("has a sign-in clients can't register for: a token it is".to_string())
                     }
-                    Ok(Door::SignIn(_)) => Err("lets clients register: it could sign in".to_string()),
+                    Ok(Door::SignIn(_)) => {
+                        Err("lets clients register: it could sign in".to_string())
+                    }
                     Ok(Door::Open) => Err("answers without a token".to_string()),
                     // No metadata Trek can use is as good a reason for a token.
                     Err(why) => Ok(format!("can't be signed in to ({why})")),
@@ -1267,8 +1339,15 @@ mod tests {
         };
         assert_eq!(sign_in.auth_method, "client_secret_post");
         assert_eq!(sign_in.client_secret.as_deref(), Some("s"));
-        let q: HashMap<String, String> = url::Url::parse(&sign_in.url).unwrap().query_pairs().into_owned().collect();
-        assert!(!q.contains_key("scope"), "no scope was asked for, so none is sent");
+        let q: HashMap<String, String> = url::Url::parse(&sign_in.url)
+            .unwrap()
+            .query_pairs()
+            .into_owned()
+            .collect();
+        assert!(
+            !q.contains_key("scope"),
+            "no scope was asked for, so none is sent"
+        );
         let (redirect, state) = (q["redirect_uri"].clone(), q["state"].clone());
         tokio::spawn(async move {
             let _ = reqwest::Client::new()
