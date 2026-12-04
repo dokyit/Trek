@@ -161,7 +161,7 @@ figure[data-rise], .sub[data-rise] { transform-origin: 50% 0; }
 @media (max-width: 720px) {
   .crop { overflow-x: auto; margin-inline: calc(var(--gutter) * -1); padding: 2px var(--gutter) 6px; scrollbar-width: none; }
   /* More of the picture lies to the right: its edge fades, and a line under it says so. */
-  .crop, .tw-scroll { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 44px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 44px), transparent); }
+  .crop { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 44px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 44px), transparent); }
   .crop::after { content: "Swipe the picture to see the rest"; display: block; position: sticky; left: 0; width: max-content; margin-top: 10px; font-size: 13.5px; color: var(--ink-2); }
   /* A table too wide for a phone: each row becomes its question and the two answers, named. */
   .table { overflow: visible; margin-inline: 0; padding-inline: 0; }
@@ -173,13 +173,13 @@ figure[data-rise], .sub[data-rise] { transform-origin: 50% 0; }
   .table td:nth-child(2), .table td:nth-child(3) { width: auto; }
   .table tbody td::before { content: attr(data-h); display: block; font: 600 13.5px/1.4 var(--text); color: var(--ink-2); }
   .crop img { width: auto; max-width: none; height: 190px; box-shadow: 0 0 0 1px var(--bd-2); }
-  .crop-mid img { height: 300px; }
-  .crop-pr img { height: 200px; }
+  .crop-mid img { width: auto; height: 300px; }
+  .crop-pr img { width: auto; height: 200px; }
   .crop-menu { overflow: visible; -webkit-mask-image: none; mask-image: none; }
   .crop-menu::after { content: none; }
-  .crop-menu img { height: auto; width: 250px; }
-  .crop-term img { height: 200px; }
-  .crop-sub img { height: 250px; }
+  .crop-menu img { height: auto; width: 253px; }
+  .crop-term img { width: auto; height: 200px; }
+  .crop-sub img { width: auto; height: 250px; }
 }
 @media (prefers-reduced-motion: reduce) {
   details::details-content { transition: none; }
@@ -291,7 +291,7 @@ html.js[data-os0="linux"] .get:not(.is-set) .get-top, html.js[data-os0="linux"] 
 .tw-frame { position: relative; aspect-ratio: 1360 / 850; border-radius: clamp(8px, 1.25vw, 17px); background: var(--win); box-shadow: 0 0 0 1px var(--bd-2), 0 2px 6px rgb(var(--shade) / 0.06), 0 34px 80px -20px rgb(var(--shade) / 0.3); isolation: isolate; container-type: inline-size; }
 .tw[data-shot="night"] .tw-frame { background: #0A101C; box-shadow: 0 0 0 1px #2A3A58, 0 34px 90px -20px rgb(0 0 0 / 0.7); }
 .tw[data-shot="paper"] .tw-frame { background: #FFFFFF; }
-.tw-img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit; opacity: 0; transition: opacity 280ms var(--out); }
+.tw-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; opacity: 0; transition: opacity 280ms var(--out); }
 .tw-img.is-on { opacity: 1; z-index: 1; }
 .tw-img.is-under { opacity: 1; z-index: 0; }
 .tw-spots { position: absolute; inset: 0; z-index: 2; }
@@ -336,13 +336,15 @@ html.js[data-os0="linux"] .get:not(.is-set) .get-top, html.js[data-os0="linux"] 
 .tw:not(.is-live) .tw-tools, .tw:not(.is-live) .tw-hint { display: none; }
 .tw-list { display: none; }
 
-/* A phone can't show a 1360 point window whole and readable: the frame scrolls sideways at a size
-   the words can be read at, starting on the Inbox. */
+/* A phone can't show a 1360 point window whole and readable. It shows the window's top part at
+   the app's own size, the Inbox first, and scrolls sideways inside the frame to the thread; the
+   faded edges say there is more. Plain CSS, so it is the same with script off. */
 @media (max-width: 720px) {
-  .tw-scroll { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; margin-inline: calc(var(--gutter) * -1); padding: 4px var(--gutter) 30px; scroll-snap-type: x proximity; }
-  .tw-scroll .tw-frame { width: 880px; scroll-snap-align: start; }
+  .tw-frame { aspect-ratio: auto; height: 540px; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent), linear-gradient(#000 calc(100% - 56px), transparent); -webkit-mask-composite: source-in; mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent), linear-gradient(#000 calc(100% - 56px), transparent); mask-composite: intersect; }
+  .tw-frame::-webkit-scrollbar { display: none; }
+  .tw-img, .tw-spots { right: auto; bottom: auto; width: 1360px; max-width: none; height: 850px; object-fit: cover; border-radius: 0; }
+  .tw-spot { border-radius: 6px; }
   .tw-tools { margin-left: 0; }
-  .tw-scroll { padding-bottom: 8px; }
   .tw-list { display: flex; flex-wrap: wrap; gap: 8px; }
   .tw-chip { height: 44px; padding: 0 14px; border-radius: 12px; font: 550 15px/1 var(--text); color: var(--ink); box-shadow: inset 0 0 0 1px var(--bd-2); }
   .tw-chip:active { transform: scale(0.97); background: color-mix(in srgb, var(--ink) 7%, transparent); }
@@ -491,7 +493,7 @@ html.js[data-os0="linux"] .get:not(.is-set) .get-top, html.js[data-os0="linux"] 
 .wt-pics { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 22px 28px; }
 .wt-pics > figure { min-width: 0; }
 .wt-pics figcaption { margin-top: 12px; font-size: 14.5px; color: var(--ink-2); }
-.crop-menu img { width: 250px; max-width: 250px; }
+.crop-menu img { width: 253px; max-width: 253px; }
 .crop-pr { flex: 1 1 380px; }
 .crop-pr img { max-width: 611px; }
 /* Terminal, Browser and editor: the words beside one capture at its real size. */
@@ -583,7 +585,6 @@ html.js[data-os0="linux"] .get:not(.is-set) .get-top, html.js[data-os0="linux"] 
   .foot nav { grid-column: 1 / -1; grid-row: 2; gap: 6px 20px; }
   .foot .who { grid-column: 2; grid-row: 1; margin: 0; font-size: 14px; }
   .wt-pics { display: grid; grid-template-columns: minmax(0, 1fr); }
-  .d-ask .look .tw-scroll { margin-inline: -16px; padding-inline: 16px; }
   .doc-picks .pick { padding: 20px 18px 22px; }
   .table { overflow: visible; }
   .table table { min-width: 0; }
@@ -598,3 +599,35 @@ html.js[data-os0="linux"] .get:not(.is-set) .get-top, html.js[data-os0="linux"] 
 /* Once the visitor has said yes nothing waits on them: the card's button gives up its ember. */
 .ask-card.is-done .btn-get { background: var(--ink); color: var(--win); }
 @media (hover: hover) { .ask-card.is-done .btn-get:hover { background: color-mix(in srgb, var(--ink) 86%, var(--win)); } }
+
+/* ---- the reading pages (blog, privacy, terms, the missing page): the thread's bubble and title,
+   then one reading column in the site's type ---- */
+.read-date { display: block; margin-top: 14px; font-size: 15px; color: var(--ink-2); }
+.prose { max-width: 68ch; padding-top: clamp(40px, 5vw, 72px); font-size: 18px; line-height: 1.65; color: var(--ink); }
+.prose > * + * { margin-top: 16px; }
+.prose h2 { margin-top: clamp(48px, 5vw, 72px); font-size: clamp(26px, 2.6vw, 36px); line-height: 1.08; letter-spacing: -0.028em; scroll-margin-top: 84px; }
+.prose h2:first-child { margin-top: 0; }
+.prose h2 + * { margin-top: 14px; }
+.prose ul, .prose ol { padding-left: 1.25em; }
+.prose ul { list-style: disc; }
+.prose ol { list-style: decimal; }
+.prose li + li { margin-top: 8px; }
+.prose li::marker { color: var(--ink-2); }
+.prose a:not(.text-link) { text-decoration: underline; text-decoration-thickness: 1px; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 3px; }
+@media (hover: hover) { .prose a:not(.text-link):hover { text-decoration-color: currentColor; } }
+.prose strong { font-weight: 600; }
+.prose code { padding: 2px 5px; border-radius: 5px; background: color-mix(in srgb, var(--ink) 7%, transparent); font: 400 0.86em/1 var(--mono); }
+.prose pre { padding: 14px 16px; overflow-x: auto; border-radius: 12px; background: var(--surface); font: 400 14px/1.6 var(--mono); tab-size: 2; }
+.prose pre code { padding: 0; background: none; font: inherit; }
+.prose .table-scroll { overflow-x: auto; }
+.prose table { width: 100%; border-collapse: collapse; font-size: 16px; line-height: 1.5; }
+.prose th, .prose td { padding: 12px 16px 12px 0; border-top: 1px solid var(--bd-2); text-align: left; vertical-align: top; }
+.prose thead th { padding-top: 0; border-top: 0; font-weight: 600; color: var(--ink-2); }
+.prose tbody th { font-family: var(--display); font-weight: 650; }
+.prose .updated { margin-top: 40px; font-size: 15px; color: var(--ink-2); }
+.read-list { margin-top: clamp(40px, 5vw, 72px); }
+@media (max-width: 720px) {
+  .prose { font-size: 17px; }
+  .prose pre { margin-inline: calc(var(--gutter) * -1); border-radius: 0; padding-inline: var(--gutter); }
+  .prose tbody th { white-space: normal; }
+}

@@ -233,12 +233,6 @@
     imgs.set(`${first}|${theme}`, firstImg);
     el.dataset.shot = theme;
 
-    // On a phone the frame scrolls sideways inside a wrapper, at a readable size.
-    const wrap = document.createElement("div");
-    wrap.className = "tw-scroll";
-    frame.before(wrap);
-    wrap.append(frame);
-
     function image(id, th) {
       const k = `${id}|${th}`;
       if (imgs.has(k)) return imgs.get(k);
@@ -314,8 +308,9 @@
 
     function press(e) {
       const r = frame.getBoundingClientRect();
-      ring.style.setProperty("--rx", `${e.clientX - r.left}px`);
-      ring.style.setProperty("--ry", `${e.clientY - r.top}px`);
+      // On a phone the frame scrolls inside itself: the ring sits in what it scrolls.
+      ring.style.setProperty("--rx", `${e.clientX - r.left + frame.scrollLeft}px`);
+      ring.style.setProperty("--ry", `${e.clientY - r.top + frame.scrollTop}px`);
       ring.classList.remove("is-go");
       if (!calm) { void ring.offsetWidth; ring.classList.add("is-go"); }
     }

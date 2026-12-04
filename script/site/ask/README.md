@@ -24,6 +24,8 @@ All of `site/assets/img/ask/` are real captures of Trek's isolated test app, nev
   Two were cut tighter from the same files with `dwebp`/`cwebp`: `approval` to 2520x424 from x 0,
   y 34 (no line cut at the top or bottom edge, no empty right margin), `subagents` to 1788x604
   from the top (drops the bottom row).
-- `worktree-paper.webp`, `worktree-night.webp`: the "New thread runs in" menu, cut by
-  `script/site/feature_media.sh` from the 0.4.54 screenshot atlas (`worktree-origin.json`). The
-  menu's words are unchanged since (`crates/trek-app/src/composer.rs`).
+- `worktree-paper.webp`, `worktree-night.webp` (and `@1x`): the "New thread runs in" menu, from the
+  isolated app (`trek-dev start`, a demo Git project with three changed files, `control type x`,
+  `control key "backspace shift-enter shift-enter shift-enter shift-enter shift-enter"` so the empty
+  draft is tall enough that nothing sits under the menu, `control click env-place`, then
+  `screenshot main` in each theme), cut 506x268 at (1014, 500); see `worktree-origin.json`.

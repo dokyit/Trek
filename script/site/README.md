@@ -15,7 +15,6 @@ into the repository. `TREK_SITE_PYTHON` names a Python with Pillow and numpy (de
 | `make_icons.py` | Draws the mark from `site/assets/img/mark.svg` into the site's favicons, touch and manifest icons (`uv run --with pillow python -I script/site/make_icons.py site SCRATCH_DIR`). |
 | `feature_media.sh` | Cuts pictures and loops into `site/assets/img/features/` from the screenshot atlas and the launch footage, preferring any file of the same name in the newest launch captures. Of its output the home page uses only the iPhone pictures. |
 | `make_og.mjs` | Draws the share picture, `og.jpg`, from the home page itself in headless Chrome. |
-| `make_paper.py` | Writes the home page's paper tile, `site/assets/img/home/paper.webp`. |
 | `shoot_site.sh` | Serves `site/` for the length of the run and takes stills: desktop and phone, light and dark. |
 | `rec.sh`, `record.mjs` | A real-time recording of a page from headless Chrome. |
 | `check_links.py` | Checks every link in the site; `--online` asks outside addresses too. |

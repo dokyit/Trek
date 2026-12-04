@@ -135,7 +135,7 @@ def tw_states():
 def tw(first="split", lazy=True):
     states = tw_states()
     s = states[first]
-    img = pic(s["img"], 1360, 850, s["alt"], cls="tw-img is-on", lazy=lazy, sizes="(max-width: 1100px) 94vw, 1360px").replace("<img ", f'<img data-state="{first}" ')
+    img = pic(s["img"], 1360, 850, s["alt"], cls="tw-img is-on", lazy=lazy, sizes="(max-width: 720px) 1360px, (max-width: 1100px) 94vw, 1360px").replace("<img ", f'<img data-state="{first}" ')
     return f"""<figure class="tw" data-tw data-first="{first}">
     <div class="tw-frame">
       {img}
@@ -293,7 +293,7 @@ def sections():
   <div class="wt-text">{say("worktrees")}{body("worktrees")}
     <p class="wt-more" data-rise><a class="text-link" href="/blog/parallel-coding-agents-git-worktrees/">Worktrees step by step, with the git commands</a></p></div>
   <div class="wt-pics" data-rise>
-    <figure class="crop crop-menu">{pic("worktree", 250, 125, "Trek's menu for where a new thread runs: Local, the project folder, or New worktree, a branch of its own.")}<figcaption>Where a new thread runs.</figcaption></figure>
+    <figure class="crop crop-menu">{pic("worktree", 253, 134, "Trek's menu for where a new thread runs: Local, the project folder, or New worktree, a branch of its own.")}<figcaption>Where a new thread runs.</figcaption></figure>
     <figure class="crop crop-pr">{pic("pr", 611, 246, "A pull request card in a Trek thread: Refresh sessions in the auth middleware, number 128, its branch feat/session-refresh drawn beside main, ready to merge with no conflicts and three checks passed, with a Merge button.", phone=200)}<figcaption>The branch's pull request, live in its thread.</figcaption></figure>
   </div>
 </section>
@@ -345,7 +345,7 @@ def side(items, back=False, need="#download"):
 </div></aside>"""
 
 
-def closing():
+def closing(who="© 2026 Trek. Apache-2.0."):
     """The closing line, the download beside it, and the footer, across the whole width: no empty
     column beside it."""
     return f"""<section class="close" id="install" aria-labelledby="install-h">
@@ -366,12 +366,12 @@ def closing():
       <a class="text-link" href="/terms/">Terms</a>
       <!--email_off--><a class="text-link" href="mailto:support@trekdesktop.com">support@trekdesktop.com</a><!--/email_off-->
     </nav>
-    <span class="who">© 2026 Trek. Apache-2.0.</span>
+    <span class="who">{who}</span>
   </div></footer>
 </section>"""
 
 
-def head(title, desc, canon, og_desc, ld):
+def head(title, desc, canon, og_desc, ld, og_type="website", extra="", index=True):
     lds = "\n".join(f'<script type="application/ld+json">\n{json.dumps(x, indent=2, ensure_ascii=False)}\n</script>' for x in ld)
     return f"""<!doctype html>
 <html lang="en">
@@ -380,12 +380,12 @@ def head(title, desc, canon, og_desc, ld):
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{html.escape(title)}</title>
 <meta name="description" content="{html.escape(desc)}">
-<link rel="canonical" href="{ORIGIN}{canon}">
+{f'<link rel="canonical" href="{ORIGIN}{canon}">' if index else '<meta name="robots" content="noindex">'}
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#F4F6FA" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0E1522" media="(prefers-color-scheme: dark)">
 
-<meta property="og:type" content="website">
+<meta property="og:type" content="{og_type}">
 <meta property="og:site_name" content="Trek">
 <meta property="og:url" content="{ORIGIN}{canon}">
 <meta property="og:title" content="{html.escape(title)}">
@@ -394,7 +394,7 @@ def head(title, desc, canon, og_desc, ld):
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="{html.escape(OG_ALT)}">
-<meta name="twitter:card" content="summary_large_image">
+{extra}<meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="{html.escape(title)}">
 <meta name="twitter:description" content="{html.escape(og_desc)}">
 <meta name="twitter:image" content="{ORIGIN}/assets/img/og.jpg">
@@ -414,10 +414,10 @@ def head(title, desc, canon, og_desc, ld):
 """
 
 
-def page(top, side_html, main_html):
+def page(top, side_html, main_html, who="© 2026 Trek. Apache-2.0."):
     return (top + '<body class="d-ask">\n<a class="skip" href="#main">Skip to the page</a>\n' + SPRITE
             + '\n<div class="page-ask">\n' + side_html + '\n<div class="thread">\n<main id="main">\n' + main_html
-            + "\n</main>\n</div>\n</div>\n" + closing() + "\n</body>\n</html>\n")
+            + "\n</main>\n</div>\n</div>\n" + closing(who) + "\n</body>\n</html>\n")
 
 
 def faq_ld(pairs):
@@ -542,6 +542,116 @@ def doc(path, slug, name, who):
     return page(head(fm["title"], fm["description"], fm["slug"], fm["description"], ld), side(parts, back=True, need="#install"), main_html)
 
 
+# ---- the reading pages: the blog, privacy, terms and the missing page ----
+# The same thread as the home page: the visitor's question as a bubble, the page's title as the
+# answer, its words in one reading column, its sections in the sidebar, and the closing band.
+PERSON = "© 2026 Toby Dokyi. Apache-2.0."
+BLOG = HERE.parent / "blog" / "posts"
+MONTHS = "January February March April May June July August September October November December".split()
+AUTHOR = {"@type": "Person", "name": "Toby Dokyi", "url": "https://github.com/dokyit"}
+PUBLISHER = {"@type": "Organization", "name": "Trek", "url": ORIGIN + "/",
+             "logo": {"@type": "ImageObject", "url": ORIGIN + "/assets/img/icon-512.png"}}
+
+
+def long_date(d):
+    y, m, day = d.split("-")
+    return f"{int(day)} {MONTHS[int(m) - 1]} {y}"
+
+
+def sections_of(body_html):
+    return [(f"#{i}", html.unescape(re.sub(r"<[^>]+>", "", t))) for i, t in re.findall(r'<h2 id="([^"]+)"[^>]*>(.*?)</h2>', body_html)]
+
+
+def crumbs(name, path):
+    return {"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [
+        {"@type": "ListItem", "position": 1, "name": "Trek", "item": f"{ORIGIN}/"},
+        {"@type": "ListItem", "position": 2, "name": name, "item": ORIGIN + path}]}
+
+
+def read(*, path, title, desc, og_desc, ld, question, h1, lede, prose="", after="", date=None,
+         og_type="article", extra="", index=True, who="© 2026 Trek. Apache-2.0.", parts=None):
+    when = f'<time class="read-date" datetime="{date}">{long_date(date)}</time>' if date else ""
+    main_html = f"""<article class="doc read" id="top" aria-labelledby="doc-h">
+  <p class="q q-first">{html.escape(question)}</p>
+  <header class="doc-head">
+    <h1 id="doc-h">{h1}</h1>
+    <div class="doc-intro"><p>{lede}</p>{when}</div>
+  </header>
+  {f'<div class="prose">{prose}</div>' if prose else ""}
+  {after}
+</article>"""
+    items = [("#top", question)] + (parts if parts is not None else sections_of(prose))
+    return page(head(title, desc, path, og_desc, ld, og_type, extra, index), side(items, back=True, need="#install"), main_html, who)
+
+
+def posts():
+    out = []
+    for f in sorted(BLOG.glob("*.html")):
+        top, body_html = f.read_text().split("\n", 1)
+        m = json.loads(top)
+        m["body"] = body_html.strip()
+        out.append(m)
+    return sorted(out, key=lambda p: (p["date"], p.get("order", 0)), reverse=True)
+
+
+def post_list(items):
+    return "".join(f'<li><a href="/blog/{p["slug"]}/"><span class="vs-name">{html.escape(p["title"])}</span>'
+                   f'<span class="vs-line">{html.escape(p["description"])}</span>{ARROW}</a></li>' for p in items)
+
+
+def blog_pages():
+    """Each post at /blog/<slug>/, with BlogPosting JSON-LD, and the list at /blog/."""
+    all_posts, pages = posts(), {}
+    for p in all_posts:
+        path = f"/blog/{p['slug']}/"
+        ld = [{"@context": "https://schema.org", "@type": "BlogPosting", "headline": p["title"],
+               "description": p["description"], "datePublished": p["date"], "dateModified": p.get("modified", p["date"]),
+               "url": ORIGIN + path, "mainEntityOfPage": {"@type": "WebPage", "@id": ORIGIN + path},
+               "image": ORIGIN + "/assets/img/og.jpg", "inLanguage": "en", "keywords": p["keywords"],
+               "author": AUTHOR, "publisher": PUBLISHER,
+               "isPartOf": {"@type": "Blog", "name": "Trek blog", "url": ORIGIN + "/blog/"}}]
+        extra = (f'<meta property="article:published_time" content="{p["date"]}">\n'
+                 f'<meta property="article:modified_time" content="{p.get("modified", p["date"])}">\n')
+        others = [o for o in all_posts if o is not p]
+        after = (f'<nav class="doc-also vs" aria-labelledby="more-h"><h2 id="more-h" data-rise>More posts</h2>'
+                 f'<ul class="vs-list">{post_list(others)}</ul></nav>') if others else ""
+        pages[f"blog/{p['slug']}/index.html"] = read(
+            path=path, title=p["title"] + " · Trek", desc=p["description"], og_desc=p["description"], ld=ld,
+            question=p.get("question", p["title"]), h1=html.escape(p["title"]), lede=p["lede"], prose=p["body"],
+            after=after, date=p["date"], extra=extra)
+    ld = [{"@context": "https://schema.org", "@type": "Blog", "name": "Trek blog", "url": ORIGIN + "/blog/",
+           "description": "Short posts about running coding agents like Claude Code and Codex.", "publisher": PUBLISHER,
+           "blogPost": [{"@type": "BlogPosting", "headline": p["title"], "url": f"{ORIGIN}/blog/{p['slug']}/",
+                         "datePublished": p["date"], "author": AUTHOR} for p in all_posts]}]
+    listing = f'<nav class="vs read-list" aria-label="Posts"><ul class="vs-list">{post_list(all_posts)}</ul></nav>'
+    desc = "Short posts about running coding agents like Claude Code and Codex. You don’t need Trek for any of them."
+    pages["blog/index.html"] = read(
+        path="/blog/", title="Blog · Trek", desc=desc, og_desc=desc, ld=ld, og_type="website",
+        question="Do you write about running agents?", h1="Blog",
+        lede="Short posts about running coding agents. You don’t need Trek for any of them.", after=listing,
+        parts=[(f"/blog/{p['slug']}/", p["title"]) for p in all_posts])
+    return pages
+
+
+def legal(slug):
+    top, body_html = (HERE / "content" / f"{slug}.html").read_text().split("\n", 1)
+    m = json.loads(top)
+    return read(path=m["slug"], title=m["title"], desc=m["description"], og_desc=m["og_description"],
+                ld=[crumbs(m["h1"], m["slug"])], question=m["question"], h1=m["h1"], lede=m["lede"],
+                prose=body_html.strip(), who=PERSON)
+
+
+def lost():
+    places = [("/", "Can I run Claude Code and Codex side by side?", "The home page: what Trek is, with real captures."),
+              ("/#compare", "How is it different from what I use now?", "Trek beside the app you use now."),
+              ("/blog/", "Blog", "Short posts about running coding agents.")]
+    links = "".join(f'<li><a href="{h}"><span class="vs-name">{html.escape(n)}</span><span class="vs-line">{html.escape(l)}</span>{ARROW}</a></li>' for h, n, l in places)
+    return read(path="/404.html", title="Page not found: Trek", desc="This page isn’t here.", og_desc="This page isn’t here.",
+                ld=[], question="Where did this page go?", h1="This page isn’t here.",
+                lede="The address may have changed, or it was never one of Trek’s.", og_type="website", index=False,
+                after=f'<nav class="vs read-list" aria-label="Where to go"><ul class="vs-list">{links}</ul></nav>', parts=[])
+
+
 def write(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
@@ -551,4 +661,9 @@ if __name__ == "__main__":
     write(SITE / "index.html", home())
     for slug, name, who, _ in COMPARE:
         write(SITE / "compare" / slug / "index.html", doc(HERE / "content" / f"compare-{slug}.md", slug, name, who))
+    for rel, text in blog_pages().items():
+        write(SITE / rel, text)
+    for slug in ("privacy", "terms"):
+        write(SITE / slug / "index.html", legal(slug))
+    write(SITE / "404.html", lost())
     print("index.html", (SITE / "index.html").stat().st_size // 1024, "KB; window states:", ", ".join(tw_states()))

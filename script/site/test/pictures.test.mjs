@@ -99,16 +99,18 @@ test('every picture in a page has width and height attributes in its own proport
 });
 
 test('the stylesheets keep a picture in its own proportions', () => {
-  const dir = join(ROOT, 'assets/home');
+  const dir = join(ROOT, 'assets/ask');
   const sheets = readdirSync(dir).filter((f) => f.endsWith('.css'));
-  const home = readFileSync(join(dir, 'home.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-  assert.match(home, /(^|\})\s*img\s*\{[^}]*\bheight:\s*auto\b/,'home.css: img { height: auto } is what keeps a picture from being stretched');
+  const home = readFileSync(join(dir, 'ask.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.match(home, /(^|\})\s*img\s*\{[^}]*\bheight:\s*auto\b/,'ask.css: img { height: auto } is what keeps a picture from being stretched');
   for (const sheet of sheets) {
     const css = readFileSync(join(dir, sheet), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     for (const [, selector, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
       if (!selector.split(',').some((s) => /(^|[\s>+~])img([.:#[][^\s>+~]*)?\s*$/.test(s.trim()))) continue;
       const height = /(?:^|;)\s*height:\s*([^;]+)/.exec(body)?.[1].trim();
       if (!height || height === 'auto') continue;
+      // A height with width: auto beside it keeps the picture's own proportions.
+      if (/(?:^|;)\s*width:\s*auto\b/.test(body)) continue;
       assert.match(body, /object-fit:\s*(cover|contain|scale-down|none)/, `${sheet}: "${selector.trim()}" gives an image a height (${height}) without object-fit: it would be stretched`);
     }
   }
