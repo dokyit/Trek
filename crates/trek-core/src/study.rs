@@ -792,6 +792,16 @@ impl Material {
     }
 }
 
+/// The first message's last line: the session's thread id, for the `[from: …]` notes the tutor
+/// writes on the claims it adds to a map (the guide's maps section), so a map can say which
+/// sessions each claim came from.
+pub const SESSION_HEAD: &str = "This session's id, for [from: …] on the claims you add to maps: ";
+
+/// `first` (from [`prompt`]) with the session's thread `id` added once the thread exists.
+pub fn with_session(first: &str, id: &str) -> String {
+    format!("{first}\n\n{SESSION_HEAD}{id}")
+}
+
 const FILES_HEAD: &str = "Sources I've added for this session (read them before you start):";
 const FOLDERS_HEAD: &str = "Folders to read where they are:";
 const LINKS_HEAD: &str = "Pages to read:";

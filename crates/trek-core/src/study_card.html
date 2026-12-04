@@ -1,4 +1,4 @@
-<!doctype html><html><head><meta charset="utf-8"><title>Study</title>
+<!doctype html><html><head><meta charset="utf-8"><meta name="trek-bare" content="1"><title>Study</title>
 <link rel="stylesheet" href="/_trek/katex/katex.min.css">
 <script defer src="/_trek/katex/katex.min.js"></script>
 <script defer src="/_trek/katex/auto-render.min.js"></script>
@@ -107,11 +107,12 @@ const T = window.trek || {};
 const inThread = typeof T.send === "function";
 let pick = null, sure = null, closed = false, sends = 0;
 
-// Where they are: "Step 3 of 8 · Scaled scores" draws 3 of 8 as a bar; how hard it is, quietly.
+// Where they are: "Step 3 of 8 · Scaled scores", and on a page of its own 3 of 8 as a bar (in a
+// thread the session's trail over the transcript already draws it); how hard it is, quietly.
 if (DATA.step || DIFF) {
   const w = el("div", "where"), m = (DATA.step || "").match(/(\d+)\s*of\s*(\d+)/i);
   if (DATA.step) w.append(el("span", null, DATA.step));
-  if (m && +m[2] > 0) { const b = el("span", "bar"), i = el("i"); i.style.width = Math.min(100, 100 * m[1] / m[2]) + "%"; b.append(i); w.append(b); }
+  if (!inThread && m && +m[2] > 0) { const b = el("span", "bar"), i = el("i"); i.style.width = Math.min(100, 100 * m[1] / m[2]) + "%"; b.append(i); w.append(b); }
   if (DIFF) w.append(el("span", "tag", DIFF));
   card.append(w);
 }

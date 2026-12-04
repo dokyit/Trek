@@ -234,6 +234,7 @@ impl Workspace {
             },
         );
         self.navigate(Route::Thread(id.clone()), cx);
+        let first = study::with_session(&first, &id);
         self.send_to(&id, first, images, cx);
     }
 

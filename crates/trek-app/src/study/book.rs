@@ -15,6 +15,7 @@ use trek_core::study::books::{self, Book};
 use trek_core::study::{self, Kind};
 
 use crate::assets::Lucide as L;
+use crate::ui::Tip as _;
 
 /// The chapter list's width.
 const SIDE: f32 = 248.;
@@ -258,7 +259,10 @@ impl BookPage {
                 .rounded(px(6.))
                 .text_size(px(text::BODY))
                 .when(on, |el| el.bg(theme.foreground.opacity(0.06)))
-                .when(!exists, |el| el.opacity(0.45))
+                .when(!exists, |el| {
+                    el.opacity(0.45)
+                        .tip("Not written yet: ask the book's session to write this chapter")
+                })
                 .when(exists, |el| {
                     el.cursor_pointer()
                         .hover(|s| s.bg(theme.list_hover))
@@ -523,7 +527,7 @@ pub fn flip_cards_html(cards: &[(String, String)]) -> String {
         })
         .collect();
     format!(
-        "<!doctype html><meta charset=\"utf-8\"><style>\
+        "<!doctype html><meta charset=\"utf-8\"><meta name=\"trek-bare\" content=\"1\"><style>\
 :root{{color-scheme:light dark;--ink:#1b1d22;--muted:#6b6f78;--line:rgba(0,0,0,.1);--bg:transparent}}\
 @media (prefers-color-scheme:dark){{:root{{--ink:#e8e9ec;--muted:#9a9ea8;--line:rgba(255,255,255,.12)}}}}\
 body{{margin:0;font:14px/1.45 -apple-system,system-ui,'Segoe UI',sans-serif;color:var(--ink);background:var(--bg)}}\

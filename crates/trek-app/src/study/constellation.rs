@@ -82,7 +82,8 @@ pub fn dot_colors(mark: Mark, cx: &App) -> (Hsla, Hsla) {
             let e = crate::palette::needs_you(cx);
             (e, e)
         }
-        Mark::Bare => (fg.opacity(0.22), fg.opacity(0.22)),
+        // An empty slot: a faint fill in a faint ring, apart from Learning's grey.
+        Mark::Bare => (fg.opacity(0.06), fg.opacity(0.28)),
     }
 }
 

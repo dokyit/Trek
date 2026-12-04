@@ -66,6 +66,11 @@ fn study_opens_from_the_sidebar_and_its_composer_starts_a_session_in_the_study_f
         let (text, _) = first_message(&trek, cx, &id);
         assert!(text.starts_with("Study session (learn)."), "{text}");
         assert!(text.contains(&guide.display().to_string()));
+        // And which session it is, for the `[from: …]` notes on the claims it maps.
+        assert!(
+            text.ends_with(&format!("{}{id}", study::SESSION_HEAD)),
+            "{text}"
+        );
         assert!(!text.contains("Sources I've added"));
         assert!(
             std::fs::read_to_string(guide)

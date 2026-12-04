@@ -192,6 +192,11 @@ impl ReviewPage {
         };
         let c = &self.counts;
         let mut left = vec![];
+        // Where they are in today's queue: the card in front, of those rated and those left.
+        let total = self.done + self.queue.len() + self.missed.len();
+        if total > self.done {
+            left.push(format!("{} of {total}", self.done + 1));
+        }
         if c.learning > 0 {
             left.push(format!("{} learning", c.learning));
         }
@@ -382,7 +387,7 @@ impl ReviewPage {
             .child(
                 v_flex()
                     .w_full()
-                    .min_h(px(220.))
+                    .min_h(px(160.))
                     .p(px(24.))
                     .gap(px(16.))
                     .rounded(px(fluent::surface(radius::CARD)))
@@ -395,16 +400,21 @@ impl ReviewPage {
                             .text_color(theme.muted_foreground)
                             .child(eyebrow),
                     )
-                    .child(crate::md::keyed(
-                        SharedString::from(format!("study-review-q-{}-{}", next.item.id, next.cue)),
-                        cue.question.clone(),
-                        Some(study::dir()),
-                        None,
-                        size,
-                        false,
-                        false,
-                        None,
-                        cx,
+                    .child(div().font_medium().text_color(theme.foreground).child(
+                        crate::md::keyed(
+                            SharedString::from(format!(
+                                "study-review-q-{}-{}",
+                                next.item.id, next.cue
+                            )),
+                            cue.question.clone(),
+                            Some(study::dir()),
+                            None,
+                            size,
+                            false,
+                            false,
+                            None,
+                            cx,
+                        ),
                     ))
                     .when(self.shown, |el| {
                         el.child(div().w_full().h(px(1.)).bg(theme.foreground.opacity(0.08)))

@@ -1682,7 +1682,7 @@ impl StudyView {
         let group = SharedString::from(format!("study-task-{i}"));
         let mut meta = vec![];
         if let Some(d) = &t.due {
-            meta.push(format!("by {d}"));
+            meta.push(format!("by {}", due_label(d)));
         }
         if let Some(m) = &t.map {
             meta.push(review::deck_title(m));
@@ -2577,6 +2577,13 @@ fn day_label(date: &str) -> (String, String) {
         .map(|d| d.format("%a").to_string())
         .unwrap_or_default();
     (weekday, day)
+}
+
+/// A task's due date as people say it ("Sat 6 Dec"); anything else as written.
+fn due_label(date: &str) -> String {
+    chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d")
+        .map(|d| d.format("%a %-d %b").to_string())
+        .unwrap_or_else(|_| date.to_string())
 }
 
 fn entry_icon(kind: EntryKind) -> L {

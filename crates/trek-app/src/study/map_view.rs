@@ -415,24 +415,16 @@ impl MapPage {
                         .border_1()
                         .border_color(ring),
                 )
+                // The claim, up to four lines (its id and the rest are in the tip and the panel).
                 .child(
-                    v_flex()
+                    div()
                         .flex_1()
                         .min_w_0()
-                        .gap(px(1.))
-                        .child(
-                            div()
-                                .text_size(px(text::META))
-                                .text_color(theme.muted_foreground)
-                                .child(c.id.clone()),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(text::LABEL))
-                                .line_height(px(15.))
-                                .line_clamp(3)
-                                .child(c.text.clone()),
-                        ),
+                        .text_size(px(text::LABEL))
+                        .line_height(px(15.))
+                        .line_clamp(4)
+                        .text_ellipsis()
+                        .child(c.text.clone()),
                 )
                 .child(
                     div()
@@ -494,6 +486,8 @@ impl MapPage {
                     .child(
                         div()
                             .relative()
+                            // Narrower than its room: centred in it.
+                            .ml(px((f32::from(room.width) - width).max(0.) / 2.))
                             .w(px(width))
                             .h(px(height))
                             .child(canvas(|_, _, _| {}, paint_edges).absolute().inset_0())
