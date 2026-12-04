@@ -248,6 +248,8 @@ def hero():
   <p class="answer"><span class="w">Yes.</span> <span class="w">In one window,</span> <span class="w">with one inbox.</span></p>
   <p class="lede">Trek is a free, open-source desktop app for Mac, Windows and Linux (a preview). Each thread has its own agent and model.</p>
   {card("h", "download")}
+  <div class="op-comp" aria-hidden="true"><p class="op-line"><span class="op-text"></span><span class="op-ph" data-t="Ask or build"></span></p><span class="op-send"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></span></div>
+  <p class="op-work" aria-hidden="true" data-t="Breaking trail…"></p>
 </section>"""
 
 

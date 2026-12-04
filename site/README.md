@@ -25,9 +25,10 @@ site/
                         over WebTransport. A web app of its own; docs/MOBILE.md, "The web remote"
   404.html
   assets/ask/           every page's files (home, compare, blog, privacy, terms, not found): ask.css (all their styles, Paper by day
-                        and Night after dark), pre.js (before the first paint: script is on, and the
-                        visitor's system), ask.js (the download card, the explorable window, the
-                        sidebar's marker and the motion, with the Web Animations API)
+                        and Night after dark), pre.js (before the first paint: script is on, the
+                        visitor's system, a phone, and whether the opening plays), ask.js (the
+                        download card, the explorable window, the sidebar's marker, the opening and
+                        the motion, with the Web Animations API)
   assets/img/ask/       the real captures those pages show, Paper and Night, at 2x with half-size
                         copies (@1x); where each came from is in script/site/ask/README.md
   assets/fonts/         Bricolage Grotesque, Hanken Grotesk and JetBrains Mono, with their OFL licences
@@ -55,7 +56,16 @@ Any static server will do for the rest. Addresses in the pages start at `/`, so 
 root; opening `index.html` from the disk won't find its styles. `_headers` and `_redirects` only
 take effect on Cloudflare.
 
-Three views are worth a look before a change goes out:
+Four views are worth a look before a change goes out:
+
+- **The opening.** On a first visit to the home page in a session, the first exchange plays as a
+  live Trek thread: the composer types the question and sends it, the agent works ("Breaking
+  trail…"), the answer streams in, the download arrives in the Inbox, then "Show me." brings the
+  window up (on a phone it ends on the card). Every box is laid out from the first paint and only
+  opacity and transform move, so nothing shifts. Any click, key, scroll or touch ends it. Reduce
+  Motion, crawlers, a link to a section and a return in the same session get the page at once; so
+  does a page whose script never arrives, after 2.6 s. To see it again, open a new tab or clear the
+  `trek-opening` key from session storage.
 
 - **Paper and Night.** The page follows the system's light or dark setting and has no switch of
   its own. Change the system setting, or the browser's emulation of it, to see the other theme.
