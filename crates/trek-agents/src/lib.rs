@@ -1070,7 +1070,7 @@ pub(crate) fn asks_for_itself(name: &str) -> bool {
 const TREK_TOOLS: &[(&str, &str)] = &[
     ("trek-browser", "the browser"),
     (COMPUTER_SERVER, "computer use"),
-    (trek_core::settings::PAPER_SERVER, "Paper designs"),
+    (trek_core::paper::SERVER, "Paper designs"),
     ("trek-phone", "the user's iPhone"),
     ("trek-simulator", "the iOS Simulator"),
     (trek_core::media::VIDEO_SERVER, "watching video"),
@@ -2757,11 +2757,7 @@ mod tests {
     /// Paper's server is one of the tools Codex is told a tool search reaches.
     #[test]
     fn paper_is_named_among_the_tools_handed_over() {
-        let paper = McpServer::http(
-            trek_core::settings::PAPER_SERVER,
-            trek_core::settings::PAPER_URL,
-            vec![],
-        );
+        let paper = McpServer::http(trek_core::paper::SERVER, trek_core::paper::URL, vec![]);
         let line = tool_search_note(&[paper]).unwrap();
         assert!(line.starts_with("Trek's tools (Paper designs)"), "{line}");
     }

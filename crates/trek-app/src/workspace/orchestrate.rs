@@ -340,7 +340,7 @@ impl Workspace {
         } else if call.method != trek_ipc::COMPUTER_ACTIVITY && !self.settings.tools.orchestration {
             // A session can hold a key for background computer use alone: the key doesn't
             // bring the sub-agent tools with it.
-            Err("Sub-agent tools are off in Trek's settings (Tools & MCP).".to_string())
+            Err("Sub-agent tools are off in Trek's settings (Tools).".to_string())
         } else {
             match call.method.as_str() {
                 // Background computer use saying what it's doing, for its picture-in-picture window.

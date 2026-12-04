@@ -57,6 +57,8 @@ pub mod privacy;
 pub use trek_palette as palette;
 pub use trek_palette::scale;
 pub mod panels;
+pub mod paper;
+pub mod paper_card;
 pub mod permissions;
 pub mod photos;
 pub mod pictures;

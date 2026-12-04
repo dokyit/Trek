@@ -329,6 +329,111 @@ async fn http(url: &str, headers: &[(String, String)]) -> Result<Vec<String>, St
         })
 }
 
+/// A session with a remote server, for callers that ask it more than its tool names: Trek's own
+/// questions to an app's server (Paper's open file, a frame's picture).
+pub struct HttpSession {
+    client: reqwest::Client,
+    url: String,
+    headers: Vec<(String, String)>,
+    session: Option<String>,
+    next: u64,
+    /// The server's answer to `initialize` (`serverInfo`, `capabilities`).
+    pub hello: Value,
+}
+
+impl HttpSession {
+    /// `initialize`, then `notifications/initialized`.
+    pub async fn open(url: &str, headers: &[(String, String)]) -> Result<Self, String> {
+        let client = reqwest::Client::builder()
+            .timeout(HTTP_TIMEOUT)
+            .build()
+            .map_err(|e| e.to_string())?;
+        let (hello, session) = post(
+            &client,
+            url,
+            headers,
+            None,
+            false,
+            json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": initialize() }),
+        )
+        .await?;
+        let hello = hello.ok_or("It didn't answer initialize.")?;
+        post(
+            &client,
+            url,
+            headers,
+            session.as_deref(),
+            true,
+            json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }),
+        )
+        .await?;
+        Ok(Self {
+            client,
+            url: url.to_string(),
+            headers: headers.to_vec(),
+            session,
+            next: 2,
+            hello,
+        })
+    }
+
+    /// The name the server gives itself (`serverInfo.name`).
+    pub fn server_name(&self) -> Option<&str> {
+        self.hello["serverInfo"]["name"].as_str()
+    }
+
+    pub fn server_version(&self) -> Option<&str> {
+        self.hello["serverInfo"]["version"].as_str()
+    }
+
+    /// One request's result.
+    pub async fn request(&mut self, method: &str, params: Value) -> Result<Value, String> {
+        let id = self.next;
+        self.next += 1;
+        let (result, _) = post(
+            &self.client,
+            &self.url,
+            &self.headers,
+            self.session.as_deref(),
+            true,
+            json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }),
+        )
+        .await?;
+        result.ok_or_else(|| format!("It didn't answer {method}."))
+    }
+
+    /// Call a tool: its result's `content` parts, or what it said went wrong.
+    pub async fn call(&mut self, tool: &str, arguments: Value) -> Result<Vec<Value>, String> {
+        let result = self
+            .request(
+                "tools/call",
+                json!({ "name": tool, "arguments": arguments }),
+            )
+            .await?;
+        let content = result["content"].as_array().cloned().unwrap_or_default();
+        if result["isError"].as_bool() == Some(true) {
+            let said = content
+                .iter()
+                .filter_map(|c| c["text"].as_str())
+                .collect::<Vec<_>>()
+                .join(" ");
+            return Err(crate::clip(said.trim(), 200));
+        }
+        Ok(content)
+    }
+
+    /// Done: let the server drop the session.
+    pub async fn close(self) {
+        if let Some(sid) = &self.session {
+            let mut req = self.client.delete(&self.url).header("Mcp-Session-Id", sid);
+            for (k, v) in &self.headers {
+                req = req.header(k, v);
+            }
+            let _ = req.send().await;
+        }
+    }
+}
+
 /// POST one JSON-RPC message; its reply (`None` for a notification) and the session id the
 /// server gave. The reply comes as JSON or as an event stream with it in a `data:` line.
 pub(crate) async fn post(

@@ -17,6 +17,7 @@ mod mcp;
 mod media_setup;
 mod node_setup;
 mod orchestrate;
+mod paper;
 pub mod permission_requests;
 pub mod phone_use;
 pub mod pr_checks;
@@ -157,6 +158,9 @@ pub enum SettingsPage {
     Shortcuts,
     Agents,
     Skills,
+    /// Other apps and MCP servers agents are handed (Paper, Figma, the user's own servers).
+    Connections,
+    /// Trek's own tools: computer use, the Simulator, the Browser, sub-agents.
     Tools,
     Mobile,
     ApiKeys,
@@ -181,7 +185,8 @@ impl SettingsPage {
             SettingsPage::Skills => "Skills",
             SettingsPage::Shortcuts => "Keyboard Shortcuts",
             SettingsPage::Agents => "Agents & Subscriptions",
-            SettingsPage::Tools => "Tools & MCP",
+            SettingsPage::Connections => "Connections",
+            SettingsPage::Tools => "Tools",
             SettingsPage::Mobile => "Phone & Machines",
             SettingsPage::ApiKeys => "API Keys",
             SettingsPage::LocalModels => "Local Models",
@@ -6532,6 +6537,8 @@ impl Workspace {
         // (watchers, remeasures) are collected and applied once `live` is free.
         let pr_cwd = self.thread(id).and_then(|t| t.cwd.clone());
         let mut pr_fx = crate::pr_card::Effects::default();
+        // Paper cards put in by this batch, to be filled from Paper (`paper_refresh`).
+        let mut paper_rows: Vec<String> = vec![];
         // The group of tool calls on show in the working bar, which these events may end.
         let live_group = self.live_group_start(id);
         let mut diff: Option<(i64, i64)> = None;
@@ -7004,6 +7011,8 @@ impl Workspace {
                                 };
                             }
                         }
+                        // The agent said it's done in Paper: what it drew gets its card.
+                        paper_rows.extend(crate::paper_card::tool_finished(live, &tid, ok));
                     }
                     AgentEvent::PermissionRequest {
                         request_id,
@@ -7066,9 +7075,11 @@ impl Workspace {
                             .unwrap_or(0);
                         live.turn_error = false;
                         live.close_turn(error.is_none());
-                        if error.is_none()
-                            && matches!(live.items.last(), Some(Item::Assistant { .. }))
-                        {
+                        // What the turn drew in Paper without saying it was done gets its card
+                        // now, after its answer and before the turn's own last row.
+                        let answered = matches!(live.items.last(), Some(Item::Assistant { .. }));
+                        paper_rows.extend(crate::paper_card::turn_ended(live));
+                        if error.is_none() && answered {
                             live.items.push(Item::TurnEnd {
                                 at: now_ms(),
                                 took_secs: took,
@@ -7217,6 +7228,9 @@ impl Workspace {
             run_state = Some(RunState::Idle);
         }
         self.pr_apply(id, pr_fx, cx);
+        for row in paper_rows {
+            self.paper_refresh(id, &row, cx);
+        }
         if agents_lost {
             self.background_agents_lost(id, cx);
         } else if agents_gone {
@@ -11267,7 +11281,7 @@ impl Workspace {
         }
         // Paper's own server in its desktop app, the same way, while Paper is open: a session
         // started with it closed would only be told the server failed.
-        if let Some(paper) = paper_server(tools, trek_core::settings::paper()) {
+        if let Some(paper) = paper_server(tools, trek_core::paper::found()) {
             out.push(paper);
         }
         out
@@ -12640,20 +12654,25 @@ pub fn trek_mcp_binary() -> Option<PathBuf> {
         .find(|p| p.exists())
 }
 
-/// Paper's MCP server as a session is handed it (`settings::PAPER_SERVER`): when it's on in
-/// Settings › Tools, Paper's server answers (`found`), and the user has no server of their own
-/// by that name (theirs is the one they get).
+/// Paper's MCP server as a session is handed it (`paper::SERVER`): when it's on in Settings ›
+/// Connections, Paper's own server answers (`found`: something else on its port never counts),
+/// and the user has no server of their own by that name (theirs is the one they get).
 pub(crate) fn paper_server(
     tools: &trek_core::settings::Tools,
-    found: trek_core::settings::Paper,
+    found: trek_core::paper::Paper,
 ) -> Option<McpServer> {
-    use trek_core::settings::{PAPER_SERVER, PAPER_URL, Paper};
-    let theirs = tools
+    use trek_core::paper::{Paper, SERVER as PAPER_SERVER, URL as PAPER_URL};
+    (tools.paper && found == Paper::Running && !paper_replaced(tools))
+        .then(|| McpServer::http(PAPER_SERVER, PAPER_URL, vec![]))
+}
+
+/// Whether the user has a server of their own on by Paper's name: sessions get theirs, and
+/// Paper's row says so rather than describe a server agents aren't handed.
+pub(crate) fn paper_replaced(tools: &trek_core::settings::Tools) -> bool {
+    tools
         .mcp_servers
         .iter()
-        .any(|s| s.enabled && s.name.trim().eq_ignore_ascii_case(PAPER_SERVER));
-    (tools.paper && found == Paper::Running && !theirs)
-        .then(|| McpServer::http(PAPER_SERVER, PAPER_URL, vec![]))
+        .any(|s| s.enabled && s.name.trim().eq_ignore_ascii_case(trek_core::paper::SERVER))
 }
 
 /// Which of Trek's own MCP servers a session is given, by the name `trek-mcp` takes. The

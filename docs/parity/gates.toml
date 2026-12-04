@@ -159,6 +159,7 @@ unclaimed = [
 "crates/trek-core/src/media_tools.rs" = 4
 "crates/trek-core/src/node.rs" = 20
 "crates/trek-core/src/open_in.rs" = 9
+"crates/trek-core/src/paper.rs" = 5
 "crates/trek-core/src/paths.rs" = 7
 "crates/trek-core/src/permission_rules/tests.rs" = 1
 "crates/trek-core/src/plugins/grant.rs" = 1

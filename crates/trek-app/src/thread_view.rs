@@ -119,6 +119,10 @@ enum Row {
     Pr {
         ix: usize,
     },
+    /// What a turn made in Paper: its frames, pictured (`paper_card`).
+    Paper {
+        ix: usize,
+    },
 }
 
 impl Row {
@@ -138,7 +142,8 @@ impl Row {
             | Row::Limit { ix }
             | Row::Handoff { ix }
             | Row::Lineage { ix }
-            | Row::Pr { ix } => *ix,
+            | Row::Pr { ix }
+            | Row::Paper { ix } => *ix,
         }
     }
 }
@@ -1733,6 +1738,9 @@ impl ThreadView {
                         Item::Tool { id, .. } if crate::pr_card::of_row(id).is_some() => {
                             Row::Pr { ix }
                         }
+                        Item::Tool { id, .. } if crate::paper_card::of_row(id).is_some() => {
+                            Row::Paper { ix }
+                        }
                         Item::Tool { title, .. } if trek_core::media::is_watch_call(title) => {
                             Row::Tool {
                                 ix,
@@ -1911,17 +1919,21 @@ impl ThreadView {
         let subagent = title == "Subagent";
         // Trek's own orchestration tools read as what they did; their arguments are noise.
         let ours = orch::tool_label(&title).or_else(|| orch::spawn_failed_label(&title));
-        let label = SharedString::from(match ours {
-            Some(l) => l.to_string(),
-            None if subagent => detail.clone(),
-            None => title,
-        });
-        let code = activity.is_none();
-        let detail = match activity {
-            Some(a) => a,
-            None if subagent || ours.is_some() => SharedString::default(),
-            None => detail.into(),
+        // Paper's tools read as what they did in Paper, then the name or text they were given
+        // (never ids or the HTML they drew with).
+        // A call for tools the agent held by name reads as which it loaded, never as JSON.
+        let worded = trek_core::paper::label(&title)
+            .map(|label| (label, trek_core::paper::about(&title, &detail)))
+            .or_else(|| crate::activity::tool_search(&title, &detail));
+        let code = activity.is_none() && worded.is_none();
+        let (label, detail) = match (ours, worded) {
+            (Some(l), _) => (l.to_string(), SharedString::default()),
+            (None, _) if subagent => (detail.clone(), SharedString::default()),
+            (None, Some((label, about))) => (label, about.into()),
+            (None, None) => (title, detail.into()),
         };
+        let label = SharedString::from(label);
+        let detail = activity.unwrap_or(detail);
         let row = v_flex()
             .py(px(1.))
             .child(
@@ -3944,6 +3956,16 @@ impl ThreadView {
                 )
                 .into_any_element()
             }
+            (
+                Row::Paper { ix },
+                Item::Tool {
+                    id: row_id, detail, ..
+                },
+            ) => match crate::paper_card::read(&row_id, &detail) {
+                Some(card) => column(div().w_full().child(crate::paper_card::card(ix, &card, cx)))
+                    .into_any_element(),
+                None => div().into_any_element(),
+            },
             // The transcript changed under the row (it's rebuilt on the next render).
             _ => div().into_any_element(),
         }
@@ -5990,6 +6012,7 @@ impl ThreadView {
                 Row::Limit { .. } => format!("{indent}limit"),
                 Row::Handoff { .. } => format!("{indent}handoff"),
                 Row::Pr { .. } => format!("{indent}pr-card"),
+                Row::Paper { .. } => format!("{indent}paper-card"),
                 Row::Lineage { ix } => match items.get(*ix) {
                     Some(Item::Tool { id, detail, .. }) => match LineageRow::read(ws, id, detail) {
                         Some(l) => format!(

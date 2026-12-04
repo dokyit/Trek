@@ -1265,7 +1265,7 @@ struct Waiting {
 /// loading says so several times.
 const SAVE_AFTER: Duration = Duration::from_millis(800);
 
-/// Whether the Browser keeps its tabs between launches (Settings › Tools & MCP › Browser).
+/// Whether the Browser keeps its tabs between launches (Settings › Tools › Browser).
 pub fn keeps_tabs(ws: &Workspace) -> bool {
     !ws.settings.browser.keep_tabs_off
 }
@@ -5883,7 +5883,7 @@ impl BrowserPanel {
         })
     }
 
-    /// Whether tabs are suspended at all (Settings › Tools & MCP › Browser).
+    /// Whether tabs are suspended at all (Settings › Tools › Browser).
     fn suspends(&self, cx: &App) -> bool {
         !self.workspace.read(cx).settings.browser.suspend_tabs_off
     }

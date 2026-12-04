@@ -564,7 +564,7 @@ fn every_screen_renders_in_both_themes() {
         let pages: Vec<SettingsPage> = trek_app::settings_view::pages().collect();
         // No App Snapshots page where nothing can take one: Linux under a test, which stands in
         // for no desktop here (`tests/snapshots.rs` does, and has the page).
-        let all = if trek_app::words::is_linux() { 18 } else { 19 };
+        let all = if trek_app::words::is_linux() { 19 } else { 20 };
         assert_eq!(pages.len(), all, "every page is listed");
         for choice in [ThemeChoice::Paper, ThemeChoice::Night] {
             theme(cx, choice);

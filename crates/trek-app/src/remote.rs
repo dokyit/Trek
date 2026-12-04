@@ -3225,6 +3225,16 @@ fn item_body(
                 },
             }
         }
+        // What a turn made in Paper (`paper_card`): its one line; the pictures stay on the computer.
+        Item::Tool { id, detail, .. } if crate::paper_card::of_row(id).is_some() => {
+            tr::ItemBody::Notice {
+                text: clip_text(
+                    &crate::paper_card::read(id, detail)
+                        .map(|card| crate::paper_card::summary(&card))
+                        .unwrap_or_else(|| "Worked in Paper".to_string()),
+                ),
+            }
+        }
         Item::Tool {
             id: call,
             title,

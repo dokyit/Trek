@@ -26,6 +26,8 @@ fn tool_title(name: &str, input: &Value) -> (String, String) {
         "Glob" => ("List files".into(), s("pattern")),
         "WebFetch" => ("Fetch".into(), s("url")),
         "WebSearch" => ("Search the web".into(), s("query")),
+        // The whole query, not the call's JSON cut at 200: the row says which tools it loaded.
+        "ToolSearch" => ("ToolSearch".into(), s("query")),
         "Agent" | "Task" => ("Subagent".into(), s("description")),
         "TodoWrite" => ("Update plan".into(), todo_detail(input)),
         "ExitPlanMode" => (

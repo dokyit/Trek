@@ -77,7 +77,7 @@ impl Workspace {
         };
         if !self.browser_tools() {
             let _ = call.reply.try_send(Reply::Done(Err(
-                "Browser tools are off in Trek's settings (Tools & MCP).".into(),
+                "Browser tools are off in Trek's settings (Tools).".into(),
             )));
             return;
         }

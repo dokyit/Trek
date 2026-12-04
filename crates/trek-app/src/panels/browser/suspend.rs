@@ -1,4 +1,4 @@
-//! Which background tabs let their page go (Settings › Tools & MCP › Browser › Suspend idle tabs).
+//! Which background tabs let their page go (Settings › Tools › Browser › Suspend idle tabs).
 //!
 //! A tab nobody has had in front for [`IDLE`], or under the system's memory pressure every
 //! background tab but the [`KEEP_UNDER_PRESSURE`] seen last, is suspended: its address, title,

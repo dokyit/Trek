@@ -1,4 +1,4 @@
-//! The Browser's tabs, kept between launches (Settings › Tools & MCP › Browser › **Keep tabs
+//! The Browser's tabs, kept between launches (Settings › Tools › Browser › **Keep tabs
 //! between launches**, on unless the user turns it off): what the next launch puts back, written
 //! as the tabs change so a crash keeps them too.
 //!

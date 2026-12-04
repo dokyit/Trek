@@ -105,20 +105,37 @@ fn the_tools_page_reads_the_mac_off_the_main_thread() {
         trek.ws.update(cx, |ws, cx| {
             ws.navigate(Route::Settings(SettingsPage::Tools), cx)
         });
-        // The first frame asks; it doesn't wait for the answer.
+        // The first frame asks; it doesn't wait for the answer. Windows and Linux have no
+        // permission to read, so a Mac's "Checking…" isn't there.
         let reading = trek.window(cx, |window, cx| {
             window.render_frame(cx);
-            // Windows and Linux have no permission to read, so a Mac's "Checking…" isn't there.
-            (!cfg!(target_os = "macos")
+            !cfg!(target_os = "macos")
                 || window
                     .try_find("ax-perm-checking")
-                    .is_some_and(|e| e.visible()))
-                && window.try_find("tools-reading").is_some()
+                    .is_some_and(|e| e.visible())
         });
         assert!(reading, "a loading state until it's read");
         cx.run_until_parked();
         trek.render(cx);
         assert!(!trek.visible(cx, "ax-perm-checking"));
+    });
+}
+
+/// Settings › Connections reads what each agent already loads off the main thread too.
+#[test]
+fn the_connections_page_reads_the_agents_setup_off_the_main_thread() {
+    run(async |cx| {
+        let trek = open(cx);
+        trek.ws.update(cx, |ws, cx| {
+            ws.navigate(Route::Settings(SettingsPage::Connections), cx)
+        });
+        let reading = trek.window(cx, |window, cx| {
+            window.render_frame(cx);
+            window.try_find("tools-reading").is_some()
+        });
+        assert!(reading, "a loading state until it's read");
+        cx.run_until_parked();
+        trek.render(cx);
         assert!(
             trek.window(cx, |window, _| window.try_find("tools-reading").is_none()
                 && window.try_find("tools-refresh").is_some())

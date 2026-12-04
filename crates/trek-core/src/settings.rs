@@ -466,8 +466,8 @@ pub struct Tools {
     /// Give agents the Figma desktop app's Dev Mode MCP server (`FIGMA_DESKTOP_URL`), as
     /// `figma-desktop`. It answers only while Figma is open with the server turned on.
     pub figma_desktop: bool,
-    /// Give agents Paper's own MCP server in its desktop app (`PAPER_URL`), as `paper`, while
-    /// its server answers (`paper`): Paper is installed and open.
+    /// Give agents Paper's own MCP server in its desktop app (`paper::URL`), as `paper`, while
+    /// Paper is open and its server says it's Paper's (`paper::found`).
     pub paper: bool,
 }
 
@@ -497,72 +497,6 @@ impl Default for Tools {
 pub const FIGMA_DESKTOP_URL: &str = "http://127.0.0.1:3845/mcp";
 /// The name Trek gives it in a session.
 pub const FIGMA_DESKTOP_SERVER: &str = "figma-desktop";
-
-/// Paper Desktop's MCP server (paper.design): local, no login, up while Paper is open.
-pub const PAPER_URL: &str = "http://127.0.0.1:29979/mcp";
-/// The name Trek gives it in a session.
-pub const PAPER_SERVER: &str = "paper";
-
-/// Paper Desktop on this computer, as a session that starts now finds it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Paper {
-    /// Nothing listens where its server lives: Paper is closed, or isn't installed.
-    Closed,
-    /// Its server answers.
-    Running,
-}
-
-/// 0: not forced; 1: closed; 2: running (`force_paper`).
-static PAPER_FORCED: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
-
-/// Say what `paper` answers from now on (`None`: look again), for a test or a check that can't
-/// depend on what's installed where it runs.
-pub fn force_paper(state: Option<Paper>) {
-    let n = match state {
-        None => 0,
-        Some(Paper::Closed) => 1,
-        Some(Paper::Running) => 2,
-    };
-    PAPER_FORCED.store(n, std::sync::atomic::Ordering::Relaxed);
-}
-
-/// Whether Paper Desktop's server is up: something listens on `PAPER_URL`'s port on this
-/// computer, which only an installed, open Paper does. Asked when a session starts, so one
-/// begun while Paper is closed isn't handed a server its agent would report as failed. A
-/// closed port refuses at once; the 150 ms are for a busy one. An isolated process (a test, the
-/// verify app without real agents) finds none: what it shows mustn't depend on the machine.
-/// An answer is kept for two seconds: the context card lists a session's servers each time it
-/// draws, and Paper shouldn't be knocked on that often.
-pub fn paper() -> Paper {
-    match PAPER_FORCED.load(std::sync::atomic::Ordering::Relaxed) {
-        1 => return Paper::Closed,
-        2 => return Paper::Running,
-        _ => {}
-    }
-    static LAST: std::sync::Mutex<Option<(std::time::Instant, Paper)>> =
-        std::sync::Mutex::new(None);
-    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((at, found)) = *last
-        && at.elapsed() < std::time::Duration::from_secs(2)
-    {
-        return found;
-    }
-    let found = look_for_paper();
-    *last = Some((std::time::Instant::now(), found));
-    found
-}
-
-/// `paper`, asked of the machine.
-fn look_for_paper() -> Paper {
-    if !crate::paths::real_agents() {
-        return Paper::Closed;
-    }
-    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], 29979));
-    match std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(150)) {
-        Ok(_) => Paper::Running,
-        Err(_) => Paper::Closed,
-    }
-}
 
 /// One of the user's MCP servers: a command Trek starts (stdio), or a remote server at `url`
 /// (streamable HTTP). Servers saved before HTTP was supported have only `command` and `args`.

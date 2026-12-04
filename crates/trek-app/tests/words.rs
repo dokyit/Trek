@@ -152,7 +152,7 @@ fn windows_has_no_ios_simulator_and_says_so() {
         );
         assert_eq!(
             page_blurb(SettingsPage::Tools),
-            "Computer use, and the MCP servers, skills and plugins your agents can call."
+            "Tools Trek gives your agents itself: computer use, the browser, video and sub-agents."
         );
 
         // No tab for it in the tools panel, nor a command that opens one; the others stay.
@@ -187,7 +187,7 @@ fn a_mac_keeps_its_ios_simulator() {
         );
         assert_eq!(
             page_blurb(SettingsPage::Tools),
-            "Computer use, the iOS Simulator, and the MCP servers, skills and plugins your agents can call."
+            "Tools Trek gives your agents itself: computer use, the iOS Simulator, the browser, video and sub-agents."
         );
 
         trek.update(cx, |ws, cx| ws.navigate(Route::Draft { project: None }, cx));
