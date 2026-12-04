@@ -2087,8 +2087,7 @@ impl SettingsView {
             // stay.
             if server.url == old.url && server.command == old.command {
                 server.off_tools = old.off_tools.clone();
-                (server.signed_in, server.signed_in_as) =
-                    (old.signed_in, old.signed_in_as.clone());
+                (server.signed_in, server.signed_in_as) = (old.signed_in, old.signed_in_as.clone());
             }
             // A header not typed again stays as it was (its token in the Keychain).
             if server.is_http() && old.is_http() {
@@ -2699,6 +2698,7 @@ impl SettingsView {
             },
             cx,
         ));
+        self.check_unchecked_mcp_servers(cx);
         let checks = self.workspace.read(cx).mcp_checks.clone();
         let sign_ins = self.workspace.read(cx).mcp_sign_ins.clone();
         let editing = self.mcp_editing.clone();

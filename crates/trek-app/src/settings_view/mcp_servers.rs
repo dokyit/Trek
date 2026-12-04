@@ -9,7 +9,9 @@ use crate::ui;
 use crate::workspace::{McpCheck, McpSignIn};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use trek_core::mcp_catalog::{self, Access, Entry};
@@ -21,7 +23,9 @@ pub(super) enum NextStep {
     /// Sign in in the browser.
     SignIn,
     /// Paste a token from the user's account; `from` is the page that makes one.
-    AddToken { from: &'static str },
+    AddToken {
+        from: &'static str,
+    },
     /// Give up the sign-in under way.
     Cancel,
     SignOut,
@@ -37,16 +41,17 @@ fn count(n: usize) -> String {
     }
 }
 
-/// Who a server is signed in as, as its status line's words.
-fn signed_in_words(m: &McpServerConfig) -> String {
-    match m.signed_in_as.trim() {
-        "" => "Signed in".to_string(),
-        who => format!("Signed in as {who}"),
-    }
+/// Who a server is signed in as, for its status line's detail.
+fn signed_in_as(m: &McpServerConfig) -> Option<String> {
+    let who = m.signed_in_as.trim();
+    (m.is_http() && m.signed_in && !who.is_empty()).then(|| format!("as {who}"))
 }
 
-/// A server's status line: its state in a word or two, then what else is known. A sign-in under
-/// way (or the reason the last one failed) comes before what the last check found.
+/// A server's status line: one of a few exact words (Connected, Off, Checking…, Needs sign-in,
+/// Needs a token, Waiting for your browser, or what went wrong in the server's words), then
+/// what else is known. A sign-in under way (or why the last one failed) comes before what the
+/// last check found. A server the page hasn't checked yet is being checked: the page asks each
+/// one that's on as it shows.
 pub(super) fn server_status(
     m: &McpServerConfig,
     check: Option<&McpCheck>,
@@ -54,11 +59,11 @@ pub(super) fn server_status(
 ) -> (Tone, String, Option<String>) {
     match sign_in {
         Some(McpSignIn::Starting(_)) => {
-            return (Tone::Quiet, "Finding its sign-in…".into(), None);
+            return (Tone::Quiet, "Signing in…".into(), None);
         }
         Some(McpSignIn::Waiting { .. }) => {
             return (
-                Tone::Quiet,
+                Tone::NeedsYou,
                 "Waiting for your browser".into(),
                 Some("Approve Trek there, then come back.".into()),
             );
@@ -66,7 +71,6 @@ pub(super) fn server_status(
         Some(McpSignIn::Failed(why)) => return (Tone::Bad, why.clone(), None),
         None => {}
     }
-    let signed_in = m.is_http() && m.signed_in;
     match check {
         Some(McpCheck::Checking(_)) => (Tone::Quiet, "Checking…".into(), None),
         Some(McpCheck::Works(tools)) => {
@@ -76,37 +80,43 @@ pub(super) fn server_status(
                 .filter(|t| m.tool_on(t))
                 .collect();
             let off = tools.len() - on.len();
-            let mut detail = count(tools.len());
+            let mut tools_words = count(tools.len());
             if off > 0 {
-                detail = format!("{detail}, {off} off");
+                tools_words = format!("{tools_words}, {off} off");
             }
             if !on.is_empty() {
-                detail = format!("{detail} · {}", on.join(", "));
+                tools_words = format!("{tools_words} · {}", on.join(", "));
             }
-            let words = match (m.enabled, signed_in) {
-                (false, _) => "Off".to_string(),
-                (true, true) => signed_in_words(m),
-                (true, false) => "Connected".to_string(),
+            let detail = match signed_in_as(m) {
+                Some(who) => format!("{who} · {tools_words}"),
+                None => tools_words,
             };
-            let tone = if m.enabled { Tone::Good } else { Tone::Quiet };
-            (tone, words, Some(detail))
+            match m.enabled {
+                true => (Tone::Good, "Connected".into(), Some(detail)),
+                false => (Tone::Quiet, "Off".into(), Some(detail)),
+            }
         }
-        // A sign-in that ended is something gone wrong; one never done is just the next step.
-        Some(McpCheck::NeedsSignIn(words)) if signed_in => (Tone::Bad, words.clone(), None),
-        Some(McpCheck::NeedsSignIn(words)) => match mcp_catalog::at(&m.summary()).map(|e| e.access)
+        Some(McpCheck::NeedsSignIn(_))
+            if !m.signed_in
+                && matches!(
+                    mcp_catalog::at(&m.summary()).map(|e| e.access),
+                    Some(Access::Token { .. })
+                ) =>
         {
-            Some(Access::Token { .. }) => (
-                Tone::Quiet,
+            (
+                Tone::NeedsYou,
                 "Needs a token".into(),
                 Some("Make one in your account, then add it here.".into()),
-            ),
-            _ => (Tone::Quiet, words.clone(), None),
-        },
-        Some(McpCheck::Failed(why)) => (Tone::Bad, why.clone(), None),
-        None if m.enabled && signed_in => {
-            (Tone::Good, signed_in_words(m), Some("Not checked yet".into()))
+            )
         }
-        None if m.enabled => (Tone::Quiet, "On".into(), Some("Not checked yet".into())),
+        // One whose sign-in ended says so; one never signed in just needs it.
+        Some(McpCheck::NeedsSignIn(_)) => (
+            Tone::NeedsYou,
+            "Needs sign-in".into(),
+            (m.is_http() && m.signed_in).then(|| "Your sign-in ended.".to_string()),
+        ),
+        Some(McpCheck::Failed(why)) => (Tone::Bad, why.clone(), None),
+        None if m.enabled => (Tone::Quiet, "Checking…".into(), signed_in_as(m)),
         None => (Tone::Quiet, "Off".into(), None),
     }
 }
@@ -168,9 +178,7 @@ impl SettingsView {
     pub(super) fn mcp_mark(m: &McpServerConfig, cx: &App) -> AnyElement {
         match m.url.as_deref().and_then(mcp_catalog::at) {
             Some(entry) => Self::letter_mark(entry.letter(), cx),
-            None if m.is_http() => {
-                Self::icon_mark(Icon::new(crate::assets::Lucide::Server), cx)
-            }
+            None if m.is_http() => Self::icon_mark(Icon::new(crate::assets::Lucide::Server), cx),
             None => Self::icon_mark(Icon::new(crate::assets::Lucide::Terminal), cx),
         }
     }
@@ -268,6 +276,39 @@ impl SettingsView {
         });
     }
 
+    /// Check each server that's on and not yet checked (nor signing in), as the page shows:
+    /// its row says what the check finds, rather than that nobody's asked.
+    pub(super) fn check_unchecked_mcp_servers(&self, cx: &mut Context<Self>) {
+        let ws = self.workspace.read(cx);
+        let unchecked = |s: &&McpServerConfig| {
+            s.enabled
+                && !ws.mcp_checks.contains_key(&s.name)
+                && !ws.mcp_sign_ins.contains_key(&s.name)
+        };
+        let names: Vec<String> = ws
+            .settings
+            .tools
+            .mcp_servers
+            .iter()
+            .filter(unchecked)
+            .map(|s| s.name.clone())
+            .collect();
+        if names.is_empty() {
+            return;
+        }
+        // After this frame: the workspace may be drawing it.
+        let workspace = self.workspace.clone();
+        cx.defer(move |cx| {
+            workspace.update(cx, |ws, cx| {
+                for name in &names {
+                    if !ws.mcp_checks.contains_key(name) && !ws.mcp_sign_ins.contains_key(name) {
+                        ws.check_mcp_server(name, cx);
+                    }
+                }
+            })
+        });
+    }
+
     /// Show or hide server `name`'s tools. Shown, a server not checked yet is checked: its
     /// tools are what the check finds.
     pub(super) fn toggle_mcp_tools(&mut self, name: &str, cx: &mut Context<Self>) {
@@ -314,7 +355,9 @@ impl SettingsView {
             .gap(px(8.));
         let tools = match check {
             Some(McpCheck::Works(tools)) if !tools.is_empty() => tools,
-            Some(McpCheck::Works(_)) => return panel.child(words("It has no tools.")).into_any_element(),
+            Some(McpCheck::Works(_)) => {
+                return panel.child(words("It has no tools.")).into_any_element();
+            }
             Some(McpCheck::Checking(_)) | None => {
                 return panel.child(words("Reading its tools…")).into_any_element();
             }
@@ -357,7 +400,9 @@ impl SettingsView {
             .w_full()
             .gap_2()
             .child(div().flex_1().min_w_0().child(words(&summary)))
-            .when(on < tools.len(), |el| el.child(all("all-on", "All on", true, cx)))
+            .when(on < tools.len(), |el| {
+                el.child(all("all-on", "All on", true, cx))
+            })
             .when(on > 0, |el| el.child(all("all-off", "All off", false, cx)));
         let mono = cx.theme().mono_font_family.clone();
         let rows = tools.iter().enumerate().map(|(j, tool)| {
@@ -438,7 +483,9 @@ impl SettingsView {
                             .outline()
                             .icon(IconName::Plus)
                             .label("Add")
-                            .on_click(cx.listener(move |this, _, _, cx| this.add_listed(entry, cx))),
+                            .on_click(
+                                cx.listener(move |this, _, _, cx| this.add_listed(entry, cx)),
+                            ),
                     );
                 Self::integration(
                     Self::letter_mark(entry.letter(), cx),
@@ -469,10 +516,17 @@ impl SettingsView {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    // Not `super::*`: the gpui glob import brings its own `test` attribute.
+    use super::{NextStep, next_step, server_status};
+    use crate::settings_view::connections::Tone;
+    use crate::workspace::{McpCheck, McpSignIn};
+    use trek_core::mcp_catalog;
+    use trek_core::settings::McpServerConfig;
 
     fn linear() -> McpServerConfig {
-        mcp_catalog::at("https://mcp.linear.app/mcp").unwrap().server()
+        mcp_catalog::at("https://mcp.linear.app/mcp")
+            .unwrap()
+            .server()
     }
 
     #[test]
@@ -484,14 +538,19 @@ mod tests {
         assert_eq!(next_step(&m, Some(&needs), None), NextStep::SignIn);
         assert_eq!(
             server_status(&m, Some(&needs), None),
-            (Tone::Quiet, "Needs a sign-in or a token.".into(), None)
+            (Tone::NeedsYou, "Needs sign-in".into(), None)
         );
+        // Not checked yet: the page is checking it.
+        assert_eq!(server_status(&m, None, None).1, "Checking…");
         // Under way: what's happening, and the way out.
         let waiting = McpSignIn::Waiting {
             id: 1,
             url: "https://mcp.linear.app/authorize".into(),
         };
-        assert_eq!(next_step(&m, Some(&needs), Some(&waiting)), NextStep::Cancel);
+        assert_eq!(
+            next_step(&m, Some(&needs), Some(&waiting)),
+            NextStep::Cancel
+        );
         assert_eq!(
             server_status(&m, Some(&needs), Some(&waiting)).1,
             "Waiting for your browser"
@@ -515,42 +574,68 @@ mod tests {
             server_status(&m, Some(&works), None),
             (
                 Tone::Good,
-                "Signed in as pat@example.com".into(),
-                Some("3 tools, 1 off · list_issues, create_issue".into())
+                "Connected".into(),
+                Some("as pat@example.com · 3 tools, 1 off · list_issues, create_issue".into())
             )
         );
         assert_eq!(next_step(&m, Some(&works), None), NextStep::SignOut);
         assert_eq!(
-            server_status(&m, None, None).1,
-            "Signed in as pat@example.com"
+            server_status(&m, None, None),
+            (
+                Tone::Quiet,
+                "Checking…".into(),
+                Some("as pat@example.com".into())
+            )
         );
-        // The sign-in ended: that's a fault, and signing in again is the step.
+        // The sign-in ended: it needs one again, and says why.
         let ended = McpCheck::NeedsSignIn("Your sign-in ended. Sign in again.".into());
-        assert_eq!(server_status(&m, Some(&ended), None).0, Tone::Bad);
+        assert_eq!(
+            server_status(&m, Some(&ended), None),
+            (
+                Tone::NeedsYou,
+                "Needs sign-in".into(),
+                Some("Your sign-in ended.".into())
+            )
+        );
         assert_eq!(next_step(&m, Some(&ended), None), NextStep::SignIn);
         // No name from the sign-in: no "as".
         m.signed_in_as.clear();
-        assert_eq!(server_status(&m, Some(&works), None).1, "Signed in");
+        assert_eq!(
+            server_status(&m, Some(&works), None).2.as_deref(),
+            Some("3 tools, 1 off · list_issues, create_issue")
+        );
     }
 
     #[test]
     fn other_servers_keep_their_plain_status() {
         // A server that takes a token says so, and where to get one.
-        let github = mcp_catalog::at("https://api.githubcopilot.com/mcp/").unwrap().server();
+        let github = mcp_catalog::at("https://api.githubcopilot.com/mcp/")
+            .unwrap()
+            .server();
         let needs = McpCheck::NeedsSignIn("Needs a sign-in or a token.".into());
         assert_eq!(next_step(&github, None, None), NextStep::Nothing);
         assert!(matches!(
             next_step(&github, Some(&needs), None),
             NextStep::AddToken { from } if from.starts_with("https://github.com/")
         ));
-        assert_eq!(server_status(&github, Some(&needs), None).1, "Needs a token");
+        assert_eq!(server_status(&github, Some(&needs), None).0, Tone::NeedsYou);
+        assert_eq!(
+            server_status(&github, Some(&needs), None).1,
+            "Needs a token"
+        );
         // One that needs nothing has no step.
-        let open = mcp_catalog::at("https://mcp.context7.com/mcp").unwrap().server();
+        let open = mcp_catalog::at("https://mcp.context7.com/mcp")
+            .unwrap()
+            .server();
         assert_eq!(next_step(&open, None, None), NextStep::Nothing);
         let works = McpCheck::Works(vec!["resolve".into()]);
         assert_eq!(
             server_status(&open, Some(&works), None),
-            (Tone::Good, "Connected".into(), Some("1 tool · resolve".into()))
+            (
+                Tone::Good,
+                "Connected".into(),
+                Some("1 tool · resolve".into())
+            )
         );
         // A server of the user's own that answers 401 can try a sign-in; a command never.
         let own = McpServerConfig::http("mine", "https://mcp.example.com/mcp", vec![]);
@@ -563,7 +648,10 @@ mod tests {
             server_status(&command, Some(&works), None),
             (Tone::Quiet, "Off".into(), Some("1 tool · resolve".into()))
         );
-        assert_eq!(server_status(&command, None, None), (Tone::Quiet, "Off".into(), None));
+        assert_eq!(
+            server_status(&command, None, None),
+            (Tone::Quiet, "Off".into(), None)
+        );
         assert_eq!(
             server_status(&open, Some(&McpCheck::Failed("No answer.".into())), None),
             (Tone::Bad, "No answer.".into(), None)

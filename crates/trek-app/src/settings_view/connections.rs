@@ -36,6 +36,8 @@ pub(super) enum Tone {
     Quiet,
     /// Something is wrong, and the words say what.
     Bad,
+    /// Waiting on the user (a sign-in, a token): ember, the colour of what needs them.
+    NeedsYou,
 }
 
 /// The prompts Paper's sheet offers for a first try (Paper's own).
@@ -229,6 +231,7 @@ impl SettingsView {
             Tone::Good => palette::emerald(cx),
             Tone::Quiet => muted.opacity(0.5),
             Tone::Bad => palette::red(cx),
+            Tone::NeedsYou => palette::ember(cx),
         };
         let line = h_flex()
             .id(id.into())

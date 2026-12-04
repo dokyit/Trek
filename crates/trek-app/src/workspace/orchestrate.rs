@@ -233,16 +233,30 @@ impl Workspace {
                     k == trek_ipc::ENV_COMPUTER_MODE && v == trek_ipc::COMPUTER_BACKGROUND
                 })
         });
-        let Some(ipc) = self
-            .ipc
-            .as_ref()
-            .filter(|_| {
-                transcript || browser || phone || behind.is_some() || !through_trek.is_empty()
-            })
-        else {
+        let Some(ipc) = self.ipc.as_ref().filter(|_| {
+            transcript || browser || phone || behind.is_some() || !through_trek.is_empty()
+        }) else {
             return (servers, None);
         };
         let key = ipc.open_session(thread);
+        // A sign-in near its end is renewed now, as the session starts, rather than on the
+        // agent's first call (each call renews it too, when it must).
+        for name in &through_trek {
+            let signed_in = self
+                .settings
+                .tools
+                .mcp_servers
+                .iter()
+                .any(|s| &s.name == name && s.signed_in);
+            if signed_in {
+                let name = name.clone();
+                trek_core::runtime().spawn(async move {
+                    if let Err(e) = trek_agents::mcp_oauth::token(&name, false).await {
+                        tracing::info!("MCP server {name}'s sign-in wasn't renewed: {}", e.words());
+                    }
+                });
+            }
+        }
         if let Some(trek_mcp) = &trek_mcp {
             for server in servers[own..]
                 .iter_mut()

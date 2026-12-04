@@ -4,7 +4,7 @@
 
 use super::Workspace;
 use crate::ipc::{Call, Reply};
-use gpui_kit::Context;
+use gpui_kit::{App, Context};
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicU64, Ordering};
 use trek_agents::mcp_oauth::{self, Begun};
@@ -59,6 +59,17 @@ enum Step {
     /// The server answers without a sign-in.
     Open,
     Failed(String),
+}
+
+/// Open a server's sign-in page in the user's browser. A capture run opens nothing on the
+/// user's desktop: it logs the page, for the run's driver to follow.
+fn open_sign_in_page(url: &str, cx: &App) {
+    #[cfg(feature = "shots")]
+    if std::env::var_os("TREK_SHOT_DIR").is_some() {
+        tracing::info!("mcp sign-in: the browser would open {url}");
+        return;
+    }
+    cx.open_url(url);
 }
 
 /// How long an agent may wait on one call to a server Trek asks for it (Codex gives up after
@@ -171,8 +182,11 @@ impl Workspace {
     /// switched off.
     pub(super) fn remote_call(&mut self, call: Call, _cx: &mut Context<Self>) {
         let reply = call.reply.clone();
-        let fail = |e: String| {
-            let _ = reply.try_send(Reply::Done(Err(e)));
+        let fail = {
+            let reply = reply.clone();
+            move |e: String| {
+                let _ = reply.try_send(Reply::Done(Err(e)));
+            }
         };
         let name = call.params["server"].as_str().unwrap_or_default();
         let Some(config) = self.user_server(name).filter(|s| s.is_http()).cloned() else {
@@ -190,7 +204,11 @@ impl Workspace {
                 "{tool} is switched off in Trek (Settings › Connections)."
             ));
         }
-        let arguments = call.params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+        let arguments = call
+            .params
+            .get("arguments")
+            .cloned()
+            .unwrap_or_else(|| json!({}));
         trek_core::runtime().spawn(async move {
             let asked = config.clone();
             let Ok(Some(target)) = tokio::task::spawn_blocking(move || target_of(&asked)).await
@@ -209,13 +227,11 @@ impl Workspace {
                 mcp_remote::call(&target, &tool, arguments).await
             };
             let answer = match answer {
-                Ok(answer) => {
-                    tokio::task::spawn_blocking(move || {
-                        trek_ipc::remote::pack(answer, &answers_dir())
-                    })
-                    .await
-                    .unwrap_or_else(|e| Err(e.to_string()))
-                }
+                Ok(answer) => tokio::task::spawn_blocking(move || {
+                    trek_ipc::remote::pack(answer, &answers_dir())
+                })
+                .await
+                .unwrap_or_else(|e| Err(e.to_string())),
                 Err(e) => Err(e),
             };
             let _ = reply.try_send(Reply::Done(answer));
@@ -296,7 +312,7 @@ impl Workspace {
                     cx.notify();
                     match step {
                         Step::Browser(url) => {
-                            cx.open_url(&url);
+                            open_sign_in_page(&url, cx);
                             this.mcp_sign_ins
                                 .insert(name.clone(), McpSignIn::Waiting { id, url });
                             return false;

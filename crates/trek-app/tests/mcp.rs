@@ -427,29 +427,39 @@ fn signing_in_server() -> String {
             let answer = match line.split_whitespace().collect::<Vec<_>>()[..] {
                 ["POST", "/mcp", _] if !let_in => reply(
                     "401 Unauthorized",
-                    &format!("WWW-Authenticate: Bearer resource_metadata=\"{me}/.well-known/oauth-protected-resource/mcp\"\r\n"),
+                    &format!(
+                        "WWW-Authenticate: Bearer resource_metadata=\"{me}/.well-known/oauth-protected-resource/mcp\"\r\n"
+                    ),
                     String::new(),
                 ),
                 ["POST", "/mcp", _] => {
                     let msg: serde_json::Value = serde_json::from_str(&body).unwrap();
                     let result = match msg["method"].as_str().unwrap_or_default() {
-                        "initialize" => serde_json::json!({ "protocolVersion": "2025-06-18", "capabilities": {}, "serverInfo": { "name": "signing-in" } }),
+                        "initialize" => {
+                            serde_json::json!({ "protocolVersion": "2025-06-18", "capabilities": {}, "serverInfo": { "name": "signing-in" } })
+                        }
                         "tools/list" => serde_json::json!({ "tools": [
                             { "name": "search", "description": "Find things", "inputSchema": { "type": "object" } },
                             { "name": "delete_all", "description": "Delete everything", "inputSchema": { "type": "object" } },
                         ] }),
-                        "tools/call" => serde_json::json!({ "content": [{ "type": "text", "text": format!("called {}", msg["params"]["name"].as_str().unwrap_or_default()) }] }),
+                        "tools/call" => {
+                            serde_json::json!({ "content": [{ "type": "text", "text": format!("called {}", msg["params"]["name"].as_str().unwrap_or_default()) }] })
+                        }
                         _ => serde_json::Value::Null,
                     };
                     match msg.get("id") {
-                        Some(id) => json(serde_json::json!({ "jsonrpc": "2.0", "id": id, "result": result })),
+                        Some(id) => json(
+                            serde_json::json!({ "jsonrpc": "2.0", "id": id, "result": result }),
+                        ),
                         None => reply("202 Accepted", "", String::new()),
                     }
                 }
-                ["GET", "/.well-known/oauth-protected-resource/mcp", _] => json(serde_json::json!({
-                    "resource": format!("{me}/mcp"),
-                    "authorization_servers": [me],
-                })),
+                ["GET", "/.well-known/oauth-protected-resource/mcp", _] => {
+                    json(serde_json::json!({
+                        "resource": format!("{me}/mcp"),
+                        "authorization_servers": [me],
+                    }))
+                }
                 ["GET", "/.well-known/oauth-authorization-server", _] => json(serde_json::json!({
                     "issuer": me,
                     "authorization_endpoint": format!("{me}/authorize"),
@@ -469,7 +479,9 @@ fn signing_in_server() -> String {
                         part(serde_json::json!({ "alg": "none" })),
                         part(serde_json::json!({ "email": "pat@example.com" }))
                     );
-                    json(serde_json::json!({ "access_token": token, "expires_in": 3600, "id_token": id_token }))
+                    json(
+                        serde_json::json!({ "access_token": token, "expires_in": 3600, "id_token": id_token }),
+                    )
                 }
                 _ => reply("404 Not Found", "", String::new()),
             };
@@ -523,21 +535,30 @@ fn a_remote_server_is_signed_in_to_and_reaches_agents_through_trek() {
             gpui_kit::size(gpui_kit::px(1280.), gpui_kit::px(4400.)),
         );
         trek.render(cx);
-        assert!(!trek.visible(cx, "mcp-sign-in-0"), "not before it's asked for");
-        trek.click(cx, "mcp-check-0");
+        // The page checks it as it shows: the 401 makes its row say it needs a sign-in.
         trek.wait(cx, "the 401", |ws| {
             matches!(ws.mcp_checks.get(name), Some(McpCheck::NeedsSignIn(_)))
         })
         .await;
         trek.render(cx);
+        shown::take();
+        trek.render(cx);
+        assert!(shown::take().iter().any(|t| t == "Needs sign-in"));
         trek.click(cx, "mcp-sign-in-0");
         trek.wait(cx, "the browser to be sent off", |ws| {
             matches!(ws.mcp_sign_ins.get(name), Some(McpSignIn::Waiting { .. }))
         })
         .await;
         trek.render(cx);
-        assert!(trek.visible(cx, "mcp-sign-in-cancel-0"), "a way out while waiting");
-        assert!(shown::take().iter().any(|t| t == "Waiting for your browser"));
+        assert!(
+            trek.visible(cx, "mcp-sign-in-cancel-0"),
+            "a way out while waiting"
+        );
+        assert!(
+            shown::take()
+                .iter()
+                .any(|t| t == "Waiting for your browser")
+        );
         let Some(McpSignIn::Waiting { url: page, .. }) =
             trek.read(cx, |ws, _| ws.mcp_sign_ins.get(name).cloned())
         else {
@@ -570,7 +591,11 @@ fn a_remote_server_is_signed_in_to_and_reaches_agents_through_trek() {
                 .split_once('/')
                 .unwrap();
             let mut sock = std::net::TcpStream::connect(host).unwrap();
-            write!(sock, "GET /{path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n").unwrap();
+            write!(
+                sock,
+                "GET /{path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"
+            )
+            .unwrap();
             let mut page = String::new();
             let _ = sock.read_to_string(&mut page);
             page
@@ -587,7 +612,10 @@ fn a_remote_server_is_signed_in_to_and_reaches_agents_through_trek() {
         trek.render(cx);
         let said = shown::take();
         assert!(
-            said.iter().any(|t| t == "Signed in as pat@example.com"),
+            said.iter().any(|t| t == "Connected")
+                && said
+                    .iter()
+                    .any(|t| t == "as pat@example.com · 2 tools · search, delete_all"),
             "{said:?}"
         );
         assert!(trek.visible(cx, "mcp-sign-out-0") && !trek.visible(cx, "mcp-sign-in-0"));
@@ -609,7 +637,10 @@ fn a_remote_server_is_signed_in_to_and_reaches_agents_through_trek() {
         let mock = trek_core::AgentId::Direct(trek_core::catalog::MOCK_PROVIDER.into());
         let (servers, key) = trek.update(cx, |ws, _| ws.session_mcp(&mock, None));
         let key = key.expect("a channel");
-        let mine = servers.iter().find(|s| s.name == name).expect("handed over");
+        let mine = servers
+            .iter()
+            .find(|s| s.name == name)
+            .expect("handed over");
         let McpTransport::Stdio { args, env, .. } = &mine.transport else {
             panic!("it goes through Trek: {mine:?}");
         };
@@ -625,9 +656,12 @@ fn a_remote_server_is_signed_in_to_and_reaches_agents_through_trek() {
             let client = client.clone();
             move || client.call(method, &params)
         };
-        let listed = off_thread(cx, ask("remote_tools", serde_json::json!({ "server": name })))
-            .await
-            .unwrap();
+        let listed = off_thread(
+            cx,
+            ask("remote_tools", serde_json::json!({ "server": name })),
+        )
+        .await
+        .unwrap();
         assert_eq!(listed["tools"].as_array().unwrap().len(), 2);
         assert_eq!(listed["tools"][0]["description"], "Find things");
         let called = off_thread(
@@ -647,12 +681,17 @@ fn a_remote_server_is_signed_in_to_and_reaches_agents_through_trek() {
         assert!(trek.visible(cx, "mcp-tools-panel-0"));
         trek.click(cx, "mcp-tool-0-1");
         assert_eq!(
-            trek.read(cx, |ws, _| ws.settings.tools.mcp_servers[0].off_tools.clone()),
+            trek.read(cx, |ws, _| ws.settings.tools.mcp_servers[0]
+                .off_tools
+                .clone()),
             ["delete_all"]
         );
-        let listed = off_thread(cx, ask("remote_tools", serde_json::json!({ "server": name })))
-            .await
-            .unwrap();
+        let listed = off_thread(
+            cx,
+            ask("remote_tools", serde_json::json!({ "server": name })),
+        )
+        .await
+        .unwrap();
         assert_eq!(listed["tools"].as_array().unwrap().len(), 1);
         assert_eq!(listed["tools"][0]["name"], "search");
         let refused = off_thread(
@@ -664,18 +703,30 @@ fn a_remote_server_is_signed_in_to_and_reaches_agents_through_trek() {
         )
         .await
         .unwrap_err();
-        assert!(refused.contains("delete_all is switched off in Trek"), "{refused}");
-        let unknown = off_thread(cx, ask("remote_tools", serde_json::json!({ "server": "nope" })))
-            .await
-            .unwrap_err();
+        assert!(
+            refused.contains("delete_all is switched off in Trek"),
+            "{refused}"
+        );
+        let unknown = off_thread(
+            cx,
+            ask("remote_tools", serde_json::json!({ "server": "nope" })),
+        )
+        .await
+        .unwrap_err();
         assert!(unknown.contains("isn't one of Trek's servers"), "{unknown}");
         trek.render(cx);
         shown::take();
         trek.render(cx);
         let said = shown::take();
-        assert!(said.iter().any(|t| t == "2 tools, 1 off · search"), "{said:?}");
+        assert!(
+            said.iter()
+                .any(|t| t == "as pat@example.com · 2 tools, 1 off · search"),
+            "{said:?}"
+        );
         trek.click(cx, "mcp-tools-all-on-0");
-        assert!(trek.read(cx, |ws, _| ws.settings.tools.mcp_servers[0].off_tools.is_empty()));
+        assert!(trek.read(cx, |ws, _| {
+            ws.settings.tools.mcp_servers[0].off_tools.is_empty()
+        }));
 
         // Signed out: the Keychain forgets it, and agents get the server as it is.
         trek.render(cx);
@@ -699,7 +750,10 @@ fn a_remote_server_is_signed_in_to_and_reaches_agents_through_trek() {
             }
         );
         trek.render(cx);
-        assert!(trek.visible(cx, "mcp-sign-in-0"), "Sign in is offered again");
+        assert!(
+            trek.visible(cx, "mcp-sign-in-0"),
+            "Sign in is offered again"
+        );
     });
 }
 
@@ -712,7 +766,8 @@ fn a_commands_tools_can_be_switched_off_and_listed_servers_are_offered() {
     let name = "tools-off";
     run(async move |cx| {
         let trek = common::open_with(cx, move |s| {
-            let mut server = McpServerConfig::stdio(name, fake(), vec!["fake-mcp".into(), "ok".into()]);
+            let mut server =
+                McpServerConfig::stdio(name, fake(), vec!["fake-mcp".into(), "ok".into()]);
             server.env.push(trek_core::settings::McpEnvVar {
                 name: "FAKE_TOKEN".into(),
                 value: "abc".into(),
