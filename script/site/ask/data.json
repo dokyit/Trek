@@ -15,7 +15,7 @@
   },
   {
    "name": "Tools",
-   "items": "<li>A browser your agents can drive</li><li>Devtools and element picking</li><li>Tracker blocking and extensions <em class=\"tag\">Fuller on Mac</em></li><li>The iOS Simulator <em class=\"tag\">Mac</em></li><li>Your real iPhone, for you and your agents</li><li>Computer use, by element or screenshot</li><li>Computer use in the background <em class=\"tag\">Mac</em></li><li>Agents watch videos, with a transcript</li><li>Charts, math and live pages in answers</li><li>Dictation</li><li>Snapshots of a window or the screen</li>"
+   "items": "<li>A browser your agents can drive</li><li>Devtools and element picking</li><li>Tracker blocking and extensions <em class=\"tag\">Fuller on Mac</em></li><li>The iOS Simulator <em class=\"tag\">Mac</em></li><li>Your real iPhone, for you and your agents <em class=\"tag\">Not on Linux</em></li><li>Computer use, by element or screenshot <em class=\"tag\">Not on Linux</em></li><li>Computer use in the background <em class=\"tag\">Mac</em></li><li>Agents watch videos, with a transcript</li><li>Charts, math and live pages in answers</li><li>Dictation <em class=\"tag\">Not on Linux</em></li><li>Snapshots of a window or the screen <em class=\"tag\">Not on Linux</em></li>"
   },
   {
    "name": "Away from your desk",

@@ -66,7 +66,7 @@ COMPARE = [
 FACTS = [
     ("Your agents, your providers", "Prompts and code go to the agents you choose, through their own tools, as they do in a terminal. Trek never reads their logins."),
     ("Usage data only with a yes", "Trek asks once. Say no and it sends nothing but feedback you choose to send."),
-    ("Never sent", "Prompts, code, file names, paths, transcripts, keys and account emails."),
+    ("Never in usage data", "Prompts, code, file names, paths, transcripts, keys and account emails."),
 ]
 
 
@@ -223,7 +223,7 @@ QA = [
      "A real terminal next to every thread. A Browser your agents can drive, with element picking and devtools. An editor beside the agent, where you keep or undo its hunks."),
     ("every", "What is the full list?", None, None),
     ("private", "Where does my code go?", "On your computer, and to the agents you choose.",
-     "Threads, keys and settings stay on your computer. Prompts and code go to the agents you choose, through their own tools, as they do in a terminal. Trek never reads their logins."),
+     "Threads, keys and settings are kept on your computer. Prompts and code go to the agents you choose, through their own tools, as they do in a terminal. Trek never reads their logins."),
     ("compare", "How is it different from what I use now?", None, None),
 ]
 Q = {k: (q, say, body) for k, q, say, body in QA}
@@ -308,7 +308,7 @@ def sections():
   {ask("every")}
   <header class="every-head">
     <p class="say" data-rise>Everything Trek does.</p>
-    <p class="body" data-rise>Grouped the way the app is. A tag marks what is Mac only, partial, or a preview.</p>
+    <p class="body" data-rise>Grouped the way the app is. A tag marks what is Mac only, not on Linux, partial, or a preview.</p>
   </header>
   <div class="rows">{rows}</div>
 </section>
@@ -449,6 +449,8 @@ def inline(s):
     s = html.escape(s, quote=False)
     s = re.sub(r"`([^`]+)`", r"<code>\1</code>", s)
     s = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", r'<a class="text-link" href="\2">\1</a>', s)
+    # A source line, "Label: https://…", links its label, so a phone never breaks a long address.
+    s = re.sub(r"^([^:<]{1,60}): (https://[^\s<]+)", r'<a class="text-link" href="\2">\1</a>', s)
     s = re.sub(r"(?<![\"=>])(https://[^\s<]+)", r'<a class="text-link" href="\1">\1</a>', s)
     return s
 

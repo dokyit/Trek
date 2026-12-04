@@ -368,13 +368,6 @@
     for (const el of all("[data-rise], .q")) io.observe(el);
   }
 
-  // A wide capture on a phone opens on its subject, not on its left edge.
-  for (const c of all(".crop-wide")) {
-    const im = c.querySelector("img");
-    const go = () => { if (c.scrollWidth > c.clientWidth) c.scrollLeft = Math.round(im.offsetWidth * 0.262); };
-    if (im.complete) go(); else im.addEventListener("load", go);
-  }
-
   // The sidebar of questions: the plate slides to the one on screen.
   const qs = document.querySelector("[data-qs]");
   if (qs) {
