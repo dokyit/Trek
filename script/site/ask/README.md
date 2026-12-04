@@ -21,9 +21,9 @@ All of `site/assets/img/ask/` are real captures of Trek's isolated test app, nev
 - `w-a-*`, `w-b-*` (the explorable window, before and after Allow), `approval`, `review`,
   `subagents`, `pr`, `terminal`: masters from `script/site/masters.sh`, taken for the round-2 site directions (December 2026),
   cropped and saved at 2x with half-size `@1x` copies, Paper and Night.
-  Two were cut tighter from the same files with `dwebp`/`cwebp`: `approval` to the top 2720x466
-  from y 34 (drops a line cut off at the top edge), `subagents` to 1788x604 from the top (drops
-  the bottom row).
+  Two were cut tighter from the same files with `dwebp`/`cwebp`: `approval` to 2520x424 from x 0,
+  y 34 (no line cut at the top or bottom edge, no empty right margin), `subagents` to 1788x604
+  from the top (drops the bottom row).
 - `worktree-paper.webp`, `worktree-night.webp`: the "New thread runs in" menu, cut by
   `script/site/feature_media.sh` from the 0.4.54 screenshot atlas (`worktree-origin.json`). The
   menu's words are unchanged since (`crates/trek-app/src/composer.rs`).

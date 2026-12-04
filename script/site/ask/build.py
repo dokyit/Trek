@@ -222,7 +222,7 @@ QA = [
     ("more", "What else is in the window?", "A terminal, a Browser and an editor.",
      "A real terminal next to every thread. A Browser your agents can drive, with element picking and devtools. An editor beside the agent, where you keep or undo its hunks."),
     ("every", "What is the full list?", None, None),
-    ("private", "Where does my code go?", "No account. No Trek server.",
+    ("private", "Where does my code go?", "On your computer, and to the agents you choose.",
      "Threads, keys and settings stay on your computer. Prompts and code go to the agents you choose, through their own tools, as they do in a terminal. Trek never reads their logins."),
     ("compare", "How is it different from what I use now?", None, None),
 ]
@@ -266,7 +266,7 @@ def sections():
 <section class="sec spot" id="features" aria-labelledby="features-q">
   {ask("features")}
   <div class="spot-text">{say("features")}{body("features")}</div>
-  <figure class="crop crop-wide" data-rise>{pic("approval", 1360, 233, "Trek's Inbox with Migrate the schema on top, waiting to run ./scripts/migrate.sh, beside the approval card with Deny and Allow.", phone=190)}</figure>
+  <figure class="crop crop-wide" data-rise>{pic("approval", 1260, 212, "Trek's Inbox with Migrate the schema on top, waiting to run ./scripts/migrate.sh, beside the approval card with Deny and Allow.", phone=190)}</figure>
 </section>
 
 <section class="sec spot" id="undo" aria-labelledby="undo-q">
@@ -293,7 +293,7 @@ def sections():
   <div class="wt-text">{say("worktrees")}{body("worktrees")}
     <p class="wt-more" data-rise><a class="text-link" href="/blog/parallel-coding-agents-git-worktrees/">Worktrees step by step, with the git commands</a></p></div>
   <div class="wt-pics" data-rise>
-    <figure class="crop crop-menu">{pic("worktree", 250, 130, "Trek's menu for where a new thread runs: Local, the project folder, or New worktree, a branch of its own.")}<figcaption>Where a new thread runs.</figcaption></figure>
+    <figure class="crop crop-menu">{pic("worktree", 250, 125, "Trek's menu for where a new thread runs: Local, the project folder, or New worktree, a branch of its own.")}<figcaption>Where a new thread runs.</figcaption></figure>
     <figure class="crop crop-pr">{pic("pr", 611, 246, "A pull request card in a Trek thread: Refresh sessions in the auth middleware, number 128, its branch feat/session-refresh drawn beside main, ready to merge with no conflicts and three checks passed, with a Merge button.", phone=200)}<figcaption>The branch's pull request, live in its thread.</figcaption></figure>
   </div>
 </section>
@@ -352,7 +352,7 @@ def closing():
   <div class="close-in">
     <div class="close-say">
       <h2 class="close-h" id="install-h"><span class="w">Every agent.</span> <span class="w">One trail.</span></h2>
-      <p class="close-lede">Free and open source, for macOS, Windows and Linux. No account, and no Trek server.</p>
+      <p class="close-lede">Free and open source, for macOS, Windows and Linux (a preview). No Trek account.</p>
     </div>
     {card("c")}
   </div>
@@ -527,7 +527,7 @@ def doc(path, slug, name, who):
     also = "".join(f'<li><a href="/compare/{o[0]}/"><span class="vs-name">{o[1]}</span><span class="vs-line">{o[3]}</span>{ARROW}</a></li>' for o in COMPARE if o[0] != slug)
     question = f"How is Trek different from {who}?"
     main_html = f"""<article class="doc" id="top" aria-labelledby="doc-h">
-  <h2 class="q q-first">{html.escape(question)}</h2>
+  <p class="q q-first">{html.escape(question)}</p>
   <header class="doc-head">
     <h1 id="doc-h">{html.escape(fm["h1"])}</h1>
     <div class="doc-intro">{intro}</div>

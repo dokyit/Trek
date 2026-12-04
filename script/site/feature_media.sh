@@ -61,8 +61,8 @@ crop $R3/raw/access_menu.png access-night.webp 760 680 1120 1040
 crop $ATLAS/composer--access-menu--paper.png access-paper.webp 691 655 1282 262
 
 # Worktrees: where a new thread runs. The atlas has both themes.
-crop $ATLAS/composer--env-place--paper.png worktree-paper.webp 500 259 1136 600
-crop $ATLAS/composer--env-place--night.png worktree-night.webp 500 259 1136 600
+crop $ATLAS/composer--env-place--paper.png worktree-paper.webp 500 250 1134 622
+crop $ATLAS/composer--env-place--night.png worktree-night.webp 500 250 1134 622
 
 # Undo any turn: the end of a turn with its buttons (copy, undo, retry, retry with, fork).
 ffmpeg -v error -y -ss 30 -i $FOOT/story.mp4 -frames:v 1 -vf "crop=820:220:690:910" $T/u.png

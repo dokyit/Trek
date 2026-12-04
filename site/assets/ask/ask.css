@@ -81,7 +81,7 @@ code, kbd, pre { font-family: var(--mono); }
 
 .spot { display: grid; gap: clamp(28px, 3.4vw, 44px); }
 .crop img { width: 100%; border-radius: 12px; box-shadow: 0 0 0 1px var(--bd-2), 0 24px 60px -24px rgb(var(--shade) / 0.3); }
-.crop-wide img { max-width: 1360px; }
+.crop-wide img { max-width: 1260px; }
 .sub { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 894px); gap: 16px; }
 .sub-cap { max-width: 60ch; color: var(--ink-2); }
 .sub-cap h3 { margin-bottom: 6px; font: 640 21px/1.2 var(--display); letter-spacing: -0.02em; color: var(--ink); }
@@ -118,7 +118,6 @@ details.qa p { padding: 0 0 26px; max-width: 64ch; color: var(--ink-2); font-siz
 /* What stays on your computer gets a ground of its own: the one tinted band on the page. */
 .private { max-width: none; margin-top: clamp(76px, 9vw, 136px); padding-block: clamp(56px, 6.4vw, 96px); background: var(--surface); }
 .private > * { max-width: var(--wide); margin-inline: auto; }
-.private .q { background: var(--win); }
 .faq-list { margin-top: clamp(24px, 3vw, 40px); }
 .facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 clamp(24px, 3.4vw, 56px); margin-top: clamp(28px, 3.4vw, 44px); }
 .facts > div { position: relative; padding-top: 20px; }
@@ -173,7 +172,7 @@ figure[data-rise], .sub[data-rise] { transform-origin: 50% 0; }
   .table tbody th { font: 650 18px/1.25 var(--display); letter-spacing: -0.015em; color: var(--ink); }
   .table td:nth-child(2), .table td:nth-child(3) { width: auto; }
   .table tbody td::before { content: attr(data-h); display: block; font: 600 13.5px/1.4 var(--text); color: var(--ink-2); }
-  .crop img { width: auto; max-width: none; height: 190px; }
+  .crop img { width: auto; max-width: none; height: 190px; box-shadow: 0 0 0 1px var(--bd-2); }
   .crop-mid img { height: 300px; }
   .crop-pr img { height: 200px; }
   .crop-menu { overflow: visible; -webkit-mask-image: none; mask-image: none; }
@@ -412,7 +411,7 @@ html.js[data-os0="linux"] .get:not(.is-set) .get-top, html.js[data-os0="linux"] 
 .d-ask [data-rise] { --lag: 180ms; }
 .is-armed .d-ask [data-rise].is-in { transition-delay: calc(var(--lag) + var(--i, 0) * 70ms); }
 /* The answer is always its three lines, sized from the room its column has beside the card. */
-.answer { font: 700 clamp(40px, calc((100cqw - 468px - 3.4vw) / 6.3), 80px)/0.97 var(--display); letter-spacing: -0.04em; }
+.answer { font: 700 clamp(40px, calc((100cqw - 468px - 3.4vw) / 6.45), 80px)/0.97 var(--display); letter-spacing: -0.032em; }
 .answer .w { display: block; white-space: nowrap; }
 .d-ask .hero .lede { margin-top: 22px; font-size: clamp(17.5px, 1.45vw, 20.5px); color: var(--ink-2); max-width: 46ch; }
 
@@ -448,6 +447,8 @@ html.js[data-os0="linux"] .get:not(.is-set) .get-top, html.js[data-os0="linux"] 
 /* The window takes all the room the thread has, so its words can be read. */
 .d-ask .look { padding-top: clamp(20px, 3.2vh, 38px); padding-inline: clamp(16px, 2vw, 28px); }
 .d-ask .private > * { margin-inline: 0; }
+/* On the tinted band the visitor's bubble is the window's colour, on the right like every other. */
+.d-ask .private > .q { max-width: min(100%, 34em); margin-left: auto; background: var(--win); }
 .d-ask .look .q { margin-bottom: 14px; margin-right: calc(clamp(24px, 5vw, 72px) - clamp(16px, 2vw, 28px)); }
 .d-ask .sec:not(.look) { padding-top: clamp(64px, 7vw, 108px); }
 .side-back { margin: 10px 10px 0; font: 550 14px/1.3 var(--text); color: var(--ink-2); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
@@ -456,7 +457,7 @@ html.js[data-os0="linux"] .get:not(.is-set) .get-top, html.js[data-os0="linux"] 
 @container thread (max-width: 860px) {
   .d-ask .hero { grid-template-columns: minmax(0, 1fr); }
   .d-ask .hero > .ask-card { grid-column: 1; grid-row: auto; margin-top: 22px; }
-  .answer { font-size: clamp(40px, calc(100cqw / 6.3), 76px); }
+  .answer { font-size: clamp(36px, calc(100cqw / 6.6), 76px); }
 }
 @media (max-width: 1100px) {
   .page-ask { grid-template-columns: minmax(0, 1fr); }
@@ -502,14 +503,23 @@ html.js[data-os0="linux"] .get:not(.is-set) .get-top, html.js[data-os0="linux"] 
 .thread main { padding-bottom: clamp(56px, 6vw, 96px); }
 .close { --pad: clamp(24px, 5vw, 72px); padding-inline: var(--pad); background: var(--bg); box-shadow: inset 0 1px 0 var(--bd); }
 /* Its right edge is the thread's: past 1440 the thread centres its content, so the band follows it. */
-@media (min-width: 1101px) { .close { padding-right: calc(var(--pad) + max(0px, (100vw - clamp(216px, 17vw, 286px) - 1440px) / 2)); } }
+@media (min-width: 1101px) {
+  .close { --side: clamp(216px, 17vw, 286px); --centre: max(0px, (100vw - var(--side) - 1440px) / 2); padding-left: calc(var(--side) + var(--centre) + var(--pad)); padding-right: calc(var(--centre) + var(--pad)); }
+}
 .close-in { container: close / inline-size; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 500px); column-gap: clamp(32px, 5vw, 96px); align-items: center; padding: clamp(36px, 4.4vw, 64px) 0 clamp(44px, 5vw, 72px); }
 .close-in > .q { grid-column: 1 / -1; margin-bottom: clamp(18px, 2.4vw, 32px); }
 /* Two lines, sized from the room beside the card, as the first answer is. */
-.close-h { font: 700 clamp(44px, calc((100cqw - 500px - 5vw) / 5.2), 112px)/0.96 var(--display); letter-spacing: -0.04em; }
+.close-h { font: 700 clamp(44px, calc((100cqw - 500px - 5vw) / 5.3), 112px)/0.96 var(--display); letter-spacing: -0.032em; }
 .close-h .w { display: block; white-space: nowrap; }
 .close-lede { margin-top: 20px; max-width: 34ch; font-size: clamp(17.5px, 1.45vw, 20.5px); color: var(--ink-2); }
 .close .ask-card { justify-self: end; max-width: 500px; }
+/* Side by side only while the line has room beside the card; else the card goes under it. */
+.close { container: band / inline-size; }
+@container band (max-width: 900px) {
+  .close-in { grid-template-columns: minmax(0, 1fr); row-gap: 28px; }
+  .close .ask-card { justify-self: stretch; max-width: 560px; }
+  .close-h { font-size: clamp(44px, calc(100cqw / 6.6), 96px); }
+}
 
 .foot-in { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 32px; padding: 22px 0 26px; border-top: 1px solid var(--bd-2); font-size: 15px; color: var(--ink-2); }
 .foot nav { display: flex; flex-wrap: wrap; gap: 8px 24px; }
@@ -521,7 +531,7 @@ html.js[data-os0="linux"] .get:not(.is-set) .get-top, html.js[data-os0="linux"] 
 .doc { padding-top: clamp(18px, 3.4vh, 36px); }
 .doc > .q-first { margin-bottom: clamp(18px, 2.4vh, 30px); }
 .doc-head { display: grid; gap: 22px; }
-.doc h1 { font-size: clamp(44px, 6.2vw, 96px); line-height: 0.96; letter-spacing: -0.04em; font-weight: 700; }
+.doc h1 { font-size: clamp(44px, 6.2vw, 96px); line-height: 0.96; letter-spacing: -0.032em; font-weight: 700; }
 .doc-intro p { max-width: 62ch; font-size: clamp(17.5px, 1.45vw, 20.5px); color: var(--ink-2); }
 .doc-intro p + p { margin-top: 12px; }
 .doc-window { margin-top: clamp(40px, 5vw, 72px); }
@@ -561,11 +571,6 @@ html.js[data-os0="linux"] .get:not(.is-set) .get-top, html.js[data-os0="linux"] 
 
 @container thread (max-width: 980px) {
   .wt, .spot-side { grid-template-columns: minmax(0, 1fr); }
-}
-@media (max-width: 980px) {
-  .close-in { grid-template-columns: minmax(0, 1fr); row-gap: 28px; }
-  .close .ask-card { justify-self: stretch; max-width: 560px; }
-  .close-h { font-size: clamp(44px, calc(100cqw / 6.4), 96px); }
 }
 @media (max-width: 860px) {
   .doc-pair { grid-template-columns: minmax(0, 1fr); }

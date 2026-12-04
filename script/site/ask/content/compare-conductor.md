@@ -36,7 +36,7 @@ Conductor runs on a Mac, with an iOS app and cloud workspaces that keep going wi
 
 Trek's sidebar is an inbox. A thread that waits on an approval, a question or a plan goes to the top, with the reason in words.
 
-Conductor has a Checks tab that gathers Git status, CI checks, deployments, review comments and todos before a merge. Trek shows pull requests and CI runs as live cards.
+Conductor has a Checks tab that gathers Git status, CI checks, deployments, review comments and todos before a merge. Trek shows a pull request as a live card, with its checks, conflicts and merge.
 
 ## Pick Trek if
 

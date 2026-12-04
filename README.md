@@ -239,7 +239,7 @@ Trek drives each vendor's own CLI, so your subscriptions work as they do in the 
 | macOS (Homebrew) | `brew install --cask dokyit/trek/trek` |
 | Windows (PowerShell) | `irm https://trekdesktop.com/install.ps1 \| iex` |
 | Windows (winget) | `winget install dokyit.Trek` (once [winget's review](https://github.com/microsoft/winget-pkgs/pull/493611) lists it) |
-| Any, with Node | `npx trek-desktop` (once published to npm) |
+| Any, with Node | `npx trek-desktop` |
 
 Or download it yourself:
 
