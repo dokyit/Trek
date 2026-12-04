@@ -527,6 +527,22 @@ fn it_reads_again_after_the_network_drops_and_says_when_another_program_reads_th
         });
         assert_eq!(status, Status::NeedsYou);
         assert!(words.contains("Take over"), "{words}");
+        assert!(words.contains("not to Trek"), "{words}");
+
+        // Taking over while the other program still reads: Trek says it didn't hold.
+        trek.update(cx, |ws, cx| {
+            ws.bot_control(&s.helper, Control::TakeOver, cx)
+        });
+        let helper = s.helper.clone();
+        trek.wait(
+            cx,
+            "Trek to say the other reader is still there",
+            move |ws| {
+                ws.bot(&helper)
+                    .is_some_and(|bot| ws.bot_reading(bot).0.contains("still reads"))
+            },
+        )
+        .await;
         s.tg.set_other_reader(false);
         trek.update(cx, |ws, cx| {
             ws.bot_control(&s.helper, Control::TakeOver, cx)

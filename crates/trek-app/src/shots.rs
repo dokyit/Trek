@@ -379,7 +379,7 @@ static TELEGRAM: Mutex<Option<trek_core::bots::fake::Telegram>> = Mutex::new(Non
 /// - `file <path> [caption]`: they send a file (a picture as a photo).
 /// - `pair <name>`: someone new opens the pairing link and presses Start.
 /// - `fresh`: nobody is paired and nothing was said (the pairing card shows).
-/// - `down` / `up`: Telegram can't be reached / can again. `other`: another program reads the bot.
+/// - `down` / `up`: Telegram can't be reached / can again. `other` / `other off`: another program reads the bot / stops.
 /// - `dump <path>`: what the bot's chat with the paired person shows, written to a file.
 fn bots_telegram(
     ws: &mut Workspace,
@@ -440,7 +440,7 @@ fn bots_telegram(
         }
         "down" => tg.set_down(true),
         "up" => tg.set_down(false),
-        "other" => tg.set_other_reader(true),
+        "other" => tg.set_other_reader(rest.trim() != "off"),
         "dump" => {
             let lines: Vec<String> = tg
                 .showing(&user.to_string())

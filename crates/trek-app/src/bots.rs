@@ -1295,7 +1295,7 @@ impl BotsView {
         let (conflict, error, log, offline) = {
             let ws = self.workspace.read(cx);
             (
-                ws.bots.conflicts.get(&bot.id).copied(),
+                ws.bot_conflict_words(&bot.id),
                 ws.bots.errors.get(&bot.id).cloned(),
                 ws.bots.log(&bot.id).cloned().unwrap_or_default(),
                 ws.bot_offline(bot).then(|| ws.bot_unreached(bot)),
@@ -1380,14 +1380,10 @@ impl BotsView {
                 cx,
             )
         });
-        let conflict_banner = conflict.map(|webhook| {
+        let conflict_banner = conflict.map(|words| {
             banner(
                 "bot-conflict",
-                if webhook {
-                    "This bot's messages go to a webhook. Take over brings them to Trek."
-                } else {
-                    "Another program is reading this bot's messages. Stop it there, then press Take over."
-                },
+                words,
                 Some((
                     "Take over",
                     Box::new(cx.listener(|this, _, _, cx| this.control(Control::TakeOver, cx)))

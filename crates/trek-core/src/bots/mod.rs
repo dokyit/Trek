@@ -477,7 +477,7 @@ impl std::fmt::Display for Error {
             }
             Error::Conflict { webhook: false } => {
                 f.write_str(
-                    "Another program is reading this bot's messages. Stop it there, then press Take over.",
+                    "Another program is reading this bot's messages, so they go to it, not to Trek. Stop it where it runs, then press Take over.",
                 )
             }
             Error::Other(why) => f.write_str(why),

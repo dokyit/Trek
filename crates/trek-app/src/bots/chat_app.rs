@@ -196,8 +196,12 @@ impl BotsView {
             ),
         };
         let picker = self.answers_picker(bot, "bot-answers-hello", cx);
-        let card = (people.is_empty() || self.pairing.as_deref() == Some(bot.id.as_str()))
-            .then(|| self.pair_card(bot, cx));
+        // Pairing goes through the bot's messages: while another program takes them, a code
+        // sent or a Start pressed never reaches Trek, so the card waits for Take over.
+        let read_elsewhere = self.workspace.read(cx).bots.conflicts.contains_key(&bot.id);
+        let card = (!read_elsewhere
+            && (people.is_empty() || self.pairing.as_deref() == Some(bot.id.as_str())))
+        .then(|| self.pair_card(bot, cx));
         v_flex()
             .id("bot-hello")
             .test_support()
@@ -406,6 +410,8 @@ impl BotsView {
             );
         }
         let open = link.people.is_empty() || self.pairing.as_deref() == Some(bot.id.as_str());
+        let read_elsewhere = self.workspace.read(cx).bots.conflicts.contains_key(&bot.id);
+        let open = open && !read_elsewhere;
         if open {
             out.push(self.pair_card(bot, cx));
         }

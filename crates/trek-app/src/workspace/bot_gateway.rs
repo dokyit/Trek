@@ -314,11 +314,8 @@ impl Workspace {
                 false,
             );
         }
-        if let Some(webhook) = self.bots.conflicts.get(&bot.id) {
-            return (
-                bots::Error::Conflict { webhook: *webhook }.to_string(),
-                true,
-            );
+        if let Some(words) = self.bot_conflict_words(&bot.id) {
+            return (words, true);
         }
         match self.bots.gateway.reading.get(&bot.id) {
             Some(Reading::Connected) => (format!("Connected to {app}."), false),
@@ -334,6 +331,18 @@ impl Workspace {
             Some(Reading::Refused(why)) => (why.clone(), true),
             None => (format!("Connecting to {app}…"), false),
         }
+    }
+
+    /// What to tell the user while something else takes bot `id`'s messages (Telegram's 409):
+    /// a webhook, another program, or another program that still reads it after Take over.
+    pub fn bot_conflict_words(&self, id: &str) -> Option<String> {
+        let webhook = *self.bots.conflicts.get(id)?;
+        Some(match !webhook && self.bots.took_over.contains(id) {
+            true => "Another program still reads this bot's messages, so Take over didn't hold. \
+                     Stop it where it runs (another computer or a server), then press Take over again."
+                .into(),
+            false => bots::Error::Conflict { webhook }.to_string(),
+        })
     }
 
     /// The one line over a chat while `bot` can't be reached: short, as the reason is in its
@@ -489,6 +498,7 @@ impl Workspace {
                 }
                 self.bots.errors.remove(id);
                 self.bots.conflicts.remove(id);
+                self.bots.took_over.remove(id);
                 self.bots.held.remove(id);
                 if poll.cursor != bot.cursor
                     && let Some(b) = self.bot_mut(id)
@@ -552,8 +562,8 @@ impl Workspace {
                     .insert(id.to_string(), webhook)
                     .is_none()
                 {
-                    let e = bots::Error::Conflict { webhook };
-                    self.bot_note(id, e.to_string(), true);
+                    let words = self.bot_conflict_words(id).unwrap_or_default();
+                    self.bot_note(id, words, true);
                 }
                 None
             }

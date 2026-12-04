@@ -69,6 +69,9 @@ pub struct BotsState {
     /// Bots something else reads (Telegram's 409), by whether that's a webhook: Trek stops
     /// reading them until the user takes over.
     pub conflicts: HashMap<String, bool>,
+    /// Bots the user took over that haven't been read since: a 409 then means the other
+    /// program still reads them, and Trek says "still".
+    pub(super) took_over: HashSet<String>,
     /// Trek bots' transcripts read from the store, by thread, with the thread's `updated_at`
     /// they were read at (a loaded thread's own are used as they are).
     transcripts: std::cell::RefCell<HashMap<String, (i64, Arc<Vec<Item>>)>>,
@@ -525,6 +528,7 @@ impl Workspace {
         self.bots.logs.remove(id);
         self.bots.errors.remove(id);
         self.bots.conflicts.remove(id);
+        self.bots.took_over.remove(id);
         if self.bots.selected.as_deref() == Some(id) {
             self.bots.selected = self.bots.bots.first().map(|b| b.id.clone());
         }
@@ -1046,6 +1050,7 @@ impl Workspace {
                             Control::RunNow => ws.bot_note(&id, "Started a run", false),
                             Control::TakeOver => {
                                 ws.bots.conflicts.remove(&id);
+                                ws.bots.took_over.insert(id.clone());
                                 ws.gateway_reset(&id);
                                 ws.bot_note(&id, "Took over reading it", false);
                                 ws.bot_poll(&id, cx);
@@ -1194,8 +1199,8 @@ impl Workspace {
                     // until the user takes over.
                     Err(bots::Error::Conflict { webhook }) => {
                         if ws.bots.conflicts.insert(id.clone(), webhook).is_none() {
-                            let e = bots::Error::Conflict { webhook };
-                            ws.bot_note(&id, e.to_string(), true);
+                            let words = ws.bot_conflict_words(&id).unwrap_or_default();
+                            ws.bot_note(&id, words, true);
                         }
                     }
                     Err(e) => {
