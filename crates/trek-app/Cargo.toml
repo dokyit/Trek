@@ -128,6 +128,7 @@ trek-phone = { path = "../trek-phone", features = ["coredevice"] }
 # The Browser's own passkey authenticator (panels/browser/passkeys.rs): WebKit gives an app's
 # web view none without an entitlement Trek's signature can't carry.
 trek-passkeys = { path = "../trek-passkeys" }
+zeroize = "1.8"
 # Frames of the window background computer use works in, for its picture-in-picture window.
 core-graphics = { version = "0.24", features = ["highsierra"] }
 # Same versions tray-icon already pulls in; used for the Dock badge.

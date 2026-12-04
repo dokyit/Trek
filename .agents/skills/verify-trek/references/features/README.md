@@ -22,7 +22,7 @@ Start the isolated app before using a CLI route. Each page below describes the u
 - [Git and turn changes](git-and-turn-changes.md) — inspect working-tree or per-turn diffs, comment on lines and send the comments to the agent, review by keyboard, commit, push, and create pull requests.
 - [File Explorer and Terminal](explorer-and-terminal.md) — inspect project files and use a real shell under the chat (⌃`) or beside the thread.
 - [Editor and deep links](editor.md) — open and edit project files in-app, and reach them from `trek://` links and editor extensions; Editor mode, a code editor of its own whose AI side bar keeps editor chats apart from Agents threads.
-- [Browser](browser.md) — browse, inspect elements, take page screenshots, and open devtools; agents' browser use (`trek-browser`, `mock:browser`).
+- [Browser](browser.md) — browse, inspect elements, take page screenshots, and open devtools; agents' browser use (`trek-browser`, `mock:browser`); passkeys, and saved passwords with import from other managers (Settings › Passwords & Passkeys, `passwords_check.py`).
 - [iOS Simulator](ios-simulator.md) — boot devices, mirror the screen, install apps, tap, type, and capture.
 - [iPhone tool](iphone-tool.md) — the user's real iPhone over USB: its screen (with its real clock, pushed as a stream by Trek Driver), taps over USB through Trek Driver, Bluetooth or iPhone Mirroring, the screen's elements with refs for agents, apps and files; `control phone <state>` for made-up situations.
 - [Side Chat](side-chat.md) — use a second conversation without leaving the main thread.

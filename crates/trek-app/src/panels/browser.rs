@@ -40,6 +40,8 @@ mod asks;
 mod file_gate;
 #[cfg(target_os = "macos")]
 mod passkeys;
+#[cfg(target_os = "macos")]
+mod passwords;
 mod prompts;
 mod suspend;
 #[cfg(target_os = "macos")]
@@ -1011,6 +1013,14 @@ enum Msg {
         main_frame: bool,
         body: String,
     },
+    /// The top frame of tab `tab`'s page, at `origin` by WebKit's account, said something about
+    /// its sign-in fields or what the user sent (`passwords.rs`). `body` may hold a password.
+    #[cfg(target_os = "macos")]
+    Password {
+        tab: u64,
+        origin: String,
+        body: zeroize::Zeroizing<String>,
+    },
     /// A download started (`path`: where it's saved), or ended.
     Download {
         tab: u64,
@@ -1392,6 +1402,10 @@ pub struct BrowserPanel {
     /// tab's.
     #[cfg(target_os = "macos")]
     passkeys: Vec<passkeys::PasskeyAsk>,
+    /// What tabs' pages said about their sign-in fields, and the saved-password bar
+    /// (`passwords.rs`).
+    #[cfg(target_os = "macos")]
+    passwords: passwords::State,
     /// The page area, as last laid out (a popup's sheet is sized to fit it).
     area: Rc<std::cell::Cell<Bounds<Pixels>>>,
     /// Downloads under way: where each is saved and the tab that started it, by its URL (the
@@ -1435,6 +1449,13 @@ pub struct BrowserPanel {
 #[cfg(target_os = "macos")]
 pub fn set_passkeys(on: bool) {
     passkeys::set_enabled(on);
+}
+
+/// Saved passwords in the Browser on or off (Settings › Passwords & Passkeys), for tabs opened
+/// from now on.
+#[cfg(target_os = "macos")]
+pub fn set_passwords(on: bool) {
+    passwords::set_enabled(on);
 }
 
 /// Open `url` in Safari, for a site that won't work in an embedded view (one that wants a
@@ -2217,6 +2238,8 @@ impl BrowserPanel {
             prompt: None,
             #[cfg(target_os = "macos")]
             passkeys: Vec::new(),
+            #[cfg(target_os = "macos")]
+            passwords: Default::default(),
             area: Rc::default(),
             downloads: HashMap::new(),
             waiting: vec![],
@@ -2309,6 +2332,34 @@ impl BrowserPanel {
 
     fn active_tab(&self) -> Option<&Tab> {
         self.tabs.iter().find(|t| t.id == self.active)
+    }
+
+    /// Whether the page in front holds a password Trek filled in (`passwords.rs`): an agent's
+    /// script there asks the user every time.
+    fn filled_password_in_front(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        {
+            self.password_filled(self.active)
+        }
+        #[cfg(not(target_os = "macos"))]
+        false
+    }
+
+    /// An agent is about to run a script in tab `tab` (`passwords.rs`: no fill there until a
+    /// reload).
+    fn agent_script_mark(&mut self, tab: u64, cx: &mut Context<Self>) {
+        #[cfg(target_os = "macos")]
+        self.password_agent_script(tab, cx);
+        #[cfg(not(target_os = "macos"))]
+        let _ = (tab, cx);
+    }
+
+    /// An agent tool's answer with every password Trek filled in taken out.
+    fn redact_filled(&self, result: &mut Result<serde_json::Value, String>) {
+        #[cfg(target_os = "macos")]
+        self.password_redact(result);
+        #[cfg(not(target_os = "macos"))]
+        let _ = result;
     }
 
     fn tab_mut(&mut self, id: u64) -> Option<&mut Tab> {
@@ -2554,6 +2605,7 @@ impl BrowserPanel {
             };
             // Before the first page: its scripts run at each document's start.
             passkeys::install(&built, id, tx.clone());
+            passwords::install(&built, id, tx.clone());
             browser_adblock::page::install(&built, id);
             webkit::hook(&built, id, tx, Some(make));
             if !is_popup {
@@ -2705,7 +2757,11 @@ impl BrowserPanel {
         let dark = self.wants_dark(cx);
         // The view, and the popups its pages open, answer passkeys as the setting says now.
         #[cfg(target_os = "macos")]
-        passkeys::set_enabled(!self.workspace.read(cx).settings.browser.passkeys_off);
+        {
+            let browser = &self.workspace.read(cx).settings.browser;
+            passkeys::set_enabled(!browser.passkeys_off);
+            passwords::set_enabled(!browser.passwords_off);
+        }
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
             let built = Self::build_view(id, &url, dark, &parent, tx, vars, None, history);
             let _ = this.update_in(cx, |this, window, cx| match built {
@@ -2931,6 +2987,7 @@ impl BrowserPanel {
         #[cfg(target_os = "macos")]
         {
             self.passkeys_gone(id, cx);
+            self.passwords_gone(id, true, cx);
             webkit::unhook(id);
             browser_adblock::page::remove(id);
         }
@@ -3346,6 +3403,7 @@ impl BrowserPanel {
                 #[cfg(target_os = "macos")]
                 if !finished {
                     self.passkeys_gone(id, cx);
+                    self.passwords_gone(id, false, cx);
                 }
                 if finished {
                     self.force_dark_page(id, cx);
@@ -3516,7 +3574,10 @@ impl BrowserPanel {
                 // on its way (Touch ID up) reaches nobody, so a passkey being made must not take
                 // an older one's place.
                 #[cfg(target_os = "macos")]
-                self.passkeys_gone(id, cx);
+                {
+                    self.passkeys_gone(id, cx);
+                    self.passwords_gone(id, false, cx);
+                }
                 let Some(tab) = self.tab_mut(id) else { return };
                 let again = tab
                     .crashed
@@ -3584,6 +3645,8 @@ impl BrowserPanel {
                 main_frame,
                 body,
             } => self.passkey_message(tab, id, origin, main_frame, body, cx),
+            #[cfg(target_os = "macos")]
+            Msg::Password { tab, origin, body } => self.password_message(tab, origin, body, cx),
             Msg::Drawn { tab: id, dark } => {
                 let Some(tab) = self.tab_mut(id) else { return };
                 if dark.is_some() && dark != tab.dark && tab.scheme_reloads > 0 {
@@ -5022,19 +5085,20 @@ impl BrowserPanel {
                     },
                 ))
             })
-            // Trek's own passkeys (macOS): the list, and the switch, are in Settings.
+            // Trek's own passwords and passkeys (macOS): the lists, import and the switches are
+            // in Settings.
             .when(cfg!(target_os = "macos"), |el| {
                 el.child(row(
                     "browser-passkeys",
-                    Icon::new(Lucide::Key),
-                    "Passkeys…",
+                    Icon::new(Lucide::KeyRound),
+                    "Passwords & Passkeys…",
                     true,
                     cx,
                     |this, cx| {
                         this.workspace.update(cx, |ws, cx| {
                             ws.navigate(
                                 crate::workspace::Route::Settings(
-                                    crate::workspace::SettingsPage::Tools,
+                                    crate::workspace::SettingsPage::Passwords,
                                 ),
                                 cx,
                             )
@@ -5261,6 +5325,19 @@ impl BrowserPanel {
             // Counted by the capture build's checks (a page's popup is a tab of its own on Linux).
             .test_support()
             .into_any_element()
+    }
+
+    /// The toolbar's key for saved passwords (macOS).
+    fn password_offer_key(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        #[cfg(target_os = "macos")]
+        {
+            self.password_offer_button(cx)
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = cx;
+            None
+        }
     }
 
     /// The toolbar's key, when the front tab has a passkey on offer (macOS).
@@ -5519,6 +5596,36 @@ impl BrowserPanel {
             }
             #[cfg(target_os = "macos")]
             "passkey-uv" => trek_passkeys::set_stand_in(arg != "deny"),
+            // Saved passwords (macOS): `password offer` presses the toolbar's key, `password yes
+            // [n]|no` answers the bar (`n`: which account, from 0).
+            #[cfg(target_os = "macos")]
+            "password" => self.password_shots(arg, cx)?,
+            // `passwords-import <file>[ | <its password>]`: Settings › Passwords & Passkeys'
+            // Import with that file, as if picked in the open panel (`passwords` state follows it).
+            #[cfg(target_os = "macos")]
+            "passwords-import" => {
+                let (file, password) = match arg.split_once(" | ") {
+                    Some((f, p)) => (f, Some(zeroize::Zeroizing::new(p.to_string()))),
+                    None => (arg, None),
+                };
+                let file = std::path::PathBuf::from(file.trim());
+                anyhow::ensure!(
+                    file.is_file(),
+                    "browser passwords-import: no file at {file:?}"
+                );
+                std::thread::spawn(move || {
+                    crate::settings_view::passwords::import_blocking(file, password);
+                });
+            }
+            // `passwords-clear`: forget every saved password (a check's clean start).
+            #[cfg(target_os = "macos")]
+            "passwords-clear" => {
+                trek_passkeys::vault::Vault::default().destroy();
+                crate::settings_view::passwords::reset_stage();
+                for t in self.passwords.tabs.values_mut() {
+                    t.offers.clear();
+                }
+            }
             // `port-budget <n>|off`: how many large scripts and style sheets a view may hold
             // before its loads are stopped (`webkit::content_ports`), so a check can reach it.
             #[cfg(target_os = "macos")]
@@ -5582,7 +5689,7 @@ impl BrowserPanel {
                 self.block_selector(tab, &site, arg, cx);
             }
             _ => anyhow::bail!(
-                "browser: unknown command {cmd:?} (go <address>|back|forward|reload|focus|unfocus|press <keys>|eval <js>|state|snap <name>|ask yes|no|text <words>|passkey yes [n]|no|offer|passkey-uv allow|deny|passkey-delete <site>|port-budget <n>|off|passkeys on|off|tab <id>|adblock-import <path>|adblock on|off|adblock-allow|blocker on|off|blocker-refresh|blocker-hide <selector>|ext-page|ext-install <folder, file or id>|ext-list|ext-on|ext-off|ext-remove <id or name>|ext-allow|ext-deny|ext-options <id or name>|ext-popup <js>)"
+                "browser: unknown command {cmd:?} (go <address>|back|forward|reload|focus|unfocus|press <keys>|eval <js>|state|snap <name>|ask yes|no|text <words>|passkey yes [n]|no|offer|passkey-uv allow|deny|passkey-delete <site>|password offer|yes [n]|no|port-budget <n>|off|passkeys on|off|tab <id>|adblock-import <path>|adblock on|off|adblock-allow|blocker on|off|blocker-refresh|blocker-hide <selector>|ext-page|ext-install <folder, file or id>|ext-list|ext-on|ext-off|ext-remove <id or name>|ext-allow|ext-deny|ext-options <id or name>|ext-popup <js>)"
             ),
         }
         Ok(())
@@ -5813,6 +5920,9 @@ impl BrowserPanel {
             })).collect::<Vec<_>>(),
             // Passkey requests waiting on the user, and the passkeys Trek keeps (macOS).
             "passkeys": self.shots_passkeys(),
+            // What pages said about their sign-in fields, the password bar, how many are kept
+            // (never a password; macOS).
+            "passwords": self.shots_passwords(),
             // Trek's own ad blocker: where it stands, and what the page in front got.
             "blocker": self.shots_blocker(cx),
             // The element picker: on, and what it last answered Trek from the page in front.
@@ -5848,6 +5958,15 @@ impl BrowserPanel {
             let _ = cx;
             serde_json::Value::Null
         }
+    }
+
+    fn shots_passwords(&self) -> serde_json::Value {
+        #[cfg(target_os = "macos")]
+        {
+            self.passwords_state()
+        }
+        #[cfg(not(target_os = "macos"))]
+        serde_json::Value::Null
     }
 
     fn shots_passkeys(&self) -> serde_json::Value {
@@ -6641,6 +6760,8 @@ impl Render for BrowserPanel {
             // quiet request): pressing the key asks. In the toolbar, so the page is the same
             // size with it as without.
             .children(self.passkey_offer_button(cx))
+            // A password Trek keeps that the page in front could take: pressing the key asks.
+            .children(self.password_offer_key(cx))
             .child(
                 tool_button(
                     "browser-scheme",
@@ -6701,7 +6822,7 @@ impl Render for BrowserPanel {
 
         let ask_bar = self.ask_bar(window, cx);
         #[cfg(target_os = "macos")]
-        let passkey_bar = self.passkey_bar(cx);
+        let passkey_bar = self.passkey_bar(cx).or_else(|| self.password_bar(cx));
         #[cfg(not(target_os = "macos"))]
         let passkey_bar: Option<AnyElement> = None;
         let area = self.area.clone();

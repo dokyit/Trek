@@ -10,6 +10,8 @@ mod local_models;
 mod mcp_servers;
 pub(crate) mod mobile;
 mod pages;
+#[cfg(target_os = "macos")]
+pub(crate) mod passwords;
 mod plugins;
 pub mod privacy;
 pub(crate) mod rules;
@@ -92,6 +94,7 @@ pub fn page_icon(p: SettingsPage) -> Icon {
         SettingsPage::Agents => Icon::new(IconName::Bot),
         SettingsPage::Connections => Icon::new(crate::assets::Lucide::Plug),
         SettingsPage::Tools => Icon::new(crate::assets::Lucide::Wrench),
+        SettingsPage::Passwords => Icon::new(crate::assets::Lucide::KeyRound),
         SettingsPage::Mobile => Icon::new(crate::assets::Lucide::Smartphone),
         SettingsPage::ApiKeys => Icon::new(crate::assets::Lucide::Lock),
         SettingsPage::LocalModels => Icon::new(IconName::Cpu),
@@ -113,6 +116,7 @@ const NAV_GROUPS: &[(&str, &[SettingsPage])] = &[
             SettingsPage::Appearance,
             SettingsPage::Plugins,
             SettingsPage::Notifications,
+            SettingsPage::Passwords,
             SettingsPage::Mobile,
             SettingsPage::Snapshots,
             SettingsPage::Shortcuts,
@@ -154,7 +158,12 @@ pub fn pages() -> impl Iterator<Item = SettingsPage> {
 /// Whether this computer has page `p`: no App Snapshots on a Linux session that can take none
 /// (neither a screenshot portal nor an X server of its own; see `Composer::snapshots_offered`).
 pub fn offered(p: SettingsPage) -> bool {
-    p != SettingsPage::Snapshots || crate::composer::Composer::snapshots_offered()
+    match p {
+        SettingsPage::Snapshots => crate::composer::Composer::snapshots_offered(),
+        // The Browser's saved passwords and passkeys are macOS's for now.
+        SettingsPage::Passwords => cfg!(target_os = "macos"),
+        _ => true,
+    }
 }
 
 /// A settings page by its label, case-insensitive with dashes for spaces ("updates", "api-keys").
@@ -202,6 +211,7 @@ pub fn page_blurb(p: SettingsPage) -> std::borrow::Cow<'static, str> {
         SettingsPage::Tools if crate::words::is_linux() => "Tools Trek gives your agents itself: the browser, video and sub-agents.".into(),
         SettingsPage::Tools if crate::words::is_windows() => "Tools Trek gives your agents itself: computer use, the browser, video and sub-agents.".into(),
         SettingsPage::Tools => "Tools Trek gives your agents itself: computer use, the iOS Simulator, the browser, video and sub-agents.".into(),
+        SettingsPage::Passwords => "The passwords and passkeys Trek's Browser signs in with: import them from another password manager, see, edit and export them. Agents never see them.".into(),
         SettingsPage::Permissions => "How much each agent may do without asking.".into(),
         SettingsPage::Updates => "Trek checks for signed updates, gets them ready in the background, and installs them when you restart or quit.".into(),
         SettingsPage::Privacy => "What Trek shares with its developer, if you let it, and what it never does.".into(),
@@ -376,6 +386,9 @@ pub struct SettingsView {
     /// Skills page: the last scan, filter, and new-skill fields.
     skills: Probe<Vec<trek_core::skills::Skill>>,
     skill_filter: Entity<InputState>,
+    /// Settings › Passwords & Passkeys.
+    #[cfg(target_os = "macos")]
+    passwords: passwords::Page,
     skill_name: Entity<InputState>,
     skill_desc: Entity<InputState>,
     skill_home: trek_core::skills::SkillHome,
@@ -647,6 +660,10 @@ impl SettingsView {
         let skill_desc =
             cx.new(|cx| InputState::new(window, cx).placeholder("When should an agent use it?"));
         subs.push(cx.observe(&skill_filter, |_, _, cx| cx.notify()));
+        #[cfg(target_os = "macos")]
+        let passwords = passwords::Page::new(window, cx);
+        #[cfg(target_os = "macos")]
+        subs.push(cx.observe(passwords.search(), |_, _, cx| cx.notify()));
         // The Browser's ad blocker: an import or a compile under way, done, or failed.
         let adblock = crate::panels::browser_adblock::AdBlocker::get(cx);
         subs.push(cx.observe(&adblock, |_, _, cx| cx.notify()));
@@ -695,6 +712,11 @@ impl SettingsView {
             }
             if route != Route::Settings(SettingsPage::Project) {
                 this.icon_file.invalidate();
+            }
+            // Leaving the page hides a shown password and drops an edit under way.
+            #[cfg(target_os = "macos")]
+            if route != Route::Settings(SettingsPage::Passwords) {
+                this.passwords.leave();
             }
             // Registry agents' rows offer the registry's newer versions: its index is read once.
             if route == Route::Settings(SettingsPage::Agents) {
@@ -870,6 +892,8 @@ impl SettingsView {
             action_command,
             skills: Probe::default(),
             skill_filter,
+            #[cfg(target_os = "macos")]
+            passwords,
             skill_name,
             skill_desc,
             skill_home: trek_core::skills::SkillHome::ClaudeCode,
@@ -1288,9 +1312,8 @@ impl SettingsView {
         let mut rows = vec![Self::row_with(
             "Passkeys in the Browser",
             format!(
-                "Sign in to sites in Trek's Browser with passkeys Trek keeps on {}, in its Secure Enclave; Touch ID or your password confirms each use. They are Trek's own, not the ones in {}: sign in to a site here another way once, add a passkey in the account's security settings, and use it from then on. Applies to new tabs.",
+                "Sign in to sites in Trek's Browser with passkeys Trek keeps on {}: the ones it makes, in its Secure Enclave, and the ones you import above, in your login keychain. Touch ID or your password confirms each use. Applies to new tabs.",
                 crate::words::words().this_computer,
-                "iCloud Keychain or a password manager", // words: ok (Apple's own name for it)
             ),
             kept.as_ref().err().map(|e| {
                 div()
@@ -2589,7 +2612,7 @@ impl SettingsView {
             cx,
         ));
         #[cfg(target_os = "macos")]
-        out.extend(self.passkeys_section(&s, cx));
+        out.push(ui::group(vec![self.passwords_link_row(cx)], cx));
         #[cfg(any(target_os = "macos", windows))]
         {
             // On Windows the words are the PC's (`trek_phone::pc`): the same tools, reached through
@@ -3037,6 +3060,10 @@ impl SettingsView {
             SettingsPage::Agents => out.extend(self.agents_page(cx)),
             SettingsPage::Connections => out.extend(self.connections_page(cx)),
             SettingsPage::Tools => out.extend(self.tools_page(cx)),
+            #[cfg(target_os = "macos")]
+            SettingsPage::Passwords => out.extend(self.passwords_page(&s, cx)),
+            #[cfg(not(target_os = "macos"))]
+            SettingsPage::Passwords => {}
             SettingsPage::Mobile => out.extend(self.mobile_page(&s, cx)),
             SettingsPage::Skills => out.extend(self.skills_page(cx)),
             SettingsPage::Snapshots => out.extend(self.snapshots_page(&s, cx)),

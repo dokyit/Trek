@@ -144,11 +144,12 @@ pub fn request(ws: &Workspace) -> Request {
         what: what.to_string(),
     };
     // A Mac's data folder also holds the passkeys its Browser keeps (`trek_passkeys::Store`):
-    // deleted here, their Secure Enclave keys can't be used again.
+    // deleted here, their Secure Enclave keys can't be used again. And its saved passwords
+    // (`trek_passkeys::vault`), whose key goes with the secrets.
     // And the Browser's kept tabs (`trek_core::browser_tabs`), and on Linux its cookies and site
     // data (`browser::webview_data_dir`).
     let data = if cfg!(target_os = "macos") {
-        "Threads and their transcripts, settings, notes, pictures, uploads from phones, pairings, the Browser's passkeys and kept tabs, plugins and themes, and what Trek downloaded (its Node.js, agents, the browser's extensions)"
+        "Threads and their transcripts, settings, notes, pictures, uploads from phones, pairings, the Browser's saved passwords, passkeys and kept tabs, plugins and themes, and what Trek downloaded (its Node.js, agents, the browser's extensions)"
     } else if cfg!(target_os = "linux") {
         "Threads and their transcripts, settings, notes, pictures, uploads from phones, pairings, the Browser's kept tabs, cookies and site data, plugins and themes, and what Trek downloaded (its Node.js, agents, the browser's extensions)"
     } else {
@@ -306,6 +307,9 @@ fn secrets(ws: &Workspace) -> Secrets {
         );
     }
     named.push(trek_core::plugins::grant::KEY_ACCOUNT.to_string());
+    // The key the Browser's saved passwords are sealed under (the list itself is in the data
+    // folder): with it gone, a copy of the list left anywhere can't be opened.
+    named.push(trek_core::keychain::BROWSER_PASSWORDS_KEY.to_string());
     // Tests share one process's memory store: only what this profile's settings name.
     if !cfg!(any(test, feature = "test-support")) {
         named.extend(trek_core::keychain::accounts().unwrap_or_default());

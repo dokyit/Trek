@@ -330,6 +330,16 @@ impl Authenticator for Mac {
         // An enclave key is its blob: once the list drops it, nothing can use it again.
         keychain::forget(handle);
     }
+
+    fn import(&self, pkcs8: &[u8]) -> Result<NewKey, KeyError> {
+        self.real()?;
+        keychain::import(pkcs8)
+    }
+
+    fn verify(&self, reason: &str) -> Result<(), KeyError> {
+        self.real()?;
+        verify_user(reason)
+    }
 }
 
 #[cfg(test)]
