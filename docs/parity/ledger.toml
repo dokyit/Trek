@@ -851,8 +851,8 @@ linux = "partial"
 live = ["route project:{project}", "tools browser", "wait 600", "browser go https://example.com", "wait 2500", "browser eval setTimeout(() => alert('Live check'), 10); 1", "wait 1200", "count browser-ask-yes 1", "click browser-ask-yes"]
 how = { macos = "WebKit's UI delegate into Trek's bar.", windows = "WebView2's ScriptDialogOpening, PermissionRequested and LaunchingExternalUriScheme into the same bar (camera and microphone as one ask; an app link names the app Windows has for it); while an agent drives, Trek answers dialogs for it (Ask::for_agent, shared)." }
 note = "Linux: a page's alert, confirm and prompt go to Trek's bar (WebKitGTK's script-dialog, kept until the bar answers, `webkitgtk.rs`); WebKitGTK's permission requests (camera, location) aren't routed to it yet, so it asks them in the page."
-code = ["crates/trek-app/src/panels/browser/asks.rs", "crates/trek-app/src/panels/browser/webview2.rs", "crates/trek-app/src/panels/browser/webkitgtk.rs"]
-tests = ["crates/trek-app/src/panels/browser/asks.rs"]
+code = ["crates/trek-app/src/panels/browser/asks.rs", "crates/trek-app/src/panels/browser/webview2.rs", "crates/trek-app/src/panels/browser/webkitgtk.rs", "crates/trek-app/src/panels/browser/file_gate.rs"]
+tests = ["crates/trek-app/src/panels/browser/asks.rs", "crates/trek-app/src/panels/browser/file_gate.rs"]
 
 [[feature]]
 id = "browser-passkeys"

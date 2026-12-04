@@ -49,6 +49,7 @@ impl BrowserPanel {
             AskKind::Microphone => Lucide::Mic,
             AskKind::Location => Lucide::Compass,
             AskKind::OpenApp { .. } => Lucide::SquareArrowOutUpRight,
+            AskKind::OpenFile { .. } => Lucide::FileText,
         };
         let (no, yes) = ask.buttons();
         let prompt = matches!(ask.kind, AskKind::Prompt { .. })

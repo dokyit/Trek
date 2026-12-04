@@ -70,16 +70,17 @@ pub fn hook(built: &wry::WebView, tab: u64, tx: async_channel::Sender<Msg>) {
         }
         true
     });
-    // While an agent's action that wasn't approved as a submission runs in this tab, a form
-    // submission to another site is refused: `agent.js` checks the element again before it acts,
-    // but the page's own handlers can still move the form in between.
+    // A file of this computer's the tab wasn't allowed is refused (below). And while an agent's
+    // action that wasn't approved as a submission runs in this tab, a form submission to another
+    // site is refused: `agent.js` checks the element again before it acts, but the page's own
+    // handlers can still move the form in between.
     let guarded = tx.clone();
     view.connect_decide_policy(move |view, decision, kind| {
         use webkit2gtk::{
             NavigationPolicyDecisionExt as _, NavigationType, PolicyDecisionExt as _,
             PolicyDecisionType, URIRequestExt as _, glib::Cast as _,
         };
-        if kind != PolicyDecisionType::NavigationAction || !super::form_guarded(tab) {
+        if kind != PolicyDecisionType::NavigationAction {
             return false;
         }
         let Some(action) = decision
@@ -88,6 +89,22 @@ pub fn hook(built: &wry::WebView, tab: u64, tx: async_channel::Sender<Msg>) {
         else {
             return false;
         };
+        // A file of this computer's that Trek didn't load in this tab for the user, whatever
+        // asked for it (a link, the page's script, a frame): refused, and the user asked
+        // (`file_gate`). A page's `window.open` of one comes as `Msg::NewWindow`, asked the same.
+        let target = action
+            .request()
+            .and_then(|r| r.uri())
+            .map(|u| u.to_string())
+            .unwrap_or_default();
+        if !super::file_gate::allows(tab, &target) {
+            decision.ignore();
+            let _ = guarded.try_send(Msg::LocalFile { tab, url: target });
+            return true;
+        }
+        if !super::form_guarded(tab) {
+            return false;
+        }
         if !matches!(
             action.navigation_type(),
             NavigationType::FormSubmitted | NavigationType::FormResubmitted

@@ -17,6 +17,21 @@
 /// The world's name: one for every page, kept for the life of each document.
 const WORLD: &str = "trek-agent";
 
+// WebKit keeps a world by name only while something holds it: one made by name for a single
+// evaluation goes with it, and the next evaluation by that name gets a new world with nothing of
+// the last one's in it. So Trek holds its world for as long as it runs, and what a script leaves
+// on the world's global (the agent's commands, what the element picker was given) is there for the
+// next one. WebView2's DevTools worlds are kept by name by the engine itself.
+#[cfg(target_os = "macos")]
+thread_local! {
+    static KEPT: std::cell::OnceCell<objc2::rc::Retained<objc2_web_kit::WKContentWorld>> =
+        const { std::cell::OnceCell::new() };
+}
+#[cfg(target_os = "linux")]
+thread_local! {
+    static KEPT: std::cell::OnceCell<webkit2gtk::UserScript> = const { std::cell::OnceCell::new() };
+}
+
 /// What `done` is handed: the script's value as text (JSON, or JSON of a JSON string as wry's own
 /// evaluation gives it; `agent_core::answer` reads both), or nothing for a script that didn't
 /// run.
@@ -53,8 +68,13 @@ pub fn eval(
         }
     });
     // SAFETY: on the main thread, with a live view; WebKit copies the block.
+    let world = KEPT.with(|kept| {
+        kept.get_or_init(|| unsafe {
+            WKContentWorld::worldWithName(&NSString::from_str(WORLD), mtm)
+        })
+        .clone()
+    });
     unsafe {
-        let world = WKContentWorld::worldWithName(&NSString::from_str(WORLD), mtm);
         view.evaluateJavaScript_inFrame_inContentWorld_completionHandler(
             &NSString::from_str(isolated),
             None,
@@ -76,6 +96,19 @@ pub fn eval(
     use javascriptcore::ValueExt as _;
     use webkit2gtk::WebViewExt as _;
     use wry::WebViewExtUnix as _;
+    // A script made for the world holds it (it's never added to a page).
+    KEPT.with(|kept| {
+        kept.get_or_init(|| {
+            webkit2gtk::UserScript::for_world(
+                "",
+                webkit2gtk::UserContentInjectedFrames::TopFrame,
+                webkit2gtk::UserScriptInjectionTime::End,
+                WORLD,
+                &[],
+                &[],
+            )
+        });
+    });
     wv.webview().evaluate_javascript(
         isolated,
         Some(WORLD),

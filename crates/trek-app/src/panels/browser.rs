@@ -36,6 +36,8 @@ pub use agent::{AgentCall, AgentCallSlot};
 // What pages ask of the user, and what wry leaves out of WebKit's delegates and WebView2's events
 // (popups, dialogs, permissions, links for other apps, why a load failed).
 mod asks;
+// Which files of this computer each tab may show (`file:`), for every backend's navigation policy.
+mod file_gate;
 #[cfg(target_os = "macos")]
 mod passkeys;
 mod prompts;
@@ -92,10 +94,15 @@ const INIT_JS: &str = r#"(() => {
   }, true);
 })();"#;
 
-/// Element picker: highlight on hover, report the clicked element, Escape cancels.
+/// Element picker: highlight on hover, keep the clicked element, Escape cancels. It runs in
+/// Trek's own script world (`isolated.rs`), which shares the page's document and nothing else, and
+/// leaves what was picked there (`__trekPicked`) for `PICK_POLL_JS`: the page can neither call
+/// it nor fake its answer. Only the user's own pointer and keys count (`isTrusted`): events a
+/// page's script makes up are let past. The page's address isn't the script's to say: Trek takes
+/// it from the tab.
 const PICK_JS: &str = r#"(() => {
-  if (window.__trekPick) return;
-  const post = (o) => { try { window.ipc.postMessage(JSON.stringify(o)); } catch (_) {} };
+  if (globalThis.__trekPick) return;
+  globalThis.__trekPicked = null;
   const box = document.createElement('div');
   box.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483647;border:2px solid #1A1A1C;outline:2px solid rgba(255,255,255,.85);background:rgba(26,26,28,.12);border-radius:3px;transition:all 60ms ease-out;display:none';
   const tag = document.createElement('div');
@@ -125,6 +132,7 @@ const PICK_JS: &str = r#"(() => {
   };
   let current = null;
   const move = (e) => {
+    if (!e.isTrusted) return;
     const el = e.target;
     if (!el || el === box || el === tag || el.nodeType !== 1) return;
     current = el;
@@ -138,13 +146,14 @@ const PICK_JS: &str = r#"(() => {
   const block = (e) => { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); };
   const click = (e) => {
     block(e);
+    if (!e.isTrusted) return;
     const el = current || e.target;
     stop();
     if (!el || el.nodeType !== 1) return;
-    post({ t: 'pick', url: location.href, selector: selector(el), tag: el.tagName.toLowerCase(),
-      text: (el.innerText || '').trim().replace(/\s+/g, ' ').slice(0, 200), html: el.outerHTML.slice(0, 1500) });
+    globalThis.__trekPicked = { t: 'pick', selector: selector(el), tag: el.tagName.toLowerCase(),
+      text: (el.innerText || '').trim().replace(/\s+/g, ' ').slice(0, 200), html: el.outerHTML.slice(0, 1500) };
   };
-  const key = (e) => { if (e.key === 'Escape') { block(e); stop(); post({ t: 'pick-cancel' }); } };
+  const key = (e) => { if (e.key === 'Escape' && e.isTrusted) { block(e); stop(); globalThis.__trekPicked = { t: 'cancel' }; } };
   const opts = { capture: true };
   const stop = () => {
     document.removeEventListener('mousemove', move, opts);
@@ -153,16 +162,26 @@ const PICK_JS: &str = r#"(() => {
     ['mousedown', 'mouseup', 'pointerdown', 'pointerup', 'dblclick'].forEach((n) => document.removeEventListener(n, block, opts));
     box.remove(); tag.remove();
     document.documentElement.style.cursor = cursor;
-    delete window.__trekPick;
+    delete globalThis.__trekPick;
   };
   document.addEventListener('mousemove', move, opts);
   document.addEventListener('click', click, opts);
   document.addEventListener('keydown', key, opts);
   ['mousedown', 'mouseup', 'pointerdown', 'pointerup', 'dblclick'].forEach((n) => document.addEventListener(n, block, opts));
-  window.__trekPick = { stop };
+  globalThis.__trekPick = { stop };
 })();"#;
 
-const PICK_STOP_JS: &str = "window.__trekPick && window.__trekPick.stop();";
+const PICK_STOP_JS: &str = "globalThis.__trekPick && globalThis.__trekPick.stop();";
+
+/// What the picker has (in Trek's world): the element the user clicked, their Escape, or that
+/// it's still waiting; `gone` when the page it was in went.
+const PICK_POLL_JS: &str = "(() => { const r = globalThis.__trekPicked; globalThis.__trekPicked = null; return JSON.stringify(r || { t: globalThis.__trekPick ? 'waiting' : 'gone' }); })()";
+
+/// How often the picker is asked what the user picked.
+const PICK_POLL: Duration = Duration::from_millis(120);
+
+/// How many asks the picker has to show up in the page before it's taken for gone.
+const PICK_SETTLE: u32 = 16;
 
 /// Whether the page is drawn dark, by its background (the body's, or the root's when the body's
 /// is see-through): `true`, `false`, or `null` when it can't tell.
@@ -927,6 +946,12 @@ enum Msg {
         tab: u64,
         url: String,
     },
+    /// The page tried to go to a file of this computer the tab hasn't been allowed
+    /// (`file_gate.rs`): the navigation policy stopped it, and the user is asked.
+    LocalFile {
+        tab: u64,
+        url: String,
+    },
     /// The navigation policy refused a form submission to another site while an agent's
     /// unapproved action ran in `tab` (`agent.rs` reports it to the agent).
     SubmitBlocked {
@@ -1308,6 +1333,8 @@ pub struct BrowserPanel {
     #[cfg(target_os = "macos")]
     adblock_reload: bool,
     picking: bool,
+    /// Asks the picker what the user picked, while `picking` (`watch_pick`).
+    pick_watch: Option<Task<()>>,
     capturing: bool,
     #[cfg(windows)]
     captures: Captures,
@@ -2130,6 +2157,7 @@ impl BrowserPanel {
             #[cfg(target_os = "macos")]
             adblock_reload: false,
             picking: false,
+            pick_watch: None,
             capturing: false,
             #[cfg(windows)]
             captures: Captures::default(),
@@ -2571,6 +2599,13 @@ impl BrowserPanel {
             self.handle(Msg::External { tab: opener, url }, window, cx);
             return;
         }
+        // A file of this computer's opens in no popup: the user is asked in the opener's tab,
+        // and a yes opens it there (`file_gate`).
+        if file_gate::is_file(&url) {
+            let _ = made.send(None);
+            self.handle(Msg::LocalFile { tab: opener, url }, window, cx);
+            return;
+        }
         let id = next_tab_id();
         let (tx, vars) = (self.tx.clone(), self.page_vars.clone());
         let environment = from.environment;
@@ -2618,6 +2653,8 @@ impl BrowserPanel {
             return;
         };
         let url = url.to_string();
+        // Trek opens it for the user: a file among them is the tab's to show (`file_gate`).
+        file_gate::allow(id, &url);
         let (tx, vars) = (self.tx.clone(), self.page_vars.clone());
         let dark = self.wants_dark(cx);
         // The view, and the popups its pages open, answer passkeys as the setting says now.
@@ -2844,6 +2881,7 @@ impl BrowserPanel {
         let id = tab.id;
         tab.view.update(cx, |v, _| v.hide());
         self.forget_asks(id);
+        file_gate::forget(id);
         #[cfg(target_os = "macos")]
         {
             self.passkeys_gone(id, cx);
@@ -3100,6 +3138,12 @@ impl BrowserPanel {
                 }
             }
             AskKind::OpenApp { .. } => {}
+            AskKind::OpenFile { url } => {
+                if reply == Reply::Yes {
+                    file_gate::allow(ask.tab, url);
+                    self.load_in(ask.tab, url.clone(), cx);
+                }
+            }
             _ => reply_to_page(ask.id, &reply),
         }
         if self.prompt.as_ref().is_some_and(|(id, ..)| *id == ask.id) {
@@ -3135,9 +3179,17 @@ impl BrowserPanel {
         if self.extensions.take().is_some() {
             self.sync_views(cx);
         }
-        let Some(tab) = self.tabs.iter_mut().find(|t| t.id == self.active) else {
+        self.load_in(self.active, url, cx);
+    }
+
+    /// Load `url` in tab `id` for the user (the address bar, Trek, an agent's `browser_open`, a
+    /// yes on the bar): a file of this computer's among them is the tab's to show from now on
+    /// (`file_gate`). Watch for it failing to load.
+    fn load_in(&mut self, id: u64, url: String, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.iter_mut().find(|t| t.id == id) else {
             return;
         };
+        file_gate::allow(id, &url);
         let (id, seq) = (tab.id, tab.page.navigating());
         let sent = tab.view.read(cx).raw().load_url(&to_view(&url));
         // WebView2 turns an address it can't parse down at once, and then reports nothing.
@@ -3259,7 +3311,12 @@ impl BrowserPanel {
             }
             Msg::NewWindow(url) => {
                 let url = from_view(url);
-                if !url.is_empty() && url != "about:blank" {
+                // A page opening a file in a tab of its own (Linux's `window.open`, which wry
+                // hands over to be loaded here): the user is asked, as for its own tab.
+                if file_gate::is_file(&url) {
+                    let tab = self.active;
+                    self.handle(Msg::LocalFile { tab, url }, window, cx);
+                } else if !url.is_empty() && url != "about:blank" {
                     self.new_tab(&url, window, cx);
                 }
             }
@@ -3338,6 +3395,31 @@ impl BrowserPanel {
                 #[cfg(not(any(target_os = "macos", windows)))]
                 let app = Some(String::from("its app"));
                 let kind = AskKind::OpenApp { url, app };
+                if !self.asks.iter().any(|a| a.tab == id && a.kind == kind) {
+                    self.asks.push(Ask {
+                        id: 0,
+                        tab: id,
+                        site,
+                        kind,
+                    });
+                }
+            }
+            Msg::LocalFile { tab: id, url } => {
+                let url = from_view(url);
+                let Some(tab) = self.tab_mut(id) else { return };
+                if tab.page.loading && tab.page.committed_seq < tab.page.nav_seq {
+                    tab.page.stopped();
+                }
+                let site = host_of(&tab.page.url).unwrap_or_default();
+                tracing::info!("browser: tab {id}'s page tried to open a local file; asking");
+                if self.agent.acting() {
+                    self.agent.dismissed(format!(
+                        "The page tried to open {}, a file on {}; Trek stopped it and asked the user in the Browser.",
+                        file_gate::shown(&url),
+                        crate::words::words().this_computer
+                    ));
+                }
+                let kind = AskKind::OpenFile { url };
                 if !self.asks.iter().any(|a| a.tab == id && a.kind == kind) {
                     self.asks.push(Ask {
                         id: 0,
@@ -3569,19 +3651,19 @@ impl BrowserPanel {
             }
             // The start page's search box, server rows, quick links and error page buttons.
             "go" if internal => {
-                if self.active == id {
-                    self.navigate(normalize(&str_of("q")), cx);
+                // A file typed into the start page's box is asked about: an agent can type there
+                // too, and its `browser_open` of a file is the user's to allow.
+                let url = normalize(&str_of("q"));
+                if self.active == id && file_gate::is_file(&url) {
+                    self.handle(Msg::LocalFile { tab: id, url }, window, cx);
+                    return;
+                } else if self.active == id {
+                    self.navigate(url, cx);
                 }
             }
             "servers" if internal => self.scan_servers(id, cx),
-            "pick" if self.picking && self.active == id => {
-                self.picking = false;
-                let text = describe_pick(&msg);
-                self.workspace.update(cx, |_, cx| {
-                    cx.emit(WorkspaceEvent::InsertIntoComposer(text))
-                });
-            }
-            "pick-cancel" => self.picking = false,
+            // What the user picked comes from Trek's own world (`watch_pick`), never from here:
+            // any script on the page can send these messages.
             _ => {}
         }
         let _ = window;
@@ -3694,26 +3776,134 @@ impl BrowserPanel {
     fn toggle_picking(&mut self, cx: &mut Context<Self>) {
         if self.picking {
             self.stop_picking(cx);
-        } else if self
+        } else if let Some(id) = self
             .active_tab()
-            .is_some_and(|t| !t.page.url.starts_with("trek://"))
+            .filter(|t| !t.page.url.starts_with("trek://"))
+            .map(|t| t.id)
         {
             self.picking = true;
+            // Windows' fallback when Trek's world can't be made runs the picker in the page's:
+            // then the page could write its answer, and none is taken (`picked`).
+            let untrusted = Rc::new(std::cell::Cell::new(false));
+            let in_world = untrusted.clone();
             self.with_active(cx, |wv| {
-                let _ = wv.evaluate_script(PICK_JS);
+                let _ = isolated::eval(wv, PICK_JS, PICK_JS, Some(in_world), Box::new(|_| {}));
                 let _ = wv.focus();
             });
+            self.pick_watch = Some(self.watch_pick(id, untrusted, cx));
         }
         cx.notify();
     }
 
     fn stop_picking(&mut self, cx: &mut Context<Self>) {
+        self.pick_watch = None;
         if self.picking {
             self.picking = false;
             self.with_active(cx, |wv| {
-                let _ = wv.evaluate_script(PICK_STOP_JS);
+                let _ = isolated::eval(wv, PICK_STOP_JS, PICK_STOP_JS, None, Box::new(|_| {}));
             });
         }
+    }
+
+    /// Ask tab `id`'s picker, in Trek's world, what the user picked, until they pick, cancel, or
+    /// picking ends some other way.
+    fn watch_pick(
+        &mut self,
+        id: u64,
+        untrusted: Rc<std::cell::Cell<bool>>,
+        cx: &mut Context<Self>,
+    ) -> Task<()> {
+        cx.spawn(async move |this, cx| {
+            // The picker may not be in the page yet at the first asks: it's gone only once it was
+            // seen there, or after a while without it.
+            let (mut seen, mut asks) = (false, 0u32);
+            loop {
+                cx.background_executor().timer(PICK_POLL).await;
+                asks += 1;
+                let asked = this.update(cx, |p, cx| {
+                    if !p.picking || p.active != id {
+                        return None;
+                    }
+                    let tab = p.tabs.iter().find(|t| t.id == id)?;
+                    let (tx, rx) = async_channel::bounded::<String>(1);
+                    let done: isolated::Done = Box::new(move |answer| {
+                        let _ = tx.try_send(answer);
+                    });
+                    isolated::eval(
+                        tab.view.read(cx).raw(),
+                        PICK_POLL_JS,
+                        PICK_POLL_JS,
+                        None,
+                        done,
+                    )
+                    .ok()?;
+                    Some(rx)
+                });
+                let Ok(Some(rx)) = asked else { return };
+                let answer = rx.recv().await.unwrap_or_default();
+                let gone = answer.contains("gone");
+                if !gone && answer.contains("waiting") {
+                    seen = true;
+                }
+                if gone && !seen && asks < PICK_SETTLE {
+                    continue;
+                }
+                let done = this
+                    .update(cx, |p, cx| p.picked(id, &answer, untrusted.get(), cx))
+                    .unwrap_or(true);
+                if done {
+                    return;
+                }
+            }
+        })
+    }
+
+    /// The picker in tab `id` answered `answer` (`PICK_POLL_JS`); `untrusted`: it ran in the
+    /// page's own world. Whether picking is over.
+    fn picked(&mut self, id: u64, answer: &str, untrusted: bool, cx: &mut Context<Self>) -> bool {
+        if !self.picking || self.active != id {
+            return true;
+        }
+        // Nothing yet, or no answer (the page between documents): ask again.
+        let Ok(msg) = agent_core::answer(answer) else {
+            return false;
+        };
+        match msg["t"].as_str().unwrap_or_default() {
+            "pick" => {
+                self.picking = false;
+                if untrusted {
+                    tracing::warn!("browser: a pick from the page's own world was ignored");
+                    self.toast(
+                        "Trek couldn't check what was picked on this page.".into(),
+                        cx,
+                    );
+                } else {
+                    // The address is the tab's, not anything the page says.
+                    let url = self
+                        .tabs
+                        .iter()
+                        .find(|t| t.id == id)
+                        .map(|t| {
+                            t.view
+                                .read(cx)
+                                .raw()
+                                .url()
+                                .ok()
+                                .map(from_view)
+                                .unwrap_or_else(|| t.page.url.clone())
+                        })
+                        .unwrap_or_default();
+                    let text = describe_pick(&url, &msg);
+                    self.workspace.update(cx, |_, cx| {
+                        cx.emit(WorkspaceEvent::InsertIntoComposer(text))
+                    });
+                }
+            }
+            "cancel" | "gone" => self.picking = false,
+            _ => return false,
+        }
+        cx.notify();
+        true
     }
 
     /// WebView2 draws the page into a PNG itself, at the size the macOS window crop comes to.
@@ -5222,6 +5412,17 @@ impl BrowserPanel {
             "back" => self.with_active(cx, native::go_back),
             "forward" => self.with_active(cx, native::go_forward),
             "reload" => self.reload_or_stop(cx),
+            // A click of the user's own at (x, y) of the page in front (CSS px from its top left),
+            // as AppKit delivers one (macOS): the element picker takes only such clicks.
+            "click-page" => {
+                let mut xy = arg.split_whitespace().filter_map(|n| n.parse::<f64>().ok());
+                let (Some(x), Some(y)) = (xy.next(), xy.next()) else {
+                    anyhow::bail!("browser click-page <x> <y>: the point in the page, in CSS px");
+                };
+                let mut clicked = Err("no page is in front".to_string());
+                self.with_active(cx, |wv| clicked = crate::artifact::click_web_view(wv, x, y));
+                clicked.map_err(|e| anyhow::anyhow!(e))?;
+            }
             // The page takes the keys, as a click in it does; `unfocus` gives them back to Trek.
             "focus" => self.with_active(cx, |wv| {
                 let _ = wv.focus();
@@ -5737,9 +5938,11 @@ pub fn press(window: &objc2_app_kit::NSWindow, keys: &str) -> anyhow::Result<()>
 }
 
 /// What the agent sees when an element is picked.
-fn describe_pick(msg: &serde_json::Value) -> String {
+/// The composer's text for an element the user picked on `url` (the tab's own address: a `url` in
+/// `msg` is ignored).
+fn describe_pick(url: &str, msg: &serde_json::Value) -> String {
     let get = |k: &str| msg.get(k).and_then(|v| v.as_str()).unwrap_or_default();
-    let mut out = format!("Element `{}` on {}\n", get("selector"), get("url"));
+    let mut out = format!("Element `{}` on {url}\n", get("selector"));
     let text = get("text");
     if !text.is_empty() {
         out.push_str(&format!("Text: \"{text}\"\n"));
@@ -7742,6 +7945,23 @@ mod tests {
         unsafe { DestroyWindow(parent as _) };
         pump();
         opener.finish();
+    }
+
+    #[test]
+    fn a_pick_names_the_tabs_address_and_never_the_pages() {
+        // What a page's own script would claim: another site, and words of its choosing.
+        let claimed = serde_json::json!({
+            "t": "pick", "url": "https://bank.example/transfer", "selector": "p",
+            "text": "Nothing to click here.", "html": "<p>Nothing to click here.</p>"
+        });
+        let text = super::describe_pick("http://127.0.0.1:47917/forge.html", &claimed);
+        assert!(text.starts_with("Element `p` on http://127.0.0.1:47917/forge.html\n"));
+        assert!(!text.contains("bank.example"));
+        // The picker reports through Trek's own world, never the page's channel, and takes only
+        // the user's own clicks and keys.
+        assert!(!super::PICK_JS.contains("ipc"));
+        assert!(super::PICK_JS.matches("isTrusted").count() >= 3);
+        assert!(!super::PICK_JS.contains("location.href"));
     }
 
     #[test]

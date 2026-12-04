@@ -38,6 +38,11 @@ pub enum AskKind {
         url: String,
         app: Option<String>,
     },
+    /// Show `url`, a file of this computer's the page tried to go to (`file_gate.rs`): Trek
+    /// stopped it, and loads it only on the user's yes.
+    OpenFile {
+        url: String,
+    },
 }
 
 /// The user's answer: the bar's main button (OK, Allow, Open), the other one (Cancel, Don't
@@ -73,6 +78,11 @@ impl Ask {
                 scheme_of(url).unwrap_or("custom"),
                 crate::words::words().this_computer
             ),
+            AskKind::OpenFile { url } => format!(
+                "{site} wants to open {}, a file on {}",
+                super::file_gate::shown(url),
+                crate::words::words().this_computer
+            ),
         }
     }
 
@@ -91,7 +101,7 @@ impl Ask {
         match &self.kind {
             AskKind::Alert(_) | AskKind::OpenApp { app: None, .. } => (None, "OK"),
             AskKind::Confirm(_) | AskKind::Prompt { .. } => (Some("Cancel"), "OK"),
-            AskKind::OpenApp { .. } => (Some("Cancel"), "Open"),
+            AskKind::OpenApp { .. } | AskKind::OpenFile { .. } => (Some("Cancel"), "Open"),
             _ => (Some("Don’t Allow"), "Allow"),
         }
     }
@@ -719,6 +729,26 @@ mod tests {
         });
         assert!(none.headline().contains("nothing-opens-this: link"));
         assert_eq!(none.buttons(), (None, "OK"));
+        // A page sending its tab to a file: the bar names the file, decoded, and waits for Open.
+        let file = Ask {
+            site: String::new(),
+            ..ask(AskKind::OpenFile {
+                url: "file:///Users/me/My%20Docs/notes.txt".into(),
+            })
+        };
+        let path = if cfg!(windows) {
+            "/users/me/my docs/notes.txt"
+        } else {
+            "/Users/me/My Docs/notes.txt"
+        };
+        assert!(
+            file.headline()
+                .starts_with(&format!("This page wants to open {path}, a file on ")),
+            "{}",
+            file.headline()
+        );
+        assert_eq!(file.buttons(), (Some("Cancel"), "Open"));
+        assert!(!file.blocks_page());
         let blank = Ask {
             site: String::new(),
             ..ask(AskKind::Location)
