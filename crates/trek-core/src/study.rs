@@ -865,6 +865,11 @@ pub struct Intro {
 
 /// `text` read as a session's first message, if it is one.
 pub fn intro(text: &str) -> Option<Intro> {
+    // The session's id, last (`with_session`), isn't part of what was asked.
+    let text = match text.rfind(&format!("\n\n{SESSION_HEAD}")) {
+        Some(at) if !text[at + 2..].contains('\n') => &text[..at],
+        _ => text,
+    };
     let rest = text.strip_prefix("Study session (")?;
     let (key, rest) = rest.split_once(").")?;
     let kind = Kind::from_key(key)?;
@@ -2147,6 +2152,22 @@ mod tests {
             )
         );
         assert!(i.with.is_empty());
+        // The session's id, added once the thread exists, isn't part of what was asked: with
+        // lists before it or without.
+        assert_eq!(intro(&with_session(&p, "t-1")), intro(&p));
+        let mut q = Options::default();
+        q.quiz.count = 3;
+        let p = prompt(
+            Kind::Quiz,
+            Path::new("/g/study/SKILL.md"),
+            Path::new("/s"),
+            "thermodynamics",
+            None,
+            &Material::default(),
+            &q,
+        );
+        assert_eq!(intro(&with_session(&p, "t-2")), intro(&p));
+        assert_eq!(intro(&p).map(|i| i.topic), Some("thermodynamics".into()));
         assert_eq!(intro("Study the code in src/"), None);
         assert_eq!(intro("Study session (learn). no paragraphs"), None);
     }

@@ -170,6 +170,10 @@ fn practice_is_a_choice_beside_the_composer() {
         assert_eq!(title.as_deref(), Some("Practice · integration by parts"));
         let (text, _) = first_message(&trek, cx, &id);
         assert!(text.starts_with("Study session (practice)."), "{text}");
+        // It ends with the session's id; what was asked comes just before.
+        let text = text
+            .strip_suffix(&format!("\n\n{}{id}", study::SESSION_HEAD))
+            .expect("ends with the session's id");
         assert!(
             text.ends_with("What I want to practise: integration by parts"),
             "{text}"
@@ -356,7 +360,10 @@ fn a_session_takes_maps_notes_folders_and_pages_and_shows_what_was_asked() {
             course.display()
         )));
         assert!(
-            text.ends_with("Pages to read:\n- https://arxiv.org/abs/1706.03762"),
+            text.ends_with(&format!(
+                "Pages to read:\n- https://arxiv.org/abs/1706.03762\n\n{}{id}",
+                study::SESSION_HEAD
+            )),
             "{text}"
         );
         let intro = study::intro(&text).expect("read back");
