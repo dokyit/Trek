@@ -580,3 +580,6 @@ html.js[data-os0="linux"] .get:not(.is-set) .get-top, html.js[data-os0="linux"] 
 }
 /* The shorter of the two stays in view beside the longer one. */
 @media (min-width: 861px) { .doc-pair:not(.doc-picks) > .doc-sec:first-child { position: sticky; top: 32px; } }
+/* Once the visitor has said yes nothing waits on them: the card's button gives up its ember. */
+.ask-card.is-done .btn-get { background: var(--ink); color: var(--win); }
+@media (hover: hover) { .ask-card.is-done .btn-get:hover { background: color-mix(in srgb, var(--ink) 86%, var(--win)); } }
