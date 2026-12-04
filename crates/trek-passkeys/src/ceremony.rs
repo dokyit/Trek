@@ -667,12 +667,12 @@ mod tests {
         let key = crate::import::bitwarden::tests::new_key();
         let file = crate::import::bitwarden::tests::export("pw", &key).to_string();
         let read = crate::import::read(file.as_bytes(), None).unwrap();
-        let merged = crate::import_passkeys(&read.passkeys, "Bitwarden", &StandIn, &store, 50)
-            .unwrap();
+        let merged =
+            crate::import_passkeys(&read.passkeys, "Bitwarden", &StandIn, &store, 50).unwrap();
         assert_eq!((merged.added, merged.already, merged.failed), (2, 0, 0));
         // Again: nothing new, nothing replaced.
-        let again = crate::import_passkeys(&read.passkeys, "Bitwarden", &StandIn, &store, 51)
-            .unwrap();
+        let again =
+            crate::import_passkeys(&read.passkeys, "Bitwarden", &StandIn, &store, 51).unwrap();
         assert_eq!((again.added, again.already), (0, 2));
         let point = crate::keys::point_of(&unb64(&key).unwrap()).unwrap();
         let kept = store.for_site("example.com").unwrap();
@@ -684,21 +684,29 @@ mod tests {
         let request = get(o, &get_body(Some("example.com"), &[]));
         let candidates = request.candidates(&store).unwrap();
         assert_eq!(candidates.len(), 1);
-        let answer = request.finish(&candidates[0], &StandIn, &store, 60).unwrap();
+        let answer = request
+            .finish(&candidates[0], &StandIn, &store, 60)
+            .unwrap();
         let data = bytes(&answer["response"]["authenticatorData"]);
         assert_eq!(data[32], flags::UP | flags::UV | flags::BE | flags::BS);
         assert_eq!(u32::from_be_bytes(data[33..37].try_into().unwrap()), 8);
         let client_raw = bytes(&answer["response"]["clientDataJSON"]);
         let mut signed = data.clone();
         signed.extend_from_slice(&wire::sha256(&client_raw));
-        assert!(verifies(&point, &signed, &bytes(&answer["response"]["signature"])));
+        assert!(verifies(
+            &point,
+            &signed,
+            &bytes(&answer["response"]["signature"])
+        ));
         assert_eq!(bytes(&answer["response"]["userHandle"]), b"user-1");
         assert_eq!(
             bytes(&answer["rawId"]),
             crate::wire::tests::unhex("6f3c1a2e8b4d4c5e9a7f0123456789ab")
         );
         // The next use counts on.
-        let answer = request.finish(&candidates[0], &StandIn, &store, 70).unwrap();
+        let answer = request
+            .finish(&candidates[0], &StandIn, &store, 70)
+            .unwrap();
         let data = bytes(&answer["response"]["authenticatorData"]);
         assert_eq!(u32::from_be_bytes(data[33..37].try_into().unwrap()), 9);
         // The passkey with no counter stays at 0, backed up all the same.

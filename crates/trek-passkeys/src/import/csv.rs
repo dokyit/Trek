@@ -39,13 +39,21 @@ impl std::fmt::Debug for Records {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CsvError {
     NotText,
-    UnclosedQuote { line: usize },
-    TooManyColumns { line: usize },
-    FieldTooLong { line: usize },
+    UnclosedQuote {
+        line: usize,
+    },
+    TooManyColumns {
+        line: usize,
+    },
+    FieldTooLong {
+        line: usize,
+    },
     TooManyRecords,
     /// A quote in the middle of a field that wasn't quoted from its start, or text after a
     /// closing quote: not CSV, or a file cut short.
-    StrayQuote { line: usize },
+    StrayQuote {
+        line: usize,
+    },
 }
 
 impl std::fmt::Display for CsvError {
@@ -207,7 +215,10 @@ mod tests {
             rows("a,b,c\r\n1,\"two, too\",\"say \"\"hi\"\"\"\n"),
             vec![vec!["a", "b", "c"], vec!["1", "two, too", "say \"hi\""]]
         );
-        assert_eq!(rows("x,\"line1\nline2\"\n"), vec![vec!["x", "line1\nline2"]]);
+        assert_eq!(
+            rows("x,\"line1\nline2\"\n"),
+            vec![vec!["x", "line1\nline2"]]
+        );
         // Empty fields, a trailing one, a last line with no break, a BOM, blank lines.
         assert_eq!(
             rows("\u{FEFF}a,,c,\n\n1,2,3,4"),
@@ -242,12 +253,21 @@ mod tests {
             CsvError::FieldTooLong { line: 2 }
         );
         let many = "a\n".repeat(MAX_RECORDS + 1);
-        assert_eq!(parse(many.as_bytes()).unwrap_err(), CsvError::TooManyRecords);
+        assert_eq!(
+            parse(many.as_bytes()).unwrap_err(),
+            CsvError::TooManyRecords
+        );
     }
 
     #[test]
     fn what_trek_writes_reads_back() {
-        let tricky = ["plain", "comma, inside", "quote \" inside", "line\nbreak", ""];
+        let tricky = [
+            "plain",
+            "comma, inside",
+            "quote \" inside",
+            "line\nbreak",
+            "",
+        ];
         let text = write(&[tricky.to_vec(), vec!["a", "b", "c", "d", "e"]]);
         assert_eq!(
             rows(&text),

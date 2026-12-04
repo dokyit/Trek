@@ -177,6 +177,8 @@ pub enum SettingsPage {
     Connections,
     /// Trek's own tools: computer use, the Simulator, the Browser, sub-agents.
     Tools,
+    /// The Browser's saved passwords and passkeys (macOS): import, see, edit, export.
+    Passwords,
     Mobile,
     ApiKeys,
     LocalModels,
@@ -202,6 +204,7 @@ impl SettingsPage {
             SettingsPage::Agents => "Agents & Subscriptions",
             SettingsPage::Connections => "Connections",
             SettingsPage::Tools => "Tools",
+            SettingsPage::Passwords => "Passwords & Passkeys",
             SettingsPage::Mobile => "Phone & Machines",
             SettingsPage::ApiKeys => "API Keys",
             SettingsPage::LocalModels => "Local Models",

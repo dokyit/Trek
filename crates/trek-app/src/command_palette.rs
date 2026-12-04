@@ -28,7 +28,7 @@ const TITLE_HITS: usize = 6;
 const MESSAGE_HITS: usize = 8;
 const PROJECTS: usize = 6;
 /// Enough for every settings page ("settings" lists them all).
-const COMMANDS: usize = 20;
+const COMMANDS: usize = 24;
 /// Title matches further in than this are brought forward, so the matched words stay in view.
 const TITLE_LEAD: usize = 32;
 

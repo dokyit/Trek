@@ -66,7 +66,7 @@ const NAME_SHOWN: usize = 64;
 /// name, else its display name. The site wrote both, so they are shown as one short line: no
 /// line breaks or control characters, and no more than a name's length, so a site can't put a
 /// paragraph of its own into Trek's prompt.
-pub(crate) fn named(user_name: &str, display_name: &str) -> Option<String> {
+pub fn named(user_name: &str, display_name: &str) -> Option<String> {
     [user_name, display_name]
         .into_iter()
         .map(|name| {

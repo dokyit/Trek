@@ -955,6 +955,10 @@ pub struct Browser {
     /// an app like Trek) instead of answering them with Trek's own authenticator, which keeps
     /// passkeys on this computer. Off (the authenticator answers) unless the user turns it off.
     pub passkeys_off: bool,
+    /// Don't offer to save the passwords the user signs in with, or to fill the ones Trek keeps
+    /// (macOS; `trek_passkeys::vault`). Off (offering) unless the user turns it off; what's kept
+    /// stays either way.
+    pub passwords_off: bool,
     /// Turn off Trek's own ad blocker (macOS: uBlock Origin's default lists through Brave's
     /// engine, with its scriptlets and element hiding). Off (blocking) unless the user turns it
     /// off; sites in `ad_allow` are let through either way.

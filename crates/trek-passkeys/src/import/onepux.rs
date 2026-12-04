@@ -18,7 +18,9 @@ pub(super) fn read(bytes: &[u8]) -> Result<Imported, ImportError> {
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes))
         .map_err(|_| ImportError::Malformed("the zip archive can't be opened".into()))?;
     if zip.len() > MAX_ENTRIES_IN_ZIP {
-        return Err(ImportError::Malformed("the zip archive lists too many files".into()));
+        return Err(ImportError::Malformed(
+            "the zip archive lists too many files".into(),
+        ));
     }
     let mut data = Zeroizing::new(Vec::new());
     {
@@ -112,8 +114,10 @@ mod tests {
             let mut zip = zip::ZipWriter::new(&mut buf);
             let opts = zip::write::SimpleFileOptions::default();
             zip.start_file("export.attributes", opts).unwrap();
-            zip.write_all(br#"{"version":3,"description":"1Password Unencrypted Export","createdAt":1}"#)
-                .unwrap();
+            zip.write_all(
+                br#"{"version":3,"description":"1Password Unencrypted Export","createdAt":1}"#,
+            )
+            .unwrap();
             zip.start_file("export.data", opts).unwrap();
             zip.write_all(data).unwrap();
             zip.finish().unwrap();

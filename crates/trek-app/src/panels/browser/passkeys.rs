@@ -238,10 +238,15 @@ pub(super) struct BarWords {
 /// can measure how tall it is: one height for every request means the measurement says only
 /// that a request is on the bar, which the page that made it knows already, and never whether
 /// Trek keeps a passkey for it.
-const BAR_HEIGHT: f32 = 96.;
+pub(super) const BAR_HEIGHT: f32 = 96.;
+
+/// The no-passkey bar's first button: Settings › Passwords & Passkeys, at its Import.
+const IMPORT: &str = "Import…";
+/// Its second, when Trek keeps a password the page could take: the saved-password bar.
+const USE_PASSWORD: &str = "Use Saved Password";
 
 /// How long the bar's buttons ignore clicks after what it asks changes.
-const BAR_SETTLES: Duration = Duration::from_millis(400);
+pub(super) const BAR_SETTLES: Duration = Duration::from_millis(400);
 
 /// What a page is told when a request ends without a credential, whatever ended it (the user's
 /// Cancel, no passkey to use, a refused Touch ID, the page gone): one answer, so it says nothing
@@ -335,12 +340,11 @@ impl PasskeyAsk {
                 )
             },
             Request::Get(_) if self.candidates.is_empty() => BarWords {
-                yes: vec!["OK".into()],
+                no: Some("Cancel"),
+                yes: vec![IMPORT.into()],
                 ..just(
                     format!("On {site}: Trek has no passkey for this site"),
-                    &format!(
-                        "Passkeys in {elsewhere} can’t be used in this browser. Sign in another way, then add a passkey in the account’s security settings here: Trek keeps it for next time."
-                    ),
+                    "Import your passkeys and passwords from Bitwarden, Apple Passwords, 1Password, Chrome, Edge or Firefox. Or sign in another way and add a passkey in the account’s security settings: Trek keeps it for next time.",
                 )
             },
             Request::Get(g) => {
@@ -521,7 +525,7 @@ impl BrowserPanel {
     /// The thread whose agent a request arriving now is put down to (`Driver::passkey_thread`):
     /// one whose call is under way or just ended, or whose turn is still running, however long
     /// ago its last call was (a page can wait before it asks).
-    fn passkey_agent(&self, cx: &App) -> Option<String> {
+    pub(super) fn passkey_agent(&self, cx: &App) -> Option<String> {
         let workspace = self.workspace.read(cx);
         self.agent
             .passkey_thread(|thread| workspace.browser_turn_running(thread))
@@ -696,7 +700,22 @@ impl BrowserPanel {
             Request::Get(_) => ask.candidates.is_empty().then(declined),
         };
         if let Some(error) = nothing {
-            return self.passkey_end(id, &error, cx);
+            let (tab, empty) = (ask.tab, matches!(ask.request, Request::Get(_)));
+            self.passkey_end(id, &error, cx);
+            if empty && choice == 0 {
+                // Import…: Settings, at the page that imports them.
+                self.workspace.update(cx, |ws, cx| {
+                    ws.navigate(
+                        crate::workspace::Route::Settings(
+                            crate::workspace::SettingsPage::Passwords,
+                        ),
+                        cx,
+                    )
+                });
+            } else if empty && choice == 1 {
+                self.password_open_offer(tab, cx);
+            }
+            return;
         }
         let Some(auth) = trek_passkeys::platform() else {
             return self.passkey_end(id, &declined(), cx);
@@ -802,12 +821,25 @@ impl BrowserPanel {
         self.passkeys_end(|a| a.tab == tab, cx);
     }
 
-    /// The front tab's passkey request on show: its id and what the bar says.
+    /// The front tab's passkey request on show: its id and what the bar says. With no passkey
+    /// to use and a password Trek keeps for the page, the bar offers that too.
     pub(super) fn passkey_front(&self) -> Option<(u64, BarWords)> {
-        self.passkeys
+        let (ask, mut words) = self
+            .passkeys
             .iter()
             .filter(|a| a.tab == self.active)
-            .find_map(|a| Some((a.id, a.words()?)))
+            .find_map(|a| Some((a, a.words()?)))?;
+        if self.no_passkey_bar(ask) && self.password_fillable(ask.tab) {
+            words.yes.push(USE_PASSWORD.into());
+        }
+        Some((ask.id, words))
+    }
+
+    /// Whether `ask` is on the bar saying Trek has no passkey for its site.
+    fn no_passkey_bar(&self, ask: &PasskeyAsk) -> bool {
+        ask.stage == Stage::Bar
+            && matches!(ask.request, Request::Get(_))
+            && ask.candidates.is_empty()
     }
 
     /// The front tab's passkey request, as a bar above its page: always `BAR_HEIGHT` tall.
@@ -1074,7 +1106,8 @@ mod tests {
             "On example.com: Trek has no passkey for this site"
         );
         assert!(words.note.contains("add a passkey"));
-        assert_eq!(buttons(&words), (None, vec!["OK"]));
+        assert!(words.note.contains("Import your passkeys"));
+        assert_eq!(buttons(&words), (Some("Cancel"), vec!["Import…"]));
 
         one.candidates = vec![passkey("ada")];
         let words = one.words().unwrap();

@@ -59,7 +59,9 @@ fn read_value(doc: &Value, password: Option<&str>) -> Result<Imported, ImportErr
             // The inner document is the unencrypted export; one that says it is encrypted again
             // is refused rather than followed.
             if inner.get("encrypted").and_then(Value::as_bool) != Some(false) {
-                return Err(malformed("its decrypted contents aren't an unencrypted export"));
+                return Err(malformed(
+                    "its decrypted contents aren't an unencrypted export",
+                ));
             }
             read_value(&inner, None)
         }
@@ -170,10 +172,12 @@ fn passkey(cred: &Value) -> Option<Passkey> {
     })
 }
 
-/// A relying party id: a domain, lower case, that isn't a public suffix.
+/// A relying party id: a domain, lower case, that isn't a public suffix; or `localhost`, which
+/// pages on this computer use as browsers allow (Trek makes passkeys for it too).
 pub(crate) fn valid_rp_id(rp_id: &str) -> bool {
     let origin = crate::rp::Origin::new("https", rp_id, 0);
-    crate::rp::relying_party(&origin, None).is_ok() && crate::rp::registrable(rp_id)
+    crate::rp::relying_party(&origin, None).is_ok()
+        && (crate::rp::registrable(rp_id) || rp_id == "localhost")
 }
 
 /// A credential id as Bitwarden writes it: `b64.` and base64url, or a GUID's 16 bytes.
@@ -204,7 +208,11 @@ fn iso_seconds(text: &str) -> Option<u64> {
         return None;
     }
     // Days from 1970 to the date (the civil-from-days algorithm run backwards).
-    let (y, m) = if mo <= 2 { (y - 1, mo + 9) } else { (y, mo - 3) };
+    let (y, m) = if mo <= 2 {
+        (y - 1, mo + 9)
+    } else {
+        (y, mo - 3)
+    };
     let era = y / 400;
     let yoe = y - era * 400;
     let doy = (153 * m + 2) / 5 + d - 1;
@@ -229,7 +237,9 @@ fn export_key(
     match num("kdfType") {
         Some(0) => {
             if !PBKDF2_ITERATIONS.contains(&iterations) {
-                return Err(malformed("its PBKDF2 iterations are outside Bitwarden's bounds"));
+                return Err(malformed(
+                    "its PBKDF2 iterations are outside Bitwarden's bounds",
+                ));
             }
             ring::pbkdf2::derive(
                 ring::pbkdf2::PBKDF2_HMAC_SHA256,
@@ -241,13 +251,15 @@ fn export_key(
         }
         Some(1) => {
             let memory = num("kdfMemory").ok_or_else(|| malformed("its Argon2 has no memory"))?;
-            let lanes = num("kdfParallelism")
-                .ok_or_else(|| malformed("its Argon2 has no parallelism"))?;
+            let lanes =
+                num("kdfParallelism").ok_or_else(|| malformed("its Argon2 has no parallelism"))?;
             if !ARGON2_ITERATIONS.contains(&iterations)
                 || !ARGON2_MEMORY_MIB.contains(&memory)
                 || !ARGON2_PARALLELISM.contains(&lanes)
             {
-                return Err(malformed("its Argon2 settings are outside Bitwarden's bounds"));
+                return Err(malformed(
+                    "its Argon2 settings are outside Bitwarden's bounds",
+                ));
             }
             let params = argon2::Params::new(
                 (memory * 1024) as u32,
@@ -256,7 +268,8 @@ fn export_key(
                 Some(32),
             )
             .map_err(|_| malformed("its Argon2 settings can't be used"))?;
-            let argon = argon2::Argon2::new(argon2::Algorithm::Argon2id, argon2::Version::V0x13, params);
+            let argon =
+                argon2::Argon2::new(argon2::Algorithm::Argon2id, argon2::Version::V0x13, params);
             let salt = crate::wire::sha256(salt.as_bytes());
             argon
                 .hash_password_into(password.as_bytes(), &salt, master.as_mut())
@@ -287,7 +300,9 @@ pub(super) fn decrypt(enc: &str, key: &[u8; 64]) -> Result<Zeroizing<Vec<u8>>, I
     let (Some(iv), Some(ct), Some(mac), None) =
         (parts.next(), parts.next(), parts.next(), parts.next())
     else {
-        return Err(malformed("an encrypted field has the wrong number of parts"));
+        return Err(malformed(
+            "an encrypted field has the wrong number of parts",
+        ));
     };
     let bad = |_| malformed("an encrypted field isn't base64");
     let (iv, ct, mac) = (
@@ -409,7 +424,12 @@ pub(crate) mod tests {
                 &signed,
             );
             let s = base64::engine::general_purpose::STANDARD;
-            format!("2.{}|{}|{}", s.encode(iv), s.encode(ct), s.encode(mac.as_ref()))
+            format!(
+                "2.{}|{}|{}",
+                s.encode(iv),
+                s.encode(ct),
+                s.encode(mac.as_ref())
+            )
         };
         json!({
             "encrypted": true, "passwordProtected": true, "salt": salt, "kdfType": 0,
@@ -427,7 +447,10 @@ pub(crate) mod tests {
         assert_eq!(got.passwords.len(), 1);
         let p = &got.passwords[0];
         assert_eq!(p.origin, "https://www.example.com");
-        assert_eq!((p.username.as_str(), p.password.as_str()), ("alice", pw.as_str()));
+        assert_eq!(
+            (p.username.as_str(), p.password.as_str()),
+            ("alice", pw.as_str())
+        );
         assert_eq!(got.passkeys.len(), 2);
         let k = &got.passkeys[0];
         assert_eq!(k.rp_id, "example.com");
@@ -450,7 +473,10 @@ pub(crate) mod tests {
         let file = protect(&export(&pw, &key), &file_pw).to_string();
         let read = |p: Option<&str>| super::super::read(file.as_bytes(), p);
         assert_eq!(read(None).unwrap_err(), ImportError::NeedsPassword);
-        assert_eq!(read(Some("not it")).unwrap_err(), ImportError::WrongPassword);
+        assert_eq!(
+            read(Some("not it")).unwrap_err(),
+            ImportError::WrongPassword
+        );
         let got = read(Some(&file_pw)).unwrap();
         assert_eq!(got.passwords[0].password.as_str(), pw);
         assert_eq!(got.passkeys.len(), 2);
@@ -502,7 +528,8 @@ pub(crate) mod tests {
 
     #[test]
     fn account_restricted_and_foreign_json_say_what_they_are() {
-        let restricted = json!({"encrypted": true, "encKeyValidation_DO_NOT_EDIT": "2.a|b|c", "items": []});
+        let restricted =
+            json!({"encrypted": true, "encKeyValidation_DO_NOT_EDIT": "2.a|b|c", "items": []});
         assert_eq!(
             super::super::read(restricted.to_string().as_bytes(), None).unwrap_err(),
             ImportError::AccountRestricted

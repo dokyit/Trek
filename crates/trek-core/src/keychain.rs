@@ -23,6 +23,11 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 /// The service every Trek secret is saved under.
 pub const SERVICE: &str = "dev.trek.Trek";
 
+/// The account for the key the Browser's saved passwords are sealed under (`trek_passkeys::vault`).
+/// Here rather than there so a reset can name it on every platform: the vault is the Mac's alone,
+/// and removing an account nothing wrote does nothing.
+pub const BROWSER_PASSWORDS_KEY: &str = "browser passwords key";
+
 /// How many names one secret may take: its own, then `name (2)` … for each locked item in the way.
 const SLOTS: usize = 8;
 

@@ -130,7 +130,13 @@ pub enum Skip {
 
 impl Skip {
     pub fn words(self, n: usize) -> String {
-        let s = |one: &str, many: &str| if n == 1 { one.to_string() } else { many.to_string() };
+        let s = |one: &str, many: &str| {
+            if n == 1 {
+                one.to_string()
+            } else {
+                many.to_string()
+            }
+        };
         match self {
             Skip::NotAWebsite => format!("{n} {} no website address", s("had", "had")),
             Skip::NoPassword => format!("{n} {} no password", s("had", "had")),
@@ -178,7 +184,10 @@ impl Imported {
         let Some(origin) = web_origin(url) else {
             return self.skip(Skip::NotAWebsite);
         };
-        if [url, username, password, title].iter().any(|v| v.len() > MAX_VALUE) {
+        if [url, username, password, title]
+            .iter()
+            .any(|v| v.len() > MAX_VALUE)
+        {
             return self.skip(Skip::TooLong);
         }
         if self.full() {
@@ -280,9 +289,17 @@ pub fn web_origin(url: &str) -> Option<String> {
     host_ok.then(|| origin.serialize())
 }
 
-/// A name as one line: control characters and runs of white space become one space.
-fn one_line(text: &str) -> String {
-    clip(text, MAX_VALUE)
+/// A name as one line: control characters and runs of white space become one space, and
+/// what draws nothing but can reorder or hide text (bidirectional overrides, zero-width
+/// characters) goes.
+pub fn one_line(text: &str) -> String {
+    let visible: String = clip(text, MAX_VALUE)
+        .chars()
+        .filter(
+            |c| !matches!(*c as u32, 0x200B..=0x200F | 0x202A..=0x202E | 0x2060..=0x2069 | 0xFEFF),
+        )
+        .collect();
+    visible
         .split(|c: char| c.is_whitespace() || c.is_control())
         .filter(|w| !w.is_empty())
         .collect::<Vec<_>>()
@@ -346,8 +363,14 @@ pub(crate) mod tests {
 
     #[test]
     fn unknown_and_oversized_files_are_refused_before_parsing() {
-        assert_eq!(read(b"\x00\x01\x02", None).unwrap_err(), ImportError::Unrecognized);
-        assert_eq!(read(b"just,some,text\n1,2,3", None).unwrap_err(), ImportError::Unrecognized);
+        assert_eq!(
+            read(b"\x00\x01\x02", None).unwrap_err(),
+            ImportError::Unrecognized
+        );
+        assert_eq!(
+            read(b"just,some,text\n1,2,3", None).unwrap_err(),
+            ImportError::Unrecognized
+        );
         // (a file over MAX_FILE is refused by its length alone: checked without allocating it
         // in `the_size_limit_is_checked_first` in the app, which reads the file's length first)
     }

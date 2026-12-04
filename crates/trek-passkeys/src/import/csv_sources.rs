@@ -52,11 +52,26 @@ fn columns(header: &[String]) -> Option<(Columns, Source)> {
     let cols = Columns {
         url: find(
             header,
-            &["url", "login_uri", "website", "uri", "login url", "web site", "address"],
+            &[
+                "url",
+                "login_uri",
+                "website",
+                "uri",
+                "login url",
+                "web site",
+                "address",
+            ],
         )?,
         username: find(
             header,
-            &["username", "login_username", "user name", "login", "email", "user"],
+            &[
+                "username",
+                "login_username",
+                "user name",
+                "login",
+                "email",
+                "user",
+            ],
         )?,
         password: find(header, &["password", "login_password"])?,
         title: find(header, &["title", "name"]),
@@ -86,7 +101,10 @@ pub(super) fn read(bytes: &[u8]) -> Result<Imported, ImportError> {
     for row in rows {
         let at = |i: usize| row.get(i).unwrap_or(&empty).as_str();
         let maybe = |i: Option<usize>| i.map_or("", at);
-        if cols.kind.is_some_and(|k| !at(k).eq_ignore_ascii_case("login")) {
+        if cols
+            .kind
+            .is_some_and(|k| !at(k).eq_ignore_ascii_case("login"))
+        {
             out.skip(Skip::NoPassword);
             continue;
         }
@@ -125,27 +143,39 @@ mod tests {
         let pw = fake_secret("pw");
         let cases = [
             (
-                format!("Title,URL,Username,Password,Notes,OTPAuth\nExample,https://example.com/login,alice,{pw},a note,\n"),
+                format!(
+                    "Title,URL,Username,Password,Notes,OTPAuth\nExample,https://example.com/login,alice,{pw},a note,\n"
+                ),
                 Source::ApplePasswords,
             ),
             (
-                format!("name,url,username,password,note\nexample.com,https://example.com/,alice,{pw},\n"),
+                format!(
+                    "name,url,username,password,note\nexample.com,https://example.com/,alice,{pw},\n"
+                ),
                 Source::Chromium,
             ),
             (
-                format!("name,url,username,password\nexample.com,https://example.com/,alice,{pw}\n"),
+                format!(
+                    "name,url,username,password\nexample.com,https://example.com/,alice,{pw}\n"
+                ),
                 Source::Chromium,
             ),
             (
-                format!("url,username,password,httpRealm,formActionOrigin,guid,timeCreated,timeLastUsed,timePasswordChanged\nhttps://example.com,alice,{pw},,https://example.com,{{x}},1,1,1\n"),
+                format!(
+                    "url,username,password,httpRealm,formActionOrigin,guid,timeCreated,timeLastUsed,timePasswordChanged\nhttps://example.com,alice,{pw},,https://example.com,{{x}},1,1,1\n"
+                ),
                 Source::Firefox,
             ),
             (
-                format!("Title,Website,Username,Password,One-time password,Favorite,Archived,Tags,Notes\nExample,https://example.com,alice,{pw},,false,false,,\n"),
+                format!(
+                    "Title,Website,Username,Password,One-time password,Favorite,Archived,Tags,Notes\nExample,https://example.com,alice,{pw},,false,false,,\n"
+                ),
                 Source::OnePassword,
             ),
             (
-                format!("folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\n,0,login,Example,,,0,\"https://example.com\nhttps://other.example\",alice,{pw},\n"),
+                format!(
+                    "folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\n,0,login,Example,,,0,\"https://example.com\nhttps://other.example\",alice,{pw},\n"
+                ),
                 Source::Bitwarden,
             ),
             (
