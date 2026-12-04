@@ -27,6 +27,7 @@ pub mod http;
 pub mod manus;
 pub mod mausbot;
 pub mod memory;
+pub mod partner;
 pub mod responses;
 pub mod schedule;
 pub mod store;
@@ -108,6 +109,16 @@ pub const ROLES: &[Role] = &[
         name: "Maple",
         pal: 8,
         instructions: "Each morning, list what needs the user across their projects, most urgent first, with the thread or pull request for each.",
+    },
+    Role {
+        key: partner::KEY,
+        title: "Study partner",
+        blurb: "Tutors you as Study does, from your phone too.",
+        name: "Sage",
+        pal: 1,
+        // Written when it's picked: they name where the guide and the study folder are
+        // (`partner::instructions`).
+        instructions: "",
     },
     Role {
         key: "own",

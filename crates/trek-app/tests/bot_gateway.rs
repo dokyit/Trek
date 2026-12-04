@@ -603,6 +603,110 @@ fn removing_the_answering_bot_hands_its_chats_back_to_the_user() {
     });
 }
 
+/// New bot › Study partner: a Trek bot that follows the study guide in the study folder, with
+/// its daily review nudge. From Telegram, its conversations are study sessions, and a card it
+/// writes arrives as plain lettered text.
+#[test]
+fn a_study_partner_tutors_from_the_phone_in_the_study_folder() {
+    use gpui_kit::test::TestWindowExt as _;
+    use trek_app::workspace::Route;
+    use trek_core::{skills, study};
+    run(async |cx| {
+        let trek = open(cx);
+        trek.update(cx, |ws, cx| ws.navigate(Route::Bots, cx));
+        trek.render(cx);
+        trek.click(cx, "bots-empty-add");
+        trek.click(cx, "hire-role-study");
+        // The form is under the roles.
+        trek.window(cx, |window, cx| {
+            window.scroll(
+                "bots-hire",
+                gpui_kit::ScrollDelta::Pixels(gpui_kit::point(
+                    gpui_kit::px(0.),
+                    gpui_kit::px(-3000.),
+                )),
+                cx,
+            )
+        });
+        trek.render(cx);
+        assert!(trek.visible(cx, "hire-folder"), "it says where it works");
+        trek.click(cx, "hire-go");
+        let dir = study::dir();
+        let guide = skills::shipped(skills::STUDY).expect("the study guide");
+        let (sage, made) = trek.read(cx, |ws, _| {
+            let b = ws
+                .bots
+                .bots
+                .iter()
+                .find(|b| b.platform == Platform::Trek)
+                .expect("the study partner");
+            (b.id.clone(), b.trek.clone().unwrap())
+        });
+        assert_eq!(made.role, "Study partner");
+        assert_eq!(made.project.as_deref(), Some(dir.as_path()));
+        assert!(
+            made.instructions.contains(&guide.display().to_string()),
+            "{}",
+            made.instructions
+        );
+        assert!(made.instructions.contains("one question at a time"));
+        assert_eq!(made.schedule, Some(bots::partner::NUDGE));
+        assert_eq!(made.routine, bots::partner::ROUTINE);
+
+        // Telegram, connected after it: the partner answers there.
+        let tg = fake::Telegram::default();
+        let helper = trek.update(cx, |ws, cx| {
+            ws.bots_stand_in(Platform::Telegram, tg.arc());
+            let remote = bots::Remote {
+                id: fake::BOT_ID.to_string(),
+                name: "Trek Helper".into(),
+                detail: "@trek_helper_bot".into(),
+                conversation: None,
+            };
+            ws.bot_add(
+                Platform::Telegram,
+                &fake::telegram_token(),
+                None,
+                Some(remote),
+                "",
+                None,
+                cx,
+            )
+            .expect("a Telegram bot")
+        });
+        let s = Setup {
+            tg,
+            helper,
+            quill: sage,
+        };
+        pair(&trek, cx, &s).await;
+        s.tg.says(
+            TOBY,
+            "Toby",
+            "mock:say Next one:\\n```trek-study\\n{\"step\": \"Step 1 of 3\", \"prompt\": \"Which is prime?\", \"options\": [\"4\", \"7\"]}\\n```",
+        );
+        said(&trek, cx, &s, "Which is prime?").await;
+        let answer = s.tg.last().unwrap();
+        assert!(!answer.text.contains("trek-study"), "{answer:?}");
+        assert!(
+            answer.text.contains("A. 4") && answer.text.contains("B. 7"),
+            "{answer:?}"
+        );
+
+        // Its thread is a study session: in the study folder, in no project, and recorded.
+        let thread = thread(&trek, cx, &s).expect("the chat's thread");
+        let t = trek.read(cx, |ws, _| ws.thread(&thread).cloned()).unwrap();
+        assert_eq!(t.cwd.as_deref(), Some(dir.as_path()));
+        assert!(t.project_id.is_none());
+        assert!(study::sessions(&dir).iter().any(|x| x.thread == thread));
+        let first = trek.items(cx, &thread);
+        assert!(
+            matches!(&first[0], Item::User { text, .. } if text.contains(&guide.display().to_string())),
+            "the first message carries the guide"
+        );
+    });
+}
+
 /// A MausBot bot on this computer, through the workspace: the message goes, Trek reads again
 /// soon while MausBot works and the answer shows; Pause presses Stop in MausBot; and a message
 /// MausBot won't take comes back to the composer instead of being lost.

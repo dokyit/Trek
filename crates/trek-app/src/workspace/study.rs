@@ -15,6 +15,8 @@ pub struct StudyDraft {
     pub kind: Kind,
     /// Files in `sources/` ticked for the next session.
     pub picked: Vec<PathBuf>,
+    /// How the next session of each kind is set up (a quiz's length, a lesson's medium…).
+    pub options: study::Options,
 }
 
 impl Workspace {
@@ -23,15 +25,23 @@ impl Workspace {
         *scope == Scope::Main && self.route == Route::Study
     }
 
-    /// The thread in `scope` is a study session: it works in the study folder. Its composer is
-    /// for thinking out loud, not for a project's branch, changes or plan mode.
+    /// The thread in `scope` is a study session: it works in a learner's study folder. Its
+    /// composer is for thinking out loud, not for a project's branch, changes or plan mode.
     pub fn is_study_session_in(&self, scope: &Scope) -> bool {
         self.thread_in(scope)
             .and_then(|t| t.cwd.as_deref())
-            .is_some_and(|cwd| cwd == study::dir())
+            .is_some_and(is_study_folder)
     }
 
-    /// Learn or Practice, for the next session the Study screen's composer starts.
+    /// How the next session of `kind` is set up, changed by the composer's options row.
+    pub fn set_study_options(&mut self, options: study::Options, cx: &mut Context<Self>) {
+        if self.study.options != options {
+            self.study.options = options;
+            cx.notify();
+        }
+    }
+
+    /// The kind of session the Study screen's composer starts next.
     pub fn set_study_kind(&mut self, kind: Kind, cx: &mut Context<Self>) {
         if self.study.kind != kind {
             self.study.kind = kind;
@@ -83,6 +93,12 @@ impl Workspace {
         crate::privacy::count_action(match kind {
             Kind::Learn => "study-learn",
             Kind::Practice => "study-practice",
+            Kind::Quiz => "study-quiz",
+            Kind::Solve => "study-solve",
+            Kind::Research => "study-research",
+            Kind::Read => "study-read",
+            Kind::Book => "study-book",
+            Kind::Lesson => "study-lesson",
         });
         let dir = study::dir();
         // What was typed goes back to the composer when the session can't start.
@@ -181,7 +197,8 @@ impl Workspace {
         } else {
             text.clone()
         };
-        let first = study::prompt(kind, &guide, &dir, &asked, map.as_deref(), &with);
+        let options = self.study.options.clone();
+        let first = study::prompt(kind, &guide, &dir, &asked, map.as_deref(), &with, &options);
         let title = study::title(kind, &topic);
         let prefs = self.study_prefs();
         let folder = dir.clone();
@@ -220,6 +237,85 @@ impl Workspace {
         self.send_to(&id, first, images, cx);
     }
 
+    /// The study folder thread `id` works in, when it's a study session.
+    pub fn study_folder_of(&self, id: &str) -> Option<PathBuf> {
+        self.thread(id)
+            .and_then(|t| t.cwd.clone())
+            .filter(|c| is_study_folder(c))
+    }
+
+    /// A message going to study session `id`: when it's a card's answer the card graded wrong
+    /// against its committed key, the question goes in the learner's bank to come back in Review.
+    pub(super) fn study_message_sent(&mut self, id: &str, text: &str) {
+        let Some(dir) = self.study_folder_of(id) else {
+            return;
+        };
+        let Some(sent) = study::submission(text) else {
+            return;
+        };
+        if sent.result() != Some(false) {
+            return;
+        }
+        let Some(question) = self.last_answer(id).and_then(|a| study::last_question(&a)) else {
+            return;
+        };
+        let topic = study::sessions(&dir)
+            .into_iter()
+            .find(|s| s.thread == id)
+            .map(|s| s.topic)
+            .unwrap_or_default();
+        if let Err(e) = study::review::record_miss(&dir, id, &topic, question.to_json(), now_ms()) {
+            tracing::warn!("couldn't keep a missed question: {e}");
+        }
+    }
+
+    /// Ask `question` on the side of study session `id`: a side chat beside it, in the learner's
+    /// folder, told the session's question is still open, shown in the tools panel. Whether it
+    /// started.
+    pub fn study_aside(&mut self, id: &str, question: &str, cx: &mut Context<Self>) -> bool {
+        if self.study_folder_of(id).is_none() {
+            return false;
+        }
+        let text = format!("{}{question}", study::ASIDE_HEAD);
+        let Some(side) = self.start_side_chat_beside(id, text, vec![], cx) else {
+            return false;
+        };
+        crate::privacy::count_action("study-aside");
+        self.side_chat.show(&side);
+        cx.emit(WorkspaceEvent::OpenTool(super::PanelTool::SideChat));
+        true
+    }
+
+    /// Keep `text` (an answer in study session `id`) in the learner's notebook, and say so.
+    pub fn save_to_notebook(&mut self, id: &str, text: &str, cx: &mut Context<Self>) {
+        let dir = self.study_folder_of(id).unwrap_or_else(study::dir);
+        let topic = study::sessions(&dir)
+            .into_iter()
+            .find(|s| s.thread == id)
+            .map(|s| s.topic);
+        let title = notebook_title(text, topic.as_deref());
+        let saved = study::ensure(&dir).and_then(|_| {
+            study::notebook::save(
+                &dir,
+                study::notebook::EntryKind::Saved,
+                &title,
+                Some(id),
+                topic.as_deref(),
+                text,
+                now_ms(),
+            )
+        });
+        crate::privacy::count_action("study-save-notebook");
+        let message = match saved {
+            Ok(_) => format!("Saved to your notebook: {title}"),
+            Err(e) => format!("Couldn't save it to the notebook: {e}"),
+        };
+        cx.emit(WorkspaceEvent::Toast {
+            message,
+            undo: None,
+        });
+    }
+
     /// Whether a session can start: the agent it would use is signed in and can work with files.
     /// With none (nothing signed in, or only providers that run no tools), Study says so instead.
     pub fn study_agent_ready(&self) -> bool {
@@ -256,8 +352,79 @@ impl Workspace {
     }
 }
 
+/// Whether `dir` is a study folder: the first learner's or another's inside it.
+pub fn is_study_folder(dir: &std::path::Path) -> bool {
+    study::learners::is_within(&study::root(), dir)
+}
+
 /// Whether `agent` can work with the learner's folder: a provider that runs no tools can't (the
 /// mock stands in for a real agent in tests).
 fn study_agent_works(agent: &AgentId) -> bool {
     !matches!(agent, AgentId::Direct(p) if !trek_core::catalog::is_mock(p))
+}
+
+/// A notebook entry's title for an answer: its first heading, else its first line (cut at a
+/// sentence or 72 characters), else the session's topic.
+fn notebook_title(text: &str, topic: Option<&str>) -> String {
+    // The prose: lines outside code and Trek's blocks.
+    let mut fenced = false;
+    let prose: Vec<&str> = text
+        .lines()
+        .map(str::trim)
+        .filter(|l| {
+            if l.starts_with("```") || l.starts_with("~~~") {
+                fenced = !fenced;
+                return false;
+            }
+            !fenced && !l.is_empty()
+        })
+        .collect();
+    let lines = || prose.iter().copied();
+    let heading = lines().find_map(|l| {
+        l.strip_prefix('#')
+            .map(|h| h.trim_start_matches('#').trim())
+    });
+    let line = heading.or_else(|| lines().next()).unwrap_or("");
+    let line = line
+        .split(". ")
+        .next()
+        .unwrap_or(line)
+        .trim_end_matches('.');
+    let mut title: String = line
+        .chars()
+        .filter(|c| !matches!(c, '*' | '_' | '`'))
+        .take(72)
+        .collect();
+    if line.chars().count() > 72 {
+        title.push('…');
+    }
+    if title.trim().is_empty() {
+        topic.unwrap_or("Saved answer").to_string()
+    } else {
+        title.trim().to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::notebook_title;
+
+    #[test]
+    fn a_saved_answer_is_titled_by_its_heading_or_first_sentence() {
+        assert_eq!(
+            notebook_title("## Eigenvalues\nThey scale.", None),
+            "Eigenvalues"
+        );
+        assert_eq!(
+            notebook_title(
+                "**Softmax** makes weights positive. Then it normalises.",
+                None
+            ),
+            "Softmax makes weights positive"
+        );
+        assert_eq!(
+            notebook_title("```trek-viz\n{}\n```", Some("Graphs")),
+            "Graphs"
+        );
+    }
 }

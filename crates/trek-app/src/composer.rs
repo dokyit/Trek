@@ -2160,6 +2160,29 @@ impl Composer {
     }
 
     #[cfg(any(test, feature = "test-support", feature = "shots"))]
+    /// Send what's typed as an aside: to a side chat beside this study session, open in the
+    /// tools panel, so the session's question stays unanswered.
+    fn send_aside(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.text(cx).trim().to_string();
+        let Some(thread) = self
+            .workspace
+            .read(cx)
+            .thread_id_in(&self.scope)
+            .map(str::to_string)
+        else {
+            return;
+        };
+        if text.is_empty() {
+            return;
+        }
+        let started = self
+            .workspace
+            .update(cx, |ws, cx| ws.study_aside(&thread, &text, cx));
+        if started {
+            self.set_text("", window, cx);
+        }
+    }
+
     pub fn set_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.input.update(cx, |s, cx| s.set_value(text, window, cx));
     }
@@ -3100,16 +3123,24 @@ impl Composer {
         let ws = self.workspace.clone();
         let me = cx.entity().downgrade();
         let kind = ws.read(cx).study.kind;
-        h_flex()
+        let refocus: crate::study::Refocus = {
+            let me = me.clone();
+            std::rc::Rc::new(move |window, cx| {
+                let _ = me.update(cx, |c, cx| c.focus(window, cx));
+            })
+        };
+        let options = crate::study::options_row(&ws, kind, refocus, cx);
+        v_flex()
             .px(px(look::PAD))
             .pt(px(look::PAD - 1.))
+            .gap(px(8.))
             .child(
                 div()
                     .id("study-kind-tip")
-                    .tip("Learn finds what you already know and teaches the rest step by step. Practice sets problems that adapt to your working.",)
+                    .tip(kind.blurb())
                     .child(ui::segmented(
                         "study-kind",
-                        vec![(Kind::Learn, "Learn"), (Kind::Practice, "Practice")],
+                        Kind::ALL.iter().map(|k| (*k, k.label())).collect(),
                         kind,
                         move |k, window, cx| {
                             ws.update(cx, |ws, cx| ws.set_study_kind(k, cx));
@@ -3118,6 +3149,7 @@ impl Composer {
                         cx,
                     )),
             )
+            .children(options)
             .into_any_element()
     }
 
@@ -5347,6 +5379,16 @@ impl Render for Composer {
                                 cx.listener(move |this, _, _, cx| pickers::update_prefs(this, cx, |p| p.plan = !p.plan && !unavailable))
                             }),
                     ))
+                    // In a study session: a side question, asked in a side chat beside it, that
+                    // can't give away the answer the session is waiting for.
+                    .when(session && !empty, |el| el.child(
+                        Pill::new("study-aside")
+                            .chip()
+                            .tooltip("Ask this on the side: a side chat answers it without giving away the question you're on")
+                            .child(Icon::new(crate::assets::Lucide::MessageSquare).size(px(look::ICON)).text_color(theme.muted_foreground))
+                            .when(!narrow, |p| p.child("Aside"))
+                            .on_click(cx.listener(|this, _, window, cx| this.send_aside(window, cx))),
+                    ))
                     .children(plugin_actions)
                     .child(div().flex_1().min_w(px(4.)))
                     .when_some(
@@ -5694,14 +5736,12 @@ enum Prompt {
 /// goes), where a message sent now goes. On Study, what to learn or practise (the row under the
 /// card adds material and voice); in a session, that the learner's thinking is what helps.
 fn placeholder(running: Option<FollowUp>, prompt: Prompt) -> std::borrow::Cow<'static, str> {
-    use trek_core::study::Kind;
+    if running.is_none()
+        && let Prompt::Study(kind) = prompt
+    {
+        return kind.placeholder().into();
+    }
     match running {
-        None if prompt == Prompt::Study(Kind::Learn) => {
-            "What do you want to learn? It starts from what you already know".into()
-        }
-        None if prompt == Prompt::Study(Kind::Practice) => {
-            "What do you want to practise? Problems adapt to your working".into()
-        }
         None if prompt == Prompt::Session => {
             "Think out loud, ask a question, or say you're stuck".into()
         }

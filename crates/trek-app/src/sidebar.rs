@@ -243,7 +243,7 @@ impl Sidebar {
             ghosts: vec![],
             last_rows: HashMap::new(),
             was_searching: false,
-            study_dir: trek_core::study::dir(),
+            study_dir: trek_core::study::root(),
             _subscriptions: subscriptions,
         };
         this.sync_clock(cx);
@@ -527,7 +527,10 @@ impl Sidebar {
             this.workspace
                 .update(cx, |ws, cx| ws.navigate(Route::Notes, cx))
         }));
-        let at_study = self.workspace.read(cx).route == Route::Study;
+        let at_study = matches!(
+            self.workspace.read(cx).route,
+            Route::Study | Route::StudyPage(_)
+        );
         let study = ui::nav_row(
             "open-study",
             Icon::new(crate::assets::Lucide::GraduationCap),

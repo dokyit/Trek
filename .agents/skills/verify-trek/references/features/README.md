@@ -9,7 +9,7 @@ Start the isolated app before using a CLI route. Each page below describes the u
 - [Thread history and inbox](thread-history-and-inbox.md) — search, pin, snooze, rename, settle, retry, rewind, fork, detach, and reopen work.
 - [Projects and worktrees](projects-and-worktrees.md) — organize folders, set project defaults and actions, and isolate work in Git worktrees.
 - [Basecamp and Notes](basecamp-and-notes.md) — review recent work and keep persistent Markdown notes, with pictures.
-- [Study](study.md) — learn anything with an agent as a tutor (probe, plan, teach one step at a time, adaptive practice) and keep concept maps of what was learned across sessions.
+- [Study](study.md) — learn anything with an agent as a tutor: eight kinds of session (Learn, Practice, Quiz, Solve, Research, Read, Book, Lesson), cards graded against committed keys, concept maps drawn as pictures, spaced-repetition Review, notebook, books, plan and calendar, progress, several learners. What came from LearnHarness and DeepTutor: [study-references.md](study-references.md).
 - [Bots](bots.md) — add bots from Telegram, Manus, OpenAI, xAI, Grok Bot routines and any OpenAI-compatible endpoint, or make Trek's own; message, configure, pause, run and schedule them, with what a platform can't do shown as unavailable.
 - [Consulting, delegation, started threads and handoffs](consulting-and-delegation.md) — ask other agents to advise, discuss, or implement as child threads; let an agent start threads of the user's own or hand its work to a fresh thread; Google's agents on a personal plan are kept to threads the user drives.
 - [Inline visualizations](inline-visualizations.md) — render safe, themed charts, heatmaps, treemaps, and UI treatment previews inside an agent answer.
