@@ -1047,3 +1047,177 @@ fn a_thread_follows_a_few_cards_at_most() {
         assert_eq!(watching, trek_app::workspace::PR_WATCHERS);
     });
 }
+
+/// A card in a narrow column (a split's pane, a small window): the lines changed stay whole and
+/// inside the card, under the badge if need be; the branch names and the commit count give way.
+#[test]
+fn a_narrow_cards_lines_changed_stay_whole() {
+    use gpui_kit::{px, size};
+    run(async |cx| {
+        let trek = open(cx);
+        let gh = FakeGh::new("narrow");
+        let commit = serde_json::json!({"messageHeadline": "A step", "oid": "11de3be"});
+        let view = serde_json::json!({
+            "number": 43, "title": "Refresh sessions in the auth middleware",
+            "url": "https://github.com/acme/web/pull/43",
+            "state": "OPEN", "mergeable": "MERGEABLE",
+            "headRefName": "feat/refresh-sessions-in-the-middleware",
+            "baseRefName": "main", "headRefOid": "11de3be", "additions": 94, "deletions": 6,
+            "statusCheckRollup": [], "commits": [commit.clone(), commit.clone(), commit],
+        });
+        std::fs::write(gh.dir.join("view.json"), view.to_string()).unwrap();
+        let id = trek.quiet_thread(cx);
+        let path = gh.path();
+        trek.update(cx, |ws, cx| {
+            ws.pr_checks.set_gh_path(Some(path));
+            ws.apply_events(
+                &id,
+                vec![
+                    tool("toolu_narrow", "gh pr checks 43"),
+                    finished("toolu_narrow", CHECKS_43),
+                ],
+                cx,
+            )
+        });
+        let_watchers_look(cx);
+        let card = cards(&trek, cx, &id).remove(0).1;
+        assert_eq!((card.added, card.removed), (Some(94), Some(6)), "{card:?}");
+        let drawn = |trek: &common::Trek, cx: &mut gpui_kit::TestAppContext, name: &'static str| {
+            trek.render(cx);
+            (0..20u64).find_map(|ix| trek.bounds(cx, (name, ix)))
+        };
+        let wide = drawn(&trek, cx, "pr-stats").expect("the lines changed");
+        for width in [760., 640.] {
+            cx.simulate_window_resize(trek.window, size(px(width), px(700.)));
+            trek.render(cx);
+            let head = drawn(&trek, cx, "pr-head").expect("the card's header");
+            let stats = drawn(&trek, cx, "pr-stats").expect("the lines changed");
+            assert_eq!(stats.size.width, wide.size.width, "cut short at {width}");
+            assert!(
+                stats.right() <= head.right() - px(15.),
+                "past the card's edge at {width}: {stats:?} in {head:?}"
+            );
+            // What gives way is never drawn over them.
+            if let Some(commits) = drawn(&trek, cx, "pr-commits") {
+                assert!(commits.right() <= stats.left(), "{commits:?} {stats:?}");
+            }
+        }
+    });
+}
+
+/// The card's Merge asks the `gh` its looks ask (a made-up one here, as in the isolated app,
+/// where there is no other): the card ends merged, its branch deleted.
+#[test]
+fn merge_asks_the_gh_the_card_looks_with() {
+    run(async |cx| {
+        let trek = open(cx);
+        let gh = FakeGh::new("merge");
+        let id = trek.quiet_thread(cx);
+        let path = gh.path();
+        trek.update(cx, |ws, cx| {
+            ws.pr_checks.set_gh_path(Some(path));
+            ws.apply_events(
+                &id,
+                vec![
+                    tool("toolu_merge", "gh pr checks 43"),
+                    finished("toolu_merge", CHECKS_43),
+                ],
+                cx,
+            )
+        });
+        let_watchers_look(cx);
+        let (row, card) = cards(&trek, cx, &id).remove(0);
+        assert_eq!(card.phase, Phase::Ready, "{card:?}");
+        assert_eq!(gh.calls("pr merge"), 0);
+        // GitHub has it merged once asked.
+        gh.pr(43, "MERGED");
+        trek.update(cx, |ws, cx| ws.pr_merge(&id, &row, cx));
+        let_watchers_look(cx);
+        assert_eq!(gh.calls("--merge --delete-branch"), 1);
+        assert_eq!(gh.calls("pr merge"), 1);
+        let card = cards(&trek, cx, &id).remove(0).1;
+        assert_eq!(card.phase, Phase::Merged, "{card:?}");
+        assert!(card.branch_deleted && !card.merging, "{card:?}");
+    });
+}
+
+/// Two threads side by side, the card in the pane without the focus, the other pane's terminal
+/// open under them: one press on Merge both gives the card's pane the focus and merges. The
+/// focus moving hides the dock (it follows the focus) and the transcript, kept at its end, slides
+/// down under the pointer: moved as the button went down, the focus left the button somewhere
+/// else by the time it came up, and it took a second press.
+#[test]
+fn one_press_on_a_card_in_the_other_pane_is_enough() {
+    use gpui_kit::test::TestWindowExt as _;
+    use trek_app::workspace::split::Pane;
+    run(async |cx| {
+        let trek = open(cx);
+        let gh = FakeGh::new("beside");
+        let left = trek.quiet_thread(cx);
+        let right = trek.quiet_thread(cx);
+        let path = gh.path();
+        let long = (1..=30)
+            .map(|n| format!("Paragraph {n} of what the agent found."))
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        trek.update(cx, |ws, cx| {
+            ws.pr_checks.set_gh_path(Some(path));
+            ws.apply_events(
+                &left,
+                vec![
+                    AgentEvent::TextDelta(long),
+                    tool("toolu_beside", "gh pr checks 43"),
+                    finished("toolu_beside", CHECKS_43),
+                ],
+                cx,
+            );
+            ws.navigate(trek_app::workspace::Route::Thread(left.clone()), cx);
+            ws.open_beside(&right, cx);
+        });
+        let_watchers_look(cx);
+        trek.render(cx);
+        let focus = |trek: &common::Trek, cx: &gpui_kit::TestAppContext| {
+            trek.read(cx, |ws, _| ws.split.as_ref().expect("a split").focus)
+        };
+        assert_eq!(focus(&trek, cx), Pane::Right);
+        // The right pane's thread has its terminal open.
+        trek.window(cx, |window, cx| {
+            window.within("split-pane-right").click("open-terminal", cx)
+        });
+        trek.render(cx);
+        assert!(trek.visible(cx, "terminal-dock"));
+        assert_eq!(focus(&trek, cx), Pane::Right);
+        let (_, card) = cards(&trek, cx, &left).remove(0);
+        assert_eq!(card.phase, Phase::Ready, "{card:?}");
+        let merge = (0..20usize)
+            .map(|ix| ("pr-merge", ix))
+            .find(|&id| trek.bounds(cx, id).is_some())
+            .expect("the card's Merge");
+        let head = |trek: &common::Trek, cx: &mut gpui_kit::TestAppContext| {
+            (0..20usize)
+                .find_map(|ix| trek.bounds(cx, ("pr-head", ix)))
+                .expect("the card")
+        };
+        let pressed_at = head(&trek, cx);
+        gh.pr(43, "MERGED");
+        trek.window(cx, |window, cx| {
+            window.within("split-pane-left").click(merge, cx)
+        });
+        assert_eq!(focus(&trek, cx), Pane::Left);
+        trek.render(cx);
+        assert!(
+            !trek.visible(cx, "terminal-dock"),
+            "the dock follows the focus"
+        );
+        let_watchers_look(cx);
+        assert_eq!(gh.calls("pr merge"), 1, "the first press merged");
+        let card = cards(&trek, cx, &left).remove(0).1;
+        assert_eq!(card.phase, Phase::Merged, "{card:?}");
+        // What made it hard: the card is somewhere else once the focus has moved.
+        let now = head(&trek, cx);
+        assert_ne!(
+            now.origin.y, pressed_at.origin.y,
+            "the card didn't move: {now:?}"
+        );
+    });
+}

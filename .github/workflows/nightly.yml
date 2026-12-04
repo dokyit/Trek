@@ -1,0 +1,74 @@
+name: Nightly
+
+# Once a day: a nightly release of main, when main has app code the last nightly lacks and CI passed
+# on its head (docs/RELEASING.md, "Nightly, beta, then stable"). This job only decides, in well
+# under a minute on a Linux runner; the build is release.yml's, dispatched for
+# <next version>-nightly.<date>, with its own gate. On most days with nothing merged it stops here.
+#
+# It dispatches nothing while another release run is queued or going: a release takes two of the
+# account's five macOS runners for most of an hour, and a stable one pushes its version to main.
+# Nor when CI on main's head is still running or failed; the next day's run picks it up.
+#
+#   gh workflow run nightly.yml                     decide now, and dispatch
+#   gh workflow run nightly.yml -f dry_run=true     decide, and say what it would dispatch
+#
+# A pull request that changes what decides runs it dry, so the decision is seen before it merges.
+on:
+  schedule:
+    # 08:23 UTC: the middle of the night in the Americas, before Europe's working day is far along.
+    - cron: '23 8 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Dry run: decide, dispatch nothing'
+        required: false
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - .github/workflows/nightly.yml
+      - script/release-flow.py
+      - script/lib/release-finish.sh
+      - script/ci-gate.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
+  cancel-in-progress: false
+
+jobs:
+  nightly:
+    name: Nightly from main
+    # Not on a fork: its schedule would dispatch a release of its own.
+    if: github.repository == 'dokyit/Trek'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      # Dispatching release.yml (the one event a workflow's own token may start a run with).
+      actions: write
+      contents: read
+      # The pull request a commit came from, whose CI run may vouch for it (script/ci-gate.py).
+      pull-requests: read
+    steps:
+      # This workflow's scripts; they read origin's main and tags themselves, and fetch the two or
+      # three commits they compare.
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          fetch-depth: 2
+
+      - name: Decide, and dispatch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ github.event_name == 'pull_request' || inputs.dry_run == true }}
+        run: |
+          set -euo pipefail
+          args=(nightly)
+          if [[ $DRY_RUN == true ]]; then args+=(--dry-run); fi
+          python3 script/release-flow.py "${args[@]}" | tee "$RUNNER_TEMP/said"
+          {
+            echo "### Nightly"
+            echo
+            sed 's/^/- /' "$RUNNER_TEMP/said"
+          } >> "$GITHUB_STEP_SUMMARY"

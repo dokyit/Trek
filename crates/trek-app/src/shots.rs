@@ -370,6 +370,114 @@ fn self_contained() -> anyhow::Result<()> {
 #[cfg(windows)]
 static BANNERS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
+/// The demo's Telegram, in memory (`bots demo`).
+static TELEGRAM: Mutex<Option<trek_core::bots::fake::Telegram>> = Mutex::new(None);
+
+/// `bots tg <what>`: someone on the demo's Telegram.
+/// - `say <text>`: the paired person writes; `stranger <text>`: someone who isn't paired does.
+/// - `press <label>`: the paired person presses a button under the bot's newest message.
+/// - `file <path> [caption]`: they send a file (a picture as a photo).
+/// - `pair <name>`: someone new opens the pairing link and presses Start.
+/// - `fresh`: nobody is paired and nothing was said (the pairing card shows).
+/// - `down` / `up`: Telegram can't be reached / can again. `other` / `other off`: another program reads the bot / stops.
+/// - `dump <path>`: what the bot's chat with the paired person shows, written to a file.
+fn bots_telegram(
+    ws: &mut Workspace,
+    what: &str,
+    cx: &mut Context<Workspace>,
+) -> anyhow::Result<()> {
+    use crate::workspace::bot_gateway::DEMO_PERSON;
+    let guard = TELEGRAM.lock().unwrap();
+    let Some(tg) = guard.as_ref() else {
+        anyhow::bail!("bots tg: run `bots demo` first");
+    };
+    let (user, name) = DEMO_PERSON;
+    let bot = ws
+        .bots
+        .bots
+        .iter()
+        .find(|b| b.platform == trek_core::bots::Platform::Telegram)
+        .map(|b| b.id.clone())
+        .ok_or_else(|| anyhow::anyhow!("bots tg: no Telegram bot"))?;
+    let (verb, rest) = what.split_once(' ').unwrap_or((what, ""));
+    match verb {
+        "say" => {
+            tg.says(user, name, rest);
+        }
+        "stranger" => {
+            tg.says(7001, "Jo Park", rest);
+        }
+        "press" => {
+            tg.presses(user, name, rest)
+                .ok_or_else(|| anyhow::anyhow!("bots tg press: no button says {rest:?}"))?;
+        }
+        "file" => {
+            let (path, caption) = rest.split_once(' ').unwrap_or((rest, ""));
+            let bytes = std::fs::read(path)?;
+            let file = Path::new(path)
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_else(|| "file".into());
+            let photo = ["png", "jpg", "jpeg"]
+                .iter()
+                .any(|e| file.to_lowercase().ends_with(e));
+            tg.sends(user, name, &file, &bytes, caption, photo);
+        }
+        "pair" => {
+            let code = ws.bot_pair_code(&bot);
+            tg.says(7002, rest, &format!("/start {}", code.code));
+        }
+        "fresh" => {
+            let people: Vec<String> = ws
+                .bot(&bot)
+                .and_then(|b| b.link.as_ref())
+                .map(|l| l.people.iter().map(|p| p.user.clone()).collect())
+                .unwrap_or_default();
+            for p in people {
+                ws.bot_unpair(&bot, &p, cx);
+            }
+            ws.bot_forget_chats(&bot, cx);
+        }
+        "down" => tg.set_down(true),
+        "up" => tg.set_down(false),
+        "other" => tg.set_other_reader(rest.trim() != "off"),
+        "dump" => {
+            let lines: Vec<String> = tg
+                .showing(&user.to_string())
+                .iter()
+                .map(|o| {
+                    let mut line = format!("[{}] {}", o.id, o.text);
+                    if let Some(f) = &o.file {
+                        line.push_str(&format!("  (file: {f})"));
+                    }
+                    for row in &o.buttons {
+                        for (label, _) in row {
+                            line.push_str(&format!("  [{label}]"));
+                        }
+                    }
+                    if o.edits > 0 {
+                        line.push_str(&format!("  (changed {} times)", o.edits));
+                    }
+                    line
+                })
+                .collect();
+            std::fs::write(
+                rest,
+                format!(
+                    "{}\n\nshown as writing {} times; commands: {:?}\n",
+                    lines.join("\n"),
+                    tg.typing(),
+                    tg.commands()
+                ),
+            )?;
+        }
+        other => {
+            anyhow::bail!("bots tg {other}: say|stranger|press|file|pair|fresh|down|up|other|dump")
+        }
+    }
+    Ok(())
+}
+
 /// The tags of the banners in Windows' notification center under Trek's app id.
 #[cfg(windows)]
 fn banner_tags() -> anyhow::Result<Vec<String>> {
@@ -4787,8 +4895,55 @@ fn run(ws: &Entity<Workspace>, verb: &str, arg: &str, cx: &mut App) -> anyhow::R
             ("route", "notes") => ws.navigate(Route::Notes, cx),
             ("route", "study") => ws.navigate(Route::Study, cx),
             ("route", "bots") => ws.open_bots(cx),
-            // `bots demo`: sample bots of every kind, none with a credential; `bots pick <n>`.
-            ("bots", "demo") => ws.bots_demo(cx),
+            // `bots demo`: sample bots of every kind, none with a real credential; `bots pick
+            // <n>`. Its Telegram bot lives on a Telegram in memory, answered by Quill, with one
+            // person paired: `bots tg …` is that person (and others) on their phone.
+            ("bots", "demo") => {
+                ws.bots_demo(cx);
+                *TELEGRAM.lock().unwrap() = ws.gateway_demo(cx);
+            }
+            ("bots", n) if n.starts_with("tg ") => bots_telegram(ws, n["tg ".len()..].trim(), cx)?,
+            // `bots connect-telegram <file>`: connect a real Telegram bot whose token is the
+            // file's contents, for a check against Telegram itself. The token is never on a
+            // command line or in a log; the isolated app keeps it in memory only.
+            ("bots", n) if n.starts_with("connect-telegram ") => {
+                let path = n["connect-telegram ".len()..].trim();
+                let secret = std::fs::read_to_string(path)?.trim().to_string();
+                anyhow::ensure!(
+                    !secret.is_empty(),
+                    "bots connect-telegram: the file is empty"
+                );
+                ws.bots_ensure(cx);
+                ws.bots_stand_in_clear(trek_core::bots::Platform::Telegram);
+                let check = ws.bot_validate(
+                    trek_core::bots::Platform::Telegram,
+                    secret.clone(),
+                    None,
+                    cx,
+                );
+                cx.spawn(async move |this, cx| {
+                    let account = check.await;
+                    let _ = this.update(cx, |ws, cx| match account {
+                        Ok(account) => {
+                            for remote in account.bots {
+                                if let Err(e) = ws.bot_add(
+                                    trek_core::bots::Platform::Telegram,
+                                    &secret,
+                                    None,
+                                    Some(remote),
+                                    "",
+                                    None,
+                                    cx,
+                                ) {
+                                    tracing::warn!("bots connect-telegram: {e}");
+                                }
+                            }
+                        }
+                        Err(e) => tracing::warn!("bots connect-telegram: {e}"),
+                    });
+                })
+                .detach();
+            }
             // `bots conflict`: the bot on screen is read by something else (Telegram's 409).
             ("bots", "conflict") => {
                 if let Some(id) = ws.bots.selected.clone() {
@@ -6029,6 +6184,10 @@ fn checks_demo(ws: &Entity<Workspace>, arg: &str, cx: &mut App) -> anyhow::Resul
         "commits": [],
     });
     std::fs::write(dir.join("view.json"), view.to_string())?;
+    // What `pr view` says once the made-up `gh` has been asked to merge (the card's Merge).
+    let mut merged = view.clone();
+    merged["state"] = "MERGED".into();
+    std::fs::write(dir.join("merged.json"), merged.to_string())?;
     std::fs::write(
         dir.join("log.txt"),
         "clippy\tRun clippy\t2026-11-05T10:00:00.1234567Z ##[group]Run cargo clippy -- -D warnings\n         clippy\tRun clippy\t2026-11-05T10:00:41.1234567Z error: this `if` has identical blocks\n         clippy\tRun clippy\t2026-11-05T10:00:41.2234567Z   --> crates/auth/src/session.rs:88:5\n         clippy\tRun clippy\t2026-11-05T10:00:41.3234567Z error: could not compile `auth` (lib)\n         clippy\tRun clippy\t2026-11-05T10:00:41.4234567Z ##[error]Process completed with exit code 101.\n",
@@ -6039,12 +6198,12 @@ fn checks_demo(ws: &Entity<Workspace>, arg: &str, cx: &mut App) -> anyhow::Resul
     )?;
     let script = if cfg!(windows) {
         format!(
-            "@echo off\r\nset \"dir={}\"\r\nif exist \"%dir%\\offline\" (\r\n  echo error connecting to api.github.com 1>&2\r\n  exit /b 1\r\n)\r\nif \"%~1 %~2\"==\"pr view\" type \"%dir%\\view.json\"\r\nif \"%~1 %~2\"==\"run view\" type \"%dir%\\log.txt\"\r\nif \"%~1 %~2\"==\"api rate_limit\" type \"%dir%\\rate_limit.json\"\r\n",
+            "@echo off\r\nset \"dir={}\"\r\nif exist \"%dir%\\offline\" (\r\n  echo error connecting to api.github.com 1>&2\r\n  exit /b 1\r\n)\r\nif \"%~1 %~2\"==\"pr view\" type \"%dir%\\view.json\"\r\nif \"%~1 %~2\"==\"run view\" type \"%dir%\\log.txt\"\r\nif \"%~1 %~2\"==\"api rate_limit\" type \"%dir%\\rate_limit.json\"\r\nif \"%~1 %~2\"==\"pr merge\" copy /y \"%dir%\\merged.json\" \"%dir%\\view.json\" >nul\r\n",
             dir.display()
         )
     } else {
         format!(
-            "#!/bin/sh\ndir='{}'\nif [ -e \"$dir/offline\" ]; then echo 'error connecting to api.github.com' >&2; exit 1; fi\ncase \"$1 $2\" in\n  'pr view') cat \"$dir/view.json\" ;;\n  'run view') cat \"$dir/log.txt\" ;;\n  'api rate_limit') cat \"$dir/rate_limit.json\" ;;\nesac\n",
+            "#!/bin/sh\ndir='{}'\nif [ -e \"$dir/offline\" ]; then echo 'error connecting to api.github.com' >&2; exit 1; fi\ncase \"$1 $2\" in\n  'pr view') cat \"$dir/view.json\" ;;\n  'run view') cat \"$dir/log.txt\" ;;\n  'api rate_limit') cat \"$dir/rate_limit.json\" ;;\n  'pr merge') cp \"$dir/merged.json\" \"$dir/view.json\" ;;\nesac\n",
             dir.display()
         )
     };
@@ -6384,12 +6543,24 @@ fn pointer(window: &mut Window, verb: &str, id: &str, cx: &mut App) -> anyhow::R
     );
     POINTER_SCRIPTED.store(true, Ordering::Relaxed);
     window.render_frame(cx);
+    // `open-terminal in split-pane-right`: the one inside that element, for a control drawn
+    // more than once (each pane of a split has a composer of its own).
+    let (id, scope) = match id.split_once(" in ") {
+        Some((id, scope)) => (id.trim(), Some(element_id(scope.trim()))),
+        None => (id, None),
+    };
+    let inside = |s: &gpui_kit::test::ElementSnapshot| {
+        scope.as_ref().is_none_or(|scope| {
+            let path = s.path();
+            path[..path.len().saturating_sub(1)].contains(scope)
+        })
+    };
     // `tool-group#*`: the first element on screen whose id starts so, for a row whose index
     // depends on what came before it in the thread.
     let id = match id.strip_suffix('*') {
         Some(prefix) => gpui_kit::base::test_support::snapshots(window)
             .into_iter()
-            .filter(|s| s.visible())
+            .filter(|s| s.visible() && inside(s))
             .filter_map(|s| s.path().last().cloned())
             .find(|last| id_text(last).starts_with(prefix))
             .ok_or_else(|| anyhow::anyhow!("{verb}: nothing on screen starts with {prefix}"))?,
@@ -6397,25 +6568,42 @@ fn pointer(window: &mut Window, verb: &str, id: &str, cx: &mut App) -> anyhow::R
     };
     let found: Vec<_> = gpui_kit::base::test_support::snapshots(window)
         .into_iter()
-        .filter(|s| s.path().last() == Some(&id))
+        .filter(|s| s.path().last() == Some(&id) && inside(s))
         .collect();
     match found.as_slice() {
+        [] if scope.is_some() => anyhow::bail!(
+            "{verb}: nothing on screen is {} inside {}",
+            id_text(&id),
+            scope.as_ref().map(id_text).unwrap_or_default()
+        ),
         [] => anyhow::bail!("{verb}: nothing on screen is {}", id_text(&id)),
         [one] if !one.visible() => {
             anyhow::bail!("{verb}: {} is hidden or scrolled away", id_text(&id))
         }
         [_] => {}
         many => anyhow::bail!(
-            "{verb}: {} elements are {}: {:?}",
+            "{verb}: {} elements are {}; name one by an element it's inside, as `{verb} {} in \
+             split-pane-right`: {:?}",
             many.len(),
+            id_text(&id),
             id_text(&id),
             many.iter().map(|s| s.path().to_vec()).collect::<Vec<_>>()
         ),
     }
-    match verb {
-        "rclick" => window.right_click(id, cx),
-        "hover" => window.hover(id, cx),
-        _ => window.click(id, cx),
+    match scope {
+        Some(scope) => {
+            let mut within = window.within(scope);
+            match verb {
+                "rclick" => within.right_click(id, cx),
+                "hover" => within.hover(id, cx),
+                _ => within.click(id, cx),
+            }
+        }
+        None => match verb {
+            "rclick" => window.right_click(id, cx),
+            "hover" => window.hover(id, cx),
+            _ => window.click(id, cx),
+        },
     }
     Ok(())
 }

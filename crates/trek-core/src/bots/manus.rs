@@ -204,6 +204,7 @@ impl Provider for Manus {
                 .collect();
             messages.reverse();
             Ok(Poll {
+                events: vec![],
                 messages,
                 cursor: working(&v)
                     .map(|w| if w { "running".into() } else { "idle".into() })

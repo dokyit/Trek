@@ -19,6 +19,12 @@ name: Release
 # "Release v<version>" to that branch. A dry run builds and signs both halves and publishes
 # nothing: no commit, no tag, no release.
 #
+# A stable release is a beta that passed its gate, built again from the beta's own commit
+# (docs/RELEASING.md, "Nightly, beta, then stable"; `./bin/agent-cli release promote` prints the
+# lines): on main while main is still that commit, else on a branch release/v<version> made there,
+# whose version the last job brings back to main. Any other commit is refused unless
+# skip_beta_check says it can't wait.
+#
 # Secrets (Settings > Secrets and variables > Actions):
 #   TREK_MINISIGN_KEY           the whole ~/.trek-signing/minisign.key file, pasted
 #   TREK_MINISIGN_PASSWORD      that key's password, if it has one
@@ -70,6 +76,11 @@ on:
         required: false
         type: boolean
         default: false
+      skip_beta_check:
+        description: 'Stable only: release even though this commit was not tested as a beta, or its beta has not passed the gate (an emergency fix only)'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -113,13 +124,15 @@ jobs:
       contents: read
       # The pull request a commit came from (commits/<sha>/pulls), whose CI run may vouch for it.
       pull-requests: read
+      # "verify-trek" on a beta's tag: someone ran the isolated app's check on it.
+      statuses: read
     outputs:
       linux: ${{ steps.ci.outputs.linux }}
     steps:
-      # Two deep: the commit and its parent, for the bump check.
+      # Three deep: the commit, its parents (the bump check) and theirs (a merge under a bump).
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
 
       - name: CI's runs of this commit
@@ -166,7 +179,62 @@ jobs:
             verdict "CI hasn't passed on $GITHUB_SHA's parent $parent either (this commit is only the version bump). Release a commit CI passed on, or run again with skip_ci_check for an emergency fix."
           fi
           echo "Not only the v${VERSION#v} bump, so its parent's CI doesn't count: $why"
+          # Another version's "Release v…" on main, or the merge that brought one back from its
+          # release branch: the same code as the commit under it, whose CI counts
+          # (release-finish.sh settled proves it from the diff).
+          base=$(script/lib/release-finish.sh settled "$GITHUB_SHA")
+          if [[ $base != "$GITHUB_SHA" ]]; then
+            read -r others linux < <(judge "$base")
+            if [[ $others == yes ]]; then
+              echo "Released on CI's pass of $base: this commit is that one with only the version changed."
+              finish "$linux"
+            fi
+          fi
           verdict "CI hasn't passed on $GITHUB_SHA (macOS and Windows), nor on a pull request run that tested its tree. Release a commit it passed on, or run again with skip_ci_check for an emergency fix."
+
+      # A stable release is a beta that held up: the newest beta of this version was built from this
+      # commit's code, the live checks and verify-trek's check passed on it, and it has been out for
+      # its soak with no crash reports (script/release-flow.py; docs/RELEASING.md, "The beta gate").
+      # 0.4.73 to 0.4.75 went out in two days, each straight from main. A dry run says what it
+      # found and goes on; skip_beta_check is for a fix that can't wait.
+      - name: Tested in beta
+        if: inputs.channel == 'stable'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          SKIP: ${{ inputs.skip_beta_check }}
+          VERSION: ${{ inputs.version }}
+          TREK_BETA_SOAK_HOURS: ${{ vars.TREK_BETA_SOAK_HOURS }}
+          # Optional: a PostHog personal API key (phx_…) that can read the project, for the crash
+          # check. Without it the soak is the beta's age alone, and the step says so.
+          TREK_POSTHOG_PERSONAL_KEY: ${{ secrets.POSTHOG_PERSONAL_API_KEY }}
+          TREK_POSTHOG_PROJECT: ${{ vars.TREK_POSTHOG_PROJECT }}
+        run: |
+          set -uo pipefail
+          # The gate's own exit (pipefail), kept: the shell runs with -e, and a "no" is an answer here.
+          ready=0
+          TREK_GATE_LOG=0 python3 script/release-flow.py stable-ok "$GITHUB_SHA" "$VERSION" | tee "$RUNNER_TEMP/gate" || ready=$?
+          {
+            echo "### Tested in beta"
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/gate"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [[ $ready == 0 ]]; then exit 0; fi
+          if [[ $DRY_RUN == true || $SKIP == true ]]; then
+            echo "Not enforced: dry run ($DRY_RUN), skip_beta_check ($SKIP)."
+            if [[ $DRY_RUN == true ]]; then
+              # A gate that stopped before its crash check (no beta yet) hasn't tried the PostHog
+              # key: a dry run tries it on the latest stable release, so a key that doesn't work
+              # is found here and not at the promotion.
+              echo "The crash check, tried on the latest stable release:"
+              python3 script/release-flow.py crashes | tee -a "$GITHUB_STEP_SUMMARY" || true
+            fi
+            exit 0
+          fi
+          echo "::error::${VERSION#v} hasn't passed as a beta on this commit (above). Cut a beta and promote it once it has (./bin/agent-cli release beta, then release promote), or run again with skip_beta_check for an emergency fix."
+          exit 1
 
   macos:
     name: macOS app
@@ -1351,3 +1419,41 @@ jobs:
             files+=("Trek-$version-linux-$arch.AppImage" "Trek-$version-linux-$arch.AppImage.minisig" "Trek-$version-linux-$arch.tar.gz" "trek_${deb}_$debarch.deb" "Trek-$version-linux-$arch.debug.tar.gz")
           done
           want "the Linux preview" "${files[@]}"
+
+  # A stable release run on a branch of its own (release/v<version>, made at the beta's commit
+  # because main had moved on: docs/RELEASING.md, "Nightly, beta, then stable") leaves
+  # "Release v<version>" and its tag off main. This brings the version to main: a fast-forward
+  # while main is still the commit the release was built from, else a merge commit that changes
+  # only the version there (script/lib/release-finish.sh back), pushed as the release commit is, by
+  # the workflow's token. Last, so a re-run of a failed job still finds its branch; the branch goes
+  # once every platform is out.
+  back:
+    name: Version back to main
+    needs: [macos, complete]
+    if: ${{ !cancelled() && inputs.channel == 'stable' && inputs.dry_run != true && needs.macos.result == 'success' && github.ref_name != github.event.repository.default_branch }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      VERSION: ${{ inputs.version }}
+      MAIN: ${{ github.event.repository.default_branch }}
+    steps:
+      # Full history: whether main has the release's commit under it. The checkout keeps its token,
+      # which pushes main.
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          fetch-depth: 0
+
+      - name: Git identity
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+
+      - name: The version, on main
+        run: |
+          set -euo pipefail
+          git fetch -q --force origin "refs/tags/v${VERSION#v}:refs/tags/v${VERSION#v}"
+          script/lib/release-finish.sh back "$VERSION" "$MAIN" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove the release branch
+        if: needs.complete.result == 'success' && startsWith(github.ref_name, 'release/')
+        run: git push origin --delete "$GITHUB_REF_NAME"

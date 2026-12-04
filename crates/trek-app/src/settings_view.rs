@@ -8,7 +8,7 @@ mod connections;
 mod keyboard;
 mod local_models;
 mod mcp_servers;
-mod mobile;
+pub(crate) mod mobile;
 mod pages;
 mod plugins;
 pub mod privacy;

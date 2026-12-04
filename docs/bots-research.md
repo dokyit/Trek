@@ -5,8 +5,8 @@ The Bots section (sidebar › Bots, under Study) holds bots from other platforms
 Each platform has one of three verdicts:
 
 - **Real API.** Trek has an adapter for it.
-- **Partial.** Trek does what the API allows and shows the rest as unavailable.
-- **No API.** Trek shows the platform as unavailable, with the reason.
+- **Partial.** Trek does what the API allows and leaves the rest out.
+- **No API.** Trek leaves the platform out. (Until December 2026 the page listed these as unavailable, with the reason; the owner asked for it to show only what works, so the reasons live here.)
 
 Screen-scraping and browser automation don't count as an API, and Trek uses neither.
 
@@ -32,16 +32,16 @@ Almost none of them has an API to message the agent. Each offers at most one way
 
 | Dictated | Most likely | Maker | Verdict | What Trek does |
 |---|---|---|---|---|
-| Grokbot | Grok Bot (the owner's Lead, Writer, Analyst, Scout, Designer) | xAI | **Partial** | Run now posts to a routine's webhook. Open in Grok Bot opens a bot's chat with the text typed in. Trek can't list bots, message them, read replies or pause. |
+| Grokbot | Grok Bot (the owner's Lead, Writer, Analyst, Scout, Designer) | xAI | **Partial** | Run now starts a routine by its webhook; what's typed in the chat starts a run with it as a note. Open in Grok Bot opens the bot's chat there. No API lists bots, reads replies or pauses. |
 | (Grok, general) | xAI API (Responses) | xAI | **Real** | A bot Trek defines: model and instructions on the user's key; xAI keeps the conversation. |
-| openai dots | OpenAI dots | OpenAI | **Partial, not built** | MCP Events needs a public HTTPS MCP server Trek doesn't run. Shown as unavailable. |
+| openai dots | OpenAI dots | OpenAI | **Partial, not built** | MCP Events needs a public HTTPS MCP server Trek doesn't run. Left out. |
 | (OpenAI, general) | Responses API | OpenAI | **Real** | Same adapter as xAI. The Assistants API shut down on 2026-08-26. |
-| muse version | Meta Muse (the agent) | Meta | **No API** | Shown as unavailable. Its Muse Spark models are on Meta's Model API, which Trek reaches through Custom. |
+| muse version | Meta Muse (the agent) | Meta | **No API** | Left out. Its Muse Spark models are on Meta's Model API, which Trek reaches through Custom. |
 | openbot | OpenClaw gateway, or OpenMausBot | open source | **Real** / partial | OpenClaw's OpenAI-compatible gateway works through Custom, which lists its agents as models. |
 | open dot | OpenDots templates, or OpenClaw | open source | Depends on the deployment | Through Custom when it serves the OpenAI-compatible shape. |
 | mause | Manus (Cue), or MausBot | Manus / open source | **Real** (Manus) | Manus adapter: lists agents, sends messages, reads replies, stops runs. **Open question for the owner.** |
-| hark | Hark Pro | Hark | **No API** | Shown as unavailable. No developer docs were found. |
-| telegram configured bot | Telegram Bot API | Telegram | **Real** | Telegram adapter: read and answer chats as the bot; name, descriptions and commands. |
+| hark | Hark Pro | Hark | **No API** | Left out. No developer docs were found. |
+| telegram configured bot | Telegram Bot API | Telegram | **Real** | Telegram adapter: a way in to one of Trek's bots (pair, write, it answers in the chat; approvals and files too), or read and answer chats as the bot by hand; name, descriptions and commands. |
 | etc. | Custom HTTP | — | **Real** | Any OpenAI-compatible endpoint, with `/models` and `/chat/completions`. |
 | (not built) | Discord, Slack | — | Real | Not in this change; each would be one more module. |
 
@@ -84,8 +84,8 @@ Grok Bot is xAI's team of always-on agents. Each Bot has a persistent cloud comp
   - One Trek entry per routine.
   - **Run now** posts to the routine's webhook.
   - Adding a routine starts no run, since checking the key would start one; the first Run now checks it.
-  - The chat box opens the deep link instead of sending, and says so.
-  - Everything else shows as unavailable.
+  - The chat box starts a run with what's typed as its note (the webhook's JSON body, which the bot gets beside the routine's instruction). The chat says when each run started.
+  - **Open in Grok Bot** opens the bot's chat there by its deep link, where a run's answer shows.
 - `Responses::xai`: a Trek-defined bot on the Grok API.
 
 ## OpenAI — "openai dots"
@@ -250,15 +250,18 @@ The Bot API ([docs](https://core.telegram.org/bots/api)) is reached at `https://
 
 ### Verdict and adapter
 
-**Real API.** The `Telegram` adapter:
+**Real API.** The `Telegram` adapter, since December 2026 a way in to one of Trek's bots (`trek_core::bots::gateway`; how other products do this is in the pull request that added it):
 
 - **Importing:** a token imports its one bot, and the page says whether a webhook blocks reading.
-- **Reading:**
-  - Off until the user resumes the bot, so Trek never takes updates from another program running it.
-  - Trek keeps what it reads, since Telegram has no history to fetch.
+- **Who answers:** one of Trek's bots, or the user by hand from Trek.
+- **Pairing:** a code Trek shows (a `t.me/<bot>?start=<code>` link as a QR, or eight characters to send), once, for an hour; five misses lock a person out for an hour. People are matched by their numeric id. Everyone else gets one "private" line an hour and never reaches an agent.
+- **Reading:** a long poll (`getUpdates`, `timeout` 25), read again as it ends; retries at 2 to 60 s when Telegram can't be reached; `retry_after` honoured; a 409 stops it until Take over. Trek keeps what it reads, since Telegram has no history to fetch.
 - **Messages:**
-  - A message from a person waits on the user ("Needs you") until it's seen or answered, and raises Trek's usual alert. The alert names who wrote, never what they wrote.
-  - Replies go out as plain text (no `parse_mode`), and files as documents of up to 50 MB.
+  - A paired person's message goes to their chat's thread of the answering bot (`/new` starts another; `/stop`, `/status`, `/help`). The answer goes back as HTML (`parse_mode`), plain if refused, cut under 4,096 UTF-16 units on paragraphs, or as a file when very long.
+  - `sendChatAction` shows the bot typing; one quiet message says the step it's on, edited in place (`editMessageText`) and deleted when the answer lands.
+  - Approvals and questions go with inline keyboards (`callback_query`, `answerCallbackQuery`); a typed yes or no works too; the first answer, in the chat or in Trek, settles it.
+  - Photos and documents come in through `getFile` (20 MB); `Attach: /path` in an answer sends a file with `sendPhoto` or `sendDocument` (50 MB).
+  - A message from someone unpaired, or to a bot answered by hand, waits on the user ("Needs you") until it's seen or answered, and raises Trek's usual alert. The alert names who wrote, never what they wrote.
 - **Configure:** sets the name, descriptions and commands. Command lines are checked before anything is sent.
 
 ## Custom

@@ -933,3 +933,103 @@ fn the_layout_comes_back_at_the_next_launch() {
         });
     });
 }
+
+/// A pane at its narrowest, its thread with a long cost note: the strip under the composer
+/// stays inside the pane with Terminal whole (it ran on under the other pane's), and the row of
+/// controls lets an empty Consult pill go so the model pill keeps its name.
+#[test]
+fn a_narrow_panes_composer_stays_inside_it() {
+    run(async |cx| {
+        let trek = open(cx);
+        let a = thread(&trek, cx, "first thread").await;
+        let b = thread(&trek, cx, "second thread mock:cost plan").await;
+        open_beside(&trek, cx, &a, &b);
+        // The right pane (the one with the cost) down to its minimum.
+        let at = trek.bounds(cx, "split-divider").expect("divider").center();
+        trek.window(cx, |window, cx| window.drag(at, point(px(1270.), at.y), cx));
+        // The composers hear of their new width as they're drawn, and draw again.
+        trek.render(cx);
+        trek.render(cx);
+        let inside =
+            |trek: &Trek, cx: &mut TestAppContext, pane: &'static str, id: &'static str| {
+                trek.window(cx, |window, _| {
+                    window
+                        .within(pane)
+                        .try_find(id)
+                        .filter(|e| e.visible())
+                        .map(|e| e.bounds())
+                })
+            };
+        let whole = inside(&trek, cx, "split-pane-left", "open-terminal").expect("Terminal");
+        for pane in ["split-pane-left", "split-pane-right"] {
+            let edge = trek.bounds(cx, pane).expect("the pane");
+            let strip = inside(&trek, cx, pane, "composer-status").expect("the strip");
+            let terminal = inside(&trek, cx, pane, "open-terminal").expect("Terminal");
+            let agent = inside(&trek, cx, pane, "agent-label").expect("the agent");
+            assert!(
+                strip.left() >= edge.left() && strip.right() <= edge.right(),
+                "{pane}: {strip:?} in {edge:?}"
+            );
+            assert!(terminal.right() <= strip.right(), "{pane}: {terminal:?}");
+            assert_eq!(terminal.size.width, whole.size.width, "{pane}: cut short");
+            assert!(
+                agent.right() <= terminal.left(),
+                "{pane}: {agent:?} {terminal:?}"
+            );
+            for note in ["cost-estimate", "cache-hits"] {
+                if let Some(note) = inside(&trek, cx, pane, note) {
+                    assert!(
+                        note.left() >= agent.right() && note.right() <= terminal.left(),
+                        "{pane}: {note:?} between {agent:?} and {terminal:?}"
+                    );
+                }
+            }
+            let model = inside(&trek, cx, pane, "model-pill").expect("the model pill");
+            let card = inside(&trek, cx, pane, "composer-card").expect("the card");
+            assert!(
+                model.right() <= card.right(),
+                "{pane}: {model:?} in {card:?}"
+            );
+        }
+        assert!(inside(&trek, cx, "split-pane-left", "consult-pill").is_some());
+        assert!(inside(&trek, cx, "split-pane-right", "consult-pill").is_none());
+    });
+}
+
+/// The other pane at its narrowest leaves this one about 650 points, its thread waiting on a yes:
+/// the pill that says so is wider than the send button it stands in for, so the pills drop their
+/// words that much sooner and the model pill keeps its name (it was down to its glyph).
+#[test]
+fn a_wide_pane_waiting_on_a_yes_keeps_the_models_name() {
+    run(async |cx| {
+        let trek = open(cx);
+        let b = thread(&trek, cx, "first thread").await;
+        to_draft(&trek, cx);
+        let a = trek.send(cx, "mock:permission");
+        trek.wait_needs_you(cx, &a).await;
+        open_beside(&trek, cx, &a, &b);
+        let at = trek.bounds(cx, "split-divider").expect("divider").center();
+        trek.window(cx, |window, cx| window.drag(at, point(px(1270.), at.y), cx));
+        trek.render(cx);
+        trek.render(cx);
+        let (label, card) = trek.window(cx, |window, _| {
+            let left = window.within("split-pane-left");
+            (
+                left.try_find("model-pill-label")
+                    .filter(|e| e.visible())
+                    .map(|e| e.bounds()),
+                left.try_find("composer-card").map(|e| e.bounds()),
+            )
+        });
+        let card = card.expect("the left pane's composer");
+        assert!(
+            card.size.width > px(600.) && card.size.width < px(690.),
+            "the left pane is the wide one, narrower than the pills with their words: {card:?}"
+        );
+        let label = label.expect("the model's name in the left pane");
+        assert!(
+            label.size.width >= px(40.),
+            "the model's name is cut: {label:?}"
+        );
+    });
+}

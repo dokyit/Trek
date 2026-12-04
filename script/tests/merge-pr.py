@@ -83,6 +83,13 @@ class FakeGh:
                      for i in range(len(live))]
         self.live_jobs = {200 + i: jobs for i, jobs in enumerate(live)}
         self.merged = None
+        # What GitHub answers each time it's asked; the last answer repeats.
+        self.mergeable = [('MERGEABLE', 'CLEAN')]
+        self.asked = 0
+
+    def mergeability(self, n):
+        self.asked += 1
+        return self.mergeable[min(self.asked, len(self.mergeable)) - 1]
 
     def pr(self, n):
         return self.pr_data
@@ -100,7 +107,50 @@ class FakeGh:
 
 class MergePr(unittest.TestCase):
     def verdict(self, gh):
-        return merge.verdict(7, gh, ROOT)[0]
+        return merge.verdict(7, gh, ROOT, delay=0)[0]
+
+    def passed(self, **kw):
+        return FakeGh(['crates/trek-app/src/lib.rs'], live=[LIVE_OK], **kw)
+
+    def test_a_conflict_does_not_merge_whatever_passed(self):
+        # #168: CI and Live had passed on its head, and it conflicted with main.
+        for answer in (('CONFLICTING', 'DIRTY'), ('CONFLICTING', 'UNKNOWN'), ('MERGEABLE', 'DIRTY')):
+            gh = self.passed()
+            gh.mergeable = [answer]
+            ok, why = merge.verdict(7, gh, ROOT, delay=0)
+            self.assertFalse(ok, answer)
+            self.assertTrue(any('conflicts with its base' in line for line in why), why)
+
+    def test_unknown_is_asked_again(self):
+        gh = self.passed()
+        gh.mergeable = [('UNKNOWN', 'UNKNOWN'), ('UNKNOWN', 'UNKNOWN'), ('MERGEABLE', 'CLEAN')]
+        self.assertTrue(self.verdict(gh))
+        self.assertEqual(gh.asked, 3)
+        gh = self.passed()
+        gh.mergeable = [('UNKNOWN', 'UNKNOWN'), ('CONFLICTING', 'DIRTY')]
+        self.assertFalse(self.verdict(gh))
+        # Never worked out: not merged on a guess.
+        gh = self.passed()
+        gh.mergeable = [('UNKNOWN', 'UNKNOWN')]
+        ok, why = merge.verdict(7, gh, ROOT, tries=4, delay=0)
+        self.assertFalse(ok)
+        self.assertEqual(gh.asked, 4)
+        self.assertTrue(any('try again' in line for line in why), why)
+
+    def test_behind_and_blocked_say_so(self):
+        for state, said in (('BEHIND', 'is behind its base'), ('BLOCKED', "blocked by its base's protection")):
+            gh = self.passed()
+            gh.mergeable = [('MERGEABLE', state)]
+            ok, why = merge.verdict(7, gh, ROOT, delay=0)
+            self.assertFalse(ok, state)
+            self.assertTrue(any(said in line for line in why), why)
+
+    def test_checks_outside_the_gate_do_not_hold_it(self):
+        # UNSTABLE: a check that isn't required failed or is running. CI and Live are what count here.
+        for state in ('UNSTABLE', 'HAS_HOOKS'):
+            gh = self.passed()
+            gh.mergeable = [('MERGEABLE', state)]
+            self.assertTrue(self.verdict(gh), state)
 
     def test_an_app_change_with_ci_and_live_passed_merges(self):
         self.assertTrue(self.verdict(FakeGh(['crates/trek-app/src/lib.rs'], live=[LIVE_OK])))

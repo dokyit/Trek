@@ -4,6 +4,7 @@ pub mod accounts;
 mod added_agents;
 mod agent_updates;
 pub mod attention;
+pub mod bot_gateway;
 pub mod bot_groups;
 mod bot_memory;
 pub mod bots;
@@ -7429,6 +7430,8 @@ impl Workspace {
             }
             // A bot's turn in a group chat: its answer goes to the group.
             self.group_turn_ended(id, interrupted, paused, cx);
+            // A chat app's thread: its answer goes to the chat.
+            self.gateway_turn_ended(id, interrupted, paused, cx);
             self.verification_turn_ended(id, !interrupted && !paused, cx);
             if interrupted {
                 self.forget_wakes(id);
@@ -7913,6 +7916,8 @@ impl Workspace {
 
     /// The card's Merge button: `gh pr merge --merge --delete-branch` off the main thread, the
     /// card showing Merging meanwhile (the next fetch sees it merged, or the call fails it).
+    /// It asks the `gh` the card's own looks ask: a made-up one in tests and the isolated app
+    /// (`shots`' `checks-demo`), which has no other.
     pub fn pr_merge(&mut self, id: &str, row: &str, cx: &mut Context<Self>) {
         let Some(live) = self.live.get_mut(id) else {
             return;
@@ -7954,14 +7959,12 @@ impl Workspace {
         let tid = id.to_string();
         let row = row.to_string();
         let row2 = row.clone();
+        let gh_path = self.pr_checks.gh_path();
         let task = cx.spawn(async move |this, cx| {
             let out = cx
                 .background_executor()
                 .spawn(async move {
-                    let gh = trek_core::detect::which("gh")?;
-                    trek_core::procs::command(gh)
-                        .env("PATH", trek_core::detect::login_path())
-                        .current_dir(dir)
+                    crate::pr_card::gh_with(gh_path.as_deref(), &dir)?
                         .args(["pr", "merge", &pr, "--merge", "--delete-branch"])
                         .output()
                         .ok()

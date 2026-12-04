@@ -4593,6 +4593,8 @@ impl Attaching for Composer {
     }
 }
 
+/// Below this card width the pills are down to their icons, the model pill keeping its name.
+const COMPACT: f32 = 600.;
 /// Below this card width the composer's pills get their narrowest form.
 const NARROW: f32 = 440.;
 /// How much sooner they do with the context ring out: its own place, and room for a model name
@@ -4602,6 +4604,143 @@ const RING_ROOM: f32 = 75.;
 const MIC_ROOM: f32 = 35.;
 /// Past the narrow form, what the model pill needs to name the account too ("Default", "Work").
 const ACCOUNT_ROOM: f32 = 130.;
+/// What the pill that names what the turn waits for ("Needs your yes") takes over the send
+/// button it stands in for: the pills get their narrow form that much sooner.
+const AWAIT_ROOM: f32 = 93.;
+/// The model pill with its agent's glyph and a short name whole ("Mock Swift", "Fable 5.2").
+const MODEL_ROOM: f32 = 100.;
+/// A pill down to its icon, and the context ring in its place.
+const ICON_PILL: f32 = 36.;
+const RING: f32 = 40.;
+
+/// What stands in the composer's row of controls beside the model pill.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct RowAsk {
+    /// The turn waits on the user: how many letters the pill saying so has.
+    pub awaiting: Option<usize>,
+    /// The Consult pill has no models picked and its menu is shut: it can go.
+    pub spare_consult: bool,
+    /// The other pills (access, Plan, Restate first), each down to its icon.
+    pub pills: usize,
+    pub ring: bool,
+    pub mic: bool,
+}
+
+/// What a narrow row of controls keeps, so the model pill keeps its name.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct RowFit {
+    /// The waiting pill says what it waits for; without it, its glyph alone (the words are in
+    /// its tooltip and on the card above).
+    pub awaiting_words: bool,
+    /// The Consult pill is drawn.
+    pub consult: bool,
+}
+
+impl RowFit {
+    const ALL: Self = Self {
+        awaiting_words: true,
+        consult: true,
+    };
+}
+
+/// What gives way in a row of controls `width` wide (the card's), in its narrow form: the model
+/// pill is the last to. First a Consult pill nothing is picked in goes, then the waiting pill's
+/// words (and the Consult pill is back if that left room for it); only then is the model's name
+/// cut short.
+pub(crate) fn row_fit(width: f32, ask: RowAsk) -> RowFit {
+    let room = |words: bool, consult: bool| {
+        // +, the model pill, the pills, the spacer, what's at the right end.
+        let mut items = 4 + ask.pills;
+        let mut taken = look::CONTROL + ICON_PILL * ask.pills as f32 + 4.;
+        if consult {
+            items += 1;
+            taken += ICON_PILL;
+        }
+        if ask.ring {
+            items += 1;
+            taken += RING;
+        }
+        if ask.mic {
+            items += 1;
+            taken += look::CONTROL;
+        }
+        taken += match ask.awaiting {
+            // The glyph, the gap and the pill's own padding, then the words.
+            Some(letters) if words => 41. + 6.3 * letters as f32,
+            _ => look::CONTROL,
+        };
+        width - 2. * look::PAD - taken - look::GAP * (items - 1) as f32
+    };
+    let consult = !ask.spare_consult || room(true, true) >= MODEL_ROOM;
+    let awaiting_words = ask.awaiting.is_none() || room(true, consult) >= MODEL_ROOM;
+    let consult = consult || !awaiting_words && room(false, true) >= MODEL_ROOM;
+    RowFit {
+        awaiting_words,
+        consult,
+    }
+}
+
+/// What the strip under the card says, each as wide as it's drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub(crate) struct FooterAsk {
+    /// The agent's glyph and name.
+    pub agent: f32,
+    pub cost: Option<f32>,
+    pub cache: Option<f32>,
+    /// The note that another thread edits the folder (it cuts its own words short).
+    pub crowded: bool,
+    pub terminal: Option<f32>,
+}
+
+/// Which notes the strip keeps.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct FooterFit {
+    pub cost: bool,
+    pub cache: bool,
+}
+
+/// The strip's gap, its padding each side, and the least of the folder note worth drawing.
+const FOOTER_GAP: f32 = 12.;
+const FOOTER_PAD: f32 = 6.;
+const CROWDED_LEAST: f32 = 120.;
+
+/// What a strip `width` wide (the card's) keeps: the agent and Terminal always; the cache note
+/// goes first, then the cost, each whole rather than cut or drawn over its neighbour.
+pub(crate) fn footer_fit(width: f32, ask: FooterAsk) -> FooterFit {
+    let fits = |cost: bool, cache: bool| {
+        // The agent and the spacer, then whatever else is there.
+        let mut items = 2;
+        let mut taken = ask.agent;
+        let mut add = |w: f32| {
+            items += 1;
+            taken += w;
+        };
+        if let Some(w) = ask.cost.filter(|_| cost) {
+            add(w);
+        }
+        if let Some(w) = ask.cache.filter(|_| cache) {
+            add(w);
+        }
+        if ask.crowded {
+            add(CROWDED_LEAST);
+        }
+        if let Some(w) = ask.terminal {
+            add(w);
+        }
+        taken + FOOTER_GAP * (items - 1) as f32 <= width - 2. * FOOTER_PAD
+    };
+    if fits(true, true) {
+        FooterFit {
+            cost: true,
+            cache: true,
+        }
+    } else {
+        FooterFit {
+            cost: fits(true, false),
+            cache: false,
+        }
+    }
+}
 
 /// A menu row that answers to an id of its own.
 fn named(label: &'static str, id: &'static str) -> PopupMenuItem {
@@ -4687,7 +4826,11 @@ impl Render for Composer {
         if context.is_none() {
             self.context_open = false;
         }
-        let compact = self.width.get() < px(600.);
+        // The pills keep their words down to this card width; the pill that says what the turn
+        // waits for is wider than the send button it stands in for, so they go that much sooner
+        // (else the model pill is squeezed to its glyph).
+        let compact_below = COMPACT + if awaiting.is_some() { AWAIT_ROOM } else { 0. };
+        let compact = self.width.get() < px(compact_below);
         // Past `QUIET`, or while Compact now runs and says what it freed: the compaction itself
         // drops the window below it, and the card must stay.
         let ring_out = context.is_some_and(|(used, window)| {
@@ -4704,8 +4847,52 @@ impl Render for Composer {
                 MIC_ROOM
             } else {
                 0.
-            };
+            }
+            + if awaiting.is_some() { AWAIT_ROOM } else { 0. };
         let narrow = self.width.get() < px(narrow_below);
+        // Narrower still (a split's pane), the model pill keeps its name and others give way.
+        let row_ask = RowAsk {
+            awaiting: awaiting.as_ref().map(|a| a.1.chars().count()),
+            spare_consult: self.consult.consultants.is_empty() && !self.consult_open,
+            pills: 1 + usize::from(!study && !session) + usize::from(self.restate),
+            ring: ring_out,
+            mic: dictate::available() || dictate::fallback().is_some(),
+        };
+        let fit = if narrow {
+            row_fit(self.width.get().as_f32(), row_ask)
+        } else {
+            RowFit::ALL
+        };
+        // The strip under the card: what it would say, measured, and what there's room for.
+        let footer_ask = {
+            let size = to_rems(text::META).to_pixels(window.rem_size());
+            let font = window.text_style().font();
+            let wide = |s: &str| {
+                let run = TextRun {
+                    len: s.len(),
+                    font: font.clone(),
+                    color: theme.muted_foreground,
+                    background_color: None,
+                    underline: None,
+                    strikethrough: None,
+                };
+                window
+                    .text_system()
+                    .shape_line(SharedString::from(s.to_string()), size, &[run], None)
+                    .width
+                    .as_f32()
+                    .ceil()
+            };
+            FooterAsk {
+                // A 14 px glyph, or a 12 px icon, and 6 px to the words.
+                agent: 20. + wide(&prefs.agent.display_name()),
+                cost: cost_label.as_deref().map(&wide),
+                cache: cache_hits.as_ref().map(|c| wide(&c.label())),
+                crowded: thread.as_ref().is_some_and(|t| ws.sharing_folder(&t.id)),
+                terminal: (main && !study && !session).then(|| 18. + wide("Terminal")),
+            }
+        };
+        let footer = footer_fit(self.width.get().as_f32(), footer_ask);
         let plan = prefs.plan;
         // An agent that has no plan mode: the pill says so, and can only turn the mode off.
         let no_plan = ws.plan_unavailable(&prefs.agent);
@@ -4769,8 +4956,13 @@ impl Render for Composer {
                 .test_support()
                 .flex_none()
                 .h(px(look::CONTROL))
-                .pl(px(9.))
-                .pr(px(12.))
+                .map(|el| {
+                    if fit.awaiting_words {
+                        el.pl(px(9.)).pr(px(12.))
+                    } else {
+                        el.w(px(look::CONTROL)).justify_center()
+                    }
+                })
                 .gap(px(6.))
                 .rounded_pill()
                 .role(Role::Label)
@@ -4781,7 +4973,7 @@ impl Render for Composer {
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(words_ink)
                 .child(Icon::new(glyph).size(px(look::ICON)).text_color(ember))
-                .child(label)
+                .when(fit.awaiting_words, |el| el.child(label))
                 .into_any_element()
         } else if running {
             // Neutral: ember is for what needs the user and the main action, red for what failed.
@@ -4994,8 +5186,16 @@ impl Render for Composer {
             move |bounds, _, cx| {
                 let before = width_cell.get();
                 width_cell.set(bounds.size.width);
-                let crossed = |at: f32| (before < px(at)) != (bounds.size.width < px(at));
-                if crossed(600.) || crossed(narrow_below) {
+                let after = bounds.size.width;
+                let crossed = |at: f32| (before < px(at)) != (after < px(at));
+                // What a narrow row keeps, and the strip under the card, change with the width too.
+                let kept = |w: Pixels| {
+                    (
+                        (w < px(narrow_below)).then(|| row_fit(w.as_f32(), row_ask)),
+                        footer_fit(w.as_f32(), footer_ask),
+                    )
+                };
+                if crossed(compact_below) || crossed(narrow_below) || kept(before) != kept(after) {
                     let me = me.clone();
                     cx.defer(move |cx| {
                         let _ = me.update(cx, |_, cx| cx.notify());
@@ -5114,7 +5314,7 @@ impl Render for Composer {
                     .child(self.plus_button(cx))
                     // Short of room (a split's pane) the name gives way: the send button stays.
                     .child(div().min_w(px(56.)).child(model_pill))
-                    .child(self.consult_pill(narrow, cx))
+                    .children(fit.consult.then(|| self.consult_pill(narrow, cx)))
                     .when(self.restate, |el| {
                         el.child(
                             Pill::new("restate-pill")
@@ -5253,24 +5453,33 @@ impl Render for Composer {
         // Status strip under the card (threads and drafts).
         let status = Some({
             h_flex()
-                .px(px(6.))
+                .id("composer-status")
+                .test_support()
+                // Never wider than the card: what doesn't fit goes (`footer_fit`) or is cut
+                // short with an ellipsis, rather than run under the next pane.
+                .w_full()
+                .min_w_0()
+                .overflow_hidden()
+                .px(px(FOOTER_PAD))
                 .pt(px(8.))
-                .gap_3()
+                .gap(px(FOOTER_GAP))
                 .text_size(to_rems(text::META))
                 .text_color(theme.muted_foreground)
                 .child(
                     h_flex()
                         .id("agent-label")
+                        .test_support()
+                        .min_w_0()
                         .gap(px(6.))
-                        .child(ui::agent_glyph(&prefs.agent, cx))
-                        .child(prefs.agent.display_name())
+                        .child(div().flex_none().child(ui::agent_glyph(&prefs.agent, cx)))
+                        .child(div().min_w_0().truncate().child(prefs.agent.display_name()))
                         // How the session is billed (what it would cost is the estimate beside it).
                         .when_some(billing_tip, |el, tip| el.tip(tip.clone())),
                 )
-                .when_some(cost_label, |el, label| {
+                .when_some(cost_label.filter(|_| footer.cost), |el, label| {
                     el.child(cost_chip(label, billing.clone(), spend, cx))
                 })
-                .when_some(cache_hits, |el, c| {
+                .when_some(cache_hits.filter(|_| footer.cache), |el, c| {
                     let tip = c.detail();
                     el.child(
                         div()
@@ -5333,6 +5542,7 @@ impl Render for Composer {
                             .id("open-terminal")
                             .keyboard_reachable(cx)
                             .test_support()
+                            .flex_none()
                             .gap(px(6.))
                             .cursor_pointer()
                             .when(open, |el| el.text_color(theme.foreground))
@@ -5573,7 +5783,10 @@ fn cost_chip(
         .id("cost-estimate")
         .test_support()
         .relative()
-        .flex_none()
+        // Whole when the strip has room for it (`footer_fit`); should it still be short of
+        // room, its own words are cut, not the Terminal's.
+        .min_w_0()
+        .truncate()
         .hover(move |s| s.text_color(hover.opacity(0.8)))
         .child(label)
         .when(review, |el| {
@@ -5720,7 +5933,79 @@ fn cost_breakdown(b: &crate::cost::Breakdown, cx: &App) -> AnyElement {
 
 #[cfg(test)]
 mod tests {
-    use super::{consult_split, model_name, restate_command};
+    use super::{
+        FooterAsk, FooterFit, RowAsk, RowFit, consult_split, footer_fit, model_name,
+        restate_command, row_fit,
+    };
+
+    /// A split's pane at its narrowest leaves the card this wide.
+    const PANE_CARD: f32 = 298.;
+
+    fn row(awaiting: bool) -> RowAsk {
+        RowAsk {
+            awaiting: awaiting.then_some("Needs your yes".len()),
+            spare_consult: true,
+            pills: 2,
+            ring: false,
+            mic: false,
+        }
+    }
+
+    #[test]
+    fn a_narrow_row_keeps_the_model_and_lets_the_rest_give_way() {
+        // Room for all of it: nothing goes.
+        assert_eq!(row_fit(430., row(false)), RowFit::ALL);
+        assert_eq!(row_fit(520., row(true)), RowFit::ALL);
+        // Less: an empty Consult pill goes first, the waiting pill keeping its words.
+        let fit = row_fit(400., row(true));
+        assert!(fit.awaiting_words && !fit.consult, "{fit:?}");
+        // Less again: the words go, which leaves room for the Consult pill after all.
+        let fit = row_fit(350., row(true));
+        assert!(!fit.awaiting_words && fit.consult, "{fit:?}");
+        // A pane at its narrowest: an empty Consult pill goes too, with or without a wait.
+        for awaiting in [false, true] {
+            let fit = row_fit(PANE_CARD, row(awaiting));
+            assert!(!fit.consult, "{fit:?}");
+            assert_eq!(fit.awaiting_words, !awaiting);
+        }
+        // Consultants picked (or its menu open): it stays whatever the width.
+        let picked = RowAsk {
+            spare_consult: false,
+            ..row(true)
+        };
+        assert!(row_fit(PANE_CARD, picked).consult);
+    }
+
+    #[test]
+    fn the_strip_drops_the_cache_note_then_the_cost_and_never_the_terminal() {
+        let ask = FooterAsk {
+            agent: 70.,
+            cost: Some(201.),
+            cache: Some(66.),
+            crowded: false,
+            terminal: Some(62.),
+        };
+        let all = FooterFit {
+            cost: true,
+            cache: true,
+        };
+        assert_eq!(footer_fit(700., ask), all);
+        // 70 + 201 + 66 + 62 and four gaps of 12 between the five (the spacer is one), in a
+        // strip padded 6 each side: 459.
+        assert_eq!(footer_fit(459., ask), all);
+        let fit = footer_fit(458., ask);
+        assert!(fit.cost && !fit.cache, "{fit:?}");
+        // The cost alone needs 381.
+        assert!(footer_fit(381., ask).cost);
+        let fit = footer_fit(PANE_CARD, ask);
+        assert!(!fit.cost && !fit.cache, "{fit:?}");
+        // A short cost fits a pane where a long one doesn't.
+        let short = FooterAsk {
+            cost: Some(25.),
+            ..ask
+        };
+        assert_eq!(footer_fit(PANE_CARD, short), all);
+    }
 
     #[test]
     fn a_model_the_list_lacks_is_still_named() {

@@ -18,6 +18,9 @@ use super::{
 use serde_json::{Value, json};
 use std::sync::Arc;
 
+mod chat;
+pub use chat::pair_link;
+
 pub const API: &str = "https://api.telegram.org";
 
 pub const CAPABILITIES: Capabilities = Capabilities {
@@ -258,10 +261,8 @@ impl Provider for Telegram {
                     detail: format!("@{username}"),
                     conversation: None,
                 }],
-                note: Some(if webhook {
-                    "Its updates go to a webhook, so Trek can send as it and set it up, but can't read what people send it.".into()
-                } else {
-                    "Trek starts reading what people send it once it's added. If another program reads it, Trek says so and stops.".into()
+                note: webhook.then(|| {
+                    "Its messages go to a webhook now. Once it's added, Take over moves them to Trek.".to_string()
                 }),
                 models: vec![],
             })
@@ -277,9 +278,7 @@ impl Provider for Telegram {
                 files,
                 ..
             } = turn;
-            let chat = conversation.ok_or(Error::Unsupported(
-                "A Telegram bot can only answer someone who wrote to it first: pick a chat.",
-            ))?;
+            let chat = conversation.ok_or(Error::Unsupported("Pick the chat to write in."))?;
             let token = credential.secret.trim().to_string();
             let mut sent = Sent {
                 conversation: chat.clone(),
@@ -331,47 +330,14 @@ impl Provider for Telegram {
     }
 
     fn poll(&self, credential: Credential, bot: Bot, cursor: Option<String>) -> Fut<Poll> {
-        let (t, base) = (self.transport.clone(), self.base.clone());
-        Box::pin(async move {
-            let offset = cursor.as_deref().and_then(|c| c.parse::<i64>().ok());
-            let mut body = json!({"timeout": 0, "allowed_updates": ["message", "edited_message"]});
-            if let Some(o) = offset {
-                body["offset"] = json!(o);
-            }
-            let updates = call(
-                t,
-                base,
-                credential.secret.trim().to_string(),
-                "getUpdates",
-                Some(body),
-            )
-            .await?;
-            let mut poll = Poll {
-                cursor,
-                ..Default::default()
-            };
-            for u in updates.as_array().into_iter().flatten() {
-                if let Some(id) = u["update_id"].as_i64() {
-                    // Telegram forgets updates below the next offset asked for.
-                    let next = id + 1;
-                    if poll
-                        .cursor
-                        .as_deref()
-                        .and_then(|c| c.parse::<i64>().ok())
-                        .is_none_or(|c| c < next)
-                    {
-                        poll.cursor = Some(next.to_string());
-                    }
-                }
-                let m = if u["message"].is_object() {
-                    &u["message"]
-                } else {
-                    &u["edited_message"]
-                };
-                poll.messages.extend(message(m, bot.remote_id.as_deref()));
-            }
-            Ok(poll)
-        })
+        Box::pin(chat::updates(
+            self.transport.clone(),
+            self.base.clone(),
+            credential,
+            bot,
+            cursor,
+            0,
+        ))
     }
 
     fn config(&self, credential: Credential, _bot: Bot) -> Fut<Config> {

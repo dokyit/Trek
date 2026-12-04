@@ -812,7 +812,7 @@ impl BotsView {
                             .child(
                                 Button::new("group-send")
                                     .small()
-                                    .primary()
+                                    .map(|b| crate::ui::ember_button(b, cx))
                                     .icon(Icon::new(gpui_kit::component::IconName::ArrowUp))
                                     .accessibility_label("Send")
                                     .tooltip("Send")
@@ -873,6 +873,8 @@ impl BotsView {
             .iter()
             .filter(|b| b.platform == Platform::Trek)
             .map(|b| (b.clone(), ws.bot_cant_join(b)))
+            // A bot that can't join isn't offered (one already in the group stays, to take out).
+            .filter(|(b, cant)| cant.is_none() || picked.contains(&b.id))
             .collect();
         let mut body: Vec<AnyElement> = vec![];
         body.push(
