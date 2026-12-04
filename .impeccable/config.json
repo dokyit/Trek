@@ -170,13 +170,13 @@
       },
       {
         "rule": "design-system-font",
-        "value": "- 3.4vw)/6.3),80px)/0.97 \"bricolage grotesque\", ui-sans-serif, system-ui, sans-serif",
+        "value": "- 3.4vw)/6.45),80px)/0.97 \"bricolage grotesque\", ui-sans-serif, system-ui, sans-serif",
         "createdAt": "2026-12-04T00:35:20.328Z",
         "reason": "Claude: false positive. Bricolage Grotesque is the site's documented display face; the detector reads the calc() size in the CSS font shorthand as part of the family name."
       },
       {
         "rule": "design-system-font",
-        "value": "- 5vw)/5.2),112px)/0.96 \"bricolage grotesque\", ui-sans-serif, system-ui, sans-serif",
+        "value": "- 5vw)/5.3),112px)/0.96 \"bricolage grotesque\", ui-sans-serif, system-ui, sans-serif",
         "createdAt": "2026-12-04T00:35:20.364Z",
         "reason": "Claude: false positive. Bricolage Grotesque is the site's documented display face; the detector reads the calc() size in the CSS font shorthand as part of the family name."
       }
