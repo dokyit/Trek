@@ -183,6 +183,8 @@ pub struct BotsView {
     picks: u64,
     /// The bot whose Remove was pressed once (the second press removes it).
     confirm_remove: Option<String>,
+    /// The character in the empty page's lineup under the pointer (it bounces, excited).
+    pal_hover: Option<u8>,
     /// Trek bots' answers as markdown, by their text (theirs come from Trek's own agents, as any
     /// thread's do; other platforms' bots stay plain text).
     answers: std::cell::RefCell<HashMap<String, Entity<TextViewState>>>,
@@ -283,6 +285,7 @@ impl BotsView {
             note: None,
             picks: 0,
             confirm_remove: None,
+            pal_hover: None,
             answers: Default::default(),
             _subs: subs,
         }
@@ -3109,28 +3112,89 @@ impl BotsView {
             .items_end()
             .gap(px(10.))
             .pb(px(14.))
-            .children(row.map(|(n, size)| {
-                // The shadow first, so the figure stands on it.
+            .children(row.into_iter().enumerate().map(|(i, (n, size))| {
+                let excited = self.pal_hover == Some(n);
+                let dance = Dance::of(i, excited);
+                // The shadow first, so the figure stands on it; it shrinks as the figure leaves
+                // the floor.
+                let shadow = div()
+                    .absolute()
+                    .bottom(px(size * 0.03))
+                    .h(px(4.))
+                    .rounded_full()
+                    .shadow(vec![BoxShadow {
+                        color: floor,
+                        offset: point(px(0.), px(1.)),
+                        blur_radius: px(7.),
+                        spread_radius: px(1.),
+                        inset: false,
+                    }]);
+                let shadow_at = move |el: Div, pose: Pose| {
+                    let w = size * 0.58 * (1. - 0.45 * pose.air);
+                    el.left(px((size - w) / 2.))
+                        .w(px(w))
+                        .opacity(1. - 0.5 * pose.air)
+                };
+                // The figure stands on its feet: squashing and stretching keep its bottom edge
+                // on the floor and its middle where it was.
+                let figure = div().absolute().child(
+                    img(SharedString::from(format!("bots/pal-{n}-256.png")))
+                        .size_full()
+                        .object_fit(ObjectFit::Fill),
+                );
+                let figure_at = move |el: Div, pose: Pose| {
+                    let (w, h) = (size * pose.sx, size * pose.sy);
+                    el.left(px((size - w) / 2.))
+                        .bottom(px(pose.lift * size))
+                        .w(px(w))
+                        .h(px(h))
+                };
+                let key = |part: &str| {
+                    SharedString::from(format!(
+                        "pal-{n}-{part}-{}",
+                        if excited { "hop" } else { "idle" }
+                    ))
+                };
+                let (shadow, figure) = if crate::motion::enabled(cx) {
+                    let period = dance.period;
+                    (
+                        shadow
+                            .with_animation(
+                                key("shadow"),
+                                crate::motion::looping(period),
+                                move |el, t| shadow_at(el, dance.pose(t)),
+                            )
+                            .into_any_element(),
+                        figure
+                            .with_animation(
+                                key("figure"),
+                                crate::motion::looping(period),
+                                move |el, t| figure_at(el, dance.pose(t)),
+                            )
+                            .into_any_element(),
+                    )
+                } else {
+                    (
+                        shadow_at(shadow, Pose::REST).into_any_element(),
+                        figure_at(figure, Pose::REST).into_any_element(),
+                    )
+                };
                 div()
+                    .id(SharedString::from(format!("pal-{n}")))
+                    .test_support()
                     .relative()
                     .size(px(size))
-                    .child(
-                        div()
-                            .absolute()
-                            .bottom(px(size * 0.03))
-                            .left(px(size * 0.21))
-                            .w(px(size * 0.58))
-                            .h(px(4.))
-                            .rounded_full()
-                            .shadow(vec![BoxShadow {
-                                color: floor,
-                                offset: point(px(0.), px(1.)),
-                                blur_radius: px(7.),
-                                spread_radius: px(1.),
-                                inset: false,
-                            }]),
-                    )
-                    .child(pal_image(n, size))
+                    .child(shadow)
+                    .child(figure)
+                    .on_hover(cx.listener(move |this, on: &bool, _, cx| {
+                        // Leaving one clears only its own excitement: the pointer may already
+                        // be over its neighbour.
+                        let now = on.then_some(n);
+                        if (*on || this.pal_hover == Some(n)) && this.pal_hover != now {
+                            this.pal_hover = now;
+                            cx.notify();
+                        }
+                    }))
             }));
         v_flex()
             .id("bots-empty")
@@ -3439,6 +3503,129 @@ fn avatar_of(a: &Avatar, size: f32) -> AnyElement {
             .object_fit(ObjectFit::Cover)
             .into_any_element(),
     }
+}
+
+/// Where a character in the empty page's lineup is in its little dance: how high it is off the
+/// floor (a share of its size), how squashed or stretched (its width and height as shares), and
+/// how far through a hop it is (1 at the top, for its shadow).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Pose {
+    lift: f32,
+    sx: f32,
+    sy: f32,
+    air: f32,
+}
+
+impl Pose {
+    const REST: Pose = Pose {
+        lift: 0.,
+        sx: 1.,
+        sy: 1.,
+        air: 0.,
+    };
+}
+
+/// One character's loop: its length, and the hops in it (where each starts in the loop, how
+/// much of it it takes, and how high it goes as a share of the character's size). Between hops
+/// it breathes. Each character's loop differs, so they never hop all at once; the one under the
+/// pointer bounces quick and high instead.
+#[derive(Clone, Copy, Debug)]
+struct Dance {
+    period: std::time::Duration,
+    hops: [(f32, f32, f32); 2],
+    breaths: f32,
+}
+
+impl Dance {
+    fn of(i: usize, excited: bool) -> Self {
+        use std::time::Duration;
+        if excited {
+            return Dance {
+                period: Duration::from_millis(1100),
+                hops: [(0., 0.5, 0.32), (0.5, 0.5, 0.22)],
+                breaths: 0.,
+            };
+        }
+        // Lengths that share no small beat, so the row keeps finding new moments.
+        const LOOPS: [(u64, (f32, f32, f32), (f32, f32, f32)); 7] = [
+            (3700, (0.10, 0.16, 0.20), (0.27, 0.16, 0.12)),
+            (4300, (0.55, 0.15, 0.18), (0., 0., 0.)),
+            (3100, (0.30, 0.18, 0.22), (0., 0., 0.)),
+            (5300, (0.05, 0.12, 0.26), (0.62, 0.12, 0.18)),
+            (3900, (0.70, 0.17, 0.20), (0., 0., 0.)),
+            (4700, (0.38, 0.14, 0.16), (0.53, 0.14, 0.10)),
+            (3400, (0.18, 0.20, 0.24), (0., 0., 0.)),
+        ];
+        let (ms, a, b) = LOOPS[i % LOOPS.len()];
+        Dance {
+            period: Duration::from_millis(ms),
+            hops: [a, b],
+            breaths: 2.,
+        }
+    }
+
+    /// Where it is `t` of the way through its loop. At 0 and 1 it stands at rest, so the loop
+    /// joins up and a held-still loop (Reduce motion) shows it standing.
+    fn pose(&self, t: f32) -> Pose {
+        use std::f32::consts::PI;
+        for (start, len, height) in self.hops {
+            if len > 0. && (start..start + len).contains(&t) {
+                return hop((t - start) / len, height);
+            }
+        }
+        // Breathing: a slow, slight swell, taller as it breathes in.
+        let b = (2. * PI * self.breaths * t).sin().powi(2) * 0.025;
+        Pose {
+            lift: 0.,
+            sx: 1. - b * 0.5,
+            sy: 1. + b,
+            air: 0.,
+        }
+    }
+}
+
+/// One hop, `u` of the way through it: a crouch, a leap that stretches it, and a landing that
+/// squashes it and wobbles out. It starts and ends at rest.
+fn hop(u: f32, height: f32) -> Pose {
+    use std::f32::consts::PI;
+    const CROUCH: f32 = 0.18;
+    const AIR: f32 = 0.5;
+    let squash = |k: f32| Pose {
+        lift: 0.,
+        sx: 1. + 0.7 * k,
+        sy: 1. - k,
+        air: 0.,
+    };
+    if u < CROUCH {
+        // Down into a squash, then springing out of it into the leap's stretch.
+        let c = u / CROUCH;
+        if c < 0.6 {
+            return squash(0.14 * (PI * 0.5 * c / 0.6).sin());
+        }
+        let e = (c - 0.6) / 0.4;
+        let down = squash(0.14);
+        return Pose {
+            lift: 0.,
+            sx: down.sx + (0.94 - down.sx) * e,
+            sy: down.sy + (1.10 - down.sy) * e,
+            air: 0.,
+        };
+    }
+    if u < CROUCH + AIR {
+        let a = (u - CROUCH) / AIR;
+        let up = 4. * a * (1. - a);
+        // Stretched as it leaves the floor and as it comes down, round at the top.
+        let s = 0.10 * (1. - up);
+        return Pose {
+            lift: height * up,
+            sx: 1. - 0.6 * s,
+            sy: 1. + s,
+            air: up,
+        };
+    }
+    // The landing squashes it, and it wobbles out to standing.
+    let b = (u - CROUCH - AIR) / (1. - CROUCH - AIR);
+    squash(0.16 * (1. - b) * (-2. * b).exp() * (3. * PI * b).cos())
 }
 
 /// One of Trek's characters, from the file nearest the size it's drawn at (twice, for a Retina
@@ -4186,5 +4373,35 @@ mod tests {
         assert_eq!(took_words(42), "42s");
         assert_eq!(took_words(74), "1m 14s");
         assert_eq!(took_words(3720), "1h 2m");
+    }
+
+    #[test]
+    fn the_lineups_characters_hop_and_come_back_to_standing() {
+        for excited in [false, true] {
+            for i in 0..7 {
+                let dance = super::Dance::of(i, excited);
+                for t in [0., 1.] {
+                    let p = dance.pose(t);
+                    assert!(
+                        (p.lift).abs() < 1e-3
+                            && (p.sx - 1.).abs() < 0.01
+                            && (p.sy - 1.).abs() < 0.01,
+                        "{i} at {t}: {p:?}"
+                    );
+                }
+                let high = (0..=1000)
+                    .map(|k| dance.pose(k as f32 / 1000.).lift)
+                    .fold(0f32, f32::max);
+                assert!(high > 0.08, "{i} never leaves the floor");
+                // Never squashed or stretched out of shape.
+                for k in 0..=1000 {
+                    let p = dance.pose(k as f32 / 1000.);
+                    assert!(
+                        (0.8..1.2).contains(&p.sx) && (0.8..1.2).contains(&p.sy),
+                        "{i}: {p:?}"
+                    );
+                }
+            }
+        }
     }
 }

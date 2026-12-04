@@ -269,48 +269,61 @@ impl Render for SettingsNav {
                         this.workspace.update(cx, |ws, cx| ws.new_thread(cx))
                     })),
             )
-            .children(NAV_GROUPS.iter().map(|(group, pages)| {
+            // The pages scroll under Back to threads: a short window (or a large text size) leaves
+            // the last groups, Privacy and About among them, below the window's edge otherwise.
+            .child(
                 v_flex()
-                    .pt(px(20.))
-                    .gap(px(1.))
-                    .child(
-                        div()
-                            .px(px(10.))
-                            .pb(px(6.))
-                            .text_size(px(text::LABEL))
-                            .font_medium()
-                            .text_color(theme.muted_foreground.opacity(0.8))
-                            .child(*group),
-                    )
-                    .children(pages.iter().copied().filter(|p| offered(*p)).map(|p| {
-                        let label: &'static str = p.label();
-                        // Agents: how many CLI updates are out (while Trek keeps checking: with checks
-                        // off, what the last check found isn't fresh enough to badge).
-                        let badge = (p == SettingsPage::Agents)
-                            .then(|| self.workspace.read(cx))
-                            .filter(|ws| ws.settings.updates.check_agents)
-                            .map(|ws| ws.agent_updates.pending())
-                            .filter(|n| *n > 0);
-                        ui::nav_row(label, page_icon(p), label, None, p == current, cx)
-                            .when_some(badge, |el, n| {
-                                el.child(
-                                    div()
-                                        .id("agents-update-count")
-                                        .test_support()
-                                        .px(px(6.))
-                                        .rounded_pill()
-                                        .bg(theme.foreground.opacity(0.08))
-                                        .text_size(px(text::META))
-                                        .text_color(theme.muted_foreground)
-                                        .child(n.to_string()),
-                                )
-                            })
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.workspace
-                                    .update(cx, |ws, cx| ws.navigate(Route::Settings(p), cx))
+                    .id("settings-nav-scroll")
+                    .test_support()
+                    .flex_1()
+                    .min_h_0()
+                    .pb(px(12.))
+                    .overflow_y_scroll()
+                    .children(NAV_GROUPS.iter().map(|(group, pages)| {
+                        v_flex()
+                            .pt(px(20.))
+                            .gap(px(1.))
+                            .child(
+                                div()
+                                    .px(px(10.))
+                                    .pb(px(6.))
+                                    .text_size(px(text::LABEL))
+                                    .font_medium()
+                                    .text_color(theme.muted_foreground.opacity(0.8))
+                                    .child(*group),
+                            )
+                            .children(pages.iter().copied().filter(|p| offered(*p)).map(|p| {
+                                let label: &'static str = p.label();
+                                // Agents: how many CLI updates are out (while Trek keeps checking: with checks
+                                // off, what the last check found isn't fresh enough to badge).
+                                let badge = (p == SettingsPage::Agents)
+                                    .then(|| self.workspace.read(cx))
+                                    .filter(|ws| ws.settings.updates.check_agents)
+                                    .map(|ws| ws.agent_updates.pending())
+                                    .filter(|n| *n > 0);
+                                ui::nav_row(label, page_icon(p), label, None, p == current, cx)
+                                    .test_support()
+                                    .when_some(badge, |el, n| {
+                                        el.child(
+                                            div()
+                                                .id("agents-update-count")
+                                                .test_support()
+                                                .px(px(6.))
+                                                .rounded_pill()
+                                                .bg(theme.foreground.opacity(0.08))
+                                                .text_size(px(text::META))
+                                                .text_color(theme.muted_foreground)
+                                                .child(n.to_string()),
+                                        )
+                                    })
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.workspace.update(cx, |ws, cx| {
+                                            ws.navigate(Route::Settings(p), cx)
+                                        })
+                                    }))
                             }))
-                    }))
-            }));
+                    })),
+            );
         // The page list was drawn while the desktop's look was still out: redraw when it lands.
         if !self.desktop_check && crate::screenclip::desktop::looking() {
             self.desktop_check = true;
