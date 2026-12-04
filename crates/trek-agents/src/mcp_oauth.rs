@@ -741,8 +741,10 @@ impl SignIn {
                 .map_err(|e| format!("The port for the browser closed: {e}"))?;
             let mut raw = vec![];
             let mut buf = [0u8; 2048];
-            // The request line is all that's read: a browser's whole head fits well within this.
-            while !raw.windows(2).any(|w| w == b"\r\n") && raw.len() < 16 * 1024 {
+            // The whole head is read before the answer, though only its first line counts: a
+            // socket closed with some of the request unread is reset, and a browser shows the
+            // reset rather than the page. A browser's head fits well within the limit.
+            while !raw.windows(4).any(|w| w == b"\r\n\r\n") && raw.len() < 16 * 1024 {
                 match sock.read(&mut buf).await {
                     Ok(n) if n > 0 => raw.extend_from_slice(&buf[..n]),
                     _ => break,

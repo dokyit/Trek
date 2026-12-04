@@ -591,9 +591,10 @@ fn a_remote_server_is_signed_in_to_and_reaches_agents_through_trek() {
                 .split_once('/')
                 .unwrap();
             let mut sock = std::net::TcpStream::connect(host).unwrap();
-            write!(
-                sock,
-                "GET /{path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"
+            // In one write, as a browser sends its head.
+            sock.write_all(
+                format!("GET /{path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n")
+                    .as_bytes(),
             )
             .unwrap();
             let mut page = String::new();
