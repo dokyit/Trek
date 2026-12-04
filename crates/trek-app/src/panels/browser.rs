@@ -366,6 +366,19 @@ fn from_view(url: String) -> String {
     }
 }
 
+/// The address a page's message (`window.ipc`) came from, as the panel reads it (wry's
+/// `request.uri()`), or `None` when it isn't an http URI. wry's own handler unwraps it on
+/// Windows and Linux, and a page with no such address (a file of this computer's, `file:///…`,
+/// or a `data:` page) ended the app by posting; there the panel reads the messages itself
+/// (`webview2::hook`, `webkitgtk::hook`) and passes such a page's over, as wry does on macOS.
+#[cfg(any(test, not(target_os = "macos")))]
+fn page_sender(address: &str) -> Option<String> {
+    address
+        .parse::<wry::http::Uri>()
+        .ok()
+        .map(|uri| uri.to_string())
+}
+
 /// Native WKWebView controls wry doesn't wrap.
 #[cfg(target_os = "macos")]
 mod native {
@@ -2327,7 +2340,7 @@ impl BrowserPanel {
         let (is_popup, popup_vars) = (popup.is_some(), vars.clone());
         let built = {
             let handle = parent;
-            let (t1, t2, t3, t4) = (tx.clone(), tx.clone(), tx.clone(), tx.clone());
+            let (t2, t3, t4) = (tx.clone(), tx.clone(), tx.clone());
             #[cfg(windows)]
             let mut context = wry::WebContext::new(Some(webview_data_dir()));
             // A new view mustn't take the keys from Trek (WebView2 focuses it by default): it gets
@@ -2469,8 +2482,12 @@ impl BrowserPanel {
             } else {
                 builder
             };
-            let builder = builder
-                .with_ipc_handler(move |request| {
+            // The page's messages: wry's handler on macOS; on Windows and Linux the panel reads
+            // them itself (`page_sender`).
+            #[cfg(not(any(windows, target_os = "linux")))]
+            let builder = {
+                let t1 = tx.clone();
+                builder.with_ipc_handler(move |request| {
                     let origin = request.uri().to_string();
                     let _ = t1.try_send(Msg::Ipc {
                         tab: id,
@@ -2478,6 +2495,8 @@ impl BrowserPanel {
                         body: request.into_body(),
                     });
                 })
+            };
+            let builder = builder
                 .with_document_title_changed_handler(move |title| {
                     let _ = t2.try_send(Msg::Title(id, title));
                 })
@@ -6748,9 +6767,32 @@ mod tests {
     use super::{
         DRAWN_DARK_JS, ERROR_URL, FAVICON_MAX_BYTES, Page, SAFARI_FALLBACK, START_URL,
         decode_favicon, download_favicon, error_page_why, extract_title, favicon_url, for_log,
-        force_dark_js, from_view, from_webview2, host_of, load_stalled, normalize, plist_version,
-        safari_user_agent, same_origin, scheme_lags_a_load, snap_frame, to_view, to_webview2,
+        force_dark_js, from_view, from_webview2, host_of, load_stalled, normalize, page_sender,
+        plist_version, safari_user_agent, same_origin, scheme_lags_a_load, snap_frame, to_view,
+        to_webview2,
     };
+
+    #[test]
+    fn a_message_from_an_address_wry_cant_read_is_passed_over() {
+        // Read as wry's handler reads the address it came from…
+        for address in [
+            "http://127.0.0.1:51765/forge.html",
+            "https://example.com/a?b=c",
+            "http://127.0.0.1:1/web.html?open=file:///C:/a%20b/canary.txt",
+            "about:blank",
+        ] {
+            assert_eq!(page_sender(address).as_deref(), Some(address));
+        }
+        // …and those it ended the app for, passed over.
+        for address in [
+            "file:///C:/Users/x/page.html",
+            "file:///home/x/page.html",
+            "data:text/html,x",
+            "",
+        ] {
+            assert_eq!(page_sender(address), None, "{address}");
+        }
+    }
     use gpui_kit::ImageFormat;
 
     /// A load still under way is waited on however long it takes to commit; one that stopped
