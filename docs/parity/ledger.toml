@@ -1841,7 +1841,7 @@ what = "Paper: agents design on Paper Desktop's canvas through its own MCP serve
 macos = "yes"
 windows = "yes"
 linux = "yes"
-live = ["route settings:connections", "wait 300", "count paper-status 1"]
+live = ["route settings:connections", "wait 300", "reveal paper-status", "count paper-status 1"]
 how = { macos = "Found by its bundle id in /Applications or the user's own Applications folder, and opened by that id.", windows = "Found as Paper.exe in the per-user Programs folder, where its installer puts it, and started from there. Whether it's open is read from its server's port, as everywhere. The folder hasn't been checked on a PC with Paper installed: if it's elsewhere, a closed Paper reads as not installed, and an open one still connects.", linux = "Found at /opt/Paper/paper and started from there; open or not is read from the port. Not checked on a machine with Paper installed, as on Windows." }
 code = ["crates/trek-core/src/paper.rs"]
 tests = ["crates/trek-core/src/paper.rs", "crates/trek-app/tests/connections.rs", "crates/trek-app/tests/paper.rs"]
