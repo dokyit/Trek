@@ -51,7 +51,7 @@ pub fn not_running_words(installed: bool) -> &'static str {
     if installed {
         "MausBot isn't running. Open it, then try again."
     } else {
-        "MausBot isn't on this computer. Install it from openmausbot.com, open it, then try again."
+        "MausBot isn't on this computer. Install it from mausbot.com, open it, then try again."
     }
 }
 

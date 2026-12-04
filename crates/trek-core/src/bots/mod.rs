@@ -228,7 +228,7 @@ impl Platform {
             Platform::Xai => Some("https://console.x.ai"),
             Platform::Manus => Some("https://open.manus.ai/docs/v2/authentication"),
             Platform::GrokBot => Some("https://docs.x.ai/grok-bot/skills-routines-and-automations"),
-            Platform::MausBot => Some("https://www.openmausbot.com/download"),
+            Platform::MausBot => Some("https://mausbot.com/download"),
             Platform::Custom => {
                 Some("https://github.com/dokyit/Trek/blob/main/docs/bots-research.md#custom")
             }
