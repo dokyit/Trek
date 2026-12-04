@@ -1447,20 +1447,24 @@ impl SettingsView {
         #[cfg(any(test, feature = "test-support"))]
         super::shown::text(&view.line);
         let pending = ws.pending_changes();
-        // The release history: what this channel has published up to the update on offer.
+        // The release history: what this channel has published up to the update on offer, and
+        // the release that's installed even when the channel wouldn't offer it (a beta on Stable).
+        let current = trek_core::update::current_version();
         let ceiling = ws
             .updater
             .offer
             .as_ref()
             .map(|o| o.version.clone())
             .filter(|_| pending.is_some())
-            .unwrap_or_else(trek_core::update::current_version);
+            .unwrap_or_else(|| current.clone());
         let history: Vec<trek_core::changelog::Release> = ws
             .updater
             .changelog
             .iter()
             .filter(|r| {
-                r.version <= ceiling && trek_core::changelog::on_channel(r, s.updates.channel)
+                r.version <= ceiling
+                    && (r.version == current
+                        || trek_core::changelog::on_channel(r, s.updates.channel))
             })
             .filter(|r| {
                 pending
