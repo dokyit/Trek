@@ -13,7 +13,7 @@
 //!
 //! Commands: `route draft|no-project|basecamp|notes|appearance|settings:<page>|thread:<id>|title:<q>|project:<path>|first`,
 //! `send <prompt>`, `attach <path>[|<path>…]` (into the main composer, as a drop: images as thumbnails, other files as tiles), `note text <markdown>|image <path>…|mode write|split|preview` (Notes; see `run`), `project <folder>` (added, and a draft in it), `diff` (the latest turn's changes in the Git tool),
-//! `pair` (a pairing code, its link written to `pair.txt`), `pair-phone [name]|leave` (a stand-in iPhone paired over the protocol, connected or gone), `heic-demo` (an iPhone photo made by the system's codec, attached), `open-link <trek:// link>` (as the system hands Trek one), `file <path> [contains <text>]` and `private <path>` (in the data folder unless absolute, `*name` for a name's end: there, holding `text`, and readable by the user alone), `second-launch <arg>` (Windows: Trek started again, handing `arg` over), `keep-working` / `show-main` (the windows closed with an agent at work, and the main one back), `freeze <seconds>` / `freeze told [n]` (the main thread held as a freeze holds it; the freeze watch told it, with a stacks file on a Mac), `close-main` (Windows: the close button's own path, with Keep Trek in the tray on), `badge <n>[+]` (the count on the app's icon), `count-all <id> <n>[+]` (`count` over every window), `tray off|on|<state>` (the system's tray or menu bar icon), `programs <name> <n>[+]` / `programs-ended` (programs running under Trek, then gone), `console-windows mark|new <n>` (Windows: console windows on screen), `native` (not translated or emulated), `banners mark|new <n>[+]` (Windows: banners in the notification center), `renders mark|<view> <n>+|<n>-|<=<view>…` (how often views drew), `housekeeping hold|on` (the workspace's once-a-minute round held off, for at most 30 s, while renders are counted, or let run), `within <id>[*] <id>` (inside another, as drawn), `banner-permission off|restore` and `file-app <ext> on|off` (Windows: Trek's switch in the notification settings; a default app of the check's own), `cloud-file <abs-path> <text>|fetched <n>[+]|away|off` (Windows: a file that lives only in the cloud, from a sync provider of the check's own), `editor has <text>|note <text>` (the file in front shows it; the preview in front says it), `photos open|shown <0|1>|close` (Mac: the system's Photos picker as the + menu opens it, a sheet on the window), `bonjour on|found|off` (the phone server announced through the system's responder, under a name of the check's own, and found as a phone finds it), `programs-stop`, `motion on|system` (animations whatever the system asks, or back to its setting), `signed-out` (`gh`, as Trek starts it, has no login: a capture run never acts as the user), `self-contained` (no runtime from elsewhere loaded), `browser crash` / `browser expect crashed|failed[:<address>]|loaded|why:<word>` (the page's process ended; the tab as the panel has it, and the reason Trek's page gives), `pair-phone upload <name>` (the stand-in sends a file up), `push on|test|alert`, `new` (⌘N), `settled [on|off]`,
+//! `pair` (a pairing code, its link written to `pair.txt`), `pair-phone [name]|leave` (a stand-in iPhone paired over the protocol, connected or gone), `heic-demo` (an iPhone photo made by the system's codec, attached), `open-link <trek:// link>` (as the system hands Trek one), `file <path> [contains <text>]` and `private <path>` (in the data folder unless absolute, `*name` for a name's end: there, holding `text`, and readable by the user alone), `second-launch <arg>` (Windows: Trek started again, handing `arg` over), `keep-working` / `show-main` (the windows closed with an agent at work, and the main one back), `freeze <seconds>` / `freeze told [n]` (the main thread held as a freeze holds it; the freeze watch told it, with a stacks file on a Mac), `close-main` (Windows: the close button's own path, with Keep Trek in the tray on), `badge <n>[+]` (the count on the app's icon), `count-all <id> <n>[+]` (`count` over every window), `tray off|on|<state>` (the system's tray or menu bar icon), `programs <name> <n>[+]` / `programs-ended` (programs running under Trek, then gone), `console-windows mark|new <n>` (Windows: console windows on screen), `native` (not translated or emulated), `banners mark|new <n>[+]` (Windows: banners in the notification center), `renders mark|<view> <n>+|<n>-|<=<view>…` (how often views drew), `housekeeping hold|on` (the workspace's once-a-minute round held off, for at most 30 s, while renders are counted, or let run), `within <id>[*] <id>` (inside another, as drawn), `banner-permission off|restore` and `file-app <ext> on|off` (Windows: Trek's switch in the notification settings; a default app of the check's own), `cloud-file <abs-path> <text>|fetched <n>[+]|away|off` (Windows: a file that lives only in the cloud, from a sync provider of the check's own), `editor has <text>|note <text>` (the file in front shows it; the preview in front says it), `photos open|shown <0|1>|close` (Mac: the system's Photos picker as the + menu opens it, a sheet on the window), `bonjour on|found|off` (the phone server announced through the system's responder, under a name of the check's own, and found as a phone finds it), `programs-stop`, `motion on|system` (animations whatever the system asks, or back to its setting), `signed-out` (`gh`, as Trek starts it, has no login: a capture run never acts as the user), `self-contained` (no runtime from elsewhere loaded), `browser crash` / `browser expect crashed|failed[:<address>]|loaded|why:<word>|asked:<part>|nowhere:<part>|text-lacks:<words>|picking|heard:<answer>|picked:none|<part>…` (the page's process ended; the tab as the panel has it, and the reason Trek's page gives; what the bar asks, what any tab shows or holds, and the element picker; `browser` in `async fn browser`), `browser ask clear` / `browser composer-clear`, `pair-phone upload <name>` (the stand-in sends a file up), `push on|test|alert`, `new` (⌘N), `settled [on|off]`,
 //! `glass on|off`, `tint <0.2–0.95>`, `theme night|paper`, `title <text>` (renames the thread on screen), `dress <Agent>|<Fast model>|<Deep model>` or `dress off` (the mock agent under other names, for marketing frames of a whole window; captioned as examples wherever they're shown), `tools on|off|git|explorer|terminal|browser|sidechat|simulator`,
 //! `range today|week|all` (Basecamp's), `accounts-demo` (accounts for Settings, the picker and the Usage card), `compact-demo` (the thread on screen large and idle past its prompt cache, for the Compact chip), `secret-demo` (a secret's request card), `usage-demo` (plans and limits for the Usage card, no real agent asked), `limits-demo` (the same windows for the mock agent, for the composer's context card), `update-demo ready|wait|later|clear` (an update staged, for the updater's states with work running), `resume-demo resuming|failed|offered|waiting` (the thread on screen's offer after a relaunch), `pace <f>` (the mock agent's speed: 1.0 demo, 0 instant),
 //! `wait <ms>` or `wait idle|permission|question|plan [cap ms]`, `wait file <path> [cap ms]` (until the app has written it), `wait formatted [cap ms]` (until Format Document's formatter has answered), `record <name> <ms> [fps]` (frames
@@ -1409,6 +1409,259 @@ async fn artifacts(
     Ok(())
 }
 
+/// `browser expect`'s conditions on the Browser's state (`shots_state`): one of them, `want`.
+fn expect_state(state: &serde_json::Value, url: &str, want: &str) -> anyhow::Result<()> {
+    match want.split_once(':').unwrap_or((want, "")) {
+        ("asked", part) => {
+            let front: Vec<&serde_json::Value> = state["asks"]
+                .as_array()
+                .map(|asks| {
+                    asks.iter()
+                        .filter(|a| a["tab"] == state["active"])
+                        .collect()
+                })
+                .unwrap_or_default();
+            if part == "none" {
+                anyhow::ensure!(
+                    front.is_empty(),
+                    "browser expect: the page in front asks {} ({url})",
+                    serde_json::Value::from(
+                        front
+                            .iter()
+                            .map(|a| a["headline"].clone())
+                            .collect::<Vec<_>>()
+                    )
+                );
+            } else {
+                anyhow::ensure!(
+                    front
+                        .iter()
+                        .any(|a| a["headline"].as_str().is_some_and(|h| h.contains(part))),
+                    "browser expect: nothing on the bar asks about {part:?} ({url}: asks {})",
+                    state["asks"]
+                );
+            }
+        }
+        ("nowhere", part) => {
+            // Where an address goes, not what its query says (`web.html?open=<the file>` is on
+            // the web page).
+            let place = |u: &str| {
+                u.split(['?', '#'])
+                    .next()
+                    .unwrap_or_default()
+                    .contains(part)
+            };
+            let mut on: Vec<String> = vec![];
+            for t in state["all_tabs"].as_array().into_iter().flatten() {
+                // What the view holds, where it says: a tab Trek shows its own page in (a load
+                // that failed) only names the address.
+                let shown = t["view_url"]
+                    .as_str()
+                    .or(t["url"].as_str())
+                    .unwrap_or_default();
+                if place(shown) && !shown.starts_with("trek:") {
+                    on.push(format!("tab {}: {shown}", t["id"]));
+                }
+            }
+            for w in state["waiting"].as_array().into_iter().flatten() {
+                if let Some(u) = w["url"].as_str()
+                    && place(u)
+                {
+                    on.push(format!("kept tab {}: {u}", w["id"]));
+                }
+            }
+            anyhow::ensure!(
+                on.is_empty(),
+                "browser expect: a tab is on {part:?}: {}",
+                on.join("; ")
+            );
+        }
+        ("picking", on) => {
+            let want = on != "off";
+            anyhow::ensure!(
+                state["picking"] == want,
+                "browser expect: the picker is {} ({url}: last heard {})",
+                if want { "off" } else { "on" },
+                state["pick_heard"]
+            );
+        }
+        ("heard", answer) => anyhow::ensure!(
+            state["pick_heard"].as_str() == Some(answer),
+            "browser expect: the picker last answered {}, not {answer:?} ({url})",
+            state["pick_heard"]
+        ),
+        ("crashed", _) => anyhow::ensure!(
+            state["crashed"] == true,
+            "browser expect: no crash heard of ({url})"
+        ),
+        ("failed", part) => anyhow::ensure!(
+            state["failed"]
+                .as_str()
+                .is_some_and(|failed| failed.contains(part)),
+            "browser expect: no failure of {part:?} shown ({url}: failed {})",
+            state["failed"]
+        ),
+        ("loaded", _) => anyhow::ensure!(
+            state["failed"].is_null() && state["loading"] == false,
+            "browser expect: not loaded ({url}: failed {}, loading {})",
+            state["failed"],
+            state["loading"]
+        ),
+        ("why", part) => anyhow::ensure!(
+            state["why"].as_str().is_some_and(|why| why.contains(part)),
+            "browser expect: Trek's page doesn't say {part:?} ({url}: why {})",
+            state["why"]
+        ),
+        // The strip's tabs, made or kept and waiting; those waiting for their view.
+        ("tabs", n) => anyhow::ensure!(
+            state["strip"].as_array().map(Vec::len) == n.parse().ok(),
+            "browser expect: not {n} tabs ({})",
+            state["strip"]
+        ),
+        ("waiting", n) => anyhow::ensure!(
+            state["waiting"].as_array().map(Vec::len) == n.parse().ok(),
+            "browser expect: not {n} tabs waiting ({})",
+            state["waiting"]
+        ),
+        // Tabs suspended for being idle (`suspend`), and how many of them have a
+        // picture of their page kept.
+        // Windows keeps a suspended tab's view, its page asleep (`asleep`).
+        ("suspended", n) => {
+            let count = |key: &str, flag: &str| {
+                state[key]
+                    .as_array()
+                    .map_or(0, |tabs| tabs.iter().filter(|t| t[flag] == true).count())
+            };
+            let have = count("waiting", "suspended") + count("all_tabs", "asleep");
+            anyhow::ensure!(
+                Some(have) == n.parse().ok(),
+                "browser expect: {have} tabs suspended, not {n} ({}; {})",
+                state["waiting"],
+                state["all_tabs"]
+            )
+        }
+        ("pictures", n) => anyhow::ensure!(
+            state["waiting"]
+                .as_array()
+                .map(|w| { w.iter().filter(|t| t["snapshot"].is_u64()).count() })
+                == n.parse().ok(),
+            "browser expect: not {n} suspended tabs with a picture ({})",
+            state["waiting"]
+        ),
+        // The tab in front is waking with its page's picture standing in.
+        ("snapshot", _) => anyhow::ensure!(
+            state["snapshot_shown"].is_u64(),
+            "browser expect: no picture on show ({url})"
+        ),
+        // The tab in front shows an address with that in it.
+        ("front", part) => anyhow::ensure!(
+            url.contains(part),
+            "browser expect: the tab in front isn't on {part:?} ({url})"
+        ),
+        // Back goes somewhere: the tab's history came back with it.
+        ("back", _) => anyhow::ensure!(
+            state["can_back"] == true,
+            "browser expect: Back goes nowhere ({url})"
+        ),
+        // `scripts:<n>-`: no tab's view (popups included) holds more than n user
+        // scripts, so nothing piles up from page to page (macOS: `webkit::content_report`).
+        ("scripts", n) => {
+            let most: u64 = n.trim_end_matches('-').parse()?;
+            let tabs = state["all_tabs"].as_array().cloned().unwrap_or_default();
+            anyhow::ensure!(
+                tabs.iter().all(|t| t["content"]["scripts"].is_u64()),
+                "browser expect: no script counts here ({url})"
+            );
+            for t in &tabs {
+                let have = t["content"]["scripts"].as_u64().unwrap_or(0);
+                anyhow::ensure!(
+                    have <= most,
+                    "browser expect: tab {} ({}) holds {have} scripts, more than {most}: {}",
+                    t["id"],
+                    t["url"],
+                    t["content"]["worlds"]
+                );
+            }
+        }
+        _ => anyhow::bail!(
+            "browser expect: {want}? (crashed, failed, loaded, why, tabs, waiting, front, back, scripts, asked, nowhere, text-lacks, picking, heard, picked)"
+        ),
+    }
+    Ok(())
+}
+
+/// `browser expect text-lacks:<words>`: no tab's page holds `words` anywhere in its document, as
+/// the page has it. A tab that doesn't answer in 10 s can't be shown to lack anything, and fails.
+async fn text_lacks(
+    panel: &Entity<crate::panels::browser::BrowserPanel>,
+    words: &str,
+    cx: &mut AsyncApp,
+) -> anyhow::Result<()> {
+    anyhow::ensure!(!words.is_empty(), "browser expect text-lacks:<words>");
+    let answers = cx.update(|cx| {
+        panel.read(cx).shots_eval_all(
+            "document.documentElement ? document.documentElement.outerHTML : ''",
+            cx,
+        )
+    });
+    for (id, tab_url, answer) in answers {
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let text = loop {
+            match answer.try_recv() {
+                Ok(text) => break text,
+                Err(async_channel::TryRecvError::Closed) => break String::new(),
+                Err(async_channel::TryRecvError::Empty) => {}
+            }
+            anyhow::ensure!(
+                std::time::Instant::now() < deadline,
+                "browser expect text-lacks: tab {id} ({tab_url}) didn't answer in 10 s"
+            );
+            cx.background_executor()
+                .timer(Duration::from_millis(50))
+                .await;
+        };
+        anyhow::ensure!(
+            !text.contains(words),
+            "browser expect: tab {id} ({tab_url}) holds {words:?}"
+        );
+    }
+    Ok(())
+}
+
+/// `browser expect picked:none|<part>`: no element picked in the composer, or one or more, each on
+/// an address with `part` in it (`describe_pick`'s first line: "Element `<selector>` on
+/// <address>").
+fn picked(main: AnyWindowHandle, part: &str, cx: &mut AsyncApp) -> anyhow::Result<()> {
+    let composer = main.update(cx, |root, _, cx| {
+        root.downcast::<gpui_kit::component::Root>()
+            .ok()
+            .map(|r| r.read(cx).view().clone())
+            .and_then(|v| v.downcast::<crate::root::TrekWindow>().ok())
+            .map(|t| t.read(cx).composer.read(cx).text(cx))
+    })?;
+    let composer = composer.ok_or_else(|| anyhow::anyhow!("browser expect picked: no composer"))?;
+    let picks: Vec<&str> = composer
+        .lines()
+        .filter(|l| l.starts_with("Element `"))
+        .collect();
+    if part == "none" {
+        anyhow::ensure!(
+            picks.is_empty(),
+            "browser expect: the composer has a pick: {composer:?}"
+        );
+    } else {
+        anyhow::ensure!(
+            !picks.is_empty()
+                && picks.iter().all(|l| {
+                    l.rsplit_once("` on ")
+                        .is_some_and(|(_, on)| on.contains(part))
+                }),
+            "browser expect: not every pick in the composer is on {part:?}: {composer:?}"
+        );
+    }
+    Ok(())
+}
+
 async fn browser(
     ws: &Entity<Workspace>,
     dir: &Path,
@@ -1547,111 +1800,49 @@ async fn browser(
         // tab as the panel has it: it heard its page's process end (`crashed`); it shows Trek's
         // page saying why a load failed (`failed`, of an address with that in it; `why`, with that
         // word in its reason); or it shows the page itself, neither failed nor loading (`loaded`).
+        //
+        // For the Browser's security checks (the ledger's browser-local-files and
+        // browser-pick-trusted): `asked:<part>` (the tab in front waits on the user's answer
+        // to an ask naming that, as the bar shows it), `asked:none` (it waits on none);
+        // `nowhere:<part>` (no tab, popups and kept tabs included, is on an address with that in
+        // it before any query, as the panel or the view itself has it; Trek's own pages, which
+        // only name an address, aside); `text-lacks:<words>` (no tab's page holds those words anywhere in its
+        // document: what an agent reading any tab could get); `picking` / `picking:off` (the
+        // element picker is on, or not); `heard:<answer>` (what the picker last answered Trek:
+        // `waiting` from Trek's own world, `pick`, `cancel`, `gone`); `picked:none` (no element
+        // picked in the composer), `picked:<part>` (one or more, each on an address with that in
+        // it).
         "expect" => {
             let state = main.update(cx, |_, window, cx| panel.read(cx).shots_state(window, cx))?;
             let url = state["url"].as_str().unwrap_or_default().to_string();
+            // Every condition is checked, and every one that fails is said.
+            let mut failed: Vec<String> = vec![];
             for want in rest.split_whitespace() {
-                match want.split_once(':').unwrap_or((want, "")) {
-                    ("crashed", _) => anyhow::ensure!(
-                        state["crashed"] == true,
-                        "browser expect: no crash heard of ({url})"
-                    ),
-                    ("failed", part) => anyhow::ensure!(
-                        state["failed"]
-                            .as_str()
-                            .is_some_and(|failed| failed.contains(part)),
-                        "browser expect: no failure of {part:?} shown ({url}: failed {})",
-                        state["failed"]
-                    ),
-                    ("loaded", _) => anyhow::ensure!(
-                        state["failed"].is_null() && state["loading"] == false,
-                        "browser expect: not loaded ({url}: failed {}, loading {})",
-                        state["failed"],
-                        state["loading"]
-                    ),
-                    ("why", part) => anyhow::ensure!(
-                        state["why"].as_str().is_some_and(|why| why.contains(part)),
-                        "browser expect: Trek's page doesn't say {part:?} ({url}: why {})",
-                        state["why"]
-                    ),
-                    // The strip's tabs, made or kept and waiting; those waiting for their view.
-                    ("tabs", n) => anyhow::ensure!(
-                        state["strip"].as_array().map(Vec::len) == n.parse().ok(),
-                        "browser expect: not {n} tabs ({})",
-                        state["strip"]
-                    ),
-                    ("waiting", n) => anyhow::ensure!(
-                        state["waiting"].as_array().map(Vec::len) == n.parse().ok(),
-                        "browser expect: not {n} tabs waiting ({})",
-                        state["waiting"]
-                    ),
-                    // Tabs suspended for being idle (`suspend`), and how many of them have a
-                    // picture of their page kept.
-                    // Windows keeps a suspended tab's view, its page asleep (`asleep`).
-                    ("suspended", n) => {
-                        let count = |key: &str, flag: &str| {
-                            state[key]
-                                .as_array()
-                                .map_or(0, |tabs| tabs.iter().filter(|t| t[flag] == true).count())
-                        };
-                        let have = count("waiting", "suspended") + count("all_tabs", "asleep");
-                        anyhow::ensure!(
-                            Some(have) == n.parse().ok(),
-                            "browser expect: {have} tabs suspended, not {n} ({}; {})",
-                            state["waiting"],
-                            state["all_tabs"]
-                        )
-                    }
-                    ("pictures", n) => anyhow::ensure!(
-                        state["waiting"]
-                            .as_array()
-                            .map(|w| { w.iter().filter(|t| t["snapshot"].is_u64()).count() })
-                            == n.parse().ok(),
-                        "browser expect: not {n} suspended tabs with a picture ({})",
-                        state["waiting"]
-                    ),
-                    // The tab in front is waking with its page's picture standing in.
-                    ("snapshot", _) => anyhow::ensure!(
-                        state["snapshot_shown"].is_u64(),
-                        "browser expect: no picture on show ({url})"
-                    ),
-                    // The tab in front shows an address with that in it.
-                    ("front", part) => anyhow::ensure!(
-                        url.contains(part),
-                        "browser expect: the tab in front isn't on {part:?} ({url})"
-                    ),
-                    // Back goes somewhere: the tab's history came back with it.
-                    ("back", _) => anyhow::ensure!(
-                        state["can_back"] == true,
-                        "browser expect: Back goes nowhere ({url})"
-                    ),
-                    // `scripts:<n>-`: no tab's view (popups included) holds more than n user
-                    // scripts, so nothing piles up from page to page (macOS: `webkit::content_report`).
-                    ("scripts", n) => {
-                        let most: u64 = n.trim_end_matches('-').parse()?;
-                        let tabs = state["all_tabs"].as_array().cloned().unwrap_or_default();
-                        anyhow::ensure!(
-                            tabs.iter().all(|t| t["content"]["scripts"].is_u64()),
-                            "browser expect: no script counts here ({url})"
-                        );
-                        for t in &tabs {
-                            let have = t["content"]["scripts"].as_u64().unwrap_or(0);
-                            anyhow::ensure!(
-                                have <= most,
-                                "browser expect: tab {} ({}) holds {have} scripts, more than {most}: {}",
-                                t["id"],
-                                t["url"],
-                                t["content"]["worlds"]
-                            );
-                        }
-                    }
-                    _ => anyhow::bail!(
-                        "browser expect: {want}? (crashed, failed, loaded, why, tabs, waiting, front, back, scripts)"
-                    ),
+                let (key, part) = want.split_once(':').unwrap_or((want, ""));
+                let checked = match key {
+                    "text-lacks" => text_lacks(&panel, part, cx).await,
+                    "picked" => picked(main, part, cx),
+                    _ => expect_state(&state, &url, want),
+                };
+                if let Err(e) = checked {
+                    failed.push(format!("{e:#}"));
                 }
             }
+            anyhow::ensure!(failed.is_empty(), "{}", failed.join("; "));
             Ok(())
         }
+        // `browser composer-clear`: the composer emptied, as the picker's checks leave it.
+        "composer-clear" => main.update(cx, |root, window, cx| {
+            let trek = root
+                .downcast::<gpui_kit::component::Root>()
+                .ok()
+                .map(|r| r.read(cx).view().clone())
+                .and_then(|v| v.downcast::<crate::root::TrekWindow>().ok())
+                .ok_or_else(|| anyhow::anyhow!("browser composer-clear: no Trek window"))?;
+            let composer = trek.read(cx).composer.clone();
+            composer.update(cx, |c, cx| c.set_text("", window, cx));
+            Ok(())
+        })?,
         #[cfg(target_os = "macos")]
         "press" => {
             anyhow::ensure!(!rest.is_empty(), "browser press needs keys (cmd-v …)");

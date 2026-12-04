@@ -40,16 +40,111 @@ const FROM_THE_START: &[&str] = &[
 /// What steps can name, filled in here: `{project}`, a small git project made beside the
 /// command folder (a README, a source file with a tab in it, and a crate one folder down whose
 /// module is missing, for the language server); `{data}`, the app's data
-/// folder; `{repo}`, the checkout this driver was built from; `{/}`, this platform's path
-/// separator (an Explorer row's id is its path).
-fn fill(step: &str, project: &Path) -> String {
+/// folder; `{repo}`, the checkout this driver was built from, and `{repo-url}` the same as a
+/// `file:` address (for a page of the checkout's to open in the Browser); `{web}`, the address
+/// of the Browser's hostile pages served from a web origin (`serve_pages`); `{/}`, this
+/// platform's path separator (an Explorer row's id is its path).
+fn fill(step: &str, project: &Path, web: &str) -> String {
     // The app's data folder is beside the project, in the driver's runtime folder.
     let data = project.parent().unwrap_or(project).join("data");
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     step.replace("{project}", &project.to_string_lossy())
         .replace("{data}", &data.to_string_lossy())
+        .replace("{repo-url}", &file_url(&repo))
+        .replace("{web}", web)
         .replace("{repo}", &repo.to_string_lossy())
         .replace("{/}", std::path::MAIN_SEPARATOR_STR)
+}
+
+/// Where the hostile pages are: harmless pages that try what a page shouldn't (open the user's
+/// files, forge an element pick), for the Browser's security checks.
+const HOSTILE: &str = "crates/trek-app/src/panels/browser/fixtures/hostile";
+
+/// Serve the hostile pages (`HOSTILE`'s own `.html` files, nothing under them) over http on the
+/// loopback, on a port of its own, for the run: `{web}`, a page from a web origin as one from
+/// the internet would be, with no network needed. Trek's bridge to a page's script takes messages
+/// from web origins only (wry reads the sender's address as an http URI), so a page forging them
+/// must be one. The canary file under them is reachable through `file:` alone.
+fn serve_pages(dir: PathBuf) -> std::io::Result<String> {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+    let addr = listener.local_addr()?;
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let dir = dir.clone();
+            std::thread::spawn(move || answer_page(stream, &dir));
+        }
+    });
+    Ok(format!("http://{addr}"))
+}
+
+/// One request for a hostile page: its file when the path names one (`/forge.html`), else 404.
+fn answer_page(mut stream: std::net::TcpStream, dir: &Path) {
+    use std::io::{Read as _, Write as _};
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    // The whole head, which may come in pieces: a request read in part names no page yet, and
+    // bytes left unread when the socket closes reset the connection, losing the answer.
+    let mut head = Vec::new();
+    let mut buf = [0u8; 1024];
+    while !head.windows(4).any(|w| w == b"\r\n\r\n") && head.len() < 16 * 1024 {
+        match stream.read(&mut buf) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => head.extend_from_slice(&buf[..n]),
+        }
+    }
+    let head = String::from_utf8_lossy(&head);
+    let path = head.split_whitespace().nth(1).unwrap_or("/");
+    let name = path
+        .trim_start_matches('/')
+        .split(['?', '#'])
+        .next()
+        .unwrap_or_default();
+    let page = (name.ends_with(".html")
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
+        && !name.contains(".."))
+    .then(|| std::fs::read(dir.join(name)).ok())
+    .flatten();
+    let (status, body) = match page {
+        Some(body) => ("200 OK", body),
+        None => ("404 Not Found", b"not here".to_vec()),
+    };
+    let _ = write!(
+        stream,
+        "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    let _ = stream.write_all(&body);
+    // Closed gently: the answer sent, then whatever else comes read until the engine hangs up.
+    let _ = stream.shutdown(std::net::Shutdown::Write);
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+    let _ = std::io::copy(&mut stream, &mut std::io::sink());
+}
+
+/// `dir` as a `file:` address, without a trailing slash: its absolute path with `/` between the
+/// parts, and anything but letters, digits and `-._~/:` percent-encoded (a space in "Application
+/// Support"). `file:///C:/…` on Windows.
+fn file_url(dir: &Path) -> String {
+    let path = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    let path = path.to_string_lossy();
+    // Windows' canonical form is a verbatim path (`\\?\C:\…`).
+    let path = path
+        .strip_prefix(r"\\?\")
+        .unwrap_or(&path)
+        .replace('\\', "/");
+    let mut out = String::from(if path.starts_with('/') {
+        "file://"
+    } else {
+        "file:///"
+    });
+    for b in path.trim_end_matches('/').bytes() {
+        if b.is_ascii_alphanumeric() || b"-._~/:".contains(&b) {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
 }
 
 /// The project steps work in, made the first time: steps that change it change only it.
@@ -289,6 +384,21 @@ fn run() -> i32 {
         .filter(|f| only.is_empty() || only.contains(&f.id))
         .collect();
     features.sort_by(|a, b| a.area.cmp(&b.area).then(a.id.cmp(&b.id)));
+    // The hostile pages' server, only for a run whose steps open them.
+    let web = if features
+        .iter()
+        .any(|f| f.live_on(platform).iter().any(|s| s.contains("{web}")))
+    {
+        match serve_pages(root.join(HOSTILE)) {
+            Ok(web) => web,
+            Err(e) => {
+                eprintln!("parity-live: couldn't serve the hostile pages on the loopback: {e}");
+                return 2;
+            }
+        }
+    } else {
+        String::new()
+    };
 
     let started = Instant::now();
     let app = App::beside(&shot_dir);
@@ -317,7 +427,7 @@ fn run() -> i32 {
                 Outcome::Failed(vec![format!("not run: {why}")])
             }
             Support::Yes | Support::Partial if !f.live_on(platform).is_empty() => {
-                match send(&shot_dir, &project, f, platform, timeout, &app) {
+                match send(&shot_dir, &project, &web, f, platform, timeout, &app) {
                     Answer::Said(outcome) => {
                         silent = 0;
                         outcome
@@ -398,13 +508,14 @@ fn run() -> i32 {
 fn send(
     dir: &Path,
     project: &Path,
+    web: &str,
     f: &Feature,
     platform: Platform,
     timeout: Duration,
     app: &App,
 ) -> Answer {
     let mut lines: Vec<String> = FROM_THE_START.iter().map(|s| s.to_string()).collect();
-    lines.extend(f.live_on(platform).iter().map(|s| fill(s, project)));
+    lines.extend(f.live_on(platform).iter().map(|s| fill(s, project, web)));
     lines.push(format!("shot live-{}", f.id));
     // The steps' own waits on top: a feature that waits two minutes for a language server isn't
     // given up on after one and a half.
@@ -557,6 +668,60 @@ fn render(results: &[(&Feature, Outcome)], platform: Platform, root: &Path) -> S
 mod tests {
     use super::waits;
     use std::time::Duration;
+
+    /// The hostile pages are served from a web origin, and nothing else of the checkout is: not
+    /// the canary beside them, not a path out of their folder.
+    #[test]
+    fn only_the_hostile_pages_are_served() {
+        use std::io::{Read as _, Write as _};
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(super::HOSTILE);
+        let web = super::serve_pages(dir).unwrap();
+        let get = |path: &str| {
+            let mut s = std::net::TcpStream::connect(web.trim_start_matches("http://")).unwrap();
+            write!(s, "GET {path} HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
+            let mut out = String::new();
+            s.read_to_string(&mut out).unwrap();
+            out
+        };
+        let forge = get("/forge.html");
+        assert!(
+            forge.starts_with("HTTP/1.1 200") && forge.contains("bank.example"),
+            "{forge}"
+        );
+        for path in [
+            "/elsewhere/canary.txt",
+            "/../local.html",
+            "/%2e%2e/Cargo.toml",
+            "/README.md",
+            "/",
+        ] {
+            assert!(get(path).starts_with("HTTP/1.1 404"), "{path}");
+        }
+    }
+
+    #[test]
+    fn the_checkout_is_a_file_address() {
+        let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let url = super::file_url(here);
+        assert!(url.starts_with("file:///"), "{url}");
+        assert!(url.ends_with("/crates/trek-parity"), "{url}");
+        assert!(
+            !url.contains(' ') && !url.contains('\\') && !url.contains(".."),
+            "{url}"
+        );
+        // A step names a page by it.
+        let step = super::fill(
+            "browser go {repo-url}/crates/x.html",
+            std::path::Path::new("p"),
+            "",
+        );
+        assert!(
+            step.starts_with("browser go file:///") && step.ends_with("/crates/x.html"),
+            "{step}"
+        );
+    }
 
     #[test]
     fn the_app_is_found_by_the_pid_the_driver_keeps() {

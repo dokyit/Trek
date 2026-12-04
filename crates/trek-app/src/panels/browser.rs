@@ -371,6 +371,12 @@ fn from_view(url: String) -> String {
 mod native {
     use wry::WebViewExtMacOS as _;
 
+    /// The address the view holds, or `None` while it has none yet (a popup WebKit made before
+    /// its first load commits): wry's own `url()` unwraps WebKit's nil there, which ends the app.
+    pub fn address(wv: &wry::WebView) -> Option<String> {
+        let url = unsafe { wv.webview().URL() }?;
+        Some(url.absoluteString()?.to_string())
+    }
     pub fn can_go_back(wv: &wry::WebView) -> bool {
         unsafe { wv.webview().canGoBack() }
     }
@@ -550,6 +556,11 @@ mod native {
 #[cfg(windows)]
 mod native {
     use super::Msg;
+
+    /// The address the view holds (WebView2's `Source`).
+    pub fn address(wv: &wry::WebView) -> Option<String> {
+        wv.url().ok()
+    }
     use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG;
     use webview2_com::{
         CallDevToolsProtocolMethodCompletedHandler, CapturePreviewCompletedHandler,
@@ -836,6 +847,10 @@ mod native {
 
 #[cfg(not(any(target_os = "macos", windows)))]
 mod native {
+    /// The address the view holds (WebKitGTK's `uri`, empty before it has one).
+    pub fn address(wv: &wry::WebView) -> Option<String> {
+        wv.url().ok().filter(|u| !u.is_empty())
+    }
     pub fn can_go_back(_: &wry::WebView) -> bool {
         true
     }
@@ -922,7 +937,12 @@ enum Msg {
         origin: String,
         body: String,
     },
-    NewWindow(String),
+    /// A new tab for `url`: a page's `window.open` on Linux and a ⌘- or middle-click on macOS
+    /// (`from`: the page's tab), an extension's new tab on macOS.
+    NewWindow {
+        from: Option<u64>,
+        url: String,
+    },
     /// A page opened tab `id` (`window.open`, `target=_blank`) with `opener` as its
     /// `window.opener`; its view waits in `POPUPS`. `size`: what the page asked for, which makes
     /// it a sheet over its opener.
@@ -1335,6 +1355,9 @@ pub struct BrowserPanel {
     picking: bool,
     /// Asks the picker what the user picked, while `picking` (`watch_pick`).
     pick_watch: Option<Task<()>>,
+    /// What the picker last answered Trek (`waiting`, `pick`, `cancel`, `gone`), with ` (page)`
+    /// when it ran in the page's own world: the capture build's `browser expect heard:`.
+    pick_heard: Option<String>,
     capturing: bool,
     #[cfg(windows)]
     captures: Captures,
@@ -2158,6 +2181,7 @@ impl BrowserPanel {
             adblock_reload: false,
             picking: false,
             pick_watch: None,
+            pick_heard: None,
             capturing: false,
             #[cfg(windows)]
             captures: Captures::default(),
@@ -2242,7 +2266,7 @@ impl BrowserPanel {
                 self.tabs.iter().map(|t| (t.id, t.view.read(cx).raw())),
                 self.active,
                 move |url| {
-                    let _ = tx.try_send(Msg::NewWindow(url));
+                    let _ = tx.try_send(Msg::NewWindow { from: None, url });
                 },
             );
         }
@@ -2475,7 +2499,10 @@ impl BrowserPanel {
             });
             #[cfg(not(windows))]
             let builder = builder.with_new_window_req_handler(move |url, _| {
-                let _ = t4.try_send(Msg::NewWindow(url));
+                let _ = t4.try_send(Msg::NewWindow {
+                    from: Some(id),
+                    url,
+                });
                 wry::NewWindowResponse::Deny
             });
             builder
@@ -3309,12 +3336,15 @@ impl BrowserPanel {
                 self.sync_views(cx);
                 self.tabs_changed(cx);
             }
-            Msg::NewWindow(url) => {
+            Msg::NewWindow { from, url } => {
                 let url = from_view(url);
                 // A page opening a file in a tab of its own (Linux's `window.open`, which wry
-                // hands over to be loaded here): the user is asked, as for its own tab.
+                // hands over to be loaded here): the user is asked, as for its own tab, in the
+                // tab of the page that asked (it may be behind another), on that page's site.
                 if file_gate::is_file(&url) {
-                    let tab = self.active;
+                    let tab = from
+                        .filter(|t| self.tabs.iter().any(|tab| tab.id == *t))
+                        .unwrap_or(self.active);
                     self.handle(Msg::LocalFile { tab, url }, window, cx);
                 } else if !url.is_empty() && url != "about:blank" {
                     self.new_tab(&url, window, cx);
@@ -3635,7 +3665,7 @@ impl BrowserPanel {
                 // any address: it counts only for the origin the view is on and the message came from.
                 let actual = self
                     .tab_mut(id)
-                    .and_then(|t| t.view.read(cx).raw().url().ok())
+                    .and_then(|t| native::address(t.view.read(cx).raw()))
                     .map(from_view);
                 let url = str_of("url");
                 if let Some(tab) = self.tab_mut(id) {
@@ -3722,11 +3752,7 @@ impl BrowserPanel {
                 let Some(tab) = this.tab_mut(id) else { return };
                 let raw = tab.view.read(cx).raw();
                 // Only hand the list to Trek's own page, never to a site the tab has since moved to.
-                if raw
-                    .url()
-                    .map(|u| from_view(u).starts_with("trek://"))
-                    .unwrap_or(false)
-                {
+                if native::address(raw).is_some_and(|u| from_view(u).starts_with("trek://")) {
                     let _ = raw.evaluate_script(&format!(
                         "window.__trekServers && window.__trekServers({json});"
                     ));
@@ -3782,6 +3808,7 @@ impl BrowserPanel {
             .map(|t| t.id)
         {
             self.picking = true;
+            self.pick_heard = None;
             // Windows' fallback when Trek's world can't be made runs the picker in the page's:
             // then the page could write its answer, and none is taken (`picked`).
             let untrusted = Rc::new(std::cell::Cell::new(false));
@@ -3868,7 +3895,13 @@ impl BrowserPanel {
         let Ok(msg) = agent_core::answer(answer) else {
             return false;
         };
-        match msg["t"].as_str().unwrap_or_default() {
+        let heard = msg["t"].as_str().unwrap_or_default();
+        self.pick_heard = Some(if untrusted {
+            format!("{heard} (page)")
+        } else {
+            heard.to_string()
+        });
+        match heard {
             "pick" => {
                 self.picking = false;
                 if untrusted {
@@ -3884,11 +3917,7 @@ impl BrowserPanel {
                         .iter()
                         .find(|t| t.id == id)
                         .map(|t| {
-                            t.view
-                                .read(cx)
-                                .raw()
-                                .url()
-                                .ok()
+                            native::address(t.view.read(cx).raw())
                                 .map(from_view)
                                 .unwrap_or_else(|| t.page.url.clone())
                         })
@@ -4112,11 +4141,7 @@ impl BrowserPanel {
         *self.page_vars.borrow_mut() = vars.clone();
         for tab in &self.tabs {
             let raw = tab.view.read(cx).raw();
-            if raw
-                .url()
-                .map(|u| from_view(u).starts_with("trek://"))
-                .unwrap_or(false)
-            {
+            if native::address(raw).is_some_and(|u| from_view(u).starts_with("trek://")) {
                 let _ = raw.evaluate_script(&format!(
                     "document.documentElement.style.cssText = {};",
                     serde_json::Value::String(vars.clone())
@@ -5432,6 +5457,13 @@ impl BrowserPanel {
             }),
             // The bar's answer to what the page in front asks: `yes`, `no`, or `text <words>`
             // (a `prompt`'s answer).
+            // `clear`: every tab's asks answered as their Cancel / Don't Allow does, and none is
+            // no failure (a check that leaves the bar as it found it).
+            "ask" if arg == "clear" => {
+                while !self.asks.is_empty() {
+                    self.answer_ask(0, Reply::No, cx);
+                }
+            }
             "ask" => {
                 if !self.asks.iter().any(|a| a.tab == self.active) {
                     anyhow::bail!("browser ask: the page in front asks nothing");
@@ -5622,6 +5654,29 @@ impl BrowserPanel {
         self.active_tab().map(|t| t.view.clone())
     }
 
+    /// Every tab's page's answer to the JavaScript expression `js`, as JSON, with the tab's id
+    /// and address: what an agent switching to that tab could read there.
+    pub fn shots_eval_all(
+        &self,
+        js: &str,
+        cx: &App,
+    ) -> Vec<(u64, String, async_channel::Receiver<String>)> {
+        self.tabs
+            .iter()
+            .map(|tab| {
+                let (tx, rx) = async_channel::bounded(1);
+                let _ = tab
+                    .view
+                    .read(cx)
+                    .raw()
+                    .evaluate_script_with_callback(js, move |result| {
+                        let _ = tx.try_send(result);
+                    });
+                (tab.id, tab.page.url.clone(), rx)
+            })
+            .collect()
+    }
+
     /// The active page's answer to the JavaScript expression `js`, as JSON.
     pub fn shots_eval(&self, js: &str, cx: &App) -> Option<async_channel::Receiver<String>> {
         let tab = self.active_tab()?;
@@ -5687,6 +5742,8 @@ impl BrowserPanel {
                     "url": t.page.url,
                     "label": t.page.label(),
                     "opener": t.opener,
+                    // The address its view holds itself, whatever the panel heard of it.
+                    "view_url": native::address(t.view.read(cx).raw()).map(from_view),
                     "sheet": t.sheet.map(|(w, h)| [w, h]),
                     "keep_awake": t.keep_awake,
                     // WebView2 suspended its page (Windows: the view stays).
@@ -5739,6 +5796,9 @@ impl BrowserPanel {
             "passkeys": self.shots_passkeys(),
             // Trek's own ad blocker: where it stands, and what the page in front got.
             "blocker": self.shots_blocker(cx),
+            // The element picker: on, and what it last answered Trek from the page in front.
+            "picking": self.picking,
+            "pick_heard": self.pick_heard,
         })
     }
 
