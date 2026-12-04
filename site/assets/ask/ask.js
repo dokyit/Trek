@@ -327,10 +327,20 @@
     const label = () => { themeSay.textContent = theme === "night" ? "Paper" : "Night"; themeBtn.setAttribute("aria-pressed", String(theme !== sys())); };
     async function setTheme(th) {
       if (th === theme) return;
+      // The new theme's picture is ready before the frame changes with it, and replaces the old
+      // one outright (no crossfade through a mix of both). While the opening plays the window is
+      // faint, and a faint old picture on the new page reads as a grey slab, so for those few
+      // frames it stays out of sight.
+      const faint = root.classList.contains("op");
+      if (faint) el.classList.add("is-swapping");
+      const ready = image(now, th);
+      try { await ready.decode(); } catch (_) { /* shown when it arrives */ }
       theme = th;
       el.dataset.shot = th;
       if (themeBtn) label();
+      el.classList.add("is-swap");
       await show(now, { force: true, quiet: true });
+      requestAnimationFrame(() => requestAnimationFrame(() => el.classList.remove("is-swap", "is-swapping")));
     }
     if (themeBtn) {
       label();
@@ -344,6 +354,14 @@
     draw(first);
     // Fetch the neighbours once the window is near the screen, not before.
     new IntersectionObserver((es, io) => { if (es.some((x) => x.isIntersecting)) { warm(first); io.disconnect(); } }, { rootMargin: "400px" }).observe(el);
+    // On a computer, the other theme's first picture too, once the page is idle, so a change of
+    // system theme swaps it at once.
+    if (matchMedia("(min-width: 721px)").matches) {
+      addEventListener("load", () => (window.requestIdleCallback || setTimeout)(() => {
+        const other = image(first, theme === "night" ? "paper" : "night");
+        if (other.decode) other.decode().catch(() => {});
+      }), { once: true });
+    }
   }
   for (const el of all("[data-tw]")) windowOf(el);
 
@@ -434,7 +452,6 @@
     const anims = [];
     const timers = new Set();
     const touched = new Set();
-    const saved = parts ? [parts.answer, parts.lede].map((el) => [el, el.innerHTML]) : [];
     let done = false;
     const STOP = ["pointerdown", "keydown", "wheel", "touchstart", "scroll", "resize"];
     function finish() {
@@ -447,8 +464,13 @@
       root.classList.remove("op");
       for (const a of anims) a.cancel();
       for (const el of touched) { el.style.opacity = ""; el.style.position = ""; el.style.zIndex = ""; }
-      for (const [el, h] of saved) el.innerHTML = h;
-      requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove("op-end", "op-run")));
+      // The words go back to plain text inside the same elements, so nothing on the page is
+      // new (new elements would be painted again, as if they had just arrived).
+      if (parts) for (const el of [parts.answer, parts.lede]) {
+        for (const sp of el.querySelectorAll("span.op-t")) sp.replaceWith(sp.textContent);
+        el.normalize();
+      }
+      requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove("op-end", "op-run", "op-asked")));
     }
     function hidden() { if (document.hidden) finish(); }
     if (!parts || !heroCard || !heroCard.animate || performance.now() > 2600 || scrollY > 40) { finish(); return; }
@@ -459,7 +481,7 @@
     const play = (el, kf, o) => { const a = el.animate(kf, { fill: "both", easing: OUT, ...o }); anims.push(a); return a; };
     const show = (el) => { touched.add(el); el.style.opacity = "1"; };
     const jitter = (base, spread) => base + (Math.random() - 0.5) * spread;
-    // Words as spans, so they can arrive one by one; the originals come back at the end.
+    // Words as spans, so they can arrive one by one; they go back to text at the end.
     function words(el, cls) {
       const out = [];
       const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
@@ -509,7 +531,7 @@
       bubble.style.zIndex = "3";
       // The composer stays blank (no placeholder, no caret) until it has landed or gone.
       comp.classList.add("is-quiet");
-      if (!fly) return { fly, done: play(bubble, [{ opacity: 0, transform: "translateY(6px) scale(0.94)" }, { opacity: 1, transform: "none" }], { duration: 300, delay: 200 }).finished };
+      if (!fly) return { fly, done: play(bubble, [{ opacity: 0, transform: "translateY(6px) scale(0.94)" }, { opacity: 1, transform: "none" }], { duration: 300, delay: 100 }).finished };
       const dx = from.left + parseFloat(fs.paddingLeft) - (to.left + parseFloat(bs.paddingLeft));
       const dy = from.top + parseFloat(fs.paddingTop) - (to.top + parseFloat(bs.paddingTop));
       parts.text.textContent = "";
@@ -525,7 +547,7 @@
     const late = performance.now() > 900;
     const k = (phone ? 0.78 : 1) * (late ? 0.6 : 1);
     const answerWords = words(parts.answer, "op-t");
-    const ledeWords = words(parts.lede);
+    const ledeWords = words(parts.lede, "op-t op-lw");
     for (const w of answerWords) play(w, [{ opacity: 0 }, { opacity: 0 }], { duration: 1 });
     for (const w of ledeWords) play(w, [{ opacity: 0 }, { opacity: 0 }], { duration: 1 });
     for (const w of parts.answer.querySelectorAll(".w")) show(w);
@@ -538,6 +560,7 @@
       await wait(100 * k);
       const sent = send(parts.q1);
       const settled = sent.done;
+      root.classList.add("op-asked");
       // The composer goes down to where the next question will be, once the words have left
       // it, or away.
       const c = comp.getBoundingClientRect();
@@ -550,8 +573,9 @@
         play(comp, [{ opacity: 1 }, { opacity: 0, transform: "translateY(6px)" }], { duration: 110, easing: "ease-in" });
       }
       // The agent at work: Trek's trail word, one sweep of its shimmer, once the composer has
-      // cleared its row.
-      await wait((room && sent.fly ? 220 : 120) * k);
+      // cleared its row (or, where the bubble settles in place, once it has).
+      if (!sent.fly) await settled;
+      await wait((room && sent.fly ? 220 : sent.fly ? 120 : 40) * k);
       parts.work.classList.add("is-on");
       const work = play(parts.work, [{ opacity: 0 }, { opacity: 1 }], { duration: 140 });
       await wait(400 * k);
@@ -586,9 +610,13 @@
       await wait(150);
       const asked = send(q2);
       play(comp, [{ opacity: 1, transform: down }, { opacity: 0, transform: `${down} translateY(8px)` }], { duration: 240, delay: asked.fly ? 60 : 0, easing: "ease-in" });
-      await wait(260);
-      // The window rises in below, and from here the page is the visitor's.
-      await Promise.all([asked.done, play(win, [{ opacity: 0, transform: "translateY(48px)" }, { opacity: 1, transform: "none" }], { duration: 820 }).finished]);
+      await wait(450);
+      // The window, which waited faint below (the page's style says how faint, per theme), comes
+      // up to full once the bubble has landed; from here the page is the visitor's.
+      const EASE = "cubic-bezier(0.3, 0, 0.2, 1)";
+      await Promise.all([asked.done,
+        play(win, [{ opacity: 1 }], { duration: 620, easing: EASE }).finished,
+        play(win, [{ transform: "none" }], { duration: 900, easing: EASE }).finished]);
       finish();
     })().catch(finish);
     // Whatever happens, the page is never left half played.

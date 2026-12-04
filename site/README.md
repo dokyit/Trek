@@ -61,8 +61,10 @@ Four views are worth a look before a change goes out:
 - **The opening.** On a first visit to the home page in a session, the first exchange plays as a
   live Trek thread: the composer types the question and sends it, the agent works ("Breaking
   trail…"), the answer streams in, the download arrives in the Inbox, then "Show me." brings the
-  window up (on a phone it ends on the card). Every box is laid out from the first paint and only
-  opacity and transform move, so nothing shifts. Any click, key, scroll or touch ends it. Reduce
+  window up (on a phone it ends on the card). The window is painted faintly behind it from the
+  first frame (so it is the page's largest paint at once) and brightens and rises into place. Every
+  box is laid out from the first paint and only opacity and transform move, so nothing shifts.
+  Colour transitions sit on hover states only, so a change of system theme mid-play repaints at once. Any click, key, scroll or touch ends it. Reduce
   Motion, crawlers, a link to a section and a return in the same session get the page at once; so
   does a page whose script never arrives, after 2.6 s. To see it again, open a new tab or clear the
   `trek-opening` key from session storage.

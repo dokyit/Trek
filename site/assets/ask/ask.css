@@ -191,7 +191,7 @@ figure[data-rise], .sub[data-rise] { transform-origin: 50% 0; }
    the thumb and fills in the latest release's files. Each direction skins it; this is the frame. */
 .get { display: grid; gap: 14px; justify-items: start; max-width: 100%; }
 .get-os { position: relative; display: inline-flex; gap: 2px; padding: 4px; border-radius: 14px; background: color-mix(in srgb, var(--ink) 6%, transparent); box-shadow: inset 0 0 0 1px var(--bd); }
-.os-k { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 13px; border-radius: 10px; font: 550 15px/1 var(--text); color: var(--ink-2); cursor: pointer; white-space: nowrap; transition: color 200ms var(--out); }
+.os-k { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 13px; border-radius: 10px; font: 550 15px/1 var(--text); color: var(--ink-2); cursor: pointer; white-space: nowrap; }
 .os-k input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
 .os-k .os { width: 17px; height: 17px; fill: currentColor; flex: none; transform-origin: 50% 70%; }
 .os-k:has(:checked) { color: var(--ink); background: var(--raised); box-shadow: 0 1px 2px rgb(var(--shade) / 0.12), 0 0 0 1px var(--bd); }
@@ -201,7 +201,7 @@ figure[data-rise], .sub[data-rise] { transform-origin: 50% 0; }
 .get.is-live .get-os::before { content: ""; position: absolute; left: 0; top: 4px; height: 40px; width: var(--tw, 0); transform: translateX(var(--tx, 0)); border-radius: 10px; background: var(--raised); box-shadow: 0 1px 2px rgb(var(--shade) / 0.12), 0 0 0 1px var(--bd); transition: transform 420ms var(--spring), width 420ms var(--spring); }
 /* Each key's glyph answers the pointer in its own way. */
 @media (hover: hover) {
-  .os-k:hover { color: var(--ink); }
+  .os-k:hover { color: var(--ink); transition: color 200ms var(--out); }
   .os-k:hover .os { animation: 520ms var(--out); }
   .os-k:has([value="mac"]):hover .os { animation-name: os-rock; }
   .os-k:has([value="win"]):hover .os { animation-name: os-turn; }
@@ -221,12 +221,12 @@ figure[data-rise], .sub[data-rise] { transform-origin: 50% 0; }
 .get:has([value="linux"]:checked) [data-os="linux"],
 .get:has([value="cli"]:checked) [data-os="cli"] { position: relative; visibility: visible; opacity: 1; transform: none; filter: none; transition-delay: 60ms, 60ms, 60ms, 0s; }
 .get-main { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; }
-.btn-get { display: inline-flex; align-items: center; gap: 10px; height: 56px; padding: 0 24px 0 20px; border-radius: 14px; background: var(--ember); color: var(--on-ember); font: 650 17px/1 var(--text); white-space: nowrap; transition: background-color 160ms var(--out), transform 160ms var(--out); }
+.btn-get { display: inline-flex; align-items: center; gap: 10px; height: 56px; padding: 0 24px 0 20px; border-radius: 14px; background: var(--ember); color: var(--on-ember); font: 650 17px/1 var(--text); white-space: nowrap; transition: transform 160ms var(--out); }
 .btn-get svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; overflow: visible; }
 .btn-get:active { transform: scale(0.97); }
 /* The main button: its arrow drops into the tray and a new one follows it down. */
 @media (hover: hover) {
-  .btn-get:hover { background: var(--ember-hover); }
+  .btn-get:hover { background: var(--ember-hover); transition: background-color 160ms var(--out), transform 160ms var(--out); }
   .btn-get:hover .arr { animation: arr-drop 620ms var(--out); }
   .btn-get:hover .tray { animation: tray-take 620ms var(--out); transform-origin: 12px 20px; }
 }
@@ -243,7 +243,7 @@ figure[data-rise], .sub[data-rise] { transform-origin: 50% 0; }
 .get-cmds .k { font: 550 13px/1 var(--text); color: var(--ink-2); }
 /* A command is shown whole: it wraps before any of it is hidden. */
 .get-cmds code { display: block; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; text-wrap: balance; }
-.copy { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; color: var(--ink-2); transition: background-color 160ms var(--out), color 160ms var(--out); }
+.copy { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; color: var(--ink-2); }
 .copy svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .copy .c2 { stroke-dasharray: 18; stroke-dashoffset: 18; }
 .copy.is-done { color: var(--done); }
@@ -251,7 +251,7 @@ figure[data-rise], .sub[data-rise] { transform-origin: 50% 0; }
 .copy.is-done .c2 { stroke-dashoffset: 0; transition: stroke-dashoffset 320ms var(--out) 80ms; }
 /* The copy button: the front sheet lifts off the back one. */
 @media (hover: hover) {
-  .copy:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink); }
+  .copy:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink); transition: background-color 160ms var(--out), color 160ms var(--out); }
   .copy rect.c1 { transition: transform 260ms var(--spring); }
   .copy:hover rect.c1 { transform: translate(1.5px, 1.5px); }
 }
@@ -296,13 +296,19 @@ html.js[data-os0="linux"] .get:not(.is-set) .get-top, html.js[data-os0="linux"] 
 .tw-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; opacity: 0; transition: opacity 280ms var(--out); }
 .tw-img.is-on { opacity: 1; z-index: 1; }
 .tw-img.is-under { opacity: 1; z-index: 0; }
+.tw.is-swap .tw-img { transition: none; }
+.tw.is-swapping .tw-frame { visibility: hidden; }
+/* While the faint window waits behind the opening, a change of system theme hides it in the same
+   frame as the page turns, until script has the other theme's picture ready (no slab of the old one). */
+@media (prefers-color-scheme: light) { :root.op .tw[data-shot="night"] .tw-frame { visibility: hidden; } }
+@media (prefers-color-scheme: dark) { :root.op .tw[data-shot="paper"] .tw-frame { visibility: hidden; } }
 .tw-spots { position: absolute; inset: 0; z-index: 2; }
 /* A place that answers: laid out in the window's own points, as a share of its width and height. */
-.tw-spot { position: absolute; left: calc(var(--x) / 1360 * 100%); top: calc(var(--y) / 850 * 100%); width: calc(var(--w) / 1360 * 100%); height: calc(var(--h) / 850 * 100%); border-radius: calc(6 / 1360 * 100cqw); transition: background-color 120ms var(--out), box-shadow 160ms var(--out), transform 120ms var(--out); }
+.tw-spot { position: absolute; left: calc(var(--x) / 1360 * 100%); top: calc(var(--y) / 850 * 100%); width: calc(var(--w) / 1360 * 100%); height: calc(var(--h) / 850 * 100%); border-radius: calc(6 / 1360 * 100cqw); transition: transform 120ms var(--out); }
 .tw-spot:focus-visible { outline: 2px solid var(--work); outline-offset: 1px; }
 @media (hover: hover) {
   /* A row answers as it does in the app: a soft plate under the pointer. */
-  .tw-spot:hover { background: rgb(95 104 128 / 0.13); }
+  .tw-spot:hover { background: rgb(95 104 128 / 0.13); transition: background-color 120ms var(--out), box-shadow 160ms var(--out), transform 120ms var(--out); }
   .tw[data-shot="night"] .tw-spot:hover { background: rgb(138 151 176 / 0.14); }
   .tw-spot[data-key="allow"]:hover { background: rgb(255 255 255 / 0.22); box-shadow: 0 0 0 2px rgb(37 99 201 / 0.45); }
 }
@@ -324,14 +330,14 @@ html.js[data-os0="linux"] .get:not(.is-set) .get-top, html.js[data-os0="linux"] 
 .tw-say.is-new [data-tw-say] { animation: tw-say 520ms var(--out); }
 @keyframes tw-say { 0% { opacity: 0; filter: blur(5px); transform: translateY(4px); } 100% { opacity: 1; filter: none; transform: none; } }
 .tw-tools { display: inline-flex; gap: 8px; margin-left: auto; }
-.tw-tool { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border-radius: 10px; font: 550 14px/1 var(--text); color: var(--ink); box-shadow: inset 0 0 0 1px var(--bd-2); transition: background-color 160ms var(--out); }
+.tw-tool { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border-radius: 10px; font: 550 14px/1 var(--text); color: var(--ink); box-shadow: inset 0 0 0 1px var(--bd-2); }
 .tw-tool[hidden] { display: none; }
 .tw-tool:active { transform: scale(0.97); }
 /* The theme switch: a small sun that turns over to its dark side. */
 .tw-sw { width: 14px; height: 14px; border-radius: 50%; background: linear-gradient(90deg, #F4F6FA 50%, #0A101C 50%); box-shadow: 0 0 0 1px var(--bd-2); transition: transform 520ms var(--spring); }
 .tw-tool[aria-pressed="true"] .tw-sw { transform: rotate(180deg); }
 @media (hover: hover) {
-  .tw-tool:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+  .tw-tool:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); transition: background-color 160ms var(--out); }
   .tw-tool:hover .tw-sw { transform: rotate(35deg); }
   .tw-tool[aria-pressed="true"]:hover .tw-sw { transform: rotate(215deg); }
 }
@@ -377,14 +383,14 @@ html.js[data-os0="linux"] .get:not(.is-set) .get-top, html.js[data-os0="linux"] 
 .side-h span { margin-left: auto; font-variant-numeric: tabular-nums; }
 .side-h2 { margin-top: 16px; }
 /* The one thing that needs you, as an Inbox row. */
-.side-need { display: grid; grid-template-columns: 16px minmax(0, 1fr); align-items: center; gap: 1px 8px; padding: 9px 10px 10px; border-radius: 10px; background: color-mix(in srgb, var(--ink) 6.5%, transparent); transition: background-color 160ms var(--out); }
+.side-need { display: grid; grid-template-columns: 16px minmax(0, 1fr); align-items: center; gap: 1px 8px; padding: 9px 10px 10px; border-radius: 10px; background: color-mix(in srgb, var(--ink) 6.5%, transparent); }
 .side-need span { font: 600 15px/1.3 var(--text); }
 .side-need small { grid-column: 2; font: 550 13.5px/1.3 var(--text); color: var(--ember-ink); }
 .side-need .p-dot { position: relative; display: block; width: 8px; height: 8px; margin-left: 3px; border-radius: 50%; background: var(--ember); }
 .side-need .p-dot::after { content: ""; position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 2px var(--ember); opacity: 0; }
 @media (hover: hover) {
   /* The waiting row: its dot rings out once, like a tap on the shoulder. */
-  .side-need:hover { background: color-mix(in srgb, var(--ink) 10%, transparent); }
+  .side-need:hover { background: color-mix(in srgb, var(--ink) 10%, transparent); transition: background-color 160ms var(--out); }
   .side-need:hover .p-dot::after { animation: side-ping 900ms var(--out); }
 }
 .side-need.is-ping .p-dot::after { animation: side-ping 900ms var(--out) 2; }
@@ -392,10 +398,10 @@ html.js[data-os0="linux"] .get:not(.is-set) .get-top, html.js[data-os0="linux"] 
 .side-need.is-done .p-dot { background: var(--done); }
 .side-need.is-done small { color: var(--done); }
 .side-qs { position: relative; display: grid; gap: 1px; isolation: isolate; }
-.side-qs a { display: block; text-wrap: pretty; padding: 7px 10px; border-radius: 8px; font: 450 14.5px/1.35 var(--text); color: var(--ink-2); transition: color 160ms var(--out), background-color 160ms var(--out); }
+.side-qs a { display: block; text-wrap: pretty; padding: 7px 10px; border-radius: 8px; font: 450 14.5px/1.35 var(--text); color: var(--ink-2); }
 .side-qs a.is-on { color: var(--ink); font-weight: 600; }
 .side-qs:not(.is-live) a.is-on { background: color-mix(in srgb, var(--ink) 8%, transparent); }
-@media (hover: hover) { .side-qs a:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 4.5%, transparent); } }
+@media (hover: hover) { .side-qs a:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 4.5%, transparent); transition: color 160ms var(--out), background-color 160ms var(--out); } }
 /* The selection plate slides from one question to the next as the page moves. */
 .side-thumb { position: absolute; z-index: -1; left: 0; right: 0; top: 0; height: var(--th, 0); transform: translateY(var(--ty, 0)); border-radius: 8px; background: color-mix(in srgb, var(--ink) 8%, transparent); opacity: 0; transition: transform 520ms var(--spring), height 320ms var(--out), opacity 200ms; }
 .side-qs.is-live .side-thumb { opacity: 1; }
@@ -652,27 +658,51 @@ html.js[data-os0="linux"] .get:not(.is-set) .get-top, html.js[data-os0="linux"] 
 .op-ph { transition: opacity 200ms var(--out); }
 .op-comp.is-quiet .op-ph { opacity: 0; transition: none; }
 .op-comp.is-quiet .op-text { background: none; }
-.op-send { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; background: var(--surface); color: var(--ink-2); transition: background-color 140ms, color 140ms; }
+.op-send { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; background: var(--surface); color: var(--ink-2); }
 .op-send svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-.op-comp.has-text .op-send { background: var(--ember); color: var(--on-ember); }
+.op-comp.has-text .op-send { background: var(--ember); color: var(--on-ember); transition: background-color 140ms, color 140ms; }
 @keyframes op-blink { 50% { background-size: 0 1.15em; } }
 /* While the agent works: Trek's own trail word, shimmering, where the answer will be. */
 .op .op-work { display: block; position: absolute; grid-area: 2 / 1 / 3 / 2; top: 6px; left: 0; margin: 0; font: 550 clamp(15.5px, 1.2vw, 17.5px)/1.3 var(--text); opacity: 0; pointer-events: none; }
 .op-work::before { content: attr(data-t); background: linear-gradient(90deg, var(--ink-2) 0 38%, var(--ink) 50%, var(--ink-2) 62% 100%) 0 0 / 260% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; }
 .op-work.is-on::before { animation: op-shim 0.5s linear infinite; }
 @keyframes op-shim { from { background-position: 100% 0; } to { background-position: 0 0; } }
+/* The thread's first question isn't marked in the sidebar until it has been asked. */
+:root.op:not(.op-asked) .side-qs .side-thumb { opacity: 0; }
+:root.op:not(.op-asked) .side-qs a.is-on { color: var(--ink-2); background: none; }
 .op-t { display: inline-block; }
+.op-t.op-lw { display: inline; }
 /* What arrives later waits, in its own place. */
 /* (Raised above the rules that rise things on scroll, which would show them.) */
-:root.op .d-ask :is(.hero > .q-first, .hero .answer .w, .hero > .lede, .hero > .ask-card, .side-need, .side-h [data-inbox-n], .look > .q, .look > .tw) { opacity: 0; }
+:root.op .d-ask :is(.hero > .q-first, .hero .answer .w, .hero > .lede, .hero > .ask-card, .side-need, .side-h [data-inbox-n], .look > .q) { opacity: 0; }
+/* The window is there from the first paint, faint and a little low, behind the typing; "Show me."
+   brings it up to full. (Its picture is the largest thing on the page, so it counts as painted
+   from the start.) */
+:root.op .d-ask .look > .tw { opacity: 0.3; transform: translateY(28px); will-change: opacity, transform; }
+@media (prefers-color-scheme: dark) { :root.op .d-ask .look > .tw { opacity: 0.26; } }
 .op .ask-card-h .p-dot::after { animation: none; }
 .op .ask-card.is-here .ask-card-h .p-dot::after { animation: side-ping 2.6s var(--out) 3; }
 /* Without ask.js it all shows anyway, and the composer goes. */
-.op:not(.op-run) :is(.hero > .q-first, .hero .answer .w, .hero > .lede, .hero > .ask-card, .side-need, .side-h [data-inbox-n], .look > .q, .look > .tw) { animation: op-safe 1ms 2.6s forwards; }
+.op:not(.op-run) :is(.hero > .q-first, .hero .answer .w, .hero > .lede, .hero > .ask-card, .side-need, .side-h [data-inbox-n], .look > .q) { animation: op-safe 1ms 2.6s forwards; }
+.op:not(.op-run) .look > .tw { animation: op-safe-tw 1ms 2.6s forwards; }
+@keyframes op-safe-tw { to { opacity: 1; transform: none; } }
 .op:not(.op-run) :is(.op-comp, .op-work) { animation: op-gone 1ms 2.6s forwards; }
 @keyframes op-safe { to { opacity: 1; } }
 @keyframes op-gone { to { visibility: hidden; } }
-/* The frame the opening hands over: nothing transitions into the end state. */
+/* The frame the opening hands over: nothing transitions into the end state. Colour transitions
+   live on hover states only, never on base rules, so a change of system theme has nothing to fade
+   through; is-retheme is the backstop for any that still start. */
 .op-end, .op-end *, .is-retheme, .is-retheme * { transition: none !important; }
 .get-share.is-nudge { animation: op-nudge 700ms var(--out); }
 @keyframes op-nudge { 0% { transform: none; } 30% { transform: scale(1.035); } 100% { transform: none; } }
+
+/* At desktop widths, with the sidebar, the window starts higher, so more of it is on the first
+   screen: less room above the first question and before "Show me.", and its caption goes under
+   it instead of over it. */
+@media (min-width: 1101px) {
+  .d-ask .hero { padding-top: clamp(14px, 2vh, 24px); }
+  .d-ask .hero > .q-first { margin-bottom: clamp(12px, 1.8vh, 20px); }
+  .d-ask .look { padding-top: clamp(12px, 1.6vh, 20px); }
+  .d-ask .look .q { margin-bottom: 12px; }
+  .tw:not(.tw-stage) .tw-cap { order: 0; }
+}
