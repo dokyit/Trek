@@ -237,8 +237,9 @@ card appears twice, in the first screen and in the closing band, and both follow
 Real captures of Trek on a Mac, one per state, with the places in them that answer a click: the
 sidebar's threads, and Allow on the waiting thread, which moves to the scene after the yes.
 Before the first click the waiting row breathes in `work` a few times. A switch shows the window
-in Paper or Night, and it follows the system until pressed. On a phone the frame scrolls sideways
-at 880 px, with the same places as named buttons under it.
+in Paper or Night, and it follows the system until pressed. On a phone the frame shows the window's
+top 540 px at the app's own size (1360 px wide), the Inbox first, scrolling sideways inside the
+frame with faded edges, and the same places as named buttons under it.
 
 ### Captures
 Real captures at 2x with half-size copies, in Paper and Night, chosen by the system. Corners 12 px,
@@ -267,13 +268,16 @@ Keys are 38 to 40 px with corners 10; copy buttons 30 px with corners 8. Hover o
 is a hover.
 
 ### Text sizes
-Body text is 17 to 20.5 px. The smallest words are the tags that mark what is Mac only, partial
-or a preview, at 11.5 px, and the keys' names on a phone, at 12.5 px. The captures' own text is
+Body text is 17 to 20.5 px. The smallest words are the tags that mark what is Mac only, not on
+Linux, partial or a preview, at 11.5 px, and the keys' names on a phone, at 12.5 px. The captures' own text is
 the app's, at its real size.
 
 ### The reading pages
-The blog, privacy, terms and not-found pages still use the earlier sheets in `assets/home/`
-(`home.css`, `page.css`) until they move to this system.
+The blog, privacy, terms and not-found pages are the same thread, from the same stylesheet: the
+visitor's question as a bubble, the title and lede, one reading column of at most 68 characters
+(`.prose`: 18 px text, 26 to 36 px section headings, code on the surface colour), the page's
+sections in the sidebar, and the closing band with the download. A post ends on a list of the
+others; the missing page lists the places to go instead.
 
 ## Motion
 
