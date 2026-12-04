@@ -2445,7 +2445,10 @@ keep_in_tray = false
     #[test]
     fn a_sign_in_is_kept_in_parts_and_follows_its_server() {
         // Long, with a name outside ASCII where a cut could fall.
-        let long = format!("{{\"who\":\"Zoë Ångström\",\"access\":\"{}é\"}}", "t".repeat(2399));
+        let long = format!(
+            "{{\"who\":\"Zoë Ångström\",\"access\":\"{}é\"}}",
+            "t".repeat(2399)
+        );
         for text in ["short", long.as_str()] {
             secrets::set_mcp_sign_in("parts", text).unwrap();
             assert_eq!(secrets::mcp_sign_in("parts").as_deref(), Some(text));

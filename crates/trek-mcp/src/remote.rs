@@ -8,7 +8,8 @@ use serde_json::{Value, json};
 use std::io::{BufRead as _, Write as _};
 use std::sync::{Arc, Mutex};
 
-const NO_TREK: &str = "This server works only in agents that Trek started (Trek's connection details are missing).";
+const NO_TREK: &str =
+    "This server works only in agents that Trek started (Trek's connection details are missing).";
 
 /// Ask Trek: `method` of `trek_ipc::remote`, with its parameters.
 type Trek<'a> = &'a (dyn Fn(&str, &Value) -> Result<Value, String> + Sync);
@@ -53,10 +54,7 @@ fn handle(server: &str, msg: &Value, trek: Trek) -> Option<Value> {
         "resources/list" => Ok(json!({ "resources": [] })),
         "resources/templates/list" => Ok(json!({ "resourceTemplates": [] })),
         "prompts/list" => Ok(json!({ "prompts": [] })),
-        other => Err((
-            rpc::METHOD_NOT_FOUND,
-            format!("Method not found: {other}"),
-        )),
+        other => Err((rpc::METHOD_NOT_FOUND, format!("Method not found: {other}"))),
     };
     Some(match outcome {
         Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
@@ -124,18 +122,30 @@ mod tests {
     fn the_agents_requests_go_to_trek_and_its_answers_come_back() {
         let seen = Mutex::new(vec![]);
         let trek = |method: &str, params: &Value| {
-            seen.lock().unwrap().push((method.to_string(), params.clone()));
+            seen.lock()
+                .unwrap()
+                .push((method.to_string(), params.clone()));
             match (method, params["name"].as_str()) {
-                ("remote_tools", _) => Ok(json!({ "tools": [{ "name": "search", "inputSchema": { "type": "object" } }] })),
-                ("remote_call", Some("search")) => Ok(json!({ "content": [{ "type": "text", "text": "3 results" }], "structuredContent": { "n": 3 } })),
-                _ => Err("linear needs you to sign in again: Settings › Connections in Trek.".to_string()),
+                ("remote_tools", _) => Ok(
+                    json!({ "tools": [{ "name": "search", "inputSchema": { "type": "object" } }] }),
+                ),
+                ("remote_call", Some("search")) => Ok(
+                    json!({ "content": [{ "type": "text", "text": "3 results" }], "structuredContent": { "n": 3 } }),
+                ),
+                _ => Err(
+                    "linear needs you to sign in again: Settings › Connections in Trek."
+                        .to_string(),
+                ),
             }
         };
         let ask = |msg: Value| handle("linear", &msg, &trek);
         let hello = ask(json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "2025-03-26" } })).unwrap();
         assert_eq!(hello["result"]["protocolVersion"], "2025-03-26");
         assert_eq!(hello["result"]["serverInfo"]["name"], "linear");
-        assert_eq!(ask(json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })), None);
+        assert_eq!(
+            ask(json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })),
+            None
+        );
         let list = ask(json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" })).unwrap();
         assert_eq!(list["result"]["tools"][0]["name"], "search");
         // The server's whole answer, not only its text.
@@ -145,20 +155,43 @@ mod tests {
         // What went wrong is the tool's answer, in words.
         let failed = ask(json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": { "name": "other" } })).unwrap();
         assert_eq!(failed["result"]["isError"], true);
-        assert!(failed["result"]["content"][0]["text"].as_str().unwrap().contains("sign in again"));
+        assert!(
+            failed["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("sign in again")
+        );
         assert_eq!(
             *seen.lock().unwrap(),
             [
                 ("remote_tools".to_string(), json!({ "server": "linear" })),
-                ("remote_call".to_string(), json!({ "server": "linear", "name": "search", "arguments": { "q": "bug" } })),
-                ("remote_call".to_string(), json!({ "server": "linear", "name": "other", "arguments": {} })),
+                (
+                    "remote_call".to_string(),
+                    json!({ "server": "linear", "name": "search", "arguments": { "q": "bug" } })
+                ),
+                (
+                    "remote_call".to_string(),
+                    json!({ "server": "linear", "name": "other", "arguments": {} })
+                ),
             ]
         );
-        assert_eq!(ask(json!({ "jsonrpc": "2.0", "id": 5, "method": "prompts/list" })).unwrap()["result"]["prompts"], json!([]));
-        assert_eq!(ask(json!({ "jsonrpc": "2.0", "id": 6, "method": "nope" })).unwrap()["error"]["code"], rpc::METHOD_NOT_FOUND);
+        assert_eq!(
+            ask(json!({ "jsonrpc": "2.0", "id": 5, "method": "prompts/list" })).unwrap()["result"]
+                ["prompts"],
+            json!([])
+        );
+        assert_eq!(
+            ask(json!({ "jsonrpc": "2.0", "id": 6, "method": "nope" })).unwrap()["error"]["code"],
+            rpc::METHOD_NOT_FOUND
+        );
         // A list that can't be had is an error the agent shows, not a server with no tools.
         let down = |_: &str, _: &Value| Err::<Value, _>("Couldn't reach it.".to_string());
-        let list = handle("linear", &json!({ "jsonrpc": "2.0", "id": 7, "method": "tools/list" }), &down).unwrap();
+        let list = handle(
+            "linear",
+            &json!({ "jsonrpc": "2.0", "id": 7, "method": "tools/list" }),
+            &down,
+        )
+        .unwrap();
         assert_eq!(list["error"]["message"], "Couldn't reach it.");
     }
 }

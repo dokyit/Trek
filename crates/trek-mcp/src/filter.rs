@@ -240,10 +240,12 @@ mod tests {
 
     #[test]
     fn the_command_line_is_read() {
-        let args: Vec<String> = ["--off", "write", "--off", "delete", "--", "npx", "-y", "--off"]
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
+        let args: Vec<String> = [
+            "--off", "write", "--off", "delete", "--", "npx", "-y", "--off",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
         let (off, line) = parse_args(&args).unwrap();
         assert_eq!(off, set(&["write", "delete"]));
         // What's after `--` is the server's, whatever it looks like.
@@ -263,9 +265,17 @@ mod tests {
         assert_eq!(on, None);
         assert_eq!(said[0]["id"], 7);
         assert_eq!(said[0]["result"]["isError"], true);
-        assert!(said[0]["result"]["content"][0]["text"].as_str().unwrap().contains("write is switched off in Trek"));
+        assert!(
+            said[0]["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("write is switched off in Trek")
+        );
         // One that's on passes as it came.
-        assert_eq!(inbound(call("read"), &off, &listing), (Some(call("read")), vec![]));
+        assert_eq!(
+            inbound(call("read"), &off, &listing),
+            (Some(call("read")), vec![])
+        );
         // The list asked for is the one trimmed; an answer with the same shape to something
         // else isn't touched.
         let list = json!({ "jsonrpc": "2.0", "id": "l1", "method": "tools/list" });

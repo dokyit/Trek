@@ -174,7 +174,8 @@ mod tests {
             assert!(e.docs.starts_with("https://"), "{}", e.docs);
             // A name an agent can put in a tool's name, and a line that fits a row.
             assert!(
-                e.id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()),
+                e.id.chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()),
                 "{}",
                 e.id
             );
@@ -197,6 +198,9 @@ mod tests {
         assert_eq!(left.len(), all - 2);
         assert!(left.iter().all(|e| e.id != "linear" && e.id != "sentry"));
         assert_eq!(at("https://example.com/mcp"), None);
-        assert_eq!(at("https://mcp.stripe.com/").map(|e| e.name), Some("Stripe"));
+        assert_eq!(
+            at("https://mcp.stripe.com/").map(|e| e.name),
+            Some("Stripe")
+        );
     }
 }

@@ -7,7 +7,9 @@
 //! One MCP session with each server is kept and shared by every thread's calls (they're
 //! independent requests); it's opened again when the server drops it or turns the token down.
 
-use crate::mcp_check::{HTTP_TIMEOUT, MAX_PAGES, NEEDS_SIGN_IN, NOT_FOUND, initialize, post_within};
+use crate::mcp_check::{
+    HTTP_TIMEOUT, MAX_PAGES, NEEDS_SIGN_IN, NOT_FOUND, initialize, post_within,
+};
 use crate::mcp_oauth::{self, Refused};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -110,7 +112,12 @@ async fn open(target: &Target, headers: &[(String, String)]) -> Result<Arc<Conn>
 
 /// One request to `target`, its result. A token turned down is renewed and a dropped session
 /// opened again, once each, before the answer is an error.
-async fn ask(target: &Target, method: &str, params: Value, limit: Duration) -> Result<Value, String> {
+async fn ask(
+    target: &Target,
+    method: &str,
+    params: Value,
+    limit: Duration,
+) -> Result<Value, String> {
     static NEXT: AtomicU64 = AtomicU64::new(2);
     let key = (target.name.clone(), target.url.clone());
     let (mut renew, mut tries) = (false, 0);
@@ -315,7 +322,10 @@ mod tests {
         };
         // Not signed in yet: the words say where to go.
         let said = tools(&target).await.unwrap_err();
-        assert!(said.contains("sign in again") && said.contains("Settings"), "{said}");
+        assert!(
+            said.contains("sign in again") && said.contains("Settings"),
+            "{said}"
+        );
         let saved = Saved {
             issuer: base.clone(),
             token_endpoint: format!("{base}/token"),
@@ -338,10 +348,17 @@ mod tests {
         let kept = trek_core::settings::secrets::mcp_sign_in(&target.name)
             .and_then(|t| Saved::parse(&t))
             .unwrap();
-        assert_eq!((kept.access.as_str(), kept.refresh.as_deref()), ("second", Some("again")));
+        assert_eq!(
+            (kept.access.as_str(), kept.refresh.as_deref()),
+            ("second", Some("again"))
+        );
         let out = call(&target, "search", json!({ "q": "x" })).await.unwrap();
         assert_eq!(out["content"][0]["text"], "called \"search\"");
-        assert_eq!(RENEWED.load(Ordering::SeqCst), 1, "the kept token is used from then on");
+        assert_eq!(
+            RENEWED.load(Ordering::SeqCst),
+            1,
+            "the kept token is used from then on"
+        );
         forget(&target.name);
         trek_core::settings::secrets::delete_mcp_sign_in(&target.name);
     }
@@ -387,7 +404,11 @@ mod tests {
         assert_eq!(OPENED.load(Ordering::SeqCst), 2);
         let said = call(&target, "broken", json!({})).await.unwrap_err();
         assert!(said.contains("No such tool"), "{said}");
-        assert_eq!(OPENED.load(Ordering::SeqCst), 2, "the session that works is kept");
+        assert_eq!(
+            OPENED.load(Ordering::SeqCst),
+            2,
+            "the session that works is kept"
+        );
         forget(&target.name);
     }
 }

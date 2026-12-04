@@ -444,7 +444,16 @@ pub(crate) async fn post(
     initialized: bool,
     msg: Value,
 ) -> Result<(Option<Value>, Option<String>), String> {
-    post_within(client, url, headers, session, initialized, msg, HTTP_TIMEOUT).await
+    post_within(
+        client,
+        url,
+        headers,
+        session,
+        initialized,
+        msg,
+        HTTP_TIMEOUT,
+    )
+    .await
 }
 
 /// What a 401 is called: a server that wants a sign-in or a token (`mcp_remote` renews a
