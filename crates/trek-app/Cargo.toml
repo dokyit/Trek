@@ -111,7 +111,7 @@ trek-test-fixtures = { workspace = true, optional = true }
 # nothing); src/languages.rs registers the queries the grammar crates carry. The versions
 # gpui-component already uses.
 tree-sitter-c = "0.24.2"
-tree-sitter-c-sharp = "0.23.5"
+tree-sitter-c-sharp = "0.24.0"
 tree-sitter-cmake = "0.7.5"
 tree-sitter-javascript = "0.23.1"
 tree-sitter-kotlin-sg = "0.4.1"
