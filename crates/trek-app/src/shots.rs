@@ -6029,6 +6029,10 @@ fn checks_demo(ws: &Entity<Workspace>, arg: &str, cx: &mut App) -> anyhow::Resul
         "commits": [],
     });
     std::fs::write(dir.join("view.json"), view.to_string())?;
+    // What `pr view` says once the made-up `gh` has been asked to merge (the card's Merge).
+    let mut merged = view.clone();
+    merged["state"] = "MERGED".into();
+    std::fs::write(dir.join("merged.json"), merged.to_string())?;
     std::fs::write(
         dir.join("log.txt"),
         "clippy\tRun clippy\t2026-11-05T10:00:00.1234567Z ##[group]Run cargo clippy -- -D warnings\n         clippy\tRun clippy\t2026-11-05T10:00:41.1234567Z error: this `if` has identical blocks\n         clippy\tRun clippy\t2026-11-05T10:00:41.2234567Z   --> crates/auth/src/session.rs:88:5\n         clippy\tRun clippy\t2026-11-05T10:00:41.3234567Z error: could not compile `auth` (lib)\n         clippy\tRun clippy\t2026-11-05T10:00:41.4234567Z ##[error]Process completed with exit code 101.\n",
@@ -6039,12 +6043,12 @@ fn checks_demo(ws: &Entity<Workspace>, arg: &str, cx: &mut App) -> anyhow::Resul
     )?;
     let script = if cfg!(windows) {
         format!(
-            "@echo off\r\nset \"dir={}\"\r\nif exist \"%dir%\\offline\" (\r\n  echo error connecting to api.github.com 1>&2\r\n  exit /b 1\r\n)\r\nif \"%~1 %~2\"==\"pr view\" type \"%dir%\\view.json\"\r\nif \"%~1 %~2\"==\"run view\" type \"%dir%\\log.txt\"\r\nif \"%~1 %~2\"==\"api rate_limit\" type \"%dir%\\rate_limit.json\"\r\n",
+            "@echo off\r\nset \"dir={}\"\r\nif exist \"%dir%\\offline\" (\r\n  echo error connecting to api.github.com 1>&2\r\n  exit /b 1\r\n)\r\nif \"%~1 %~2\"==\"pr view\" type \"%dir%\\view.json\"\r\nif \"%~1 %~2\"==\"run view\" type \"%dir%\\log.txt\"\r\nif \"%~1 %~2\"==\"api rate_limit\" type \"%dir%\\rate_limit.json\"\r\nif \"%~1 %~2\"==\"pr merge\" copy /y \"%dir%\\merged.json\" \"%dir%\\view.json\" >nul\r\n",
             dir.display()
         )
     } else {
         format!(
-            "#!/bin/sh\ndir='{}'\nif [ -e \"$dir/offline\" ]; then echo 'error connecting to api.github.com' >&2; exit 1; fi\ncase \"$1 $2\" in\n  'pr view') cat \"$dir/view.json\" ;;\n  'run view') cat \"$dir/log.txt\" ;;\n  'api rate_limit') cat \"$dir/rate_limit.json\" ;;\nesac\n",
+            "#!/bin/sh\ndir='{}'\nif [ -e \"$dir/offline\" ]; then echo 'error connecting to api.github.com' >&2; exit 1; fi\ncase \"$1 $2\" in\n  'pr view') cat \"$dir/view.json\" ;;\n  'run view') cat \"$dir/log.txt\" ;;\n  'api rate_limit') cat \"$dir/rate_limit.json\" ;;\n  'pr merge') cp \"$dir/merged.json\" \"$dir/view.json\" ;;\nesac\n",
             dir.display()
         )
     };
@@ -6384,12 +6388,24 @@ fn pointer(window: &mut Window, verb: &str, id: &str, cx: &mut App) -> anyhow::R
     );
     POINTER_SCRIPTED.store(true, Ordering::Relaxed);
     window.render_frame(cx);
+    // `open-terminal in split-pane-right`: the one inside that element, for a control drawn
+    // more than once (each pane of a split has a composer of its own).
+    let (id, scope) = match id.split_once(" in ") {
+        Some((id, scope)) => (id.trim(), Some(element_id(scope.trim()))),
+        None => (id, None),
+    };
+    let inside = |s: &gpui_kit::test::ElementSnapshot| {
+        scope.as_ref().is_none_or(|scope| {
+            let path = s.path();
+            path[..path.len().saturating_sub(1)].contains(scope)
+        })
+    };
     // `tool-group#*`: the first element on screen whose id starts so, for a row whose index
     // depends on what came before it in the thread.
     let id = match id.strip_suffix('*') {
         Some(prefix) => gpui_kit::base::test_support::snapshots(window)
             .into_iter()
-            .filter(|s| s.visible())
+            .filter(|s| s.visible() && inside(s))
             .filter_map(|s| s.path().last().cloned())
             .find(|last| id_text(last).starts_with(prefix))
             .ok_or_else(|| anyhow::anyhow!("{verb}: nothing on screen starts with {prefix}"))?,
@@ -6397,25 +6413,42 @@ fn pointer(window: &mut Window, verb: &str, id: &str, cx: &mut App) -> anyhow::R
     };
     let found: Vec<_> = gpui_kit::base::test_support::snapshots(window)
         .into_iter()
-        .filter(|s| s.path().last() == Some(&id))
+        .filter(|s| s.path().last() == Some(&id) && inside(s))
         .collect();
     match found.as_slice() {
+        [] if scope.is_some() => anyhow::bail!(
+            "{verb}: nothing on screen is {} inside {}",
+            id_text(&id),
+            scope.as_ref().map(id_text).unwrap_or_default()
+        ),
         [] => anyhow::bail!("{verb}: nothing on screen is {}", id_text(&id)),
         [one] if !one.visible() => {
             anyhow::bail!("{verb}: {} is hidden or scrolled away", id_text(&id))
         }
         [_] => {}
         many => anyhow::bail!(
-            "{verb}: {} elements are {}: {:?}",
+            "{verb}: {} elements are {}; name one by an element it's inside, as `{verb} {} in \
+             split-pane-right`: {:?}",
             many.len(),
+            id_text(&id),
             id_text(&id),
             many.iter().map(|s| s.path().to_vec()).collect::<Vec<_>>()
         ),
     }
-    match verb {
-        "rclick" => window.right_click(id, cx),
-        "hover" => window.hover(id, cx),
-        _ => window.click(id, cx),
+    match scope {
+        Some(scope) => {
+            let mut within = window.within(scope);
+            match verb {
+                "rclick" => within.right_click(id, cx),
+                "hover" => within.hover(id, cx),
+                _ => within.click(id, cx),
+            }
+        }
+        None => match verb {
+            "rclick" => window.right_click(id, cx),
+            "hover" => window.hover(id, cx),
+            _ => window.click(id, cx),
+        },
     }
     Ok(())
 }

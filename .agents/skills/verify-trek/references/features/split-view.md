@@ -16,7 +16,11 @@ Each pane needs 340 points. With less room the split won't open and a toast says
 ./.agents/skills/verify-trek/scripts/trek-dev control rclick live-line-<thread id>
 ./.agents/skills/verify-trek/scripts/trek-dev control click thread-open-beside
 ./.agents/skills/verify-trek/scripts/trek-dev screenshot split
+./.agents/skills/verify-trek/scripts/trek-dev control click open-terminal in split-pane-right
+./.agents/skills/verify-trek/scripts/trek-dev control drag split-divider 1090 400
 ```
+
+Both panes draw the same controls, so a bare `click open-terminal` is refused as two elements: say which pane with `in split-pane-left` or `in split-pane-right` (`click`, `rclick`, `hover`). `drag split-divider <x> <y>` narrows a pane (to its 340 points and no further).
 
 Ids: `split-view`, `split-pane-left`, `split-pane-right`, `split-divider`, `split-focus-left`, `split-focus-right`, `split-close-left`, `split-close-right`, `split-drop`, `split-drop-left`, `split-drop-right`, `thread-open-beside`.
 
@@ -26,4 +30,4 @@ Ids: `split-view`, `split-pane-left`, `split-pane-right`, `split-divider`, `spli
 
 ## Verify
 
-Each pane keeps its own draft and attachments; streaming in one pane leaves the other's transcript undrawn; closing either pane gives the other the full width with its message; a thread that finishes in either pane stays read; the layout returns after a restart. A window that never opens a split looks and behaves as before.
+One press on a button in the pane without the focus both focuses that pane and presses the button, even when the focus moving changes the layout under the pointer (the terminal dock and the tools panel follow the focus): the focus moves as the button is let go (`pane_press_ended`). Each pane keeps its own draft and attachments; streaming in one pane leaves the other's transcript undrawn; closing either pane gives the other the full width with its message; a thread that finishes in either pane stays read; the layout returns after a restart. A window that never opens a split looks and behaves as before. In a pane at its narrowest nothing is cut at the pane's edge or drawn under the other pane: the strip under the composer (`composer-status`) drops its cache note, then its cost, and keeps Terminal whole; the row of controls lets an empty Consult pill go, then the words of the pill that says what the turn waits for, before the model's name is cut; a pull request card keeps its lines changed (`pr-stats#<ix>`) whole, on a line that runs under the badge (`footer_fit` and `row_fit` in `composer.rs`, `header` in `pr_card.rs`).

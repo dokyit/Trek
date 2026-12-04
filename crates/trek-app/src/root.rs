@@ -86,9 +86,9 @@ pub struct TrekWindow {
     split_shown: Option<(String, String)>,
     /// The split's divider in hand.
     split_drag: Option<split::SplitDrag>,
-    /// The left button is down from a press that moved the focus across the split, with the
-    /// composer that had it (`pane_press_ended`).
-    pane_press: Option<Entity<Composer>>,
+    /// The left button is down from a press in the pane without the focus: that pane, and the
+    /// composer that had the keyboard (`pane_press_ended`).
+    pane_press: Option<(crate::workspace::split::Pane, Entity<Composer>)>,
     /// What the window was last told about its glass (`ui::apply_glass`).
     pub glass_applied: Option<crate::ui::GlassState>,
     /// How far the sidebar is out (1) or folded away (0), on a spring the title bar shares: a
@@ -2893,11 +2893,13 @@ impl Render for TrekWindow {
                     )
             })
             // Always there with a split showing: a quick click lets go before another frame.
+            // Captured, so the focus has moved before the button let go over hears of its click.
             .when(split_live, |el| {
-                el.on_mouse_up(
-                    MouseButton::Left,
-                    cx.listener(|this, _, window, cx| this.pane_press_ended(window, cx)),
-                )
+                el.capture_any_mouse_up(cx.listener(|this, e: &MouseUpEvent, window, cx| {
+                    if e.button == MouseButton::Left {
+                        this.pane_press_ended(window, cx)
+                    }
+                }))
                 .on_mouse_up_out(
                     MouseButton::Left,
                     cx.listener(|this, _, window, cx| this.pane_press_ended(window, cx)),

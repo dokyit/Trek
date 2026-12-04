@@ -937,7 +937,7 @@ def parser() -> argparse.ArgumentParser:
     control.add_argument("argument", nargs="*", help="Arguments passed to the command.")
     control.add_argument("--timeout", type=float, default=90, help="Seconds to wait for completion (default: 90).")
     control.add_argument("--dry-run", action="store_true", help="Validate and show the command without sending it.")
-    control.epilog = "Examples: trek-dev control theme paper; trek-dev control wait idle 60000; trek-dev control hover 'user-msg#0' // click 'rewind-user#0' (several commands in one batch)"
+    control.epilog = "Examples: trek-dev control theme paper; trek-dev control wait idle 60000; trek-dev control hover 'user-msg#0' // click 'rewind-user#0' (several commands in one batch); trek-dev control click open-terminal in split-pane-right (a control both panes of a split draw)"
 
     shot = sub.add_parser("screenshot", help="Render the Trek window to a PNG without Screen Recording permission; --real for the pixels macOS composites.")
     shot.add_argument("name", help="Screenshot name, or output filename when --output is omitted.")

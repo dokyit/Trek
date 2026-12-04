@@ -3178,9 +3178,18 @@ fn mono_pill(text: &str, ink: &Ink, cx: &App) -> AnyElement {
 }
 
 /// A branch's pill that narrows, its name cut short, so what follows it on the line stays whole.
-fn shrinking_pill(text: &str, ink: &Ink, cx: &App) -> AnyElement {
-    pill_of(text, ink, cx).min_w(px(28.)).into_any_element()
+/// `first`: the one that narrows before anything else on its line does.
+fn shrinking_pill(text: &str, first: bool, ink: &Ink, cx: &App) -> AnyElement {
+    pill_of(text, ink, cx)
+        .min_w(px(28.))
+        .flex_shrink(if first { META_FIRST } else { 1. })
+        .into_any_element()
 }
+
+/// How much sooner than the rest a PR's line under its title gives way: the head branch's name
+/// first, then the commit count, then the base's name. The lines changed stay whole.
+const META_FIRST: f32 = 1000.;
+const META_NEXT: f32 = 30.;
 
 /// The pill both draw, before it says whether it may narrow.
 fn pill_of(text: &str, ink: &Ink, cx: &App) -> Div {
@@ -3365,8 +3374,9 @@ fn header(
     match card.kind {
         Kind::Pr => {
             if !card.head.is_empty() {
-                meta = meta.child(shrinking_pill(&card.head, ink, cx)).child(
+                meta = meta.child(shrinking_pill(&card.head, true, ink, cx)).child(
                     div()
+                        .flex_none()
                         .px(px(6.))
                         .text_size(px(text::META))
                         .text_color(ink.muted.opacity(0.85))
@@ -3374,15 +3384,26 @@ fn header(
                 );
             }
             if !card.base.is_empty() {
-                meta = meta.child(mono_pill(&card.base, ink, cx));
+                meta = meta.child(shrinking_pill(&card.base, false, ink, cx));
             }
             if let Some(n) = card.commits.filter(|n| *n > 0) {
-                meta = meta.child(div().ml(px(11.)).flex_none().child(count(n)));
+                meta = meta.child(
+                    div()
+                        .id(("pr-commits", ix))
+                        .test_support()
+                        .ml(px(11.))
+                        .min_w_0()
+                        .truncate()
+                        .flex_shrink(META_NEXT)
+                        .child(count(n)),
+                );
             }
             let (a, r) = (card.added.unwrap_or(0), card.removed.unwrap_or(0));
             if a > 0 || r > 0 {
                 meta = meta.child(
                     h_flex()
+                        .id(("pr-stats", ix))
+                        .test_support()
                         .ml(px(10.))
                         .gap(px(5.))
                         .flex_none()
@@ -3490,11 +3511,19 @@ fn header(
             v_flex()
                 .flex_1()
                 .min_w_0()
-                .child(title)
+                // The badge is beside the title alone: the line under it has the card's whole
+                // width, which in a narrow column (a split's pane) the lines changed need.
+                .child(
+                    h_flex()
+                        .min_w_0()
+                        .items_start()
+                        .gap(px(13.))
+                        .child(div().flex_1().min_w_0().child(title))
+                        .children(badge.map(|b| div().mt(px(2.)).flex_none().child(b))),
+                )
                 .child(meta)
                 .text_color(theme.foreground),
         )
-        .children(badge.map(|b| div().mt(px(2.)).flex_none().child(b)))
         .into_any_element()
 }
 
