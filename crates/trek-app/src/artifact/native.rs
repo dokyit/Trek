@@ -824,6 +824,13 @@ mod platform {
     }
 }
 
+/// A click of the user's own at (`x`, `y`) of web view `web`, as the system delivers one (the
+/// capture build's `browser click-page`).
+#[cfg(feature = "shots")]
+pub fn click_web_view(web: &wry::WebView, x: f64, y: f64) -> Result<(), String> {
+    platform::click_at(web, x, y)
+}
+
 #[cfg(windows)]
 mod platform {
     use super::{Parent, Placement};

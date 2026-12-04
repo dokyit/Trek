@@ -105,6 +105,59 @@ pub fn askable_host(host: &str) -> Option<String> {
     public.then_some(host)
 }
 
+/// Whether `ip` is on this machine or its local network: loopback, the private ranges, link-local,
+/// unspecified, the shared range carriers and Tailscale use, and IPv6's unique-local and
+/// link-local ones (an IPv4 address mapped into IPv6 as itself).
+pub fn local_address(ip: std::net::IpAddr) -> bool {
+    use std::net::IpAddr;
+    let v4 = |ip: std::net::Ipv4Addr| {
+        let [a, b, ..] = ip.octets();
+        ip.is_loopback()
+            || ip.is_private()
+            || ip.is_link_local()
+            || ip.is_unspecified()
+            || ip.is_broadcast()
+            || (a == 100 && (64..128).contains(&b))
+    };
+    match ip {
+        IpAddr::V4(ip) => v4(ip),
+        IpAddr::V6(ip) => match ip.to_ipv4_mapped() {
+            Some(mapped) => v4(mapped),
+            None => {
+                let first = ip.segments()[0];
+                ip.is_loopback()
+                    || ip.is_unspecified()
+                    || (first & 0xfe00) == 0xfc00
+                    || (first & 0xffc0) == 0xfe80
+            }
+        },
+    }
+}
+
+/// Of `hosts` (sites the user just allowed a page to reach), the ones whose name leads to this
+/// machine or its network as `resolve` finds it now: a public-looking name (`127.0.0.1.nip.io`, a
+/// company's internal host in public DNS) mustn't hand a page a way to what isn't public. A name
+/// that doesn't resolve at all isn't among them: the page can't reach it either.
+pub fn local_hosts(
+    hosts: &[String],
+    resolve: impl Fn(&str) -> Vec<std::net::IpAddr>,
+) -> Vec<String> {
+    hosts
+        .iter()
+        .filter(|h| resolve(h).into_iter().any(local_address))
+        .cloned()
+        .collect()
+}
+
+/// `host`'s addresses from the system's resolver, as a page connecting to it on 443 would get them.
+pub fn resolve(host: &str) -> Vec<std::net::IpAddr> {
+    use std::net::ToSocketAddrs as _;
+    (host, 443)
+        .to_socket_addrs()
+        .map(|addrs| addrs.map(|a| a.ip()).collect())
+        .unwrap_or_default()
+}
+
 /// The parts of an `https:` (or `wss:`) address a policy source is matched against: its host
 /// (lower case) and its path. `None` for another scheme, an address with a user name in it, or
 /// a port that isn't 443 (a source names the default port only).
@@ -341,6 +394,19 @@ impl Asks {
         }
     }
 
+    /// `hosts` are refused for this page whatever was answered (they lead to this machine or its
+    /// network: `local_hosts`): no longer waiting, and not asked about again.
+    pub fn refuse(&mut self, hosts: &[String]) {
+        self.pending
+            .retain(|p| !hosts.iter().any(|h| h.eq_ignore_ascii_case(p)));
+        for host in hosts {
+            if !self.refused.iter().any(|r| r.eq_ignore_ascii_case(host)) {
+                self.refused.push(host.clone());
+            }
+        }
+        self.changed = Some(Instant::now());
+    }
+
     /// Hosts allowed elsewhere meanwhile (another card's "Always allow") need no answer here.
     pub fn settle(&mut self, hosts: &[String]) {
         let before = self.pending.len();
@@ -406,6 +472,54 @@ mod tests {
 
     fn hosts(list: &[&str]) -> Vec<String> {
         list.iter().map(|h| h.to_string()).collect()
+    }
+
+    #[test]
+    fn a_host_that_leads_to_this_machine_or_its_network_is_found() {
+        let resolve = |host: &str| -> Vec<std::net::IpAddr> {
+            let ips: &[&str] = match host {
+                "cdn.example.com" => &["93.184.215.14", "2606:2800:21f:cb07:6820:80da:af6b:8b2c"],
+                "127.0.0.1.nip.io" => &["127.0.0.1"],
+                "jenkins.corp-public.com" => &["10.2.3.4"],
+                "split.example.net" => &["93.184.215.14", "192.168.1.20"],
+                "mapped.example.org" => &["::ffff:172.16.0.9"],
+                "v6.example.org" => &["fd00::1"],
+                "tailnet.example.org" => &["100.100.1.1"],
+                _ => &[],
+            };
+            ips.iter().map(|ip| ip.parse().unwrap()).collect()
+        };
+        let asked = hosts(&[
+            "cdn.example.com",
+            "127.0.0.1.nip.io",
+            "jenkins.corp-public.com",
+            "split.example.net",
+            "mapped.example.org",
+            "v6.example.org",
+            "tailnet.example.org",
+            "nowhere.example.com",
+        ]);
+        assert_eq!(
+            local_hosts(&asked, resolve),
+            hosts(&[
+                "127.0.0.1.nip.io",
+                "jenkins.corp-public.com",
+                "split.example.net",
+                "mapped.example.org",
+                "v6.example.org",
+                "tailnet.example.org",
+            ])
+        );
+        // Refused for the page: a later stop of the same host isn't asked about again.
+        let mut asks = Asks::default();
+        assert!(asks.stopped("https://127.0.0.1.nip.io/x.js", &[]));
+        asks.refuse(&hosts(&["127.0.0.1.nip.io"]));
+        assert!(asks.shown().is_empty());
+        assert!(!asks.stopped("https://127.0.0.1.nip.io/y.js", &[]));
+        assert!(!local_address("8.8.8.8".parse().unwrap()));
+        assert!(!local_address("2001:4860:4860::8888".parse().unwrap()));
+        assert!(local_address("169.254.169.254".parse().unwrap()));
+        assert!(local_address("::1".parse().unwrap()));
     }
 
     #[test]

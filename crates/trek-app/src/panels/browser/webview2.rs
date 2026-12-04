@@ -239,6 +239,9 @@ pub fn hook(wv: &wry::WebView, tab: u64, tx: &async_channel::Sender<Msg>) {
         }
         let _ =
             webview.add_NavigationStarting(&no_app(tab, webview.clone(), tx.clone()), &mut token);
+        // A frame's navigation to a file of this computer's the tab wasn't allowed is refused
+        // without a word, as WebKit's frames are (`file_gate`); the page's own asks.
+        let _ = webview.add_FrameNavigationStarting(&frame_files(tab), &mut token);
         // A failed load gets Trek's page saying why, and a page whose process ended is reloaded
         // (then explained, if it ends again), as WebKit's do: the panel does both (`Msg`).
         let _ = webview.add_NavigationCompleted(&failed_loads(tab, tx.clone()), &mut token);
@@ -441,6 +444,13 @@ fn no_app(
         };
         // SAFETY: the event's own arguments, on the thread it's raised on.
         let url = text(|p| unsafe { args.Uri(p) });
+        // A file of this computer's that Trek didn't load in this tab for the user, whatever
+        // asked for it (a link, the page's script): refused, and the user asked (`file_gate`).
+        if !super::file_gate::allows(tab, &url) {
+            unsafe { args.SetCancel(true)? };
+            let _ = tx.try_send(Msg::LocalFile { tab, url });
+            return Ok(());
+        }
         if !view_loads(&url) && app_for(&url).is_none() {
             unsafe { args.SetCancel(true)? };
             let _ = tx.try_send(Msg::External { tab, url });
@@ -454,6 +464,22 @@ fn no_app(
         if super::form_guarded(tab) && posts(&args) && foreign_to_page(&webview, &url) {
             unsafe { args.SetCancel(true)? };
             let _ = tx.try_send(Msg::SubmitBlocked { tab, url });
+        }
+        Ok(())
+    }))
+}
+
+/// A frame's navigation in tab `tab`: one to a file the tab wasn't allowed is refused.
+fn frame_files(tab: u64) -> ICoreWebView2NavigationStartingEventHandler {
+    NavigationStartingEventHandler::create(Box::new(move |_, args| {
+        let Some(args) = args else {
+            return Ok(());
+        };
+        // SAFETY: the event's own arguments, on the thread it's raised on.
+        let url = text(|p| unsafe { args.Uri(p) });
+        if !super::file_gate::allows(tab, &url) {
+            tracing::info!("browser: tab {tab}'s frame was kept from a local file");
+            unsafe { args.SetCancel(true)? };
         }
         Ok(())
     }))

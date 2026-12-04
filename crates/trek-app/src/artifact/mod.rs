@@ -599,6 +599,53 @@ fn answer_ask(hash: u64, answer: Answer, hosts: Vec<String>, cx: &mut App) {
         return;
     }
     let hosts = asks.answer_shown(answer != Answer::No, &hosts);
+    if answer == Answer::No || hosts.is_empty() {
+        crate::visualization::relayout(cx);
+        cx.refresh_windows();
+        return;
+    }
+    // The page reaches a host by whatever address its name has, which Trek doesn't see: a name
+    // that leads to this machine or its network isn't allowed (`local_hosts`), looked up off the
+    // main thread before any is. The strip goes meanwhile.
+    let looked_up = cx.background_spawn(async move {
+        let local = core::net::local_hosts(&hosts, core::net::resolve);
+        (hosts, local)
+    });
+    cx.spawn(async move |cx| {
+        let (hosts, local) = looked_up.await;
+        cx.update(|cx| allow_hosts(hash, answer, hosts, &local, cx));
+    })
+    .detach();
+    crate::visualization::relayout(cx);
+    cx.refresh_windows();
+}
+
+/// Let the page of document `hash` reach `hosts` as the user `answer`ed, but for those that lead
+/// to this machine or its network (`local`), which the user is told about instead.
+fn allow_hosts(hash: u64, answer: Answer, hosts: Vec<String>, local: &[String], cx: &mut App) {
+    if !local.is_empty() {
+        tracing::warn!(
+            "artifact: {} lead to a local address; not allowed",
+            local.join(", ")
+        );
+        if let Some(ws) = cx.try_global::<crate::workspace::GlobalWorkspace>() {
+            let message = format!(
+                "Trek didn't allow {}: it leads to this computer or its network, which a page can't reach.",
+                local.join(", ")
+            );
+            ws.0.clone().update(cx, |_, cx| {
+                cx.emit(crate::workspace::WorkspaceEvent::Toast {
+                    message,
+                    undo: None,
+                })
+            });
+        }
+    }
+    let hosts: Vec<String> = hosts.into_iter().filter(|h| !local.contains(h)).collect();
+    let registry = cx.default_global::<Registry>();
+    if !local.is_empty() {
+        registry.asks.entry(hash).or_default().refuse(local);
+    }
     match answer {
         Answer::No => {}
         Answer::Once => registry.once.entry(hash).or_default().extend(hosts),
@@ -2946,6 +2993,12 @@ pub fn wants(window: &mut Window, url: &str, engine: Option<bool>, cx: &mut App)
             }
         });
     }
+}
+
+/// The capture build's `browser click-page x y`: the same click, at (`x`, `y`) of web view `web`.
+#[cfg(feature = "shots")]
+pub fn click_web_view(web: &wry::WebView, x: f64, y: f64) -> Result<(), String> {
+    native::click_web_view(web, x, y)
 }
 
 /// The capture build's `artifacts click-page x y`: a click of the user's own, as the system

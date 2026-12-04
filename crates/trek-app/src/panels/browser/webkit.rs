@@ -370,6 +370,16 @@ impl TrekUiDelegate {
             let _ = v.tx.try_send(Msg::External { tab: v.tab, url });
             return None;
         }
+        // A file of this computer's opens in no popup: the user is asked in the opener's tab,
+        // and a yes opens it there (`file_gate`).
+        if super::file_gate::is_file(&url) {
+            tracing::info!(
+                "browser: tab {}'s page tried to open a local file in a popup",
+                v.tab
+            );
+            let _ = v.tx.try_send(Msg::LocalFile { tab: v.tab, url });
+            return None;
+        }
         let size = unsafe { features.width().zip(features.height()) }
             .map(|(w, h)| (w.doubleValue(), h.doubleValue()));
         let url = if url.is_empty() {
@@ -421,6 +431,18 @@ define_class!(
                 return;
             }
             let main = unsafe { action.targetFrame() }.is_none_or(|f| unsafe { f.isMainFrame() });
+            // A file of this computer's that Trek didn't load in this tab for the user, whatever
+            // asked for it (a link, the page's script, a frame): refused, and for the page
+            // itself the user is asked (`file_gate`).
+            if !super::file_gate::allows(v.tab, &url) {
+                decide.call((POLICY_CANCEL,));
+                if main {
+                    let _ = v.tx.try_send(Msg::LocalFile { tab: v.tab, url });
+                } else {
+                    tracing::info!("browser: tab {}'s frame was kept from a local file", v.tab);
+                }
+                return;
+            }
             if !view_loads(&url, self.mtm()) {
                 decide.call((POLICY_CANCEL,));
                 // A frame inside the page opening an app is how pages spring apps on people:
