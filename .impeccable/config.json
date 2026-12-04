@@ -48,8 +48,8 @@
         "files": [
           "site/remote/remote.css"
         ],
-        "createdAt": "2026-11-29T00:18:07.274Z",
-        "reason": "the 3px rule is the markdown blockquote bar (.md blockquote) in the neutral --border colour, matching how the Mac app draws quotes; not a coloured card accent"
+        "createdAt": "2026-11-27T04:18:50.779Z",
+        "reason": "Claude: L817 is the Markdown blockquote rule (.md blockquote, 3px in the neutral --border colour), the standard way a quote is marked in rendered answers, not an accent card; added 2026-11-14 in #24, untouched this session"
       },
       {
         "rule": "low-contrast",
@@ -158,6 +158,15 @@
         ],
         "createdAt": "2026-11-28T23:09:00.718Z",
         "reason": "user confirmed: he asked for a moving ASCII field at the top and bottom of the site on 2026-11-22 and approved the result; it is decorative, aria-hidden and stops under Reduce Motion"
+      },
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "site/remote/remote.css"
+        ],
+        "createdAt": "2026-11-29T00:18:07.274Z",
+        "reason": "the 3px rule is the markdown blockquote bar (.md blockquote) in the neutral --border colour, matching how the Mac app draws quotes; not a coloured card accent"
       },
       {
         "rule": "design-system-font",
