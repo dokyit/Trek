@@ -999,6 +999,8 @@ mod tests {
             key: "plain:AAAA".into(),
             created: 1,
             last_used: None,
+            counter: 0,
+            imported_from: None,
             extra: Default::default(),
         }
     }

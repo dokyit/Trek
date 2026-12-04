@@ -3,7 +3,7 @@ name = "trek-passkeys"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Trek's own passkey authenticator for its Browser: WebAuthn's client rules, the authenticator's encodings, and where the keys are kept."
+description = "Trek's own passkey authenticator and password list for its Browser: WebAuthn's client rules, the authenticator's encodings, where the keys and passwords are kept, and importing other managers' exports."
 
 [dependencies]
 serde.workspace = true
@@ -20,6 +20,15 @@ ring = "0.17"
 # The Public Suffix List, compiled in: an rpId may be the page's registrable domain, never a
 # public suffix (`co.uk`, `github.io`).
 psl = "2"
+# Importing other password managers' exports (`import`) and Trek's own password list (`vault`).
+# Secrets are wiped from memory when dropped (`zeroize`). Bitwarden's password-protected export is
+# AES-256-CBC with an HMAC (`aes`, `cbc`; ring has no CBC) under a key from PBKDF2 (ring) or
+# Argon2id (`argon2`). 1Password's 1PUX is a zip.
+zeroize = "1.8"
+aes = "0.8"
+cbc = "0.1"
+argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # The Secure Enclave (Security.framework, called directly) and Touch ID (LocalAuthentication).

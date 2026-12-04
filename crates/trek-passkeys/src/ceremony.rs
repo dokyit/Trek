@@ -332,6 +332,8 @@ impl Create {
             key: key.handle.clone(),
             created: now,
             last_used: None,
+            counter: 0,
+            imported_from: None,
             extra: Default::default(),
         };
         // Kept before the page hears of it: a passkey the site has and Trek lost would be a
@@ -416,7 +418,24 @@ impl Get {
             .into_iter()
             .find(|p| p.id == passkey.id && p.rp_id == self.rp_id)
             .ok_or_else(|| Error::not_allowed("That passkey isn't one this site can use."))?;
-        let auth_data = wire::authenticator_data(&self.rp_id, flags::UP | flags::UV, None);
+        // An imported passkey is backed up (the manager it came from keeps it) and may keep a
+        // counter; Trek's own are neither.
+        let backed_up = if passkey.imported_from.is_some() {
+            flags::BE | flags::BS
+        } else {
+            0
+        };
+        let counter = if passkey.counter > 0 {
+            store.next_counter(&passkey.id).map_err(storage)?
+        } else {
+            0
+        };
+        let auth_data = wire::authenticator_data_counted(
+            &self.rp_id,
+            flags::UP | flags::UV | backed_up,
+            counter,
+            None,
+        );
         let client_data = wire::client_data_json(Ceremony::Get, &self.challenge, &self.origin);
         let mut message = auth_data.clone();
         message.extend_from_slice(&wire::sha256(&client_data));
@@ -636,6 +655,59 @@ mod tests {
         let request = get(o, &get_body(Some("example.com"), &[&passkey.id, "AAAA"]));
         let answer = request.finish(&passkey, &StandIn, &store, 300).unwrap();
         verify_assertion(&answer, "example.com", o, &key);
+    }
+
+    /// A passkey imported from a Bitwarden export signs in as the site registered it there:
+    /// with the key from the file, the same credential id and user handle, the backup flags it
+    /// had, and its counter going on from where it was.
+    #[test]
+    fn an_imported_passkey_signs_in_with_its_own_key() {
+        let _guard = isolated();
+        let store = temp_store("imported");
+        let key = crate::import::bitwarden::tests::new_key();
+        let file = crate::import::bitwarden::tests::export("pw", &key).to_string();
+        let read = crate::import::read(file.as_bytes(), None).unwrap();
+        let merged = crate::import_passkeys(&read.passkeys, "Bitwarden", &StandIn, &store, 50)
+            .unwrap();
+        assert_eq!((merged.added, merged.already, merged.failed), (2, 0, 0));
+        // Again: nothing new, nothing replaced.
+        let again = crate::import_passkeys(&read.passkeys, "Bitwarden", &StandIn, &store, 51)
+            .unwrap();
+        assert_eq!((again.added, again.already), (0, 2));
+        let point = crate::keys::point_of(&unb64(&key).unwrap()).unwrap();
+        let kept = store.for_site("example.com").unwrap();
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].public_key, b64(&point));
+        assert_eq!(crate::kept_in(&kept[0]), "Test profile");
+
+        let o = "https://www.example.com";
+        let request = get(o, &get_body(Some("example.com"), &[]));
+        let candidates = request.candidates(&store).unwrap();
+        assert_eq!(candidates.len(), 1);
+        let answer = request.finish(&candidates[0], &StandIn, &store, 60).unwrap();
+        let data = bytes(&answer["response"]["authenticatorData"]);
+        assert_eq!(data[32], flags::UP | flags::UV | flags::BE | flags::BS);
+        assert_eq!(u32::from_be_bytes(data[33..37].try_into().unwrap()), 8);
+        let client_raw = bytes(&answer["response"]["clientDataJSON"]);
+        let mut signed = data.clone();
+        signed.extend_from_slice(&wire::sha256(&client_raw));
+        assert!(verifies(&point, &signed, &bytes(&answer["response"]["signature"])));
+        assert_eq!(bytes(&answer["response"]["userHandle"]), b"user-1");
+        assert_eq!(
+            bytes(&answer["rawId"]),
+            crate::wire::tests::unhex("6f3c1a2e8b4d4c5e9a7f0123456789ab")
+        );
+        // The next use counts on.
+        let answer = request.finish(&candidates[0], &StandIn, &store, 70).unwrap();
+        let data = bytes(&answer["response"]["authenticatorData"]);
+        assert_eq!(u32::from_be_bytes(data[33..37].try_into().unwrap()), 9);
+        // The passkey with no counter stays at 0, backed up all the same.
+        let other = get("https://login.example.org", &get_body(None, &[]));
+        let c = other.candidates(&store).unwrap();
+        let answer = other.finish(&c[0], &StandIn, &store, 80).unwrap();
+        let data = bytes(&answer["response"]["authenticatorData"]);
+        assert_eq!(&data[33..37], &[0; 4]);
+        assert_eq!(data[32] & (flags::BE | flags::BS), flags::BE | flags::BS);
     }
 
     #[test]
