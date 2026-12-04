@@ -54,7 +54,7 @@ pub use added_agents::{AddedAgents, Install as AgentInstall, is_added};
 pub use agent_updates::Hold;
 pub use limits::Clock;
 pub use lineage::{LineageRow, ThreadState};
-pub use mcp::{McpCheck, mcp_server_of};
+pub use mcp::{McpCheck, McpSignIn, mcp_server_of};
 pub use media_setup::MediaSetup;
 pub use node_setup::NodeSetup;
 pub use orchestrate::{TaskState, waiting_label};
@@ -2175,6 +2175,11 @@ pub struct Workspace {
     pub key_checks: HashMap<String, Option<trek_agents::KeyCheck>>,
     /// What checking each of the user's MCP servers found, by name (`check_mcp_server`).
     pub mcp_checks: HashMap<String, McpCheck>,
+    /// The sign-in to a remote MCP server that's under way, or why the last one failed, by the
+    /// server's name (`sign_in_mcp_server`).
+    pub mcp_sign_ins: HashMap<String, McpSignIn>,
+    /// The work of each sign-in under way, to give it up.
+    mcp_sign_in_work: HashMap<String, tokio::task::AbortHandle>,
     pub detecting: bool,
     /// The cloud providers the user has a key for, found once (each is a Keychain read, and
     /// `ready_agents` runs while drawing). Forgotten when a key is saved or removed and when the
@@ -2784,6 +2789,8 @@ impl Workspace {
             detect_again: false,
             key_checks: HashMap::new(),
             mcp_checks: HashMap::new(),
+            mcp_sign_ins: HashMap::new(),
+            mcp_sign_in_work: HashMap::new(),
             detecting: false,
             keyed_providers: std::cell::RefCell::new(None),
             importing: false,
@@ -11228,6 +11235,18 @@ impl Workspace {
                 !reserved
             })
             .map(mcp_server_of)
+            .collect()
+    }
+
+    /// The same for a session that starts now: a command with tools switched off goes through
+    /// `trek_mcp` (Trek's tool server as a command, when there is one), which leaves them out.
+    pub(crate) fn session_user_servers(&self, trek_mcp: Option<&str>) -> Vec<McpServer> {
+        self.settings
+            .tools
+            .mcp_servers
+            .iter()
+            .filter(|s| s.enabled && !mcp::is_reserved_server(&s.name))
+            .map(|s| mcp::session_server_of(s, trek_mcp))
             .collect()
     }
 
