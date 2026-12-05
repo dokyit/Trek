@@ -5,6 +5,7 @@ then python3 script/site/stamp.py site). It writes:
 
     site/guides/<slug>/index.html      from content/guides/<slug>.html
     site/features/<slug>/index.html    from content/features/<slug>.html
+    site/<slug>/index.html             from content/pages/<slug>.html (a top-level page, such as /worktrees/)
     site/guides/, site/features/, site/compare/   the hubs
     site/sitemap.xml                   every page, with its lastmod
     site/llms.txt, site/llms-full.txt  the page list, and the text of every page
@@ -13,7 +14,8 @@ A guide or feature page is one file: its first line is JSON, the rest is the bod
 sections with ids, paragraphs, lists, code). The JSON holds slug, title (the <title>), h1,
 description, lede, question (the visitor's bubble), date and modified, keywords, faq (pairs shown on
 the page and also its FAQPage markup), sources (label and address of each outside fact) and related
-(paths of other pages on the site). `<!--pic:NAME-->` in a body places one of the site's real
+(paths of other pages on the site). An optional `howto` (id, name, tools, steps as [name, words]
+pairs) becomes HowTo markup and an ordered list at `<!--howto-->` in the body. `<!--pic:NAME-->` in a body places one of the site's real
 captures (PICS). Facts about Trek come from the code; facts about other tools from their own docs.
 """
 import html
@@ -69,12 +71,13 @@ def load(kind):
         top, body = f.read_text().split("\n", 1)
         m = json.loads(top)
         m["body"], m["kind"] = body.strip(), kind
-        m["path"] = f"/{kind}/{m['slug']}/"
+        # A top-level page (content/pages/<slug>.html) lives at /<slug>/, under no hub.
+        m["path"] = f"/{m['slug']}/" if kind == "pages" else f"/{kind}/{m['slug']}/"
         out.append(m)
     return sorted(out, key=lambda m: m.get("order", 99))
 
 
-GUIDES, FEATURES = load("guides"), load("features")
+GUIDES, FEATURES, TOP = load("guides"), load("features"), load("pages")
 HUBS = {"guides": ("Guides", "/guides/"), "features": ("Features", "/features/")}
 
 
@@ -83,7 +86,7 @@ def registry():
     reg = {}
     for slug, name, _, line in b.COMPARE:
         reg[f"/compare/{slug}/"] = (name, line)
-    for m in GUIDES + FEATURES:
+    for m in GUIDES + FEATURES + TOP:
         reg[m["path"]] = (m.get("link", m["h1"]), m["description"])
     for p in b.posts():
         if not p.get("moved"):
@@ -113,26 +116,46 @@ def plain(s):
     return html.unescape(re.sub(r"<[^>]+>", "", s))
 
 
+def howto_ld(m):
+    """HowTo markup from a page's `howto`: its name, and each step's name and words (as on the page)."""
+    h = m["howto"]
+    return {"@context": "https://schema.org", "@type": "HowTo", "name": plain(h["name"]),
+            "description": plain(h.get("description", m["description"])), "url": b.ORIGIN + m["path"] + "#" + h["id"],
+            "tool": [{"@type": "HowToTool", "name": t} for t in h.get("tools", [])],
+            "step": [{"@type": "HowToStep", "position": i + 1, "name": plain(n), "text": plain(t),
+                      "url": f"{b.ORIGIN}{m['path']}#{h['id']}-{i + 1}"} for i, (n, t) in enumerate(h["steps"])]}
+
+
+def howto_html(h):
+    """The steps a page's HowTo markup describes, as an ordered list (placed at <!--howto--> in the body)."""
+    lis = "".join(f'<li id="{h["id"]}-{i + 1}">{t}</li>' for i, (n, t) in enumerate(h["steps"]))
+    return f'<ol class="steps">{lis}</ol>'
+
+
 def article(m, reg):
-    """A guide or a feature page."""
-    hub, hub_path = HUBS[m["kind"]]
+    """A guide, a feature page or a top-level page."""
+    top = m["kind"] == "pages"
+    hub, hub_path = HUBS.get(m["kind"], ("Trek", "/"))
     modified = m.get("modified", m["date"])
     kind = "TechArticle" if m["kind"] == "guides" else "WebPage"
     main = {"@context": "https://schema.org", "@type": kind, "headline" if kind == "TechArticle" else "name": m["h1"],
             "description": m["description"], "url": b.ORIGIN + m["path"], "inLanguage": "en",
             "datePublished": m["date"], "dateModified": modified, "image": b.ORIGIN + "/assets/img/og.jpg",
-            "author": b.AUTHOR, "publisher": {"@id": b.ORG_ID}, "keywords": m.get("keywords", []),
-            "isPartOf": {"@type": "CollectionPage", "name": f"Trek {hub.lower()}", "url": b.ORIGIN + hub_path}}
+            "author": b.AUTHOR, "publisher": {"@id": b.ORG_ID}, "keywords": m.get("keywords", [])}
+    if not top:
+        main["isPartOf"] = {"@type": "CollectionPage", "name": f"Trek {hub.lower()}", "url": b.ORIGIN + hub_path}
     if kind == "TechArticle":
         main["mainEntityOfPage"] = {"@type": "WebPage", "@id": b.ORIGIN + m["path"]}
         main["mentions"] = [{"@id": b.APP_ID}]
     else:
         main["about"] = {"@id": b.APP_ID}
-    ld = [b.crumbs3(hub, hub_path, m["h1"], m["path"]), main]
+    ld = [b.crumbs(m.get("link", m["h1"]), m["path"]) if top else b.crumbs3(hub, hub_path, m["h1"], m["path"]), main]
+    if m.get("howto"):
+        ld.append(howto_ld(m))
     faq = m.get("faq", [])
     if faq:
         ld.append(b.faq_ld([(plain(q), plain(a)) for q, a in faq]))
-    prose = place_pics(m["body"])
+    prose = place_pics(m["body"].replace("<!--howto-->", howto_html(m["howto"]) if m.get("howto") else ""))
     after = ""
     if faq:
         after += faq_html(faq)
@@ -326,6 +349,7 @@ def all_pages():
     """(path, file, lastmod, title, one line), the order the sitemap and llms.txt list them."""
     reg = registry()
     out = [("/", b.SITE / "index.html", UPDATED, "Trek: run Claude Code, Codex and more side by side", b.DESC)]
+    out += [(m["path"], b.SITE / m["path"].strip("/") / "index.html", m.get("modified", m["date"]), m["h1"], m["description"]) for m in TOP]
     out.append(("/features/", b.SITE / "features/index.html", max(m.get("modified", m["date"]) for m in FEATURES), "Features", reg["/features/"][1]))
     out += [(m["path"], b.SITE / m["path"].strip("/") / "index.html", m.get("modified", m["date"]), m["h1"], m["description"]) for m in FEATURES]
     checked = max(b.front((CONTENT / f"compare-{s}.md").read_text())["checked"] for s, *_ in b.COMPARE)
@@ -367,7 +391,8 @@ Trek is built in Rust on GPUI. Its site is trekdesktop.com and its source is git
 
 
 def llms(pages):
-    groups = [("Pages", lambda p: p in ("/",)), ("Features", lambda p: p.startswith("/features/")),
+    top = {"/"} | {m["path"] for m in TOP}
+    groups = [("Pages", lambda p: p in top), ("Features", lambda p: p.startswith("/features/")),
               ("Comparisons", lambda p: p.startswith("/compare/")), ("Guides", lambda p: p.startswith("/guides/")),
               ("Blog", lambda p: p.startswith("/blog/")), ("About", lambda p: p in ("/privacy/", "/terms/"))]
     out = [LLMS_HEAD]
@@ -400,7 +425,7 @@ def main():
                     f.unlink()
                 d.rmdir()
     reg = registry()
-    for m in GUIDES + FEATURES:
+    for m in GUIDES + FEATURES + TOP:
         b.write(b.SITE / m["path"].strip("/") / "index.html", article(m, reg))
     for kind in ("guides", "features"):
         b.write(b.SITE / kind / "index.html", hub(kind, reg))

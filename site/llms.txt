@@ -16,6 +16,7 @@ Trek is built in Rust on GPUI. Its site is trekdesktop.com and its source is git
 ## Pages
 
 - [Trek: run Claude Code, Codex and more side by side](https://trekdesktop.com/): Trek is a free, open-source desktop app for Mac, Windows and Linux that runs Claude Code, Codex and your other coding agents side by side, with one inbox.
+- [Run Claude Code, Codex and more in parallel git worktrees](https://trekdesktop.com/worktrees/): Trek is a free desktop app that runs Claude Code, Codex and other agents side by side, each in its own git worktree with your .env files copied in. Compared with Conductor, Pane and claude --worktree.
 
 ## Features
 
