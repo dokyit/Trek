@@ -91,6 +91,7 @@ pub(crate) fn logo(entry: &Entry, size: f32, cx: &App) -> AnyElement {
             .items_center()
             .justify_center()
             .bg(theme.foreground.opacity(0.06))
+            // scale: ok, a server's initial, sized to its tile
             .text_size(px((size * 0.45).round()))
             .font_semibold()
             .text_color(theme.muted_foreground)
