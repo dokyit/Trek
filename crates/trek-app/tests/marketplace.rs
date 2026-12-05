@@ -164,7 +164,7 @@ fn adding_from_the_sheet_adds_the_server_and_its_card_says_so() {
         assert!(!trek.visible(cx, "mkt-add-context7"));
         // A card's + adds another, the same way: saved, and its card is never offered again.
         trek.click(cx, "mkt-search");
-        trek.press(cx, "cmd-a");
+        trek.press(cx, "secondary-a");
         trek.type_live(cx, "deepwiki");
         trek.render(cx);
         assert!(trek.visible(cx, "mkt-add-deepwiki"));
