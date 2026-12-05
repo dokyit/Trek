@@ -1797,6 +1797,9 @@ impl Composer {
                 }
             }));
         }
+        if pause.offline {
+            return Some(self.offline_bar(id, &pause, compact, now, cx));
+        }
         let theme = cx.theme().clone();
         // A limit stops the turn until it resets: a caution in the ink, its words saying what to do.
         let tone = palette::caution(cx);
@@ -2064,6 +2067,116 @@ impl Composer {
                 .children(queued)
                 .into_any_element(),
         )
+    }
+
+    /// The bar above the prompt while the network has the thread paused (`workspace::recover`):
+    /// Trek is waiting for the connection and goes on by itself once it's back. "Try now" goes
+    /// at once; "Cancel" leaves the turn where it stopped.
+    fn offline_bar(
+        &mut self,
+        id: &str,
+        pause: &trek_core::limit::Pause,
+        compact: bool,
+        now: i64,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme().clone();
+        let tone = palette::caution(cx);
+        let mut detail = "Retrying when the connection is back".to_string();
+        if !pause.queued.is_empty() {
+            detail.push_str(&format!(" · {} waiting to send", pause.queued.len()));
+        }
+        if !compact {
+            if pause.tries > 0 {
+                detail.push_str(&format!(
+                    " · try {} of {}",
+                    pause.tries + 1,
+                    trek_core::recover::MAX_TRIES
+                ));
+            }
+            if let Some(at) = pause.resets_at.filter(|at| *at > now + 15_000) {
+                detail.push_str(&format!(
+                    " · next look {}",
+                    crate::time::reset_clock(at, now)
+                ));
+            }
+        }
+        let action = |key: &'static str, label: &'static str, strong: bool| {
+            div()
+                .id(key)
+                .test_support()
+                .flex_none()
+                .h(px(24.))
+                .px(px(8.))
+                .flex()
+                .items_center()
+                .rounded(px(fluent::control(radius::CONTROL)))
+                .cursor_pointer()
+                .text_color(if strong {
+                    theme.foreground
+                } else {
+                    theme.muted_foreground
+                })
+                .when(strong, |el| el.font_medium())
+                .hover(|s| {
+                    s.bg(theme.foreground.opacity(0.06))
+                        .text_color(theme.foreground)
+                })
+                .child(label)
+        };
+        let (ws, thread) = (self.workspace.clone(), id.to_string());
+        let try_now = action("offline-retry", "Try now", true).on_click(
+            move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                ws.update(cx, |ws, cx| ws.retry_offline_now(&thread, cx))
+            },
+        );
+        let (ws, thread) = (self.workspace.clone(), id.to_string());
+        let cancel = action("offline-cancel", "Cancel", false)
+            .tip("Leaves the turn where it stopped")
+            .on_click(move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                ws.update(cx, |ws, cx| ws.end_pause(&thread, false, cx))
+            });
+        let corners = self.bar_corners();
+        v_flex()
+            .id("limit-bar")
+            .test_support()
+            .mx(px(12.))
+            .rounded_t(px(corners))
+            .border_1()
+            .border_b_0()
+            .border_color(tone.opacity(0.28))
+            .bg(tone.opacity(0.07))
+            .text_size(px(text::BODY))
+            .child(
+                h_flex()
+                    .h(px(36.))
+                    .pl(px(12.))
+                    .pr(px(6.))
+                    .gap(px(8.))
+                    .child(
+                        Icon::new(crate::assets::Lucide::Wifi)
+                            .small()
+                            .text_color(tone),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .font_medium()
+                            .text_color(theme.foreground)
+                            .child(trek_core::recover::OFFLINE_TITLE),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_color(theme.muted_foreground)
+                            .child(detail),
+                    )
+                    .child(try_now)
+                    .child(cancel),
+            )
+            .into_any_element()
     }
 
     /// Tell the workspace whether one of our popovers is open over the tools panel (native views

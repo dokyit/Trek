@@ -31,6 +31,7 @@ pub use tabs::MAX_TABS;
 mod ide;
 #[cfg(test)]
 mod prompt_budget;
+mod recover;
 pub mod relocate;
 pub mod resume;
 mod review;
@@ -451,6 +452,8 @@ pub struct LiveThread {
     stop_asked: Option<Instant>,
     /// The running turn is a resume after a usage limit: hitting the limit again resumes again.
     resuming: Option<limits::Resuming>,
+    /// Trek is taking up a turn that failed for a reason that passes (`recover`).
+    recovery: Option<recover::Recovery>,
     /// A save of the transcript on its way (`persist_soon`).
     _save_soon: Option<Task<()>>,
     _events: Option<Task<()>>,
@@ -2475,6 +2478,9 @@ pub struct Workspace {
     /// Asks agents for their usage windows before a resume; Claude Code's and Codex's own report
     /// when unset (tests set their own).
     pub usage_probe: Option<limits::UsageProbe>,
+    /// Says whether an agent's provider can be reached, before an offline thread goes again;
+    /// Trek's own look when unset (tests set their own).
+    pub online_probe: Option<recover::OnlineProbe>,
     /// Spends a granted reset credit (Usage › "Use reset"); Codex's app-server when unset (tests
     /// set their own). Runs on Trek's tokio runtime.
     pub reset_consumer: Option<ResetConsumer>,
@@ -2953,6 +2959,7 @@ impl Workspace {
             resumes_from: 0,
             limit_checks: HashSet::new(),
             usage_probe: None,
+            online_probe: None,
             reset_consumer: None,
             ipc: None,
             _ipc_calls: None,
@@ -7212,6 +7219,28 @@ impl Workspace {
                 && live.turn_started.is_none()
                 && live.background_agents().next().is_none();
         }
+        // What the turn ended on, as it said it: kept with its stop. A turn that failed for a
+        // reason that passes (the network, a crash, the output limit) is taken up again
+        // (`recover`): stopped, not failed, unless recovery gives up.
+        let mut recovery: Option<recover::Plan> = None;
+        let mut stop_reason: Option<String> = None;
+        if let Some((took, failed)) = stopped {
+            stop_reason = self
+                .live
+                .get(id)
+                .and_then(|l| recover::turn_end_reason(&l.items));
+            if failed {
+                recovery = self.recovery_plan(id, exited);
+            }
+            if recovery.is_some() {
+                stopped = Some((took, false));
+                run_state = Some(RunState::Idle);
+                continue_queue = false;
+            }
+        }
+        if finished && recovery.is_none() && stopped.is_none_or(|(_, failed)| !failed) {
+            self.recovery_over(id);
+        }
         // Full access asks the user nothing: what its agent still asks to do (Claude Code asks
         // about some paths even when told to bypass its checks) is allowed here, so a thread, or a
         // sub-agent working for one, never stops for it. Questions, plans and secrets still need
@@ -7271,7 +7300,10 @@ impl Workspace {
             } else {
                 "turn-stopped"
             });
-            if let Err(e) = self.store.record_stop(id, now_ms(), took, failed) {
+            if let Err(e) =
+                self.store
+                    .record_stop_why(id, now_ms(), took, failed, stop_reason.as_deref())
+            {
                 tracing::warn!("record stopped turn: {e:#}");
             }
         }
@@ -7293,9 +7325,13 @@ impl Workspace {
             self.model_efforts(id, &model, offered, effort, cx);
         }
         // Before anything hands queued messages back: they wait for the reset now.
-        let mut paused = hit.is_some();
+        let mut paused = hit.is_some() || recovery.is_some();
         if let Some(hit) = hit {
             self.pause_at_limit(id, hit, cx);
+        }
+        // The network failed it: the thread waits for the connection.
+        if let Some(plan @ recover::Plan::Offline { .. }) = recovery.clone() {
+            self.pause_offline(id, plan, cx);
         }
         // It stopped where Trek asked it to, ahead of its limit: the thread waits for the reset
         // like one the limit stopped.
@@ -7433,18 +7469,25 @@ impl Workspace {
             {
                 continue_queue = false;
             }
-            let next = if continue_queue {
+            // Restarted after a crash, or past its output limit: it carries on at once, and what
+            // was queued follows that.
+            let next = if let Some(text) = recovery.as_ref().and_then(recover::Plan::resend) {
+                Some((text, vec![]))
+            } else if continue_queue {
                 self.live
                     .get_mut(id)
                     .and_then(|l| (!l.queued.is_empty()).then(|| l.queued.remove(0)))
             } else {
                 None
             };
-            if !continue_queue && viewing {
+            if !continue_queue && viewing && recovery.is_none() {
                 self.restore_queued(id, cx);
             }
             // A sub-agent reports how its turn ended; a parent stopped by the user isn't woken.
-            self.task_turn_ended(id, interrupted, cx);
+            // One Trek is taking up again hasn't ended yet.
+            if recovery.is_none() {
+                self.task_turn_ended(id, interrupted, cx);
+            }
             // A bot's answer may say what to remember.
             if !interrupted {
                 self.bot_memory_turn_ended(id, cx);
@@ -7519,7 +7562,7 @@ impl Workspace {
             .thread(id)
             .is_some_and(|t| t.side_of.is_some() || (t.parent_id.is_some() && !asked));
         // Whoever waits on a thread an agent started hears it's finished, or needs the user.
-        if finished || asked {
+        if (finished && recovery.is_none()) || asked {
             self.lineage_turn_ended(id, interrupted, cx);
         }
         if computer_used {

@@ -1358,6 +1358,10 @@ impl Workspace {
         let Some(d) = self.delegations.get(id).filter(|d| d.outcome.is_none()) else {
             return;
         };
+        // Waiting for the connection, to go on once it's back (`recover`): not over yet.
+        if self.pause(id).is_some_and(|p| p.offline) {
+            return;
+        }
         let (cancelled, plan) = (d.cancelled, d.plan.clone());
         let failed = self
             .thread(id)

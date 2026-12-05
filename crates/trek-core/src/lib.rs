@@ -40,6 +40,7 @@ pub mod permission_rules;
 pub mod plugins;
 pub mod pricing;
 pub mod procs;
+pub mod recover;
 pub mod registry;
 pub mod restate;
 pub mod rewind;

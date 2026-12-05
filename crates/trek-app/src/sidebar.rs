@@ -1392,7 +1392,12 @@ impl Sidebar {
             }
             _ if paused => look::trailing(
                 Some(format!("live-line-paused-{}", t.id)),
-                "Paused",
+                // Waiting for the connection, not a limit (`workspace::recover`).
+                if t.paused.as_ref().is_some_and(|p| p.offline) {
+                    trek_core::recover::OFFLINE_TITLE
+                } else {
+                    "Paused"
+                },
                 palette::caution(cx),
             ),
             // Learn or Practice, always: it says what kind of session this is.
