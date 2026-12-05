@@ -1,6 +1,7 @@
 //! Coming from another worktree app: what Conductor, T3 Code and Orca left on disk, shown first
-//! and then brought into Trek as projects and threads. Conductor is the one people are leaving
-//! (it joined Meta in November 2026; its local app winds down in early 2027).
+//! and then brought into Trek as projects and threads. Conductor joined Meta in November 2026;
+//! the wind-down it announced then was withdrawn on 13 November (changelog 0.94.2), and it is still
+//! developed.
 //!
 //! Each worktree stays exactly where it is and keeps its branch; the other app goes on working as
 //! before. Everything here only reads: folders, each worktree's `.git` file, and Conductor's

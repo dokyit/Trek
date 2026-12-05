@@ -11,6 +11,7 @@ licence: "Proprietary"
 price: "Free. Cloud workspaces on paid plans"
 date: "2026-12-03"
 checked: "2026-12-04"
+checked_version: "0.4.75"
 title: "Trek vs Conductor: parallel coding agents compared (2026)"
 description: "How Trek and Conductor differ in agents, platforms, licence, price, worktrees and review. Facts from each product’s own pages, checked 4 December 2026."
 slug: /compare/conductor/

@@ -1,0 +1,470 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Run Claude Code, Codex and more in parallel git worktrees · Trek</title>
+<meta name="description" content="Trek is a free desktop app that runs Claude Code, Codex and other agents side by side, each in its own git worktree with .env and .env.local copied in. Compared with Conductor, Pane and claude --worktree.">
+<link rel="canonical" href="https://trekdesktop.com/worktrees/">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#F4F6FA" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0E1522" media="(prefers-color-scheme: dark)">
+
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Trek">
+<meta property="og:url" content="https://trekdesktop.com/worktrees/">
+<meta property="og:title" content="Run Claude Code, Codex and more in parallel git worktrees · Trek">
+<meta property="og:description" content="Trek is a free desktop app that runs Claude Code, Codex and other agents side by side, each in its own git worktree with .env and .env.local copied in. Compared with Conductor, Pane and claude --worktree.">
+<meta property="og:image" content="https://trekdesktop.com/assets/img/og.jpg?v=c62d9575">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Can I run Claude Code and Codex side by side? Yes. In one window, with one inbox. Beside it, Trek on a Mac with Claude Code and Codex threads.">
+<meta property="article:published_time" content="2026-12-05">
+<meta property="article:modified_time" content="2026-12-05">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Run Claude Code, Codex and more in parallel git worktrees · Trek">
+<meta name="twitter:description" content="Trek is a free desktop app that runs Claude Code, Codex and other agents side by side, each in its own git worktree with .env and .env.local copied in. Compared with Conductor, Pane and claude --worktree.">
+<meta name="twitter:image" content="https://trekdesktop.com/assets/img/og.jpg?v=c62d9575">
+<meta name="twitter:image:alt" content="Can I run Claude Code and Codex side by side? Yes. In one window, with one inbox. Beside it, Trek on a Mac with Claude Code and Codex threads.">
+
+<link rel="icon" href="/favicon.ico?v=8bcf0ae8" sizes="48x48">
+<link rel="icon" href="/favicon.svg?v=acedc7a9" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=23e32ebb">
+<link rel="manifest" href="/site.webmanifest?v=02e339f4">
+<link rel="preload" href="/assets/fonts/BricolageGrotesque.woff2?v=a79fdb52" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/HankenGrotesk.woff2?v=e9201edd" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/ask/ask.css?v=55532647">
+<script src="/assets/ask/pre.js?v=dc3fceae"></script>
+<script src="/assets/ask/ask.js?v=43a8d08c" defer></script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "Organization",
+  "@id": "https://trekdesktop.com/#org",
+  "name": "Trek",
+  "alternateName": [
+    "Trek Desktop",
+    "trekdesktop.com"
+  ],
+  "url": "https://trekdesktop.com/",
+  "logo": {
+    "@type": "ImageObject",
+    "url": "https://trekdesktop.com/assets/img/icon-512.png?v=2977f318",
+    "width": 512,
+    "height": 512
+  },
+  "description": "Makers of Trek, a free, open-source desktop app that runs coding agents side by side.",
+  "sameAs": [
+    "https://github.com/dokyit/Trek",
+    "https://x.com/trekdesktop"
+  ]
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "@id": "https://trekdesktop.com/#app",
+  "name": "Trek",
+  "alternateName": [
+    "Trek Desktop",
+    "Trek for coding agents"
+  ],
+  "description": "A free, open-source desktop app that runs coding agents side by side, from one inbox. It runs Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and other ACP agents, and API and local models. Each thread can run in its own git worktree.",
+  "disambiguatingDescription": "The open-source desktop app for coding agents at trekdesktop.com, with its source at github.com/dokyit/Trek.",
+  "applicationCategory": "DeveloperApplication",
+  "operatingSystem": "macOS, Windows, Linux",
+  "softwareRequirements": "macOS 13 or later (Apple silicon or Intel), Windows 11 (x64), or Linux (preview: Ubuntu 22.04, Debian 12, Fedora 36 or later)",
+  "url": "https://trekdesktop.com/",
+  "image": "https://trekdesktop.com/assets/img/icon-512.png?v=2977f318",
+  "screenshot": "https://trekdesktop.com/assets/img/og.jpg?v=c62d9575",
+  "downloadUrl": "https://github.com/dokyit/Trek/releases/latest",
+  "installUrl": "https://trekdesktop.com/#install",
+  "releaseNotes": "https://github.com/dokyit/Trek/releases",
+  "license": {
+    "@type": "CreativeWork",
+    "name": "Apache-2.0",
+    "url": "https://www.apache.org/licenses/LICENSE-2.0"
+  },
+  "isAccessibleForFree": true,
+  "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "USD"
+  },
+  "author": {
+    "@type": "Person",
+    "name": "Toby Dokyi",
+    "url": "https://github.com/dokyit"
+  },
+  "publisher": {
+    "@id": "https://trekdesktop.com/#org"
+  },
+  "sameAs": [
+    "https://github.com/dokyit/Trek",
+    "https://www.npmjs.com/package/trek-desktop"
+  ],
+  "softwareVersion": "0.4.77"
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "Trek",
+      "item": "https://trekdesktop.com/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 2,
+      "name": "Parallel agents in git worktrees",
+      "item": "https://trekdesktop.com/worktrees/"
+    }
+  ]
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebPage",
+  "name": "Run Claude Code, Codex and more in parallel git worktrees",
+  "description": "Trek is a free desktop app that runs Claude Code, Codex and other agents side by side, each in its own git worktree with .env and .env.local copied in. Compared with Conductor, Pane and claude --worktree.",
+  "url": "https://trekdesktop.com/worktrees/",
+  "inLanguage": "en",
+  "datePublished": "2026-12-05",
+  "dateModified": "2026-12-05",
+  "image": "https://trekdesktop.com/assets/img/og.jpg?v=c62d9575",
+  "author": {
+    "@type": "Person",
+    "name": "Toby Dokyi",
+    "url": "https://github.com/dokyit"
+  },
+  "publisher": {
+    "@id": "https://trekdesktop.com/#org"
+  },
+  "keywords": [
+    "desktop app run multiple coding agents git worktrees parallel",
+    "best git worktree agent manager Claude Code Codex 2026",
+    "Claude Code worktrees parallel agents --worktree flag",
+    "copy .env gitignored files git worktree automatically",
+    "worktree setup script .env copy",
+    "parallel coding agents desktop app"
+  ],
+  "about": {
+    "@id": "https://trekdesktop.com/#app"
+  }
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "HowTo",
+  "name": "Run two coding agents in parallel git worktrees with Trek",
+  "description": "Start Claude Code and Codex on one repository, each in its own git worktree and branch, then review and merge each branch.",
+  "url": "https://trekdesktop.com/worktrees/#steps",
+  "tool": [
+    {
+      "@type": "HowToTool",
+      "name": "Trek"
+    },
+    {
+      "@type": "HowToTool",
+      "name": "git"
+    },
+    {
+      "@type": "HowToTool",
+      "name": "An agent CLI such as Claude Code or Codex"
+    }
+  ],
+  "step": [
+    {
+      "@type": "HowToStep",
+      "position": 1,
+      "name": "Add the project",
+      "text": "Install Trek, choose Add project in the sidebar and pick your repository’s folder. It needs at least one commit, and the folder must be on a branch.",
+      "url": "https://trekdesktop.com/worktrees/#steps-1"
+    },
+    {
+      "@type": "HowToStep",
+      "position": 2,
+      "name": "Pick the agent",
+      "text": "Start a new thread and pick its agent, such as Claude Code, and the model.",
+      "url": "https://trekdesktop.com/worktrees/#steps-2"
+    },
+    {
+      "@type": "HowToStep",
+      "position": 3,
+      "name": "Choose New worktree",
+      "text": "In the composer, click the chip that reads Local and choose New worktree. Beside it, Trek shows the branch the worktree will start from.",
+      "url": "https://trekdesktop.com/worktrees/#steps-3"
+    },
+    {
+      "@type": "HowToStep",
+      "position": 4,
+      "name": "Send the task",
+      "text": "Type the task and send. Trek runs git worktree add on a new trek/ branch named from your first words, copies your ignored .env files in and starts the agent in that folder.",
+      "url": "https://trekdesktop.com/worktrees/#steps-4"
+    },
+    {
+      "@type": "HowToStep",
+      "position": 5,
+      "name": "Start the next agent",
+      "text": "Start another thread, pick Codex or any other agent, choose New worktree again and send. Each thread now edits its own folder on its own branch.",
+      "url": "https://trekdesktop.com/worktrees/#steps-5"
+    },
+    {
+      "@type": "HowToStep",
+      "position": 6,
+      "name": "Review and merge",
+      "text": "When a thread is done, open Git in the right panel. It lists what the branch changed against its base. Commit, push, create a pull request, or merge into the base branch on your computer.",
+      "url": "https://trekdesktop.com/worktrees/#steps-6"
+    }
+  ]
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "Does Trek copy .env files into new worktrees?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes. By default it copies .env and .env.local from the project folder into each new worktree, if they exist there and git ignores them. Change the list in Project Settings, under New threads, Copy into new worktrees. Entries are files or folders, separated by commas. Globs don’t work."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Can Trek run a setup script when it makes a worktree?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Not by itself. Two things work. A project Action, such as npm install, runs in the worktree of the thread you’re in when you pick it from the Run row of the title bar’s Overview. Or a git post-checkout hook runs on its own, because Trek makes each worktree with plain git worktree add."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Can Claude Code and Codex work on the same repository at the same time?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes. Give each thread its own worktree. Each gets its own folder and branch, and both share one git history, so a commit on one branch can be merged into the other’s at once."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Does Trek use claude --worktree?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "No. Trek makes the worktree with git and starts the agent’s own CLI inside it, so it works the same for Claude Code, Codex, OpenCode and the rest. It turns off Claude Code’s own tools for moving a session into another worktree, so a thread stays in the folder Trek gave it."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Can I bring my Conductor worktrees into Trek?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes. Settings › Import Threads lists the worktrees Conductor, T3 Code or Orca left on your computer, and Bring over adds them as projects and threads with their Claude Code, Codex and OpenCode sessions. Trek leaves them where they are, never removes them, and the other app keeps working. Setup scripts don’t come across."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Is there a Conductor alternative for Windows or Linux?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Trek and Pane both run agents in git worktrees on macOS, Windows and Linux, and both are free and open source, Trek under Apache-2.0 and Pane under AGPL-3.0. Trek’s Linux build is a preview. Emdash Classic, Orca and T3 Code also run on Windows. The ranking compares them."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Does Trek give each worktree its own port?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "No. Two dev servers in two worktrees will want the same port. Make an Action that starts the server with its own port option, such as next dev -p 4001. Some servers read PORT from .env, but Next.js doesn’t."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Is Trek free?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes. It is free and open source under Apache-2.0, with no account. It runs on macOS 13 or later (the build isn’t notarized yet), Windows 11 x64 and Linux, which is a preview."
+      }
+    }
+  ]
+}
+</script>
+</head>
+<body class="d-ask">
+<a class="skip" href="#main">Skip to the page</a>
+<svg class="sprite" aria-hidden="true" focusable="false"><defs>
+<symbol id="os-apple" viewBox="0 0 24 24"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></symbol>
+<symbol id="os-windows" viewBox="0 0 24 24"><path d="M2 2h9.5v9.5H2zM12.5 2H22v9.5h-9.5zM2 12.5h9.5V22H2zM12.5 12.5H22V22h-9.5z"/></symbol>
+<symbol id="os-linux" viewBox="0 0 24 24"><path d="M12.504 0c-.155 0-.315.008-.48.021-4.226.333-3.105 4.807-3.17 6.298-.076 1.092-.3 1.953-1.05 3.02-.885 1.051-2.127 2.75-2.716 4.521-.278.832-.41 1.684-.287 2.489a.424.424 0 00-.11.135c-.26.268-.45.6-.663.839-.199.199-.485.267-.797.4-.313.136-.658.269-.864.68-.09.189-.136.394-.132.602 0 .199.027.4.055.536.058.399.116.728.04.97-.249.68-.28 1.145-.106 1.484.174.334.535.47.94.601.81.2 1.91.135 2.774.6.926.466 1.866.67 2.616.47.526-.116.97-.464 1.208-.946.587-.003 1.23-.269 2.26-.334.699-.058 1.574.267 2.577.2.025.134.063.198.114.333l.003.003c.391.778 1.113 1.132 1.884 1.071.771-.06 1.592-.536 2.257-1.306.631-.765 1.683-1.084 2.378-1.503.348-.199.629-.469.649-.853.023-.4-.2-.811-.714-1.376v-.097l-.003-.003c-.17-.2-.25-.535-.338-.926-.085-.401-.182-.786-.492-1.046h-.003c-.059-.054-.123-.067-.188-.135a.357.357 0 00-.19-.064c.431-1.278.264-2.55-.173-3.694-.533-1.41-1.465-2.638-2.175-3.483-.796-1.005-1.576-1.957-1.56-3.368.026-2.152.236-6.133-3.544-6.139zm.529 3.405h.013c.213 0 .396.062.584.198.19.135.33.332.438.533.105.259.158.459.166.724 0-.02.006-.04.006-.06v.105a.086.086 0 01-.004-.021l-.004-.024a1.807 1.807 0 01-.15.706.953.953 0 01-.213.335.71.71 0 00-.088-.042c-.104-.045-.198-.064-.284-.133a1.312 1.312 0 00-.22-.066c.05-.06.146-.133.183-.198.053-.128.082-.264.088-.402v-.02a1.21 1.21 0 00-.061-.4c-.045-.134-.101-.2-.183-.333-.084-.066-.167-.132-.267-.132h-.016c-.093 0-.176.03-.262.132a.8.8 0 00-.205.334 1.18 1.18 0 00-.09.4v.019c.002.089.008.179.02.267-.193-.067-.438-.135-.607-.202a1.635 1.635 0 01-.018-.2v-.02a1.772 1.772 0 01.15-.768c.082-.22.232-.406.43-.533a.985.985 0 01.594-.2zm-2.962.059h.036c.142 0 .27.048.399.135.146.129.264.288.344.465.09.199.14.4.153.667v.004c.007.134.006.2-.002.266v.08c-.03.007-.056.018-.083.024-.152.055-.274.135-.393.2.012-.09.013-.18.003-.267v-.015c-.012-.133-.04-.2-.082-.333a.613.613 0 00-.166-.267.248.248 0 00-.183-.064h-.021c-.071.006-.13.04-.186.132a.552.552 0 00-.12.27.944.944 0 00-.023.33v.015c.012.135.037.2.08.334.046.134.098.2.166.268.01.009.02.018.034.024-.07.057-.117.07-.176.136a.304.304 0 01-.131.068 2.62 2.62 0 01-.275-.402 1.772 1.772 0 01-.155-.667 1.759 1.759 0 01.08-.668 1.43 1.43 0 01.283-.535c.128-.133.26-.2.418-.2zm1.37 1.706c.332 0 .733.065 1.216.399.293.2.523.269 1.052.468h.003c.255.136.405.266.478.399v-.131a.571.571 0 01.016.47c-.123.31-.516.643-1.063.842v.002c-.268.135-.501.333-.775.465-.276.135-.588.292-1.012.267a1.139 1.139 0 01-.448-.067 3.566 3.566 0 01-.322-.198c-.195-.135-.363-.332-.612-.465v-.005h-.005c-.4-.246-.616-.512-.686-.71-.07-.268-.005-.47.193-.6.224-.135.38-.271.483-.336.104-.074.143-.102.176-.131h.002v-.003c.169-.202.436-.47.839-.601.139-.036.294-.065.466-.065zm2.8 2.142c.358 1.417 1.196 3.475 1.735 4.473.286.534.855 1.659 1.102 3.024.156-.005.33.018.513.064.646-1.671-.546-3.467-1.089-3.966-.22-.2-.232-.335-.123-.335.59.534 1.365 1.572 1.646 2.757.13.535.16 1.104.021 1.67.067.028.135.06.205.067 1.032.534 1.413.938 1.23 1.537v-.043c-.06-.003-.12 0-.18 0h-.016c.151-.467-.182-.825-1.065-1.224-.915-.4-1.646-.336-1.77.465-.008.043-.013.066-.018.135-.068.023-.139.053-.209.064-.43.268-.662.669-.793 1.187-.13.533-.17 1.156-.205 1.869v.003c-.02.334-.17.838-.319 1.35-1.5 1.072-3.58 1.538-5.348.334a2.645 2.645 0 00-.402-.533 1.45 1.45 0 00-.275-.333c.182 0 .338-.03.465-.067a.615.615 0 00.314-.334c.108-.267 0-.697-.345-1.163-.345-.467-.931-.995-1.788-1.521-.63-.4-.986-.87-1.15-1.396-.165-.534-.143-1.085-.015-1.645.245-1.07.873-2.11 1.274-2.763.107-.065.037.135-.408.974-.396.751-1.14 2.497-.122 3.854a8.123 8.123 0 01.647-2.876c.564-1.278 1.743-3.504 1.836-5.268.048.036.217.135.289.202.218.133.38.333.59.465.21.201.477.335.876.335.039.003.075.006.11.006.412 0 .73-.134.997-.268.29-.134.52-.334.74-.4h.005c.467-.135.835-.402 1.044-.7zm2.185 8.958c.037.6.343 1.245.882 1.377.588.134 1.434-.333 1.791-.765l.211-.01c.315-.007.577.01.847.268l.003.003c.208.199.305.53.391.876.085.4.154.78.409 1.066.486.527.645.906.636 1.14l.003-.007v.018l-.003-.012c-.015.262-.185.396-.498.595-.63.401-1.746.712-2.457 1.57-.618.737-1.37 1.14-2.036 1.191-.664.053-1.237-.2-1.574-.898l-.005-.003c-.21-.4-.12-1.025.056-1.69.176-.668.428-1.344.463-1.897.037-.714.076-1.335.195-1.814.12-.465.308-.797.641-.984l.045-.022zm-10.814.049h.01c.053 0 .105.005.157.014.376.055.706.333 1.023.752l.91 1.664.003.003c.243.533.754 1.064 1.189 1.637.434.598.77 1.131.729 1.57v.006c-.057.744-.48 1.148-1.125 1.294-.645.135-1.52.002-2.395-.464-.968-.536-2.118-.469-2.857-.602-.369-.066-.61-.2-.723-.4-.11-.2-.113-.602.123-1.23v-.004l.002-.003c.117-.334.03-.752-.027-1.118-.055-.401-.083-.71.043-.94.16-.334.396-.4.69-.533.294-.135.64-.202.915-.47h.002v-.002c.256-.268.445-.601.668-.838.19-.201.38-.336.663-.336zm7.159-9.074c-.435.201-.945.535-1.488.535-.542 0-.97-.267-1.28-.466-.154-.134-.28-.268-.373-.335-.164-.134-.144-.333-.074-.333.109.016.129.134.199.2.096.066.215.2.36.333.292.2.68.467 1.167.467.485 0 1.053-.267 1.398-.466.195-.135.445-.334.648-.467.156-.136.149-.267.279-.267.128.016.034.134-.147.332a8.097 8.097 0 01-.69.468zm-1.082-1.583V5.64c-.006-.02.013-.042.029-.05.074-.043.18-.027.26.004.063 0 .16.067.15.135-.006.049-.085.066-.135.066-.055 0-.092-.043-.141-.068-.052-.018-.146-.008-.163-.065zm-.551 0c-.02.058-.113.049-.166.066-.047.025-.086.068-.14.068-.05 0-.13-.02-.136-.068-.01-.066.088-.133.15-.133.08-.031.184-.047.259-.005.019.009.036.03.03.05v.02h.003z"/></symbol>
+<symbol id="os-cli" viewBox="0 0 24 24"><path class="stroke" d="m4 7 5 5-5 5M12 18h8"/></symbol>
+</defs></svg>
+<div class="page-ask">
+<aside class="side-col"><div class="side" data-side>
+  <a class="lockup" href="/" aria-label="Trek, home"><svg class="mark" viewBox="13 13 70 70" aria-hidden="true"><use href="/assets/img/mark.svg?v=7cbb7d26#post"/><use href="/assets/img/mark.svg?v=7cbb7d26#board-a"/><use href="/assets/img/mark.svg?v=7cbb7d26#board-b"/></svg><span>trek</span></a>
+  <nav class="side-nav" aria-label="On this page">
+    <p class="side-h"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="stroke" d="M4 13h4l1.5 3h5L16 13h4M4 13l2.5-7h11L20 13v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/></svg>Inbox <span data-inbox-n>1</span></p>
+    <a class="side-need" href="#install"><i class="p-dot" aria-hidden="true"></i><span>Download Trek</span><small data-wait>Waiting on you</small></a>
+    <p class="side-h side-h2">On this page</p>
+    <ol class="side-qs" data-qs><li class="side-thumb" aria-hidden="true"></li><li><a href="#top" data-spy="top">Is there a desktop app that runs Claude Code, Codex and other agents in parallel git worktrees, and copies my .env files in?</a></li><li><a href="#steps" data-spy="steps">Run agents in parallel worktrees with Trek</a></li><li><a href="#what-trek-does" data-spy="what-trek-does">What Trek does when it makes a worktree</a></li><li><a href="#env-and-setup" data-spy="env-and-setup">Copy .env files and run a setup script in each worktree</a></li><li><a href="#compared" data-spy="compared">Trek, Conductor, Pane and claude --worktree compared</a></li><li><a href="#which" data-spy="which">Which one to pick</a></li><li><a href="#from-conductor" data-spy="from-conductor">Moving from Conductor to Trek</a></li><li><a href="#faq" data-spy="faq">Questions</a></li><li><a href="#sources" data-spy="sources">Sources</a></li></ol>
+    <a class="side-back" href="/">All questions</a>
+  </nav>
+  <nav class="side-links" aria-label="Site"><a href="/#features">Features</a><a href="/#compare">Compare</a><a href="https://github.com/dokyit/Trek">GitHub</a></nav>
+  <a class="side-gh text-link" href="https://github.com/dokyit/Trek">GitHub</a>
+</div></aside>
+<div class="thread">
+<main id="main">
+<article class="doc read" id="top" aria-labelledby="doc-h">
+  <p class="q q-first">Is there a desktop app that runs Claude Code, Codex and other agents in parallel git worktrees, and copies my .env files in?</p>
+  <header class="doc-head">
+    <h1 id="doc-h">Run Claude Code, Codex and more in parallel git worktrees</h1>
+    <div class="doc-intro"><p>Trek is a free, open-source desktop app for macOS, Windows and Linux (a preview) that runs Claude Code, Codex, OpenCode and other coding agents side by side in one window. Choose New worktree on a thread and Trek makes a git worktree on a new <code>trek/</code> branch, copies your git-ignored <code>.env</code> and <code>.env.local</code> into it and starts the agent there. You review, commit, push, open a pull request or merge from the same thread. Trek doesn’t run a setup script or hand out ports by itself. Conductor (on a Mac or in its paid cloud) and Pane do both, the Codex app runs a setup script, and <code>claude --worktree</code> covers Claude Code alone. All four are compared below, and <a href="/guides/best-apps-to-run-coding-agents/">fifteen apps are ranked</a> in a separate guide.</p><time class="read-date" datetime="2026-12-05">Updated 5 December 2026</time></div>
+  </header>
+  <div class="prose"><h2 id="steps">Run agents in parallel worktrees with Trek</h2>
+<p>Each thread in Trek has its own agent and model. Give each one a worktree, and Claude Code on one bug and Codex on another never touch each other’s files.</p>
+<ol class="steps"><li id="steps-1">Install Trek, choose Add project in the sidebar and pick your repository’s folder. It needs at least one commit, and the folder must be on a branch.</li><li id="steps-2">Start a new thread and pick its agent, such as Claude Code, and the model.</li><li id="steps-3">In the composer, click the chip that reads Local and choose New worktree. Beside it, Trek shows the branch the worktree will start from.</li><li id="steps-4">Type the task and send. Trek runs <code>git worktree add</code> on a new <code>trek/</code> branch named from your first words, copies your ignored <code>.env</code> files in and starts the agent in that folder.</li><li id="steps-5">Start another thread, pick Codex or any other agent, choose New worktree again and send. Each thread now edits its own folder on its own branch.</li><li id="steps-6">When a thread is done, open Git in the right panel. It lists what the branch changed against its base. Commit, push, create a pull request, or merge into the base branch on your computer.</li></ol>
+<figure class="crop fig crop-menu"><picture><source media="(prefers-color-scheme: dark)" srcset="/assets/img/ask/worktree-night@1x.webp 253w, /assets/img/ask/worktree-night.webp?v=66a8677a 506w" sizes="(max-width: 333px) 100vw, 253px" width="253" height="134"><img class="" src="/assets/img/ask/worktree-paper.webp?v=1ae591df" srcset="/assets/img/ask/worktree-paper@1x.webp 253w, /assets/img/ask/worktree-paper.webp?v=1ae591df 506w" sizes="(max-width: 333px) 100vw, 253px" width="253" height="134" alt="Trek&#x27;s menu for where a new thread runs: Local, the project folder, or New worktree, a branch of its own." loading="lazy" decoding="async"></picture><figcaption>Where a new thread runs, in Trek’s composer.</figcaption></figure>
+<p>To make New worktree the default for a project, open Project Settings and set Runs in, under New threads, to New worktree. Every thread sits in one sidebar with its branch name. A thread that stops for an approval or a question goes to the top of the Inbox, whichever agent it runs.</p>
+
+<h2 id="what-trek-does">What Trek does when it makes a worktree</h2>
+<ul>
+<li>It runs <code>git worktree add</code> on a new branch, <code>trek/</code> plus up to six words of your first message, such as <code>trek/fix-the-login-redirect</code>. If that name is taken, it adds a number.</li>
+<li>The branch starts from the branch your project folder is on, not from the default branch.</li>
+<li>The folder goes in Trek’s data folder, under <code>worktrees/&lt;repository&gt;/&lt;name&gt;</code>. On a Mac that is <code>~/Library/Application Support/dev.trek.Trek</code>, on Windows <code>%APPDATA%\trek\Trek\data</code> and on Linux <code>~/.local/share/trek</code>. Your repository gets no new folder to ignore.</li>
+<li>It copies the files on the project’s copy list, <code>.env</code> and <code>.env.local</code> unless you change it, when they exist in the project folder and git ignores them. A file git doesn’t ignore is left out. Commit the <code>.gitignore</code> rule that covers them, because the worktree starts from the last commit, and with an uncommitted rule the copies show up there as new files.</li>
+<li>It doesn’t install dependencies, run a setup script or give the worktree its own port. The next section shows how to add those.</li>
+<li>It never removes a worktree by itself. Remove worktree… first says how many uncommitted changes would be lost and whether the branch has commits its base doesn’t. Ignored files, such as a copied <code>.env</code>, aren’t counted and go with the folder.</li>
+<li>Merge into the base branch happens on your computer, and only when the project folder is on that branch with no uncommitted changes. A merge that conflicts is undone and the files are named.</li>
+</ul>
+
+<h2 id="env-and-setup">Copy .env files and run a setup script in each worktree</h2>
+<p>A new worktree holds only what is committed. Ignored files such as <code>.env</code>, <code>.env.local</code> or a local certificate don’t come along, and neither do <code>node_modules</code> or a virtual environment. Without them most apps won’t start. With git alone, copy them yourself, as in <code>cp .env .env.local ../myapp-login/</code>. Each tool below does it its own way.</p>
+
+<h3>In Trek</h3>
+<p>Trek copies the files on the project’s list. Change it in Project Settings, under New threads, Copy into new worktrees. Entries are files or folders, separated by commas.</p>
+<p>For a step you run now and then, such as an install or a dev server, add an Action in Project Settings. Pick it from the Run row of the Overview in the title bar, and it runs in the worktree of the thread you’re in.</p>
+<p>For a step that should run every time, use a git <code>post-checkout</code> hook. Trek makes worktrees with plain <code>git worktree add</code>, so git runs the hook inside each new worktree, as it does for any tool that uses that command. For a new worktree, its first argument is all zeros (40 of them, or 64 in a SHA-256 repository). This one copies the <code>.env</code> files from the main checkout.</p>
+<pre><code>#!/bin/sh
+# .git/hooks/post-checkout (make it executable with chmod +x)
+# Runs after every checkout. "$1" is all zeros for a new worktree.
+case "$1" in *[!0]*) exit 0 ;; esac
+main="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"
+for f in .env .env.local; do
+  [ -f "$main/$f" ] &amp;&amp; [ ! -e "$f" ] &amp;&amp; cp "$main/$f" "$f"
+done
+# Install dependencies here, for example: npm ci
+exit 0</code></pre>
+<p>One hook serves every worktree, since they share the repository’s hooks folder (or the folder <code>core.hooksPath</code> names). It runs before Trek copies its own list, and the thread’s first message waits until the hook ends, an install included. End it with <code>exit 0</code>. If the hook fails, <code>git worktree add</code> reports a failure even though the folder was made, and Trek shows Couldn’t create the worktree instead of starting the thread.</p>
+<p>Two dev servers in two worktrees will also want the same port. Start each on its own port with the server’s own option, such as <code>next dev -p 4001</code> or <code>vite --port 4001</code>, from an Action. Some servers read <code>PORT</code> from <code>.env</code>, but Next.js doesn’t. <a href="/guides/parallel-coding-agents-git-worktrees/#what-breaks">The worktree guide</a> covers the rest of what breaks.</p>
+
+<h3>In Conductor</h3>
+<p>Conductor copies gitignored files from your main checkout into each new local workspace. It takes the patterns from <code>.worktreeinclude</code> if the repository has one, otherwise from the repository’s Files to copy setting, otherwise <code>.env*</code>. A file that git doesn’t ignore is never copied.</p>
+<p>Its setup and archive scripts are saved in each person’s Conductor settings, not in the repository, and run from the workspace folder. A setup script reaches the main checkout through <code>CONDUCTOR_ROOT_PATH</code>.</p>
+<pre><code>cp "$CONDUCTOR_ROOT_PATH/.env" .env
+npm install</code></pre>
+<p>Each workspace gets 10 ports, starting at <code>CONDUCTOR_PORT</code>. New workspaces start from the repository’s base branch, such as <code>origin/main</code>.</p>
+
+<h3>In Claude Code and Codex</h3>
+<p><code>claude -w fix-login</code> (or <code>--worktree</code>) starts Claude Code in <code>.claude/worktrees/fix-login</code> on a new branch, <code>worktree-fix-login</code>, from the remote’s default branch. It copies the ignored files that a <code>.worktreeinclude</code> file at the repository root names, written like <code>.gitignore</code>.</p>
+<pre><code># .worktreeinclude
+.env
+.env.local</code></pre>
+<p>To branch from where you are instead, set <code>worktree.baseRef</code> to <code>"head"</code> in Claude Code’s settings. A <code>WorktreeCreate</code> hook replaces how Claude Code makes the worktree, and then <code>.worktreeinclude</code> isn’t read, so the hook copies the files itself.</p>
+<p>In Codex, <code>codex exec --worktree "…"</code> or <code>/worktree</code> in a session runs in a managed worktree, and the Codex app has a Worktree option under the composer. The Codex app reads the same <code>.worktreeinclude</code> for the worktrees it manages, and runs a local environment’s setup script, kept in the <code>.codex</code> folder, when it makes one. The docs give that copying only for worktrees the app manages, so with the CLI, copy the files yourself or use the hook above.</p>
+
+<h3>In Pane</h3>
+<p>Pane copies <code>.env*</code> files, agent folders such as <code>.claude</code>, and <code>node_modules</code> into each new worktree by default. The list is under Settings, Worktrees &amp; Git. It runs the setup script from its Project Settings, otherwise from the first of <code>pane.json</code>, <code>conductor.json</code>, <code>.gitpod.yml</code> or <code>.devcontainer/devcontainer.json</code> that has one. Each pane gets 10 ports, starting at <code>PANE_PORT</code>.</p>
+
+<h2 id="compared">Trek, Conductor, Pane and claude --worktree compared</h2>
+<p>Facts about the other three come from their own docs, checked on 5 December 2026 and listed under Sources. Conductor’s site now reads Conductor from Meta. Its November plan to wind down was withdrawn on 13 November, and new releases have come out since.</p>
+<div class="table-wide"><div class="table table-even"><table><thead><tr><th scope="col"></th><th scope="col">Trek</th><th scope="col">Conductor</th><th scope="col">Pane</th><th scope="col">claude --worktree</th></tr></thead><tbody>
+<tr><th scope="row">What it is</th><td data-h="Trek">Desktop app</td><td data-h="Conductor">Desktop app</td><td data-h="Pane">Desktop app</td><td data-h="claude --worktree">A flag of the Claude Code CLI</td></tr>
+<tr><th scope="row">Runs on</th><td data-h="Trek">macOS 13 or later, Windows 11 x64, Linux (preview)</td><td data-h="Conductor">macOS, and cloud workspaces on paid plans</td><td data-h="Pane">macOS, Windows, Linux</td><td data-h="claude --worktree">Wherever Claude Code runs</td></tr>
+<tr><th scope="row">Agents</th><td data-h="Trek">Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot, other ACP agents, API and local models</td><td data-h="Conductor">Claude Code, Codex, Cursor, OpenCode, Muse Code and Antigravity</td><td data-h="Pane">Claude Code, Codex and other CLI agents</td><td data-h="claude --worktree">Claude Code</td></tr>
+<tr><th scope="row">Where the worktree goes</th><td data-h="Trek">Trek’s data folder, on a <code>trek/</code> branch off your current branch</td><td data-h="Conductor"><code>~/conductor/workspaces/&lt;repo&gt;/&lt;name&gt;</code> by default, on a new branch off the base branch</td><td data-h="Pane"><code>&lt;repo&gt;/worktrees/&lt;name&gt;</code> by default, on a branch per pane</td><td data-h="claude --worktree"><code>.claude/worktrees/&lt;name&gt;</code>, branch <code>worktree-&lt;name&gt;</code>, off the remote’s default branch</td></tr>
+<tr><th scope="row">Ignored files copied</th><td data-h="Trek"><code>.env</code> and <code>.env.local</code> by default, list in Project Settings</td><td data-h="Conductor"><code>.worktreeinclude</code> if present, else its Files to copy setting, else <code>.env*</code></td><td data-h="Pane"><code>.env*</code>, agent folders and <code>node_modules</code> by default</td><td data-h="claude --worktree">Those <code>.worktreeinclude</code> names</td></tr>
+<tr><th scope="row">Setup script</th><td data-h="Trek">No. Use an Action or a <code>post-checkout</code> hook</td><td data-h="Conductor">Yes, saved in its settings, plus an archive script</td><td data-h="Pane">Yes, in its settings or <code>pane.json</code>, and it reads <code>conductor.json</code></td><td data-h="claude --worktree">No. A <code>WorktreeCreate</code> hook can replace how it makes one</td></tr>
+<tr><th scope="row">Ports per worktree</th><td data-h="Trek">No</td><td data-h="Conductor">10, starting at <code>CONDUCTOR_PORT</code></td><td data-h="Pane">10, starting at <code>PANE_PORT</code></td><td data-h="claude --worktree">No</td></tr>
+<tr><th scope="row">Cleanup</th><td data-h="Trek">Never by itself. Asks first, with the count of uncommitted changes and unmerged commits. Ignored files aren’t counted</td><td data-h="Conductor">Archiving saves the git state, uncommitted files included, and History restores it. Your archive script runs first</td><td data-h="Pane">Archiving removes the worktree, uncommitted changes included. The branch stays, and Restore makes it again</td><td data-h="claude --worktree">On exit, an unnamed session’s clean worktree goes. A named one, or one with changes, asks first. Ignored files don’t count as changes</td></tr>
+<tr><th scope="row">Licence and price</th><td data-h="Trek">Apache-2.0, free</td><td data-h="Conductor">Proprietary. Free today, cloud workspaces need a Pro, Teams or Enterprise plan</td><td data-h="Pane">AGPL-3.0 with an attribution term, free</td><td data-h="claude --worktree">Part of Claude Code</td></tr>
+</tbody></table></div></div>
+
+<h2 id="which">Which one to pick</h2>
+<ul>
+<li>If you only use Claude Code, start with <code>claude -w</code> and a <code>.worktreeinclude</code> file. If you only use Codex, use the Codex app’s Worktree option, which reads the same file.</li>
+<li>If every worktree needs a setup script and its own ports, Conductor does both on a Mac, and Pane does both on macOS, Windows and Linux.</li>
+<li>If you want worktree threads on macOS, Windows and Linux under Apache-2.0, with a model from an API key or a local one such as Ollama beside Claude Code and Codex, and an app that checks a merge before it makes it and never deletes a worktree on its own, use Trek.</li>
+</ul>
+<p>Eleven other apps and four terminal tools are in <a href="/guides/parallel-coding-agents-git-worktrees/">the full worktree guide</a> and <a href="/guides/best-apps-to-run-coding-agents/">the ranking of apps that run several agents</a>.</p>
+
+<h2 id="from-conductor">Moving from Conductor to Trek</h2>
+<p>Open Settings › Import Threads. If Conductor left workspaces on your computer, a section lists them. Review… shows what would come across, and Bring over adds each repository as a project and each workspace as a thread, with its Claude Code, Codex or OpenCode session.</p>
+<p>The worktrees stay where Conductor put them, on their branches, and Conductor keeps working with them. Trek never removes them. Setup scripts don’t come across, so make yours a <code>post-checkout</code> hook or an Action, as above.</p></div>
+  <div class="read-after"><section class="doc-sec doc-faq" id="faq" aria-labelledby="faq-h"><h2 id="faq-h">Questions</h2><details class="qa"><summary><h3>Does Trek copy .env files into new worktrees?</h3><span class="pm" aria-hidden="true"></span></summary><p>Yes. By default it copies <code>.env</code> and <code>.env.local</code> from the project folder into each new worktree, if they exist there and git ignores them. Change the list in Project Settings, under New threads, Copy into new worktrees. Entries are files or folders, separated by commas. Globs don’t work.</p></details><details class="qa"><summary><h3>Can Trek run a setup script when it makes a worktree?</h3><span class="pm" aria-hidden="true"></span></summary><p>Not by itself. Two things work. A project Action, such as <code>npm install</code>, runs in the worktree of the thread you’re in when you pick it from the Run row of the title bar’s Overview. Or a git <code>post-checkout</code> hook runs on its own, because Trek makes each worktree with plain <code>git worktree add</code>.</p></details><details class="qa"><summary><h3>Can Claude Code and Codex work on the same repository at the same time?</h3><span class="pm" aria-hidden="true"></span></summary><p>Yes. Give each thread its own worktree. Each gets its own folder and branch, and both share one git history, so a commit on one branch can be merged into the other’s at once.</p></details><details class="qa"><summary><h3>Does Trek use claude --worktree?</h3><span class="pm" aria-hidden="true"></span></summary><p>No. Trek makes the worktree with git and starts the agent’s own CLI inside it, so it works the same for Claude Code, Codex, OpenCode and the rest. It turns off Claude Code’s own tools for moving a session into another worktree, so a thread stays in the folder Trek gave it.</p></details><details class="qa"><summary><h3>Can I bring my Conductor worktrees into Trek?</h3><span class="pm" aria-hidden="true"></span></summary><p>Yes. Settings › Import Threads lists the worktrees Conductor, T3 Code or Orca left on your computer, and Bring over adds them as projects and threads with their Claude Code, Codex and OpenCode sessions. Trek leaves them where they are, never removes them, and the other app keeps working. Setup scripts don’t come across.</p></details><details class="qa"><summary><h3>Is there a Conductor alternative for Windows or Linux?</h3><span class="pm" aria-hidden="true"></span></summary><p>Trek and Pane both run agents in git worktrees on macOS, Windows and Linux, and both are free and open source, Trek under Apache-2.0 and Pane under AGPL-3.0. Trek’s Linux build is a preview. Emdash Classic, Orca and T3 Code also run on Windows. <a href="/guides/best-apps-to-run-coding-agents/">The ranking</a> compares them.</p></details><details class="qa"><summary><h3>Does Trek give each worktree its own port?</h3><span class="pm" aria-hidden="true"></span></summary><p>No. Two dev servers in two worktrees will want the same port. Make an Action that starts the server with its own port option, such as <code>next dev -p 4001</code>. Some servers read <code>PORT</code> from <code>.env</code>, but Next.js doesn’t.</p></details><details class="qa"><summary><h3>Is Trek free?</h3><span class="pm" aria-hidden="true"></span></summary><p>Yes. It is free and open source under Apache-2.0, with no account. It runs on macOS 13 or later (the build isn’t notarized yet), Windows 11 x64 and Linux, which is a preview.</p></details></section><section class="doc-sec doc-sources" id="sources" aria-labelledby="sources-h"><h2 id="sources-h">Sources</h2><ul><li><a class="text-link" href="https://github.com/dokyit/Trek/blob/main/crates/trek-core/src/worktree.rs">Trek’s worktree code (crates/trek-core/src/worktree.rs)</a></li><li><a class="text-link" href="https://github.com/dokyit/Trek/blob/main/crates/trek-app/src/workspace/worktrees.rs">Making a thread’s worktree (crates/trek-app/src/workspace/worktrees.rs)</a></li><li><a class="text-link" href="https://github.com/dokyit/Trek/blob/main/crates/trek-core/src/import/worktree_apps.rs">Worktrees from other apps (crates/trek-core/src/import/worktree_apps.rs)</a></li><li><a class="text-link" href="https://git-scm.com/docs/git-worktree">git worktree, Git documentation</a></li><li><a class="text-link" href="https://git-scm.com/docs/githooks#_post_checkout">githooks, post-checkout, Git documentation</a></li><li><a class="text-link" href="https://code.claude.com/docs/en/worktrees">Worktrees, Claude Code docs</a></li><li><a class="text-link" href="https://code.claude.com/docs/en/cli-reference">CLI reference, Claude Code docs</a></li><li><a class="text-link" href="https://code.claude.com/docs/en/hooks">Hooks, Claude Code docs</a></li><li><a class="text-link" href="https://learn.chatgpt.com/docs/environments/git-worktrees">Git worktrees, Codex docs</a></li><li><a class="text-link" href="https://learn.chatgpt.com/docs/environments/local-environment">Local environments, Codex docs</a></li><li><a class="text-link" href="https://learn.chatgpt.com/docs/developer-commands">Command line reference, Codex docs</a></li><li><a class="text-link" href="https://www.conductor.build/docs/concepts/git-worktrees">Git worktrees, Conductor docs</a></li><li><a class="text-link" href="https://www.conductor.build/docs/reference/files-to-copy">Files to copy, Conductor docs</a></li><li><a class="text-link" href="https://www.conductor.build/docs/configure-your-project">Configure your project, Conductor docs</a></li><li><a class="text-link" href="https://www.conductor.build/docs/reference/environment-variables">Environment variables, Conductor docs</a></li><li><a class="text-link" href="https://www.conductor.build/docs/installation">Installation, Conductor docs</a></li><li><a class="text-link" href="https://www.conductor.build/docs/reference/scripts">Scripts, Conductor docs</a></li><li><a class="text-link" href="https://www.conductor.build/docs/concepts/workspaces-and-branches">Workspaces and branches, Conductor docs</a></li><li><a class="text-link" href="https://www.conductor.build/terms">Terms, Conductor</a></li><li><a class="text-link" href="https://www.conductor.build/changelog">Changelog, Conductor</a></li><li><a class="text-link" href="https://runpane.com/">Pane</a></li><li><a class="text-link" href="https://runpane.com/docs/panes-and-worktrees">Panes and worktrees, Pane docs</a></li><li><a class="text-link" href="https://runpane.com/docs/configuration">Configuration, Pane docs</a></li><li><a class="text-link" href="https://runpane.com/docs/environment-variables">Environment variables, Pane docs</a></li><li><a class="text-link" href="https://github.com/greenfield-inc/Pane/blob/main/LICENSE">Pane licence</a></li><li><a class="text-link" href="https://runpane.com/pricing.md">Pricing, Pane</a></li><li><a class="text-link" href="https://github.com/greenfield-inc/Pane">Pane on GitHub</a></li><li><a class="text-link" href="https://www.conductor.build/docs/faq">FAQ, Conductor docs</a></li><li><a class="text-link" href="https://www.conductor.build/docs/cloud/faq">Cloud FAQ, Conductor docs</a></li><li><a class="text-link" href="https://www.conductor.build/changelog/0.33.5-better-archiving">0.33.5, Better archiving, Conductor changelog</a></li><li><a class="text-link" href="https://www.conductor.build/changelog/0.94.2-conductor-is-back">0.94.2, Conductor is back, Conductor changelog</a></li></ul></section></div><nav class="doc-also vs" aria-labelledby="rel-h"><h2 id="rel-h" data-rise>Read next</h2><ul class="vs-list"><li><a href="/guides/parallel-coding-agents-git-worktrees/"><span class="vs-name">Parallel coding agents in git worktrees</span><span class="vs-line">Give each coding agent its own git worktree so its half-done edits can’t reach the other agent’s tests. The commands, what breaks, and the managers compared.</span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></a></li><li><a href="/features/worktrees/"><span class="vs-name">Worktrees</span><span class="vs-line">Trek can run each thread in its own git worktree, on a trek/ branch with .env and .env.local copied in if git ignores them, then commit, push, open a pull request or merge.</span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></a></li><li><a href="/compare/conductor/"><span class="vs-name">Trek vs Conductor</span><span class="vs-line">A Mac app from Meta with a workspace per task. Trek runs on Mac and Windows, with Linux in preview.</span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></a></li><li><a href="/guides/best-apps-to-run-coding-agents/"><span class="vs-name">Best apps, ranked</span><span class="vs-line">Orca, Emdash, Pane, T3 Code, Trek and 10 more apps that run coding agents at once, scored on seven stated criteria by Trek’s maker. Checked 4 December 2026.</span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></a></li><li><a href="/guides/claude-code-and-codex-side-by-side/"><span class="vs-name">Run Claude Code and Codex side by side</span><span class="vs-line">Run Claude Code and Codex on one project, with two terminals, one AGENTS.md for both and a worktree each, and let one review the other’s plan. Then do it in Trek.</span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></a></li></ul></nav>
+</article>
+</main>
+</div>
+</div>
+<section class="close" id="install" aria-labelledby="install-h">
+  <div class="close-in">
+    <div class="close-say">
+      <h2 class="close-h" id="install-h"><span class="w">Every agent.</span> <span class="w">One trail.</span></h2>
+      <p class="close-lede">Free and open source, for macOS, Windows and Linux (a preview). No Trek account.</p>
+    </div>
+    <div class="ask-card">
+    <p class="ask-card-h"><i class="p-dot" aria-hidden="true"></i><b>Download Trek</b><span data-wait>Waiting on you</span></p>
+    <div class="get" data-get>
+    <fieldset class="get-os"><legend class="vh">Your system</legend><label class="os-k"><input type="radio" name="os-c" value="mac" checked><svg class="os" aria-hidden="true"><use href="#os-apple"/></svg><span>macOS</span></label><label class="os-k"><input type="radio" name="os-c" value="win"><svg class="os" aria-hidden="true"><use href="#os-windows"/></svg><span>Windows</span></label><label class="os-k"><input type="radio" name="os-c" value="linux"><svg class="os" aria-hidden="true"><use href="#os-linux"/></svg><span>Linux</span></label><label class="os-k"><input type="radio" name="os-c" value="cli"><svg class="os" aria-hidden="true"><use href="#os-cli"/></svg><span>Terminal</span></label></fieldset>
+    <div class="get-panes">
+      <div class="get-pane" data-os="mac">
+        <div class="get-main"><a class="btn-get" data-build="mac-arm" data-primary href="https://github.com/dokyit/Trek/releases/latest"><svg viewBox="0 0 24 24" aria-hidden="true"><g class="arr"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/></g><path class="tray" d="M5 20h14"/></svg><span>Download for macOS</span></a>
+          <p class="get-meta"><span><span class="get-chip" data-chip data-a="Apple silicon" data-b="Intel">Apple silicon</span> · macOS 13 or later <span data-size></span></span><span>Other chip: <a class="text-link" data-build="mac-intel" data-alt data-label-a="Intel" data-label-b="Apple silicon" href="https://github.com/dokyit/Trek/releases/latest"><span data-alt-label>Intel</span></a></span></p></div>
+        <p class="get-note">The first time you open it, go to System Settings, Privacy &amp; Security and click Open Anyway.</p>
+      </div>
+      <div class="get-pane" data-os="win">
+        <div class="get-main"><a class="btn-get" data-build="win-setup" data-primary href="https://github.com/dokyit/Trek/releases/latest/download/Trek-Setup-x86_64.exe"><svg viewBox="0 0 24 24" aria-hidden="true"><g class="arr"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/></g><path class="tray" d="M5 20h14"/></svg><span>Download for Windows</span></a>
+          <p class="get-meta"><span><span class="get-chip">Installer, x64</span> · Windows 11 <span data-size></span></span><span>Other file: <a class="text-link" data-build="win-zip" href="https://github.com/dokyit/Trek/releases/latest">Zip, no installer</a></span></p></div>
+        <p class="get-note">The first time, SmartScreen asks. Click More info, then Run anyway.</p>
+      </div>
+      <div class="get-pane" data-os="linux">
+        <div class="get-main"><a class="btn-get" data-build="linux-appimage" data-primary href="https://github.com/dokyit/Trek/releases/latest"><svg viewBox="0 0 24 24" aria-hidden="true"><g class="arr"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/></g><path class="tray" d="M5 20h14"/></svg><span>Download for Linux</span></a>
+          <p class="get-meta"><span><span class="get-chip" data-chip data-a="x86_64 AppImage" data-b="Arm AppImage">x86_64 AppImage</span> · Preview <span data-size></span></span><span class="get-files">Other files: <a class="text-link" data-build="linux-deb" href="https://github.com/dokyit/Trek/releases/latest">.deb</a><a class="text-link" data-optional hidden data-build="linux-rpm" href="https://github.com/dokyit/Trek/releases/latest">.rpm</a><a class="text-link" data-build="linux-arm" data-alt data-label-a="Arm AppImage" data-label-b="x86_64 AppImage" href="https://github.com/dokyit/Trek/releases/latest"><span data-alt-label>Arm AppImage</span></a><a class="text-link" data-build="linux-deb-arm" href="https://github.com/dokyit/Trek/releases/latest">Arm .deb</a></span></p></div>
+        <p class="get-note">Runs on Ubuntu 22.04, Debian 12, Fedora 36 or later. Make the AppImage executable, then run it.</p>
+      </div>
+      <div class="get-pane" data-os="cli">
+        <ul class="get-cmds" aria-label="Install from a terminal"><li><span class="k">Homebrew (macOS)</span><code>brew install --cask dokyit/trek/trek</code><button type="button" class="copy" data-copy="brew install --cask dokyit/trek/trek" aria-label="Copy the Homebrew command"><svg viewBox="0 0 24 24" aria-hidden="true"><rect class="c1" x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path class="c1" d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/><path class="c2" d="m6 12.5 4 4 8-9"/></svg></button></li><li><span class="k">npm</span><code>npx trek-desktop</code><button type="button" class="copy" data-copy="npx trek-desktop" aria-label="Copy the npm command"><svg viewBox="0 0 24 24" aria-hidden="true"><rect class="c1" x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path class="c1" d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/><path class="c2" d="m6 12.5 4 4 8-9"/></svg></button></li><li><span class="k">Shell (macOS, Linux)</span><code>curl -fsSL https://trekdesktop.com/install.sh | sh</code><button type="button" class="copy" data-copy="curl -fsSL https://trekdesktop.com/install.sh | sh" aria-label="Copy the macOS and Linux shell command"><svg viewBox="0 0 24 24" aria-hidden="true"><rect class="c1" x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path class="c1" d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/><path class="c2" d="m6 12.5 4 4 8-9"/></svg></button></li><li><span class="k">PowerShell (Windows)</span><code>irm https://trekdesktop.com/install.ps1 | iex</code><button type="button" class="copy" data-copy="irm https://trekdesktop.com/install.ps1 | iex" aria-label="Copy the Windows PowerShell command"><svg viewBox="0 0 24 24" aria-hidden="true"><rect class="c1" x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path class="c1" d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/><path class="c2" d="m6 12.5 4 4 8-9"/></svg></button></li></ul>
+      </div>
+    </div>
+    <p class="get-rel"><a class="text-link" href="https://github.com/dokyit/Trek/releases">Every release, on GitHub</a></p>
+    <p class="get-phone">Trek is a desktop app. Open this page on your computer to get it.</p>
+    <button type="button" class="btn-get get-share" data-share hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4"/><path d="m7 9 5-5 5 5"/><path d="M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></svg><span>Send this page to your computer</span></button>
+    <p class="vh" aria-live="polite" data-copied></p>
+    </div>
+  </div>
+  </div>
+  <footer class="foot"><div class="foot-in">
+    <a class="lockup" href="/" aria-label="Trek, home"><svg class="mark" viewBox="13 13 70 70" aria-hidden="true"><use href="/assets/img/mark.svg?v=7cbb7d26#post"/><use href="/assets/img/mark.svg?v=7cbb7d26#board-a"/><use href="/assets/img/mark.svg?v=7cbb7d26#board-b"/></svg><span>trek</span></a>
+    <nav aria-label="Footer">
+      <a class="text-link" href="https://github.com/dokyit/Trek">GitHub</a>
+      <a class="text-link" href="https://github.com/dokyit/Trek/releases">Releases</a>
+      <a class="text-link" href="/features/">Features</a>
+      <a class="text-link" href="/compare/">Compare</a>
+      <a class="text-link" href="/guides/">Guides</a>
+      <a class="text-link" href="/blog/">Blog</a>
+      <a class="text-link" href="/privacy/">Privacy</a>
+      <a class="text-link" href="/terms/">Terms</a>
+      <!--email_off--><a class="text-link" href="mailto:support@trekdesktop.com">support@trekdesktop.com</a><!--/email_off-->
+    </nav>
+    <span class="who">© 2026 Trek. Apache-2.0.</span>
+  </div></footer>
+</section>
+</body>
+</html>
