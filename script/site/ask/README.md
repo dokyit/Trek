@@ -15,7 +15,7 @@ python3 script/site/ask/build.py && python3 script/site/stamp.py site
   facts about Trek go no further than the README.
 - Each compare page's front matter also feeds the `/compare/` table (`product`, `agents`,
   `platforms`, `licence`, `price`), the page's date (`checked`: the day its facts were last checked
-  against the other product's pages, shown on the page and used as its `lastmod`) and its Article
+  against the other product's pages, shown on the page and used as its `lastmod`), the Trek version it was checked with (`checked_version`, shown beside that date; change it only when the page is checked again) and its Article
   markup (`about`: `Name = https://…` pairs).
 - Guides and feature pages are `content/guides/<slug>.html` and `content/features/<slug>.html`:
   a JSON first line, then the body as HTML (see `pages.py`). A guide shows the manual way first, then

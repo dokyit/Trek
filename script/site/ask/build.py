@@ -600,7 +600,7 @@ def doc(path, slug, name, who):
   <p class="q q-first">{html.escape(question)}</p>
   <header class="doc-head">
     <h1 id="doc-h">{html.escape(fm["h1"])}</h1>
-    <div class="doc-intro">{intro}<time class="read-date" datetime="{checked}">Checked against each product’s own pages on {long_date(checked)}, with Trek {VERSION or "0.4"}</time></div>
+    <div class="doc-intro">{intro}<time class="read-date" datetime="{checked}">Checked against each product’s own pages on {long_date(checked)}, with Trek {fm.get("checked_version") or VERSION or "0.4"}</time></div>
   </header>
   <div class="doc-body">{out[0]}</div>
   <div class="doc-window">{tw("split")}</div>

@@ -664,6 +664,17 @@ html.js[data-os0="linux"] .get:not(.is-set) .get-top, html.js[data-os0="linux"] 
 .table-hub td:nth-child(2) { width: 38%; }
 .table-hub td:nth-child(3), .table-hub td:nth-child(4), .table-hub td:nth-child(5) { color: var(--ink-2); }
 .table-hub tbody tr:first-child th, .table-hub tbody tr:first-child td { color: var(--ink); }
+/* A table of four or more products in a reading column: it runs past the column's 68ch, up to
+   the page's own width, so every column shows without scrolling. Phones stack it as any table. */
+.read:has(.table-wide) { container: readcol / inline-size; }
+@media (min-width: 721px) {
+  .prose > .table-wide { width: min(1080px, 100cqi); }
+  .table-wide .table table { min-width: 0; font-size: 15.5px; table-layout: fixed; }
+  .table-wide .table th, .table-wide .table td { padding-right: 18px; }
+  .table-wide .table tbody th { width: 13%; }
+  .table-wide .table td { width: auto; color: var(--ink); }
+  .table-wide .table code { overflow-wrap: anywhere; }
+}
 @media (max-width: 720px) {
   .prose > .fig { width: auto; margin-inline: calc(var(--gutter) * -1); }
   .table-hub table { min-width: 0; }
