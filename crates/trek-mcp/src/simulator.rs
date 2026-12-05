@@ -789,11 +789,20 @@ impl Simulator {
                 let ms = arg_f64(args, "ms").map_err(|_| {
                     "Wait for what? Give text or element (or ms, to just pause).".to_string()
                 })?;
-                if !(0.0..=10_000.0).contains(&ms) {
-                    return Err("ms must be between 0 and 10000".into());
+                // More than a wait takes is waited up to it, and said so, rather than refused.
+                let asked = ms;
+                let ms = ms.clamp(0.0, 10_000.0);
+                if !cfg!(test) {
+                    std::thread::sleep(Duration::from_millis(ms as u64));
                 }
-                std::thread::sleep(Duration::from_millis(ms as u64));
-                return Ok(vec![text(format!("Waited {} ms.", ms as u64))]);
+                return Ok(vec![text(if ms < asked {
+                    format!(
+                        "Waited {} ms, the most one wait takes (you asked for {asked}): call sim_wait again to wait longer, or wait for text or an element.",
+                        ms as u64
+                    )
+                } else {
+                    format!("Waited {} ms.", ms as u64)
+                })]);
             }
             (Some(_), Some(_)) => return Err("Give text or element, not both.".into()),
             (text, element) => Awaited {
@@ -802,10 +811,9 @@ impl Simulator {
                 gone: args.get("gone").and_then(Value::as_bool).unwrap_or(false),
             },
         };
-        let within = opt_f64(args, "timeout_ms")?.unwrap_or(10_000.0);
-        if !(0.0..=60_000.0).contains(&within) {
-            return Err("timeout_ms must be between 0 and 60000".into());
-        }
+        let within = opt_f64(args, "timeout_ms")?
+            .unwrap_or(10_000.0)
+            .clamp(0.0, 60_000.0);
         let within = Duration::from_millis(within as u64);
         find_axe().ok_or(AXE_MISSING)?;
         let dev = self.resolve_booted(args)?;
@@ -1408,6 +1416,18 @@ mod tests {
     }
 
     #[test]
+    fn a_wait_longer_than_one_takes_is_waited_up_to_it_not_refused() {
+        use crate::rpc::ToolSet as _;
+        let mut sim = Simulator::default();
+        let said = sim.call("sim_wait", &json!({"ms": 20_000})).unwrap();
+        let said = said[0]["text"].as_str().unwrap();
+        assert!(
+            said.starts_with("Waited 10000 ms, the most one wait takes (you asked for 20000)"),
+            "{said}"
+        );
+    }
+
+    #[test]
     fn a_wait_is_for_text_or_an_element_to_show_or_go() {
         use crate::rpc::ToolSet as _;
         let roots = parse_tree(SETTINGS).unwrap();
@@ -1438,11 +1458,6 @@ mod tests {
             "Give text or element, not both."
         );
         assert!(refused("sim_wait", json!({})).starts_with("Wait for what?"));
-        assert!(refused("sim_wait", json!({"ms": 20_000})).contains("between 0 and 10000"));
-        assert!(
-            refused("sim_wait", json!({"text": "a", "timeout_ms": 90_000}))
-                .contains("between 0 and 60000")
-        );
         assert_eq!(
             refused("sim_tap", json!({"ref": "e1", "x": 1, "y": 2})),
             "Give ref, or x and y, not both."

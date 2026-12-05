@@ -1061,7 +1061,7 @@ fn sub_agents_out_in_the_background_when_trek_quit_end_with_it() {
             trek.items(cx, &id),
             trek.read(cx, |ws, _| ws.store.items(&id).unwrap()),
         ] {
-            assert!(items.iter().any(|i| matches!(i, Item::Tool { id, status: ToolStatus::Failed, .. } if id == "agent-1")), "{items:?}");
+            assert!(items.iter().any(|i| matches!(i, Item::Tool { id, status: ToolStatus::Interrupted, .. } if id == "agent-1")), "{items:?}");
             assert!(
                 matches!(items.last(), Some(Item::Notice { text }) if text == trek_app::workspace::ORPHANS_ENDED),
                 "{items:?}"

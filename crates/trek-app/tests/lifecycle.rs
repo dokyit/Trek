@@ -884,7 +884,8 @@ fn a_session_that_dies_mid_turn_fails_the_turn_and_hands_back_queued_messages() 
             saved.iter().any(|i| matches!(
                 i,
                 Item::Tool {
-                    status: ToolStatus::Failed,
+                    // Cut off with its session: it didn't fail.
+                    status: ToolStatus::Interrupted,
                     ..
                 }
             )),

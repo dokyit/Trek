@@ -480,6 +480,7 @@ fn describe(item: &Item) -> Option<(String, String)> {
                 ToolStatus::Done => "done",
                 ToolStatus::Failed => "failed",
                 ToolStatus::Denied => "denied",
+                ToolStatus::Interrupted => "interrupted",
             };
             let result = if is_own_tool(title) && !output.is_empty() {
                 let n = output.lines().count();

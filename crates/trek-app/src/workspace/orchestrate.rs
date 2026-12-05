@@ -310,7 +310,10 @@ impl Workspace {
     }
 
     /// A tool call from an agent's session.
-    pub fn handle_call(&mut self, call: Call, cx: &mut Context<Self>) {
+    pub fn handle_call(&mut self, mut call: Call, cx: &mut Context<Self>) {
+        // Names and shapes agents guess (`message` for `prompt`, `script` for `js`…), as the
+        // tools read them, whichever way the call came.
+        trek_ipc::args::normalize(&call.method, &mut call.params);
         let id = || {
             call.params
                 .get("id")

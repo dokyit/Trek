@@ -329,9 +329,9 @@ fn group(ws: &Workspace, id: &str, tools: &[usize], headline: Option<&str>) -> O
                 .lines
                 .get(call)
                 .copied()
-                .filter(|_| !matches!(status, ToolStatus::Failed | ToolStatus::Denied)),
+                .filter(|_| !status.fell_short()),
             running: *status == ToolStatus::Running,
-            failed: matches!(status, ToolStatus::Failed | ToolStatus::Denied),
+            failed: status.fell_short(),
             activity: task.map(|t| {
                 let steps = if t.tool_uses == 1 {
                     "1 step".to_string()
