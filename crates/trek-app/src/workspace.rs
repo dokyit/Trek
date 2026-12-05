@@ -895,12 +895,8 @@ impl SubLog {
                     output: o, status, ..
                 } = &mut self.items[ix]
                 {
+                    *status = ToolStatus::ended(ok, &output);
                     *o = output;
-                    *status = if ok {
-                        ToolStatus::Done
-                    } else {
-                        ToolStatus::Failed
-                    };
                 }
                 self.unsaved.insert(self.dropped + ix);
             }
@@ -930,7 +926,7 @@ impl SubLog {
         }
     }
 
-    /// Its calls still running end with it.
+    /// Its calls still running end with it: cut off, when it didn't end well.
     fn settle(&mut self, ok: bool) {
         for (ix, i) in self.items.iter_mut().enumerate() {
             if let Item::Tool { status, .. } = i
@@ -939,7 +935,7 @@ impl SubLog {
                 *status = if ok {
                     ToolStatus::Done
                 } else {
-                    ToolStatus::Failed
+                    ToolStatus::Interrupted
                 };
                 self.unsaved.insert(self.dropped + ix);
             }
@@ -1158,7 +1154,7 @@ impl LiveThread {
                 return;
             };
             let mut t = SubTask::new(earlier, &detail);
-            t.done = Some(!matches!(status, ToolStatus::Failed | ToolStatus::Denied));
+            t.done = Some(!status.fell_short());
             t.ended = Some(t.started);
             self.tasks.push(t);
         }
@@ -1350,7 +1346,8 @@ impl LiveThread {
             if matches!(&self.items[ix], Item::Tool { id, status: ToolStatus::Running, .. } if out.contains(id))
             {
                 if let Some(Item::Tool { status, .. }) = self.items.get_mut(ix) {
-                    *status = ToolStatus::Failed;
+                    // Cut off with the session: it didn't fail.
+                    *status = ToolStatus::Interrupted;
                 }
             }
         }
@@ -1374,7 +1371,7 @@ impl LiveThread {
         for ix in 0..self.items.len() {
             let orphan = matches!(&self.items[ix], Item::Tool { id, status: ToolStatus::Running, .. } if trek_core::orchestrate::task_of_row(id).is_none());
             if let (true, Some(Item::Tool { status, .. })) = (orphan, self.items.get_mut(ix)) {
-                *status = ToolStatus::Failed;
+                *status = ToolStatus::Interrupted;
                 ended = true;
             }
         }
@@ -1472,10 +1469,11 @@ impl LiveThread {
         for ix in 0..self.items.len() {
             let ends = matches!(&self.items[ix], Item::Tool { status: ToolStatus::Running, id, .. } if trek_core::orchestrate::task_of_row(id).is_none() && !out.contains(id));
             if let (true, Some(Item::Tool { status, .. })) = (ends, self.items.get_mut(ix)) {
+                // A turn that didn't end well (stopped, or an error) cut it off.
                 *status = if ok {
                     ToolStatus::Done
                 } else {
-                    ToolStatus::Failed
+                    ToolStatus::Interrupted
                 };
             }
         }
@@ -6731,11 +6729,24 @@ impl Workspace {
                                 Some(true) => ToolStatus::Done,
                                 Some(false) => ToolStatus::Failed,
                             };
-                            if let Some(Item::Tool { status: st, .. }) = live
+                            if let Some(Item::Tool {
+                                status: st,
+                                output: o,
+                                ..
+                            }) = live
                                 .items
                                 .rfind_mut(|i| matches!(i, Item::Tool { id, .. } if *id == tid))
                             {
-                                *st = status;
+                                // A sub-agent started in the background: its launch went well,
+                                // whatever became of the agent (its own row and notice say).
+                                *st = match status {
+                                    ToolStatus::Failed
+                                        if trek_core::store::launched_in_background(o) =>
+                                    {
+                                        ToolStatus::Done
+                                    }
+                                    other => other,
+                                };
                             }
                         }
                     }
@@ -7037,15 +7048,12 @@ impl Workspace {
                             .items
                             .rfind_mut(|i| matches!(i, Item::Tool { id, .. } if *id == tid))
                         {
-                            *o = output;
                             // A background sub-agent's tool call returns at once; it's done when its task is.
                             if !live.tasks.iter().any(|t| t.id == tid && t.done.is_none()) {
-                                *status = if ok {
-                                    ToolStatus::Done
-                                } else {
-                                    ToolStatus::Failed
-                                };
+                                // The user saying no is a denial, not a failure.
+                                *status = ToolStatus::ended(ok, &output);
                             }
+                            *o = output;
                         }
                         // The agent said it's done in Paper: what it drew gets its card.
                         paper_rows.extend(crate::paper_card::tool_finished(live, &tid, ok));

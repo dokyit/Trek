@@ -3267,7 +3267,8 @@ fn item_body(
                 status: match status {
                     ToolStatus::Running => tr::ToolStatus::Running,
                     ToolStatus::Done => tr::ToolStatus::Done,
-                    ToolStatus::Failed => tr::ToolStatus::Failed,
+                    // The iPhone app knows no "interrupted": it shows as failed there.
+                    ToolStatus::Failed | ToolStatus::Interrupted => tr::ToolStatus::Failed,
                     ToolStatus::Denied => tr::ToolStatus::Denied,
                 },
                 output: tr::truncate_output(output).to_string(),

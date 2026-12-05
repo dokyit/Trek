@@ -375,7 +375,8 @@ fn turns_an_earlier_run_left_open_are_closed_at_launch() {
         };
         assert_eq!(
             store.items(&working).expect("items"),
-            vec![user, tool(ToolStatus::Failed), notice]
+            // Cut off by the quit, not failed.
+            vec![user, tool(ToolStatus::Interrupted), notice]
         );
     });
 }

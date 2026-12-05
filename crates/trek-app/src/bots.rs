@@ -3929,10 +3929,12 @@ fn steps(steps: &[(String, ToolStatus)], compact: bool, cx: &App) -> AnyElement 
                     .size(px(10.))
                     .text_color(crate::palette::failed(cx))
                     .into_any_element(),
-                ToolStatus::Denied => Icon::new(crate::assets::Lucide::CircleSlash)
-                    .size(px(10.))
-                    .text_color(theme.muted_foreground)
-                    .into_any_element(),
+                ToolStatus::Denied | ToolStatus::Interrupted => {
+                    Icon::new(crate::assets::Lucide::CircleSlash)
+                        .size(px(10.))
+                        .text_color(theme.muted_foreground)
+                        .into_any_element()
+                }
             };
             h_flex()
                 .gap(px(7.))

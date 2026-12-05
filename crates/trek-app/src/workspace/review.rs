@@ -30,7 +30,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use trek_core::changes::{FileChange, FileStatus};
 use trek_core::checkpoint::Repo;
-use trek_core::store::{Item, ToolStatus};
+use trek_core::store::Item;
 
 /// How long changes settle before the pending files are worked out again (an agent's edits
 /// come in bursts).
@@ -328,9 +328,7 @@ impl Workspace {
             else {
                 continue;
             };
-            if matches!(status, ToolStatus::Failed | ToolStatus::Denied)
-                || (tool_kind(title) != ToolKind::Edit && title != "Delete")
-            {
+            if status.fell_short() || (tool_kind(title) != ToolKind::Edit && title != "Delete") {
                 continue;
             }
             let paths: Vec<&str> = detail
@@ -893,9 +891,7 @@ fn edit_counts(items: &trek_core::transcript::Transcript, from: usize) -> Vec<(S
         else {
             continue;
         };
-        if matches!(status, ToolStatus::Failed | ToolStatus::Denied)
-            || (tool_kind(title) != ToolKind::Edit && title != "Delete")
-        {
+        if status.fell_short() || (tool_kind(title) != ToolKind::Edit && title != "Delete") {
             continue;
         }
         for p in detail.split(", ").map(str::trim).filter(|p| !p.is_empty()) {
