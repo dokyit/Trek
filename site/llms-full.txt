@@ -306,7 +306,7 @@ Is there a desktop app that runs Claude Code, Codex and other agents in parallel
 
 # Run Claude Code, Codex and more in parallel git worktrees
 
-Trek is a free, open-source desktop app for macOS, Windows and Linux (a preview) that runs Claude Code, Codex, OpenCode and other coding agents side by side in one window. Choose New worktree on a thread and Trek makes a git worktree on a new `trek/` branch, copies your git-ignored `.env` and `.env.local` into it and starts the agent there. You review, commit, push, open a pull request or merge from the same thread. Trek doesn’t run a setup script or hand out ports by itself. Conductor (Mac only) and Pane do, and `claude --worktree` covers Claude Code alone. All four are compared below.
+Trek is a free, open-source desktop app for macOS, Windows and Linux (a preview) that runs Claude Code, Codex, OpenCode and other coding agents side by side in one window. Choose New worktree on a thread and Trek makes a git worktree on a new `trek/` branch, copies your git-ignored `.env` and `.env.local` into it and starts the agent there. You review, commit, push, open a pull request or merge from the same thread. Trek doesn’t run a setup script or hand out ports by itself. Conductor (Mac only) and Pane do, and `claude --worktree` covers Claude Code alone. All four are compared below, and [fifteen apps are ranked](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/) in a separate guide.
 
 Updated 5 December 2026
 
@@ -342,34 +342,26 @@ To make New worktree the default for a project, open Project Settings and set Ru
 
 - It doesn’t install dependencies, run a setup script or give the worktree its own port. The next section shows how to add those.
 
-- It never removes a worktree by itself. Remove worktree… first says how many uncommitted changes would be lost and whether the branch has commits its base doesn’t.
+- It never removes a worktree by itself. Remove worktree… first says how many uncommitted changes would be lost and whether the branch has commits its base doesn’t. Ignored files, such as a copied `.env`, aren’t counted and go with the folder.
 
 - Merge into the base branch happens on your computer, and only when the project folder is on that branch with no uncommitted changes. A merge that conflicts is undone and the files are named.
 
 ## Copy .env files and run a setup script in each worktree
 
-A new worktree holds only what is committed. Ignored files such as `.env`, `.env.local` or a local certificate don’t come along, and neither do `node_modules` or a virtual environment. Without them most apps won’t start. Each tool handles this its own way.
+A new worktree holds only what is committed. Ignored files such as `.env`, `.env.local` or a local certificate don’t come along, and neither do `node_modules` or a virtual environment. Without them most apps won’t start. With git alone, copy them yourself, as in `cp .env .env.local ../myapp-login/`. Each tool below does it its own way.
 
-- Trek copies the files on the project’s list, set in Project Settings.
+### In Trek
 
-- Claude Code copies the ignored files that a `.worktreeinclude` file in the repository root names, written like `.gitignore`. The Codex app reads the same file for the worktrees it makes.
+Trek copies the files on the project’s list. Change it in Project Settings, under New threads, Copy into new worktrees. Entries are files or folders, separated by commas.
 
-- Conductor copies the ignored files that match `.worktreeinclude` or its repository settings, `.env*` by default, and runs the setup script kept in its settings when it makes a workspace. Its docs show `cp "$CONDUCTOR_ROOT_PATH/.env" .env` for a script.
+For a step you run now and then, such as an install or a dev server, add an Action in Project Settings. Pick it from the Run row of the Overview in the title bar, and it runs in the worktree of the thread you’re in.
 
-- Pane copies `.env*` files, agent folders such as `.claude`, and `node_modules` by default, and runs the setup script from `pane.json`, its Project Settings or a `conductor.json` you already have.
-
-- With git alone, copy them yourself: `cp .env .env.local ../myapp-login/`.
-
-### A setup script with Trek
-
-For a step you run now and then, such as an install or a dev server, add an Action in Project Settings. Actions are in the Run menu in the title bar, and they run in the worktree of the thread you’re in.
-
-For a step that should run every time, use a git `post-checkout` hook. Trek makes worktrees with plain `git worktree add`, so git runs the hook inside each new worktree, as it does for any tool that uses that command. Its first argument is all zeros only for a new worktree or a clone. This one copies the `.env` files from the main checkout.
+For a step that should run every time, use a git `post-checkout` hook. Trek makes worktrees with plain `git worktree add`, so git runs the hook inside each new worktree, as it does for any tool that uses that command. For a new worktree, its first argument is all zeros. This one copies the `.env` files from the main checkout.
 
 ```
 #!/bin/sh
 # .git/hooks/post-checkout (make it executable with chmod +x)
-# Runs after every checkout. "$1" is all zeros only in a new worktree (or a clone).
+# Runs after every checkout. "$1" is all zeros for a new worktree.
 [ "$1" = "0000000000000000000000000000000000000000" ] || exit 0
 main="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"
 for f in .env .env.local; do
@@ -379,43 +371,80 @@ done
 exit 0
 ```
 
-Three things to know. One hook serves every worktree, since they share the repository’s hooks folder (or the folder `core.hooksPath` names). The hook runs before Trek copies its own list, and the thread’s first message waits until it ends, so keep it quick. And end it with `exit 0`, because if the hook fails, `git worktree add` reports a failure even though the folder was made.
+One hook serves every worktree, since they share the repository’s hooks folder (or the folder `core.hooksPath` names). It runs before Trek copies its own list, and the thread’s first message waits until the hook ends, an install included. End it with `exit 0`. If the hook fails, `git worktree add` reports a failure even though the folder was made, and Trek shows Couldn’t create the worktree instead of starting the thread.
 
 Two dev servers in two worktrees will also want the same port. Set a different `PORT` in each worktree’s `.env.local`, or start the server from an Action with its own port. [The worktree guide](https://trekdesktop.com/guides/parallel-coding-agents-git-worktrees/#what-breaks) covers the rest of what breaks.
 
+### In Conductor
+
+Conductor copies gitignored files from your main checkout into each new local workspace. It takes the patterns from `.worktreeinclude` if the repository has one, otherwise from the repository’s Files to copy setting, otherwise `.env*`. A file that git doesn’t ignore is never copied.
+
+Its setup and archive scripts are saved in each person’s Conductor settings, not in the repository, and run from the workspace folder. A setup script reaches the main checkout through `CONDUCTOR_ROOT_PATH`.
+
+```
+cp "$CONDUCTOR_ROOT_PATH/.env" .env
+npm install
+```
+
+Each workspace gets 10 ports, starting at `CONDUCTOR_PORT`. New workspaces start from the repository’s base branch, such as `origin/main`.
+
+### In Claude Code and Codex
+
+`claude -w fix-login` (or `--worktree`) starts Claude Code in `.claude/worktrees/fix-login` on a new branch, `worktree-fix-login`, from the remote’s default branch. It copies the ignored files that a `.worktreeinclude` file at the repository root names, written like `.gitignore`.
+
+```
+# .worktreeinclude
+.env
+.env.local
+```
+
+To branch from where you are instead, set `worktree.baseRef` to `"head"` in Claude Code’s settings. A `WorktreeCreate` hook replaces how Claude Code makes the worktree, and then `.worktreeinclude` isn’t read, so the hook copies the files itself.
+
+In Codex, `codex exec --worktree "…"` or `/worktree` in a session runs in a managed worktree, and the Codex app has a Worktree option under the composer. The Codex app reads the same `.worktreeinclude`, and runs a local environment’s setup script, kept in the `.codex` folder, when it makes a worktree.
+
+### In Pane
+
+Pane copies `.env*` files, agent folders such as `.claude`, and `node_modules` into each new worktree by default. The list is under Settings, Worktrees & Git. It runs the setup script from its Project Settings, otherwise from the first of `pane.json`, `conductor.json`, `.gitpod.yml` or `.devcontainer/devcontainer.json` that has one. Each pane gets 10 ports, starting at `PANE_PORT`.
+
 ## Trek, Conductor, Pane and claude --worktree compared
 
-Facts about the other three come from their own docs, checked on 5 December 2026 and listed under Sources.
+Facts about the other three come from their own docs, checked on 5 December 2026 and listed under Sources. Conductor’s site now reads Conductor from Meta. Its November plan to wind down was withdrawn on 13 November, and new releases have come out since.
 
 Trek | Conductor | Pane | claude --worktree
 
 What it is | Desktop app | Desktop app | Desktop app | A flag of the Claude Code CLI
 
-Runs on | macOS 13 or later, Windows 11 x64, Linux (preview) | macOS | macOS, Windows, Linux | Wherever Claude Code runs
+Runs on | macOS 13 or later, Windows 11 x64, Linux (preview) | macOS, and cloud workspaces on paid plans | macOS, Windows, Linux | Wherever Claude Code runs
 
-Agents | Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot, other ACP agents, API and local models | Claude Code, Codex, Cursor, OpenCode and others | Claude Code, Codex and other CLI agents | Claude Code
+Agents | Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot, other ACP agents, API and local models | Claude Code, Codex, Cursor, OpenCode, Muse Code and Antigravity | Claude Code, Codex and other CLI agents | Claude Code
 
-Where the worktree goes | Trek’s data folder, on a `trek/` branch off your current branch | `~/conductor/workspaces/<repo>/<name>`, on a new branch per workspace | `<repo>/worktrees/<name>` by default, on a branch per pane | `.claude/worktrees/<name>`, branch `worktree-<name>`, off the remote’s default branch
+Where the worktree goes | Trek’s data folder, on a `trek/` branch off your current branch | `~/conductor/workspaces/<repo>/<name>` by default, on a new branch off the base branch | `<repo>/worktrees/<name>` by default, on a branch per pane | `.claude/worktrees/<name>`, branch `worktree-<name>`, off the remote’s default branch
 
-Ignored files copied | `.env` and `.env.local` by default, list in Project Settings | Those matching `.worktreeinclude` or its settings, `.env*` by default | `.env*`, agent folders and `node_modules` by default | Those `.worktreeinclude` names
+Ignored files copied | `.env` and `.env.local` by default, list in Project Settings | `.worktreeinclude` if present, else its Files to copy setting, else `.env*` | `.env*`, agent folders and `node_modules` by default | Those `.worktreeinclude` names
 
-Setup script | No. Use an Action or a `post-checkout` hook | Yes, kept in its settings, plus an archive script | Yes, in `pane.json`, its settings or `conductor.json` | No, but a `WorktreeCreate` hook can replace how it makes one
+Setup script | No. Use an Action or a `post-checkout` hook | Yes, saved in its settings, plus an archive script | Yes, in its settings or `pane.json`, and it reads `conductor.json` | No. A `WorktreeCreate` hook can replace how it makes one
 
-Ports per worktree | No | 10, in `CONDUCTOR_PORT` | 10, in `PANE_PORT` | No
+Ports per worktree | No | 10, starting at `CONDUCTOR_PORT` | 10, starting at `PANE_PORT` | No
 
-Cleanup | Never by itself. Asks, and lists what would be lost | Archiving a workspace runs your archive script first | Archiving removes the worktree, uncommitted changes included. The branch stays, and Restore makes it again | On exit. Removed if clean, and ignored files such as `.env` don’t count. Otherwise it asks
+Cleanup | Never by itself. Asks first, with the count of uncommitted changes and unmerged commits. Ignored files aren’t counted | Archiving saves the git state, uncommitted files included, and History restores it. Your archive script runs first | Archiving removes the worktree, uncommitted changes included. The branch stays, and Restore makes it again | On exit, an unnamed session’s clean worktree goes. A named one, or one with changes, asks first. Ignored files don’t count as changes
 
-Licence and price | Apache-2.0, free | Proprietary licence, no price on its site | AGPL-3.0 with an attribution term, free | Part of Claude Code
+Licence and price | Apache-2.0, free | Proprietary. Free today, cloud workspaces need a Pro, Teams or Enterprise plan | AGPL-3.0 with an attribution term, free | Part of Claude Code
 
 ## Which one to pick
 
-- If you only use Claude Code, start with `claude --worktree` and a `.worktreeinclude` file. It needs nothing else.
+- If you only use Claude Code, start with `claude -w` and a `.worktreeinclude` file. If you only use Codex, use the Codex app’s Worktree option or `/worktree`.
 
 - If every worktree needs a setup script and its own ports, Conductor does both on a Mac, and Pane does both on macOS, Windows and Linux.
 
-- If you run agents from different makers side by side and want one inbox for the ones waiting on you, Trek runs them in one window. It checks a merge before it makes it, never deletes a worktree on its own, and can also run a model from an API key or a local one such as Ollama.
+- If you want worktree threads on macOS, Windows and Linux under Apache-2.0, with a model from an API key or a local one such as Ollama beside Claude Code and Codex, and an app that checks a merge before it makes it and never deletes a worktree on its own, use Trek.
 
 Eleven other apps and four terminal tools are in [the full worktree guide](https://trekdesktop.com/guides/parallel-coding-agents-git-worktrees/) and [the ranking of apps that run several agents](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/).
+
+## Moving from Conductor to Trek
+
+Open Settings › Import Threads. If Conductor left workspaces on your computer, a section lists them. Review… shows what would come across, and Bring over adds each repository as a project and each workspace as a thread, with the agent sessions it ran.
+
+The worktrees stay where Conductor put them, on their branches, and Conductor keeps working with them. Trek never removes them. Setup scripts don’t come across, so make yours a `post-checkout` hook or an Action, as above.
 
 ## Questions
 
@@ -425,7 +454,7 @@ Yes. By default it copies `.env` and `.env.local` from the project folder into e
 
 ### Can Trek run a setup script when it makes a worktree?
 
-Not by itself. Two things work. A project Action, such as `npm install`, runs in the worktree of the thread you’re in when you pick it from the Run menu. Or a git `post-checkout` hook runs on its own, because Trek makes each worktree with plain `git worktree add`.
+Not by itself. Two things work. A project Action, such as `npm install`, runs in the worktree of the thread you’re in when you pick it from the Run row of the title bar’s Overview. Or a git `post-checkout` hook runs on its own, because Trek makes each worktree with plain `git worktree add`.
 
 ### Can Claude Code and Codex work on the same repository at the same time?
 
@@ -437,7 +466,11 @@ No. Trek makes the worktree with git and starts the agent’s own CLI inside it,
 
 ### Can I bring my Conductor worktrees into Trek?
 
-Yes. Settings › Import Threads lists the worktrees Conductor, T3 Code or Orca left on your computer, and Bring over adds them as projects and threads with their agent sessions. Trek leaves them where they are and never removes them.
+Yes. Settings › Import Threads lists the worktrees Conductor, T3 Code or Orca left on your computer, and Bring over adds them as projects and threads with their agent sessions. Trek leaves them where they are, never removes them, and the other app keeps working. Setup scripts don’t come across.
+
+### Is there a Conductor alternative for Windows or Linux?
+
+Trek and Pane both run agents in git worktrees on macOS, Windows and Linux, and both are free and open source, Trek under Apache-2.0 and Pane under AGPL-3.0. Trek’s Linux build is a preview. Emdash Classic, Orca and T3 Code also run on Windows. [The ranking](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/) compares them.
 
 ### Does Trek give each worktree its own port?
 
@@ -466,6 +499,10 @@ Yes. It is free and open source under Apache-2.0, with no account. It runs on ma
 - [Hooks, Claude Code docs](https://code.claude.com/docs/en/hooks)
 
 - [Git worktrees, Codex docs](https://learn.chatgpt.com/docs/environments/git-worktrees)
+
+- [Local environments, Codex docs](https://learn.chatgpt.com/docs/environments/local-environment)
+
+- [Command line reference, Codex docs](https://learn.chatgpt.com/docs/developer-commands)
 
 - [Git worktrees, Conductor docs](https://www.conductor.build/docs/concepts/git-worktrees)
 
@@ -498,6 +535,14 @@ Yes. It is free and open source under Apache-2.0, with no account. It runs on ma
 - [Pricing, Pane](https://runpane.com/pricing.md)
 
 - [Pane on GitHub](https://github.com/greenfield-inc/Pane)
+
+- [FAQ, Conductor docs](https://www.conductor.build/docs/faq)
+
+- [Cloud FAQ, Conductor docs](https://www.conductor.build/docs/cloud/faq)
+
+- [0.33.5, Better archiving, Conductor changelog](https://www.conductor.build/changelog/0.33.5-better-archiving)
+
+- [0.94.2, Conductor is back, Conductor changelog](https://www.conductor.build/changelog/0.94.2-conductor-is-back)
 
 ---
 
