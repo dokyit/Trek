@@ -1891,14 +1891,14 @@ tests = ["crates/trek-agents/src/lib.rs", "crates/trek-agents/src/tests_cmd_args
 [[feature]]
 id = "mcp-sign-in"
 area = "Agents"
-what = "Remote MCP servers: sign in from Settings › Connections (OAuth in the browser), add a well-known one in a click, switch a server's tools on or off; a signed-in server reaches every agent through Trek, which keeps its token"
+what = "Remote MCP servers: sign in from Settings › Connections (OAuth in the browser), add a well-known one in a click from the page or the integrations sheet (70 servers with their makers' logos, by category, searchable), switch a server's tools on or off; a signed-in server reaches every agent through Trek, which keeps its token"
 macos = "yes"
 windows = "yes"
 linux = "yes"
-live = ["route settings:connections", "wait 300", "reveal mcp-listed-add-linear", "count mcp-listed-add-linear 1"]
+live = ["route settings:connections", "wait 300", "reveal mcp-listed-add-linear", "count mcp-listed-add-linear 1", "reveal mcp-browse", "click mcp-browse", "wait 500", "count integrations-sheet 1", "count mkt-card-github 1", "count mkt-scope-all 1"]
 how = { macos = "What a sign-in gave is in the Keychain. An answer too long for the channel's frame goes to trek-mcp as a file only the user can read.", windows = "What a sign-in gave is in Credential Manager, in parts (an item there holds 2,560 bytes). An answer too long for the channel's frame goes to trek-mcp as a file in Trek's data folder under the user's profile, which Windows already lets only them read (there are no mode bits to set). A command with tools off is started by trek-mcp filter, which starts a batch script (npx.cmd) through cmd.exe as Rust does. Neither has been tried on a PC: the tests that cover them run on Windows in CI, but for the one that runs a shell script as the server.", linux = "What a sign-in gave is in the secret service, as Trek's other secrets are." }
-code = ["crates/trek-agents/src/mcp_oauth.rs", "crates/trek-agents/src/mcp_remote.rs", "crates/trek-ipc/src/remote.rs", "crates/trek-mcp/src/remote.rs", "crates/trek-mcp/src/filter.rs", "crates/trek-core/src/mcp_catalog.rs", "crates/trek-app/src/workspace/mcp.rs", "crates/trek-app/src/settings_view/mcp_servers.rs"]
-tests = ["crates/trek-agents/src/mcp_oauth.rs", "crates/trek-agents/src/mcp_remote.rs", "crates/trek-mcp/src/filter.rs", "crates/trek-mcp/src/remote.rs", "crates/trek-app/tests/mcp.rs"]
+code = ["crates/trek-agents/src/mcp_oauth.rs", "crates/trek-agents/src/mcp_remote.rs", "crates/trek-ipc/src/remote.rs", "crates/trek-mcp/src/remote.rs", "crates/trek-mcp/src/filter.rs", "crates/trek-core/src/mcp_catalog.rs", "crates/trek-app/src/workspace/mcp.rs", "crates/trek-app/src/settings_view/mcp_servers.rs", "crates/trek-app/src/settings_view/marketplace.rs"]
+tests = ["crates/trek-agents/src/mcp_oauth.rs", "crates/trek-agents/src/mcp_remote.rs", "crates/trek-mcp/src/filter.rs", "crates/trek-mcp/src/remote.rs", "crates/trek-app/tests/mcp.rs", "crates/trek-app/tests/marketplace.rs", "crates/trek-core/src/mcp_catalog.rs"]
 
 [[feature]]
 id = "paper"

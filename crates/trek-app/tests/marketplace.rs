@@ -55,7 +55,7 @@ fn the_sheet_opens_from_connections_with_every_integration_by_category() {
             .iter()
             .position(|c| *c == Category::Data)
             .unwrap();
-        trek.click(cx, format!("mkt-scope-{data}").as_str());
+        trek.click(cx, gpui_kit::SharedString::from(format!("mkt-scope-{data}")));
         trek.render(cx);
         assert!(trek.visible(cx, "mkt-card-datadog"));
         assert!(!trek.visible(cx, "mkt-card-github"));
@@ -112,7 +112,7 @@ fn typing_searches_and_an_empty_search_says_so() {
         trek.type_live(cx, "feature flags");
         trek.render(cx);
         for e in &flags {
-            assert!(trek.visible(cx, format!("mkt-card-{}", e.id).as_str()), "{}", e.id);
+            assert!(trek.visible(cx, gpui_kit::SharedString::from(format!("mkt-card-{}", e.id))), "{}", e.id);
         }
     });
 }
@@ -216,6 +216,10 @@ fn each_card_says_where_its_server_stands() {
         assert!(!trek.visible(cx, "mcp-listed-add-linear"));
         assert!(trek.visible(cx, "mcp-listed-add-github"));
         browse(&trek, cx).await;
+        // Not added: an add.
+        assert!(trek.visible(cx, "mkt-add-github"));
+        // The added ones, together.
+        trek.click(cx, "mkt-scope-added");
         shown::take();
         trek.render(cx);
         // Added and working: a check. Signing in: a spinner and where it's got.
@@ -227,8 +231,6 @@ fn each_card_says_where_its_server_stands() {
         let said = shown::take();
         assert!(said.iter().any(|s| s == "It was declined in the browser."), "{said:?}");
         assert!(said.iter().any(|s| s == "Waiting for your browser"), "{said:?}");
-        // Not added: an add.
-        assert!(trek.visible(cx, "mkt-add-github"));
         // A working one's page says how it is and lists its tools.
         trek.click(cx, "mkt-card-linear");
         trek.render(cx);

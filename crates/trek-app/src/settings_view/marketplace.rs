@@ -11,9 +11,10 @@ use crate::palette;
 use crate::scale::{radius, text};
 use crate::ui;
 use crate::ui::Tip as _;
-use crate::workspace::{McpCheck, McpSignIn, Workspace};
+use crate::workspace::{McpCheck, Workspace};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::base::actions::Confirm;
+use gpui_kit::component::input::{Enter, Input, InputEvent, InputState, MoveDown};
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
@@ -31,6 +32,12 @@ const WIDTH: f32 = 920.;
 const HEIGHT: f32 = 640.;
 const PAD: f32 = 20.;
 const SIDEBAR: f32 = 196.;
+
+/// The host of an `https://` address, as a person reads it.
+fn host(address: &str) -> String {
+    let rest = address.split_once("://").map_or(address, |(_, r)| r);
+    rest.split(['/', '?', '#']).next().unwrap_or(rest).to_string()
+}
 
 // -------------------------------------------------------------------------------------------
 // Logos
@@ -259,7 +266,7 @@ pub(crate) fn card(
         .when(selected, |el| el.bg(theme.foreground.opacity(0.03)))
         .hover(|el| el.bg(theme.foreground.opacity(0.04)))
         .cursor_pointer()
-        .accessibility_label(SharedString::from(format!("{}: {}", entry.name, entry.about)))
+        .aria_label(SharedString::from(format!("{}: {}", entry.name, entry.about)))
         .on_click(move |_, window, cx| on_open(window, cx))
         .child(logo(entry, 40., cx))
         .child(
@@ -530,26 +537,48 @@ impl IntegrationsSheet {
         cx.notify();
     }
 
-    /// ↓ from the search goes into the grid; Return there opens the first card.
-    fn capture_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let in_search = self.search.read(cx).focus_handle(cx).is_focused(window);
-        if !in_search || self.detail.is_some() {
+    fn in_search(&self, window: &Window, cx: &App) -> bool {
+        self.search.read(cx).focus_handle(cx).is_focused(window)
+    }
+
+    /// ↓ in the search (which binds it for itself) goes into the grid.
+    fn search_down(&mut self, _: &MoveDown, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.in_search(window, cx) || self.detail.is_some() {
             return;
         }
-        let key = event.keystroke.key.as_str();
         let (_, places) = self.lines(cx);
-        match key {
-            "down" if !places.is_empty() => {
-                cx.stop_propagation();
-                self.select(self.selected.unwrap_or(0).min(places.len() - 1), &places, window, cx);
+        if !places.is_empty() {
+            cx.stop_propagation();
+            let ix = self.selected.unwrap_or(0).min(places.len() - 1);
+            self.select(ix, &places, window, cx);
+        }
+    }
+
+    /// Return in the search opens the first card's page.
+    fn search_enter(&mut self, _: &Enter, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.in_search(window, cx) || self.detail.is_some() {
+            return;
+        }
+        if let Some(first) = self.shown(cx).first().copied() {
+            cx.stop_propagation();
+            self.open_detail(first, window, cx);
+        }
+    }
+
+    /// Return elsewhere in the sheet (the dialog binds it as Confirm): on a card, open its
+    /// page; on a page, add its server.
+    fn confirm(&mut self, _: &Confirm, window: &mut Window, cx: &mut Context<Self>) {
+        if self.in_search(window, cx) {
+            return;
+        }
+        if let Some(entry) = self.detail {
+            cx.stop_propagation();
+            if !entry.added(&self.workspace.read(cx).settings.tools.mcp_servers) {
+                add(&self.workspace, entry, cx);
             }
-            "enter" if !places.is_empty() => {
-                cx.stop_propagation();
-                if let Some(first) = self.shown(cx).first().copied() {
-                    self.open_detail(first, window, cx);
-                }
-            }
-            _ => {}
+        } else if let Some(entry) = self.selected.and_then(|i| self.shown(cx).get(i).copied()) {
+            cx.stop_propagation();
+            self.open_detail(entry, window, cx);
         }
     }
 
@@ -563,15 +592,8 @@ impl IntegrationsSheet {
             && !keys.modifiers.control
             && !keys.modifiers.alt
             && !keys.modifiers.function;
-        if let Some(entry) = self.detail {
+        if self.detail.is_some() {
             match key {
-                "enter" if plain => {
-                    cx.stop_propagation();
-                    if !entry.added(&self.workspace.read(cx).settings.tools.mcp_servers) {
-                        add(&self.workspace, entry, cx);
-                    }
-                    return;
-                }
                 "backspace" | "left" if plain => {
                     cx.stop_propagation();
                     self.close_detail(window, cx);
@@ -600,7 +622,7 @@ impl IntegrationsSheet {
                     }
                     return;
                 }
-                "enter" | "space" if plain => {
+                "space" if plain => {
                     if let Some(entry) = self.selected.and_then(|i| self.shown(cx).get(i).copied()) {
                         cx.stop_propagation();
                         self.open_detail(entry, window, cx);
@@ -794,14 +816,18 @@ impl IntegrationsSheet {
             .into_iter()
             .enumerate()
             .map(|(i, line)| match line {
-                Line::Heading(words) => div()
+                Line::Heading(words) => {
+                    #[cfg(any(test, feature = "test-support"))]
+                    super::shown::text(&words);
+                    div()
                     .pt(px(if i == 0 { 2. } else { 16. }))
                     .pb(px(8.))
                     .text_size(px(text::LABEL))
                     .font_medium()
                     .text_color(theme.muted_foreground)
                     .child(words)
-                    .into_any_element(),
+                    .into_any_element()
+                },
                 Line::Row(entries) => {
                     let mut row = h_flex().w_full().gap(px(10.)).pb(px(10.));
                     let n = entries.len();
@@ -858,10 +884,7 @@ impl IntegrationsSheet {
             ),
             None => (None, None),
         };
-        let host = url::Url::parse(entry.url)
-            .ok()
-            .and_then(|u| u.host_str().map(str::to_string))
-            .unwrap_or_default();
+        let address_host = host(entry.url);
         let store = crate::words::words().your_credential_store;
         let how = match entry.access {
             Access::SignIn => format!(
@@ -984,10 +1007,7 @@ impl IntegrationsSheet {
                 .child(s)
                 .into_any_element()
         };
-        let docs_host = url::Url::parse(entry.docs)
-            .ok()
-            .and_then(|u| u.host_str().map(|h| h.trim_start_matches("www.").to_string()))
-            .unwrap_or_default();
+        let docs_host = host(entry.docs).trim_start_matches("www.").to_string();
         let docs = h_flex()
             .id("mkt-detail-docs")
             .test_support()
@@ -1080,7 +1100,7 @@ impl IntegrationsSheet {
                                 div()
                                     .text_size(px(text::BODY))
                                     .text_color(muted)
-                                    .child(format!("{} · {}", host, entry.access.words())),
+                                    .child(format!("{} · {}", address_host, entry.access.words())),
                             ),
                     )
                     .child(div().flex_none().child(action)),
@@ -1116,7 +1136,10 @@ impl Render for IntegrationsSheet {
             .test_support()
             .key_context("IntegrationsSheet")
             .track_focus(&self.focus)
-            .capture_key_down(cx.listener(Self::capture_key))
+            // The search binds ↓ and Return for itself, and the dialog Return: take them first.
+            .capture_action(cx.listener(Self::search_down))
+            .capture_action(cx.listener(Self::search_enter))
+            .capture_action(cx.listener(Self::confirm))
             .on_key_down(cx.listener(Self::key_down))
             .relative()
             .w_full()
