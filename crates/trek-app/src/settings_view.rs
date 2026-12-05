@@ -7,6 +7,7 @@ mod coming_from;
 mod connections;
 mod keyboard;
 mod local_models;
+pub(crate) mod marketplace;
 mod mcp_servers;
 pub(crate) mod mobile;
 mod pages;
