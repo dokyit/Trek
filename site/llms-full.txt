@@ -306,7 +306,7 @@ Is there a desktop app that runs Claude Code, Codex and other agents in parallel
 
 # Run Claude Code, Codex and more in parallel git worktrees
 
-Trek is a free, open-source desktop app for macOS, Windows and Linux (a preview) that runs Claude Code, Codex, OpenCode and other coding agents side by side in one window. Choose New worktree on a thread and Trek makes a git worktree on a new `trek/` branch, copies your git-ignored `.env` and `.env.local` into it and starts the agent there. You review, commit, push, open a pull request or merge from the same thread. Trek doesn’t run a setup script or hand out ports by itself. Conductor (Mac only) and Pane do, and `claude --worktree` covers Claude Code alone. All four are compared below, and [fifteen apps are ranked](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/) in a separate guide.
+Trek is a free, open-source desktop app for macOS, Windows and Linux (a preview) that runs Claude Code, Codex, OpenCode and other coding agents side by side in one window. Choose New worktree on a thread and Trek makes a git worktree on a new `trek/` branch, copies your git-ignored `.env` and `.env.local` into it and starts the agent there. You review, commit, push, open a pull request or merge from the same thread. Trek doesn’t run a setup script or hand out ports by itself. Conductor (on a Mac or in its paid cloud) and Pane do both, the Codex app runs a setup script, and `claude --worktree` covers Claude Code alone. All four are compared below, and [fifteen apps are ranked](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/) in a separate guide.
 
 Updated 5 December 2026
 
@@ -442,7 +442,7 @@ Eleven other apps and four terminal tools are in [the full worktree guide](https
 
 ## Moving from Conductor to Trek
 
-Open Settings › Import Threads. If Conductor left workspaces on your computer, a section lists them. Review… shows what would come across, and Bring over adds each repository as a project and each workspace as a thread, with the agent sessions it ran.
+Open Settings › Import Threads. If Conductor left workspaces on your computer, a section lists them. Review… shows what would come across, and Bring over adds each repository as a project and each workspace as a thread, with its Claude Code, Codex or OpenCode session.
 
 The worktrees stay where Conductor put them, on their branches, and Conductor keeps working with them. Trek never removes them. Setup scripts don’t come across, so make yours a `post-checkout` hook or an Action, as above.
 
@@ -466,7 +466,7 @@ No. Trek makes the worktree with git and starts the agent’s own CLI inside it,
 
 ### Can I bring my Conductor worktrees into Trek?
 
-Yes. Settings › Import Threads lists the worktrees Conductor, T3 Code or Orca left on your computer, and Bring over adds them as projects and threads with their agent sessions. Trek leaves them where they are, never removes them, and the other app keeps working. Setup scripts don’t come across.
+Yes. Settings › Import Threads lists the worktrees Conductor, T3 Code or Orca left on your computer, and Bring over adds them as projects and threads with their Claude Code, Codex and OpenCode sessions. Trek leaves them where they are, never removes them, and the other app keeps working. Setup scripts don’t come across.
 
 ### Is there a Conductor alternative for Windows or Linux?
 
@@ -759,7 +759,7 @@ If the agent wrote more changes after you said yes, Trek removes nothing and tel
 
 ## Worktrees from other apps
 
-If Conductor, T3 Code or Orca left worktrees on your computer, Settings › Import Threads shows a section for them. Review… lists what would come across, and Bring over adds them as projects and threads, with the agent sessions they ran. Trek leaves those worktrees where they are and never removes them.
+If Conductor, T3 Code or Orca left worktrees on your computer, Settings › Import Threads shows a section for them. Review… lists what would come across, and Bring over adds them as projects and threads, with their Claude Code, Codex and OpenCode sessions. Trek leaves those worktrees where they are and never removes them.
 
 ## Platforms
 
