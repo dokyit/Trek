@@ -7577,6 +7577,7 @@ Changed in the window's elements (+ as it reads now, - gone; the rest and their 
                 "type_text",
                 "key",
                 "open_app",
+                "zoom",
                 "list_windows",
                 "wait",
                 "elements",
