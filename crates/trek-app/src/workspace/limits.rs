@@ -657,6 +657,10 @@ impl Workspace {
         self.mutate_thread(id, cx, |t| t.paused = None);
         if let Some(l) = self.live.get_mut(id) {
             l.revision += 1;
+            // Called off, or tried again by hand: what recovery counted is over.
+            if pause.offline {
+                l.recovery = None;
+            }
         }
         if send {
             self.send_resume(id, &pause, cx);
@@ -679,8 +683,9 @@ impl Workspace {
         let Some(pause) = self.pause(id).cloned() else {
             return Some((text, images));
         };
-        // One no schedule may run tries again now, by hand, rather than wait for the reset.
-        if pause.resets_at.is_some() && !self.held_from_schedules(id) {
+        // One no schedule may run tries again now, by hand, rather than wait for the reset. One
+        // waiting for the connection is the user trying again too.
+        if pause.resets_at.is_some() && !pause.offline && !self.held_from_schedules(id) {
             self.update_pause(id, cx, |p| {
                 p.queued.push(Queued { text, images });
                 p.resume = true;
@@ -689,6 +694,10 @@ impl Workspace {
         }
         self.mutate_thread(id, cx, |t| t.paused = None);
         self.schedule_limits(cx);
+        // Typed while offline: the user's own try starts recovery's count again.
+        if pause.offline {
+            self.recovery_over(id);
+        }
         if pause.queued.is_empty() {
             return Some((text, images));
         }
@@ -726,7 +735,7 @@ impl Workspace {
     /// rest (the limit has reset; the bar goes).
     fn limits_due(&mut self, cx: &mut Context<Self>) {
         let now = self.now();
-        let due: Vec<(String, bool)> = if now < self.resumes_from {
+        let due: Vec<(String, bool, bool)> = if now < self.resumes_from {
             vec![]
         } else {
             self.threads
@@ -736,12 +745,15 @@ impl Workspace {
                     t.paused
                         .as_ref()
                         .filter(|p| p.is_over(now))
-                        .map(|p| (t.id.clone(), p.resume))
+                        .map(|p| (t.id.clone(), p.resume, p.offline))
                 })
                 .collect()
         };
-        for (id, resume) in due {
-            if resume {
+        for (id, resume, offline) in due {
+            // Offline: the connection is looked at, and the turn goes again once it's back.
+            if resume && offline {
+                self.retry_when_online(&id, cx);
+            } else if resume {
                 self.resume_when_clear(&id, cx);
             } else {
                 self.mutate_thread(&id, cx, |t| t.paused = None);
@@ -885,7 +897,7 @@ impl Workspace {
             .filter(|t| {
                 t.paused
                     .as_ref()
-                    .is_some_and(|p| p.resume && p.is_over(now))
+                    .is_some_and(|p| p.resume && !p.offline && p.is_over(now))
             })
             .count();
         if overdue > 0 {

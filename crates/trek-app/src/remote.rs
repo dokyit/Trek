@@ -2183,13 +2183,19 @@ impl Workspace {
             // The composer's "Another thread is also editing this folder".
             shares_folder: self.sharing_folder(&t.id),
             // The limit bar over its composer.
-            pause: t.paused.as_ref().map(|p| tr::LimitPause {
-                resets_at: p.resets_at,
-                resume: p.resume,
-                wrapped: p.wrapped,
-                // "Continue on <account>": another account of its agent with room.
-                other_account: self.remote_other_account(&t.id),
-            }),
+            // Not one the network has the thread waiting on: the phone has no words for that yet,
+            // and Trek goes on by itself once the connection is back.
+            pause: t
+                .paused
+                .as_ref()
+                .filter(|p| !p.offline)
+                .map(|p| tr::LimitPause {
+                    resets_at: p.resets_at,
+                    resume: p.resume,
+                    wrapped: p.wrapped,
+                    // "Continue on <account>": another account of its agent with room.
+                    other_account: self.remote_other_account(&t.id),
+                }),
             // Only whole: a one-tap Allow (the Lock Screen's) on a command with its middle cut out
             // to fit would allow what nobody read. That one is answered in the thread.
             ask: live

@@ -478,6 +478,32 @@ pub struct Picked {
     pub usd: f64,
     pub turns: usize,
     pub n: u64,
+    /// For the failed turns: why each failed, most often first, with how many times
+    /// (`with_reasons`).
+    pub reasons: Vec<(String, usize)>,
+}
+
+/// Give each of `picked` the reasons its turns in `failed` failed: the same reason once, with
+/// a count, most often (then most recent) first. A failure with no recorded reason says so.
+pub fn with_reasons(picked: &mut [Picked], failed: &[crate::store::FailedTurn]) {
+    for p in picked.iter_mut() {
+        let mut reasons: Vec<(String, usize)> = vec![];
+        // Latest first, as the store gives them.
+        for f in failed.iter().filter(|f| f.thread_id == p.id) {
+            let why = f
+                .reason
+                .as_deref()
+                .map(|r| r.lines().next().unwrap_or(r).trim().to_string())
+                .filter(|r| !r.is_empty())
+                .unwrap_or_else(|| "No reason was recorded".to_string());
+            match reasons.iter_mut().find(|(r, _)| *r == why) {
+                Some((_, n)) => *n += 1,
+                None => reasons.push((why, 1)),
+            }
+        }
+        reasons.sort_by_key(|r| std::cmp::Reverse(r.1));
+        p.reasons = reasons;
+    }
 }
 
 /// The threads behind `pick` in `window`, the biggest part first.
@@ -589,6 +615,7 @@ pub fn pick<Tz: TimeZone>(
             usd: thread_usd(t, &window, &mut prices),
             turns: s.turns(),
             n,
+            reasons: vec![],
         });
     }
     out.sort_by(|a, b| {
