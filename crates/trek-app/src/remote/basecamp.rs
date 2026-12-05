@@ -180,10 +180,14 @@ impl Workspace {
                     ),
                     (RunState::Failed, _) => (tr::ReviewStatus::Failed, Some("Failed".to_string())),
                     (RunState::Idle, _) if t.paused.is_some() => {
-                        let until = match t.paused.as_ref().and_then(|p| p.resets_at) {
-                            Some(at) => {
-                                format!("Paused until {}", crate::time::reset_clock(at, now))
-                            }
+                        let until = match t.paused.as_ref() {
+                            Some(p) if p.offline => "Offline · retrying".to_string(),
+                            Some(p) => match p.resets_at {
+                                Some(at) => {
+                                    format!("Paused until {}", crate::time::reset_clock(at, now))
+                                }
+                                None => "Paused at its limit".to_string(),
+                            },
                             None => "Paused at its limit".to_string(),
                         };
                         (tr::ReviewStatus::Paused, Some(until))

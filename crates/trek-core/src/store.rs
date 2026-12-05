@@ -16,7 +16,8 @@ pub use restart::Unsent;
 pub use search::{INDEX_MAX_BYTES, ImportedToIndex, SearchHit, fts_query};
 pub use sub_logs::{StoredSubLog, SubLogChange};
 pub use usage::{
-    Activity, PR_ROW, PrEvent, ToolEvent, ToolKind, UsageRow, Wait, WaitKind, WaitOutcome,
+    Activity, FailedTurn, PR_ROW, PrEvent, ToolEvent, ToolKind, UsageRow, Wait, WaitKind,
+    WaitOutcome,
 };
 
 use crate::import::ImportedThread;
@@ -556,12 +557,15 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
          CREATE TABLE IF NOT EXISTS review_notes (thread_id TEXT PRIMARY KEY, data TEXT NOT NULL);
          CREATE TABLE IF NOT EXISTS ide_chats (root TEXT PRIMARY KEY, data TEXT NOT NULL);",
     )?;
-    usage::migrate(conn)?;
+    let stop_reasons_added = usage::migrate(conn)?;
     conn.execute_batch(restart::SCHEMA)?;
     conn.execute_batch(adopted::SCHEMA)?;
     conn.execute_batch(pr_checks::SCHEMA)?;
     conn.execute_batch(sub_logs::SCHEMA)?;
     migrate_items(conn)?;
+    if stop_reasons_added {
+        usage::backfill_stop_reasons(conn)?;
+    }
     search::ensure_schema(conn)
 }
 

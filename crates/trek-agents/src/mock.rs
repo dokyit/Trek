@@ -184,6 +184,25 @@ pub fn release_wake(id: &str) {
     HELD_WAKES.lock().unwrap().remove(id);
 }
 
+/// Sessions that can't reach their API: every turn fails as Claude Code's do then, until
+/// `reconnect`. `mock:offline` puts its session here.
+static OFFLINE: LazyLock<Mutex<std::collections::HashSet<String>>> =
+    LazyLock::new(Default::default);
+
+/// Sessions that crashed once (`mock:crash`) or ran into the output limit once
+/// (`mock:overflow`): the next time they answer.
+static FAILED_ONCE: LazyLock<Mutex<std::collections::HashSet<String>>> =
+    LazyLock::new(Default::default);
+
+/// What a turn without the network ends on: Claude Code's words.
+pub const OFFLINE_ERROR: &str =
+    "API Error: Can't reach the API server — check your internet or DNS (ENOTFOUND)";
+
+/// Session `id` can reach its API again.
+pub fn reconnect(id: &str) {
+    OFFLINE.lock().unwrap().remove(id);
+}
+
 /// Lift session `id`'s usage limit now, as if it had reset (tests run on a clock of their own).
 pub fn lift_limit(id: &str) {
     LIMITS.lock().unwrap().remove(id);
@@ -1371,6 +1390,40 @@ impl Session {
             window: WINDOW,
         })
         .await?;
+        // Off the network: every prompt fails, as Claude Code's do, until `reconnect`.
+        if text.contains("mock:offline") {
+            OFFLINE.lock().unwrap().insert(self.native_id.clone());
+        }
+        if OFFLINE.lock().unwrap().contains(&self.native_id) {
+            return self
+                .emit(AgentEvent::TurnComplete {
+                    error: Some(OFFLINE_ERROR.into()),
+                })
+                .await;
+        }
+        // Once a session: the process dies mid-turn, or the answer runs into the output limit.
+        let session = self.native_id.clone();
+        let once = |what: &str| {
+            text.contains(what)
+                && FAILED_ONCE
+                    .lock()
+                    .unwrap()
+                    .insert(format!("{what} {session}"))
+        };
+        if once("mock:crash") {
+            self.think("Let me look at the code.").await?;
+            self.emit(AgentEvent::Error("Mock exited unexpectedly".into()))
+                .await?;
+            return Err(Stop::Closed);
+        }
+        if once("mock:overflow") {
+            self.say("Here is the first half of the answer").await?;
+            return self
+                .emit(AgentEvent::TurnComplete {
+                    error: Some("The agent hit its output limit.".into()),
+                })
+                .await;
+        }
         let mut script = Script::parse(text, self.plan);
         // Until the limit resets, every prompt meets it.
         let held = HELD.lock().unwrap().contains(&self.native_id);
