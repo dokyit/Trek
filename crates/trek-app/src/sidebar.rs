@@ -965,6 +965,7 @@ impl Sidebar {
             Why::SubAgent => ("sub-needs", palette::needs_you_text(cx), Mark::NeedsYou),
             Why::Finished => ("finished", palette::emerald(cx), Mark::Unread),
             Why::CutShort => ("cut-short", palette::needs_you_text(cx), Mark::NeedsYou),
+            Why::Offline => ("offline", palette::caution(cx), Mark::None),
             _ => ("needs", palette::needs_you_text(cx), Mark::NeedsYou),
         };
         (
@@ -1390,14 +1391,15 @@ impl Sidebar {
                     working,
                 )
             }
+            // Waiting for the connection, not at a limit (`workspace::recover`).
+            _ if paused && t.paused.as_ref().is_some_and(|p| p.offline) => look::trailing(
+                Some(format!("live-line-offline-{}", t.id)),
+                trek_core::recover::OFFLINE_TITLE,
+                palette::caution(cx),
+            ),
             _ if paused => look::trailing(
                 Some(format!("live-line-paused-{}", t.id)),
-                // Waiting for the connection, not a limit (`workspace::recover`).
-                if t.paused.as_ref().is_some_and(|p| p.offline) {
-                    trek_core::recover::OFFLINE_TITLE
-                } else {
-                    "Paused"
-                },
+                "Paused",
                 palette::caution(cx),
             ),
             // Learn or Practice, always: it says what kind of session this is.

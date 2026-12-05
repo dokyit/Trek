@@ -11,7 +11,8 @@ use gpui_kit::TestAppContext;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
-use trek_app::workspace::Clock;
+use trek_app::workspace::attention::Why;
+use trek_app::workspace::{Clock, Route};
 use trek_core::RunState;
 use trek_core::limit::{CONTINUE, Pause};
 use trek_core::store::{Activity, Item, now_ms};
@@ -168,6 +169,44 @@ fn a_turn_the_network_failed_goes_on_once_the_connection_is_back() {
                 .unwrap()
                 .is_empty()
         );
+    });
+}
+
+#[test]
+fn a_thread_waiting_for_the_connection_says_offline_in_the_sidebar_and_the_inbox() {
+    run(async |cx| {
+        let trek = open(cx);
+        test_clock(&trek, cx);
+        connection(&trek, cx, false);
+        let id = trek.send(cx, "mock:offline fix the parser");
+        wait_offline(&trek, cx, &id).await;
+        // Read, with another thread on screen: its project row says it, not "Paused".
+        trek.update(cx, |ws, cx| ws.navigate(Route::Basecamp, cx));
+        trek.render(cx);
+        assert!(trek.visible(cx, format!("live-line-offline-{id}")));
+        assert!(!trek.visible(cx, format!("live-line-paused-{id}")));
+        assert!(
+            !trek.visible(cx, format!("inbox-{id}")),
+            "read: not in the Inbox"
+        );
+
+        // Unread, it's in the Inbox as news: "Offline", never failed or finished, and nothing
+        // the Dock badge counts.
+        trek.update(cx, |ws, cx| {
+            ws.store.update_thread(&id, |t| t.last_seen_at = 0).unwrap();
+            ws.reload(cx);
+        });
+        trek.render(cx);
+        let why = trek.read(cx, |ws, _| ws.why_needs_you(&id));
+        assert_eq!(why, Some(Why::Offline));
+        assert_eq!(why.unwrap().words(), "Offline");
+        assert!(trek.visible(cx, format!("inbox-offline-{id}")));
+        for not in ["failed", "finished", "needs"] {
+            assert!(!trek.visible(cx, format!("inbox-{not}-{id}")), "{not}");
+        }
+        assert!(trek.read(cx, |ws, _| {
+            ws.needing_you().iter().all(|(_, why)| !why.calls_for_you())
+        }));
     });
 }
 

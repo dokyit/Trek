@@ -501,7 +501,7 @@ pub fn with_reasons(picked: &mut [Picked], failed: &[crate::store::FailedTurn]) 
                 None => reasons.push((why, 1)),
             }
         }
-        reasons.sort_by(|a, b| b.1.cmp(&a.1));
+        reasons.sort_by_key(|r| std::cmp::Reverse(r.1));
         p.reasons = reasons;
     }
 }
