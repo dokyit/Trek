@@ -11,6 +11,7 @@ licence: "MIT"
 price: "Free"
 date: "2026-12-04"
 checked: "2026-12-04"
+checked_version: "0.4.75"
 title: "Trek vs T3 Code: open-source apps for coding agents compared (2026)"
 description: "How Trek and T3 Code differ in agents, platforms, accounts, worktrees, review and undo. Facts from each product’s own pages, checked 4 December 2026."
 slug: /compare/t3-code/

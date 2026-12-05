@@ -11,6 +11,7 @@ licence: "cmux GPL-3.0-or-later, server parts BUSL-1.1. tmux ISC"
 price: "Free. cmux cloud plans from $15 a month"
 date: "2026-12-04"
 checked: "2026-12-04"
+checked_version: "0.4.75"
 title: "Trek vs cmux and tmux: an app for agents or a terminal (2026)"
 description: "How Trek differs from cmux and tmux, two terminals people run coding agents in. Facts from each product’s own pages, checked 4 December 2026."
 slug: /compare/cmux-tmux/

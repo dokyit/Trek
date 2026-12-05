@@ -11,6 +11,7 @@ licence: "MIT"
 price: "Free for individuals. Teams free in beta, then $20 a user a month"
 date: "2026-12-04"
 checked: "2026-12-04"
+checked_version: "0.4.75"
 title: "Trek vs Nimbalyst: open-source apps for coding agents (2026)"
 description: "Trek and Nimbalyst compared on agents, platforms, price, worktrees and review. Facts from each product’s own pages, checked 4 December 2026."
 slug: /compare/nimbalyst/

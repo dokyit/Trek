@@ -11,6 +11,7 @@ licence: "Apache-2.0"
 price: "Free. Its hosted cloud is shutting down"
 date: "2026-12-04"
 checked: "2026-12-04"
+checked_version: "0.4.75"
 title: "Trek vs Vibe Kanban: parallel coding agents compared (2026)"
 description: "How Trek and Vibe Kanban differ, and where Vibe Kanban stands since its company closed. Facts from each product’s own pages, checked 4 December 2026."
 slug: /compare/vibe-kanban/

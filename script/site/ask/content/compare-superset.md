@@ -11,6 +11,7 @@ licence: "MIT, since 4 November 2026"
 price: "Free for one user. Pro $20, Team $60 and Ultra $200 a user a month"
 date: "2026-12-04"
 checked: "2026-12-04"
+checked_version: "0.4.75"
 title: "Trek vs Paradev (formerly Superset): coding agents compared (2026)"
 description: "Trek and Paradev, formerly Superset, compared on agents, platforms, price, worktrees and review. Facts from each product’s own pages, checked 4 December 2026."
 slug: /compare/superset/

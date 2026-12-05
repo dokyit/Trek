@@ -11,6 +11,7 @@ licence: "Claude Code all rights reserved. App licence not stated"
 price: "A paid Claude plan. Pro is $20 a month"
 date: "2026-12-04"
 checked: "2026-12-04"
+checked_version: "0.4.75"
 title: "Trek vs Claude Code’s desktop app and agent view (2026)"
 description: "Trek, the Claude desktop app and agent view compared on agents, price, worktrees and review. Facts from each product’s own pages, checked 4 December 2026."
 slug: /compare/claude-code/

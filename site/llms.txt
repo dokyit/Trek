@@ -16,13 +16,13 @@ Trek is built in Rust on GPUI. Its site is trekdesktop.com and its source is git
 ## Pages
 
 - [Trek: run Claude Code, Codex and more side by side](https://trekdesktop.com/): Trek is a free, open-source desktop app for Mac, Windows and Linux that runs Claude Code, Codex and your other coding agents side by side, with one inbox.
-- [Run Claude Code, Codex and more in parallel git worktrees](https://trekdesktop.com/worktrees/): Trek is a free desktop app that runs Claude Code, Codex and other agents side by side, each in its own git worktree with your .env files copied in. Compared with Conductor, Pane and claude --worktree.
+- [Run Claude Code, Codex and more in parallel git worktrees](https://trekdesktop.com/worktrees/): Trek is a free desktop app that runs Claude Code, Codex and other agents side by side, each in its own git worktree with .env and .env.local copied in. Compared with Conductor, Pane and claude --worktree.
 
 ## Features
 
 - [Features](https://trekdesktop.com/features/): What Trek does, one page each.
 - [One inbox for every agent that needs you](https://trekdesktop.com/features/inbox/): Open a waiting thread from Trek’s Inbox and answer its approval card by click or key, whichever agent asked.
-- [A git worktree for each thread](https://trekdesktop.com/features/worktrees/): Trek can run each thread in its own git worktree, on a trek/ branch with ignored .env files copied in, then commit, push, open a pull request or merge.
+- [A git worktree for each thread](https://trekdesktop.com/features/worktrees/): Trek can run each thread in its own git worktree, on a trek/ branch with .env and .env.local copied in if git ignores them, then commit, push, open a pull request or merge.
 - [A browser beside the chat that your agents can use](https://trekdesktop.com/features/browser/): Trek’s Browser sits beside the thread. Agents open your page, click, type and take screenshots as you watch. Below Full access, passwords and scripts ask first.
 - [Background computer use on a Mac for coding agents](https://trekdesktop.com/features/computer-use/): On a Mac, a Trek agent can use one app window behind yours while you keep the pointer and keyboard. Off by default. On Windows and Linux X11 it works in front.
 - [Get a second opinion from another coding agent](https://trekdesktop.com/features/delegation/): In Trek, Claude Code or another agent can ask Codex or other models for a second opinion before it acts, or hand a scoped task to a sub-agent.

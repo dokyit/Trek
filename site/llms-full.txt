@@ -338,7 +338,7 @@ To make New worktree the default for a project, open Project Settings and set Ru
 
 - The folder goes in Trek’s data folder, under `worktrees/<repository>/<name>`. On a Mac that is `~/Library/Application Support/dev.trek.Trek`, on Windows `%APPDATA%\trek\Trek\data` and on Linux `~/.local/share/trek`. Your repository gets no new folder to ignore.
 
-- It copies the files on the project’s copy list, `.env` and `.env.local` unless you change it, when they exist in the project folder and git ignores them. A file git doesn’t ignore is left out, so a secret never turns up as the thread’s change to commit.
+- It copies the files on the project’s copy list, `.env` and `.env.local` unless you change it, when they exist in the project folder and git ignores them. A file git doesn’t ignore is left out. Commit the `.gitignore` rule that covers them, because the worktree starts from the last commit, and with an uncommitted rule the copies show up there as new files.
 
 - It doesn’t install dependencies, run a setup script or give the worktree its own port. The next section shows how to add those.
 
@@ -356,13 +356,13 @@ Trek copies the files on the project’s list. Change it in Project Settings, un
 
 For a step you run now and then, such as an install or a dev server, add an Action in Project Settings. Pick it from the Run row of the Overview in the title bar, and it runs in the worktree of the thread you’re in.
 
-For a step that should run every time, use a git `post-checkout` hook. Trek makes worktrees with plain `git worktree add`, so git runs the hook inside each new worktree, as it does for any tool that uses that command. For a new worktree, its first argument is all zeros. This one copies the `.env` files from the main checkout.
+For a step that should run every time, use a git `post-checkout` hook. Trek makes worktrees with plain `git worktree add`, so git runs the hook inside each new worktree, as it does for any tool that uses that command. For a new worktree, its first argument is all zeros (40 of them, or 64 in a SHA-256 repository). This one copies the `.env` files from the main checkout.
 
 ```
 #!/bin/sh
 # .git/hooks/post-checkout (make it executable with chmod +x)
 # Runs after every checkout. "$1" is all zeros for a new worktree.
-[ "$1" = "0000000000000000000000000000000000000000" ] || exit 0
+case "$1" in *[!0]*) exit 0 ;; esac
 main="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"
 for f in .env .env.local; do
   [ -f "$main/$f" ] && [ ! -e "$f" ] && cp "$main/$f" "$f"
@@ -373,7 +373,7 @@ exit 0
 
 One hook serves every worktree, since they share the repository’s hooks folder (or the folder `core.hooksPath` names). It runs before Trek copies its own list, and the thread’s first message waits until the hook ends, an install included. End it with `exit 0`. If the hook fails, `git worktree add` reports a failure even though the folder was made, and Trek shows Couldn’t create the worktree instead of starting the thread.
 
-Two dev servers in two worktrees will also want the same port. Set a different `PORT` in each worktree’s `.env.local`, or start the server from an Action with its own port. [The worktree guide](https://trekdesktop.com/guides/parallel-coding-agents-git-worktrees/#what-breaks) covers the rest of what breaks.
+Two dev servers in two worktrees will also want the same port. Start each on its own port with the server’s own option, such as `next dev -p 4001` or `vite --port 4001`, from an Action. Some servers read `PORT` from `.env`, but Next.js doesn’t. [The worktree guide](https://trekdesktop.com/guides/parallel-coding-agents-git-worktrees/#what-breaks) covers the rest of what breaks.
 
 ### In Conductor
 
@@ -400,7 +400,7 @@ Each workspace gets 10 ports, starting at `CONDUCTOR_PORT`. New workspaces start
 
 To branch from where you are instead, set `worktree.baseRef` to `"head"` in Claude Code’s settings. A `WorktreeCreate` hook replaces how Claude Code makes the worktree, and then `.worktreeinclude` isn’t read, so the hook copies the files itself.
 
-In Codex, `codex exec --worktree "…"` or `/worktree` in a session runs in a managed worktree, and the Codex app has a Worktree option under the composer. The Codex app reads the same `.worktreeinclude`, and runs a local environment’s setup script, kept in the `.codex` folder, when it makes a worktree.
+In Codex, `codex exec --worktree "…"` or `/worktree` in a session runs in a managed worktree, and the Codex app has a Worktree option under the composer. The Codex app reads the same `.worktreeinclude` for the worktrees it manages, and runs a local environment’s setup script, kept in the `.codex` folder, when it makes one. The docs give that copying only for worktrees the app manages, so with the CLI, copy the files yourself or use the hook above.
 
 ### In Pane
 
@@ -432,7 +432,7 @@ Licence and price | Apache-2.0, free | Proprietary. Free today, cloud workspaces
 
 ## Which one to pick
 
-- If you only use Claude Code, start with `claude -w` and a `.worktreeinclude` file. If you only use Codex, use the Codex app’s Worktree option or `/worktree`.
+- If you only use Claude Code, start with `claude -w` and a `.worktreeinclude` file. If you only use Codex, use the Codex app’s Worktree option, which reads the same file.
 
 - If every worktree needs a setup script and its own ports, Conductor does both on a Mac, and Pane does both on macOS, Windows and Linux.
 
@@ -474,7 +474,7 @@ Trek and Pane both run agents in git worktrees on macOS, Windows and Linux, and 
 
 ### Does Trek give each worktree its own port?
 
-No. Two dev servers in two worktrees will want the same port. Set a different `PORT` in each worktree’s `.env.local`, or make an Action that starts the server on another port.
+No. Two dev servers in two worktrees will want the same port. Make an Action that starts the server with its own port option, such as `next dev -p 4001`. Some servers read `PORT` from `.env`, but Next.js doesn’t.
 
 ### Is Trek free?
 
@@ -547,7 +547,7 @@ Yes. It is free and open source under Apache-2.0, with no account. It runs on ma
 ---
 
 URL: https://trekdesktop.com/features/
-Updated: 2026-12-04
+Updated: 2026-12-05
 
 What does Trek do?
 
@@ -555,7 +555,7 @@ What does Trek do?
 
 Trek runs coding agents side by side in one desktop window, with one inbox for the threads waiting on you. It runs Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and other ACP agents, plus models on an API key and local models. It is free and [open source under Apache-2.0](https://github.com/dokyit/Trek), made by one developer, for macOS 13 or later and Windows 11 x64, with Linux in preview. The Mac build isn’t notarized yet, and Trek has no cloud option or team plan.
 
-Updated 4 December 2026, for Trek 0.4.77
+Updated 5 December 2026, for Trek 0.4.77
 
 Each turn’s changes show in the thread, and line comments on them go back to the agent. Any turn can be undone, and in a git repository its files go back too. Trek also has an editor with language servers, a terminal, live cards for pull requests and CI, and your history from Claude Code, Codex and OpenCode. [The full list](https://trekdesktop.com/#every) is on the home page.
 
@@ -687,7 +687,7 @@ Yes. Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and other ACP a
 ---
 
 URL: https://trekdesktop.com/features/worktrees/
-Updated: 2026-12-04
+Updated: 2026-12-05
 
 Can each agent work in its own git worktree?
 
@@ -695,7 +695,7 @@ Can each agent work in its own git worktree?
 
 Yes. Pick New worktree when you start a thread, and Trek makes a checkout of its own for it on a new branch. Threads in worktrees of their own don’t edit each other’s files. Everything after that, from review to merge, happens in the same thread.
 
-Updated 4 December 2026
+Updated 5 December 2026
 
 ## Start a thread in a worktree
 
@@ -1186,7 +1186,7 @@ The Claude desktop app has a Code tab that lists Claude Code sessions in a sideb
 
 Anthropic’s apps run only Claude, and the desktop app can also run it in Anthropic’s cloud. Trek, a free and open-source app, runs Claude Code on your computer, beside your other agents. If you run Claude Code in a terminal today, see [Trek vs cmux and tmux](https://trekdesktop.com/compare/cmux-tmux/).
 
-Checked against each product’s own pages on 4 December 2026, with Trek 0.4.77
+Checked against each product’s own pages on 4 December 2026, with Trek 0.4.75
 
 ## At a glance
 
@@ -1319,7 +1319,7 @@ How is Trek different from the Codex app?
 
 The Codex app [merged into the ChatGPT desktop app on 9 July 2026](https://learn.chatgpt.com/docs/whats-new), and OpenAI now documents Codex as one view of that app, beside Chat and Work. A Codex chat runs in your project folder, in a git worktree or in OpenAI’s cloud. In Trek, which is free and open source, Codex is one agent among several, each in a thread of its own.
 
-Checked against each product’s own pages on 4 December 2026, with Trek 0.4.77
+Checked against each product’s own pages on 4 December 2026, with Trek 0.4.75
 
 ## At a glance
 
@@ -1480,7 +1480,7 @@ How is Trek different from Conductor?
 
 Conductor is a Mac app that runs coding agents in parallel, each task in its own workspace, with paid cloud workspaces that keep going with the app closed. Its team [joined Meta in November 2026](https://www.conductor.build/changelog/0.93.0-conductor-is-joining-meta) and says it is still building Conductor. Trek is open source, runs on Windows too, and gives a worktree only to the threads you choose.
 
-Checked against each product’s own pages on 4 December 2026, with Trek 0.4.77
+Checked against each product’s own pages on 4 December 2026, with Trek 0.4.75
 
 ## At a glance
 
@@ -1629,7 +1629,7 @@ How is Trek different from Paradev, formerly Superset?
 
 [Superset became Paradev on 26 October 2026](https://paradev.com/blog/a-new-name). Paradev is an open-source desktop workspace, under the MIT License since 4 November 2026, that runs CLI coding agents with each task in its own git worktree and branch. They differ most on Windows, where Trek runs and Paradev doesn’t yet, and on Paradev’s paid remote and cloud options. Trek’s threads work in the project folder or in a new worktree, as you choose.
 
-Checked against each product’s own pages on 4 December 2026, with Trek 0.4.77
+Checked against each product’s own pages on 4 December 2026, with Trek 0.4.75
 
 ## At a glance
 
@@ -1790,7 +1790,7 @@ How is Trek different from Nimbalyst?
 
 Nimbalyst is an open-source visual workspace for Claude Code, Codex and other agents, with editors for Markdown, mockups, diagrams and spreadsheets beside the agent sessions. Its sessions run in parallel, each one in its own git worktree if you ask. Trek, also open source, is built around agent threads and one inbox rather than documents.
 
-Checked against each product’s own pages on 4 December 2026, with Trek 0.4.77
+Checked against each product’s own pages on 4 December 2026, with Trek 0.4.75
 
 ## At a glance
 
@@ -1941,7 +1941,7 @@ How is Trek different from T3 Code?
 
 T3 Code is a free, open-source app from T3 Tools that runs the coding agents on your machine behind one server, with desktop, web and phone clients. Trek runs those agents in one desktop window instead. Both drive the agents you are already signed in to. They differ most on T3 Code’s server and clients, and Trek’s local models.
 
-Checked against each product’s own pages on 4 December 2026, with Trek 0.4.77
+Checked against each product’s own pages on 4 December 2026, with Trek 0.4.75
 
 ## At a glance
 
@@ -2084,7 +2084,7 @@ How is Trek different from Orca?
 
 Orca is a free, open-source agent IDE from Stably AI for macOS, Windows and Linux. It runs Claude Code, Codex and other CLI agents side by side, each task in its own git worktree, with terminals, diff review and a built-in browser. Trek, also free and open source, runs API keys and local models as well as agent CLIs. By default Trek asks before an agent runs a command, except inside Codex’s own sandbox. [Orca pre-fills each agent’s permission-bypass flag for new launches](https://orca.dev/docs/agents/supported).
 
-Checked against each product’s own pages on 4 December 2026, with Trek 0.4.77
+Checked against each product’s own pages on 4 December 2026, with Trek 0.4.75
 
 ## At a glance
 
@@ -2247,7 +2247,7 @@ How is Trek different from cmux or tmux?
 
 cmux and tmux are terminals, so any coding agent that runs in a terminal runs in them. cmux is a native macOS terminal built on Ghostty with notifications for agents, and tmux is a terminal multiplexer whose sessions keep running after you disconnect. Trek is an app rather than a terminal. It runs the agent CLIs itself and shows their work as threads, with a terminal beside each one.
 
-Checked against each product’s own pages on 4 December 2026, with Trek 0.4.77
+Checked against each product’s own pages on 4 December 2026, with Trek 0.4.75
 
 ## At a glance
 
@@ -2386,7 +2386,7 @@ How is Trek different from Vibe Kanban?
 
 Vibe Kanban is a free, open-source app that runs coding agents in parallel, each workspace in its own git worktree. Its company, Bloop, [closed on 10 April 2026](https://www.vibekanban.com/blog/shutdown), and one maintainer keeps it going. Vibe Kanban runs as a local server that you use in your browser. Trek is a desktop app, and its threads take a worktree only when you choose.
 
-Checked against each product’s own pages on 4 December 2026, with Trek 0.4.77
+Checked against each product’s own pages on 4 December 2026, with Trek 0.4.75
 
 ## At a glance
 

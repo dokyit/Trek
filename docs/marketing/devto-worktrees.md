@@ -43,18 +43,19 @@ Git won't check out one branch in two worktrees, so each agent needs a new branc
 
 A new worktree holds only what is committed. Your `.env`, `.env.local`, local certificates and the like stay behind, and most apps won't start without them.
 
-By hand:
+By hand, from your original checkout:
 
 ```sh
+cd ../myapp
 cp .env .env.local ../myapp-login/
 ```
 
-To have it happen every time, use a `post-checkout` hook. Git runs it inside each new worktree that `git worktree add` makes, and for a new worktree its first argument is all zeros:
+To have it happen every time, use a `post-checkout` hook. Git runs it inside each new worktree that `git worktree add` makes, and for a new worktree its first argument is all zeros (40, or 64 in a SHA-256 repository):
 
 ```sh
 #!/bin/sh
 # .git/hooks/post-checkout (chmod +x it)
-[ "$1" = "0000000000000000000000000000000000000000" ] || exit 0
+case "$1" in *[!0]*) exit 0 ;; esac
 main="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"
 for f in .env .env.local; do
   [ -f "$main/$f" ] && [ ! -e "$f" ] && cp "$main/$f" "$f"
@@ -76,12 +77,12 @@ If you only use Claude Code or the Codex app, there is a simpler route. List the
 .env.local
 ```
 
-Both copy the files that match it and that git ignores, when they make a worktree.
+Both copy the files that match it and that git ignores, when they make a worktree. Two exceptions: Claude Code skips the file when a `WorktreeCreate` hook makes the worktree (the hook has to copy them), and Codex documents the copying only for worktrees its app manages, so with `codex exec --worktree` use the hook above.
 
 ## 3. Dependencies and ports
 
 - **Dependencies** live in each folder. Run your install step in every new worktree (the hook above is a good place). pnpm keeps one store and links packages into each folder, which saves disk.
-- **Ports**: two dev servers in two worktrees both want port 3000. Put a different `PORT` in each worktree's `.env.local`.
+- **Ports**: two dev servers in two worktrees both want port 3000. Start each with its own port option, such as `next dev -p 4001` or `vite --port 4001`. Some servers read `PORT` from `.env`, but Next.js doesn't.
 - **Anything outside the folder is still shared**: a local database, a Docker volume, a cache in your home folder. Give each worktree its own database name if the agents run migrations.
 
 ## 4. Merge and clean up
@@ -118,9 +119,9 @@ In the terminal, **Worktrunk** wraps making, switching and merging worktrees in 
 
 ### Which one?
 
-- One agent only: its own flag and a `.worktreeinclude` file.
+- Claude Code only: `claude -w` and a `.worktreeinclude` file.
 - A setup script and ports for every worktree: Conductor on a Mac, Pane anywhere.
-- Codex only: the Codex app's Worktree option or `/worktree`.
+- Codex only: the Codex app's Worktree option, which reads `.worktreeinclude` too.
 - Mac, Windows and Linux under Apache-2.0, with API-key or local models next to the CLI agents, and an app that never deletes a worktree on its own: Trek.
 - Two agents, now, nothing to install: section 1 and a hook.
 

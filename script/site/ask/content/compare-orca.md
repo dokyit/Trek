@@ -11,6 +11,7 @@ licence: "MIT"
 price: "Free"
 date: "2026-12-04"
 checked: "2026-12-04"
+checked_version: "0.4.75"
 title: "Trek vs Orca: open-source apps for parallel coding agents (2026)"
 description: "How Trek and Orca differ in agents, platforms, permissions, worktrees, review and undo. Facts from each product’s own pages, checked 4 December 2026."
 slug: /compare/orca/
