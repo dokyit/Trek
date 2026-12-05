@@ -54,7 +54,7 @@ pub use added_agents::{AddedAgents, Install as AgentInstall, is_added};
 pub use agent_updates::Hold;
 pub use limits::Clock;
 pub use lineage::{LineageRow, ThreadState};
-pub use mcp::{McpCheck, mcp_server_of};
+pub use mcp::{McpCheck, McpSignIn, mcp_server_of};
 pub use media_setup::MediaSetup;
 pub use node_setup::NodeSetup;
 pub use orchestrate::{TaskState, waiting_label};
@@ -105,6 +105,8 @@ pub enum Route {
     Notes,
     /// Study: learning anything with an agent as a tutor (`crate::study`).
     Study,
+    /// A page of Study past its starter: reviewing, a concept map, a book (`crate::study`).
+    StudyPage(StudyPage),
     /// Bots: bots from other platforms and Trek's own (`crate::bots`).
     Bots,
     /// A file open in the in-app editor.
@@ -117,6 +119,18 @@ pub enum Route {
         page: String,
     },
     Onboarding,
+}
+
+/// Study's pages past its starter, each drawn by the Study screen (`crate::study`).
+#[derive(Debug, Clone, PartialEq)]
+pub enum StudyPage {
+    /// Recall practice: the cards due, one at a time (`trek_core::study::review`). `deck`: one
+    /// map's slug, or every map's cards.
+    Review { deck: Option<String> },
+    /// One topic's concept map, drawn as a graph.
+    Map { path: PathBuf },
+    /// A book the tutor wrote, open at its chapter.
+    Book { dir: PathBuf },
 }
 
 /// Spends one reset credit by id (`Workspace::reset_consumer`).
@@ -163,6 +177,8 @@ pub enum SettingsPage {
     Connections,
     /// Trek's own tools: computer use, the Simulator, the Browser, sub-agents.
     Tools,
+    /// The Browser's saved passwords and passkeys (macOS): import, see, edit, export.
+    Passwords,
     Mobile,
     ApiKeys,
     LocalModels,
@@ -188,6 +204,7 @@ impl SettingsPage {
             SettingsPage::Agents => "Agents & Subscriptions",
             SettingsPage::Connections => "Connections",
             SettingsPage::Tools => "Tools",
+            SettingsPage::Passwords => "Passwords & Passkeys",
             SettingsPage::Mobile => "Phone & Machines",
             SettingsPage::ApiKeys => "API Keys",
             SettingsPage::LocalModels => "Local Models",
@@ -2173,6 +2190,11 @@ pub struct Workspace {
     pub key_checks: HashMap<String, Option<trek_agents::KeyCheck>>,
     /// What checking each of the user's MCP servers found, by name (`check_mcp_server`).
     pub mcp_checks: HashMap<String, McpCheck>,
+    /// The sign-in to a remote MCP server that's under way, or why the last one failed, by the
+    /// server's name (`sign_in_mcp_server`).
+    pub mcp_sign_ins: HashMap<String, McpSignIn>,
+    /// The work of each sign-in under way, to give it up.
+    mcp_sign_in_work: HashMap<String, tokio::task::AbortHandle>,
     pub detecting: bool,
     /// The cloud providers the user has a key for, found once (each is a Keychain read, and
     /// `ready_agents` runs while drawing). Forgotten when a key is saved or removed and when the
@@ -2782,6 +2804,8 @@ impl Workspace {
             detect_again: false,
             key_checks: HashMap::new(),
             mcp_checks: HashMap::new(),
+            mcp_sign_ins: HashMap::new(),
+            mcp_sign_in_work: HashMap::new(),
             detecting: false,
             keyed_providers: std::cell::RefCell::new(None),
             importing: false,
@@ -3908,6 +3932,7 @@ impl Workspace {
                     | Route::Basecamp
                     | Route::Notes
                     | Route::Study
+                    | Route::StudyPage(_)
                     | Route::Bots
                     | Route::Page { .. }
                     | Route::Onboarding
@@ -4342,6 +4367,7 @@ impl Workspace {
                 | Route::Basecamp
                 | Route::Notes
                 | Route::Study
+                | Route::StudyPage(_)
                 | Route::Bots
                 | Route::Page { .. }
                 | Route::Settings(_)),
@@ -5772,6 +5798,8 @@ impl Workspace {
         if text.is_empty() && images.is_empty() {
             return;
         }
+        // A card's answer the card marked wrong goes in the learner's question bank.
+        self.study_message_sent(&id, &text);
         // Typed while a secret's card is up, it may be the secret: before anything keeps the
         // words (a command's row, a message held or queued), they go back.
         if typed && self.hold_reply_for_secret(&id, &text, &images, cx) {
@@ -11236,6 +11264,18 @@ impl Workspace {
                 !reserved
             })
             .map(mcp_server_of)
+            .collect()
+    }
+
+    /// The same for a session that starts now: a command with tools switched off goes through
+    /// `trek_mcp` (Trek's tool server as a command, when there is one), which leaves them out.
+    pub(crate) fn session_user_servers(&self, trek_mcp: Option<&str>) -> Vec<McpServer> {
+        self.settings
+            .tools
+            .mcp_servers
+            .iter()
+            .filter(|s| s.enabled && !mcp::is_reserved_server(&s.name))
+            .map(|s| mcp::session_server_of(s, trek_mcp))
             .collect()
     }
 

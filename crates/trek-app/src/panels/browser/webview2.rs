@@ -39,11 +39,13 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
     ICoreWebView2PermissionRequestedEventArgs, ICoreWebView2PermissionRequestedEventArgs3,
     ICoreWebView2PermissionRequestedEventHandler, ICoreWebView2ProcessFailedEventHandler,
     ICoreWebView2ScriptDialogOpeningEventArgs, ICoreWebView2ScriptDialogOpeningEventHandler,
+    ICoreWebView2WebMessageReceivedEventHandler,
 };
 use webview2_com::{
     LaunchingExternalUriSchemeEventHandler, NavigationCompletedEventHandler,
     NavigationStartingEventHandler, PermissionRequestedEventHandler, ProcessFailedEventHandler,
-    ScriptDialogOpeningEventHandler, WindowCloseRequestedEventHandler,
+    ScriptDialogOpeningEventHandler, WebMessageReceivedEventHandler,
+    WindowCloseRequestedEventHandler,
 };
 use windows_61::core::{BOOL, HSTRING, Interface as _, PCWSTR, PWSTR};
 use wry::WebViewExtWindows as _;
@@ -207,10 +209,10 @@ fn text(get: impl FnOnce(*mut PWSTR) -> windows_61::core::Result<()>) -> String 
     }
 }
 
-/// Feed view `wv` (tab `tab`) to the panel: its dialogs, permission requests and links for other
-/// apps (the bar), and its `window.close()`. Called as the view is made: WebView2 reads whether
-/// to draw its own dialogs as each page loads, and a popup's settings must be in place before it's
-/// handed over.
+/// Feed view `wv` (tab `tab`) to the panel: its page's messages (`window.ipc`), its dialogs,
+/// permission requests and links for other apps (the bar), and its `window.close()`. Called as
+/// the view is made: WebView2 reads whether to draw its own dialogs as each page loads, and a
+/// popup's settings must be in place before it's handed over.
 pub fn hook(wv: &wry::WebView, tab: u64, tx: &async_channel::Sender<Msg>) {
     let webview = wv.webview();
     let mut token = 0;
@@ -225,6 +227,7 @@ pub fn hook(wv: &wry::WebView, tab: u64, tx: &async_channel::Sender<Msg>) {
             let _ = settings.SetAreDefaultScriptDialogsEnabled(false);
         }
         let _ = webview.add_PermissionRequested(&permissions(tab, tx.clone()), &mut token);
+        let _ = webview.add_WebMessageReceived(&messages(tab, tx.clone()), &mut token);
         // wry's own handler destroys the view's window; the panel closes its tab.
         let closed = tx.clone();
         let _ = webview.add_WindowCloseRequested(
@@ -247,6 +250,31 @@ pub fn hook(wv: &wry::WebView, tab: u64, tx: &async_channel::Sender<Msg>) {
         let _ = webview.add_NavigationCompleted(&failed_loads(tab, tx.clone()), &mut token);
         let _ = webview.add_ProcessFailed(&crashes(tab, tx.clone()), &mut token);
     }
+}
+
+/// The page's messages (`window.ipc.postMessage`, which wry defines on every page) for the
+/// panel, from the address WebView2 says sent each, as wry's own handler would hand them over
+/// but without ending the app (`page_sender`). One that isn't a string is passed over, as wry
+/// does.
+fn messages(
+    tab: u64,
+    tx: async_channel::Sender<Msg>,
+) -> ICoreWebView2WebMessageReceivedEventHandler {
+    WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
+        let Some(args) = args else { return Ok(()) };
+        let mut body = PWSTR::null();
+        // SAFETY: the event's own arguments, on the view's thread, during the event.
+        if unsafe { args.TryGetWebMessageAsString(&mut body) }.is_err() {
+            return Ok(());
+        }
+        let body = webview2_com::take_pwstr(body);
+        // SAFETY: as above.
+        let source = text(|s| unsafe { args.Source(s) });
+        if let Some(origin) = super::page_sender(&source) {
+            let _ = tx.try_send(Msg::Ipc { tab, origin, body });
+        }
+        Ok(())
+    }))
 }
 
 thread_local! {

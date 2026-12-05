@@ -66,6 +66,11 @@ fn study_opens_from_the_sidebar_and_its_composer_starts_a_session_in_the_study_f
         let (text, _) = first_message(&trek, cx, &id);
         assert!(text.starts_with("Study session (learn)."), "{text}");
         assert!(text.contains(&guide.display().to_string()));
+        // And which session it is, for the `[from: …]` notes on the claims it maps.
+        assert!(
+            text.ends_with(&format!("{}{id}", study::SESSION_HEAD)),
+            "{text}"
+        );
         assert!(!text.contains("Sources I've added"));
         assert!(
             std::fs::read_to_string(guide)
@@ -165,6 +170,10 @@ fn practice_is_a_choice_beside_the_composer() {
         assert_eq!(title.as_deref(), Some("Practice · integration by parts"));
         let (text, _) = first_message(&trek, cx, &id);
         assert!(text.starts_with("Study session (practice)."), "{text}");
+        // It ends with the session's id; what was asked comes just before.
+        let text = text
+            .strip_suffix(&format!("\n\n{}{id}", study::SESSION_HEAD))
+            .expect("ends with the session's id");
         assert!(
             text.ends_with("What I want to practise: integration by parts"),
             "{text}"
@@ -351,7 +360,10 @@ fn a_session_takes_maps_notes_folders_and_pages_and_shows_what_was_asked() {
             course.display()
         )));
         assert!(
-            text.ends_with("Pages to read:\n- https://arxiv.org/abs/1706.03762"),
+            text.ends_with(&format!(
+                "Pages to read:\n- https://arxiv.org/abs/1706.03762\n\n{}{id}",
+                study::SESSION_HEAD
+            )),
             "{text}"
         );
         let intro = study::intro(&text).expect("read back");
@@ -652,9 +664,7 @@ fn live_study_sessions_ask_one_card_a_turn() {
             };
             let topic = match kind {
                 study::Kind::Learn => "the chain rule for derivatives, with the maths",
-                study::Kind::Practice => {
-                    "differentiating with the chain rule, e.g. sin(x^2) and (3x+1)^5"
-                }
+                _ => "differentiating with the chain rule, e.g. sin(x^2) and (3x+1)^5",
             };
             let (agent, model) = (agent.clone(), model.to_string());
             run(async |cx| {
@@ -866,5 +876,321 @@ fn a_question_cards_mic_takes_trek_dictation_into_the_card() {
         assert!(!dictation.mic_open(), "the mic is let go");
         // The words were the card's, not the composer's.
         assert_eq!(trek.composer_text(cx), "");
+    });
+}
+
+/// A map with recall cards, written as a Learn session leaves it.
+fn map_with_cards(dir: &std::path::Path) -> std::path::PathBuf {
+    study::ensure(dir).unwrap();
+    let path = study::map_dir(dir).join("softmax.md");
+    std::fs::write(
+        &path,
+        "# Softmax\n\n## Claims\n- **c1** Softmax makes every weight positive.\n\
+         - **c2** Each row of weights adds up to 1. (needs c1)\n\n\
+         ## Links\n- c1 → c2: positive numbers divided by their sum\n\n\
+         ## Cards\n- **c1** Q: Can a softmax weight be negative? A: No: it exponentiates.\n\
+         - **c2** Q: What does a row of attention weights add up to? A: 1\n",
+    )
+    .unwrap();
+    path
+}
+
+/// Cards on a map are due for review on Study's Today row (in the colour of what needs the
+/// learner); Review shows a card, then its answer, and a rating schedules it in `review.json`.
+#[test]
+fn a_maps_cards_come_up_for_review_and_a_rating_schedules_them() {
+    run(async |cx| {
+        let dir = study::dir();
+        map_with_cards(&dir);
+        let trek = open(cx);
+        trek.update(cx, |ws, cx| ws.navigate(Route::Study, cx));
+        cx.run_until_parked();
+        trek.render(cx);
+        assert!(trek.visible(cx, "study-review-today"));
+        trek.click(cx, "study-review-start");
+        cx.run_until_parked();
+        trek.render(cx);
+        assert!(matches!(
+            trek.read(cx, |ws, _| ws.route.clone()),
+            Route::StudyPage(trek_app::workspace::StudyPage::Review { deck: None })
+        ));
+        assert!(trek.visible(cx, "study-review-card") && trek.visible(cx, "study-show-answer"));
+        trek.click(cx, "study-show-answer");
+        trek.render(cx);
+        assert!(trek.visible(cx, "study-review-answer") && trek.visible(cx, "study-ratings"));
+        // Good.
+        trek.click(cx, ("study-rate", 2usize));
+        cx.run_until_parked();
+        let store = study::review::Store::load(&dir);
+        assert_eq!(store.states.len(), 1, "{:?}", store.states);
+        assert!(store.log.len() == 1 && store.log[0].rating == 3);
+        // The store is Trek's: the study folder's repository leaves it out.
+        let ignore = std::fs::read_to_string(dir.join(".gitignore")).unwrap_or_default();
+        assert!(ignore.contains("review.json"), "{ignore}");
+    });
+}
+
+/// Back on Study's home after Review, the Today row counts what Review left: with every card
+/// rated Easy nothing is waiting, so the row has no Review button. (It once showed the counts
+/// from before Review until Study was left and opened again.)
+#[test]
+fn the_home_counts_what_review_left_on_coming_back() {
+    run(async |cx| {
+        let dir = study::dir();
+        map_with_cards(&dir);
+        let trek = open(cx);
+        trek.update(cx, |ws, cx| ws.navigate(Route::Study, cx));
+        cx.run_until_parked();
+        trek.render(cx);
+        assert!(trek.visible(cx, "study-review-start"), "two new cards wait");
+        trek.click(cx, "study-review-start");
+        cx.run_until_parked();
+        trek.render(cx);
+        for _ in 0..2 {
+            trek.click(cx, "study-show-answer");
+            trek.render(cx);
+            // Easy: a new card goes days ahead, so it isn't waiting today.
+            trek.click(cx, ("study-rate", 3usize));
+            cx.run_until_parked();
+            trek.render(cx);
+        }
+        assert_eq!(study::review::Store::load(&dir).states.len(), 2);
+        trek.update(cx, |ws, cx| ws.navigate(Route::Study, cx));
+        cx.run_until_parked();
+        trek.render(cx);
+        assert!(
+            trek.visible(cx, "study-review-today"),
+            "the row stays, saying all done"
+        );
+        assert!(
+            !trek.visible(cx, "study-review-start"),
+            "nothing is waiting after Review, so the home offers none"
+        );
+    });
+}
+
+/// A map's card opens the map drawn as a trail of its ideas; an idea opens with what it rests
+/// on and its recall cards.
+#[test]
+fn a_map_opens_as_a_picture_of_its_ideas() {
+    run(async |cx| {
+        let dir = study::dir();
+        let path = map_with_cards(&dir);
+        let trek = open(cx);
+        trek.update(cx, |ws, cx| ws.navigate(Route::Study, cx));
+        cx.run_until_parked();
+        trek.render(cx);
+        assert!(trek.visible(cx, "study-map-thumb-0"));
+        trek.click(cx, "study-map-0");
+        cx.run_until_parked();
+        trek.render(cx);
+        assert_eq!(
+            trek.read(cx, |ws, _| ws.route.clone()),
+            Route::StudyPage(trek_app::workspace::StudyPage::Map { path })
+        );
+        assert!(trek.visible(cx, "study-map-trail") && trek.visible(cx, ("study-claim", 1usize)));
+        assert!(!trek.visible(cx, "study-claim-detail"));
+        trek.click(cx, ("study-claim", 1usize));
+        trek.render(cx);
+        assert!(trek.visible(cx, "study-claim-detail"));
+        // Tick an idea, and Practise works on just it.
+        trek.click(cx, ("study-pick-claim", 0usize));
+        trek.click(cx, "study-map-page-practice");
+        trek.render(cx);
+        let Route::Thread(id) = trek.read(cx, |ws, _| ws.route.clone()) else {
+            panic!("a practice session opened");
+        };
+        let title = trek.read(cx, |ws, _| ws.thread(&id).map(|t| t.title.clone()));
+        assert_eq!(title.as_deref(), Some("Practice · Softmax (c1)"));
+    });
+}
+
+/// A book the tutor wrote reads in Trek: its chapters, the open one, and a tick once it's read.
+#[test]
+fn a_book_reads_chapter_by_chapter_and_keeps_the_place() {
+    run(async |cx| {
+        let dir = study::dir();
+        study::ensure(&dir).unwrap();
+        let book = dir.join("books").join("linear-algebra");
+        std::fs::create_dir_all(&book).unwrap();
+        std::fs::write(
+            book.join("book.md"),
+            "# Linear algebra\n\nFrom vectors to eigenvalues.\n\n## Chapters\n\
+             1. [Vectors](01-vectors.md)\n2. [Matrices](02-matrices.md)\n",
+        )
+        .unwrap();
+        std::fs::write(
+            book.join("01-vectors.md"),
+            "# Vectors\n\nAn arrow.\n\n```trek-cards\n[{\"q\": \"A vector?\", \"a\": \"An arrow\"}]\n```\n",
+        )
+        .unwrap();
+        std::fs::write(book.join("02-matrices.md"), "# Matrices\n\nA grid.\n").unwrap();
+        let trek = open(cx);
+        trek.update(cx, |ws, cx| ws.navigate(Route::Study, cx));
+        cx.run_until_parked();
+        trek.render(cx);
+        trek.click(cx, ("study-tab", 3usize));
+        trek.render(cx);
+        trek.click(cx, ("study-book-card", 0usize));
+        cx.run_until_parked();
+        trek.render(cx);
+        assert!(trek.visible(cx, "study-book-chapters") && trek.visible(cx, "study-book-page"));
+        trek.click(cx, "study-book-done");
+        cx.run_until_parked();
+        let b = study::books::read(&book).unwrap();
+        assert!(b.chapters[0].read && !b.chapters[1].read);
+        // It went on to the next chapter, and remembers it.
+        assert_eq!(study::books::last(&book).as_deref(), Some("02-matrices.md"));
+    });
+}
+
+/// An answer in a session can be kept in the notebook, which Study lists.
+#[test]
+fn an_answer_saved_to_the_notebook_is_listed_on_study() {
+    run(async |cx| {
+        let trek = open(cx);
+        trek.update(cx, |ws, cx| ws.navigate(Route::Study, cx));
+        trek.type_text(cx, "eigenvalues");
+        trek.press(cx, "enter");
+        trek.render(cx);
+        let Route::Thread(id) = trek.read(cx, |ws, _| ws.route.clone()) else {
+            panic!("a session opened");
+        };
+        trek.update(cx, |ws, cx| {
+            ws.save_to_notebook(&id, "## Eigenvalues\nThey scale their vectors.", cx)
+        });
+        let entries = study::notebook::entries(&study::dir());
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].title, "Eigenvalues");
+        assert_eq!(entries[0].thread.as_deref(), Some(id.as_str()));
+        trek.update(cx, |ws, cx| ws.navigate(Route::Study, cx));
+        cx.run_until_parked();
+        trek.render(cx);
+        trek.click(cx, ("study-tab", 2usize));
+        trek.render(cx);
+        assert!(trek.visible(cx, ("study-entry", 0usize)));
+    });
+}
+
+/// A card's answer the card graded wrong goes in the question bank, to come back in Review.
+#[test]
+fn a_wrong_keyed_answer_is_kept_to_retry() {
+    run(async |cx| {
+        let trek = open(cx);
+        trek.update(cx, |ws, cx| ws.navigate(Route::Study, cx));
+        trek.type_text(cx, "softmax");
+        trek.press(cx, "enter");
+        trek.render(cx);
+        let Route::Thread(id) = trek.read(cx, |ws, _| ws.route.clone()) else {
+            panic!("a session opened");
+        };
+        let question = "```trek-study\n{\"kind\": \"quiz\", \"step\": \"Quiz · 1 of 3\", \
+             \"prompt\": \"Can a softmax weight be negative?\", \"options\": [\"Yes\", \"No\"], \
+             \"answer\": \"B\", \"explanation\": \"It exponentiates.\"}\n```";
+        trek.update(cx, |ws, cx| {
+            ws.live
+                .entry(id.clone())
+                .or_default()
+                .items
+                .push(Item::Assistant {
+                    text: question.into(),
+                });
+            cx.notify();
+        });
+        trek.update(cx, |ws, cx| {
+            ws.send_to(
+                &id,
+                "Quiz · 1 of 3\nAnswer: A\nResult: wrong (key: B)\nConfidence: Sure\nWorking: (none)".into(),
+                vec![],
+                cx,
+            )
+        });
+        let bank = study::review::bank(&study::dir());
+        assert_eq!(bank.len(), 1, "{bank:?}");
+        assert_eq!(bank[0].thread, id);
+    });
+}
+
+/// The plan board takes a task typed under To do, kept in `tasks.md`.
+#[test]
+fn a_task_typed_on_the_plan_goes_in_the_study_folder() {
+    run(async |cx| {
+        let trek = open(cx);
+        trek.update(cx, |ws, cx| ws.navigate(Route::Study, cx));
+        cx.run_until_parked();
+        trek.render(cx);
+        // The first time, the tabs wait for a first session or map.
+        study::ensure(&study::dir()).unwrap();
+        map_with_cards(&study::dir());
+        trek.update(cx, |ws, cx| ws.navigate(Route::Basecamp, cx));
+        trek.update(cx, |ws, cx| ws.navigate(Route::Study, cx));
+        cx.run_until_parked();
+        trek.render(cx);
+        trek.click(cx, ("study-tab", 4usize));
+        trek.render(cx);
+        assert!(trek.visible(cx, "study-plan") && trek.visible(cx, "study-calendar"));
+        trek.click(cx, "study-plan-add");
+        trek.type_text(cx, "Past paper 2024");
+        trek.press(cx, "enter");
+        cx.run_until_parked();
+        let board = study::tasks::board(&study::dir());
+        assert!(
+            board.iter().any(|t| t.text == "Past paper 2024"),
+            "{board:?}"
+        );
+    });
+}
+
+/// A second learner has a study folder of their own; switching makes it the one sessions use.
+#[test]
+fn each_learner_studies_in_a_folder_of_their_own() {
+    run(async |cx| {
+        let root = study::root();
+        let first = study::dir();
+        assert_eq!(first, root);
+        let sam = study::learners::add(&root, "Sam").unwrap();
+        study::learners::set_active(&root, sam.slug.as_deref()).unwrap();
+        assert_eq!(study::dir(), sam.dir);
+        let trek = open(cx);
+        trek.update(cx, |ws, cx| ws.navigate(Route::Study, cx));
+        trek.type_text(cx, "fractions");
+        trek.press(cx, "enter");
+        trek.render(cx);
+        let Route::Thread(id) = trek.read(cx, |ws, _| ws.route.clone()) else {
+            panic!("a session opened");
+        };
+        let t = trek.read(cx, |ws, _| ws.thread(&id).cloned()).unwrap();
+        assert_eq!(t.cwd.as_deref(), Some(sam.dir.as_path()));
+        // Still a study session: its composer is the session's.
+        assert!(trek.read(cx, |ws, _| ws.is_study_session_in(&Scope::Main)));
+        // The first learner's repository leaves the other learners out.
+        let ignore = std::fs::read_to_string(root.join(".gitignore")).unwrap_or_default();
+        assert!(ignore.contains("learners/"), "{ignore}");
+    });
+}
+
+/// A quiz's options ride in its first message.
+#[test]
+fn a_quiz_says_how_it_is_set_up() {
+    run(async |cx| {
+        let trek = open(cx);
+        trek.update(cx, |ws, cx| ws.navigate(Route::Study, cx));
+        trek.render(cx);
+        trek.click(cx, ("study-kind", 2usize));
+        assert_eq!(trek.read(cx, |ws, _| ws.study.kind), study::Kind::Quiz);
+        trek.render(cx);
+        assert!(trek.visible(cx, "study-options") && trek.visible(cx, "study-opt-mimic"));
+        trek.click(cx, "study-opt-mimic");
+        trek.type_text(cx, "thermodynamics");
+        trek.press(cx, "enter");
+        trek.render(cx);
+        let Route::Thread(id) = trek.read(cx, |ws, _| ws.route.clone()) else {
+            panic!("a session opened");
+        };
+        let (text, _) = first_message(&trek, cx, &id);
+        assert!(text.starts_with("Study session (quiz)."), "{text}");
+        assert!(text.contains("Options: "), "{text}");
+        let title = trek.read(cx, |ws, _| ws.thread(&id).map(|t| t.title.clone()));
+        assert_eq!(title.as_deref(), Some("Quiz · thermodynamics"));
     });
 }

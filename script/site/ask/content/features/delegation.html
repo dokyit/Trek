@@ -1,0 +1,56 @@
+{"slug": "delegation", "order": 5, "date": "2026-12-04", "title": "Ask Codex or another agent for a second opinion · Trek features", "h1": "Get a second opinion from another coding agent", "link": "Delegation between agents", "description": "In Trek, Claude Code or another agent can ask Codex or other models for a second opinion before it acts, or hand a scoped task to a sub-agent.", "lede": "Yes. In Trek, Claude Code can ask Codex, or another agent or model you have set up, for a read-only review before it changes anything, then decide what to do. It can also hand a scoped task to a sub-agent, or start a thread of your own for longer work. Without Trek, Claude Code can run codex exec, which is read-only by default, or use OpenAI’s Codex plugin, whose review commands check changes Claude has already made.", "question": "Can Claude Code ask Codex for a second opinion before it changes my code?", "keywords": ["Claude Code and Codex together", "coding agent second opinion", "multi-agent code review", "sub-agents across models", "delegate coding tasks between agents"], "faq": [["What does the thread’s agent get back from the one it asks?", "Its last message, after any plan it offered. Trek tells each one that only its last message goes back, so it puts its findings first, then recommendations with file paths."], ["What if the agent it asks has used up its usage limit?", "Trek doesn’t start it, and tells the thread’s agent which limit is used up and to pick another agent."], ["Can Gemini CLI be consulted?", "Not when it is signed in with a personal Google account, because its terms rule out using that sign-in through third-party tools. You can still use it in a thread yourself, and a Gemini model on an API key can be consulted."]], "sources": [["Consult and sub-agent limits (crates/trek-core/src/orchestrate.rs)", "https://github.com/dokyit/Trek/blob/main/crates/trek-core/src/orchestrate.rs"], ["The trek-orchestrate tools (crates/trek-ipc/src/lib.rs)", "https://github.com/dokyit/Trek/blob/main/crates/trek-ipc/src/lib.rs"], ["The personal Google plan rule (crates/trek-core/src/google.rs)", "https://github.com/dokyit/Trek/blob/main/crates/trek-core/src/google.rs"], ["Advice is read-only, and usage limits (crates/trek-app/src/workspace/orchestrate.rs)", "https://github.com/dokyit/Trek/blob/main/crates/trek-app/src/workspace/orchestrate.rs"], ["Codex plugin for Claude Code", "https://github.com/openai/codex-plugin-cc"], ["Antigravity terms, section 6", "https://antigravity.google/terms/"], ["Gemini CLI terms and privacy", "https://geminicli.com/docs/resources/tos-privacy/"], ["Create custom subagents, Claude Code docs", "https://code.claude.com/docs/en/sub-agents"], ["Non-interactive mode, Codex docs", "https://learn.chatgpt.com/docs/non-interactive-mode"], ["What sub-agents see (crates/trek-mcp/src/orchestrate.rs)", "https://github.com/dokyit/Trek/blob/main/crates/trek-mcp/src/orchestrate.rs"], ["Thread and handoff limits (crates/trek-core/src/lineage.rs)", "https://github.com/dokyit/Trek/blob/main/crates/trek-core/src/lineage.rs"], ["Google sign-in is never read (crates/trek-core/src/google.rs)", "https://github.com/dokyit/Trek/blob/main/crates/trek-core/src/google.rs"]], "related": ["/guides/claude-code-and-codex-side-by-side/", "/features/inbox/", "/features/worktrees/", "/compare/codex-app/"], "modified": "2026-12-04"}
+<h2 id="ask-another-agent-before-it-changes-code">Ask another agent before it changes code</h2>
+<p>The composer has a Consult button. Its menu lists the models you can ask, each with its reasoning effort, then two settings: how they work together, and what happens after.</p>
+<h3>How they work together</h3>
+<ul>
+<li>Advise: they review and suggest, and the thread’s agent decides.</li>
+<li>Discuss: the thread’s agent and the models it asks go back and forth until they agree, for three rounds at most.</li>
+<li>Arena: the thread’s agent sets out the problem, two to four models each draft a design on their own, another model judges them without knowing whose is whose, and the thread’s agent builds on the best.</li>
+</ul>
+<h3>What happens after</h3>
+<ul>
+<li>Then implement: the thread’s own agent makes the change.</li>
+<li>Just report: it stops and tells you, without changing files.</li>
+</ul>
+<p>Pin the choice to keep it for every message. You can also type it, as in <code>/consult sol high, opus max: your message</code>, with each model and its effort before the colon.</p>
+<p>Trek tells the thread’s agent to ask them read-only. An advising sub-agent runs at Supervised, which asks before every edit and command, and Trek declines each of those requests on the spot. A plan it offers becomes its advice.</p>
+<p>The agent it asks sees only the brief the thread’s agent writes, not your conversation. It reads the files itself, in the same folder. A thread on an API key or a local model can’t start a consult, because those models can’t use Trek’s tools, but they can be asked.</p>
+<h3>Without Trek, the Codex plugin or codex exec</h3>
+<p>OpenAI’s <a href="https://github.com/openai/codex-plugin-cc#what-you-get">Codex plugin for Claude Code</a> runs Codex from a Claude Code session, according to its README on 4 December 2026. <code>/codex:review</code> and <code>/codex:adversarial-review</code> are read-only Codex reviews of changes Claude has already made, and <code>/codex:rescue</code> hands Codex a task. An optional review gate runs a Codex review each time Claude stops, and the README warns that it can drain usage limits quickly. The plugin <a href="https://github.com/openai/codex-plugin-cc#requirements">needs</a> a ChatGPT plan, Free included, or an OpenAI API key.</p>
+<p>With no plugin, Claude Code can run <code>codex exec</code> from its shell, which <a href="https://learn.chatgpt.com/docs/non-interactive-mode">runs read-only</a> by default. <a href="/guides/claude-code-and-codex-side-by-side/#have-codex-review-claude-codes-plan">The side-by-side guide</a> shows the commands.</p>
+
+<h2 id="sub-agents">Sub-agents</h2>
+<p>Claude Code has <a href="https://code.claude.com/docs/en/sub-agents">subagents</a> of its own. Each runs in its own context window with its own prompt and tools, on the Claude model you set for it. In Trek, an agent can hand a task to another agent or model, Codex included, through Trek’s <code>delegate_task</code> tool. The sub-agent is a thread of its own that runs in the same folder, worktree included. It shows as a row in the parent’s transcript, with its agent’s logo, its state and a clock. Open it to follow along, or stop it.</p>
+<!--pic:subagents|A thread that sent two sub-agents ahead. Both are running.-->
+<ul>
+<li>To advise, a sub-agent is read-only.</li>
+<li>To implement, it changes files and asks for approval the way its parent thread does.</li>
+<li>When it needs your approval, the parent shows Sub-agent “name” is asking with Open it, and the Inbox row says Sub-agent needs you.</li>
+</ul>
+
+<h2 id="threads-of-your-own-and-handoff">Threads of your own, and handoff</h2>
+<p>For longer work, an agent can start a thread of your own in the sidebar with <code>start_thread</code>: in this project, in another project Trek knows, or in a new git worktree. It can follow and steer the threads it started. When one finishes while you’re elsewhere, Trek says so, with Open thread.</p>
+<p>When its context runs low, an agent can hand off: it writes a short brief, and Trek starts a fresh thread in the same folder with that brief as its first message. Both threads link to each other.</p>
+
+<h2 id="limits">Limits</h2>
+<div class="table">
+<table>
+<thead><tr><th scope="col">What</th><th scope="col">Limit</th></tr></thead>
+<tbody>
+<tr><th scope="row">Sub-agents running at once, per thread</th><td>4</td></tr>
+<tr><th scope="row">Sub-agents per message you send</th><td>12</td></tr>
+<tr><th scope="row">Sub-agents of sub-agents</th><td>One level, then no more</td></tr>
+<tr><th scope="row">Threads an agent started, working at once</th><td>8</td></tr>
+<tr><th scope="row">Threads an agent may start per message you send</th><td>16</td></tr>
+<tr><th scope="row">Handoffs in a row with no message from you</th><td>3</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2 id="who-can-be-asked">Who can be asked</h2>
+<p>Any agent and model you have set up in Trek, which means Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and other ACP agents, and API and local models. Each runs on your own sign-in or key, so its answer counts against that agent’s plan or that key’s usage.</p>
+<p>Google’s agents on a personal Google plan are the exception. These are Gemini CLI signed in with a Google account, and Antigravity CLI, and they run only in threads you drive yourself. <a href="https://geminicli.com/docs/resources/tos-privacy/">Gemini CLI’s terms</a> say that using its Google sign-in through third-party tools breaks them. In a thread you drive, Trek runs Google’s own CLI through its ACP mode, which signs in itself, and Trek never reads the token. <a href="https://antigravity.google/terms/">Antigravity’s terms</a>, read on 4 December 2026, allow calling the unmodified CLI as a subagent, but Trek still treats both the same. It leaves them out of Consult and refuses to delegate to them.</p>
+
+<h2 id="the-tools">The tools, and turning them off</h2>
+<p>All of this comes from one MCP server Trek gives each session, <code>trek-orchestrate</code>. Its tools include <code>list_models</code>, <code>delegate_task</code>, <code>task_status</code>, <code>task_result</code>, <code>cancel_task</code>, <code>start_thread</code>, <code>send_to_thread</code>, <code>read_thread</code> and <code>handoff</code>.</p>
+<p>Turn off Sub-agent tools in Settings › Tools &amp; MCP › Sub-agents, and agents can no longer start others. Consult is off then too.</p>

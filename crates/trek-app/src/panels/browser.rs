@@ -40,6 +40,8 @@ mod asks;
 mod file_gate;
 #[cfg(target_os = "macos")]
 mod passkeys;
+#[cfg(target_os = "macos")]
+mod passwords;
 mod prompts;
 mod suspend;
 #[cfg(target_os = "macos")]
@@ -366,11 +368,30 @@ fn from_view(url: String) -> String {
     }
 }
 
+/// The address a page's message (`window.ipc`) came from, as the panel reads it (wry's
+/// `request.uri()`), or `None` when it isn't an http URI. wry's own handler unwraps it on
+/// Windows and Linux, and a page with no such address (a file of this computer's, `file:///…`,
+/// or a `data:` page) ended the app by posting; there the panel reads the messages itself
+/// (`webview2::hook`, `webkitgtk::hook`) and passes such a page's over, as wry does on macOS.
+#[cfg(any(test, not(target_os = "macos")))]
+fn page_sender(address: &str) -> Option<String> {
+    address
+        .parse::<wry::http::Uri>()
+        .ok()
+        .map(|uri| uri.to_string())
+}
+
 /// Native WKWebView controls wry doesn't wrap.
 #[cfg(target_os = "macos")]
 mod native {
     use wry::WebViewExtMacOS as _;
 
+    /// The address the view holds, or `None` while it has none yet (a popup WebKit made before
+    /// its first load commits): wry's own `url()` unwraps WebKit's nil there, which ends the app.
+    pub fn address(wv: &wry::WebView) -> Option<String> {
+        let url = unsafe { wv.webview().URL() }?;
+        Some(url.absoluteString()?.to_string())
+    }
     pub fn can_go_back(wv: &wry::WebView) -> bool {
         unsafe { wv.webview().canGoBack() }
     }
@@ -550,6 +571,11 @@ mod native {
 #[cfg(windows)]
 mod native {
     use super::Msg;
+
+    /// The address the view holds (WebView2's `Source`).
+    pub fn address(wv: &wry::WebView) -> Option<String> {
+        wv.url().ok()
+    }
     use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG;
     use webview2_com::{
         CallDevToolsProtocolMethodCompletedHandler, CapturePreviewCompletedHandler,
@@ -836,6 +862,10 @@ mod native {
 
 #[cfg(not(any(target_os = "macos", windows)))]
 mod native {
+    /// The address the view holds (WebKitGTK's `uri`, empty before it has one).
+    pub fn address(wv: &wry::WebView) -> Option<String> {
+        wv.url().ok().filter(|u| !u.is_empty())
+    }
     pub fn can_go_back(_: &wry::WebView) -> bool {
         true
     }
@@ -922,7 +952,12 @@ enum Msg {
         origin: String,
         body: String,
     },
-    NewWindow(String),
+    /// A new tab for `url`: a page's `window.open` on Linux and a ⌘- or middle-click on macOS
+    /// (`from`: the page's tab), an extension's new tab on macOS.
+    NewWindow {
+        from: Option<u64>,
+        url: String,
+    },
     /// A page opened tab `id` (`window.open`, `target=_blank`) with `opener` as its
     /// `window.opener`; its view waits in `POPUPS`. `size`: what the page asked for, which makes
     /// it a sheet over its opener.
@@ -977,6 +1012,14 @@ enum Msg {
         origin: trek_passkeys::Origin,
         main_frame: bool,
         body: String,
+    },
+    /// The top frame of tab `tab`'s page, at `origin` by WebKit's account, said something about
+    /// its sign-in fields or what the user sent (`passwords.rs`). `body` may hold a password.
+    #[cfg(target_os = "macos")]
+    Password {
+        tab: u64,
+        origin: String,
+        body: zeroize::Zeroizing<String>,
     },
     /// A download started (`path`: where it's saved), or ended.
     Download {
@@ -1335,6 +1378,9 @@ pub struct BrowserPanel {
     picking: bool,
     /// Asks the picker what the user picked, while `picking` (`watch_pick`).
     pick_watch: Option<Task<()>>,
+    /// What the picker last answered Trek (`waiting`, `pick`, `cancel`, `gone`), with ` (page)`
+    /// when it ran in the page's own world: the capture build's `browser expect heard:`.
+    pick_heard: Option<String>,
     capturing: bool,
     #[cfg(windows)]
     captures: Captures,
@@ -1356,6 +1402,10 @@ pub struct BrowserPanel {
     /// tab's.
     #[cfg(target_os = "macos")]
     passkeys: Vec<passkeys::PasskeyAsk>,
+    /// What tabs' pages said about their sign-in fields, and the saved-password bar
+    /// (`passwords.rs`).
+    #[cfg(target_os = "macos")]
+    passwords: passwords::State,
     /// The page area, as last laid out (a popup's sheet is sized to fit it).
     area: Rc<std::cell::Cell<Bounds<Pixels>>>,
     /// Downloads under way: where each is saved and the tab that started it, by its URL (the
@@ -1399,6 +1449,13 @@ pub struct BrowserPanel {
 #[cfg(target_os = "macos")]
 pub fn set_passkeys(on: bool) {
     passkeys::set_enabled(on);
+}
+
+/// Saved passwords in the Browser on or off (Settings › Passwords & Passkeys), for tabs opened
+/// from now on.
+#[cfg(target_os = "macos")]
+pub fn set_passwords(on: bool) {
+    passwords::set_enabled(on);
 }
 
 /// Open `url` in Safari, for a site that won't work in an embedded view (one that wants a
@@ -2158,6 +2215,7 @@ impl BrowserPanel {
             adblock_reload: false,
             picking: false,
             pick_watch: None,
+            pick_heard: None,
             capturing: false,
             #[cfg(windows)]
             captures: Captures::default(),
@@ -2180,6 +2238,8 @@ impl BrowserPanel {
             prompt: None,
             #[cfg(target_os = "macos")]
             passkeys: Vec::new(),
+            #[cfg(target_os = "macos")]
+            passwords: Default::default(),
             area: Rc::default(),
             downloads: HashMap::new(),
             waiting: vec![],
@@ -2242,7 +2302,7 @@ impl BrowserPanel {
                 self.tabs.iter().map(|t| (t.id, t.view.read(cx).raw())),
                 self.active,
                 move |url| {
-                    let _ = tx.try_send(Msg::NewWindow(url));
+                    let _ = tx.try_send(Msg::NewWindow { from: None, url });
                 },
             );
         }
@@ -2274,6 +2334,34 @@ impl BrowserPanel {
         self.tabs.iter().find(|t| t.id == self.active)
     }
 
+    /// Whether the page in front holds a password Trek filled in (`passwords.rs`): an agent's
+    /// script there asks the user every time.
+    fn filled_password_in_front(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        {
+            self.password_filled(self.active)
+        }
+        #[cfg(not(target_os = "macos"))]
+        false
+    }
+
+    /// An agent is about to run a script in tab `tab` (`passwords.rs`: no fill there until a
+    /// reload).
+    fn agent_script_mark(&mut self, tab: u64, cx: &mut Context<Self>) {
+        #[cfg(target_os = "macos")]
+        self.password_agent_script(tab, cx);
+        #[cfg(not(target_os = "macos"))]
+        let _ = (tab, cx);
+    }
+
+    /// An agent tool's answer with every password Trek filled in taken out.
+    fn redact_filled(&self, result: &mut Result<serde_json::Value, String>) {
+        #[cfg(target_os = "macos")]
+        self.password_redact(result);
+        #[cfg(not(target_os = "macos"))]
+        let _ = result;
+    }
+
     fn tab_mut(&mut self, id: u64) -> Option<&mut Tab> {
         self.tabs.iter_mut().find(|t| t.id == id)
     }
@@ -2303,7 +2391,7 @@ impl BrowserPanel {
         let (is_popup, popup_vars) = (popup.is_some(), vars.clone());
         let built = {
             let handle = parent;
-            let (t1, t2, t3, t4) = (tx.clone(), tx.clone(), tx.clone(), tx.clone());
+            let (t2, t3, t4) = (tx.clone(), tx.clone(), tx.clone());
             #[cfg(windows)]
             let mut context = wry::WebContext::new(Some(webview_data_dir()));
             // A new view mustn't take the keys from Trek (WebView2 focuses it by default): it gets
@@ -2445,8 +2533,12 @@ impl BrowserPanel {
             } else {
                 builder
             };
-            let builder = builder
-                .with_ipc_handler(move |request| {
+            // The page's messages: wry's handler on macOS; on Windows and Linux the panel reads
+            // them itself (`page_sender`).
+            #[cfg(not(any(windows, target_os = "linux")))]
+            let builder = {
+                let t1 = tx.clone();
+                builder.with_ipc_handler(move |request| {
                     let origin = request.uri().to_string();
                     let _ = t1.try_send(Msg::Ipc {
                         tab: id,
@@ -2454,6 +2546,8 @@ impl BrowserPanel {
                         body: request.into_body(),
                     });
                 })
+            };
+            let builder = builder
                 .with_document_title_changed_handler(move |title| {
                     let _ = t2.try_send(Msg::Title(id, title));
                 })
@@ -2475,7 +2569,10 @@ impl BrowserPanel {
             });
             #[cfg(not(windows))]
             let builder = builder.with_new_window_req_handler(move |url, _| {
-                let _ = t4.try_send(Msg::NewWindow(url));
+                let _ = t4.try_send(Msg::NewWindow {
+                    from: Some(id),
+                    url,
+                });
                 wry::NewWindowResponse::Deny
             });
             builder
@@ -2508,6 +2605,7 @@ impl BrowserPanel {
             };
             // Before the first page: its scripts run at each document's start.
             passkeys::install(&built, id, tx.clone());
+            passwords::install(&built, id, tx.clone());
             browser_adblock::page::install(&built, id);
             webkit::hook(&built, id, tx, Some(make));
             if !is_popup {
@@ -2659,7 +2757,11 @@ impl BrowserPanel {
         let dark = self.wants_dark(cx);
         // The view, and the popups its pages open, answer passkeys as the setting says now.
         #[cfg(target_os = "macos")]
-        passkeys::set_enabled(!self.workspace.read(cx).settings.browser.passkeys_off);
+        {
+            let browser = &self.workspace.read(cx).settings.browser;
+            passkeys::set_enabled(!browser.passkeys_off);
+            passwords::set_enabled(!browser.passwords_off);
+        }
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
             let built = Self::build_view(id, &url, dark, &parent, tx, vars, None, history);
             let _ = this.update_in(cx, |this, window, cx| match built {
@@ -2885,6 +2987,7 @@ impl BrowserPanel {
         #[cfg(target_os = "macos")]
         {
             self.passkeys_gone(id, cx);
+            self.passwords_gone(id, true, cx);
             webkit::unhook(id);
             browser_adblock::page::remove(id);
         }
@@ -3300,6 +3403,7 @@ impl BrowserPanel {
                 #[cfg(target_os = "macos")]
                 if !finished {
                     self.passkeys_gone(id, cx);
+                    self.passwords_gone(id, false, cx);
                 }
                 if finished {
                     self.force_dark_page(id, cx);
@@ -3309,12 +3413,15 @@ impl BrowserPanel {
                 self.sync_views(cx);
                 self.tabs_changed(cx);
             }
-            Msg::NewWindow(url) => {
+            Msg::NewWindow { from, url } => {
                 let url = from_view(url);
                 // A page opening a file in a tab of its own (Linux's `window.open`, which wry
-                // hands over to be loaded here): the user is asked, as for its own tab.
+                // hands over to be loaded here): the user is asked, as for its own tab, in the
+                // tab of the page that asked (it may be behind another), on that page's site.
                 if file_gate::is_file(&url) {
-                    let tab = self.active;
+                    let tab = from
+                        .filter(|t| self.tabs.iter().any(|tab| tab.id == *t))
+                        .unwrap_or(self.active);
                     self.handle(Msg::LocalFile { tab, url }, window, cx);
                 } else if !url.is_empty() && url != "about:blank" {
                     self.new_tab(&url, window, cx);
@@ -3467,7 +3574,10 @@ impl BrowserPanel {
                 // on its way (Touch ID up) reaches nobody, so a passkey being made must not take
                 // an older one's place.
                 #[cfg(target_os = "macos")]
-                self.passkeys_gone(id, cx);
+                {
+                    self.passkeys_gone(id, cx);
+                    self.passwords_gone(id, false, cx);
+                }
                 let Some(tab) = self.tab_mut(id) else { return };
                 let again = tab
                     .crashed
@@ -3535,6 +3645,8 @@ impl BrowserPanel {
                 main_frame,
                 body,
             } => self.passkey_message(tab, id, origin, main_frame, body, cx),
+            #[cfg(target_os = "macos")]
+            Msg::Password { tab, origin, body } => self.password_message(tab, origin, body, cx),
             Msg::Drawn { tab: id, dark } => {
                 let Some(tab) = self.tab_mut(id) else { return };
                 if dark.is_some() && dark != tab.dark && tab.scheme_reloads > 0 {
@@ -3635,7 +3747,7 @@ impl BrowserPanel {
                 // any address: it counts only for the origin the view is on and the message came from.
                 let actual = self
                     .tab_mut(id)
-                    .and_then(|t| t.view.read(cx).raw().url().ok())
+                    .and_then(|t| native::address(t.view.read(cx).raw()))
                     .map(from_view);
                 let url = str_of("url");
                 if let Some(tab) = self.tab_mut(id) {
@@ -3722,11 +3834,7 @@ impl BrowserPanel {
                 let Some(tab) = this.tab_mut(id) else { return };
                 let raw = tab.view.read(cx).raw();
                 // Only hand the list to Trek's own page, never to a site the tab has since moved to.
-                if raw
-                    .url()
-                    .map(|u| from_view(u).starts_with("trek://"))
-                    .unwrap_or(false)
-                {
+                if native::address(raw).is_some_and(|u| from_view(u).starts_with("trek://")) {
                     let _ = raw.evaluate_script(&format!(
                         "window.__trekServers && window.__trekServers({json});"
                     ));
@@ -3782,6 +3890,7 @@ impl BrowserPanel {
             .map(|t| t.id)
         {
             self.picking = true;
+            self.pick_heard = None;
             // Windows' fallback when Trek's world can't be made runs the picker in the page's:
             // then the page could write its answer, and none is taken (`picked`).
             let untrusted = Rc::new(std::cell::Cell::new(false));
@@ -3868,7 +3977,13 @@ impl BrowserPanel {
         let Ok(msg) = agent_core::answer(answer) else {
             return false;
         };
-        match msg["t"].as_str().unwrap_or_default() {
+        let heard = msg["t"].as_str().unwrap_or_default();
+        self.pick_heard = Some(if untrusted {
+            format!("{heard} (page)")
+        } else {
+            heard.to_string()
+        });
+        match heard {
             "pick" => {
                 self.picking = false;
                 if untrusted {
@@ -3884,11 +3999,7 @@ impl BrowserPanel {
                         .iter()
                         .find(|t| t.id == id)
                         .map(|t| {
-                            t.view
-                                .read(cx)
-                                .raw()
-                                .url()
-                                .ok()
+                            native::address(t.view.read(cx).raw())
                                 .map(from_view)
                                 .unwrap_or_else(|| t.page.url.clone())
                         })
@@ -4112,11 +4223,7 @@ impl BrowserPanel {
         *self.page_vars.borrow_mut() = vars.clone();
         for tab in &self.tabs {
             let raw = tab.view.read(cx).raw();
-            if raw
-                .url()
-                .map(|u| from_view(u).starts_with("trek://"))
-                .unwrap_or(false)
-            {
+            if native::address(raw).is_some_and(|u| from_view(u).starts_with("trek://")) {
                 let _ = raw.evaluate_script(&format!(
                     "document.documentElement.style.cssText = {};",
                     serde_json::Value::String(vars.clone())
@@ -4978,19 +5085,20 @@ impl BrowserPanel {
                     },
                 ))
             })
-            // Trek's own passkeys (macOS): the list, and the switch, are in Settings.
+            // Trek's own passwords and passkeys (macOS): the lists, import and the switches are
+            // in Settings.
             .when(cfg!(target_os = "macos"), |el| {
                 el.child(row(
                     "browser-passkeys",
-                    Icon::new(Lucide::Key),
-                    "Passkeys…",
+                    Icon::new(Lucide::KeyRound),
+                    "Passwords & Passkeys…",
                     true,
                     cx,
                     |this, cx| {
                         this.workspace.update(cx, |ws, cx| {
                             ws.navigate(
                                 crate::workspace::Route::Settings(
-                                    crate::workspace::SettingsPage::Tools,
+                                    crate::workspace::SettingsPage::Passwords,
                                 ),
                                 cx,
                             )
@@ -5219,6 +5327,19 @@ impl BrowserPanel {
             .into_any_element()
     }
 
+    /// The toolbar's key for saved passwords (macOS).
+    fn password_offer_key(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        #[cfg(target_os = "macos")]
+        {
+            self.password_offer_button(cx)
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = cx;
+            None
+        }
+    }
+
     /// The toolbar's key, when the front tab has a passkey on offer (macOS).
     fn passkey_offer_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         #[cfg(target_os = "macos")]
@@ -5432,6 +5553,13 @@ impl BrowserPanel {
             }),
             // The bar's answer to what the page in front asks: `yes`, `no`, or `text <words>`
             // (a `prompt`'s answer).
+            // `clear`: every tab's asks answered as their Cancel / Don't Allow does, and none is
+            // no failure (a check that leaves the bar as it found it).
+            "ask" if arg == "clear" => {
+                while !self.asks.is_empty() {
+                    self.answer_ask(0, Reply::No, cx);
+                }
+            }
             "ask" => {
                 if !self.asks.iter().any(|a| a.tab == self.active) {
                     anyhow::bail!("browser ask: the page in front asks nothing");
@@ -5468,6 +5596,36 @@ impl BrowserPanel {
             }
             #[cfg(target_os = "macos")]
             "passkey-uv" => trek_passkeys::set_stand_in(arg != "deny"),
+            // Saved passwords (macOS): `password offer` presses the toolbar's key, `password yes
+            // [n]|no` answers the bar (`n`: which account, from 0).
+            #[cfg(target_os = "macos")]
+            "password" => self.password_shots(arg, cx)?,
+            // `passwords-import <file>[ | <its password>]`: Settings › Passwords & Passkeys'
+            // Import with that file, as if picked in the open panel (`passwords` state follows it).
+            #[cfg(target_os = "macos")]
+            "passwords-import" => {
+                let (file, password) = match arg.split_once(" | ") {
+                    Some((f, p)) => (f, Some(zeroize::Zeroizing::new(p.to_string()))),
+                    None => (arg, None),
+                };
+                let file = std::path::PathBuf::from(file.trim());
+                anyhow::ensure!(
+                    file.is_file(),
+                    "browser passwords-import: no file at {file:?}"
+                );
+                std::thread::spawn(move || {
+                    crate::settings_view::passwords::import_blocking(file, password);
+                });
+            }
+            // `passwords-clear`: forget every saved password (a check's clean start).
+            #[cfg(target_os = "macos")]
+            "passwords-clear" => {
+                trek_passkeys::vault::Vault::default().destroy();
+                crate::settings_view::passwords::reset_stage();
+                for t in self.passwords.tabs.values_mut() {
+                    t.offers.clear();
+                }
+            }
             // `port-budget <n>|off`: how many large scripts and style sheets a view may hold
             // before its loads are stopped (`webkit::content_ports`), so a check can reach it.
             #[cfg(target_os = "macos")]
@@ -5531,7 +5689,7 @@ impl BrowserPanel {
                 self.block_selector(tab, &site, arg, cx);
             }
             _ => anyhow::bail!(
-                "browser: unknown command {cmd:?} (go <address>|back|forward|reload|focus|unfocus|press <keys>|eval <js>|state|snap <name>|ask yes|no|text <words>|passkey yes [n]|no|offer|passkey-uv allow|deny|passkey-delete <site>|port-budget <n>|off|passkeys on|off|tab <id>|adblock-import <path>|adblock on|off|adblock-allow|blocker on|off|blocker-refresh|blocker-hide <selector>|ext-page|ext-install <folder, file or id>|ext-list|ext-on|ext-off|ext-remove <id or name>|ext-allow|ext-deny|ext-options <id or name>|ext-popup <js>)"
+                "browser: unknown command {cmd:?} (go <address>|back|forward|reload|focus|unfocus|press <keys>|eval <js>|state|snap <name>|ask yes|no|text <words>|passkey yes [n]|no|offer|passkey-uv allow|deny|passkey-delete <site>|password offer|yes [n]|no|port-budget <n>|off|passkeys on|off|tab <id>|adblock-import <path>|adblock on|off|adblock-allow|blocker on|off|blocker-refresh|blocker-hide <selector>|ext-page|ext-install <folder, file or id>|ext-list|ext-on|ext-off|ext-remove <id or name>|ext-allow|ext-deny|ext-options <id or name>|ext-popup <js>)"
             ),
         }
         Ok(())
@@ -5622,6 +5780,29 @@ impl BrowserPanel {
         self.active_tab().map(|t| t.view.clone())
     }
 
+    /// Every tab's page's answer to the JavaScript expression `js`, as JSON, with the tab's id
+    /// and address: what an agent switching to that tab could read there.
+    pub fn shots_eval_all(
+        &self,
+        js: &str,
+        cx: &App,
+    ) -> Vec<(u64, String, async_channel::Receiver<String>)> {
+        self.tabs
+            .iter()
+            .map(|tab| {
+                let (tx, rx) = async_channel::bounded(1);
+                let _ = tab
+                    .view
+                    .read(cx)
+                    .raw()
+                    .evaluate_script_with_callback(js, move |result| {
+                        let _ = tx.try_send(result);
+                    });
+                (tab.id, tab.page.url.clone(), rx)
+            })
+            .collect()
+    }
+
     /// The active page's answer to the JavaScript expression `js`, as JSON.
     pub fn shots_eval(&self, js: &str, cx: &App) -> Option<async_channel::Receiver<String>> {
         let tab = self.active_tab()?;
@@ -5687,6 +5868,8 @@ impl BrowserPanel {
                     "url": t.page.url,
                     "label": t.page.label(),
                     "opener": t.opener,
+                    // The address its view holds itself, whatever the panel heard of it.
+                    "view_url": native::address(t.view.read(cx).raw()).map(from_view),
                     "sheet": t.sheet.map(|(w, h)| [w, h]),
                     "keep_awake": t.keep_awake,
                     // WebView2 suspended its page (Windows: the view stays).
@@ -5737,8 +5920,14 @@ impl BrowserPanel {
             })).collect::<Vec<_>>(),
             // Passkey requests waiting on the user, and the passkeys Trek keeps (macOS).
             "passkeys": self.shots_passkeys(),
+            // What pages said about their sign-in fields, the password bar, how many are kept
+            // (never a password; macOS).
+            "passwords": self.shots_passwords(),
             // Trek's own ad blocker: where it stands, and what the page in front got.
             "blocker": self.shots_blocker(cx),
+            // The element picker: on, and what it last answered Trek from the page in front.
+            "picking": self.picking,
+            "pick_heard": self.pick_heard,
         })
     }
 
@@ -5769,6 +5958,15 @@ impl BrowserPanel {
             let _ = cx;
             serde_json::Value::Null
         }
+    }
+
+    fn shots_passwords(&self) -> serde_json::Value {
+        #[cfg(target_os = "macos")]
+        {
+            self.passwords_state()
+        }
+        #[cfg(not(target_os = "macos"))]
+        serde_json::Value::Null
     }
 
     fn shots_passkeys(&self) -> serde_json::Value {
@@ -6562,6 +6760,8 @@ impl Render for BrowserPanel {
             // quiet request): pressing the key asks. In the toolbar, so the page is the same
             // size with it as without.
             .children(self.passkey_offer_button(cx))
+            // A password Trek keeps that the page in front could take: pressing the key asks.
+            .children(self.password_offer_key(cx))
             .child(
                 tool_button(
                     "browser-scheme",
@@ -6622,7 +6822,7 @@ impl Render for BrowserPanel {
 
         let ask_bar = self.ask_bar(window, cx);
         #[cfg(target_os = "macos")]
-        let passkey_bar = self.passkey_bar(cx);
+        let passkey_bar = self.passkey_bar(cx).or_else(|| self.password_bar(cx));
         #[cfg(not(target_os = "macos"))]
         let passkey_bar: Option<AnyElement> = None;
         let area = self.area.clone();
@@ -6688,9 +6888,32 @@ mod tests {
     use super::{
         DRAWN_DARK_JS, ERROR_URL, FAVICON_MAX_BYTES, Page, SAFARI_FALLBACK, START_URL,
         decode_favicon, download_favicon, error_page_why, extract_title, favicon_url, for_log,
-        force_dark_js, from_view, from_webview2, host_of, load_stalled, normalize, plist_version,
-        safari_user_agent, same_origin, scheme_lags_a_load, snap_frame, to_view, to_webview2,
+        force_dark_js, from_view, from_webview2, host_of, load_stalled, normalize, page_sender,
+        plist_version, safari_user_agent, same_origin, scheme_lags_a_load, snap_frame, to_view,
+        to_webview2,
     };
+
+    #[test]
+    fn a_message_from_an_address_wry_cant_read_is_passed_over() {
+        // Read as wry's handler reads the address it came from…
+        for address in [
+            "http://127.0.0.1:51765/forge.html",
+            "https://example.com/a?b=c",
+            "http://127.0.0.1:1/web.html?open=file:///C:/a%20b/canary.txt",
+            "about:blank",
+        ] {
+            assert_eq!(page_sender(address).as_deref(), Some(address));
+        }
+        // …and those it ended the app for, passed over.
+        for address in [
+            "file:///C:/Users/x/page.html",
+            "file:///home/x/page.html",
+            "data:text/html,x",
+            "",
+        ] {
+            assert_eq!(page_sender(address), None, "{address}");
+        }
+    }
     use gpui_kit::ImageFormat;
 
     /// A load still under way is waited on however long it takes to commit; one that stopped

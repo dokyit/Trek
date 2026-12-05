@@ -1,10 +1,32 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>https://trekdesktop.com/</loc><lastmod>2026-11-22</lastmod></url>
-  <url><loc>https://trekdesktop.com/privacy/</loc><lastmod>2026-11-22</lastmod></url>
-  <url><loc>https://trekdesktop.com/terms/</loc><lastmod>2026-11-22</lastmod></url>
+  <url><loc>https://trekdesktop.com/</loc><lastmod>2026-12-04</lastmod></url>
+  <url><loc>https://trekdesktop.com/features/</loc><lastmod>2026-12-04</lastmod></url>
+  <url><loc>https://trekdesktop.com/features/inbox/</loc><lastmod>2026-12-04</lastmod></url>
+  <url><loc>https://trekdesktop.com/features/worktrees/</loc><lastmod>2026-12-04</lastmod></url>
+  <url><loc>https://trekdesktop.com/features/browser/</loc><lastmod>2026-12-04</lastmod></url>
+  <url><loc>https://trekdesktop.com/features/computer-use/</loc><lastmod>2026-12-04</lastmod></url>
+  <url><loc>https://trekdesktop.com/features/delegation/</loc><lastmod>2026-12-04</lastmod></url>
+  <url><loc>https://trekdesktop.com/compare/</loc><lastmod>2026-12-04</lastmod></url>
+  <url><loc>https://trekdesktop.com/compare/claude-code/</loc><lastmod>2026-12-04</lastmod></url>
+  <url><loc>https://trekdesktop.com/compare/codex-app/</loc><lastmod>2026-12-04</lastmod></url>
+  <url><loc>https://trekdesktop.com/compare/conductor/</loc><lastmod>2026-12-04</lastmod></url>
+  <url><loc>https://trekdesktop.com/compare/superset/</loc><lastmod>2026-12-04</lastmod></url>
+  <url><loc>https://trekdesktop.com/compare/nimbalyst/</loc><lastmod>2026-12-04</lastmod></url>
+  <url><loc>https://trekdesktop.com/compare/t3-code/</loc><lastmod>2026-12-04</lastmod></url>
+  <url><loc>https://trekdesktop.com/compare/orca/</loc><lastmod>2026-12-04</lastmod></url>
+  <url><loc>https://trekdesktop.com/compare/cmux-tmux/</loc><lastmod>2026-12-04</lastmod></url>
+  <url><loc>https://trekdesktop.com/compare/vibe-kanban/</loc><lastmod>2026-12-04</lastmod></url>
+  <url><loc>https://trekdesktop.com/guides/</loc><lastmod>2026-12-04</lastmod></url>
+  <url><loc>https://trekdesktop.com/guides/best-apps-to-run-coding-agents/</loc><lastmod>2026-12-04</lastmod></url>
+  <url><loc>https://trekdesktop.com/guides/claude-code-and-codex-side-by-side/</loc><lastmod>2026-12-04</lastmod></url>
+  <url><loc>https://trekdesktop.com/guides/parallel-coding-agents-git-worktrees/</loc><lastmod>2026-12-04</lastmod></url>
+  <url><loc>https://trekdesktop.com/guides/coding-agent-waiting-for-approval/</loc><lastmod>2026-12-04</lastmod></url>
+  <url><loc>https://trekdesktop.com/guides/agent-checks-its-change-in-a-browser/</loc><lastmod>2026-12-04</lastmod></url>
+  <url><loc>https://trekdesktop.com/guides/claude-code-desktop-app-windows/</loc><lastmod>2026-12-04</lastmod></url>
+  <url><loc>https://trekdesktop.com/guides/claude-code-desktop-app-linux/</loc><lastmod>2026-12-04</lastmod></url>
   <url><loc>https://trekdesktop.com/blog/</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://trekdesktop.com/blog/claude-code-phone-notifications/</loc><lastmod>2026-11-28</lastmod></url>
-  <url><loc>https://trekdesktop.com/blog/parallel-coding-agents-git-worktrees/</loc><lastmod>2026-11-28</lastmod></url>
-  <url><loc>https://trekdesktop.com/blog/claude-code-and-codex-side-by-side/</loc><lastmod>2026-11-28</lastmod></url>
+  <url><loc>https://trekdesktop.com/privacy/</loc><lastmod>2026-11-22</lastmod></url>
+  <url><loc>https://trekdesktop.com/terms/</loc><lastmod>2026-11-22</lastmod></url>
 </urlset>

@@ -529,3 +529,54 @@ fn custom_opens_its_editor_in_view_from_the_foot_of_the_page() {
         }
     });
 }
+
+/// In a short window, the settings list's last pages (Privacy, About) are below the edge: the
+/// list scrolls to them under Back to threads, which stays put.
+#[test]
+fn a_short_windows_settings_list_scrolls_to_its_last_pages() {
+    run(async |cx| {
+        let trek = open(cx);
+        cx.simulate_window_resize(
+            trek.window,
+            gpui_kit::size(gpui_kit::px(1280.), gpui_kit::px(560.)),
+        );
+        trek.update(cx, |ws, cx| {
+            ws.navigate(Route::Settings(SettingsPage::General), cx)
+        });
+        trek.render(cx);
+        let edge = gpui_kit::px(560.);
+        let on_screen = |trek: &Trek, cx: &mut TestAppContext, id: &'static str| {
+            trek.bounds(cx, id).is_some_and(|b| b.bottom() <= edge)
+        };
+        assert!(
+            !on_screen(&trek, cx, "About"),
+            "About starts below the edge"
+        );
+        let list = trek.bounds(cx, "settings-nav-scroll").expect("the list");
+        let wheel = gpui_kit::ScrollWheelEvent {
+            position: list.center(),
+            delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(
+                gpui_kit::px(0.),
+                gpui_kit::px(-2000.),
+            )),
+            ..Default::default()
+        };
+        trek.window(cx, |window, cx| {
+            _ = window.dispatch_event(gpui_kit::InputEvent::to_platform_input(wheel), cx)
+        });
+        trek.render(cx);
+        for page in ["Privacy", "About"] {
+            assert!(on_screen(&trek, cx, page), "{page} scrolled into view");
+        }
+        assert_eq!(
+            trek.bounds(cx, "settings-nav-scroll"),
+            Some(list),
+            "the list stays under Back to threads"
+        );
+        trek.click(cx, "About");
+        assert_eq!(
+            trek.update(cx, |ws, _| ws.route.clone()),
+            Route::Settings(SettingsPage::About)
+        );
+    });
+}

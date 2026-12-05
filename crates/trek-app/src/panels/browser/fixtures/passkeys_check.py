@@ -229,7 +229,8 @@ def run():
     ask = bar("Trek has no passkey for this site")
     heights["nothing"] = js("innerHeight")
     check("with none kept, a sign-in says so and how to get one", ask and "add a passkey" in (ask.get("note") or ""), asks())
-    control("passkey", "yes")
+    check("…and offers to import them, or to cancel", ask and ask.get("yes") == ["Import…"] and ask.get("no") == "Cancel", asks())
+    control("passkey", "no")
     r = result("signin")
     check("…and the page gets NotAllowedError", r and r.get("error") == "NotAllowedError", r)
     check("…in the same words as a Cancel (a page can't tell which it was)",
@@ -250,7 +251,7 @@ def run():
     ask = bar("Trek has no passkey for this site", 20)
     check("a document opened again can still ask", ask, (asks(), js("window.__pk.reopened")))
     if ask:
-        control("passkey", "yes")
+        control("passkey", "no")
     load(f"{SITE}/sandboxed")
     later("register('sandboxed@example.test', { key: 'sandboxed' })")
     r = result("sandboxed", 20)

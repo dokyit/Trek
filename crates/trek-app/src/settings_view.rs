@@ -7,8 +7,12 @@ mod coming_from;
 mod connections;
 mod keyboard;
 mod local_models;
+pub(crate) mod marketplace;
+mod mcp_servers;
 pub(crate) mod mobile;
 mod pages;
+#[cfg(target_os = "macos")]
+pub(crate) mod passwords;
 mod plugins;
 pub mod privacy;
 pub(crate) mod rules;
@@ -57,8 +61,8 @@ use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, StyledExt as _,
-    WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, Sizable as _,
+    StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -91,6 +95,7 @@ pub fn page_icon(p: SettingsPage) -> Icon {
         SettingsPage::Agents => Icon::new(IconName::Bot),
         SettingsPage::Connections => Icon::new(crate::assets::Lucide::Plug),
         SettingsPage::Tools => Icon::new(crate::assets::Lucide::Wrench),
+        SettingsPage::Passwords => Icon::new(crate::assets::Lucide::KeyRound),
         SettingsPage::Mobile => Icon::new(crate::assets::Lucide::Smartphone),
         SettingsPage::ApiKeys => Icon::new(crate::assets::Lucide::Lock),
         SettingsPage::LocalModels => Icon::new(IconName::Cpu),
@@ -112,6 +117,7 @@ const NAV_GROUPS: &[(&str, &[SettingsPage])] = &[
             SettingsPage::Appearance,
             SettingsPage::Plugins,
             SettingsPage::Notifications,
+            SettingsPage::Passwords,
             SettingsPage::Mobile,
             SettingsPage::Snapshots,
             SettingsPage::Shortcuts,
@@ -153,7 +159,12 @@ pub fn pages() -> impl Iterator<Item = SettingsPage> {
 /// Whether this computer has page `p`: no App Snapshots on a Linux session that can take none
 /// (neither a screenshot portal nor an X server of its own; see `Composer::snapshots_offered`).
 pub fn offered(p: SettingsPage) -> bool {
-    p != SettingsPage::Snapshots || crate::composer::Composer::snapshots_offered()
+    match p {
+        SettingsPage::Snapshots => crate::composer::Composer::snapshots_offered(),
+        // The Browser's saved passwords and passkeys are macOS's for now.
+        SettingsPage::Passwords => cfg!(target_os = "macos"),
+        _ => true,
+    }
 }
 
 /// A settings page by its label, case-insensitive with dashes for spaces ("updates", "api-keys").
@@ -201,6 +212,7 @@ pub fn page_blurb(p: SettingsPage) -> std::borrow::Cow<'static, str> {
         SettingsPage::Tools if crate::words::is_linux() => "Tools Trek gives your agents itself: the browser, video and sub-agents.".into(),
         SettingsPage::Tools if crate::words::is_windows() => "Tools Trek gives your agents itself: computer use, the browser, video and sub-agents.".into(),
         SettingsPage::Tools => "Tools Trek gives your agents itself: computer use, the iOS Simulator, the browser, video and sub-agents.".into(),
+        SettingsPage::Passwords => "The passwords and passkeys Trek's Browser signs in with: import them from another password manager, see, edit and export them. Agents never see them.".into(),
         SettingsPage::Permissions => "How much each agent may do without asking.".into(),
         SettingsPage::Updates => "Trek checks for signed updates, gets them ready in the background, and installs them when you restart or quit.".into(),
         SettingsPage::Privacy => "What Trek shares with its developer, if you let it, and what it never does.".into(),
@@ -268,48 +280,61 @@ impl Render for SettingsNav {
                         this.workspace.update(cx, |ws, cx| ws.new_thread(cx))
                     })),
             )
-            .children(NAV_GROUPS.iter().map(|(group, pages)| {
+            // The pages scroll under Back to threads: a short window (or a large text size) leaves
+            // the last groups, Privacy and About among them, below the window's edge otherwise.
+            .child(
                 v_flex()
-                    .pt(px(20.))
-                    .gap(px(1.))
-                    .child(
-                        div()
-                            .px(px(10.))
-                            .pb(px(6.))
-                            .text_size(px(text::LABEL))
-                            .font_medium()
-                            .text_color(theme.muted_foreground.opacity(0.8))
-                            .child(*group),
-                    )
-                    .children(pages.iter().copied().filter(|p| offered(*p)).map(|p| {
-                        let label: &'static str = p.label();
-                        // Agents: how many CLI updates are out (while Trek keeps checking: with checks
-                        // off, what the last check found isn't fresh enough to badge).
-                        let badge = (p == SettingsPage::Agents)
-                            .then(|| self.workspace.read(cx))
-                            .filter(|ws| ws.settings.updates.check_agents)
-                            .map(|ws| ws.agent_updates.pending())
-                            .filter(|n| *n > 0);
-                        ui::nav_row(label, page_icon(p), label, None, p == current, cx)
-                            .when_some(badge, |el, n| {
-                                el.child(
-                                    div()
-                                        .id("agents-update-count")
-                                        .test_support()
-                                        .px(px(6.))
-                                        .rounded_pill()
-                                        .bg(theme.foreground.opacity(0.08))
-                                        .text_size(px(text::META))
-                                        .text_color(theme.muted_foreground)
-                                        .child(n.to_string()),
-                                )
-                            })
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.workspace
-                                    .update(cx, |ws, cx| ws.navigate(Route::Settings(p), cx))
+                    .id("settings-nav-scroll")
+                    .test_support()
+                    .flex_1()
+                    .min_h_0()
+                    .pb(px(12.))
+                    .overflow_y_scroll()
+                    .children(NAV_GROUPS.iter().map(|(group, pages)| {
+                        v_flex()
+                            .pt(px(20.))
+                            .gap(px(1.))
+                            .child(
+                                div()
+                                    .px(px(10.))
+                                    .pb(px(6.))
+                                    .text_size(px(text::LABEL))
+                                    .font_medium()
+                                    .text_color(theme.muted_foreground.opacity(0.8))
+                                    .child(*group),
+                            )
+                            .children(pages.iter().copied().filter(|p| offered(*p)).map(|p| {
+                                let label: &'static str = p.label();
+                                // Agents: how many CLI updates are out (while Trek keeps checking: with checks
+                                // off, what the last check found isn't fresh enough to badge).
+                                let badge = (p == SettingsPage::Agents)
+                                    .then(|| self.workspace.read(cx))
+                                    .filter(|ws| ws.settings.updates.check_agents)
+                                    .map(|ws| ws.agent_updates.pending())
+                                    .filter(|n| *n > 0);
+                                ui::nav_row(label, page_icon(p), label, None, p == current, cx)
+                                    .test_support()
+                                    .when_some(badge, |el, n| {
+                                        el.child(
+                                            div()
+                                                .id("agents-update-count")
+                                                .test_support()
+                                                .px(px(6.))
+                                                .rounded_pill()
+                                                .bg(theme.foreground.opacity(0.08))
+                                                .text_size(px(text::META))
+                                                .text_color(theme.muted_foreground)
+                                                .child(n.to_string()),
+                                        )
+                                    })
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.workspace.update(cx, |ws, cx| {
+                                            ws.navigate(Route::Settings(p), cx)
+                                        })
+                                    }))
                             }))
-                    }))
-            }));
+                    })),
+            );
         // The page list was drawn while the desktop's look was still out: redraw when it lands.
         if !self.desktop_check && crate::screenclip::desktop::looking() {
             self.desktop_check = true;
@@ -357,9 +382,14 @@ pub struct SettingsView {
     mcp_header_value: Entity<InputState>,
     /// The MCP server loaded into the add row to be edited (its name before the edit).
     mcp_editing: Option<String>,
+    /// The MCP server whose tools (and their switches) are shown under its row.
+    mcp_tools_open: Option<String>,
     /// Skills page: the last scan, filter, and new-skill fields.
     skills: Probe<Vec<trek_core::skills::Skill>>,
     skill_filter: Entity<InputState>,
+    /// Settings › Passwords & Passkeys.
+    #[cfg(target_os = "macos")]
+    passwords: passwords::Page,
     skill_name: Entity<InputState>,
     skill_desc: Entity<InputState>,
     skill_home: trek_core::skills::SkillHome,
@@ -631,6 +661,10 @@ impl SettingsView {
         let skill_desc =
             cx.new(|cx| InputState::new(window, cx).placeholder("When should an agent use it?"));
         subs.push(cx.observe(&skill_filter, |_, _, cx| cx.notify()));
+        #[cfg(target_os = "macos")]
+        let passwords = passwords::Page::new(window, cx);
+        #[cfg(target_os = "macos")]
+        subs.push(cx.observe(passwords.search(), |_, _, cx| cx.notify()));
         // The Browser's ad blocker: an import or a compile under way, done, or failed.
         let adblock = crate::panels::browser_adblock::AdBlocker::get(cx);
         subs.push(cx.observe(&adblock, |_, _, cx| cx.notify()));
@@ -679,6 +713,11 @@ impl SettingsView {
             }
             if route != Route::Settings(SettingsPage::Project) {
                 this.icon_file.invalidate();
+            }
+            // Leaving the page hides a shown password and drops an edit under way.
+            #[cfg(target_os = "macos")]
+            if route != Route::Settings(SettingsPage::Passwords) {
+                this.passwords.leave();
             }
             // Registry agents' rows offer the registry's newer versions: its index is read once.
             if route == Route::Settings(SettingsPage::Agents) {
@@ -845,6 +884,7 @@ impl SettingsView {
             mcp_header_name,
             mcp_header_value,
             mcp_editing: None,
+            mcp_tools_open: None,
             resume_message,
             project_name,
             project_name_for: None,
@@ -853,6 +893,8 @@ impl SettingsView {
             action_command,
             skills: Probe::default(),
             skill_filter,
+            #[cfg(target_os = "macos")]
+            passwords,
             skill_name,
             skill_desc,
             skill_home: trek_core::skills::SkillHome::ClaudeCode,
@@ -1271,9 +1313,8 @@ impl SettingsView {
         let mut rows = vec![Self::row_with(
             "Passkeys in the Browser",
             format!(
-                "Sign in to sites in Trek's Browser with passkeys Trek keeps on {}, in its Secure Enclave; Touch ID or your password confirms each use. They are Trek's own, not the ones in {}: sign in to a site here another way once, add a passkey in the account's security settings, and use it from then on. Applies to new tabs.",
+                "Sign in to sites in Trek's Browser with passkeys Trek keeps on {}: the ones it makes, in its Secure Enclave, and the ones you import above, in your login keychain. Touch ID or your password confirms each use. Applies to new tabs.",
                 crate::words::words().this_computer,
-                "iCloud Keychain or a password manager", // words: ok (Apple's own name for it)
             ),
             kept.as_ref().err().map(|e| {
                 div()
@@ -1358,48 +1399,6 @@ impl SettingsView {
             .text_color(cx.theme().muted_foreground)
             .child(text.to_string())
             .into_any_element()
-    }
-
-    /// MCP server `i`'s status line: what checking it found (its tools, or why it didn't
-    /// answer), or just whether new sessions get it.
-    fn mcp_status(
-        i: usize,
-        check: Option<&crate::workspace::McpCheck>,
-        enabled: bool,
-        cx: &App,
-    ) -> AnyElement {
-        use crate::workspace::McpCheck;
-        use connections::Tone;
-        let id = SharedString::from(format!("mcp-status-{i}"));
-        match check {
-            Some(McpCheck::Checking(_)) => {
-                Self::status_line(id, Tone::Quiet, "Checking…", None, cx)
-            }
-            Some(McpCheck::Works(tools)) => {
-                let count = match tools.len() {
-                    0 => "no tools".to_string(),
-                    1 => "1 tool".to_string(),
-                    n => format!("{n} tools"),
-                };
-                let detail = if tools.is_empty() {
-                    count
-                } else {
-                    format!("{count} · {}", tools.join(", "))
-                };
-                Self::status_line(
-                    id,
-                    if enabled { Tone::Good } else { Tone::Quiet },
-                    if enabled { "Connected" } else { "Off" },
-                    Some(detail),
-                    cx,
-                )
-            }
-            Some(McpCheck::Failed(why)) => Self::status_line(id, Tone::Bad, why.clone(), None, cx),
-            None if enabled => {
-                Self::status_line(id, Tone::Quiet, "On", Some("Not checked yet".into()), cx)
-            }
-            None => Self::status_line(id, Tone::Quiet, "Off", None, cx),
-        }
     }
 
     fn status_dot(color: Hsla, label: &'static str) -> AnyElement {
@@ -2121,6 +2120,12 @@ impl SettingsView {
                 );
             }
             server.enabled = old.enabled;
+            // Still the same server at the same address: its sign-in and its tools' switches
+            // stay.
+            if server.url == old.url && server.command == old.command {
+                server.off_tools = old.off_tools.clone();
+                (server.signed_in, server.signed_in_as) = (old.signed_in, old.signed_in_as.clone());
+            }
             // A header not typed again stays as it was (its token in the Keychain).
             if server.is_http() && old.is_http() {
                 for h in &old.headers {
@@ -2144,6 +2149,8 @@ impl SettingsView {
             let checked = server.name.clone();
             self.workspace.update(cx, |ws, cx| {
                 ws.mcp_checks.remove(&was);
+                ws.cancel_mcp_sign_in(&was, cx);
+                trek_agents::mcp_remote::forget(&was);
                 if let Some(slot) = ws.settings.tools.mcp_servers.get_mut(at) {
                     *slot = server;
                 }
@@ -2606,7 +2613,7 @@ impl SettingsView {
             cx,
         ));
         #[cfg(target_os = "macos")]
-        out.extend(self.passkeys_section(&s, cx));
+        out.push(ui::group(vec![self.passwords_link_row(cx)], cx));
         #[cfg(any(target_os = "macos", windows))]
         {
             // On Windows the words are the PC's (`trek_phone::pc`): the same tools, reached through
@@ -2706,7 +2713,7 @@ impl SettingsView {
         let mut out = vec![];
         out.push(Self::heading("MCP servers", cx));
         out.push(Self::note(
-            "Servers of your own, passed to every new session on top of what each agent already loads. Type a command Trek starts or a remote server's URL, or paste the JSON config or claude mcp add line from a server's README.",
+            "Servers of your own, passed to every new session on top of what each agent already loads. Type a command Trek starts or a remote server's URL, or paste the JSON config or claude mcp add line from a server's README. A remote server that asks for a sign-in gets one here, in your browser.",
             cx,
         ));
         let servers = s.tools.mcp_servers.clone();
@@ -2728,8 +2735,11 @@ impl SettingsView {
             },
             cx,
         ));
+        self.check_unchecked_mcp_servers(cx);
         let checks = self.workspace.read(cx).mcp_checks.clone();
+        let sign_ins = self.workspace.read(cx).mcp_sign_ins.clone();
         let editing = self.mcp_editing.clone();
+        let tools_open = self.mcp_tools_open.clone();
         let mut rows: Vec<AnyElement> = s
             .tools
             .mcp_servers
@@ -2737,8 +2747,30 @@ impl SettingsView {
             .enumerate()
             .map(|(i, m)| {
                 let name = m.name.clone();
+                let (check, sign_in) = (checks.get(&m.name), sign_ins.get(&m.name));
+                let showing_tools = tools_open.as_deref() == Some(m.name.as_str());
                 let controls = h_flex()
                     .gap_1()
+                    .children(
+                        self.mcp_next_step(i, m, check, sign_in, cx)
+                            .map(|step| div().pr_1().child(step)),
+                    )
+                    .child(
+                        ui::icon_button(
+                            SharedString::from(format!("mcp-tools-{i}")),
+                            crate::assets::Lucide::ListChecks,
+                            if showing_tools {
+                                "Hide its tools"
+                            } else {
+                                "Choose its tools"
+                            },
+                        )
+                        .selected(showing_tools)
+                        .on_click(cx.listener({
+                            let name = name.clone();
+                            move |this, _, _, cx| this.toggle_mcp_tools(&name, cx)
+                        })),
+                    )
                     .child(
                         ui::icon_button(
                             SharedString::from(format!("mcp-check-{i}")),
@@ -2774,12 +2806,17 @@ impl SettingsView {
                             if this.mcp_editing.as_deref() == Some(name.as_str()) {
                                 this.mcp_editing = None;
                             }
+                            if this.mcp_tools_open.as_deref() == Some(name.as_str()) {
+                                this.mcp_tools_open = None;
+                            }
                             this.workspace.update(cx, |ws, cx| {
                                 if i < ws.settings.tools.mcp_servers.len() {
                                     let gone = ws.settings.tools.mcp_servers.remove(i);
                                     // Its tokens go with it.
                                     gone.forget_secrets(None);
                                     ws.mcp_checks.remove(&gone.name);
+                                    ws.cancel_mcp_sign_in(&gone.name, cx);
+                                    trek_agents::mcp_remote::forget(&gone.name);
                                 }
                                 ws.save_settings(cx);
                             })
@@ -2834,16 +2871,18 @@ impl SettingsView {
                 if !env.is_empty() {
                     line = format!("{line} · with {}", env.join(", "));
                 }
-                let status = Self::mcp_status(i, checks.get(&m.name), m.enabled, cx);
-                let mark = Self::icon_mark(
-                    if m.is_http() {
-                        Icon::new(crate::assets::Lucide::Server)
-                    } else {
-                        Icon::new(crate::assets::Lucide::Terminal)
-                    },
-                    cx,
-                );
-                Self::integration(mark, title, line, status, controls, cx)
+                let status = Self::mcp_server_status(i, m, check, sign_in, cx);
+                let mark = Self::mcp_mark(m, cx);
+                let row = Self::integration(mark, title, line, status, controls, cx);
+                if showing_tools {
+                    v_flex()
+                        .w_full()
+                        .child(row)
+                        .child(self.mcp_tools_panel(i, m, check, cx))
+                        .into_any_element()
+                } else {
+                    row
+                }
             })
             .collect();
         let remote = trek_core::settings::is_mcp_url(&self.mcp_command.read(cx).value());
@@ -2899,6 +2938,7 @@ impl SettingsView {
                 .into_any_element(),
         );
         out.push(ui::group(rows, cx));
+        out.extend(self.mcp_catalog_section(cx));
 
         out.push(Self::heading("In your agents", cx));
         out.push(Self::note(
@@ -3021,6 +3061,10 @@ impl SettingsView {
             SettingsPage::Agents => out.extend(self.agents_page(cx)),
             SettingsPage::Connections => out.extend(self.connections_page(cx)),
             SettingsPage::Tools => out.extend(self.tools_page(cx)),
+            #[cfg(target_os = "macos")]
+            SettingsPage::Passwords => out.extend(self.passwords_page(&s, cx)),
+            #[cfg(not(target_os = "macos"))]
+            SettingsPage::Passwords => {}
             SettingsPage::Mobile => out.extend(self.mobile_page(&s, cx)),
             SettingsPage::Skills => out.extend(self.skills_page(cx)),
             SettingsPage::Snapshots => out.extend(self.snapshots_page(&s, cx)),

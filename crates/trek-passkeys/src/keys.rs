@@ -47,6 +47,19 @@ pub trait Authenticator: Send + Sync {
     /// The key's passkey was deleted: let go of what's kept for it.
     fn forget(&self, handle: &str);
 
+    /// Keep an imported P-256 key (PKCS#8) and name it, without asking anyone: the caller has
+    /// verified the user for the whole import ([`Authenticator::verify`]). A key that came from
+    /// outside can't go into the Secure Enclave, which holds only keys it made; it is kept as a
+    /// Mac without an enclave keeps its keys, in the login Keychain, and every signature with it
+    /// asks for Touch ID or the password first.
+    fn import(&self, pkcs8: &[u8]) -> Result<NewKey, KeyError>;
+
+    /// Ask the user to confirm it's them (Touch ID or the password; the stand-in's switch in an
+    /// isolated run): before an import, and before Trek shows, copies, fills or exports a saved
+    /// password. `reason` finishes "Trek is trying to …". Waits on the user: never on the main
+    /// thread.
+    fn verify(&self, reason: &str) -> Result<(), KeyError>;
+
     /// Whether the user is verified by a person (Touch ID, a password) or by the stand-in.
     fn stand_in(&self) -> bool {
         false
@@ -82,6 +95,12 @@ pub fn platform() -> Option<Arc<dyn Authenticator>> {
 struct SoftKey {
     pair: EcdsaKeyPair,
     kept: String,
+}
+
+impl Drop for SoftKey {
+    fn drop(&mut self) {
+        zeroize::Zeroize::zeroize(&mut self.kept);
+    }
 }
 
 impl SoftKey {
@@ -135,6 +154,20 @@ impl SoftKey {
     }
 }
 
+/// Whether `pkcs8` is a P-256 private key Trek can sign with: a PKCS#8 document that carries
+/// its public key, which must match the private one (ring checks it).
+pub fn readable_p256(pkcs8: &[u8]) -> bool {
+    EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, pkcs8, &SystemRandom::new()).is_ok()
+}
+
+/// The public half (`04 || x || y`) of the P-256 key in `pkcs8`.
+pub fn point_of(pkcs8: &[u8]) -> Option<[u8; 65]> {
+    let pair =
+        EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, pkcs8, &SystemRandom::new())
+            .ok()?;
+    pair.public_key().as_ref().try_into().ok()
+}
+
 /// Whether `signature` (DER) is the key `point`'s over `message`: what a relying party checks,
 /// and every test of a signature here.
 pub fn verifies(point: &[u8], message: &[u8], signature: &[u8]) -> bool {
@@ -180,6 +213,19 @@ impl Authenticator for StandIn {
 
     fn forget(&self, _handle: &str) {}
 
+    fn import(&self, pkcs8: &[u8]) -> Result<NewKey, KeyError> {
+        if !trek_core::paths::isolated() {
+            return Err(KeyError::Failed(
+                "the stand-in authenticator is for isolated runs only".into(),
+            ));
+        }
+        SoftKey::from(&b64(pkcs8))?.new_key("plain:", &b64(pkcs8))
+    }
+
+    fn verify(&self, _reason: &str) -> Result<(), KeyError> {
+        StandIn::verify(self)
+    }
+
     fn stand_in(&self) -> bool {
         true
     }
@@ -200,6 +246,17 @@ pub(crate) mod keychain {
 
     pub fn create() -> Result<NewKey, KeyError> {
         let key = SoftKey::new()?;
+        let mut name = [0u8; 12];
+        getrandom::fill(&mut name).map_err(|e| KeyError::Failed(e.to_string()))?;
+        let account = format!("passkey {}", b64(&name));
+        keychain::write(&account, &key.kept)
+            .map_err(|e| KeyError::Failed(format!("the Keychain didn't take the key: {e:#}")))?;
+        key.new_key(PREFIX, &account)
+    }
+
+    /// Keep an imported key (PKCS#8) in the Keychain, under a random name.
+    pub fn import(pkcs8: &[u8]) -> Result<NewKey, KeyError> {
+        let key = SoftKey::from(&b64(pkcs8))?;
         let mut name = [0u8; 12];
         getrandom::fill(&mut name).map_err(|e| KeyError::Failed(e.to_string()))?;
         let account = format!("passkey {}", b64(&name));

@@ -14,3 +14,11 @@
 # The design tool's working notes are for the repository too. (Pages has no 404 rule, so they go
 # where the notes above go.)
 /.impeccable/*  https://github.com/dokyit/Trek/tree/main/site/.impeccable  302
+
+# Two blog posts grew into guides (December 2026).
+/blog/claude-code-and-codex-side-by-side/     /guides/claude-code-and-codex-side-by-side/   301
+/blog/claude-code-and-codex-side-by-side      /guides/claude-code-and-codex-side-by-side/   301
+/blog/parallel-coding-agents-git-worktrees/   /guides/parallel-coding-agents-git-worktrees/ 301
+/blog/parallel-coding-agents-git-worktrees    /guides/parallel-coding-agents-git-worktrees/ 301
+/compare/claude-desktop/                      /compare/claude-code/                         301
+/compare/claude-desktop                       /compare/claude-code/                         301

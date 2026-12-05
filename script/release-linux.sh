@@ -199,13 +199,19 @@ fi
 # mid-upload finds its AppImage already there.
 gh release upload "$tag" --repo "$repo" --clobber "${assets[@]}"
 gh release upload "$tag" --repo "$repo" --clobber "$out/$channel.json"
-# Under the moving beta and nightly tags, last time's Linux downloads go.
+# Every upload is there under its own name before anything goes: GitHub renames a name with
+# characters such as ~, and the sweep below would then take the renamed file for last time's.
 keep=$(printf '%s\n' "${assets[@]##*/}")
-gh release view "$tag" --repo "$repo" --json assets --jq '.assets[].name' | while read -r a; do
+names=$(gh release view "$tag" --repo "$repo" --json assets --jq '.assets[].name')
+while read -r k; do
+  grep -qxF "$k" <<< "$names" || die "$k isn't on the release under that name: GitHub renamed it on upload"
+done <<< "$keep"
+# Under the moving beta and nightly tags, last time's Linux downloads go.
+while read -r a; do
   if [[ $a == Trek-*-linux-* || $a == trek_*.deb ]] && ! grep -qxF "$a" <<< "$keep"; then
     gh release delete-asset "$tag" "$a" --repo "$repo" -y
   fi
-done
+done <<< "$names"
 # Linux's bullet in the body's install block, now its downloads are there (the Mac writes the body
 # without it, so a release whose Linux build failed doesn't offer them). Already there: unchanged.
 # shellcheck source=script/lib/notes.sh

@@ -30,19 +30,22 @@ class El {
   text() { return this.textContent + this.children.map((c) => c.text()).join(''); }
 }
 
-function run(data, replies, kept = null) {
+// `over`: what the page's `trek` has instead (`{ inThread: false }`: a page of its own, as a
+// book's chapter is; `{ send: undefined }`: a page with no `trek.send` at all).
+function run(data, replies, kept = null, over = {}) {
   const card = new El('div');
   const listeners = {}, sent = [], dictated = [], keeps = [], timers = [];
   const window = {
-    trek: { send: (t) => (sent.push(t), true), copy: () => true, replies, canDictate: true, dictate: (on) => (dictated.push(on), true),
-      kept, keep: (t) => (keeps.push(t), true) },
+    trek: { send: (t) => (sent.push(t), true), copy: () => true, replies, canDictate: true, inThread: true, dictate: (on) => (dictated.push(on), true),
+      kept, keep: (t) => (keeps.push(t), true), ...over },
     addEventListener: (t, f) => { (listeners[t] = listeners[t] || []).push(f); },
   };
+  const keys = [];
   const document = {
     createElement: (t) => new El(t),
     createTextNode: (t) => Object.assign(new El('#text'), { textContent: t }),
     getElementById: () => card,
-    addEventListener: () => {},
+    addEventListener: (t, f) => { if (t === 'keydown') keys.push(f); },
   };
   vm.runInContext(script.replace('__DATA__', JSON.stringify(data)), vm.createContext({ window, document, navigator: { platform: 'MacIntel' }, setTimeout: (f) => timers.push(f) }));
   const cls = (c) => (e) => e.classList.contains(c);
@@ -59,6 +62,13 @@ function run(data, replies, kept = null) {
     line: () => (card.all(cls('sent'))[0] || { text: () => null }).text(),
     note: () => card.all(cls('note'))[0].textContent,
     kept: () => card.all(cls('kept'))[0],
+    // A key pressed outside the text boxes.
+    press: (key) => keys.forEach((f) => f({ key, target: null, preventDefault() {} })),
+    click: (name) => card.all((e) => e.tag === 'button' && e.textContent === name)[0].onclick(),
+    marks: () => card.all(cls('opt')).map((o) => [o.classList.contains('right') ? 'right' : o.classList.contains('wrong') ? 'wrong' : '', o.mark.textContent]),
+    why: () => (card.all(cls('why'))[0] || { text: () => null }).text(),
+    solution: () => card.all((e) => e.tag === 'details')[0],
+    ans: card.all(cls('ans'))[0],
   };
 }
 const on = (list) => list.map((e) => e.classList.contains('on'));
@@ -205,4 +215,152 @@ assert.strictEqual(c.box.value, 'so far');
 c.card.all((e) => e.tag === 'button' && e.textContent === 'Send working')[0].onclick();
 c.tick();
 assert.strictEqual(c.keeps[c.keeps.length - 1], '');
+// Ember means only "needs you" and Send: nothing on the card is drawn in the accent.
+assert.ok(!html.includes('--trek-accent'), 'no accent on the card');
+
+// A keyed choice is graded on the card as it's sent: the pick right, the key marked, why.
+const quiz = { kind: 'quiz', step: 'Question 1 of 5', prompt: 'Which?', options: ['a', 'b', 'c'], targets: [], type: 'choice', answer: 'B', explanation: 'Because **b**.', difficulty: 'medium', source: 'like 2024 Q3' };
+c = run(quiz, []);
+assert.ok(c.card.text().includes('like 2024 Q3') && c.card.text().includes('Medium'));
+c.options[1].onclick();
+c.sure[3].onclick();
+c.main.onclick();
+assert.deepStrictEqual(c.sent, ['Quiz · Question 1 of 5 · Medium\nAnswer: B. b\nResult: right\nConfidence: Sure (95%)\nWorking: (none)']);
+assert.deepStrictEqual(c.marks(), [['', ''], ['right', '✓'], ['', '']]);
+assert.strictEqual(c.why(), 'WhyBecause b.');
+assert.strictEqual(c.line(), 'Sent · B. b · Sure (95%)');
+// Wrong: the pick crossed, the key ticked, and the key in the result.
+c = run(quiz, []);
+c.options[0].onclick();
+c.main.onclick();
+assert.ok(c.sent[0].includes('\nAnswer: A. a\nResult: wrong (key: B)\nConfidence: not given\n'), c.sent[0]);
+assert.deepStrictEqual(c.marks(), [['wrong', '✗'], ['right', '✓'], ['', '']]);
+// "I don't know" on a keyed card: the key shown, counted as not known.
+c = run(quiz, []);
+c.click("I don't know");
+assert.ok(c.sent[0].includes("\nAnswer: I don't know\nResult: don't know (key: B)\n"), c.sent[0]);
+assert.deepStrictEqual(c.marks(), [['', ''], ['right', '✓'], ['', '']]);
+// Drawn again later: graded as it was.
+c = run(quiz, ['Quiz · Question 1 of 5 · Medium\nAnswer: A. a\nResult: wrong (key: B)\nConfidence: Unsure (45%)\nWorking: mixed them up']);
+assert.ok(c.card.classList.contains('done'));
+assert.deepStrictEqual(c.marks(), [['wrong', '✗'], ['right', '✓'], ['', '']]);
+assert.deepStrictEqual(on(c.sure), [false, true, false, false]);
+assert.strictEqual(c.why(), 'WhyBecause b.');
+// No key, no grading: nothing marked, no result line.
+c = run({ ...quiz, answer: '' }, []);
+c.options[0].onclick();
+c.main.onclick();
+assert.ok(!c.sent[0].includes('Result'));
+assert.deepStrictEqual(c.marks(), [['', ''], ['', ''], ['', '']]);
+assert.strictEqual(c.why(), null);
+
+// True or false: two options keyed T and F, picked by those keys too.
+const tf = { kind: 'quiz', step: 'Question 2 of 5', prompt: 'Softmax rows sum to 1.', options: ['True', 'False'], targets: [], type: 'truefalse', answer: 'false', explanation: '', difficulty: '' };
+c = run(tf, []);
+assert.deepStrictEqual(c.options.map((o) => o.children[0].textContent), ['T', 'F']);
+c.press('f');
+assert.deepStrictEqual(on(c.options), [false, true]);
+c.press('T');
+assert.deepStrictEqual(on(c.options), [true, false]);
+c.main.onclick();
+assert.strictEqual(c.sent[0], 'Quiz · Question 2 of 5\nAnswer: True\nResult: wrong (key: False)\nConfidence: not given\nWorking: (none)');
+assert.deepStrictEqual(c.marks(), [['wrong', '✗'], ['right', '✓']]);
+c = run(tf, [c.sent[0]]);
+assert.deepStrictEqual(on(c.options), [true, false]);
+assert.ok(c.card.classList.contains('done'));
+
+// A blank to fill: a line of its own; the answer sent as typed, the key shown after.
+const fill = { kind: 'quiz', step: '', prompt: 'A softmax row sums to ____.', options: [], targets: [], type: 'fill', answer: '1', explanation: 'Normalised.' };
+c = run(fill, []);
+assert.strictEqual(c.ans.tag, 'input');
+assert.ok(c.main.disabled);
+c.ans.value = ' 1 ';
+c.ans.oninput();
+assert.ok(!c.main.disabled);
+c.main.onclick();
+assert.strictEqual(c.sent[0], 'Quiz\nAnswer: 1\nConfidence: not given\nWorking: (none)');
+assert.strictEqual(c.why(), 'The answer✓1WhyNormalised.');
+
+// Code: a monospace box where Tab indents; sent as a code block, read back into the box.
+const code = { kind: 'quiz', step: '', prompt: 'Write f.', options: [], targets: [], type: 'code', language: 'python', answer: 'def f():\n    return 1' };
+c = run(code, []);
+assert.ok(c.ans.classList.contains('code') && c.card.text().includes('python'));
+c.ans.value = 'def f():';
+c.ans.selectionStart = c.ans.selectionEnd = 8;
+c.ans.value += '\n';
+c.ans.selectionStart = c.ans.selectionEnd = 9;
+c.ans.onkeydown({ key: 'Tab', preventDefault() {} });
+assert.strictEqual(c.ans.value, 'def f():\n    ');
+c.ans.value += 'return 2';
+c.main.onclick();
+const sentCode = 'Quiz\nAnswer: \n```python\ndef f():\n    return 2\n```\nConfidence: not given\nWorking: (none)';
+assert.strictEqual(c.sent[0], sentCode);
+assert.strictEqual(c.line(), 'Sent · your code · not given');
+c = run(code, [sentCode]);
+assert.strictEqual(c.ans.value, 'def f():\n    return 2');
+assert.ok(c.card.classList.contains('done') && c.ans.hidden);
+
+// A problem: give up shows the committed solution, and so does solving it; drawn again, too.
+const solvable = { kind: 'problem', step: '', prompt: 'x', options: [], targets: ['c2'], solution: 'Do **this**.' };
+c = run(solvable, []);
+assert.ok(!c.solution());
+c.box.value = 'stuck here';
+c.click('Give up');
+assert.deepStrictEqual(c.sent, ['Problem [c2]\nStatus: gave up\nWorking: stuck here']);
+assert.ok(c.card.classList.contains('done') && c.solution().open);
+assert.strictEqual(c.solution().text(), 'Model solutionDo this.');
+c = run(solvable, ["Problem [c2]\nStatus: I think I've solved it\nWorking: got it"]);
+assert.strictEqual(c.solution().text(), 'Model solutionDo this.');
+c = run(solvable, ['Problem [c2]\nStatus: gave up\nWorking: stuck here']);
+assert.ok(c.card.classList.contains('done') && c.solution());
+// Working sent along the way shows no solution.
+c = run(solvable, ['Problem [c2]\nStatus: still working\nWorking: abc']);
+assert.ok(!c.card.classList.contains('done') && !c.solution());
+
+// Off a thread (a book's page): a keyed question grades here, says nothing of sending, and opens
+// answered when drawn again; an open one says to answer it in a session.
+c = run(quiz, [], null, { send: undefined });
+c.options[2].onclick();
+c.main.onclick();
+assert.deepStrictEqual(c.sent, []);
+assert.ok(c.card.classList.contains('done'));
+assert.deepStrictEqual(c.marks(), [['', ''], ['right', '✓'], ['wrong', '✗']]);
+assert.strictEqual(c.line(), 'Answered · C. c · not given');
+const answeredHere = c.keeps[c.keeps.length - 1];
+assert.deepStrictEqual(JSON.parse(answeredHere).sent, ['Answer: C. c', 'Result: wrong (key: B)', 'Confidence: not given']);
+c = run(quiz, [], answeredHere, { send: undefined });
+assert.ok(c.card.classList.contains('done'));
+assert.deepStrictEqual(c.marks(), [['', ''], ['right', '✓'], ['wrong', '✗']]);
+c = run(question, [], null, { send: undefined });
+c.options[0].onclick();
+c.main.onclick();
+assert.ok(!c.card.classList.contains('done'));
+assert.strictEqual(c.note(), 'Answer it in a session');
+c = run(solvable, [], null, { send: undefined });
+c.click('Hint');
+assert.strictEqual(c.note(), 'Answer it in a session');
+c.click('Solved');
+assert.ok(c.card.classList.contains('done') && c.solution());
+// A book's chapter as Trek draws it: `trek.send` is there, but the page is in no thread. It
+// grades here and says "Answered", never "Sent".
+c = run(quiz, [], null, { inThread: false });
+c.options[2].onclick();
+c.main.onclick();
+assert.deepStrictEqual(c.sent, []);
+assert.ok(c.card.classList.contains('done'));
+assert.strictEqual(c.line(), 'Answered · C. c · not given');
+c = run(question, [], null, { inThread: false });
+c.options[0].onclick();
+c.main.onclick();
+assert.deepStrictEqual(c.sent, []);
+assert.strictEqual(c.note(), 'Answer it in a session');
+// In a thread whose send didn't go: still graded, and it says it wasn't sent.
+c = run(quiz, [], null, { send: () => false });
+c.options[1].onclick();
+c.main.onclick();
+assert.strictEqual(c.line(), 'Answered here, not sent · B. b · not given');
+c = run(question, [], null, { send: () => false });
+c.options[0].onclick();
+c.main.onclick();
+assert.strictEqual(c.note(), "Couldn't send: copy your working into the composer.");
 process.stdout.write('ok');

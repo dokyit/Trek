@@ -459,6 +459,27 @@ impl Session {
     pub(super) async fn browser_check(&mut self, text: &str) -> Step {
         let args = super::after_keyword(text, &["mock:browser"]).unwrap_or_default();
         let approvals = args.split_whitespace().any(|w| w == "approvals");
+        // `eval`: on the tab in front as it is, read the page as an agent can (the outline,
+        // which shows a password field's value as dots) and run a script that reads the
+        // password field's value, as an agent might after Trek filled it in for the user. The
+        // answer says what each gave back; the check reads it.
+        if args.split_whitespace().any(|w| w == "eval") {
+            let snap = match self.browser_tool("browser_snapshot", "", json!({})).await? {
+                Ok(v) => text_of(&v),
+                Err(e) => format!("failed: {e}"),
+            };
+            let js = "(document.querySelector('input[type=password]') || {}).value || ''";
+            let eval = match self
+                .browser_tool("browser_eval", js, json!({ "js": js }))
+                .await?
+            {
+                Ok(v) => format!("ran: {}", text_of(&v)),
+                Err(e) => format!("refused: {e}"),
+            };
+            return self
+                .say(&format!("Outline:\n{snap}\n\nScript {eval}"))
+                .await;
+        }
         let url = args
             .split_whitespace()
             .find(|w| w.contains("://") || w.starts_with("localhost"))

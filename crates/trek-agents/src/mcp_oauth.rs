@@ -1,0 +1,1366 @@
+//! Signing in to a remote MCP server, the way the MCP specification's authorization does it
+//! (OAuth 2.1): the server answers 401 and says where its sign-in lives (RFC 9728), that
+//! authorization server says how it works (RFC 8414), Trek registers itself as a client there
+//! (RFC 7591), the user approves in their browser, which comes back to a port on this computer,
+//! and the code it brings is traded for tokens with PKCE (S256) and the server's own address as
+//! the `resource` (RFC 8707).
+//!
+//! What's kept ([`Saved`]) goes to the Keychain, never to the settings file, and never to an
+//! agent: Trek makes the server's calls itself (`mcp_remote`), with a token it keeps fresh here.
+//!
+//! Not done: Client ID Metadata Documents (the spec's newer way to name a client, which needs
+//! a page of Trek's on the web), and clients registered by hand with a vendor. A server that
+//! offers neither dynamic registration nor an open door says so, in words for Settings.
+
+use base64::Engine as _;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha2::Digest as _;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+/// The name Trek registers under, which the vendor's consent page shows.
+pub const CLIENT_NAME: &str = "Trek";
+const CLIENT_URI: &str = "https://trekdesktop.com";
+/// How long the browser has to come back.
+pub const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(300);
+const HTTP_TIMEOUT: Duration = Duration::from_secs(15);
+/// A token this close to its end is renewed before it's used.
+const EARLY_SECS: u64 = 60;
+const CALLBACK: &str = "/callback";
+
+/// A `Bearer` challenge from a 401's `WWW-Authenticate`.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Challenge {
+    pub resource_metadata: Option<String>,
+    pub scope: Option<String>,
+    pub error: Option<String>,
+}
+
+/// The `Bearer` challenge among `values` (a response's `WWW-Authenticate` headers, each of which
+/// may carry several challenges: `Bearer a="1", DPoP algs="…"`). Another scheme's parameters
+/// aren't taken for Bearer's.
+pub fn challenge<'a>(values: impl IntoIterator<Item = &'a str>) -> Option<Challenge> {
+    let mut found: Option<Challenge> = None;
+    for value in values {
+        let mut bearer = false;
+        for item in split_outside_quotes(value) {
+            let item = item.trim();
+            if item.is_empty() {
+                continue;
+            }
+            // `Scheme key=value` opens a challenge; `key=value` carries the open one on; a bare
+            // word is a scheme with nothing after it.
+            let (scheme, param) = match item.split_once(char::is_whitespace) {
+                Some((first, rest)) if !first.contains('=') => (Some(first), rest.trim()),
+                _ if !item.contains('=') => (Some(item), ""),
+                _ => (None, item),
+            };
+            if let Some(scheme) = scheme {
+                bearer = scheme.eq_ignore_ascii_case("bearer");
+                if bearer {
+                    found.get_or_insert_with(Challenge::default);
+                }
+            }
+            let (Some(c), true, Some((key, raw))) = (found.as_mut(), bearer, param.split_once('='))
+            else {
+                continue;
+            };
+            let raw = raw.trim();
+            let text = raw
+                .strip_prefix('"')
+                .and_then(|r| r.strip_suffix('"'))
+                .map(|r| r.replace("\\\"", "\""))
+                .unwrap_or_else(|| raw.to_string());
+            match key.trim().to_ascii_lowercase().as_str() {
+                "resource_metadata" => c.resource_metadata = Some(text),
+                "scope" => c.scope = Some(text),
+                "error" => c.error = Some(text),
+                _ => {}
+            }
+        }
+    }
+    found
+}
+
+/// `value` cut at its commas, but for the ones inside a quoted string.
+fn split_outside_quotes(value: &str) -> Vec<&str> {
+    let (mut out, mut start, mut quoted, mut escaped) = (vec![], 0, false, false);
+    for (i, c) in value.char_indices() {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' if quoted => escaped = true,
+            '"' => quoted = !quoted,
+            ',' if !quoted => {
+                out.push(&value[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    out.push(&value[start..]);
+    out
+}
+
+/// Where a server's sign-in lives and how it works.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Found {
+    /// The server, as its sign-in names it: what tokens are asked for (`resource`).
+    pub resource: String,
+    pub issuer: String,
+    pub authorize: String,
+    pub token: String,
+    pub register: Option<String>,
+    /// What to ask for, if anything in particular.
+    pub scope: Option<String>,
+    /// Whether the browser must come back naming the issuer (RFC 9207).
+    pub names_itself: bool,
+    /// How a client may prove itself at the token endpoint (empty: not said).
+    pub auth_methods: Vec<String>,
+}
+
+/// What asking a server without a token found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Door {
+    /// It answers without one: there's nothing to sign in to.
+    Open,
+    SignIn(Found),
+}
+
+/// Whether Trek will talk OAuth to `url`: https, or this computer over http (a server under
+/// development, a test).
+fn safe(url: &str) -> Result<url::Url, String> {
+    let parsed = url::Url::parse(url).map_err(|_| format!("{url} isn't an address."))?;
+    let local = matches!(
+        parsed.host_str(),
+        Some("localhost" | "127.0.0.1" | "[::1]" | "::1")
+    );
+    match parsed.scheme() {
+        "https" => Ok(parsed),
+        "http" if local => Ok(parsed),
+        _ => Err(format!(
+            "{} isn't reached over https, so Trek won't sign in there.",
+            parsed.host_str().unwrap_or(url)
+        )),
+    }
+}
+
+fn http() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .timeout(HTTP_TIMEOUT)
+        .build()
+        .map_err(|e| e.to_string())
+}
+
+fn unreachable(e: reqwest::Error) -> String {
+    if e.is_timeout() {
+        format!("No answer within {} seconds.", HTTP_TIMEOUT.as_secs())
+    } else if e.is_connect() {
+        "Couldn't reach it. Is the address right, and are you online?".to_string()
+    } else {
+        format!("Couldn't reach it: {e}")
+    }
+}
+
+/// The JSON document at `url`, if there is one.
+async fn document(client: &reqwest::Client, url: &str) -> Option<Value> {
+    safe(url).ok()?;
+    let resp = client
+        .get(url)
+        .header("Accept", "application/json")
+        .send()
+        .await
+        .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    resp.json::<Value>().await.ok().filter(Value::is_object)
+}
+
+fn words(v: &Value) -> Vec<String> {
+    v.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|s| s.as_str().map(str::to_string))
+        .collect()
+}
+
+/// The same address, whether or not either ends in a slash.
+fn same_address(a: &str, b: &str) -> bool {
+    a.trim_end_matches('/') == b.trim_end_matches('/')
+}
+
+/// Whether `resource` (what a server's metadata says it is) covers `url`: the same address, or
+/// one above it on the same host (a server with a path per organisation names its root).
+fn covers(resource: &str, url: &str) -> bool {
+    let (resource, url) = (resource.trim_end_matches('/'), url.trim_end_matches('/'));
+    url == resource
+        || url
+            .strip_prefix(resource)
+            .is_some_and(|rest| rest.starts_with('/') || rest.starts_with('?'))
+}
+
+/// Where to look for an authorization server's metadata, in the order the spec gives.
+fn issuer_documents(issuer: &url::Url) -> Vec<String> {
+    let origin = issuer.origin().ascii_serialization();
+    let path = issuer.path().trim_end_matches('/');
+    if path.is_empty() {
+        vec![
+            format!("{origin}/.well-known/oauth-authorization-server"),
+            format!("{origin}/.well-known/openid-configuration"),
+        ]
+    } else {
+        vec![
+            format!("{origin}/.well-known/oauth-authorization-server{path}"),
+            format!("{origin}/.well-known/openid-configuration{path}"),
+            format!("{origin}{path}/.well-known/openid-configuration"),
+        ]
+    }
+}
+
+/// Ask `url` without a token and follow what it says to its sign-in.
+pub async fn discover(url: &str) -> Result<Door, String> {
+    let server = safe(url)?;
+    let client = http()?;
+    let resp = client
+        .post(url)
+        .header("Accept", "application/json, text/event-stream")
+        .header("Content-Type", "application/json")
+        .body(
+            json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": crate::mcp_check::initialize() })
+                .to_string(),
+        )
+        .send()
+        .await
+        .map_err(unreachable)?;
+    let status = resp.status();
+    if status.is_success() {
+        return Ok(Door::Open);
+    }
+    if status.as_u16() != 401 {
+        return Err(format!(
+            "The server answered {} to a first hello, not a request to sign in.",
+            status.as_u16()
+        ));
+    }
+    let asked = challenge(
+        resp.headers()
+            .get_all("www-authenticate")
+            .iter()
+            .filter_map(|v| v.to_str().ok()),
+    )
+    .unwrap_or_default();
+
+    // Its own metadata: where the header points, else the two well-known places.
+    let origin = server.origin().ascii_serialization();
+    let path = server.path().trim_end_matches('/');
+    let mut places: Vec<String> = asked.resource_metadata.clone().into_iter().collect();
+    if !path.is_empty() {
+        places.push(format!(
+            "{origin}/.well-known/oauth-protected-resource{path}"
+        ));
+    }
+    places.push(format!("{origin}/.well-known/oauth-protected-resource"));
+    let mut about = None;
+    for place in &places {
+        if let Some(doc) = document(&client, place).await
+            && !words(&doc["authorization_servers"]).is_empty()
+        {
+            about = Some(doc);
+            break;
+        }
+    }
+    let host = server.host_str().unwrap_or(url).to_string();
+    let about = about.ok_or_else(|| {
+        format!("{host} wants a sign-in but doesn't say where (no OAuth metadata). If it takes a token, edit the server and add it as a header.")
+    })?;
+    let resource = match about["resource"].as_str() {
+        Some(named) if covers(named, url) => named.to_string(),
+        Some(named) => {
+            return Err(format!(
+                "{host}'s sign-in is for another address ({named}), so Trek won't use it."
+            ));
+        }
+        None => url.to_string(),
+    };
+    let issuer = words(&about["authorization_servers"]).remove(0);
+    let issuer_url = safe(&issuer)?;
+    let mut metadata = None;
+    for place in issuer_documents(&issuer_url) {
+        if let Some(doc) = document(&client, &place).await {
+            // A document that names another issuer isn't this one's.
+            if doc["issuer"]
+                .as_str()
+                .is_some_and(|i| same_address(i, &issuer))
+            {
+                metadata = Some(doc);
+                break;
+            }
+        }
+    }
+    let metadata = metadata.ok_or_else(|| {
+        format!("{host}'s sign-in ({issuer}) doesn't describe itself, so Trek can't use it.")
+    })?;
+    let endpoint = |key: &str| -> Result<String, String> {
+        let at = metadata[key]
+            .as_str()
+            .ok_or_else(|| format!("{host}'s sign-in has no {key}."))?;
+        safe(at).map(|_| at.to_string())
+    };
+    if !words(&metadata["code_challenge_methods_supported"])
+        .iter()
+        .any(|m| m == "S256")
+    {
+        return Err(format!(
+            "{host}'s sign-in doesn't offer PKCE (S256), which Trek requires."
+        ));
+    }
+    let register = match metadata["registration_endpoint"].as_str() {
+        Some(at) => Some(safe(at).map(|_| at.to_string())?),
+        None => None,
+    };
+    let offered = words(&metadata["scopes_supported"]);
+    let listed = words(&about["scopes_supported"]);
+    let base = asked
+        .scope
+        .clone()
+        .or_else(|| (!listed.is_empty()).then(|| listed.join(" ")));
+    // On top of what the server asked for: staying signed in, and who signed in, where the
+    // sign-in offers them. Nothing is added to nothing: a server that asks for no scope decides
+    // them all itself.
+    let scope = base.map(|base| {
+        let mut all: Vec<String> = base.split_whitespace().map(str::to_string).collect();
+        let identity = offered.iter().any(|s| s == "openid");
+        for extra in ["offline_access", "openid", "profile", "email"] {
+            let wanted = extra == "offline_access" || identity;
+            if wanted && offered.iter().any(|s| s == extra) && !all.iter().any(|s| s == extra) {
+                all.push(extra.to_string());
+            }
+        }
+        all.join(" ")
+    });
+    Ok(Door::SignIn(Found {
+        resource,
+        issuer: metadata["issuer"].as_str().unwrap_or(&issuer).to_string(),
+        authorize: endpoint("authorization_endpoint")?,
+        token: endpoint("token_endpoint")?,
+        register,
+        scope,
+        names_itself: metadata["authorization_response_iss_parameter_supported"] == true,
+        auth_methods: words(&metadata["token_endpoint_auth_methods_supported"]),
+    }))
+}
+
+/// What Trek keeps of a sign-in, in the Keychain: who it is to the authorization server, and
+/// the tokens.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Saved {
+    pub issuer: String,
+    pub token_endpoint: String,
+    pub client_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_secret: Option<String>,
+    /// How the client proves itself: `none`, `client_secret_post` or `client_secret_basic`.
+    #[serde(default)]
+    pub auth_method: String,
+    /// The port the browser came back to: the registration names it.
+    pub port: u16,
+    pub resource: String,
+    pub access: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refresh: Option<String>,
+    /// When `access` ends, in seconds since 1970, if the server said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
+    /// Who signed in (an email or a name), where the sign-in says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub who: Option<String>,
+}
+
+impl Saved {
+    pub fn parse(text: &str) -> Option<Self> {
+        serde_json::from_str(text).ok()
+    }
+
+    pub fn text(&self) -> String {
+        serde_json::to_string(self).unwrap_or_default()
+    }
+
+    /// Whether `access` is at (or within a minute of) its end.
+    pub fn stale(&self) -> bool {
+        self.expires_at.is_some_and(|at| now() + EARLY_SECS >= at)
+    }
+}
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// A fresh random string for PKCE's verifier and the `state`: 64 hex characters.
+fn random() -> Result<String, String> {
+    trek_ipc::token().map_err(|e| format!("No random numbers from the system: {e}"))
+}
+
+/// PKCE's challenge for `verifier` (S256).
+pub fn pkce_challenge(verifier: &str) -> String {
+    base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .encode(sha2::Sha256::digest(verifier.as_bytes()))
+}
+
+/// How a client registered at `found` proves itself, of what the server takes.
+fn auth_method(found: &Found) -> &'static str {
+    let takes = |m: &str| found.auth_methods.iter().any(|x| x == m);
+    if found.auth_methods.is_empty() || takes("none") {
+        "none"
+    } else if takes("client_secret_post") {
+        "client_secret_post"
+    } else {
+        "client_secret_basic"
+    }
+}
+
+/// An OAuth error body in words: its description, else its code.
+fn refusal(body: &Value) -> Option<String> {
+    let code = body["error"].as_str()?;
+    Some(match body["error_description"].as_str() {
+        Some(d) if !d.trim().is_empty() => d.trim().to_string(),
+        _ => code.to_string(),
+    })
+}
+
+/// Register Trek as a client of `found`, coming back to `redirect`.
+async fn register(
+    client: &reqwest::Client,
+    found: &Found,
+    redirect: &str,
+) -> Result<(String, Option<String>, String), String> {
+    let host = url::Url::parse(&found.issuer)
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_string))
+        .unwrap_or_else(|| found.issuer.clone());
+    let Some(at) = &found.register else {
+        return Err(format!(
+            "{host} doesn't let apps register themselves to sign in. If it takes a token from your account, edit the server and add it as a header (Authorization: Bearer …)."
+        ));
+    };
+    let method = auth_method(found);
+    let mut ask = json!({
+        "client_name": CLIENT_NAME,
+        "client_uri": CLIENT_URI,
+        "application_type": "native",
+        "redirect_uris": [redirect],
+        "grant_types": ["authorization_code", "refresh_token"],
+        "response_types": ["code"],
+        "token_endpoint_auth_method": method,
+    });
+    if let Some(scope) = &found.scope {
+        ask["scope"] = json!(scope);
+    }
+    let resp = client
+        .post(at)
+        .header("Accept", "application/json")
+        .json(&ask)
+        .send()
+        .await
+        .map_err(unreachable)?;
+    let status = resp.status();
+    let body: Value = resp.json().await.unwrap_or(Value::Null);
+    let id = body["client_id"].as_str().filter(|_| status.is_success());
+    let Some(id) = id else {
+        return Err(format!(
+            "{host} didn't register Trek ({}).",
+            refusal(&body).unwrap_or_else(|| status.as_u16().to_string())
+        ));
+    };
+    let secret = body["client_secret"].as_str().map(str::to_string);
+    let method = body["token_endpoint_auth_method"]
+        .as_str()
+        .unwrap_or(if secret.is_some() && method == "none" {
+            "client_secret_post"
+        } else {
+            method
+        })
+        .to_string();
+    Ok((id.to_string(), secret, method))
+}
+
+/// What a token endpoint gave.
+struct Granted {
+    access: String,
+    refresh: Option<String>,
+    expires_at: Option<u64>,
+    scope: Option<String>,
+    who: Option<String>,
+}
+
+/// Why a token wasn't given.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Refused {
+    /// The sign-in is over (the refresh token was turned down, or there is none): sign in again.
+    SignInAgain(String),
+    /// It couldn't be asked just now.
+    Later(String),
+}
+
+impl Refused {
+    pub fn words(&self) -> &str {
+        match self {
+            Refused::SignInAgain(w) | Refused::Later(w) => w,
+        }
+    }
+}
+
+/// POST `form` to a token endpoint as the client `id` (with `secret`, the way `method` says).
+async fn token_request(
+    client: &reqwest::Client,
+    endpoint: &str,
+    id: &str,
+    secret: Option<&str>,
+    method: &str,
+    mut form: Vec<(&str, String)>,
+) -> Result<Granted, Refused> {
+    form.push(("client_id", id.to_string()));
+    let mut req = client.post(endpoint).header("Accept", "application/json");
+    match (secret, method) {
+        (Some(secret), "client_secret_basic") => {
+            req = req.basic_auth(id, Some(secret));
+        }
+        (Some(secret), _) => form.push(("client_secret", secret.to_string())),
+        (None, _) => {}
+    }
+    let resp = req
+        .form(&form)
+        .send()
+        .await
+        .map_err(|e| Refused::Later(unreachable(e)))?;
+    let status = resp.status();
+    let body: Value = resp.json().await.unwrap_or(Value::Null);
+    let Some(access) = body["access_token"]
+        .as_str()
+        .filter(|_| status.is_success())
+    else {
+        let why = refusal(&body).unwrap_or_else(|| format!("it answered {}", status.as_u16()));
+        // A server error isn't a no: the sign-in may still stand.
+        return Err(if status.is_server_error() {
+            Refused::Later(why)
+        } else {
+            Refused::SignInAgain(why)
+        });
+    };
+    Ok(Granted {
+        access: access.to_string(),
+        refresh: body["refresh_token"].as_str().map(str::to_string),
+        expires_at: body["expires_in"]
+            .as_u64()
+            .or_else(|| body["expires_in"].as_str().and_then(|s| s.parse().ok()))
+            .map(|secs| now() + secs),
+        scope: body["scope"].as_str().map(str::to_string),
+        who: body["id_token"].as_str().and_then(who_signed_in),
+    })
+}
+
+/// Who an ID token is for, to show beside "Signed in as": its email, else a name. Read, not
+/// checked: it came straight from the token endpoint over TLS, and nothing is decided by it.
+fn who_signed_in(id_token: &str) -> Option<String> {
+    let payload = id_token.split('.').nth(1)?;
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(payload.trim_end_matches('='))
+        .ok()?;
+    let claims: Value = serde_json::from_slice(&bytes).ok()?;
+    ["email", "preferred_username", "name"]
+        .iter()
+        .find_map(|k| claims[*k].as_str())
+        .map(str::trim)
+        .filter(|w| !w.is_empty())
+        .map(str::to_string)
+}
+
+/// A sign-in under way: the address to open in the browser, and the port it comes back to.
+pub struct SignIn {
+    /// What to open in the user's browser.
+    pub url: String,
+    listener: tokio::net::TcpListener,
+    found: Found,
+    client_id: String,
+    client_secret: Option<String>,
+    auth_method: String,
+    port: u16,
+    redirect: String,
+    verifier: String,
+    state: String,
+}
+
+/// What starting a sign-in came to.
+pub enum Begun {
+    /// The server answers without a token.
+    Open,
+    Browser(Box<SignIn>),
+}
+
+/// Start signing in to the server at `url`: find its sign-in, register (or carry on as the
+/// client `was` registered, when it's the same sign-in and its port is free), and open a port
+/// for the browser to come back to.
+pub async fn begin(url: &str, was: Option<&Saved>) -> Result<Begun, String> {
+    let found = match discover(url).await? {
+        Door::Open => return Ok(Begun::Open),
+        Door::SignIn(found) => found,
+    };
+    let client = http()?;
+    // The registration names the port, so the one it was made for is tried first.
+    let known = was.filter(|w| same_address(&w.issuer, &found.issuer));
+    let mut kept = None;
+    if let Some(w) = known
+        && let Ok(listener) = tokio::net::TcpListener::bind(("127.0.0.1", w.port)).await
+    {
+        kept = Some((
+            listener,
+            w.client_id.clone(),
+            w.client_secret.clone(),
+            w.auth_method.clone(),
+        ));
+    }
+    let (listener, client_id, client_secret, auth_method) = match kept {
+        Some(kept) => kept,
+        None => {
+            let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+                .await
+                .map_err(|e| {
+                    format!("Couldn't open a port for the browser to come back to: {e}")
+                })?;
+            let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+            let redirect = format!("http://127.0.0.1:{port}{CALLBACK}");
+            let (id, secret, method) = register(&client, &found, &redirect).await?;
+            (listener, id, secret, method)
+        }
+    };
+    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+    let redirect = format!("http://127.0.0.1:{port}{CALLBACK}");
+    let (verifier, state) = (random()?, random()?);
+    let mut open = safe(&found.authorize)?;
+    {
+        let mut q = open.query_pairs_mut();
+        q.append_pair("response_type", "code")
+            .append_pair("client_id", &client_id)
+            .append_pair("redirect_uri", &redirect)
+            .append_pair("state", &state)
+            .append_pair("code_challenge", &pkce_challenge(&verifier))
+            .append_pair("code_challenge_method", "S256")
+            .append_pair("resource", &found.resource);
+        if let Some(scope) = &found.scope {
+            q.append_pair("scope", scope);
+        }
+    }
+    Ok(Begun::Browser(Box::new(SignIn {
+        url: open.to_string(),
+        listener,
+        found,
+        client_id,
+        client_secret,
+        auth_method,
+        port,
+        redirect,
+        verifier,
+        state,
+    })))
+}
+
+/// The page the browser shows when it comes back.
+fn page(title: &str, line: &str) -> String {
+    let body = format!(
+        "<!doctype html><html><head><meta charset=\"utf-8\"><title>Trek</title><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><style>body{{font:16px/1.5 -apple-system,system-ui,sans-serif;background:#0a101c;color:#e8ecf4;display:flex;align-items:center;justify-content:center;height:100vh;margin:0}}main{{max-width:28rem;padding:2rem}}h1{{font-size:1.25rem;margin:0 0 .5rem}}p{{margin:0;color:#9aa6bd}}</style></head><body><main><h1>{title}</h1><p>{line}</p></main></body></html>"
+    );
+    format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+}
+
+impl SignIn {
+    /// Wait for the browser to come back (five minutes at most), then trade what it brings for
+    /// tokens. Dropping this gives the sign-in up and closes the port.
+    pub async fn finish(self) -> Result<Saved, String> {
+        let came = tokio::time::timeout(SIGN_IN_TIMEOUT, self.came_back())
+            .await
+            .map_err(|_| "The browser didn't come back within five minutes.".to_string())??;
+        // The sign-in that answered must be the one that was asked (RFC 9207).
+        match &came.issuer {
+            Some(iss) if *iss != self.found.issuer => {
+                return Err("Another sign-in answered than the one Trek asked.".into());
+            }
+            None if self.found.names_itself => {
+                return Err("The sign-in came back without saying who it was.".into());
+            }
+            _ => {}
+        }
+        let client = http()?;
+        let granted = token_request(
+            &client,
+            &self.found.token,
+            &self.client_id,
+            self.client_secret.as_deref(),
+            &self.auth_method,
+            vec![
+                ("grant_type", "authorization_code".to_string()),
+                ("code", came.code),
+                ("redirect_uri", self.redirect.clone()),
+                ("code_verifier", self.verifier.clone()),
+                ("resource", self.found.resource.clone()),
+            ],
+        )
+        .await
+        .map_err(|e| format!("The sign-in didn't give a token: {}.", e.words()))?;
+        Ok(Saved {
+            issuer: self.found.issuer,
+            token_endpoint: self.found.token,
+            client_id: self.client_id,
+            client_secret: self.client_secret,
+            auth_method: self.auth_method,
+            port: self.port,
+            resource: self.found.resource,
+            access: granted.access,
+            refresh: granted.refresh,
+            expires_at: granted.expires_at,
+            scope: granted.scope.or(self.found.scope),
+            who: granted.who,
+        })
+    }
+
+    /// The browser's request to the callback that carries this sign-in's `state`.
+    async fn came_back(&self) -> Result<Came, String> {
+        loop {
+            let (mut sock, _) = self
+                .listener
+                .accept()
+                .await
+                .map_err(|e| format!("The port for the browser closed: {e}"))?;
+            let mut raw = vec![];
+            let mut buf = [0u8; 2048];
+            // The whole head is read before the answer, though only its first line counts: a
+            // socket closed with some of the request unread is reset, and a browser shows the
+            // reset rather than the page. A browser's head fits well within the limit.
+            while !raw.windows(4).any(|w| w == b"\r\n\r\n") && raw.len() < 16 * 1024 {
+                match sock.read(&mut buf).await {
+                    Ok(n) if n > 0 => raw.extend_from_slice(&buf[..n]),
+                    _ => break,
+                }
+            }
+            let head = String::from_utf8_lossy(&raw);
+            let target = head
+                .lines()
+                .next()
+                .and_then(|l| l.strip_prefix("GET "))
+                .and_then(|l| l.split_whitespace().next())
+                .unwrap_or_default();
+            let query: HashMap<String, String> =
+                url::Url::parse(&format!("http://127.0.0.1{target}"))
+                    .ok()
+                    .filter(|u| u.path() == CALLBACK)
+                    .map(|u| u.query_pairs().into_owned().collect())
+                    .unwrap_or_default();
+            let ours = query
+                .get("state")
+                .is_some_and(|s| trek_ipc::same_secret(s, &self.state));
+            let answer = if !ours {
+                // A favicon, a stray visit, another sign-in's return: not this one's.
+                None
+            } else if let Some(code) = query.get("code") {
+                Some(Ok(Came {
+                    code: code.clone(),
+                    issuer: query.get("iss").cloned(),
+                }))
+            } else {
+                let why = match query.get("error").map(String::as_str) {
+                    Some("access_denied") => "It was declined in the browser.".to_string(),
+                    Some(e) => format!(
+                        "The sign-in said: {}.",
+                        query.get("error_description").map_or(e, String::as_str)
+                    ),
+                    None => "The browser came back with nothing.".to_string(),
+                };
+                Some(Err(why))
+            };
+            let reply = match &answer {
+                Some(Ok(_)) => page("Signed in", "You can close this tab and go back to Trek."),
+                Some(Err(_)) => page("Not signed in", "Trek says why. You can close this tab."),
+                None => "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    .to_string(),
+            };
+            let _ = sock.write_all(reply.as_bytes()).await;
+            let _ = sock.shutdown().await;
+            if let Some(answer) = answer {
+                return answer;
+            }
+        }
+    }
+}
+
+struct Came {
+    code: String,
+    issuer: Option<String>,
+}
+
+/// `saved` with a new access token, got with its refresh token (which the server may replace).
+pub async fn refresh(saved: &Saved) -> Result<Saved, Refused> {
+    let Some(refresh) = &saved.refresh else {
+        return Err(Refused::SignInAgain(
+            "the sign-in ended and can't be renewed".into(),
+        ));
+    };
+    safe(&saved.token_endpoint).map_err(Refused::SignInAgain)?;
+    let client = http().map_err(Refused::Later)?;
+    let granted = token_request(
+        &client,
+        &saved.token_endpoint,
+        &saved.client_id,
+        saved.client_secret.as_deref(),
+        &saved.auth_method,
+        vec![
+            ("grant_type", "refresh_token".to_string()),
+            ("refresh_token", refresh.clone()),
+            ("resource", saved.resource.clone()),
+        ],
+    )
+    .await?;
+    Ok(Saved {
+        access: granted.access,
+        refresh: granted.refresh.or_else(|| saved.refresh.clone()),
+        expires_at: granted.expires_at,
+        scope: granted.scope.or_else(|| saved.scope.clone()),
+        who: granted.who.or_else(|| saved.who.clone()),
+        ..saved.clone()
+    })
+}
+
+/// One renewal at a time for each server: a refresh token is often good for one use, so two
+/// sessions asking at once must not both spend it.
+fn turn(server: &str) -> Arc<tokio::sync::Mutex<()>> {
+    static TURNS: Mutex<Option<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> = Mutex::new(None);
+    TURNS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(HashMap::new)
+        .entry(server.to_string())
+        .or_default()
+        .clone()
+}
+
+/// The access token to call server `name` with, renewed first when it's at its end (or
+/// `renew`: the server just turned the saved one down). The Keychain is read and written here,
+/// off the caller's thread.
+pub async fn token(name: &str, renew: bool) -> Result<String, Refused> {
+    let turn = turn(name);
+    let _mine = turn.lock().await;
+    let server = name.to_string();
+    let saved = tokio::task::spawn_blocking(move || {
+        trek_core::settings::secrets::mcp_sign_in(&server).and_then(|t| Saved::parse(&t))
+    })
+    .await
+    .ok()
+    .flatten()
+    .ok_or_else(|| Refused::SignInAgain("it isn't signed in".into()))?;
+    if !renew && !saved.stale() {
+        return Ok(saved.access);
+    }
+    let fresh = match refresh(&saved).await {
+        Ok(fresh) => fresh,
+        // Its end was only near: what's saved may still do for this call.
+        Err(Refused::Later(_)) if !renew && saved.expires_at.is_some_and(|at| now() < at) => {
+            return Ok(saved.access);
+        }
+        Err(e) => return Err(e),
+    };
+    let (server, text, access) = (name.to_string(), fresh.text(), fresh.access.clone());
+    let kept = tokio::task::spawn_blocking(move || {
+        trek_core::settings::secrets::set_mcp_sign_in(&server, &text)
+    })
+    .await;
+    if !matches!(kept, Ok(Ok(()))) {
+        tracing::warn!("couldn't keep the renewed sign-in of MCP server {name}");
+    }
+    Ok(access)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn a_bearer_challenge_is_read_apart_from_the_others() {
+        // Two challenges in one header: DPoP's parameters aren't Bearer's.
+        let c = challenge([
+            r#"Bearer resource_metadata="https://api.example.com/.well-known/oauth-protected-resource/mcp", scope="mcp", DPoP algs="EdDSA ES256""#,
+        ])
+        .unwrap();
+        assert_eq!(
+            c.resource_metadata.as_deref(),
+            Some("https://api.example.com/.well-known/oauth-protected-resource/mcp")
+        );
+        assert_eq!(c.scope.as_deref(), Some("mcp"));
+        // A comma inside a quoted value, a realm first, an error, and no metadata at all.
+        let c = challenge([
+            r#"Bearer realm="OAuth", error="invalid_token", error_description="Missing, or invalid", scope="read write""#,
+        ])
+        .unwrap();
+        assert_eq!(c.scope.as_deref(), Some("read write"));
+        assert_eq!(c.error.as_deref(), Some("invalid_token"));
+        assert_eq!(c.resource_metadata, None);
+        // Across two header lines, and a scheme by itself.
+        let c = challenge(["Basic realm=\"x\"", "Bearer"]).unwrap();
+        assert_eq!(c, Challenge::default());
+        assert_eq!(challenge(["Basic realm=\"x\", scope=\"no\""]), None);
+    }
+
+    #[test]
+    fn metadata_is_looked_for_where_the_spec_says() {
+        let at = |s: &str| issuer_documents(&url::Url::parse(s).unwrap());
+        assert_eq!(
+            at("https://auth.example.com"),
+            [
+                "https://auth.example.com/.well-known/oauth-authorization-server",
+                "https://auth.example.com/.well-known/openid-configuration",
+            ]
+        );
+        assert_eq!(
+            at("https://auth.example.com/tenant1"),
+            [
+                "https://auth.example.com/.well-known/oauth-authorization-server/tenant1",
+                "https://auth.example.com/.well-known/openid-configuration/tenant1",
+                "https://auth.example.com/tenant1/.well-known/openid-configuration",
+            ]
+        );
+        assert!(covers(
+            "https://mcp.example.com/mcp",
+            "https://mcp.example.com/mcp/"
+        ));
+        assert!(covers(
+            "https://mcp.example.com/mcp",
+            "https://mcp.example.com/mcp/acme"
+        ));
+        assert!(!covers(
+            "https://mcp.example.com/mcp",
+            "https://mcp.example.com/mcp2"
+        ));
+        assert!(!covers(
+            "https://other.example.com/mcp",
+            "https://mcp.example.com/mcp"
+        ));
+        // Only https, or this computer.
+        assert!(safe("http://mcp.example.com/mcp").is_err());
+        assert!(safe("http://127.0.0.1:9/mcp").is_ok());
+        assert!(safe("https://mcp.example.com/mcp").is_ok());
+        // RFC 7636's own example.
+        assert_eq!(
+            pkce_challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"),
+            "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+        );
+    }
+
+    /// One request off `sock`: its first line, its head and its body.
+    async fn request(sock: &mut tokio::net::TcpStream) -> (String, String, String) {
+        let mut raw = vec![];
+        let mut buf = [0u8; 4096];
+        loop {
+            let n = sock.read(&mut buf).await.unwrap_or(0);
+            if n == 0 {
+                return Default::default();
+            }
+            raw.extend_from_slice(&buf[..n]);
+            let text = String::from_utf8_lossy(&raw).to_string();
+            if let Some(split) = text.find("\r\n\r\n") {
+                let head = text[..split].to_string();
+                let len = head
+                    .lines()
+                    .find_map(|l| {
+                        l.to_ascii_lowercase()
+                            .strip_prefix("content-length:")
+                            .map(|v| v.trim().parse::<usize>().unwrap_or(0))
+                    })
+                    .unwrap_or(0);
+                if raw.len() >= split + 4 + len {
+                    let line = head.lines().next().unwrap_or_default().to_string();
+                    let body = String::from_utf8_lossy(&raw[split + 4..split + 4 + len]);
+                    return (line, head, body.to_string());
+                }
+            }
+        }
+    }
+
+    fn reply(status: &str, headers: &str, body: &str) -> String {
+        format!(
+            "HTTP/1.1 {status}\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+    }
+
+    fn json_reply(body: Value) -> String {
+        reply(
+            "200 OK",
+            "Content-Type: application/json\r\n",
+            &body.to_string(),
+        )
+    }
+
+    /// A server that wants a sign-in, and the sign-in, on one port: `answer` gets each
+    /// request's line, head and body, and the server's own address.
+    async fn serve(
+        answer: impl Fn(&str, &str, &str, &str) -> String + Send + Sync + 'static,
+    ) -> (String, tokio::task::JoinHandle<()>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let me = base.clone();
+        let task = tokio::spawn(async move {
+            loop {
+                let Ok((mut sock, _)) = listener.accept().await else {
+                    return;
+                };
+                let (line, head, body) = request(&mut sock).await;
+                let _ = sock
+                    .write_all(answer(&line, &head, &body, &me).as_bytes())
+                    .await;
+                let _ = sock.shutdown().await;
+            }
+        });
+        (base, task)
+    }
+
+    fn form(body: &str) -> HashMap<String, String> {
+        url::form_urlencoded::parse(body.as_bytes())
+            .into_owned()
+            .collect()
+    }
+
+    /// An ID token for `email` (unsigned: Trek only reads who it's for).
+    fn id_token(email: &str) -> String {
+        let part =
+            |v: Value| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(v.to_string());
+        format!(
+            "{}.{}.sig",
+            part(json!({ "alg": "none" })),
+            part(json!({ "email": email }))
+        )
+    }
+
+    /// The whole of it against a server like the ones out there: its 401 names its metadata,
+    /// the sign-in has a path (so its own metadata is at the path-inserted place), Trek
+    /// registers, the browser comes back, and the code is traded with PKCE and the resource.
+    /// Then the token is renewed with a refresh token good for one use.
+    #[tokio::test]
+    async fn signing_in_goes_from_the_401_to_tokens_and_renews_them() {
+        static REGISTERED: AtomicUsize = AtomicUsize::new(0);
+        static SPENT: AtomicUsize = AtomicUsize::new(0);
+        static CHALLENGE: Mutex<String> = Mutex::new(String::new());
+        let (base, _server) = serve(|line, head, body, me| {
+            let issuer = format!("{me}/api/auth");
+            match line.split_whitespace().collect::<Vec<_>>()[..] {
+                ["POST", "/mcp", _] => reply(
+                    "401 Unauthorized",
+                    &format!("WWW-Authenticate: Bearer resource_metadata=\"{me}/.well-known/oauth-protected-resource/mcp\", scope=\"mcp\", DPoP algs=\"ES256\"\r\n"),
+                    "",
+                ),
+                ["GET", "/.well-known/oauth-protected-resource/mcp", _] => json_reply(json!({
+                    "resource": format!("{me}/mcp"),
+                    "authorization_servers": [issuer],
+                    "scopes_supported": ["mcp"],
+                })),
+                ["GET", "/.well-known/oauth-authorization-server/api/auth", _] => json_reply(json!({
+                    "issuer": issuer,
+                    "authorization_endpoint": format!("{issuer}/authorize"),
+                    "token_endpoint": format!("{issuer}/token"),
+                    "registration_endpoint": format!("{issuer}/register"),
+                    "code_challenge_methods_supported": ["S256"],
+                    "scopes_supported": ["openid", "profile", "offline_access", "mcp"],
+                    "token_endpoint_auth_methods_supported": ["none", "client_secret_basic"],
+                    "authorization_response_iss_parameter_supported": true,
+                })),
+                ["POST", "/api/auth/register", _] => {
+                    REGISTERED.fetch_add(1, Ordering::SeqCst);
+                    let asked: Value = serde_json::from_str(body).unwrap();
+                    assert_eq!(asked["client_name"], "Trek");
+                    assert_eq!(asked["token_endpoint_auth_method"], "none");
+                    assert_eq!(asked["application_type"], "native");
+                    assert!(asked["redirect_uris"][0].as_str().unwrap().starts_with("http://127.0.0.1:"));
+                    assert_eq!(asked["grant_types"], json!(["authorization_code", "refresh_token"]));
+                    reply("201 Created", "Content-Type: application/json\r\n", &json!({ "client_id": "trek-1" }).to_string())
+                }
+                ["POST", "/api/auth/token", _] => {
+                    assert!(head.to_ascii_lowercase().contains("application/x-www-form-urlencoded"), "{head}");
+                    let f = form(body);
+                    assert_eq!(f["client_id"], "trek-1");
+                    assert_eq!(f["resource"], format!("{me}/mcp"));
+                    match f["grant_type"].as_str() {
+                        "authorization_code" => {
+                            assert_eq!(f["code"], "the-code");
+                            assert!(f["redirect_uri"].ends_with("/callback"));
+                            // The verifier is the one whose challenge the browser carried.
+                            assert_eq!(pkce_challenge(&f["code_verifier"]), *CHALLENGE.lock().unwrap());
+                            json_reply(json!({ "access_token": "a-1", "refresh_token": "r-1", "expires_in": 3600, "token_type": "Bearer", "id_token": id_token("pat@example.com") }))
+                        }
+                        "refresh_token" if f["refresh_token"] == "r-1" && SPENT.fetch_add(1, Ordering::SeqCst) == 0 => json_reply(json!({ "access_token": "a-2", "refresh_token": "r-2", "expires_in": "1800" })),
+                        // Spent: a refresh token is good once.
+                        _ => reply("400 Bad Request", "Content-Type: application/json\r\n", &json!({ "error": "invalid_grant", "error_description": "The refresh token was used before" }).to_string()),
+                    }
+                }
+                _ => reply("404 Not Found", "", ""),
+            }
+        })
+        .await;
+
+        let server = format!("{base}/mcp");
+        let Begun::Browser(sign_in) = begin(&server, None).await.unwrap() else {
+            panic!("it wants a sign-in");
+        };
+        let open = url::Url::parse(&sign_in.url).unwrap();
+        assert!(
+            sign_in
+                .url
+                .starts_with(&format!("{base}/api/auth/authorize?"))
+        );
+        let q: HashMap<String, String> = open.query_pairs().into_owned().collect();
+        assert_eq!(q["response_type"], "code");
+        assert_eq!(q["client_id"], "trek-1");
+        assert_eq!(q["code_challenge_method"], "S256");
+        assert_eq!(q["resource"], server);
+        // What the server asked for, then staying signed in and who it is, as the sign-in offers.
+        assert_eq!(q["scope"], "mcp offline_access openid profile");
+        *CHALLENGE.lock().unwrap() = q["code_challenge"].clone();
+        let (redirect, state) = (q["redirect_uri"].clone(), q["state"].clone());
+
+        // The browser: first something that isn't this sign-in's return, then the real thing.
+        let issuer = format!("{base}/api/auth");
+        let browser = tokio::spawn(async move {
+            let client = reqwest::Client::new();
+            let stray = client
+                .get(format!("{redirect}?code=x&state=someone-elses"))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(stray.status().as_u16(), 404);
+            let back = client
+                .get(&redirect)
+                .query(&[
+                    ("code", "the-code"),
+                    ("state", state.as_str()),
+                    ("iss", issuer.as_str()),
+                ])
+                .send()
+                .await
+                .unwrap();
+            assert!(back.text().await.unwrap().contains("Signed in"));
+        });
+        let saved = sign_in.finish().await.unwrap();
+        browser.await.unwrap();
+        assert_eq!(saved.access, "a-1");
+        assert_eq!(saved.refresh.as_deref(), Some("r-1"));
+        assert_eq!(saved.who.as_deref(), Some("pat@example.com"));
+        assert_eq!(saved.client_id, "trek-1");
+        assert_eq!(saved.auth_method, "none");
+        assert_eq!(saved.resource, server);
+        assert!(!saved.stale());
+        assert_eq!(Saved::parse(&saved.text()).as_ref(), Some(&saved));
+
+        // Renewed: the new tokens replace the old, and who it is stays.
+        let fresh = refresh(&saved).await.unwrap();
+        assert_eq!(
+            (fresh.access.as_str(), fresh.refresh.as_deref()),
+            ("a-2", Some("r-2"))
+        );
+        assert_eq!(fresh.who.as_deref(), Some("pat@example.com"));
+        assert!(
+            fresh
+                .expires_at
+                .is_some_and(|at| at > now() + 1700 && at <= now() + 1800)
+        );
+        // The spent one is turned down: that's a sign-in over, not a hiccup.
+        assert_eq!(
+            refresh(&saved).await,
+            Err(Refused::SignInAgain(
+                "The refresh token was used before".into()
+            ))
+        );
+
+        // Signing in again while the port is free carries on as the same client. Tests running
+        // alongside open ports too, and one may have taken it since: then Trek registers afresh,
+        // for the port it has.
+        let Begun::Browser(again) = begin(&server, Some(&saved)).await.unwrap() else {
+            panic!("it still wants a sign-in");
+        };
+        let registered = REGISTERED.load(Ordering::SeqCst);
+        if again.port == saved.port {
+            assert_eq!(registered, 1, "not registered twice");
+        } else {
+            assert_eq!(registered, 2, "a new port is a new registration");
+            assert!(again.redirect.contains(&format!(":{}/", again.port)));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_sign_in_that_cant_be_trusted_or_used_says_why() {
+        // No registration: the words say what to do instead.
+        let (base, _a) =
+            serve(
+                |line, _, _, me| match line.split_whitespace().collect::<Vec<_>>()[..] {
+                    ["POST", "/mcp", _] => {
+                        reply("401 Unauthorized", "WWW-Authenticate: Bearer\r\n", "")
+                    }
+                    ["GET", "/.well-known/oauth-protected-resource/mcp", _] => {
+                        reply("404 Not Found", "", "")
+                    }
+                    // The fallback place, with no path.
+                    ["GET", "/.well-known/oauth-protected-resource", _] => {
+                        json_reply(json!({ "authorization_servers": [me] }))
+                    }
+                    ["GET", "/.well-known/oauth-authorization-server", _] => json_reply(json!({
+                        "issuer": me,
+                        "authorization_endpoint": format!("{me}/authorize"),
+                        "token_endpoint": format!("{me}/token"),
+                        "code_challenge_methods_supported": ["S256"],
+                    })),
+                    _ => reply("404 Not Found", "", ""),
+                },
+            )
+            .await;
+        let Door::SignIn(found) = discover(&format!("{base}/mcp")).await.unwrap() else {
+            panic!("it wants a sign-in");
+        };
+        assert_eq!(found.register, None);
+        // Nothing asked for, so nothing is added.
+        assert_eq!(found.scope, None);
+        let said = begin(&format!("{base}/mcp"), None).await.err().unwrap();
+        assert!(
+            said.contains("doesn't let apps register themselves"),
+            "{said}"
+        );
+
+        // Metadata that names another issuer, and a sign-in without PKCE, aren't used.
+        let (base, _b) = serve(|line, _, _, me| match line.split_whitespace().collect::<Vec<_>>()[..] {
+            ["POST", "/mcp", _] => reply("401 Unauthorized", "", ""),
+            ["GET", "/.well-known/oauth-protected-resource/mcp", _] => json_reply(json!({ "authorization_servers": [me] })),
+            ["GET", "/.well-known/oauth-authorization-server", _] => json_reply(json!({ "issuer": "https://elsewhere.example.com", "authorization_endpoint": format!("{me}/a"), "token_endpoint": format!("{me}/t"), "code_challenge_methods_supported": ["S256"] })),
+            ["GET", "/.well-known/openid-configuration", _] => json_reply(json!({ "issuer": me, "authorization_endpoint": format!("{me}/a"), "token_endpoint": format!("{me}/t") })),
+            _ => reply("404 Not Found", "", ""),
+        })
+        .await;
+        let said = discover(&format!("{base}/mcp")).await.err().unwrap();
+        assert!(said.contains("PKCE"), "{said}");
+
+        // A server that answers without a token has no sign-in; one that says nothing useful
+        // says so.
+        let (base, _c) =
+            serve(
+                |line, _, _, _| match line.split_whitespace().collect::<Vec<_>>()[..] {
+                    ["POST", "/open", _] => {
+                        json_reply(json!({ "jsonrpc": "2.0", "id": 1, "result": {} }))
+                    }
+                    ["POST", "/mcp", _] => {
+                        reply("401 Unauthorized", "WWW-Authenticate: Bearer\r\n", "")
+                    }
+                    _ => reply("404 Not Found", "", ""),
+                },
+            )
+            .await;
+        assert_eq!(discover(&format!("{base}/open")).await, Ok(Door::Open));
+        let said = discover(&format!("{base}/mcp")).await.err().unwrap();
+        assert!(said.contains("doesn't say where"), "{said}");
+    }
+
+    /// Every server Settings lists, asked for real: the ones that sign in let Trek find their
+    /// sign-in and register (up to the page for the browser), the open one answers, and the
+    /// one that takes a token has no self-registration. It asks the vendors' servers and leaves
+    /// a client named Trek registered at each, so it runs only when asked for:
+    /// `cargo test -p trek-agents listed_servers -- --ignored --nocapture`, after a change to
+    /// the list.
+    #[tokio::test]
+    #[ignore = "asks the vendors' real servers"]
+    async fn listed_servers_let_trek_in_the_way_the_list_says() {
+        use trek_core::mcp_catalog::{Access, ENTRIES};
+        let mut wrong = vec![];
+        for entry in ENTRIES {
+            let found = match entry.access {
+                Access::SignIn => match begin(entry.url, None).await {
+                    Ok(Begun::Browser(sign_in)) => {
+                        let page = url::Url::parse(&sign_in.url).unwrap();
+                        Ok(format!(
+                            "signs in at {}{} as a client that proves itself by {:?}, asking for {:?}",
+                            page.host_str().unwrap_or_default(),
+                            page.path(),
+                            sign_in.auth_method,
+                            sign_in.found.scope
+                        ))
+                    }
+                    Ok(Begun::Open) => Err("answers without a sign-in".to_string()),
+                    Err(why) => Err(why),
+                },
+                Access::Open => match discover(entry.url).await {
+                    Ok(Door::Open) => Ok("answers without a sign-in".to_string()),
+                    Ok(Door::SignIn(_)) => Err("wants a sign-in".to_string()),
+                    Err(why) => Err(why),
+                },
+                Access::Token { .. } => match discover(entry.url).await {
+                    Ok(Door::SignIn(found)) if found.register.is_none() => {
+                        Ok("has a sign-in clients can't register for: a token it is".to_string())
+                    }
+                    Ok(Door::SignIn(_)) => {
+                        Err("lets clients register: it could sign in".to_string())
+                    }
+                    Ok(Door::Open) => Err("answers without a token".to_string()),
+                    // No metadata Trek can use is as good a reason for a token.
+                    Err(why) => Ok(format!("can't be signed in to ({why})")),
+                },
+            };
+            match found {
+                Ok(how) => println!("{}: {how}", entry.name),
+                Err(why) => {
+                    println!("{}: NOT AS LISTED: {why}", entry.name);
+                    wrong.push(entry.name);
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "not as listed: {wrong:?}");
+    }
+
+    #[tokio::test]
+    async fn the_browser_saying_no_ends_the_sign_in() {
+        let (base, _server) = serve(|line, _, _, me| match line.split_whitespace().collect::<Vec<_>>()[..] {
+            ["POST", "/mcp", _] => reply("401 Unauthorized", "", ""),
+            ["GET", "/.well-known/oauth-protected-resource/mcp", _] => json_reply(json!({ "authorization_servers": [me] })),
+            ["GET", "/.well-known/oauth-authorization-server", _] => json_reply(json!({ "issuer": me, "authorization_endpoint": format!("{me}/a"), "token_endpoint": format!("{me}/t"), "registration_endpoint": format!("{me}/r"), "code_challenge_methods_supported": ["S256"], "token_endpoint_auth_methods_supported": ["client_secret_basic", "client_secret_post"] })),
+            // A server that hands out a secret, as some do.
+            ["POST", "/r", _] => json_reply(json!({ "client_id": "c", "client_secret": "s", "token_endpoint_auth_method": "client_secret_post" })),
+            _ => reply("404 Not Found", "", ""),
+        })
+        .await;
+        let Begun::Browser(sign_in) = begin(&format!("{base}/mcp"), None).await.unwrap() else {
+            panic!("it wants a sign-in");
+        };
+        assert_eq!(sign_in.auth_method, "client_secret_post");
+        assert_eq!(sign_in.client_secret.as_deref(), Some("s"));
+        let q: HashMap<String, String> = url::Url::parse(&sign_in.url)
+            .unwrap()
+            .query_pairs()
+            .into_owned()
+            .collect();
+        assert!(
+            !q.contains_key("scope"),
+            "no scope was asked for, so none is sent"
+        );
+        let (redirect, state) = (q["redirect_uri"].clone(), q["state"].clone());
+        tokio::spawn(async move {
+            let _ = reqwest::Client::new()
+                .get(&redirect)
+                .query(&[("error", "access_denied"), ("state", state.as_str())])
+                .send()
+                .await;
+        });
+        assert_eq!(
+            sign_in.finish().await.err().as_deref(),
+            Some("It was declined in the browser.")
+        );
+    }
+}

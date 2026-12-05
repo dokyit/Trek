@@ -226,7 +226,7 @@ impl BrowserPanel {
                     next.map(|c| (c, p.agent.stops))
                 });
                 let Ok(Some((call, stops))) = next else { break };
-                let result = Run {
+                let mut result = Run {
                     this: this.clone(),
                     cx,
                     call: &call,
@@ -236,6 +236,9 @@ impl BrowserPanel {
                 }
                 .go()
                 .await;
+                // A password Trek filled in for the user never goes back to an agent, whatever
+                // tool or page brought it (a field the page turned to text, a script's answer).
+                let _ = this.update(cx, |p, _| p.redact_filled(&mut result));
                 let done = match &result {
                     Ok(v) => v["text"]
                         .as_str()
@@ -989,7 +992,34 @@ impl Run<'_> {
                     p.active_tab().is_some_and(|t| t.untrusted_probe)
                 })
                 .unwrap_or(false);
+        // A page holding a password Trek filled in for the user: a script could read it, so the
+        // user is asked every time, whatever the thread's access, and no "for this session".
+        let filled = matches!(tool, "browser_eval" | "browser_screenshot")
+            && self
+                .this
+                .update(self.cx, |p, _| p.filled_password_in_front())
+                .unwrap_or(false);
         let mut ask = core::ask_for(tool, args, probe);
+        if filled && ask.is_none() {
+            // A screenshot: the page may show the password (a field it turned to text).
+            let page = probe.and_then(|p| p["page"].as_str()).unwrap_or_default();
+            ask = Some(core::Ask {
+                kind: core::Sensitive::Eval,
+                title: format!(
+                    "Take a screenshot of {}",
+                    super::host_of(page).unwrap_or_else(|| "the page".into())
+                ),
+                detail: "If the page shows the password, the screenshot does too.".into(),
+                site: core::site_of(page),
+                hidden: 0,
+            });
+        }
+        if filled && let Some(a) = ask.as_mut() {
+            a.detail = format!(
+                "This page holds a password Trek filled in for you, and a script can read it. Allow this only if you know what the script does.\n\n{}",
+                a.detail
+            );
+        }
         if untrusted {
             ask = Some(match ask {
                 Some(mut a) => {
@@ -1006,7 +1036,8 @@ impl Run<'_> {
         let Some(ask) = ask else {
             return Ok(());
         };
-        if !untrusted && !core::needs_asking(&ask.kind, self.call.access) {
+        let always = untrusted || filled;
+        if !always && !core::needs_asking(&ask.kind, self.call.access) {
             return Ok(());
         }
         let thread = self.call.thread.clone();
@@ -1019,7 +1050,7 @@ impl Run<'_> {
                 }
                 cx.notify();
                 (
-                    !untrusted
+                    !always
                         && p.agent.allowed.contains(&(
                             thread.clone(),
                             ask.kind.clone(),
@@ -1068,6 +1099,7 @@ impl Run<'_> {
                 self.submit_ok = ask.kind == core::Sensitive::ForeignSubmit;
                 Ok(())
             }
+            Decision::AllowForSession if always => Ok(()),
             Decision::AllowForSession => {
                 self.submit_ok = ask.kind == core::Sensitive::ForeignSubmit;
                 let key = (thread, ask.kind.clone(), ask.site.clone());
@@ -1250,6 +1282,15 @@ impl Run<'_> {
                 format!("the text {text:?}"),
                 *gone,
             ),
+            Wait::Selector { selector, .. }
+                if selector.to_ascii_lowercase().contains("value")
+                    && self
+                        .this
+                        .update(self.cx, |p, _| p.filled_password_in_front())
+                        .unwrap_or(false) =>
+            {
+                return Err("This page holds a password Trek filled in for the user, so a wait can't test what fields hold. Wait for text, or for an element by anything but its value.".into());
+            }
             Wait::Selector { selector, gone } => (
                 [Value::Null, json!(selector), json!(gone)],
                 format!("an element matching {selector:?}"),
@@ -1290,6 +1331,11 @@ impl Run<'_> {
             return Err("Run what? Give the script in js.".into());
         }
         let asked = self.page()?;
+        // Before asking: a script that waits (or leaves a listener) could catch a password the
+        // user fills in meanwhile, so that page is filled only after a reload from now on.
+        self.this
+            .update(self.cx, |p, cx| p.agent_script_mark(asked.tab, cx))
+            .map_err(gone)?;
         self.approve(
             "browser_eval",
             &self.call.params.clone(),
@@ -1409,6 +1455,13 @@ impl Run<'_> {
     }
 
     async fn screenshot(&mut self, full: bool) -> Result<Value, String> {
+        let page = self.page()?;
+        self.approve(
+            "browser_screenshot",
+            &self.call.params.clone(),
+            Some(&json!({ "page": page.url })),
+        )
+        .await?;
         self.settle(LOAD_WAIT, false).await?;
         let state = self.page_js("state", &[]).await?;
         let (view_w, view_h) = (

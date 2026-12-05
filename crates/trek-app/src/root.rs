@@ -750,6 +750,7 @@ impl TrekWindow {
             Route::Basecamp => self.basecamp.read(cx).focus_handle().focus(window, cx),
             Route::Notes => self.notes.read(cx).focus_handle(cx).focus(window, cx),
             Route::Bots => self.bots.read(cx).focus_handle(cx).focus(window, cx),
+            Route::StudyPage(_) => self.study.read(cx).page_focus(cx).focus(window, cx),
             Route::Page { .. } => self.page_host.read(cx).focus_handle(cx).focus(window, cx),
             Route::Editor { .. } => match self.editor(cx) {
                 Some(ev) => ev.update(cx, |e, cx| e.focus(window, cx)),
@@ -1141,9 +1142,9 @@ impl Render for WindowTitle {
         let theme = cx.theme().clone();
         let thread = ws.current_thread().cloned();
         // A study session's folder is Study, wherever the data folder puts it.
-        let study = trek_core::study::dir();
+        let study = trek_core::study::root();
         let project_name = |p: &std::path::Path| {
-            if p == study {
+            if p.starts_with(&study) {
                 return "Study".to_string();
             }
             p.file_name()
@@ -1175,6 +1176,7 @@ impl Render for WindowTitle {
                 Route::Basecamp => (None, "Basecamp".into(), None),
                 Route::Notes => (None, "Notes".into(), None),
                 Route::Study => (None, "Study".into(), None),
+                Route::StudyPage(page) => (None, crate::study::page_title(page).into(), None),
                 Route::Bots => (None, "Bots".into(), None),
                 Route::Page { plugin, page } => (
                     None,
@@ -3352,7 +3354,7 @@ impl TrekWindow {
                 Route::Settings(_) => self.settings.clone().into_any_element(),
                 Route::Basecamp => self.basecamp.clone().cached(fill()).into_any_element(),
                 Route::Notes => self.notes.clone().into_any_element(),
-                Route::Study => self.study.clone().into_any_element(),
+                Route::Study | Route::StudyPage(_) => self.study.clone().into_any_element(),
                 Route::Bots => self.bots.clone().into_any_element(),
                 Route::Page { .. } => self.page_host.clone().into_any_element(),
                 Route::Editor { path } => {

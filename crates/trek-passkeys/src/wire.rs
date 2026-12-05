@@ -119,10 +119,20 @@ pub fn spki(point: &[u8; 65]) -> Vec<u8> {
 /// none, as synced passkeys don't, so a profile restored from a backup can never look like a
 /// cloned key to a site.
 pub fn authenticator_data(rp_id: &str, flags: u8, attested: Option<(&[u8], &[u8; 65])>) -> Vec<u8> {
+    authenticator_data_counted(rp_id, flags, 0, attested)
+}
+
+/// The same with signature counter `counter`: an imported passkey that kept one.
+pub fn authenticator_data_counted(
+    rp_id: &str,
+    flags: u8,
+    counter: u32,
+    attested: Option<(&[u8], &[u8; 65])>,
+) -> Vec<u8> {
     let mut out = sha256(rp_id.as_bytes()).to_vec();
     let at = if attested.is_some() { flags::AT } else { 0 };
     out.push((flags & !flags::AT) | at);
-    out.extend_from_slice(&0u32.to_be_bytes());
+    out.extend_from_slice(&counter.to_be_bytes());
     if let Some((id, point)) = attested {
         out.extend_from_slice(&AAGUID);
         out.extend_from_slice(&(id.len() as u16).to_be_bytes());

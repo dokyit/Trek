@@ -1,261 +1,311 @@
 ---
 name: trekdesktop.com
-description: "Trek's website, \"One line\": every agent, one trail, drawn as one ink line down the whole page; its ember dot is the thread that needs you, and it finds you on your phone before it rests at the download."
+description: "Trek's website, \"Ask\": the page is a Trek thread. The visitor's questions are the prompts, the answers are big headlines with real captures of the app, and the download is the one Inbox item waiting on the visitor."
 colors:
-  paper: "#F2EFF6"
-  paper-2: "#E9E4F1"
-  wash: "#DAD2EC"
-  ink: "#1F1714"
-  ink-2: "#463C47"
-  line: "rgb(31 23 20 / 0.18)"
-  stroke: "#1F1714"
+  bg: "#F4F6FA"
+  win: "#FFFFFF"
+  surface: "#EDF0F6"
+  raised: "#FFFFFF"
+  bd: "#E1E6EE"
+  bd-2: "#CDD5E1"
+  ink: "#171B24"
+  ink-2: "#566078"
   ember: "#EE5A24"
   ember-hover: "#F26A37"
+  ember-ink: "#B73A0B"
   on-ember: "#1F1714"
-  raised: "#FBFAFD"
-  paper-night: "#17151F"
-  paper-2-night: "#1D1A28"
-  wash-night: "#2A2640"
-  ink-night: "#F3EEF6"
-  ink-2-night: "#D3CBDD"
-  line-night: "rgb(243 238 246 / 0.2)"
-  stroke-night: "#EDE6F2"
+  work: "#2563C9"
+  done: "#177D4E"
+  shade: "#171B24"
+  bg-night: "#0E1522"
+  win-night: "#0A101C"
+  surface-night: "#172033"
+  raised-night: "#1A2438"
+  bd-night: "#223049"
+  bd-2-night: "#33456A"
+  ink-night: "#E3E8F2"
+  ink-2-night: "#9AA6BD"
   ember-night: "#FF7A3D"
   ember-hover-night: "#FF8A52"
+  ember-ink-night: "#FF8F5A"
   on-ember-night: "#1D1A2C"
-  raised-night: "#221F30"
+  work-night: "#7DB3FF"
+  done-night: "#45D394"
+  shade-night: "#000000"
 typography:
-  display:
+  answer:
     fontFamily: "Bricolage Grotesque, ui-sans-serif, system-ui, sans-serif"
-    fontSize: "clamp(3rem, 5.6vw, 5.2rem)"
-    fontWeight: 680
-    lineHeight: 0.98
-    letterSpacing: "-0.026em"
+    fontSize: "clamp(40px, calc((100cqw - 468px - 3.4vw) / 6.45), 80px)"
+    fontWeight: 700
+    lineHeight: 0.97
+    letterSpacing: "-0.032em"
+  closing:
+    fontFamily: "Bricolage Grotesque, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "clamp(44px, calc((100cqw - 500px - 5vw) / 5.3), 112px)"
+    fontWeight: 700
+    lineHeight: 0.96
+    letterSpacing: "-0.032em"
+  doc-title:
+    fontFamily: "Bricolage Grotesque, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "clamp(44px, 6.2vw, 96px)"
+    fontWeight: 700
+    lineHeight: 0.96
+    letterSpacing: "-0.032em"
   headline:
     fontFamily: "Bricolage Grotesque, ui-sans-serif, system-ui, sans-serif"
-    fontSize: "clamp(2.4rem, 5vw, 4.8rem)"
-    fontWeight: 650
-    lineHeight: 1.02
-    letterSpacing: "-0.02em"
+    fontSize: "clamp(30px, 3.3vw, 48px)"
+    fontWeight: 680
+    lineHeight: 1.03
+    letterSpacing: "-0.032em"
   title:
     fontFamily: "Bricolage Grotesque, ui-sans-serif, system-ui, sans-serif"
-    fontSize: "22px"
-    fontWeight: 650
+    fontSize: "21px"
+    fontWeight: 640
+    lineHeight: 1.2
+    letterSpacing: "-0.02em"
+  card-title:
+    fontFamily: "Bricolage Grotesque, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "19px"
+    fontWeight: 660
     lineHeight: 1.2
     letterSpacing: "-0.02em"
   wordmark:
     fontFamily: "Bricolage Grotesque, ui-sans-serif, system-ui, sans-serif"
-    fontSize: "27px"
+    fontSize: "26px"
     fontWeight: 700
     lineHeight: 1
     letterSpacing: "-0.035em"
+  question:
+    fontFamily: "Hanken Grotesk, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "clamp(16.5px, 1.3vw, 19px)"
+    fontWeight: 500
+    lineHeight: 1.4
   lede:
     fontFamily: "Hanken Grotesk, ui-sans-serif, system-ui, sans-serif"
-    fontSize: "clamp(17px, 1.45vw, 20px)"
+    fontSize: "clamp(17.5px, 1.45vw, 20.5px)"
     fontWeight: 400
-    lineHeight: 1.45
+    lineHeight: 1.55
   body:
     fontFamily: "Hanken Grotesk, ui-sans-serif, system-ui, sans-serif"
     fontSize: "17px"
     fontWeight: 400
     lineHeight: 1.55
-  run:
+  sidebar:
     fontFamily: "Hanken Grotesk, ui-sans-serif, system-ui, sans-serif"
-    fontSize: "16.5px"
-    fontWeight: 400
-    lineHeight: 1.75
-  field:
+    fontSize: "14.5px"
+    fontWeight: 450
+    lineHeight: 1.35
+  code:
     fontFamily: "JetBrains Mono, ui-monospace, monospace"
     fontSize: "13px"
     fontWeight: 400
-    lineHeight: "16px"
-  code:
-    fontFamily: "JetBrains Mono, ui-monospace, monospace"
-    fontSize: "13.5px"
-    fontWeight: 400
-    lineHeight: 1.6
+    lineHeight: 1.45
 rounded:
   tag: "5px"
-  focus: "8px"
-  button-small: "11px"
+  copy: "8px"
+  key: "10px"
+  crop: "12px"
   button: "14px"
-  screen: "24px"
-  box: "30px"
+  card: "16px"
+  bubble: "18px 18px 6px 18px"
 spacing:
-  gutter: "clamp(34px, 6vw, 96px)"
-  wide: "1200px"
-  line: "2.25px"
+  gutter: "clamp(20px, 4.4vw, 64px)"
+  thread-pad: "clamp(24px, 5vw, 72px)"
+  sidebar: "clamp(216px, 17vw, 286px)"
+  wide: "1360px"
+  thread: "1440px"
+  card: "468px"
 components:
+  question:
+    backgroundColor: "{colors.surface}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.bubble}"
+  waiting-card:
+    backgroundColor: "{colors.win}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.card}"
+    width: "468px"
   button-ember:
     backgroundColor: "{colors.ember}"
     textColor: "{colors.on-ember}"
     rounded: "{rounded.button}"
     height: "56px"
-  button-ink:
+  button-done:
     backgroundColor: "{colors.ink}"
-    textColor: "{colors.paper}"
-    rounded: "{rounded.button-small}"
-    height: "40px"
-  button-line:
-    backgroundColor: "{colors.raised}"
+    textColor: "{colors.win}"
+    rounded: "{rounded.button}"
+    height: "56px"
+  sidebar-waiting:
+    backgroundColor: "{colors.bg}"
     textColor: "{colors.ink}"
-    rounded: "{rounded.button-small}"
-    height: "40px"
+    rounded: "{rounded.key}"
 ---
 
 # Design System: trekdesktop.com
 
 ## Overview
 
-**Creative North Star: "One line"**
+**Creative North Star: "Ask"**
 
-Every agent, one trail, drawn as one ink line that runs the whole page. The first screen stands in
-a field of characters, the agents' own output running in rows, that thins out to nothing at the
-desk; there the one line takes over. It is the desk under Trek's window, turns down the right edge,
-becomes the ground the two phones stand on, runs down the left edge past everything Trek does,
-closes round "your computer and phone", and stops at the return to Download, over the same field of
-characters lying still. The ember dot at the line's head is the thread that needs you: it carries
-"Run ./migrate?" from the desk to the phone, where its Allow is tapped, and rests at Download. The
-line is drawn exactly to the dot as the page scrolls, never past it; scrolled to the end, the line
-is whole.
+The page is a Trek thread. The visitor's questions are the prompts, chat bubbles on the right; each
+answer is a big headline under its bubble, with a real capture of the app. A sidebar lists the
+questions as Trek's sidebar lists threads, and marks the one on screen. Above the questions sits
+the Inbox with one item in it: "Download Trek, Waiting on you". The download card is that item
+opened, laid out as Trek lays out an approval. Once the visitor downloads, copies a command or
+sends the page to a computer, it says "You said yes", its dot turns green and the Inbox count goes
+to 0.
 
-The world is paper and ink: a pale lilac paper by day, a deep violet-black at night, a 512 px paper
-tooth over both, one ink weight for the line and the drawings, and ember for the one thing that
-needs you. Type is two grotesques, upright, and a monospace face for the field only.
+The page ends on a full-width band in the sidebar's tint: the line "Every agent. One trail." beside
+the download card, and the footer under them. The compare pages are documents in the same thread,
+under the same sidebar.
+
+The world is Trek's own window: Paper by day and Night after dark, following the system. The
+thread is the window's white (`win`), the sidebar and the closing band its tint (`bg`). Ember is
+kept for the one thing that waits on the visitor.
 
 **Key Characteristics:**
-- One line, one dot, one ember. Ember is the dot, the main button, the caret in the field, and the
-  one part of each drawing that needs you.
-- The character field is text, not a picture: rows built once and slid by CSS transforms. A click
-  or a touch on it sends out a ring of scrambled characters with an ember spark.
-- Drawings are ink lines on the page's paper (faces filled with it, so what is behind stays
-  hidden), with real product words where words help.
-- The product is shown alive: Trek's window redrawn so it can act (and saying so), and real iPhone
-  captures.
+- One thing waits on you, and only it is ember: the waiting card, its button and the sidebar's
+  waiting row.
+- Every picture is a real capture of the app, Paper and Night, shown large and sharp. Staged
+  threads are said to be staged.
+- The questions are the page's headings and its FAQ markup, so what search engines read is what
+  visitors read.
 - Every colour is defined for Paper and Night, following the system.
-- Reads whole with Reduce Motion on: the field and drawings stand still, the line is drawn whole
-  and the dot rests at Download.
+- Reads whole without script and with Reduce Motion on.
 
 ## Colors
 
-Paper (`paper`, `paper-2` toward the end) is the page; `wash` fills the screen's bezel and the
-phones' frames. `ink` is headlines and the line's stroke (`stroke`); `ink-2` is text under
-headings, the field's characters at 18 to 26% (34 to 42% in the end field), labels and captions.
-`line` is every hairline rule. `ember` is the dot, the ember button, the field's caret, the
-notification's icon in the Native drawing and the note travelling between computer and phone.
-Night uses the `-night` values. Text is 4.5:1 or better against its ground everywhere, including
-over the field at its densest.
+`win` is the thread, the page itself; `bg` is the sidebar, the closing band and the compare pages'
+pick cards; `surface` is the visitor's bubble and the one tinted section ("Where does my code
+go?"), where the bubble takes `win` instead. `raised` is the selected key's plate. `bd` and `bd-2`
+are hairlines and the captures' edges. `ink` is headlines and text; `ink-2` is text under them,
+labels, captions and the sidebar's questions. Shadows are drawn from `shade`.
+
+Ember (`ember`, `ember-hover`, text on it `on-ember`) marks only what needs the visitor: the
+waiting card's dot and its Download button, and the sidebar's waiting row. "Waiting on you" as
+words takes `ember-ink`, a deeper shade that reads as text. Blue (`work`) marks work in progress
+and what is chosen: the text selection, and the ring that nudges the waiting thread's row in the
+explorable window. Green (`done`) marks done: after a yes, the card's and the row's dot and words
+turn `done`, and the button gives up its ember for `ink`. Nothing else is ember, orange or amber.
+
+Night uses the `-night` values. Text is 4.5:1 or better against its ground in both.
 
 ## Typography
 
-Bricolage Grotesque for headlines (680 for the first screen, 650 elsewhere), the wordmark and the
-group names; Hanken Grotesk for everything else; JetBrains Mono, a Latin subset, for the character
-field and for code in the reading pages (privacy, terms, the blog's commands). No italics, no bold lead-ins, no two-tone headlines, no label above a heading, no colon
-or semicolon in display copy.
+Bricolage Grotesque for the answers, headlines, card and section titles and the wordmark, at 640
+to 700 and never light; Hanken Grotesk for the questions, the text and the sidebar; JetBrains Mono
+for commands. The first answer is always its three lines and the closing line its two, each sized
+from the room its column has beside the card. No italics, no bold lead-ins, no two-tone headlines,
+no pill or label above a headline, no colon or semicolon in display copy.
 
 ## Layout
 
-A column of at most 1200 px plus a fluid gutter. The first screen is two columns (words, then the
-window on its stand, 5 to 8), its desk line low in the screen. "Walk away" is two columns (words,
-then the two phones). Everything Trek does is rows hanging off the line: the group's name and count
-on the left, its items run together as a line of text with middots, the Native row with its
-drawing on the right. The privacy box holds the words and a list of what is true on the left and
-the drawing on the right. Download is one block of tabs (macOS, Windows, Linux, Command line)
-over one card in the first screen under the words. At the end, a compact link returns to that
-single selector and the line stops there. Under
-1000 px the first screen stacks; under 720 px everything is one column and the line runs in the
-side margins. On a phone nothing changes its nature, only its size: the window is still a screen on
-a stand (16 px from each edge), the phones still two iPhones.
+Two columns: the sidebar (216 to 286 px, sticky, as tall as the screen) and the thread (at most
+1440 px, its sections padded 24 to 72 px). The first screen is the first question across the
+thread, then the answer and its lede on the left and the waiting card (468 px) on the right.
+"Show me." is followed straight away by the explorable window, as wide as the thread allows. The
+other answers are words, then a capture at its real size; some sit beside their capture, some
+over it. The closing band runs the page's full width, its content held to the thread's edges.
+
+Under 1100 px the sidebar becomes a 60 px bar across the top: the wordmark, the waiting row and
+three links (Features, Compare, the source); under 640 px only the wordmark and the waiting row.
+When the thread is under 860 px the card goes under the answer. On a phone a wide capture keeps a
+size its words can be read at and scrolls sideways, its right edge fading.
 
 ## Components
 
-### The line (`assets/home/home.js`)
-Laid out from the page's own boxes, and again whenever one of them, a late image or the fonts move
-it. Stroke 2.25 px, round caps, 26 px corners (16 on a phone). The screen's stand is a neck and a
-foot resting on the desk. The dot's place for a scroll position keeps it level with the reading line
-(60% down the window) where the line runs down the page, and moves it at a steady pace where it runs
-across; the page's end is the line's end. Its words ride under it where it runs flat and beside it
-where it runs down. `window.__trailCheck()` reports the drawn length, the dot's distance from
-Download and each joint's gap.
+### The question
+A bubble on the right, `surface` on `win`, corners 18 px with the bottom right at 6 px, Hanken
+Grotesk 500. It is the section's heading (`h1` for the first, `h2` after).
 
-### The character field (`assets/home/field.js`)
-Rows of characters (a ramp of weights and a few code symbols), each holding its pattern twice and
-sliding one pattern's width in 40 to 110 seconds on the compositor; built once per width, at most
-90 rows of 260 characters; paused off screen. At the top it is densest high up and gone at the desk,
-quieter behind the words; one ember caret breathes at the end of a row. At the end it lies still
-and stronger. Clicks and touches anywhere on it (but not on links, buttons, the window or the
-phones) send out a ring.
+### The sidebar
+The wordmark, then "Inbox 1" with its one row, then "Questions" with a link to each answer. A
+plate slides under the question on screen; at the foot of the page the last question is on. On a
+compare page the heading reads "On this page", its links are the page's sections, a link back
+reads "All questions", and the waiting row points at the closing card.
 
-### Trek's window (`assets/home/inbox.*`)
-The real app's sidebar, Inbox and one thread, redrawn at 760 by 476 and scaled to its box. It goes
-through four steps while on screen: at work, one stops to ask and goes to the top with its question,
-answered, finished. Staged threads, and the page says "redrawn". Its shape never changes. In a box
-under 560 px wide (a phone) it is laid out at 540 wide instead, so its words are a third larger:
-the Inbox and Projects on the left, the thread, its card and the composer on the right, and a few
-words and one chip left out (marked `tk-x` in `inbox.js`) so that nothing wraps or is cut short.
-The stand and the desk's distance under it are in proportion to the screen's width.
+### The waiting card (`script/site/ask/build.py`, `assets/ask/ask.js`)
+"Download Trek" with its ember dot and "Waiting on you", then four keys (macOS, Windows, Linux,
+Terminal) as radio buttons, so they work without script, over one pane each. The visitor's system
+is chosen before the first paint; a sliding plate marks the key. A system's pane holds its main
+download (the ember button, with version and size from the latest release's API, never written in
+the page), its other files and what the first launch asks. Terminal holds the install commands,
+each with a copy button. On a phone the main action is "Send this page to your computer". The
+card appears twice, in the first screen and in the closing band, and both follow the same key.
 
-### The phones
-The iPhone app's Threads list behind and its approval in front, coming together as their section
-arrives (played by the scroll, both ways). The front phone's Allow is tapped, a ring and a press, as
-the dot arrives under it. A capture is always drawn in its own proportions (590 by 1276), so a frame
-is about 18.7 to 9, as an iPhone is. At every width Threads is the smaller phone, behind on the left
-with five eighths of its width showing. On a desktop the approval is 315 px wide and Threads 280,
-leaning 6 degrees, their centres level, in a column of 500 px. On a phone both stand upright inside
-the screen, the approval at two thirds of the width; each frame's corners follow its width.
+### The explorable window
+Real captures of Trek on a Mac, one per state, with the places in them that answer a click: the
+sidebar's threads, and Allow on the waiting thread, which moves to the scene after the yes.
+Before the first click the waiting row breathes in `work` a few times. A switch shows the window
+in Paper or Night, and it follows the system until pressed. On a phone the frame shows the window's
+top 540 px at the app's own size (1360 px wide), the Inbox first, scrolling sideways inside the
+frame with faded edges, and the same places as named buttons under it.
 
-### The drawings
-Native: a laptop from the front, a notification from Trek sliding out of the screen's corner
-("Migrate the schema", "Wants to run ./migrate") and going again, 5 s. Privacy: your computer and
-your phone on one direct line ("Direct, over your Wi-Fi"), a note going over and back along it, and
-above it an empty dashed space: "No Trek server, nothing in between". Nothing crosses the box.
+### Captures
+Real captures at 2x with half-size copies, in Paper and Night, chosen by the system. Corners 12 px,
+a `bd-2` edge and a soft shadow. Each has an alt text that says what it shows.
 
-### Download (`assets/home/dl.js`)
-Tabs over one card, the visitor's system chosen when the page opens and every block following the
-same tab (arrows, Home and End move along them). A system's panel holds its main download (the
-ember button, with the version and size from GitHub's latest release, never written in the page),
-the other files, what the first launch asks, and then the releases address with a copy button.
-Command line holds only commands that work with the latest release, each with a copy button.
-Panels share one grid cell, so the card is always the tallest panel's height and nothing moves
-when the tab or the version changes. The button says only Download (the tab says which system).
-At the end, a compact secondary button returns to this single selector and the line's dot rests
-just outside it. On a phone the rows stack and the tabs lose their icons under 400 px.
+### The full list and the facts
+"What is the full list?" is rows that open (`details`), the first one open, with a plus whose
+upright stroke lies down. "Where does my code go?" is the one tinted section, three ruled facts
+side by side.
+
+### The closing band
+"Every agent. One trail." in two lines and a short lede, beside the waiting card (500 px); the
+card goes under the line when the band is under 900 px. The footer under them: the wordmark,
+links and the licence.
+
+### The compare pages
+A question in a bubble, a large title (`doc-title`), an intro, the explorable window, then the
+sections as a document: two that belong together side by side (the shorter one stays in view),
+the two pick cards on `bg`, one table that becomes named rows on a phone, a FAQ of rows that
+open, and the sources. The other compare pages are listed at the end. Their words live in
+`script/site/ask/content/*.md`.
 
 ### Buttons
-Ember (the one main action), line (the bar's Download and the closing return), small line buttons
-(copy). 56 px and 38 to 40 px, rounded
-14 and 11, a pressed scale of 0.96, hover only where there is a hover.
+The ember button (56 px, corners 14) is the one main action, and after a yes it turns `ink`.
+Keys are 38 to 40 px with corners 10; copy buttons 30 px with corners 8. Hover only where there
+is a hover.
 
 ### Text sizes
-Nothing a visitor reads is under 12 px at any width; the words inside the two drawings render at
-14 px or more on a phone (they scale with the drawing, so their own sizes are set for the narrowest
-column). Two things stay smaller on purpose: the redrawn window's text, at the real app's own sizes
-(11 to 13 px, scaled with the window; on a phone its 13 px draws at 6.5 px at 320 wide, 8.3 at 393
-and 9.4 at 440), because it depicts Trek's interface and is labelled as a picture; and the character
-field, which is texture, hidden from assistive technology.
+Body text is 17 to 20.5 px. The smallest words are the tags that mark what is Mac only, not on
+Linux, partial or a preview, at 11.5 px, and the keys' names on a phone, at 12.5 px. The captures' own text is
+the app's, at its real size.
+
+### The reading pages
+The blog, privacy, terms and not-found pages are the same thread, from the same stylesheet: the
+visitor's question as a bubble, the title and lede, one reading column of at most 68 characters
+(`.prose`: 18 px text, 26 to 36 px section headings, code on the surface colour), the page's
+sections in the sidebar, and the closing band with the download. A post ends on a list of the
+others; the missing page lists the places to go instead.
 
 ## Motion
 
-One authored story: the line drawing to its dot as the page is read. Around it, only loops that
-pause off screen: the field's rows, the caret, the window's steps, the two drawings. Nothing a visitor
-needs to read moves by itself: the field is decorative and `aria-hidden`, and its rows drift a few
-characters a second. There is no pause button on the page, as on the earlier home page's loops:
-every loop stops under Reduce Motion (the system setting is the control) and while off screen. Transforms and
-opacity only. Under Reduce Motion nothing moves; the line is whole, the dot at Download, the drawings
-at their telling moment.
+The Web Animations API and CSS transitions, with a `linear()` spring and a
+`cubic-bezier(0.16, 1, 0.3, 1)` fallback where `linear()` is not supported. No animation library.
+In the first screen the question and answer are there from the first paint; the one thing that
+moves is the thing that waits: the card rises into place on the spring and the sidebar's waiting
+row rings once. Further down, each question pops in from its corner and its answer rises after it;
+captures arrive from a touch smaller, as a window opens; the closing line arrives word by word.
+The sidebar's plate slides on the spring. Transforms, opacity and short blurs only, never on a
+capture's words. Under Reduce Motion nothing moves and everything is in place; without script the
+page reads the same and every download link goes to the latest release.
 
 ## Do's and Don'ts
 
 ### Do
-- Keep the line drawn exactly to the dot, and whole at the end of the page.
+- Keep ember for what waits on the visitor, and let a yes clear it everywhere at once.
 - Keep every claim true for the latest release; tag what is Mac only, partial or a preview.
-- Run `python3 script/site/stamp.py site` after any change under `site/`.
+- Build with `python3 script/site/ask/build.py`, then run `python3 script/site/stamp.py site`
+  after any change under `site/`.
 - Keep all styling in the stylesheets and all script in files: the CSP forbids inline styles and
   scripts. Script may set custom properties through the CSSOM.
 
 ### Don't
-- Don't draw anything outdoors (hills, trails, mountains), and don't use the mark as scenery.
-- Don't let a line leave the privacy box or stop short of a joint.
-- Don't load type, script or pictures from another domain; the only request elsewhere is GitHub's
+- Don't draw anything outdoors (hills, trails, mountains), and don't use the mark as scenery: it
+  is in the sidebar and the footer only.
+- Don't put a pill or label above a headline, or a second colour inside one.
+- Don't show a picture of the app that isn't a real capture.
+- Don't load type, script or pictures from another domain; the only request elsewhere is the
   release API, for the download.
 - Don't add trackers, analytics or cookies.

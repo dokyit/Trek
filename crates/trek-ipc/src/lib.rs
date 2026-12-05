@@ -41,6 +41,7 @@ pub mod args;
 pub mod browser;
 pub mod instance;
 pub mod phone;
+pub mod remote;
 #[cfg(any(feature = "server", test))]
 pub mod server;
 pub mod simtest;

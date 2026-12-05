@@ -66,7 +66,7 @@ Bots is a screen under Study: a message page for bots, Trek's own and other plat
 2. Change any of them, and pick the agent it runs on (`hire-agent`). Optionally give it a schedule (`hire-schedule`).
 3. Press **Make <name>** (`hire-go`).
 
-**Connect** (`hire-connect`, or `bots-empty-connect`; `bot-add-flow`) adds a bot from another platform: pick the platform, paste its credential, check it, pick what to add.
+**Connect** (`hire-connect`, or `bots-empty-connect`; `bot-add-flow`) adds a bot from another platform: pick the platform, paste its credential, check it, pick what to add. MausBot takes no credential: **Connect to MausBot** (`add-check`), then the code MausBot shows beside Allow (`add-mausbot-allow`, `add-mausbot-code`) until the person presses Allow there, then its bots.
 
 **No bots yet** (`bots-empty`): seven of the characters in a row, "A bot is a thread with a standing job.", New bot and Connect a bot.
 
@@ -92,6 +92,13 @@ The evidence for each verdict is in `docs/bots-research.md`.
   - It sets the bot's name, descriptions and commands.
   - A chat a Trek bot answers doesn't wait on the user (it's read on the phone); what the bot needs of them comes through its thread, as Needs you. A message from someone unpaired, or to a bot you answer by hand, waits on the user until it's seen or answered and raises Trek's alert, which says who wrote, never what.
   - A group: the bot answers a paired person who names it (`@bot`, a reply to it, or a command), in a thread for the group.
+- **MausBot** (OpenMausBot, "mause"): the bots of MausBot on this computer, through MausBot's own server (`127.0.0.1`, port 8799, else 18799 or 28799) as its `openmausbot` command reaches it.
+  - **Connect to MausBot** finds it and asks it to let Trek in, chat only. MausBot shows a card with a code; Trek shows the same code (`add-mausbot-code`) and waits, asking each second, until the person presses Allow. Then MausBot's bots are listed to add. The session goes to the keychain like any key. Connecting again gives the bots already added the new session and keeps their chats.
+  - Not running: "MausBot isn't running. Open it, then try again." Not installed (no app, no `~/.openmausbot`): "MausBot isn't on this computer. Install it from mausbot.com…", with **Get MausBot** (`add-credential-page`).
+  - A message goes to the conversation the bot had open in MausBot when it was added. Trek reads it every 20 s, and every 1.5 s while the bot is at work, so the answer shows as it lands; the bot shows Working meanwhile. Kept: what you and the bot said, its questions (their words), and a failed turn's error. MausBot's own steps and digests are left out.
+  - Pause presses Stop in MausBot (`POST /api/bots/<id>/interrupt`).
+  - A message MausBot doesn't take (not running, its sign-in ended) says why in the chat, and what was typed goes back in the composer (`bots.unsent`) to send again. This holds for every platform but Trek's own bots.
+  - A chat-only session can't change a bot, so its settings show only what MausBot says (**Read from MausBot**).
 - **Manus**: lists the account's agents to import, and sends to an agent's main task.
   - It reads the agent's messages every 20 s and shows Working while Manus says the agent is running.
   - Pause stops the agent's run.
@@ -119,7 +126,7 @@ The evidence for each verdict is in `docs/bots-research.md`.
 
 - **Open it:** choose **Bots** in the sidebar under Study (`open-bots`), or "Bots" in ⌘K.
 - **Make one:** **+** (`bot-add`), a role, then **Make <name>** (`hire-go`).
-- **Connect one:** **Connect** (`hire-connect`), a platform (`add-platform-<telegram|manus|openai|xai|grokbot|custom>`), its credential, **Check** (`add-check`), the bots to add (`add-pick-<n>`), `add-import`.
+- **Connect one:** **Connect** (`hire-connect`), a platform (`add-platform-<telegram|mausbot|manus|openai|xai|grokbot|custom>`), its credential, **Check** (`add-check`), the bots to add (`add-pick-<n>`), `add-import`. For MausBot, `add-check` is **Connect to MausBot**, then Allow in MausBot.
 - **Give it a task:** pick it (`bot-row-<id>`), type in the composer and press Return or `bot-send`.
 - **Several at once:** `bot-board`.
 - **Set it up:** its name or **⋯** (`bot-header`, `bot-settings-open`).
@@ -177,6 +184,17 @@ Trek Helper lives on a Telegram kept in memory (`trek_core::bots::fake::Telegram
 
 To check against a real platform, use only an account the owner provides, and enter its token in Add bot's masked field in the isolated app. Never paste a token into a command line or a log.
 
+**A real MausBot**, with no account: build OpenMausBot from source outside the Trek repo and run its server headless on a throwaway data folder. Never install its .dmg for a check.
+
+```sh
+git clone --depth 50 https://github.com/milind-soni/OpenMausBot && cd OpenMausBot
+ELECTRON_SKIP_BINARY_DOWNLOAD=1 npx --yes pnpm@10.33.0 install --frozen-lockfile   # Node 24+
+node --experimental-strip-types server/openmausbot.ts serve --no-pair --data-dir ../omb-data &   # 127.0.0.1:8799; note its PID
+node --experimental-strip-types server/openmausbot.ts team apply ../team.yaml --port 8799        # a bot, e.g. model: claude/claude-haiku-5-5, approval: ask, computer: off
+```
+
+Then in the isolated app: `control click hire-connect // click add-platform-mausbot // click add-check`, and press Allow as the person would, from a shell on the same computer (a `serve` server takes loopback as its owner): `curl -s http://127.0.0.1:8799/api/auth/cli-login` lists the waiting sign-in with its code (the one `add-mausbot-code` shows), and `curl -s -X POST -H 'content-type: application/json' -d '{}' http://127.0.0.1:8799/api/auth/cli-login/<id>/allow` allows it. Pick the bot, `add-import`, then `control click bot-composer // type 'Reply with the word pong' // key enter`: the bot's "pong" shows in its chat within seconds. Stop the server by its PID afterwards.
+
 ## Code
 
 - **Core:** `crates/trek-core/src/bots/`
@@ -185,7 +203,7 @@ To check against a real platform, use only an account the owner provides, and en
   - `telegram/chat.rs`: `Chat` for Telegram (the long poll, buttons, edits, typing, files both ways, commands).
   - `fake.rs`: a Telegram in memory for tests and the isolated app, and credentials built at run time (no token-shaped literal in the source).
   - `http.rs`: the `Transport` trait, reqwest without URLs in errors, and the `Recorded` test transport.
-  - `telegram.rs`, `manus.rs`, `responses.rs` (OpenAI and xAI), `grok_bot.rs`, `custom.rs`.
+  - `telegram.rs`, `manus.rs`, `mausbot.rs` (finding MausBot, its sign-in, and the adapter), `responses.rs` (OpenAI and xAI), `grok_bot.rs`, `custom.rs`.
   - `memory.rs`: each bot's notes, `learned` (its `Remember:` lines) and `brief` (what a thread starts with).
   - `group.rs`: group chats' rules (mentions, routing, rounds, guardrails) and `bots/groups.json`.
   - `ROLES` and `PALS` (`mod.rs`): New bot's roles and the characters; `store.rs`: `Avatar`, unread counts.
@@ -214,6 +232,7 @@ To check against a real platform, use only an account the owner provides, and en
   - `bots conflict` shows the one-line Take over, and no pairing card.
   - Nothing on the page says what a platform can't do: no "Not available" list in Connect, no limits list, no notes about history.
   - Nothing says Paused unless the user paused it.
+- MausBot (a real one from source, as above): with no server running, **Connect to MausBot** says "MausBot isn't running…" (or "isn't on this computer" with no `~/.openmausbot`). With it running, `add-mausbot-code` is the code `GET /api/auth/cli-login` lists; Allow there lists its bots; a message's answer shows in the bot's chat within seconds, the bot Working meanwhile; Pause stops a long answer.
 - Columns shows four bots, each with a state chip and composer.
 - The group chat (`bots group`): Maple's split with "Maple handed parts to Quill and Juniper", both answers with their characters, "Maple reported back", your "@Wren …" with "To Wren", and Wren's "is working" row in blue. Typing `@Qu` suggests Quill. New group refuses one bot and a 13th.
 - Memory: Quill's settings list the pinned note first. Sending `mock:say Done.\nRemember: …` in a new thread adds a "Learned" note and a "Remembered" activity line. Pin, Edit, Forget and Add change it at once, and it's still there after a restart. `cargo test -p trek-core bots::memory` covers learning, doubles, pins, room and paths.
@@ -225,8 +244,8 @@ To check against a real platform, use only an account the owner provides, and en
 - New bot fills the name, character and instructions from the role, and Make makes the bot and opens its chat.
 - With no bots, the empty page shows the characters and New bot.
 - Unit tests:
-  - `cargo test -p trek-core bots` runs every adapter against recorded responses, with no account or network (Telegram's 409 and Take over included), the store's characters, roles and unread counts, and the gateway's rules (pairing, lockout, routing, cutting, HTML, buttons, files) against the Telegram in memory.
-  - `cargo test -p trek-app --test bot_gateway` goes the whole way round with the mock agent: a stranger and a code, a message to a thread and its answer back, approvals from the chat or Trek, files in and out, the network dropping, another reader, pause and resume, and removing the answering bot.
+  - `cargo test -p trek-core bots` runs every adapter against recorded responses, with no account or network (Telegram's 409 and Take over included; MausBot's ports, sign-in, a session it ended, and its at-work reads), the store's characters, roles and unread counts, and the gateway's rules (pairing, lockout, routing, cutting, HTML, buttons, files) against the Telegram in memory.
+  - `cargo test -p trek-app --test bot_gateway` goes the whole way round with the mock agent: a stranger and a code, a message to a thread and its answer back, approvals from the chat or Trek, files in and out, the network dropping, another reader, pause and resume, and removing the answering bot. A MausBot bot goes the same way against canned MausBot answers: the message, Working, the answer, Stop, and a refused message kept to send again.
   - `cargo test -p trek-app --lib bots` tests how a thread reads as tasks.
 - Check both themes (`control theme paper`, `control theme night`).
 

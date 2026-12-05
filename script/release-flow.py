@@ -136,8 +136,11 @@ class Repo:
         return live_plan.app_code(files, self.cwd)
 
     def ci_passed(self, commit):
+        """Whether CI's macOS and Windows jobs passed on <commit>'s code, as the release workflow requires
+        (a failed Linux preview doesn't hold a release back). judge() returns booleans; its CLI prints yes/no."""
         self.have(commit)
-        return ci_gate.judge(commit, self.ci, cwd=self.cwd)[0] == 'yes'
+        others, _linux = ci_gate.judge(commit, self.ci, cwd=self.cwd)
+        return others is True
 
     def release_runs_going(self):
         runs = self.api(f'repos/{self.slug}/actions/workflows/release.yml/runs?per_page=20')['workflow_runs']

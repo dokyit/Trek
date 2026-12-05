@@ -276,5 +276,32 @@ class StableOk(unittest.TestCase):
         self.assertEqual(failed(self.ok(repo, S)), ['soak'])
 
 
+class CiPassed(unittest.TestCase):
+    """The real Repo.ci_passed against ci-gate's judge, which returns (others, linux) booleans: a pass
+    once read as "never" because it was compared with the text 'yes', so no nightly went out and every
+    beta and gate said CI hadn't passed."""
+
+    def judged(self, verdict):
+        repo = flow.Repo.__new__(flow.Repo)
+        repo.ci, repo.cwd = None, ROOT
+        repo.have = lambda commit: None
+        real = flow.ci_gate.judge
+        flow.ci_gate.judge = lambda commit, api, cwd=None: verdict
+        try:
+            return repo.ci_passed('abc123')
+        finally:
+            flow.ci_gate.judge = real
+
+    def test_macos_and_windows_passed(self):
+        self.assertTrue(self.judged((True, True)))
+
+    def test_linux_alone_failing_still_counts(self):
+        self.assertTrue(self.judged((True, False)))
+
+    def test_macos_or_windows_failing_does_not(self):
+        self.assertFalse(self.judged((False, True)))
+        self.assertFalse(self.judged((False, False)))
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -111,9 +111,9 @@ Claude Code, Codex, OpenCode, Cursor, Copilot, API and local models. On macOS, W
   </tr>
   <tr><th colspan="4" align="left">Inbox and threads</th></tr>
   <tr>
-    <td valign="top"><img src="docs/assets/icons/features/inbox.svg" width="22" height="22" alt=""><br><b>One inbox</b><br><sub>Running and waiting threads on top</sub></td>
+    <td valign="top"><img src="docs/assets/icons/features/inbox.svg" width="22" height="22" alt=""><br><b>One inbox</b><br><sub>What waits on you, on top</sub></td>
     <td valign="top"><img src="docs/assets/icons/features/search.svg" width="22" height="22" alt=""><br><b>Search everything</b><br><sub>Full-text search and a ⌘K palette</sub></td>
-    <td valign="top"><img src="docs/assets/icons/features/undo-2.svg" width="22" height="22" alt=""><br><b>Undo any turn</b><br><sub>Edit, retry or fork; files roll back too</sub></td>
+    <td valign="top"><img src="docs/assets/icons/features/undo-2.svg" width="22" height="22" alt=""><br><b>Undo any turn</b><br><sub>Edit, retry or fork. In git, files go back too</sub></td>
     <td valign="top"><img src="docs/assets/icons/features/download.svg" width="22" height="22" alt=""><br><b>Bring your history</b><br><sub>Imports Claude Code, Codex and OpenCode</sub></td>
   </tr>
   <tr><th colspan="4" align="left">Review and git</th></tr>
@@ -174,7 +174,7 @@ Claude Code, Codex, OpenCode, Cursor, Copilot, API and local models. On macOS, W
 
 ## Works with
 
-Trek drives each vendor's own CLI, so your subscriptions work as they do in the terminal. Trek never reads or stores those credentials.
+Trek drives each vendor's own CLI, so your subscriptions work as they do in the terminal. Trek never copies or sends those credentials.
 
 <table>
   <tr><th colspan="7" align="left">Agents</th></tr>
@@ -184,7 +184,7 @@ Trek drives each vendor's own CLI, so your subscriptions work as they do in the 
     <td align="center" width="14%"><picture><source media="(prefers-color-scheme: dark)" srcset="crates/trek-assets/assets/logos/dark/opencode.png"><img src="crates/trek-assets/assets/logos/light/opencode.png" width="36" height="36" alt=""></picture><br><sub>OpenCode</sub></td>
     <td align="center" width="14%"><picture><source media="(prefers-color-scheme: dark)" srcset="crates/trek-assets/assets/logos/dark/cursor.png"><img src="crates/trek-assets/assets/logos/light/cursor.png" width="36" height="36" alt=""></picture><br><sub>Cursor</sub></td>
     <td align="center" width="14%"><picture><source media="(prefers-color-scheme: dark)" srcset="crates/trek-assets/assets/logos/dark/github-copilot.png"><img src="crates/trek-assets/assets/logos/light/github-copilot.png" width="36" height="36" alt=""></picture><br><sub>GitHub Copilot</sub></td>
-    <td align="center" width="14%"><picture><source media="(prefers-color-scheme: dark)" srcset="crates/trek-assets/assets/logos/dark/droid.png"><img src="crates/trek-assets/assets/logos/light/droid.png" width="36" height="36" alt=""></picture><br><sub>Factory Droid</sub></td>
+    <td align="center" width="14%"><picture><source media="(prefers-color-scheme: dark)" srcset="crates/trek-assets/assets/logos/dark/droid.png"><img src="crates/trek-assets/assets/logos/light/droid.png" width="36" height="36" alt=""></picture><br><sub>Droid</sub></td>
     <td align="center" width="14%"><picture><source media="(prefers-color-scheme: dark)" srcset="crates/trek-assets/assets/logos/dark/kimi.png"><img src="crates/trek-assets/assets/logos/light/kimi.png" width="36" height="36" alt=""></picture><br><sub>Kimi</sub></td>
   </tr>
   <tr>
@@ -211,7 +211,7 @@ Trek drives each vendor's own CLI, so your subscriptions work as they do in the 
     <td align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="crates/trek-assets/assets/logos/dark/ollama.png"><img src="crates/trek-assets/assets/logos/light/ollama.png" width="36" height="36" alt=""></picture><br><sub>Ollama</sub></td>
     <td align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="crates/trek-assets/assets/logos/dark/lmstudio.png"><img src="crates/trek-assets/assets/logos/light/lmstudio.png" width="36" height="36" alt=""></picture><br><sub>LM Studio</sub></td>
     <td align="center"><sub>llama.cpp<br>MLX</sub></td>
-    <td align="center" colspan="3"><sub>+ any OpenAI-compatible endpoint</sub></td>
+    <td align="center" colspan="3"></td>
   </tr>
 </table>
 
@@ -239,7 +239,7 @@ Trek drives each vendor's own CLI, so your subscriptions work as they do in the 
 | macOS (Homebrew) | `brew install --cask dokyit/trek/trek` |
 | Windows (PowerShell) | `irm https://trekdesktop.com/install.ps1 \| iex` |
 | Windows (winget) | `winget install dokyit.Trek` (once [winget's review](https://github.com/microsoft/winget-pkgs/pull/493611) lists it) |
-| Any, with Node | `npx trek-desktop` (once published to npm) |
+| Any, with Node | `npx trek-desktop` |
 
 Or download it yourself:
 
@@ -265,7 +265,7 @@ Or download it yourself:
 - No menu bar: every command is in the palette (Ctrl+K), Settings or a context menu. Shortcuts use Ctrl where the Mac uses ⌘.
 - Dictation runs on the PC with an on-device speech model (141 MB, downloaded the first time you click the mic); what you say never leaves the PC. Where it can't run, the mic points to Win+H. Snapshots go through Snipping Tool.
 - Closing the window keeps Trek in the tray, agents still working: its tray icon (behind the ^ arrow if Windows tucked it away) brings the window back, and its menu quits. Settings › General turns that off; then closing quits, asking first while agents are working.
-- The iPhone tool works through Apple Devices (from the Microsoft Store): the phone's apps, files and AssistiveTouch, for you and agents. Its live screen and taps need Trek on a Mac.
+- The iPhone tool works through Apple Devices (from the Microsoft Store): the phone's apps, files and AssistiveTouch, for you and agents. On a PC, taps and screen stills come through CoreDevice once the phone's developer disk image, copied from a Mac's Xcode, is mounted. The live screen stream needs Trek on a Mac.
 - No iOS Simulator tool.
 - The first time the phone server is on, allow Trek through Windows Firewall on private networks.
 - Windows 10 22H2 works on a best-effort basis.
@@ -287,7 +287,7 @@ Or download it yourself:
 - Trek runs as an X11 window, in a Wayland session through Xwayland, so the desktop frames it and the Browser can work; `TREK_WAYLAND=1` opts into native Wayland, without them.
 - A tray icon where the desktop shows them (Ubuntu does; GNOME elsewhere needs the AppIndicator extension). No menu bar: the palette (Ctrl+K), Settings and context menus have every command.
 - Keys are kept in your desktop's keyring (GNOME Keyring or KWallet).
-- Not on Linux: dictation, snapshots, computer use, the iOS Simulator and iPhone tools, and the Browser's ad blocker and extensions.
+- Not on Linux: dictation, the iOS Simulator and iPhone tools, and the Browser's ad blocker and extensions. Computer use works in X11 sessions, in front. Snapshots use the desktop's screenshot portal or X11.
 - Agents can watch videos on Linux as elsewhere; a transcript of the audio needs `whisper` installed (`pipx install openai-whisper`).
 - Every feature, platform by platform: [docs/PARITY.md](docs/PARITY.md).
 

@@ -32,6 +32,16 @@ pub struct Passkey {
     pub created: u64,
     #[serde(default)]
     pub last_used: Option<u64>,
+    /// The signature counter: 0 for every passkey Trek makes (it keeps none). A passkey
+    /// imported with a counter the site has seen goes on from there, one more each use, as a
+    /// site that checks the counter expects.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub counter: u32,
+    /// Imported from another password manager (its name), which still has a copy: the passkey
+    /// says it is backed up (the BE and BS flags) as it did there, since a site may refuse one
+    /// whose backup eligibility changes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub imported_from: Option<String>,
     /// What a newer Trek wrote that this one doesn't know: kept as it was, so an older build
     /// opening the list doesn't strip it.
     #[serde(flatten)]
@@ -45,6 +55,10 @@ impl Passkey {
     }
 }
 
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
 /// The longest account name shown, in characters.
 const NAME_SHOWN: usize = 64;
 
@@ -52,7 +66,7 @@ const NAME_SHOWN: usize = 64;
 /// name, else its display name. The site wrote both, so they are shown as one short line: no
 /// line breaks or control characters, and no more than a name's length, so a site can't put a
 /// paragraph of its own into Trek's prompt.
-pub(crate) fn named(user_name: &str, display_name: &str) -> Option<String> {
+pub fn named(user_name: &str, display_name: &str) -> Option<String> {
     [user_name, display_name]
         .into_iter()
         .map(|name| {
@@ -253,6 +267,19 @@ impl Store {
         })
     }
 
+    /// Passkey `id` is about to sign: its counter one on (when it keeps one), saved before the
+    /// signature goes out, so a use whose answer is lost never repeats a number. The new value.
+    pub fn next_counter(&self, id: &str) -> Result<u32, String> {
+        self.update(|all| {
+            all.iter_mut().find(|p| p.id == id).map_or(0, |p| {
+                if p.counter > 0 {
+                    p.counter = p.counter.saturating_add(1);
+                }
+                p.counter
+            })
+        })
+    }
+
     /// Passkey `id` was just used.
     pub fn used(&self, id: &str, now: u64) -> Result<(), String> {
         self.update(|all| {
@@ -289,6 +316,8 @@ pub(crate) mod tests {
             key: format!("plain:{id}"),
             created: 1,
             last_used: None,
+            counter: 0,
+            imported_from: None,
             extra: Default::default(),
         }
     }

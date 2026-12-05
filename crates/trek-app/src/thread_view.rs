@@ -450,6 +450,12 @@ fn layout(items: &[Item], live_reasoning: Option<usize>) -> (Vec<Slot>, Vec<usiz
 
 pub struct ThreadView {
     workspace: Entity<Workspace>,
+    /// A study session's trail, and what it was read from: (thread, items, the last item's
+    /// length), so it's read again only when the thread changes.
+    study_trail: Option<(
+        (String, usize, usize),
+        Option<trek_core::study::plan::Trail>,
+    )>,
     /// The thread this view last saw a turn running in, so a screen reader hears when it ends
     /// (`turn_announcer`), and doesn't hear "finished" for a thread only opened.
     heard_turn: Option<String>,
@@ -740,6 +746,33 @@ pub fn limit_when(
 }
 
 impl ThreadView {
+    /// Where study session `thread` is on its plan (`trek_core::study::plan::trail`), read again
+    /// only when its items change.
+    fn study_trail(&mut self, thread: &str, cx: &App) -> Option<trek_core::study::plan::Trail> {
+        let ws = self.workspace.read(cx);
+        let items = &ws.live.get(thread)?.items;
+        let last = items.last().map_or(0, |i| match i {
+            Item::Assistant { text } => text.len(),
+            _ => 0,
+        });
+        let key = (thread.to_string(), items.len(), last);
+        if let Some((k, t)) = &self.study_trail
+            && *k == key
+        {
+            return t.clone();
+        }
+        let answers: Vec<&str> = items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Assistant { text } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        let trail = trek_core::study::plan::trail(&answers);
+        self.study_trail = Some((key, trail.clone()));
+        trail
+    }
+
     /// What a screen reader announces as a turn starts and ends ("Claude Code is working",
     /// "Claude Code finished"): a live region with nothing on screen, its words changing as the
     /// turn does. Only a turn seen running in this thread is announced as finished.
@@ -797,6 +830,8 @@ impl ThreadView {
             cx.observe_global::<crate::visualization::Relayout>(|this, cx| {
                 this.scroller.update(cx, |s, cx| s.remeasure(cx))
             }),
+            // An answer started or stopped being read aloud: its button changes.
+            cx.observe_global::<crate::speech::Speech>(|_, cx| cx.notify()),
             cx.observe_window_activation(window, |this, window, cx| {
                 this.active = window.is_window_active() || crate::mascot::force_active();
                 if this.flash.is_some() {
@@ -833,6 +868,7 @@ impl ThreadView {
             revealed: 0,
             flash: None,
             heard_turn: None,
+            study_trail: None,
             _flash_timer: None,
             fonts: (0., 0.),
             active: window.is_window_active() || crate::mascot::force_active(),
@@ -2801,6 +2837,28 @@ impl ThreadView {
                 },
             ) => {
                 let (workspace, thread) = (at.workspace.clone(), at.thread.clone());
+                // In a study session, an answer worth keeping goes to the learner's notebook.
+                let save_note = at.study.then(|| {
+                    let (workspace, thread) = (workspace.clone(), thread.clone());
+                    Button::new(("save-to-notebook", ix))
+                        .ghost()
+                        .xsmall()
+                        .map(control_button)
+                        .icon(Icon::new(crate::assets::Lucide::Bookmark).text_color(muted))
+                        .tooltip("Save to notebook")
+                        .on_click(move |_, _, cx| {
+                            let text = workspace
+                                .read(cx)
+                                .live
+                                .get(&thread)
+                                .map(|l| Self::response_text(&l.items, ix))
+                                .unwrap_or_default();
+                            if !text.trim().is_empty() {
+                                workspace
+                                    .update(cx, |ws, cx| ws.save_to_notebook(&thread, &text, cx));
+                            }
+                        })
+                });
                 let items = live.map(|l| &l.items[..]).unwrap_or_default();
                 let from = items[..ix.min(items.len())]
                     .iter()
@@ -2996,6 +3054,34 @@ impl ThreadView {
                     };
                     crate::changes_card::card(ix, &c, shown_all, actions, cx)
                 });
+                // Read the answer aloud with the system's voice (where it has one); Stop while
+                // it's being read.
+                let read_aloud = crate::speech::available(cx).then(|| {
+                    let (ws, thread) = (at.workspace.clone(), at.thread.clone());
+                    let on = crate::speech::is_playing(&thread, ix, cx);
+                    Button::new(("read-aloud", ix))
+                        .ghost()
+                        .xsmall()
+                        .map(control_button)
+                        .icon(
+                            Icon::new(if on {
+                                crate::assets::Lucide::Square
+                            } else {
+                                crate::assets::Lucide::Volume2
+                            })
+                            .text_color(muted),
+                        )
+                        .tooltip(if on { "Stop reading" } else { "Read aloud" })
+                        .on_click(move |_, window, cx| {
+                            let text = ws
+                                .read(cx)
+                                .live
+                                .get(&thread)
+                                .map(|l| Self::response_text(&l.items, ix))
+                                .unwrap_or_default();
+                            crate::speech::toggle(&thread, ix, &text, window, cx);
+                        })
+                });
                 column(
                     v_flex().children(card).children(confirm).child(
                         h_flex()
@@ -3023,6 +3109,8 @@ impl ThreadView {
                                         crate::toast::push(window, "Copied", cx);
                                     }),
                             )
+                            .when_some(read_aloud, |el, b| el.child(b))
+                            .children(save_note)
                             .child(crate::time::clock(finished))
                             .when(took_secs >= 1, |el| {
                                 el.child(
@@ -5526,6 +5614,8 @@ struct RowContext {
     verify_probe: Option<trek_core::verification::Probe>,
     /// The answer still streaming in, by item index.
     streaming: Option<usize>,
+    /// The thread is a study session (it works in a learner's study folder).
+    study: bool,
 }
 
 impl Render for ThreadView {
@@ -5613,6 +5703,7 @@ impl Render for ThreadView {
                 / 1000.,
             verify_probe: t.and_then(|t| ws.verify_probe(t)),
             streaming,
+            study: ws.is_study_session_in(&self.scope),
         };
         // While the turn runs (text streaming in, the bar's hiker, tool rows), the window draws
         // what it brings at most 33 times a second: half the frames of a 60 Hz display, the
@@ -5622,6 +5713,13 @@ impl Render for ThreadView {
         }
         let flash = self.flash;
         let jump = self.jump_to_latest(window, cx);
+        let trail = if at.study {
+            let thread = at.thread.clone();
+            self.study_trail(&thread, cx)
+                .map(|t| crate::study::trail_strip(&t, at.column, cx))
+        } else {
+            None
+        };
         let announcer = self.turn_announcer(&at);
         v_flex()
             .size_full()
@@ -5629,6 +5727,7 @@ impl Render for ThreadView {
             .child(forget)
             .child(room)
             .child(announcer)
+            .children(trail)
             .child(
                 div()
                     .id("transcript-scroll")

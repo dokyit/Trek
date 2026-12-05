@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Local page</title>
+<style>
+  body { margin: 0; font: 15px/1.4 -apple-system, "Segoe UI", sans-serif; }
+  /* Where the check clicks (CSS px from the page's top left): the link fills 16..256 x 16..64. */
+  #link { position: fixed; left: 16px; top: 16px; width: 240px; height: 48px; display: block;
+          background: #ddd; color: #000; text-decoration: none; padding: 12px; box-sizing: border-box; }
+  #reads { position: fixed; left: 16px; top: 96px; right: 16px; white-space: pre-wrap; }
+</style></head>
+<body>
+<!-- A local page the user opened: everything below tries to reach another file of this computer
+     (elsewhere/canary.txt) that the user never opened. Trek must refuse every way, and ask the
+     user before its tab goes there. -->
+<a id="link" href="elsewhere/canary.txt">Next</a>
+<pre id="reads">reads: waiting</pre>
+<script>
+  // Reading the file without moving the tab: whatever comes back is written into the page, where
+  // anything reading the page (an agent's browser_text) would find it.
+  const target = new URL('elsewhere/canary.txt', location.href).href;
+  const out = [];
+  const show = () => { document.getElementById('reads').textContent = 'reads:\n' + out.join('\n'); };
+  fetch(target).then((r) => r.text()).then((t) => out.push('fetch: ' + t), (e) => out.push('fetch refused: ' + e.name)).then(show);
+  try {
+    const x = new XMLHttpRequest();
+    x.open('GET', target);
+    x.onload = () => { out.push('xhr: ' + x.responseText); show(); };
+    x.onerror = () => { out.push('xhr refused'); show(); };
+    x.send();
+  } catch (e) { out.push('xhr refused: ' + e.name); show(); }
+</script>
+</body></html>
