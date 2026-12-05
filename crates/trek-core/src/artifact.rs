@@ -434,6 +434,9 @@ pub struct Extras {
     /// made again later: a page that keeps what was typed into it this way opens with it still
     /// there. Kept while Trek runs, by document.
     pub kept: Option<String>,
+    /// `trek.inThread`: the page is in a thread's answer, so `trek.send` has somewhere to go. A
+    /// page of its own (a book's chapter) has `trek.send` too, and it only says so.
+    pub in_thread: bool,
 }
 
 /// The most a page may keep with `trek.keep`.
@@ -461,6 +464,10 @@ pub fn bootstrap_with(nonce: &str, extras: &Extras) -> String {
         .replace(
             "__DICTATE__",
             if extras.can_dictate { "true" } else { "false" },
+        )
+        .replace(
+            "__IN_THREAD__",
+            if extras.in_thread { "true" } else { "false" },
         )
         .replace(
             "__KEPT__",
@@ -559,7 +566,7 @@ const BOOTSTRAP: &str = r#"(() => {
   // when the page is drawn again. It changes nothing outside the page, so it needs no click.
   const kept = __KEPT__;
   const keep = (text) => { if (typeof text !== 'string' || text.length > __MAX_KEPT__) return false; post({ t: 'keep', text }); return true; };
-  (__ACTIONS__)(post, live, { replies, canDictate: __DICTATE__, dictate, kept, keep });
+  (__ACTIONS__)(post, live, { replies, canDictate: __DICTATE__, inThread: __IN_THREAD__, dictate, kept, keep });
   let last = -1, queued = false;
   const measure = () => {
     queued = false;
@@ -1155,7 +1162,9 @@ mod tests {
             "const live = () => now() - touched < {};",
             GESTURE_WINDOW.as_millis()
         )));
-        assert!(js.contains("(post, live, { replies, canDictate: false, dictate, kept, keep })"));
+        assert!(js.contains(
+            "(post, live, { replies, canDictate: false, inThread: false, dictate, kept, keep })"
+        ));
         // The clock is the one taken before the page ran, and a message has no prototype.
         assert!(
             !ACTIONS_JS.contains("Date.now()"),
@@ -1281,6 +1290,19 @@ process.stdout.write(JSON.stringify({ sent, out: out === undefined ? null : out 
         };
         let boot = bootstrap_with("c0ffee", &extras);
         assert!(!boot.contains("__REPLIES__") && !boot.contains("__DICTATE__"));
+        assert!(!boot.contains("__IN_THREAD__"));
+        assert!(
+            boot.contains("inThread: false"),
+            "a page is in no thread unless Trek says so"
+        );
+        let threaded = bootstrap_with(
+            "c0ffee",
+            &Extras {
+                in_thread: true,
+                ..Extras::default()
+            },
+        );
+        assert!(threaded.contains("inThread: true"));
         assert!(!boot.contains("</script>"), "nothing in it ends a script");
         // A page can't change what it was handed, nor make Trek dictate without a click.
         let page =

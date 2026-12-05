@@ -116,8 +116,10 @@ impl std::fmt::Debug for Passkey {
 pub enum Skip {
     /// No address, or one that isn't a web page's (an app's id, `chrome://`, a file).
     NotAWebsite,
-    /// No password (a note, a card, an identity, a login that only holds a one-time code).
+    /// A login with no password (one that only holds a one-time code, or an empty one).
     NoPassword,
+    /// Not a login at all: a note, a card, an identity (1Password, Bitwarden).
+    NotALogin,
     /// In the source's archive or trash.
     Archived,
     /// A field longer than Trek keeps.
@@ -140,6 +142,7 @@ impl Skip {
         match self {
             Skip::NotAWebsite => format!("{n} {} no website address", s("had", "had")),
             Skip::NoPassword => format!("{n} {} no password", s("had", "had")),
+            Skip::NotALogin => format!("{n} {} not a login", s("was", "were")),
             Skip::Archived => format!("{n} {} archived", s("was", "were")),
             Skip::TooLong => format!("{n} {} too long a field", s("had", "had")),
             Skip::UnusablePasskey => format!(

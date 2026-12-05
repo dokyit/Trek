@@ -30,12 +30,13 @@ class El {
   text() { return this.textContent + this.children.map((c) => c.text()).join(''); }
 }
 
-// `over`: what the page's `trek` has instead (`{ send: undefined }`: not in a thread).
+// `over`: what the page's `trek` has instead (`{ inThread: false }`: a page of its own, as a
+// book's chapter is; `{ send: undefined }`: a page with no `trek.send` at all).
 function run(data, replies, kept = null, over = {}) {
   const card = new El('div');
   const listeners = {}, sent = [], dictated = [], keeps = [], timers = [];
   const window = {
-    trek: { send: (t) => (sent.push(t), true), copy: () => true, replies, canDictate: true, dictate: (on) => (dictated.push(on), true),
+    trek: { send: (t) => (sent.push(t), true), copy: () => true, replies, canDictate: true, inThread: true, dictate: (on) => (dictated.push(on), true),
       kept, keep: (t) => (keeps.push(t), true), ...over },
     addEventListener: (t, f) => { (listeners[t] = listeners[t] || []).push(f); },
   };
@@ -340,6 +341,19 @@ c.click('Hint');
 assert.strictEqual(c.note(), 'Answer it in a session');
 c.click('Solved');
 assert.ok(c.card.classList.contains('done') && c.solution());
+// A book's chapter as Trek draws it: `trek.send` is there, but the page is in no thread. It
+// grades here and says "Answered", never "Sent".
+c = run(quiz, [], null, { inThread: false });
+c.options[2].onclick();
+c.main.onclick();
+assert.deepStrictEqual(c.sent, []);
+assert.ok(c.card.classList.contains('done'));
+assert.strictEqual(c.line(), 'Answered · C. c · not given');
+c = run(question, [], null, { inThread: false });
+c.options[0].onclick();
+c.main.onclick();
+assert.deepStrictEqual(c.sent, []);
+assert.strictEqual(c.note(), 'Answer it in a session');
 // In a thread whose send didn't go: still graded, and it says it wasn't sent.
 c = run(quiz, [], null, { send: () => false });
 c.options[1].onclick();

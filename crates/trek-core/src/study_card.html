@@ -103,8 +103,9 @@ const el = (t, c, s) => { const e = document.createElement(t); if (c) e.classNam
 const card = document.getElementById("card");
 const T = window.trek || {};
 // In a thread, answers go to the tutor; on a page of its own (a book's chapter) the card grades
-// what it can by itself.
-const inThread = typeof T.send === "function";
+// what it can by itself. Every page Trek draws has `trek.send`; `trek.inThread` says whether it
+// goes anywhere.
+const inThread = typeof T.send === "function" && T.inThread === true;
 let pick = null, sure = null, closed = false, sends = 0;
 
 // Where they are: "Step 3 of 8 · Scaled scores", and on a page of its own 3 of 8 as a bar (in a

@@ -241,7 +241,10 @@ impl StudyView {
         let generation = ws.threads_gen;
         let opened = open && !self.open;
         self.open = open;
-        let changed = opened || (open && self.read_at != Some(generation));
+        // Back on the home from a page (Review, a map, a book): what was done there (cards rated,
+        // chapters read) changes the home's counts without any thread changing.
+        let back_home = matches!(route, Route::Study) && self.sub.is_some();
+        let changed = opened || back_home || (open && self.read_at != Some(generation));
         if changed {
             self.read_at = Some(generation);
             self.refresh(cx);

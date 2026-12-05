@@ -824,15 +824,20 @@ impl BrowserPanel {
     /// The front tab's passkey request on show: its id and what the bar says. With no passkey
     /// to use and a password Trek keeps for the page, the bar offers that too.
     pub(super) fn passkey_front(&self) -> Option<(u64, BarWords)> {
-        let (ask, mut words) = self
-            .passkeys
+        self.passkeys
             .iter()
             .filter(|a| a.tab == self.active)
-            .find_map(|a| Some((a, a.words()?)))?;
+            .find_map(|a| Some((a.id, self.bar_words(a)?)))
+    }
+
+    /// What the bar says for `ask`, as drawn: with no passkey to use and a password Trek keeps
+    /// for the page, Use Saved Password too.
+    fn bar_words(&self, ask: &PasskeyAsk) -> Option<BarWords> {
+        let mut words = ask.words()?;
         if self.no_passkey_bar(ask) && self.password_fillable(ask.tab) {
             words.yes.push(USE_PASSWORD.into());
         }
-        Some((ask.id, words))
+        Some(words)
     }
 
     /// Whether `ask` is on the bar saying Trek has no passkey for its site.
@@ -950,7 +955,7 @@ impl BrowserPanel {
     pub(super) fn passkeys_state(&self) -> Value {
         json!({
             "asks": self.passkeys.iter().map(|a| {
-                let words = a.words();
+                let words = self.bar_words(a);
                 json!({
                     "tab": a.tab,
                     "site": a.site(),
