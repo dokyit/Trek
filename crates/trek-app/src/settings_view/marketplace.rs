@@ -1,0 +1,1163 @@
+//! The integrations sheet: every well-known MCP server (`trek_core::mcp_catalog`), with its
+//! logo, in a searchable grid by category, and a page of its own for each (what it does, how it
+//! lets Trek in, its address and its maker's page). Adding one here is the same as from
+//! Settings › Connections: the same sign-in, the same keychain, the same hand-off to agents.
+//!
+//! Keys: typing goes to the search; ↓ from the search moves into the grid, the arrows move
+//! between cards, Return opens one (and on its page, adds it); Esc closes the sheet.
+
+use super::mcp_servers::{NextStep, next_step, server_status};
+use crate::palette;
+use crate::scale::{radius, text};
+use crate::ui;
+use crate::ui::Tip as _;
+use crate::workspace::{McpCheck, McpSignIn, Workspace};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::spinner::Spinner;
+use gpui_kit::component::{
+    ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
+    v_flex,
+};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+use std::collections::HashMap;
+use std::sync::OnceLock;
+use trek_core::mcp_catalog::{self, Access, Category, ENTRIES, Entry};
+use trek_core::settings::McpServerConfig;
+
+/// The sheet's size: filtering never resizes it.
+const WIDTH: f32 = 920.;
+const HEIGHT: f32 = 640.;
+const PAD: f32 = 20.;
+const SIDEBAR: f32 = 196.;
+
+// -------------------------------------------------------------------------------------------
+// Logos
+
+/// Each listed server's logo file (`integrations/<id>.svg` or `.png` in trek-assets), read once.
+fn logo_paths() -> &'static HashMap<String, SharedString> {
+    static PATHS: OnceLock<HashMap<String, SharedString>> = OnceLock::new();
+    PATHS.get_or_init(|| {
+        use gpui_kit::AssetSource as _;
+        crate::assets::Assets
+            .list("integrations/")
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|p| p.ends_with(".svg") || p.ends_with(".png"))
+            .filter_map(|p| {
+                let id = p
+                    .strip_prefix("integrations/")?
+                    .rsplit_once('.')?
+                    .0
+                    .to_string();
+                Some((id, p))
+            })
+            .collect()
+    })
+}
+
+/// The logo file of listed server `id`, if Trek has one.
+pub(crate) fn logo_path(id: &str) -> Option<SharedString> {
+    logo_paths().get(id).cloned()
+}
+
+/// A listed server's logo, `size` square: its vendor's mark on its own tile, else its first
+/// letter on a quiet one.
+pub(crate) fn logo(entry: &Entry, size: f32, cx: &App) -> AnyElement {
+    let theme = cx.theme();
+    // scale: ok, an app icon's squircle
+    let corner = px((size * 0.24).round());
+    let tile = div()
+        .flex_none()
+        .size(px(size))
+        .rounded(corner)
+        .overflow_hidden()
+        .border_1()
+        .border_color(theme.foreground.opacity(0.08));
+    match logo_path(entry.id) {
+        Some(path) => tile
+            .child(img(path).size_full())
+            .into_any_element(),
+        None => tile
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(theme.foreground.opacity(0.06))
+            .text_size(px((size * 0.45).round()))
+            .font_semibold()
+            .text_color(theme.muted_foreground)
+            .child(entry.letter())
+            .into_any_element(),
+    }
+}
+
+// -------------------------------------------------------------------------------------------
+// Where a listed server stands
+
+/// The user's server that is `entry`: one at its address, else one by its name.
+pub(crate) fn server_of<'a>(
+    entry: &Entry,
+    servers: &'a [McpServerConfig],
+) -> Option<&'a McpServerConfig> {
+    servers
+        .iter()
+        .find(|s| {
+            s.url
+                .as_deref()
+                .and_then(mcp_catalog::at)
+                .is_some_and(|e| e.id == entry.id)
+        })
+        .or_else(|| servers.iter().find(|s| s.name.eq_ignore_ascii_case(entry.id)))
+}
+
+/// Where a listed server stands, as its card shows it.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Standing {
+    /// Not among the user's servers: it can be added.
+    Available,
+    /// Added, and nothing's wrong: `words` says how it is (Connected, Checking…).
+    Added { words: String },
+    /// Added, and its sign-in is under way.
+    SigningIn { words: String },
+    /// Added, and it waits on the user (a sign-in, a token).
+    NeedsYou { words: String },
+    /// Added, and it failed: why.
+    Failed { why: String },
+}
+
+/// Where `entry` stands in `ws`.
+pub(crate) fn standing(entry: &Entry, ws: &Workspace) -> Standing {
+    let Some(m) = server_of(entry, &ws.settings.tools.mcp_servers) else {
+        return Standing::Available;
+    };
+    let (check, sign_in) = (ws.mcp_checks.get(&m.name), ws.mcp_sign_ins.get(&m.name));
+    let (tone, words, _) = server_status(m, check, sign_in);
+    use super::connections::Tone;
+    match (sign_in, tone) {
+        (Some(s), _) if s.busy() => Standing::SigningIn { words },
+        (_, Tone::Bad) => Standing::Failed { why: words },
+        (_, Tone::NeedsYou) => Standing::NeedsYou { words },
+        _ => Standing::Added { words },
+    }
+}
+
+/// Add `entry` (as Settings › Connections' Add does).
+fn add(workspace: &Entity<Workspace>, entry: &'static Entry, cx: &mut App) {
+    workspace.update(cx, |ws, cx| ws.add_listed_mcp_server(entry, cx));
+}
+
+/// Try a failed one again: its sign-in where that's what failed or what it wants, else a check.
+fn retry(workspace: &Entity<Workspace>, entry: &'static Entry, cx: &mut App) {
+    workspace.update(cx, |ws, cx| {
+        let Some(m) = server_of(entry, &ws.settings.tools.mcp_servers).cloned() else {
+            return;
+        };
+        let step = next_step(
+            &m,
+            ws.mcp_checks.get(&m.name),
+            ws.mcp_sign_ins.get(&m.name),
+        );
+        if step == NextStep::SignIn {
+            ws.sign_in_mcp_server(&m.name, cx);
+        } else {
+            ws.check_mcp_server(&m.name, cx);
+        }
+    });
+}
+
+// -------------------------------------------------------------------------------------------
+// A card
+
+/// One listed server's card: its logo, name and line, and at its end an add (+), a check once
+/// it's added, a spinner while it signs in, or Try again once it failed (its line then says
+/// why). `prefix` names its controls (`mkt` in the sheet, `mcp-listed` on the page).
+pub(crate) fn card(
+    entry: &'static Entry,
+    standing: &Standing,
+    selected: bool,
+    prefix: &'static str,
+    workspace: &Entity<Workspace>,
+    on_open: impl Fn(&mut Window, &mut App) + 'static,
+    cx: &App,
+) -> AnyElement {
+    let theme = cx.theme();
+    let muted = theme.muted_foreground;
+    let id = entry.id;
+    let named = |what: &str| SharedString::from(format!("{prefix}-{what}-{id}"));
+    let (line, line_color): (SharedString, Hsla) = match standing {
+        Standing::Available | Standing::Added { .. } => (entry.about.into(), muted),
+        Standing::SigningIn { words } => (words.clone().into(), muted),
+        Standing::NeedsYou { words } => (words.clone().into(), palette::needs_you_text(cx)),
+        Standing::Failed { why } => (why.clone().into(), palette::red(cx)),
+    };
+    #[cfg(any(test, feature = "test-support"))]
+    {
+        super::shown::text(entry.name);
+        super::shown::text(&line);
+    }
+    let control: AnyElement = match standing {
+        Standing::Available => {
+            let (ws, entry) = (workspace.clone(), entry);
+            ui::icon_button(named("add"), IconName::Plus, format!("Add {}", entry.name))
+                .outline()
+                .on_click(move |_, _, cx| {
+                    cx.stop_propagation();
+                    add(&ws, entry, cx);
+                })
+                .into_any_element()
+        }
+        Standing::SigningIn { .. } => div()
+            .id(named("signing-in"))
+            .test_support()
+            .size(px(28.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(Spinner::new().xsmall().color(muted))
+            .into_any_element(),
+        Standing::Failed { .. } => {
+            let (ws, entry) = (workspace.clone(), entry);
+            ui::icon_button(named("retry"), IconName::RefreshCw, "Try again")
+                .on_click(move |_, _, cx| {
+                    cx.stop_propagation();
+                    retry(&ws, entry, cx);
+                })
+                .into_any_element()
+        }
+        Standing::Added { .. } | Standing::NeedsYou { .. } => div()
+            .id(named("added"))
+            .test_support()
+            .size(px(28.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .tip("Added")
+            .child(
+                Icon::new(IconName::Check)
+                    .size(px(16.))
+                    .text_color(palette::emerald(cx)),
+            )
+            .into_any_element(),
+    };
+    let border = if selected {
+        palette::accent(cx)
+    } else {
+        theme.foreground.opacity(0.08)
+    };
+    h_flex()
+        .id(named("card"))
+        .test_support()
+        .flex_1()
+        .min_w_0()
+        .h(px(78.))
+        .px(px(14.))
+        .gap(px(12.))
+        .rounded(px(radius::CARD))
+        .border_1()
+        .border_color(border)
+        .when(selected, |el| el.bg(theme.foreground.opacity(0.03)))
+        .hover(|el| el.bg(theme.foreground.opacity(0.04)))
+        .cursor_pointer()
+        .accessibility_label(SharedString::from(format!("{}: {}", entry.name, entry.about)))
+        .on_click(move |_, window, cx| on_open(window, cx))
+        .child(logo(entry, 40., cx))
+        .child(
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .gap(px(2.))
+                .child(
+                    div()
+                        .text_size(px(text::TITLE))
+                        .font_medium()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .overflow_hidden()
+                        .child(entry.name),
+                )
+                .child(
+                    div()
+                        .text_size(px(text::LABEL))
+                        .line_height(relative(1.4))
+                        .text_color(line_color)
+                        .line_clamp(2)
+                        .child(line),
+                ),
+        )
+        .child(div().flex_none().child(control))
+        .into_any_element()
+}
+
+// -------------------------------------------------------------------------------------------
+// The sheet
+
+/// What the sheet's list shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Scope {
+    All,
+    Added,
+    Category(Category),
+}
+
+/// One line of the grid: a section's heading, or a row of up to two cards.
+enum Line {
+    Heading(SharedString),
+    Row(Vec<&'static Entry>),
+}
+
+pub struct IntegrationsSheet {
+    workspace: Entity<Workspace>,
+    search: Entity<InputState>,
+    focus: FocusHandle,
+    scope: Scope,
+    /// The card the arrows are on, by its place in the list shown.
+    selected: Option<usize>,
+    /// The server whose page is open.
+    detail: Option<&'static Entry>,
+    scroll: ScrollHandle,
+    bounds: crate::motion::SheetBounds,
+    _subscriptions: Vec<Subscription>,
+}
+
+/// Open the sheet, on `entry`'s page when one is given.
+pub fn open(
+    workspace: Entity<Workspace>,
+    entry: Option<&'static Entry>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let sheet = cx.new(|cx| IntegrationsSheet::new(workspace, entry, window, cx));
+    let focus = sheet.clone();
+    window.defer(cx, move |window, cx| {
+        focus.update(cx, |s, cx| s.focus_first(window, cx))
+    });
+    window.open_dialog(cx, move |dialog, _, _| {
+        let leaving = sheet.clone();
+        dialog
+            .w(px(WIDTH))
+            .p(px(0.))
+            .child(sheet.clone())
+            .on_close(move |_, window, cx| left(&leaving, window, cx))
+    });
+}
+
+/// The sheet went: let it leave (`motion::sheet_left`).
+fn left(sheet: &Entity<IntegrationsSheet>, window: &mut Window, cx: &mut App) {
+    let (bounds, motion) = {
+        let s = sheet.read(cx);
+        (s.bounds.clone(), s.workspace.read(cx).motion(cx))
+    };
+    crate::motion::sheet_left(sheet.clone().into(), &bounds, motion, window, cx);
+}
+
+impl IntegrationsSheet {
+    fn new(
+        workspace: Entity<Workspace>,
+        detail: Option<&'static Entry>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let search = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(format!("Search {} integrations", ENTRIES.len()))
+        });
+        let subs = vec![
+            cx.observe(&workspace, |_, _, cx| cx.notify()),
+            // What's typed starts the list over: from the top, on no card, off any page.
+            cx.subscribe(&search, |this: &mut Self, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.selected = None;
+                    this.detail = None;
+                    this.scroll.set_offset(point(px(0.), px(0.)));
+                    cx.notify();
+                }
+            }),
+        ];
+        Self {
+            workspace,
+            search,
+            focus: cx.focus_handle(),
+            scope: Scope::All,
+            selected: None,
+            detail,
+            scroll: ScrollHandle::new(),
+            bounds: Default::default(),
+            _subscriptions: subs,
+        }
+    }
+
+    /// The search, or (on a server's page) the sheet itself, so Return adds it.
+    fn focus_first(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.detail.is_some() {
+            window.focus(&self.focus, cx);
+        } else {
+            self.search.update(cx, |s, cx| s.focus(window, cx));
+        }
+    }
+
+    fn query(&self, cx: &App) -> String {
+        self.search.read(cx).value().trim().to_string()
+    }
+
+    /// The listed servers shown, by section: what's searched for (all of them), else the scope.
+    fn sections(&self, cx: &App) -> Vec<(SharedString, Vec<&'static Entry>)> {
+        let query = self.query(cx);
+        let servers = &self.workspace.read(cx).settings.tools.mcp_servers;
+        let by_category = |found: Vec<&'static Entry>| {
+            Category::ALL
+                .iter()
+                .filter_map(|c| {
+                    let these: Vec<&'static Entry> =
+                        found.iter().copied().filter(|e| e.category == *c).collect();
+                    (!these.is_empty()).then(|| (SharedString::from(c.name()), these))
+                })
+                .collect::<Vec<_>>()
+        };
+        if !query.is_empty() {
+            let found = mcp_catalog::search(&query);
+            if found.is_empty() {
+                return vec![];
+            }
+            let n = found.len();
+            let heading = if n == 1 {
+                "1 integration".to_string()
+            } else {
+                format!("{n} integrations")
+            };
+            return vec![(heading.into(), found)];
+        }
+        match self.scope {
+            Scope::All => by_category(ENTRIES.iter().collect()),
+            Scope::Added => {
+                let added: Vec<&'static Entry> =
+                    ENTRIES.iter().filter(|e| e.added(servers)).collect();
+                by_category(added)
+            }
+            Scope::Category(c) => vec![(c.name().into(), c.entries().collect())],
+        }
+    }
+
+    /// The grid's lines, and each card's line and column, in the list's order.
+    fn lines(&self, cx: &App) -> (Vec<Line>, Vec<(usize, usize)>) {
+        let mut lines = vec![];
+        let mut places = vec![];
+        for (heading, entries) in self.sections(cx) {
+            lines.push(Line::Heading(heading));
+            for pair in entries.chunks(2) {
+                for col in 0..pair.len() {
+                    places.push((lines.len(), col));
+                }
+                lines.push(Line::Row(pair.to_vec()));
+            }
+        }
+        (lines, places)
+    }
+
+    fn shown(&self, cx: &App) -> Vec<&'static Entry> {
+        self.sections(cx).into_iter().flat_map(|(_, e)| e).collect()
+    }
+
+    fn set_scope(&mut self, scope: Scope, window: &mut Window, cx: &mut Context<Self>) {
+        self.scope = scope;
+        self.detail = None;
+        self.selected = None;
+        if !self.query(cx).is_empty() {
+            self.search.update(cx, |s, cx| s.set_value("", window, cx));
+        }
+        self.scroll.set_offset(point(px(0.), px(0.)));
+        cx.notify();
+    }
+
+    fn open_detail(&mut self, entry: &'static Entry, window: &mut Window, cx: &mut Context<Self>) {
+        self.detail = Some(entry);
+        if let Some(ix) = self.shown(cx).iter().position(|e| e.id == entry.id) {
+            self.selected = Some(ix);
+        }
+        window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    fn close_detail(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.detail = None;
+        window.focus(&self.focus, cx);
+        if let Some(ix) = self.selected {
+            let (_, places) = self.lines(cx);
+            if let Some((line, _)) = places.get(ix) {
+                self.scroll.scroll_to_item(*line);
+            }
+        }
+        cx.notify();
+    }
+
+    /// The card an arrow key moves to from `from`: beside it, or the nearest in the row above
+    /// or below. None above the first row (the search is there).
+    fn step(places: &[(usize, usize)], from: usize, key: &str) -> Option<usize> {
+        let (line, col) = *places.get(from)?;
+        let row_of = |want: &dyn Fn(usize) -> bool, last: bool| {
+            let mut lines: Vec<usize> = places.iter().map(|p| p.0).filter(|l| want(*l)).collect();
+            lines.dedup();
+            let target = if last {
+                *lines.last()?
+            } else {
+                *lines.first()?
+            };
+            let in_row: Vec<usize> = (0..places.len())
+                .filter(|i| places[*i].0 == target)
+                .collect();
+            in_row
+                .get(col)
+                .or(in_row.last())
+                .copied()
+        };
+        match key {
+            "left" => from.checked_sub(1),
+            "right" => (from + 1 < places.len()).then_some(from + 1),
+            "up" => row_of(&|l| l < line, true),
+            "down" => row_of(&|l| l > line, false),
+            _ => None,
+        }
+    }
+
+    fn select(&mut self, ix: usize, places: &[(usize, usize)], window: &mut Window, cx: &mut Context<Self>) {
+        self.selected = Some(ix);
+        if let Some((line, _)) = places.get(ix) {
+            // The heading over the first row comes into view with it.
+            self.scroll
+                .scroll_to_item(if *line == 1 { 0 } else { *line });
+        }
+        window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    /// ↓ from the search goes into the grid; Return there opens the first card.
+    fn capture_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let in_search = self.search.read(cx).focus_handle(cx).is_focused(window);
+        if !in_search || self.detail.is_some() {
+            return;
+        }
+        let key = event.keystroke.key.as_str();
+        let (_, places) = self.lines(cx);
+        match key {
+            "down" if !places.is_empty() => {
+                cx.stop_propagation();
+                self.select(self.selected.unwrap_or(0).min(places.len() - 1), &places, window, cx);
+            }
+            "enter" if !places.is_empty() => {
+                cx.stop_propagation();
+                if let Some(first) = self.shown(cx).first().copied() {
+                    self.open_detail(first, window, cx);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.search.read(cx).focus_handle(cx).is_focused(window) {
+            return;
+        }
+        let keys = &event.keystroke;
+        let key = keys.key.as_str();
+        let plain = !keys.modifiers.platform
+            && !keys.modifiers.control
+            && !keys.modifiers.alt
+            && !keys.modifiers.function;
+        if let Some(entry) = self.detail {
+            match key {
+                "enter" if plain => {
+                    cx.stop_propagation();
+                    if !entry.added(&self.workspace.read(cx).settings.tools.mcp_servers) {
+                        add(&self.workspace, entry, cx);
+                    }
+                    return;
+                }
+                "backspace" | "left" if plain => {
+                    cx.stop_propagation();
+                    self.close_detail(window, cx);
+                    return;
+                }
+                _ => {}
+            }
+        } else {
+            let (_, places) = self.lines(cx);
+            match key {
+                "left" | "right" | "up" | "down" if plain => {
+                    cx.stop_propagation();
+                    match self.selected {
+                        None if !places.is_empty() => self.select(0, &places, window, cx),
+                        None => {}
+                        Some(from) => match Self::step(&places, from, key) {
+                            Some(to) => self.select(to, &places, window, cx),
+                            // Above the first row is the search.
+                            None if key == "up" => {
+                                self.selected = None;
+                                self.search.update(cx, |s, cx| s.focus(window, cx));
+                                cx.notify();
+                            }
+                            None => {}
+                        },
+                    }
+                    return;
+                }
+                "enter" | "space" if plain => {
+                    if let Some(entry) = self.selected.and_then(|i| self.shown(cx).get(i).copied()) {
+                        cx.stop_propagation();
+                        self.open_detail(entry, window, cx);
+                        return;
+                    }
+                }
+                _ => {}
+            }
+        }
+        // Anything typed is a search.
+        if plain
+            && key != "space"
+            && let Some(typed) = keys
+                .key_char
+                .as_deref()
+                .filter(|c| !c.is_empty() && !c.chars().any(char::is_control))
+        {
+            cx.stop_propagation();
+            let typed = typed.to_string();
+            self.detail = None;
+            self.search.update(cx, |s, cx| {
+                s.focus(window, cx);
+                s.insert(typed, window, cx);
+            });
+            cx.notify();
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Drawing
+
+    fn header(&self, cx: &App) -> AnyElement {
+        let theme = cx.theme();
+        let muted = theme.muted_foreground;
+        let about = format!(
+            "MCP servers your agents can use, each at the address its maker documents. Add one and Trek signs in to it, keeps the sign-in in {}, and hands it to every agent.",
+            crate::words::words().your_credential_store
+        );
+        v_flex()
+            .flex_none()
+            .px(px(PAD))
+            .pt(px(18.))
+            .pb(px(14.))
+            .gap(px(4.))
+            .child(
+                div()
+                    .text_size(px(text::HEADING))
+                    .font_semibold()
+                    .child("Integrations"),
+            )
+            .child(
+                div()
+                    .max_w(px(620.))
+                    .text_size(px(text::BODY))
+                    .line_height(relative(1.5))
+                    .text_color(muted)
+                    .child(about),
+            )
+            .child(
+                div().pt(px(12.)).child(
+                    Input::new(&self.search)
+                        .id("mkt-search")
+                        .prefix(Icon::new(IconName::Search).size(px(14.)).text_color(muted)),
+                ),
+            )
+            .into_any_element()
+    }
+
+    fn sidebar(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let servers = self.workspace.read(cx).settings.tools.mcp_servers.clone();
+        let searching = !self.query(cx).is_empty();
+        let added = ENTRIES.iter().filter(|e| e.added(&servers)).count();
+        let mut items: Vec<(Scope, SharedString, usize, SharedString)> =
+            vec![(Scope::All, "All".into(), ENTRIES.len(), "mkt-scope-all".into())];
+        if added > 0 {
+            items.push((Scope::Added, "Added".into(), added, "mkt-scope-added".into()));
+        }
+        let categories: Vec<_> = Category::ALL
+            .iter()
+            .enumerate()
+            .map(|(i, c)| {
+                (
+                    Scope::Category(*c),
+                    SharedString::from(c.name()),
+                    c.entries().count(),
+                    SharedString::from(format!("mkt-scope-{i}")),
+                )
+            })
+            .collect();
+        let item = |(scope, name, n, id): (Scope, SharedString, usize, SharedString),
+                    cx: &mut Context<Self>| {
+            let on = !searching && self.scope == scope;
+            h_flex()
+                .id(id)
+                .test_support()
+                .w_full()
+                .h(px(30.))
+                .px(px(10.))
+                .gap_2()
+                .rounded(px(radius::CONTROL))
+                .text_size(px(text::BODY))
+                .cursor_pointer()
+                .when(on, |el| el.bg(theme.foreground.opacity(0.07)).font_medium())
+                .hover(|el| el.bg(theme.foreground.opacity(0.05)))
+                .on_click(cx.listener(move |this, _, window, cx| this.set_scope(scope, window, cx)))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .overflow_hidden()
+                        .child(name),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .text_size(px(text::LABEL))
+                        .text_color(theme.muted_foreground)
+                        .child(n.to_string()),
+                )
+                .into_any_element()
+        };
+        let top: Vec<AnyElement> = items.into_iter().map(|i| item(i, cx)).collect();
+        let rest: Vec<AnyElement> = categories.into_iter().map(|i| item(i, cx)).collect();
+        v_flex()
+            .id("mkt-sidebar")
+            .test_support()
+            .flex_none()
+            .w(px(SIDEBAR))
+            .h_full()
+            .px(px(10.))
+            .py(px(12.))
+            .gap(px(2.))
+            .border_r_1()
+            .border_color(theme.foreground.opacity(0.07))
+            .overflow_y_scroll()
+            .children(top)
+            .child(
+                div()
+                    .px(px(10.))
+                    .pt(px(14.))
+                    .pb(px(6.))
+                    .text_size(px(text::META))
+                    .font_medium()
+                    .text_color(theme.muted_foreground)
+                    .child("CATEGORIES"),
+            )
+            .children(rest)
+            .into_any_element()
+    }
+
+    fn grid(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let (lines, places) = self.lines(cx);
+        if lines.is_empty() {
+            let query = self.query(cx);
+            #[cfg(any(test, feature = "test-support"))]
+            super::shown::text(&format!("No integration matches “{query}”."));
+            return v_flex()
+                .id("mkt-empty")
+                .test_support()
+                .flex_1()
+                .items_center()
+                .justify_center()
+                .gap(px(6.))
+                .px(px(PAD * 2.))
+                .text_size(px(text::BODY))
+                .text_color(theme.muted_foreground)
+                .child(
+                    div()
+                        .text_color(theme.foreground)
+                        .child(format!("No integration matches “{query}”.")),
+                )
+                .child("Any other remote server can be added by its address under MCP servers.")
+                .into_any_element();
+        }
+        let ws = self.workspace.read(cx);
+        let standings: HashMap<&'static str, Standing> = lines
+            .iter()
+            .filter_map(|l| match l {
+                Line::Row(r) => Some(r.iter().map(|e| (e.id, standing(e, ws)))),
+                Line::Heading(_) => None,
+            })
+            .flatten()
+            .collect();
+        let view = cx.entity();
+        let mut card_ix = 0;
+        let children: Vec<AnyElement> = lines
+            .into_iter()
+            .enumerate()
+            .map(|(i, line)| match line {
+                Line::Heading(words) => div()
+                    .pt(px(if i == 0 { 2. } else { 16. }))
+                    .pb(px(8.))
+                    .text_size(px(text::LABEL))
+                    .font_medium()
+                    .text_color(theme.muted_foreground)
+                    .child(words)
+                    .into_any_element(),
+                Line::Row(entries) => {
+                    let mut row = h_flex().w_full().gap(px(10.)).pb(px(10.));
+                    let n = entries.len();
+                    for entry in entries {
+                        let selected = self.selected == Some(card_ix)
+                            && places.get(card_ix).is_some();
+                        card_ix += 1;
+                        let view = view.clone();
+                        row = row.child(card(
+                            entry,
+                            &standings[entry.id],
+                            selected,
+                            "mkt",
+                            &self.workspace,
+                            move |window, cx| {
+                                view.update(cx, |this, cx| this.open_detail(entry, window, cx))
+                            },
+                            cx,
+                        ));
+                    }
+                    // A row of one keeps its card half wide.
+                    if n == 1 {
+                        row = row.child(div().flex_1().min_w_0());
+                    }
+                    row.into_any_element()
+                }
+            })
+            .collect();
+        div()
+            .id("mkt-grid")
+            .test_support()
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
+            .px(px(PAD))
+            .pt(px(12.))
+            .pb(px(8.))
+            .children(children)
+            .into_any_element()
+    }
+
+    /// A server's page: what it does, how it lets Trek in, where it is, and its maker's page.
+    fn detail(&self, entry: &'static Entry, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let muted = theme.muted_foreground;
+        let ws = self.workspace.read(cx);
+        let standing = standing(entry, ws);
+        let server = server_of(entry, &ws.settings.tools.mcp_servers).cloned();
+        let (check, sign_in) = match &server {
+            Some(m) => (
+                ws.mcp_checks.get(&m.name).cloned(),
+                ws.mcp_sign_ins.get(&m.name).cloned(),
+            ),
+            None => (None, None),
+        };
+        let host = url::Url::parse(entry.url)
+            .ok()
+            .and_then(|u| u.host_str().map(str::to_string))
+            .unwrap_or_default();
+        let store = crate::words::words().your_credential_store;
+        let how = match entry.access {
+            Access::SignIn => format!(
+                "Trek opens {}'s sign-in in your browser, registers itself there, and keeps the sign-in in {store}. Agents reach the server through Trek, so none of them is handed the token.",
+                entry.name
+            ),
+            Access::Open => "It answers anyone: there's nothing to sign in to.".to_string(),
+            Access::Token { .. } => format!(
+                "Make a token in your {} account and add it to the server here. Trek keeps it in {store} and sends it as Authorization: Bearer.",
+                entry.name
+            ),
+        };
+        let action: AnyElement = match &standing {
+            Standing::Available => {
+                let ws = self.workspace.clone();
+                Button::new("mkt-detail-add")
+                    .primary()
+                    .icon(IconName::Plus)
+                    .label(format!("Add {}", entry.name))
+                    .on_click(move |_, _, cx| add(&ws, entry, cx))
+                    .into_any_element()
+            }
+            Standing::Failed { .. } => {
+                let ws = self.workspace.clone();
+                Button::new("mkt-detail-retry")
+                    .outline()
+                    .icon(IconName::RefreshCw)
+                    .label("Try again")
+                    .on_click(move |_, _, cx| retry(&ws, entry, cx))
+                    .into_any_element()
+            }
+            _ => {
+                let mut controls = h_flex().gap_2();
+                if let Some(m) = &server {
+                    let name = m.name.clone();
+                    let ws = self.workspace.clone();
+                    match next_step(m, check.as_ref(), sign_in.as_ref()) {
+                        NextStep::SignIn => {
+                            controls = controls.child(
+                                Button::new("mkt-detail-sign-in")
+                                    .outline()
+                                    .label("Sign in")
+                                    .on_click(move |_, _, cx| {
+                                        ws.update(cx, |ws, cx| ws.sign_in_mcp_server(&name, cx))
+                                    }),
+                            )
+                        }
+                        NextStep::Cancel => {
+                            controls = controls.child(
+                                Button::new("mkt-detail-cancel")
+                                    .ghost()
+                                    .label("Cancel")
+                                    .on_click(move |_, _, cx| {
+                                        ws.update(cx, |ws, cx| ws.cancel_mcp_sign_in(&name, cx))
+                                    }),
+                            )
+                        }
+                        NextStep::AddToken { from } => {
+                            controls = controls.child(
+                                Button::new("mkt-detail-token")
+                                    .outline()
+                                    .label("Get a token")
+                                    .on_click(move |_, _, cx| cx.open_url(from)),
+                            )
+                        }
+                        NextStep::SignOut | NextStep::Nothing => {}
+                    }
+                }
+                controls
+                    .child(
+                        h_flex()
+                            .id("mkt-detail-added")
+                            .test_support()
+                            .h(px(32.))
+                            .px(px(12.))
+                            .gap(px(6.))
+                            .rounded(px(radius::BUTTON))
+                            .bg(theme.foreground.opacity(0.06))
+                            .text_size(px(text::BODY))
+                            .child(
+                                Icon::new(IconName::Check)
+                                    .size(px(14.))
+                                    .text_color(palette::emerald(cx)),
+                            )
+                            .child("Added"),
+                    )
+                    .into_any_element()
+            }
+        };
+        let status = server.as_ref().map(|m| {
+            let (tone, words, detail) = server_status(m, check.as_ref(), sign_in.as_ref());
+            super::SettingsView::status_line("mkt-detail-status", tone, words, detail, cx)
+        });
+        let tools: Option<Vec<String>> = match &check {
+            Some(McpCheck::Works(tools)) if !tools.is_empty() => Some(tools.clone()),
+            _ => None,
+        };
+        let fact = |label: &'static str, value: AnyElement| {
+            h_flex()
+                .w_full()
+                .items_start()
+                .gap(px(16.))
+                .py(px(10.))
+                .border_t_1()
+                .border_color(theme.foreground.opacity(0.07))
+                .child(
+                    div()
+                        .flex_none()
+                        .w(px(110.))
+                        .text_size(px(text::BODY))
+                        .text_color(muted)
+                        .child(label),
+                )
+                .child(div().flex_1().min_w_0().text_size(px(text::BODY)).child(value))
+                .into_any_element()
+        };
+        let words = |s: String| {
+            div()
+                .line_height(relative(1.5))
+                .child(s)
+                .into_any_element()
+        };
+        let docs_host = url::Url::parse(entry.docs)
+            .ok()
+            .and_then(|u| u.host_str().map(|h| h.trim_start_matches("www.").to_string()))
+            .unwrap_or_default();
+        let docs = h_flex()
+            .id("mkt-detail-docs")
+            .test_support()
+            .gap(px(5.))
+            .cursor_pointer()
+            .text_color(palette::link(cx))
+            .hover(|el| el.underline())
+            .on_click(move |_, _, cx| cx.open_url(entry.docs))
+            .child(format!("{}'s page on {docs_host}", entry.name))
+            .child(
+                Icon::new(crate::assets::Lucide::SquareArrowOutUpRight)
+                    .size(px(12.))
+                    .text_color(palette::link(cx)),
+            )
+            .into_any_element();
+        let mono = theme.mono_font_family.clone();
+        let mut facts = vec![
+            fact("Signs in", words(how)),
+            fact(
+                "Address",
+                div()
+                    .font_family(mono.clone())
+                    .text_size(px(text::LABEL))
+                    .child(entry.url)
+                    .into_any_element(),
+            ),
+            fact("Documentation", docs),
+            fact("Category", words(entry.category.name().to_string())),
+        ];
+        if let Some(note) = entry.note {
+            facts.insert(2, fact("Other regions", words(note.to_string())));
+        }
+        if let Some(status) = status {
+            facts.insert(0, fact("Status", status));
+        }
+        if let Some(tools) = tools {
+            facts.push(fact(
+                "Tools",
+                div()
+                    .font_family(mono)
+                    .text_size(px(text::LABEL))
+                    .line_height(relative(1.6))
+                    .child(tools.join(", "))
+                    .into_any_element(),
+            ));
+        }
+        #[cfg(any(test, feature = "test-support"))]
+        {
+            super::shown::text(entry.name);
+            super::shown::text(entry.about);
+        }
+        v_flex()
+            .id("mkt-detail")
+            .test_support()
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .px(px(PAD))
+            .pt(px(10.))
+            .pb(px(16.))
+            .child(
+                h_flex().child(
+                    Button::new("mkt-back")
+                        .ghost()
+                        .small()
+                        .icon(IconName::ChevronLeft)
+                        .label("All integrations")
+                        .on_click(cx.listener(|this, _, window, cx| this.close_detail(window, cx))),
+                ),
+            )
+            .child(
+                h_flex()
+                    .pt(px(14.))
+                    .pb(px(16.))
+                    .gap(px(16.))
+                    .items_center()
+                    .child(logo(entry, 64., cx))
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap(px(3.))
+                            .child(
+                                div()
+                                    .text_size(px(text::DISPLAY_S))
+                                    .font_semibold()
+                                    .child(entry.name),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(text::BODY))
+                                    .text_color(muted)
+                                    .child(format!("{} · {}", host, entry.access.words())),
+                            ),
+                    )
+                    .child(div().flex_none().child(action)),
+            )
+            .child(
+                div()
+                    .pb(px(16.))
+                    .max_w(px(560.))
+                    .text_size(px(text::TITLE))
+                    .line_height(relative(1.5))
+                    .child(entry.about),
+            )
+            .children(facts)
+            .into_any_element()
+    }
+}
+
+impl Focusable for IntegrationsSheet {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl Render for IntegrationsSheet {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let body = match self.detail {
+            Some(entry) => self.detail(entry, cx),
+            None => self.grid(cx),
+        };
+        v_flex()
+            .id("integrations-sheet")
+            .test_support()
+            .key_context("IntegrationsSheet")
+            .track_focus(&self.focus)
+            .capture_key_down(cx.listener(Self::capture_key))
+            .on_key_down(cx.listener(Self::key_down))
+            .relative()
+            .w_full()
+            .h(px(HEIGHT))
+            .child(self.header(cx))
+            .child(
+                div()
+                    .h(px(1.))
+                    .flex_none()
+                    .bg(theme.foreground.opacity(0.07)),
+            )
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .items_start()
+                    .child(self.sidebar(cx))
+                    .child(v_flex().flex_1().min_w_0().h_full().child(body)),
+            )
+            .child(crate::motion::sheet_marker(&self.bounds))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::IntegrationsSheet;
+
+    #[test]
+    fn the_arrows_move_between_cards_by_row_and_column() {
+        // Two sections: three cards (a row of two, then one), then two.
+        // Lines: 0 heading, 1 row [0,1], 2 row [2], 3 heading, 4 row [3,4].
+        let places = [(1, 0), (1, 1), (2, 0), (4, 0), (4, 1)];
+        let step = |from, key| IntegrationsSheet::step(&places, from, key);
+        assert_eq!(step(0, "right"), Some(1));
+        assert_eq!(step(1, "right"), Some(2), "on to the next row");
+        assert_eq!(step(0, "left"), None);
+        assert_eq!(step(1, "down"), Some(2), "the row below has one card");
+        assert_eq!(step(2, "down"), Some(3), "across the next heading");
+        assert_eq!(step(4, "up"), Some(2));
+        assert_eq!(step(3, "up"), Some(2));
+        assert_eq!(step(0, "up"), None, "the search is above");
+        assert_eq!(step(4, "down"), None);
+    }
+}

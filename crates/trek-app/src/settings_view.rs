@@ -5,6 +5,7 @@ mod accounts;
 mod backgrounds;
 mod coming_from;
 mod connections;
+pub(crate) mod marketplace;
 mod keyboard;
 mod local_models;
 mod mcp_servers;

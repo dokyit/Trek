@@ -238,6 +238,25 @@ impl Workspace {
         });
     }
 
+    /// Add a listed server (`trek_core::mcp_catalog`), unless it's there: one that signs in
+    /// opens its sign-in straight away; one that's open or takes a token is checked.
+    pub fn add_listed_mcp_server(
+        &mut self,
+        entry: &'static trek_core::mcp_catalog::Entry,
+        cx: &mut Context<Self>,
+    ) {
+        use trek_core::mcp_catalog::Access;
+        if entry.added(&self.settings.tools.mcp_servers) {
+            return;
+        }
+        self.settings.tools.mcp_servers.push(entry.server());
+        self.save_settings(cx);
+        match entry.access {
+            Access::SignIn => self.sign_in_mcp_server(entry.id, cx),
+            Access::Open | Access::Token { .. } => self.check_mcp_server(entry.id, cx),
+        }
+    }
+
     /// Sign in to remote server `name` in the user's browser: find its sign-in, register Trek
     /// with it, open the page, wait for the browser to come back, and keep what it gives in
     /// the Keychain. `mcp_sign_ins` says how far it's got; signed in, the server is checked.

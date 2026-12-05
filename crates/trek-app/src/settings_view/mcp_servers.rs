@@ -1,6 +1,7 @@
 //! Settings › Connections, the user's MCP servers: how each stands (checked, signed in, waiting
 //! for the browser), its next step (sign in, add a token, sign out), the switches of its tools,
-//! and the well-known servers to add in one click (`trek_core::mcp_catalog`).
+//! and the well-known servers to add in one click (`trek_core::mcp_catalog`): a few on the page,
+//! all of them in the integrations sheet (`marketplace`).
 
 use super::SettingsView;
 use super::connections::Tone;
@@ -14,6 +15,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use super::marketplace;
 use trek_core::mcp_catalog::{self, Access, Entry};
 use trek_core::settings::McpServerConfig;
 
@@ -151,33 +153,16 @@ pub(super) fn next_step(
     }
 }
 
-/// How a listed server lets Trek in, as its row's status words.
-fn access_words(access: Access) -> &'static str {
-    match access {
-        Access::SignIn => "Signs in in your browser",
-        Access::Open => "No sign-in needed",
-        Access::Token { .. } => "Takes a token from your account",
-    }
-}
-
 impl SettingsView {
-    /// A listed server's mark: its letter on a tile (no vendor's logo is Trek's to show).
-    fn letter_mark(letter: String, cx: &App) -> AnyElement {
-        Self::mark(
-            div()
-                .text_size(px(text::BODY))
-                .font_semibold()
-                .text_color(cx.theme().muted_foreground)
-                .child(letter),
-            false,
-            cx,
-        )
-    }
-
-    /// Server `i`'s mark: its letter when it's a listed one, else an icon for how it's reached.
+    /// Server `i`'s mark: its maker's logo when it's a listed one, else an icon for how it's
+    /// reached.
     pub(super) fn mcp_mark(m: &McpServerConfig, cx: &App) -> AnyElement {
         match m.url.as_deref().and_then(mcp_catalog::at) {
-            Some(entry) => Self::letter_mark(entry.letter(), cx),
+            Some(entry) => div()
+                .flex_none()
+                .mt(px(1.))
+                .child(super::marketplace::logo(entry, 28., cx))
+                .into_any_element(),
             None if m.is_http() => Self::icon_mark(Icon::new(crate::assets::Lucide::Server), cx),
             None => Self::icon_mark(Icon::new(crate::assets::Lucide::Terminal), cx),
         }
@@ -441,75 +426,66 @@ impl SettingsView {
             .into_any_element()
     }
 
-    /// Add a listed server. One that signs in opens its sign-in straight away (its row says
-    /// so); one that takes a token is added waiting for it.
-    fn add_listed(&mut self, entry: &'static Entry, cx: &mut Context<Self>) {
-        self.workspace.update(cx, |ws, cx| {
-            if entry.added(&ws.settings.tools.mcp_servers) {
-                return;
-            }
-            ws.settings.tools.mcp_servers.push(entry.server());
-            ws.save_settings(cx);
-            match entry.access {
-                Access::SignIn => ws.sign_in_mcp_server(entry.id, cx),
-                Access::Open | Access::Token { .. } => ws.check_mcp_server(entry.id, cx),
-            }
-        });
-    }
-
-    /// The well-known servers the user hasn't added, each with its Add.
+    /// Settings › Connections' integrations: a few well-known servers the user hasn't added,
+    /// as cards, and the way into the sheet that has them all.
     pub(super) fn mcp_catalog_section(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let servers = self.workspace.read(cx).settings.tools.mcp_servers.clone();
-        let left = mcp_catalog::to_add(&servers);
-        if left.is_empty() {
-            return vec![];
-        }
-        let rows: Vec<AnyElement> = left
-            .into_iter()
-            .map(|entry| {
-                let controls = h_flex()
-                    .gap_1()
-                    .child(
-                        ui::icon_button(
-                            SharedString::from(format!("mcp-listed-docs-{}", entry.id)),
-                            crate::assets::Lucide::SquareArrowOutUpRight,
-                            format!("{}'s page about its server", entry.name),
-                        )
-                        .on_click(move |_, _, cx| cx.open_url(entry.docs)),
-                    )
-                    .child(
-                        Button::new(SharedString::from(format!("mcp-listed-add-{}", entry.id)))
-                            .small()
-                            .outline()
-                            .icon(IconName::Plus)
-                            .label("Add")
-                            .on_click(
-                                cx.listener(move |this, _, _, cx| this.add_listed(entry, cx)),
-                            ),
-                    );
-                Self::integration(
-                    Self::letter_mark(entry.letter(), cx),
-                    entry.name,
-                    entry.about,
-                    Self::status_line(
-                        SharedString::from(format!("mcp-listed-{}", entry.id)),
-                        Tone::Quiet,
-                        access_words(entry.access),
-                        None,
-                        cx,
-                    ),
-                    controls,
+        const SHOWN: usize = 4;
+        let ws = self.workspace.read(cx);
+        let servers = &ws.settings.tools.mcp_servers;
+        // The featured ones first, then the rest in the list's order.
+        let mut picks: Vec<&'static Entry> = mcp_catalog::featured()
+            .chain(mcp_catalog::ENTRIES.iter())
+            .filter(|e| !e.added(servers))
+            .collect();
+        let mut seen = std::collections::HashSet::new();
+        picks.retain(|e| seen.insert(e.id));
+        picks.truncate(SHOWN);
+        let standings: Vec<marketplace::Standing> =
+            picks.iter().map(|e| marketplace::standing(e, ws)).collect();
+        let workspace = self.workspace.clone();
+        let cards: Vec<AnyElement> = picks
+            .iter()
+            .zip(&standings)
+            .map(|(entry, standing)| {
+                let (entry, ws) = (*entry, workspace.clone());
+                marketplace::card(
+                    entry,
+                    standing,
+                    false,
+                    "mcp-listed",
+                    &workspace,
+                    move |window, cx| marketplace::open(ws.clone(), Some(entry), window, cx),
                     cx,
                 )
             })
             .collect();
+        let mut rows = v_flex().w_full().gap(px(10.));
+        let mut cards = cards.into_iter();
+        while let Some(first) = cards.next() {
+            let second = cards
+                .next()
+                .unwrap_or_else(|| div().flex_1().min_w_0().into_any_element());
+            rows = rows.child(h_flex().w_full().gap(px(10.)).child(first).child(second));
+        }
+        let browse = {
+            let ws = self.workspace.clone();
+            Button::new("mcp-browse")
+                .outline()
+                .icon(crate::assets::Lucide::Blocks)
+                .label(format!("Browse all {} integrations", mcp_catalog::ENTRIES.len()))
+                .on_click(move |_, window, cx| marketplace::open(ws.clone(), None, window, cx))
+        };
         vec![
-            Self::heading("Well-known servers", cx),
+            Self::heading("Integrations", cx),
             Self::note(
-                "Each address is the one its maker documents. Add one, and Trek signs in to it in your browser where it asks for that, keeps the sign-in in your keychain, and hands the server to every agent.",
+                &format!(
+                    "Servers from Linear, GitHub, Stripe, Sentry and many more, each at the address its maker documents. Add one, and Trek signs in to it in your browser where it asks for that, keeps the sign-in in {}, and hands the server to every agent.",
+                    crate::words::words().your_credential_store
+                ),
                 cx,
             ),
-            ui::group(rows, cx),
+            div().pt(px(12.)).child(rows).into_any_element(),
+            h_flex().pt(px(12.)).child(browse).into_any_element(),
         ]
     }
 }
