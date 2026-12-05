@@ -205,6 +205,12 @@ pub struct Computer {
     unsettled: Vec<Unsettled>,
     /// What such a watch saw after its reply went out, for the next reply.
     late: String,
+    /// What this call did that the agent didn't ask for in so many words (read x/y without a
+    /// screenshot, scaled them to a resized window, found a reopened window), said with its reply.
+    noted: Vec<String>,
+    /// Windows seen by id (listed or worked in): their app and title, to find one again when its
+    /// app closes it and opens it anew under another id.
+    known: std::collections::HashMap<i64, (String, String)>,
     /// How long an app that was launched, or asked for one more window, is watched in all
     /// (`LAUNCH_SETTLE`, `SETTLE`); a test sets its own.
     launch_settle: Duration,
@@ -453,6 +459,8 @@ impl Default for Computer {
             seen: None,
             unsettled: vec![],
             late: String::new(),
+            noted: vec![],
+            known: Default::default(),
             launch_settle: LAUNCH_SETTLE,
             window_settle: SETTLE,
         }
@@ -561,6 +569,51 @@ const NO_WINDOW: &str = "No window picked yet. In the background you work in one
 
 /// Said when the window background use works in has changed size since its screenshot.
 const RESIZED: &str = "The window changed size since your last screenshot of it, so those coordinates may be off. Take a new screenshot first.";
+
+/// Whether window `w` is another size than the screenshot `m` was taken of.
+fn resized(m: Mapping, w: &WindowInfo) -> bool {
+    (m.logical_w - w.w).abs() > 1.0 || (m.logical_h - w.h).abs() > 1.0
+}
+
+/// How far a window may grow or shrink, in points each way, and its points still be where its
+/// last screenshot showed them: content stays put from the top left.
+const NUDGE: f64 = 4.0;
+
+/// The mapping for x/y from screenshot `m` on window `w`, which changed size since, where that's
+/// safe, and what to tell the agent: a nudge of a few points keeps every point where it was
+/// (pinned to the top left); a change of scale alone (the same shape, larger or smaller, as an
+/// app that scales what it draws does) scales the points with it. Any other change moves things
+/// in ways x/y can't follow: `None`.
+fn rescaled(m: Mapping, w: &WindowInfo) -> Option<(Mapping, String)> {
+    let (was_w, was_h) = (m.logical_w, m.logical_h);
+    let said = |how: &str| {
+        format!(
+            "(The window changed size since your last screenshot, from {}x{} to {}x{} points: {how}. Take a new screenshot if it missed.)",
+            fmt_num(was_w),
+            fmt_num(was_h),
+            fmt_num(w.w),
+            fmt_num(w.h)
+        )
+    };
+    if (was_w - w.w).abs() <= NUDGE && (was_h - w.h).abs() <= NUDGE {
+        let now = Mapping {
+            logical_w: w.w,
+            logical_h: w.h,
+            ..m
+        };
+        return Some((now, said("x/y were kept, a few points either way")));
+    }
+    // The shape x/y were read in: the screenshot's own.
+    let (iw, ih) = (m.image_w as f64, m.image_h as f64);
+    if iw <= 0.0 || ih <= 0.0 || w.w <= 0.0 || w.h <= 0.0 {
+        return None;
+    }
+    if ((w.w / w.h) / (iw / ih) - 1.0).abs() <= 0.005 {
+        let now = Mapping::from_image(w.w, w.h, m.image_w, m.image_h);
+        return Some((now, said("the same shape, so x/y were scaled with it")));
+    }
+    None
+}
 
 /// Said when the keys would go to Trek itself.
 const OWN_KEYS: &str = "Trek's own window is in front, so the keys would go to Trek. Agents don't operate Trek itself. Bring the app you mean forward first (open_app, or a click in its window).";
@@ -902,6 +955,9 @@ impl Computer {
 
     fn list_windows(&mut self) -> ToolResult {
         let windows = self.desktop.windows()?;
+        for w in &windows {
+            self.known.insert(w.id, (w.owner.clone(), w.title.clone()));
+        }
         let m = self.mapping();
         let working_in = self
             .target
@@ -1006,6 +1062,26 @@ impl Computer {
                 window,
                 full_screen,
             } => (window, Place::OtherSpace { full_screen }),
+            Whereabouts::Closed => match self.reopened(id) {
+                // Its screenshot still holds where it's the same size.
+                Some(w) => {
+                    let shot = self
+                        .target
+                        .as_ref()
+                        .and_then(|t| t.shot)
+                        .filter(|m| !resized(*m, &w));
+                    self.target = Some(Target {
+                        window: w.clone(),
+                        shot,
+                        place: Place::Here,
+                    });
+                    (w, Place::Here)
+                }
+                None => {
+                    self.target = None;
+                    return Err(gone(&owner, &title, &Whereabouts::Closed));
+                }
+            },
             other => {
                 self.target = None;
                 return Err(gone(&owner, &title, &other));
@@ -1049,13 +1125,33 @@ impl Computer {
     }
 
     /// The working window and the mapping of its latest screenshot, for a pointer action.
+    ///
+    /// Without a screenshot of the window yet (picked by `window_id` or `elements`, or the
+    /// server started again), x/y are read as pixels of the screenshot it would get: the pixels
+    /// its elements' frames are in. A window that changed size since its screenshot gets x/y
+    /// scaled to it where that's safe (`rescaled`), and refused where it isn't.
     fn pointing(&mut self) -> Result<(WindowInfo, Mapping), String> {
         let w = self.working_window()?;
-        let m = self.target.as_ref().and_then(|t| t.shot).ok_or(
-            "Take a screenshot of the window first: x/y are pixels in its latest screenshot.",
-        )?;
-        if (m.logical_w - w.w).abs() > 1.0 || (m.logical_h - w.h).abs() > 1.0 {
-            return Err(RESIZED.into());
+        let m = match self.target.as_ref().and_then(|t| t.shot) {
+            None => {
+                let m = Mapping::for_display(w.w, w.h);
+                self.noted.push(format!(
+                    "(There was no screenshot of {}'s window yet, so x/y were taken as pixels of the {}x{} screenshot it gets, the pixels its elements' frames are in. Take a screenshot if that wasn't where you meant.)",
+                    w.owner, m.image_w, m.image_h
+                ));
+                m
+            }
+            Some(m) if resized(m, &w) => {
+                let Some((now, how)) = rescaled(m, &w) else {
+                    return Err(RESIZED.into());
+                };
+                self.noted.push(how);
+                now
+            }
+            Some(m) => m,
+        };
+        if let Some(t) = &mut self.target {
+            t.shot = Some(m);
         }
         self.keep_out_of_users_app(&w)?;
         Ok((w, m))
@@ -1067,11 +1163,10 @@ impl Computer {
         let found = self.find(id)?;
         let w = match &found {
             Whereabouts::OnScreen(w) | Whereabouts::OtherSpace { window: w, .. } => w.clone(),
-            Whereabouts::Closed => {
-                return Err(format!(
-                    "No window {id} is open. list_windows shows the windows there are."
-                ));
-            }
+            Whereabouts::Closed => match self.reopened(id) {
+                Some(w) => w,
+                None => return Err(format!("No window {id} is open.{}", self.suggest(id))),
+            },
             Whereabouts::Minimised(w) | Whereabouts::Hidden(w) | Whereabouts::NotShowing(w) => {
                 if is_trek(w) {
                     return Err(OWN_WINDOW_BEHIND.into());
@@ -1082,7 +1177,8 @@ impl Computer {
         if is_trek(&w) {
             return Err(OWN_WINDOW_BEHIND.into());
         }
-        if self.target.as_ref().is_none_or(|t| t.window.id != id) {
+        self.known.insert(w.id, (w.owner.clone(), w.title.clone()));
+        if self.target.as_ref().is_none_or(|t| t.window.id != w.id) {
             self.target = Some(Target {
                 window: w,
                 shot: None,
@@ -1090,6 +1186,54 @@ impl Computer {
             });
         }
         Ok(())
+    }
+
+    /// The window that took over from window `id`, now closed: the one window of its app with
+    /// its title (an app that closes a window and opens it again gives it a new id). Said in the
+    /// reply. `None` when `id` was never seen, or there's no one such window.
+    fn reopened(&mut self, id: i64) -> Option<WindowInfo> {
+        let (owner, title) = self.known.get(&id).cloned()?;
+        let windows = self.desktop.windows().ok()?;
+        let mut same = windows
+            .iter()
+            .filter(|w| w.id != id && w.owner == owner && w.title == title && !is_trek(w));
+        let w = same.next()?.clone();
+        if same.next().is_some() {
+            return None;
+        }
+        self.known.insert(w.id, (owner.clone(), title));
+        self.noted.push(format!(
+            "(Window {id} had closed; {owner}'s window{} that took its place is window_id {}, and you work in that now.)",
+            titled(&w),
+            w.id
+        ));
+        Some(w)
+    }
+
+    /// For a window `id` that isn't open: the windows that might be meant instead.
+    fn suggest(&self, id: i64) -> String {
+        let Ok(windows) = self.desktop.windows() else {
+            return " list_windows shows the windows there are.".into();
+        };
+        let owner = self.known.get(&id).map(|(o, _)| o.as_str());
+        let theirs: Vec<&WindowInfo> = windows
+            .iter()
+            .filter(|w| !is_trek(w) && owner.is_none_or(|o| w.owner == o))
+            .take(6)
+            .collect();
+        let list = theirs
+            .iter()
+            .map(|w| format!("{}'s window{} (window_id {})", w.owner, titled(w), w.id))
+            .collect::<Vec<_>>()
+            .join(", ");
+        match (owner, theirs.is_empty()) {
+            (Some(o), false) => format!(" It was {o}'s; {o}'s windows now: {list}."),
+            (Some(o), true) => {
+                format!(" It was {o}'s, which has no window on screen now: open_app opens it.")
+            }
+            (None, false) => format!(" Windows on screen: {list}."),
+            (None, true) => " No app window is on screen: open_app opens one.".into(),
+        }
     }
 
     fn bg_screenshot(&mut self, args: &Value) -> ToolResult {
@@ -2392,6 +2536,10 @@ fn after_action(before: &Node, after: Option<&Node>) -> String {
 
 /// How often `wait` looks again for the text or element it waits for, and how long a field
 /// clicked for the focus gets to say it has it.
+/// The longest a plain `wait` pauses, and the longest one waits for text or an element: more is
+/// waited up to these (and said so) rather than refused.
+const WAIT_MOST_MS: f64 = 10_000.0;
+const TIMEOUT_MOST_MS: f64 = 60_000.0;
 const WAIT_POLL: Duration = Duration::from_millis(if cfg!(test) { 1 } else { 400 });
 const FOCUS_SETTLE: Duration = Duration::from_millis(if cfg!(test) { 0 } else { 200 });
 
@@ -2929,12 +3077,18 @@ impl Computer {
     /// with its fresh elements either way.
     fn wait(&mut self, args: &Value) -> ToolResult {
         if !waits_on_elements(args) {
-            let ms = arg_f64(args, "ms")?;
-            if !(0.0..=10_000.0).contains(&ms) {
-                return Err("ms must be between 0 and 10000".into());
-            }
+            let asked = arg_f64(args, "ms")?;
+            let ms = asked.clamp(0.0, WAIT_MOST_MS);
             self.pause(Duration::from_millis(ms as u64));
-            return Ok(vec![text(format!("Waited {} ms.", ms as u64))]);
+            return Ok(vec![text(if ms < asked {
+                format!(
+                    "Waited {} ms, the most one wait takes (you asked for {}): call wait again to wait longer, or wait for text or an element to show.",
+                    ms as u64,
+                    fmt_num(asked)
+                )
+            } else {
+                format!("Waited {} ms.", ms as u64)
+            })]);
         }
         let (needle, by_text) = match (opt_str(args, "text"), opt_str(args, "element")) {
             (Some(t), None) => (t, true),
@@ -2948,10 +3102,9 @@ impl Computer {
             format!("an element matching {needle:?}")
         };
         let gone = args.get("gone").and_then(Value::as_bool).unwrap_or(false);
-        let within = opt_f64(args, "timeout_ms")?.unwrap_or(10_000.0);
-        if !(0.0..=60_000.0).contains(&within) {
-            return Err("timeout_ms must be between 0 and 60000".into());
-        }
+        let within = opt_f64(args, "timeout_ms")?
+            .unwrap_or(10_000.0)
+            .clamp(0.0, TIMEOUT_MOST_MS);
         let within = Duration::from_millis(within as u64);
         let started = std::time::Instant::now();
         loop {
@@ -3427,6 +3580,18 @@ for finding your way.",
                 },
             },
             ToolDef {
+                name: "zoom",
+                description: "Part of the latest screenshot (region in its pixels), captured afresh at full detail.",
+                input_schema: {
+                    let mut props =
+                        json!({"region": {"type": "object", "description": "As screenshot's"}});
+                    if behind {
+                        props["window_id"] = json!({"type": "integer"});
+                    }
+                    json!({"type": "object", "properties": props, "required": ["region"]})
+                },
+            },
+            ToolDef {
                 name: "list_windows",
                 description: "List on-screen app windows front to back with owner app, title, pid and bounds (in screen points and screenshot pixels).",
                 input_schema: json!({"type": "object", "properties": {}}),
@@ -3486,14 +3651,19 @@ for finding your way.",
     }
 
     fn call(&mut self, name: &str, args: &Value) -> ToolResult {
+        self.noted.clear();
         let result = self.dispatch(name, args);
+        let mut notes: Vec<String> = std::mem::take(&mut self.noted);
         // What the watch on an app just opened saw after `open_app` had answered: since the
         // last reply, or while this call waited.
         let late = std::mem::take(&mut self.late);
-        if late.is_empty() {
+        if !late.is_empty() {
+            notes.push(format!("Since your last call:{late}"));
+        }
+        if notes.is_empty() {
             return result;
         }
-        let note = format!("Since your last call:{late}");
+        let note = notes.join("\n\n");
         match result {
             Ok(mut content) => {
                 content.push(text(note));
@@ -3508,7 +3678,69 @@ for finding your way.",
     }
 }
 
+/// Actions that take the `window_id` agents pass along with them, in the background, to work in
+/// that window (`screenshot`, `elements` and `zoom` read it themselves).
+const TAKES_A_WINDOW: &[&str] = &[
+    "click",
+    "move_mouse",
+    "drag",
+    "scroll",
+    "type_text",
+    "key",
+    "press",
+    "wait",
+];
+
+/// The part of the latest screenshot a `zoom` asks for, as `screenshot`'s `region`: given as a
+/// region (`{x, y, width, height}`, or corners `[x0, y0, x1, y1]`), or as x, y, width and height
+/// themselves. `None`: the whole screenshot.
+fn zoom_region(args: &Value) -> Result<Option<Value>, String> {
+    match args.get("region") {
+        Some(Value::Array(c)) => {
+            let n: Vec<f64> = c.iter().filter_map(Value::as_f64).collect();
+            let [x0, y0, x1, y1] = n[..] else {
+                return Err("region as a list is its corners: [x0, y0, x1, y1]".into());
+            };
+            let (x, y) = (x0.min(x1), y0.min(y1));
+            Ok(Some(
+                json!({"x": x, "y": y, "width": (x1 - x0).abs(), "height": (y1 - y0).abs()}),
+            ))
+        }
+        Some(r @ Value::Object(_)) => Ok(Some(r.clone())),
+        Some(Value::Null) | None => {
+            let keys = ["x", "y", "width", "height"];
+            if keys
+                .iter()
+                .all(|k| args.get(k).is_some_and(Value::is_number))
+            {
+                Ok(Some(json!({
+                    "x": args["x"], "y": args["y"], "width": args["width"], "height": args["height"],
+                })))
+            } else {
+                Ok(None)
+            }
+        }
+        Some(_) => Err("region is {x, y, width, height} in screenshot pixels".into()),
+    }
+}
+
 impl Computer {
+    /// `zoom`: a closer look at part of the latest screenshot, captured afresh at full detail
+    /// (what `screenshot` gives with a `region`); with no region, the screenshot itself.
+    fn zoom(&mut self, args: &Value) -> ToolResult {
+        let mut shot = json!({});
+        if let Some(id) = args.get("window_id").filter(|v| !v.is_null()) {
+            shot["window_id"] = id.clone();
+        }
+        if let Some(region) = zoom_region(args)? {
+            shot["region"] = region;
+        }
+        match self.mode {
+            Mode::Background => self.bg_screenshot(&shot),
+            Mode::Front => self.screenshot(&shot),
+        }
+    }
+
     fn dispatch(&mut self, name: &str, args: &Value) -> ToolResult {
         if needs_accessibility(name, args) && !self.desktop.may_post_input() {
             self.desktop.ask_to_post_input();
@@ -3516,6 +3748,20 @@ impl Computer {
                 "{ACCESSIBILITY_ERROR}{}",
                 self.desktop.permissions_note()
             ));
+        }
+        // A window_id on an action (agents pass the one they mean): work in that window.
+        if self.mode == Mode::Background
+            && TAKES_A_WINDOW.contains(&name)
+            && let Some(id) = opt_f64(args, "window_id")?
+            && self
+                .target
+                .as_ref()
+                .is_none_or(|t| t.window.id != id as i64)
+        {
+            self.pick_window(id as i64)?;
+        }
+        if name == "zoom" {
+            return self.zoom(args);
         }
         // By ref, in either mode: the element's own window, found again first.
         let by_ref = opt_str(args, "ref");
@@ -3577,6 +3823,8 @@ mod tests {
             seen: None,
             unsettled: vec![],
             late: String::new(),
+            noted: vec![],
+            known: Default::default(),
             launch_settle: LAUNCH_SETTLE,
             window_settle: SETTLE,
         }
@@ -3904,7 +4152,12 @@ mod tests {
         assert!(refused(&mut c, "type_text", json!({"text": ""})).contains("empty"));
         assert!(refused(&mut c, "key", json!({"combo": "cmd+nope"})).contains("nope"));
         assert!(refused(&mut c, "open_app", json!({"name": "  "})).contains("empty"));
-        assert!(refused(&mut c, "wait", json!({"ms": 20_000})).contains("between 0 and 10000"));
+        // A wait longer than one takes is waited up to that, and said so: not refused.
+        let waited = reply(c.call("wait", &json!({"ms": 20_000})));
+        assert!(
+            waited.starts_with("Waited 10000 ms, the most one wait takes (you asked for 20000)"),
+            "{waited}"
+        );
         assert!(refused(&mut c, "teleport", json!({})).contains("Unknown tool"));
         assert_eq!(fake.events(), vec![]);
     }
@@ -3934,7 +4187,8 @@ mod tests {
                 "screenshot",
                 "scroll",
                 "type_text",
-                "wait"
+                "wait",
+                "zoom"
             ]
         );
         for t in &tools {
@@ -3951,8 +4205,8 @@ mod tests {
                 );
             }
             assert!(!t.description.is_empty());
-            // Every listed tool is handled (screenshots and the window list are answered below).
-            if !matches!(t.name, "screenshot" | "list_windows") {
+            // Every listed tool is handled (screenshots, zooms and the window list are answered below).
+            if !matches!(t.name, "screenshot" | "list_windows" | "zoom") {
                 let err = c.call(t.name, &json!({})).expect_err(t.name);
                 assert!(!err.contains("Unknown tool"), "{}: {err}", t.name);
             }
@@ -5750,9 +6004,204 @@ mod tests {
             }
         }
         let mut c = behind(&behind_the_users());
+        // One never seen: the windows there are instead.
+        let err = c.call("screenshot", &json!({"window_id": 99})).unwrap_err();
+        assert!(
+            err.starts_with("No window 99 is open. Windows on screen: "),
+            "{err}"
+        );
+        assert!(
+            err.contains("Safari's window “Docs” (window_id 7)"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn an_action_before_any_screenshot_takes_the_pixels_a_screenshot_would_have() {
+        let fake = behind_the_users();
+        let mut c = behind(&fake);
+        // Picked by the window_id on the click itself, with no screenshot of it: x/y are pixels
+        // of the 800x600 screenshot it gets (its elements' frames are in those too).
+        let said = reply(c.call("click", &json!({"window_id": 7, "x": 100, "y": 50})));
+        assert!(
+            said.contains("There was no screenshot of Safari's window yet")
+                && said.contains("800x600"),
+            "{said}"
+        );
         assert_eq!(
-            c.call("screenshot", &json!({"window_id": 99})),
-            Err("No window 99 is open. list_windows shows the windows there are.".into())
+            fake.events(),
+            vec![Event::Behind {
+                window: 7,
+                input: Input::Click {
+                    x: 100.0,
+                    y: 50.0,
+                    button: Button::Left,
+                    count: 1
+                }
+            }]
+        );
+        // It's said once: the next action uses the same pixels, quietly.
+        let said = reply(c.call("scroll", &json!({"x": 10, "y": 10, "dy": 2})));
+        assert!(!said.contains("no screenshot"), "{said}");
+        // A zoom before any screenshot of a window is of those pixels too.
+        let mut c = behind(&behind_the_users());
+        let zoomed = c.call(
+            "screenshot",
+            &json!({"window_id": 7, "region": {"x": 0, "y": 0, "width": 100, "height": 50}}),
+        );
+        assert!(zoomed.is_ok(), "{zoomed:?}");
+    }
+
+    /// `behind_the_users`, with Safari's window `w`×`h` points.
+    fn safari_sized(w: f64, h: f64) -> Recording {
+        let fake = behind_the_users();
+        let mut windows = fake.windows.clone().unwrap();
+        windows[1].w = w;
+        windows[1].h = h;
+        Recording {
+            windows: Ok(windows),
+            ..fake
+        }
+    }
+
+    #[test]
+    fn a_window_that_changed_size_has_its_points_scaled_where_thats_safe() {
+        let click_at = |x: f64, y: f64| Event::Behind {
+            window: 7,
+            input: Input::Click {
+                x,
+                y,
+                button: Button::Left,
+                count: 1,
+            },
+        };
+        let shot_then = |w: f64, h: f64| {
+            let mut c = behind(&behind_the_users());
+            c.call("screenshot", &json!({"window_id": 7})).unwrap();
+            let now = safari_sized(w, h);
+            c.desktop = Box::new(now.clone());
+            let said = c.call("click", &json!({"x": 100, "y": 50}));
+            (said, now.events())
+        };
+        // A few points either way: everything is where it was.
+        let (said, events) = shot_then(802.0, 597.0);
+        assert!(reply(said).contains("x/y were kept"));
+        assert_eq!(events, vec![click_at(100.0, 50.0)]);
+        // Twice the size, the same shape (an app that scales what it draws): scaled with it.
+        let (said, events) = shot_then(1600.0, 1200.0);
+        let said = reply(said);
+        assert!(
+            said.contains("from 800x600 to 1600x1200 points") && said.contains("scaled"),
+            "{said}"
+        );
+        assert_eq!(events, vec![click_at(200.0, 100.0)]);
+        // Another shape: where things went can't be known, so nothing is sent.
+        let (said, events) = shot_then(1000.0, 600.0);
+        assert_eq!(said, Err(RESIZED.to_string()));
+        assert_eq!(events, vec![]);
+    }
+
+    #[test]
+    fn a_window_its_app_opened_again_under_a_new_id_is_worked_in_still() {
+        // Safari closes “Docs” and opens it again as window 70, the same size.
+        let reopened = || {
+            let fake = behind_the_users();
+            let mut windows = fake.windows.clone().unwrap();
+            windows[1].id = 70;
+            Recording {
+                windows: Ok(windows),
+                ..fake
+            }
+        };
+        let mut c = behind(&behind_the_users());
+        c.call("screenshot", &json!({"window_id": 7})).unwrap();
+        let again = reopened();
+        c.desktop = Box::new(again.clone());
+        let said = reply(c.call("click", &json!({"x": 100, "y": 50})));
+        assert!(
+            said.contains(
+                "Window 7 had closed; Safari's window “Docs” that took its place is window_id 70"
+            ),
+            "{said}"
+        );
+        // Its screenshot still holds: it's the same size.
+        assert!(!said.contains("no screenshot"), "{said}");
+        assert_eq!(c.target.as_ref().map(|t| t.window.id), Some(70));
+        assert!(matches!(
+            again.events()[..],
+            [Event::Behind { window: 70, .. }]
+        ));
+        // Asked for by its old id, after list_windows saw it: the same.
+        let mut c = behind(&behind_the_users());
+        c.call("list_windows", &json!({})).unwrap();
+        c.desktop = Box::new(reopened());
+        let said = reply(c.call("screenshot", &json!({"window_id": 7})));
+        assert!(said.contains("window_id 70"), "{said}");
+        // Two such windows: which is meant can't be told, so the app's windows are offered.
+        let mut c = behind(&behind_the_users());
+        c.call("list_windows", &json!({})).unwrap();
+        let fake = behind_the_users();
+        let mut windows = fake.windows.clone().unwrap();
+        let mut second = windows[1].clone();
+        windows[1].id = 70;
+        second.id = 71;
+        windows.push(second);
+        c.desktop = Box::new(Recording {
+            windows: Ok(windows),
+            ..fake
+        });
+        let err = c.call("screenshot", &json!({"window_id": 7})).unwrap_err();
+        assert_eq!(
+            err,
+            "No window 7 is open. It was Safari's; Safari's windows now: Safari's window “Docs” (window_id 70), Safari's window “Docs” (window_id 71)."
+        );
+    }
+
+    #[test]
+    fn zoom_is_a_screenshot_of_a_region_however_the_region_is_given() {
+        for args in [
+            json!({"region": {"x": 10, "y": 20, "width": 100, "height": 50}}),
+            json!({"region": [10, 20, 110, 70]}),
+            json!({"x": 10, "y": 20, "width": 100, "height": 50}),
+        ] {
+            let fake = Recording::new();
+            let mut c = on(&fake);
+            let zoomed = c.call("zoom", &args).unwrap();
+            assert_eq!(zoomed[0]["type"], "image", "{args}");
+            assert_eq!(
+                fake.events(),
+                vec![Event::Capture {
+                    region: Some((10.0, 20.0, 100.0, 50.0)),
+                    max_side: MAX_IMAGE_SIDE
+                }],
+                "{args}"
+            );
+        }
+        // No region: the screenshot itself.
+        let fake = Recording::new();
+        on(&fake).call("zoom", &json!({})).unwrap();
+        assert!(matches!(
+            fake.events()[..],
+            [Event::Capture { region: None, .. }]
+        ));
+        // In the background, of the window worked in (or the one named).
+        let fake = behind_the_users();
+        let mut c = behind(&fake);
+        c.call("zoom", &json!({"window_id": 7, "region": [0, 0, 400, 300]}))
+            .unwrap();
+        assert!(matches!(
+            fake.events()[..],
+            [Event::CaptureWindow {
+                id: 7,
+                region: Some(_),
+                ..
+            }]
+        ));
+        assert!(
+            on(&Recording::new())
+                .call("zoom", &json!({"region": [1, 2, 3]}))
+                .unwrap_err()
+                .contains("[x0, y0, x1, y1]")
         );
     }
 
@@ -6770,9 +7219,10 @@ Changed in the window's elements (+ as it reads now, - gone; the rest and their 
             refused(&mut c, json!({"text": "a", "element": "b"})),
             "Give text or element, not both."
         );
+        // A longer timeout is the longest there is, not a refusal.
         assert!(
-            refused(&mut c, json!({"text": "a", "timeout_ms": 90_000}))
-                .contains("between 0 and 60000")
+            reply(c.call("wait", &json!({"text": "a", "timeout_ms": 90_000})))
+                .starts_with("Found the text \"a\"")
         );
         // An app too busy to answer has said nothing either way: it's asked again, and only
         // when the time is up is its silence the answer.
@@ -7127,6 +7577,7 @@ Changed in the window's elements (+ as it reads now, - gone; the rest and their 
                 "type_text",
                 "key",
                 "open_app",
+                "zoom",
                 "list_windows",
                 "wait",
                 "elements",

@@ -232,6 +232,7 @@ impl BrowserPanel {
                     call: &call,
                     stops,
                     submit_ok: false,
+                    refound: vec![],
                 }
                 .go()
                 .await;
@@ -455,6 +456,9 @@ struct Run<'a> {
     /// The user allowed this action as a form submission to another site: the tab's
     /// form-submission guard (`super::form_guard`) stays down for it.
     submit_ok: bool,
+    /// What the reply says of refs whose elements the page had replaced, found again by their
+    /// role and name (`agent.js`, `refind`).
+    refound: Vec<String>,
 }
 
 /// Lowers a tab's form-submission guard on drop, so a `?` in the guarded section can't leave it
@@ -475,12 +479,22 @@ fn gone<E>(_: E) -> String {
 
 const NO_TAB: &str = "The Browser has no tab open.";
 
+/// How long a screenshot waits for the Browser it brought forward to come on screen, and what's
+/// said when it doesn't (Trek's window is minimised, or on another Space).
+const SHOWN_WAIT: Duration = Duration::from_secs(3);
+const NOT_SHOWN: &str = "The Browser was brought forward for the screenshot, but Trek's window isn't showing it (it may be minimised or on another desktop), and a page draws nothing off screen. browser_snapshot and browser_text work either way.";
+
 impl Run<'_> {
     fn text(text: impl Into<String>) -> Result<Value, String> {
         Ok(json!({ "text": text.into() }))
     }
 
     async fn go(mut self) -> Result<Value, String> {
+        let out = self.act().await;
+        core::with_notes(out, &self.refound)
+    }
+
+    async fn act(&mut self) -> Result<Value, String> {
         self.ready().await?;
         let p = self.call.params.clone();
         let s = |k: &str| p[k].as_str().unwrap_or_default().to_string();
@@ -724,6 +738,13 @@ impl Run<'_> {
             }
             other => other,
         }
+        .inspect(|v| {
+            if let Some(note) = core::refound_note(v)
+                && !self.refound.contains(&note)
+            {
+                self.refound.push(note);
+            }
+        })
     }
 
     /// Let a load under way finish (within `max`). `kick`: an action just ran, which may have
@@ -907,7 +928,10 @@ impl Run<'_> {
         };
         // The last tab closing leaves a new one in its place, made a moment later.
         self.ready().await?;
-        let now = self.page()?;
+        // It closed: no tab in front after it is no failure.
+        let Ok(now) = self.page() else {
+            return Self::text(format!("Closed tab {id}. No tab is open now."));
+        };
         Self::text(format!(
             "Closed tab {id}. Tab {} is in front: {}.",
             now.tab,
@@ -1149,7 +1173,12 @@ impl Run<'_> {
         let probe = self
             .page_js(
                 "probe",
-                &[json!(r), json!(if submit { "Enter" } else { "" })],
+                // Typing: the field the text goes into is what's probed.
+                &[
+                    json!(r),
+                    json!(if submit { "Enter" } else { "" }),
+                    json!(true),
+                ],
             )
             .await?;
         self.approve("browser_type", &self.call.params.clone(), Some(&probe))
@@ -1368,6 +1397,32 @@ impl Run<'_> {
         }
     }
 
+    /// The page's picture once the Browser is on screen, which a screenshot call brought it to:
+    /// it shows within a few frames, unless the user's window is closed or minimised.
+    async fn picture_once_shown(
+        &mut self,
+    ) -> Result<async_channel::Receiver<Result<Vec<u8>, String>>, String> {
+        let started = Instant::now();
+        loop {
+            self.sleep(Duration::from_millis(100)).await;
+            self.check()?;
+            let rx = self
+                .this
+                .update(self.cx, |p, cx| -> Result<_, String> {
+                    let tab = p.active_tab().ok_or(NO_TAB)?;
+                    let view = tab.view.read(cx);
+                    Ok((p.visible && view.visible()).then(|| page_picture(view.raw())))
+                })
+                .map_err(gone)??;
+            if let Some(rx) = rx {
+                return Ok(rx);
+            }
+            if started.elapsed() > SHOWN_WAIT {
+                return Err(NOT_SHOWN.into());
+            }
+        }
+    }
+
     /// A picture of the page in front, as decoded pixels.
     async fn picture(&mut self) -> Result<image::RgbaImage, String> {
         self.check()?;
@@ -1376,12 +1431,15 @@ impl Run<'_> {
             .update(self.cx, |p, cx| -> Result<_, String> {
                 let tab = p.active_tab().ok_or(NO_TAB)?;
                 let view = tab.view.read(cx);
-                if !p.visible || !view.visible() {
-                    return Err("The Browser isn't on screen, and a page draws nothing there: ask the user to open the Browser tool beside the chat (or turn on Settings › Tools › Show the browser live) to take a screenshot. browser_snapshot and browser_text work either way.".into());
-                }
-                Ok(page_picture(view.raw()))
+                Ok((p.visible && view.visible()).then(|| page_picture(view.raw())))
             })
             .map_err(gone)??;
+        // A screenshot brings the Browser forward beside the chat (`Panels::browser_call`):
+        // the page draws once it's on screen.
+        let rx = match rx {
+            Some(rx) => rx,
+            None => self.picture_once_shown().await?,
+        };
         let bytes = self
             .recv(rx, Duration::from_secs(10))
             .await

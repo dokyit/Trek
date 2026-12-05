@@ -1938,10 +1938,12 @@ impl ThreadView {
                 .xsmall()
                 .text_color(theme.muted_foreground)
                 .into_any_element(),
-            ToolStatus::Failed | ToolStatus::Denied => Icon::new(IconName::CircleX)
-                .xsmall()
-                .text_color(palette::red(cx))
-                .into_any_element(),
+            ToolStatus::Failed | ToolStatus::Denied | ToolStatus::Interrupted => {
+                Icon::new(IconName::CircleX)
+                    .xsmall()
+                    .text_color(palette::red(cx))
+                    .into_any_element()
+            }
         };
         let has_output = !output.is_empty();
         // A finished `watch_video` row has the video and its frames under it.
@@ -3265,7 +3267,7 @@ impl ThreadView {
                 let lines = live
                     .and_then(|l| l.lines.get(&tool_id))
                     .copied()
-                    .filter(|_| !matches!(status, ToolStatus::Failed | ToolStatus::Denied));
+                    .filter(|_| !status.fell_short());
                 let (row, watched) = Self::tool_row(
                     ToolRow {
                         ix,
@@ -5334,7 +5336,7 @@ impl SubAgentRow {
             ToolStatus::Running => TaskState::Running,
             ToolStatus::Done => TaskState::Done,
             ToolStatus::Failed => TaskState::Failed,
-            ToolStatus::Denied => TaskState::Cancelled,
+            ToolStatus::Denied | ToolStatus::Interrupted => TaskState::Cancelled,
         };
         let with_error = |state: TaskState| match state {
             TaskState::Failed if !output.trim().is_empty() => {

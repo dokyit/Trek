@@ -304,7 +304,7 @@ fn permission_cards_allow_deny_and_always_allow() {
                 None
             }
         });
-        assert_eq!(last_tool, Some(ToolStatus::Failed));
+        assert_eq!(last_tool, Some(ToolStatus::Denied), "declined, not failed");
 
         trek.send(cx, "permission once more");
         trek.wait_needs_you(cx, &id).await;
@@ -403,7 +403,7 @@ fn permission_cards_answer_from_the_keyboard() {
         });
         assert_eq!(
             last_tool,
-            Some(ToolStatus::Failed),
+            Some(ToolStatus::Denied),
             "Deny, the safe one, is first"
         );
 
@@ -1104,10 +1104,11 @@ fn stopping_a_turn_returns_queued_follow_ups_to_the_composer() {
             matches!(items.last(), Some(Item::Notice { text }) if text == "Interrupted"),
             "{items:?}"
         );
+        // The call Stop cut off: interrupted, not failed.
         assert!(items.iter().any(|i| matches!(
             i,
             Item::Tool {
-                status: ToolStatus::Failed,
+                status: ToolStatus::Interrupted,
                 ..
             }
         )));

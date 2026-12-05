@@ -387,7 +387,61 @@ pub enum ToolStatus {
     Running,
     Done,
     Failed,
+    /// The user declined it.
     Denied,
+    /// Cut off before it could end: Trek quit (or the Mac went down) under it, or its session
+    /// went. It didn't fail; what it would have done isn't known.
+    Interrupted,
+}
+
+/// How what the user said no to reads, as the agents Trek runs answer it: Claude Code (Trek's
+/// own deny, and the CLI's), the direct and ACP agents, and Codex.
+const DECLINED: &[&str] = &[
+    "The user declined",
+    "The user doesn't want to proceed",
+    "The user rejected",
+    "The user isn't ready to approve this plan",
+    "The user skipped these questions",
+    "User rejected this tool call",
+    "Tool execution was rejected: User rejected",
+    "Permission denied by user",
+    "Not run: the user declined",
+    "{\"message\":\"The user rejected",
+    // A permission rule the user set in Trek: their no, given ahead of time.
+    "Refused by a permission rule the user set",
+];
+
+impl ToolStatus {
+    /// How a call that ended is recorded, from whether its agent said it went well and what it
+    /// answered: the user declining it is `Denied`, and an agent started in the background whose
+    /// launch went well is `Done` (how the agent itself ends is its task's), whatever the agent
+    /// called them. Anything else that didn't go well is `Failed`.
+    pub fn ended(ok: bool, output: &str) -> Self {
+        let out = output.trim_start();
+        if ok || launched_in_background(out) {
+            ToolStatus::Done
+        } else if DECLINED.iter().any(|d| out.starts_with(d)) {
+            ToolStatus::Denied
+        } else {
+            ToolStatus::Failed
+        }
+    }
+
+    /// Whether it went other than as asked: failed, declined or cut off.
+    pub fn fell_short(self) -> bool {
+        matches!(
+            self,
+            ToolStatus::Failed | ToolStatus::Denied | ToolStatus::Interrupted
+        )
+    }
+}
+
+/// Whether a call's answer is Claude Code's for a sub-agent started in the background: the call
+/// is done as it answers, and the agent goes on by itself.
+pub fn launched_in_background(output: &str) -> bool {
+    output
+        .trim_start()
+        .starts_with("Async agent launched successfully")
 }
 
 /// A file checkpoint: the working tree of `repo` as message `item_id` was sent (see `checkpoint`).
@@ -1151,7 +1205,7 @@ impl Store {
                         }
                     ) {
                         if let Some(Item::Tool { status, .. }) = t.get_mut(ix) {
-                            *status = ToolStatus::Failed;
+                            *status = ToolStatus::Interrupted;
                         }
                     }
                 }
@@ -3987,7 +4041,8 @@ mod tests {
             vec![
                 user.clone(),
                 partial,
-                tool(ToolStatus::Failed),
+                // Cut off, not failed: what it would have done isn't known.
+                tool(ToolStatus::Interrupted),
                 notice.clone()
             ]
         );
@@ -3998,6 +4053,55 @@ mod tests {
         assert!(
             s.close_interrupted_turns().unwrap().is_empty(),
             "closed once"
+        );
+    }
+
+    #[test]
+    fn a_call_that_ended_is_recorded_for_what_it_was() {
+        let ended = ToolStatus::ended;
+        assert_eq!(ended(true, "ok"), ToolStatus::Done);
+        assert_eq!(ended(false, "exit code 1"), ToolStatus::Failed);
+        assert_eq!(ended(false, ""), ToolStatus::Failed);
+        // The user saying no, in every agent's words.
+        for said in [
+            "The user declined this action.",
+            "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file).",
+            "The user rejected permission to use this specific tool call.",
+            "Tool execution was rejected: User rejected this tool call",
+            "User rejected this tool call",
+            "Permission denied by user",
+            "Not run: the user declined the call before it and replied",
+            "{\"message\":\"The user rejected this tool call.\",\"code\":\"rejected\"}",
+            "The user isn't ready to approve this plan and wants to keep planning.",
+            "  The user declined this action.",
+        ] {
+            assert_eq!(ended(false, said), ToolStatus::Denied, "{said}");
+        }
+        // A permission rule the user set stopping the call is their no too.
+        use crate::permission_rules::{PermissionRule, RuleAction, RuleKind, refusal};
+        let ruled = refusal(&PermissionRule::new(
+            RuleKind::Command,
+            "rm",
+            RuleAction::Deny,
+        ));
+        assert_eq!(ended(false, &ruled), ToolStatus::Denied, "{ruled}");
+        // Words like those inside a failure's output (a grep that found them) aren't a no.
+        assert_eq!(
+            ended(false, "src/a.rs:3: \"The user declined this action.\""),
+            ToolStatus::Failed
+        );
+        // A sub-agent started in the background: its launch went well, however it's flagged.
+        let launched =
+            "Async agent launched successfully. (This tool result is internal metadata.)";
+        assert_eq!(ended(false, launched), ToolStatus::Done);
+        assert!(launched_in_background(launched));
+        assert!(ToolStatus::Interrupted.fell_short() && ToolStatus::Denied.fell_short());
+        assert!(!ToolStatus::Done.fell_short() && !ToolStatus::Running.fell_short());
+        // Stored as its name, so a store read by an older Trek shows the row's text as unreadable
+        // rather than as something it isn't.
+        assert_eq!(
+            serde_json::to_value(ToolStatus::Interrupted).unwrap(),
+            serde_json::json!("interrupted")
         );
     }
 }

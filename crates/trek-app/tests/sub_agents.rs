@@ -609,3 +609,40 @@ impl Output for Item {
         }
     }
 }
+
+/// A sub-agent launched in the background whose session goes before it ends: its row was cut
+/// off, not failed (its launch went well, and what it would have done isn't known).
+#[test]
+fn a_sub_agent_whose_session_goes_is_cut_off_not_failed() {
+    run(async |cx| {
+        let trek = open(cx);
+        let mut r = Replay::new(&trek, cx);
+        r.feed(
+            cx,
+            [
+                init(),
+                launch("toolu_a", VIDEO),
+                started("a382", "toolu_a", VIDEO),
+                launched("toolu_a", "a382"),
+                listed(&[("a382", VIDEO)]),
+                result(),
+            ],
+        );
+        assert_eq!(r.working_rows(cx), ["toolu_a"]);
+        let id = r.id.clone();
+        trek.update(cx, |ws, cx| {
+            ws.apply_events(&id, vec![trek_agents::AgentEvent::Exited], cx)
+        });
+        assert!(
+            matches!(
+                r.row(cx, "toolu_a"),
+                Item::Tool {
+                    status: ToolStatus::Interrupted,
+                    ..
+                }
+            ),
+            "{:?}",
+            r.row(cx, "toolu_a")
+        );
+    });
+}

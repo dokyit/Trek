@@ -32,7 +32,14 @@ class El {
   matches(sel) { return sel.split(',').some((s) => this.matchesOne(s)); }
   closest(sel) { for (let e = this; e; e = e.parentElement) if (e.matches(sel)) return e; return null; }
   querySelector() { return null; }
-  querySelectorAll() { return []; }
+  querySelectorAll(sel) {
+    const inside = (e) => { for (let p = e.parentElement; p; p = p.parentElement) if (p === this) return true; return false; };
+    return all.filter((e) => inside(e) && (sel === '*' || e.matches(sel)));
+  }
+  get isContentEditable() { return false; }
+  contains(e) { for (; e; e = e.parentElement) if (e === this) return true; return false; }
+  // Gone from the page, as a node a script removed.
+  remove() { this.isConnected = false; all.splice(all.indexOf(this), 1); }
   getRootNode() { return document; }
   get ownerDocument() { return document; }
   get form() {

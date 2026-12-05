@@ -196,7 +196,7 @@ impl Server {
         if !tools.tools().iter().any(|t| t.name == name) {
             return Err((INVALID_PARAMS, format!("Unknown tool: {name}")));
         }
-        let args = match params.get("arguments") {
+        let mut args = match params.get("arguments") {
             None | Some(Value::Null) => json!({}),
             Some(v @ Value::Object(_)) => v.clone(),
             Some(_) => {
@@ -206,6 +206,9 @@ impl Server {
                 ));
             }
         };
+        // Names and shapes agents guess (`script` for `js`, numbers as strings…), as the tool
+        // reads them.
+        trek_ipc::args::normalize(name, &mut args);
         eprintln!("trek-mcp: tools/call {name}");
         let started = std::time::Instant::now();
         let outcome = tools.call(name, &args);
@@ -387,6 +390,42 @@ mod tests {
                 _ => Err("boom".into()),
             }
         }
+    }
+
+    /// A tool that answers with the arguments it was given, under a name agents guess for.
+    struct Seen;
+    impl ToolSet for Seen {
+        fn family(&self) -> &'static str {
+            "test"
+        }
+        fn instructions(&self) -> &'static str {
+            "test tools"
+        }
+        fn tools(&self) -> Vec<ToolDef> {
+            vec![ToolDef {
+                name: "watch_video",
+                description: "Says its arguments",
+                input_schema: json!({"type":"object","properties":{"source":{"type":"string"}},"required":["source"]}),
+            }]
+        }
+        fn call(&mut self, _name: &str, args: &Value) -> ToolResult {
+            Ok(vec![text(args.to_string())])
+        }
+    }
+
+    #[test]
+    fn a_tool_gets_its_arguments_under_the_names_it_reads() {
+        let mut s = Server::new();
+        let line = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"watch_video","arguments":{"url":"https://x.com/a/status/1","fps":"2"}}});
+        let r: Value =
+            serde_json::from_str(&s.handle_line(&line.to_string(), &mut Seen).unwrap()).unwrap();
+        let args: Value =
+            serde_json::from_str(r["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            args,
+            json!({"source": "https://x.com/a/status/1", "fps": 2})
+        );
+        assert!(r["result"].get("isError").is_none());
     }
 
     fn roundtrip(server: &mut Server, line: &str) -> Option<Value> {

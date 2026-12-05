@@ -204,6 +204,7 @@ fn status_note(status: ToolStatus) -> &'static str {
     match status {
         ToolStatus::Failed => " (failed)",
         ToolStatus::Denied => " (denied)",
+        ToolStatus::Interrupted => " (interrupted)",
         ToolStatus::Running => " (running)",
         ToolStatus::Done => "",
     }

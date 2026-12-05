@@ -40,7 +40,9 @@
   const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'META', 'LINK', 'HEAD', 'TITLE', 'BASE']);
   const TEXT_TYPES = new Set(['text', 'email', 'password', 'search', 'tel', 'url', 'number', '', 'date', 'datetime-local', 'month', 'time', 'week']);
 
-  const A = { version: VERSION, n: 0, refs: new Map(), flashTimer: 0 };
+  // `seen`: each ref's role and name as the last snapshot gave them, to find its element again
+  // when the page puts a new one in its place (`refind`). `refound`: that happened in this call.
+  const A = { version: VERSION, n: 0, refs: new Map(), seen: new Map(), refound: null, flashTimer: 0 };
 
   const clip = (s, n) => {
     s = String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
@@ -247,7 +249,29 @@
       const hit = root.querySelector(sel);
       if (hit) { A.refs.set(ref, new WeakRef(hit)); return hit; }
     }
-    return null;
+    return refind(ref);
+  };
+
+  // The element that took the place of ref's, gone since the snapshot (a page that draws its
+  // controls again, as React and the like do): the one element on the page now with the role
+  // and name the snapshot gave it. None, or more than one, and it isn't guessed at.
+  const refind = (ref) => {
+    const was = A.seen.get(ref);
+    if (!was || !was.name || was.role === 'clickable') return null;
+    let hit = null;
+    for (const root of roots()) {
+      for (const el of root.querySelectorAll('*')) {
+        if (ours(el) || roleOf(el) !== was.role) continue;
+        if (!shown(el, styleOf(el)) || nameOf(el, was.role) !== was.name) continue;
+        if (hit && hit !== el) return null;
+        hit = el;
+      }
+    }
+    if (!hit) return null;
+    if (!hit.getAttribute('data-trek-ref')) hit.setAttribute('data-trek-ref', ref);
+    A.refs.set(ref, new WeakRef(hit));
+    A.refound = { ref, role: was.role, name: was.name };
+    return hit;
   };
 
   const missing = (ref) => ({ error: 'No element with ref ' + ref + ' on the page any more. Take a new browser_snapshot: the page may have changed.' });
@@ -435,7 +459,10 @@
         const o = { role: role || 'clickable' };
         const name = o.role === 'clickable' && el.querySelector('a[href], button, input, select, textarea, [role]') ? clip(el.getAttribute('aria-label') || el.title || '', 120) : nameOf(el, o.role);
         if (name) o.name = name;
-        if (interactive || role === 'iframe') o.ref = refOf(el);
+        if (interactive || role === 'iframe') {
+          o.ref = refOf(el);
+          A.seen.set(o.ref, { role: o.role, name: o.name || '' });
+        }
         const v = valueOf(el, role);
         if (v !== undefined && v !== '') o.value = v;
         states(el, role, o);
@@ -531,9 +558,12 @@
   // a child of a button stands for), the form that element belongs to wherever it sits, and the
   // address the browser would send it to. What it can't see: what the page's own scripts do when
   // the click or the key arrives (a handler that sends the form's fields somewhere itself).
-  A.probe = (ref, key) => {
-    const el = ref ? find(ref) : deepActive();
-    if (!el) return ref ? missing(ref) : { describe: 'the page', password: false, page: location.href };
+  A.probe = (ref, key, typing) => {
+    const found = ref ? find(ref) : deepActive();
+    if (!found) return ref ? missing(ref) : { describe: 'the page', password: false, page: location.href };
+    // Typing reads the field the text goes into, which may be inside the element (`typeTarget`):
+    // a password field there is asked about as one.
+    const el = (typing && typeTarget(found)) || found;
     const t = tag(el);
     const auto = (el.getAttribute('autocomplete') || '').toLowerCase();
     let masked = false;
@@ -587,9 +617,9 @@
   // element does: the page had time to change it while Trek decided, and may have been waiting
   // to. `guard` is what `probe` answered then ({password, action, download}); the action goes
   // ahead only if a probe taken now, in the same breath as the action, asks for nothing more.
-  const changed = (ref, key, guard) => {
+  const changed = (ref, key, guard, typing) => {
     if (!guard) return null;
-    const now = A.probe(ref, key);
+    const now = A.probe(ref, key, typing);
     if (!now || now.error) return null;
     const action = (now.submits && now.submits.action) || null;
     // What was approved was on the page's site: the same ref on another site (a navigation
@@ -686,6 +716,21 @@
     if (t === 'INPUT' && TEXT_TYPES.has((el.getAttribute('type') || '').toLowerCase())) return 'field';
     if (el.isContentEditable) return 'rich';
     return null;
+  };
+
+  // Where typing into `el` goes: `el` when it takes text; else the control its label is for, or
+  // the one field inside it (a combobox, or a "textbox" drawn around its real input). Two
+  // fields inside, or none: nowhere, rather than a guess.
+  const typeTarget = (el) => {
+    if (editableOf(el)) return el;
+    if (tag(el) === 'LABEL' && el.control && editableOf(el.control)) return el.control;
+    let hit = null;
+    for (const c of el.querySelectorAll('input, textarea, [contenteditable]')) {
+      if (!editableOf(c) || !shown(c, styleOf(c)) || (hit && hit.contains(c))) continue;
+      if (hit) return null;
+      hit = c;
+    }
+    return hit;
   };
 
   const keyCodeOf = (key) => {
@@ -787,13 +832,14 @@
   };
 
   A.type = (ref, text, clear, guard) => {
-    const el = find(ref);
-    if (!el) return missing(ref);
-    const moved = changed(ref, '', guard);
+    const found = find(ref);
+    if (!found) return missing(ref);
+    const moved = changed(ref, '', guard, true);
     if (moved) return moved;
-    if (tag(el) === 'SELECT') return { error: describe(el) + ' is a drop-down: choose with browser_select.' };
-    const kind = editableOf(el);
-    if (!kind) return { error: describe(el) + ' doesn\'t take text. Type into a text field, a text area or an editable area.' };
+    if (tag(found) === 'SELECT') return { error: describe(found) + ' is a drop-down: choose with browser_select.' };
+    const el = typeTarget(found);
+    const kind = el && editableOf(el);
+    if (!kind) return { error: describe(found) + ' doesn\'t take text. Type into a text field, a text area or an editable area.' };
     if (el.disabled || el.readOnly) return { error: describe(el) + ' is ' + (el.disabled ? 'disabled' : 'read-only') + '.' };
     reveal(el);
     flash(el, 'Type');

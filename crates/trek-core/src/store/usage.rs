@@ -399,6 +399,7 @@ impl Store {
                     let status = match json_field(&tail, "status").as_deref() {
                         Some("failed") => super::ToolStatus::Failed,
                         Some("denied") => super::ToolStatus::Denied,
+                        Some("interrupted") => super::ToolStatus::Interrupted,
                         Some("running") => super::ToolStatus::Running,
                         _ => super::ToolStatus::Done,
                     };

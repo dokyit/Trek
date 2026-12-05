@@ -68,7 +68,8 @@ fn typing_while_a_card_is_up_declines_it_and_sends_the_words() {
         assert!(!card_up(&trek, cx, &id), "the card went");
         assert!(user_said(&trek, cx, &id, "use the staging script"));
         trek.wait_done(cx, &id, RunState::Idle).await;
-        assert_eq!(last_tool_status(&trek, cx, &id), Some(ToolStatus::Failed));
+        // Declined, not failed: the user said no.
+        assert_eq!(last_tool_status(&trek, cx, &id), Some(ToolStatus::Denied));
         // The mock says no to the command, then takes the words: as its next message, or folded
         // into the declined turn when they reach it before that turn has ended (a race CI wins).
         let answers = trek.answers(cx, &id);
@@ -170,7 +171,8 @@ fn a_deny_rule_stops_the_command_at_full_access_and_says_so() {
         );
         let id = trek.send(cx, "permission");
         trek.wait_done(cx, &id, RunState::Idle).await;
-        assert_eq!(last_tool_status(&trek, cx, &id), Some(ToolStatus::Failed));
+        // Declined, not failed: the user's rule said no.
+        assert_eq!(last_tool_status(&trek, cx, &id), Some(ToolStatus::Denied));
         let noted = trek.items(cx, &id).iter().any(|i| {
             matches!(i, Item::Notice { text } if text.contains("Your rule stopped")
                 && text.contains("migrate.sh"))

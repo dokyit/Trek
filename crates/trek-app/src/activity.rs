@@ -129,7 +129,8 @@ pub fn trouble(statuses: impl IntoIterator<Item = ToolStatus>) -> Option<String>
         match status {
             ToolStatus::Failed => failed += 1,
             ToolStatus::Denied => denied += 1,
-            ToolStatus::Running | ToolStatus::Done => {}
+            // Cut off by Trek closing: nothing went wrong with the call itself.
+            ToolStatus::Running | ToolStatus::Done | ToolStatus::Interrupted => {}
         }
     }
     match (failed, denied) {
