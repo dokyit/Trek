@@ -1281,7 +1281,7 @@ mod tests {
     async fn listed_servers_let_trek_in_the_way_the_list_says() {
         use trek_core::mcp_catalog::{Access, ENTRIES};
         let mut wrong = vec![];
-        for entry in &ENTRIES {
+        for entry in ENTRIES {
             let found = match entry.access {
                 Access::SignIn => match begin(entry.url, None).await {
                     Ok(Begun::Browser(sign_in)) => {
