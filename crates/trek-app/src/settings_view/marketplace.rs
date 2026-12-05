@@ -12,13 +12,12 @@ use crate::scale::{radius, text};
 use crate::ui;
 use crate::ui::Tip as _;
 use crate::workspace::{McpCheck, Workspace};
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::base::actions::Confirm;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Enter, Input, InputEvent, InputState, MoveDown};
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
-    v_flex,
+    ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -36,7 +35,10 @@ const SIDEBAR: f32 = 196.;
 /// The host of an `https://` address, as a person reads it.
 fn host(address: &str) -> String {
     let rest = address.split_once("://").map_or(address, |(_, r)| r);
-    rest.split(['/', '?', '#']).next().unwrap_or(rest).to_string()
+    rest.split(['/', '?', '#'])
+        .next()
+        .unwrap_or(rest)
+        .to_string()
 }
 
 // -------------------------------------------------------------------------------------------
@@ -83,9 +85,7 @@ pub(crate) fn logo(entry: &Entry, size: f32, cx: &App) -> AnyElement {
         .border_1()
         .border_color(theme.foreground.opacity(0.08));
     match logo_path(entry.id) {
-        Some(path) => tile
-            .child(img(path).size_full())
-            .into_any_element(),
+        Some(path) => tile.child(img(path).size_full()).into_any_element(),
         None => tile
             .flex()
             .items_center()
@@ -115,7 +115,11 @@ pub(crate) fn server_of<'a>(
                 .and_then(mcp_catalog::at)
                 .is_some_and(|e| e.id == entry.id)
         })
-        .or_else(|| servers.iter().find(|s| s.name.eq_ignore_ascii_case(entry.id)))
+        .or_else(|| {
+            servers
+                .iter()
+                .find(|s| s.name.eq_ignore_ascii_case(entry.id))
+        })
 }
 
 /// Where a listed server stands, as its card shows it.
@@ -160,11 +164,7 @@ fn retry(workspace: &Entity<Workspace>, entry: &'static Entry, cx: &mut App) {
         let Some(m) = server_of(entry, &ws.settings.tools.mcp_servers).cloned() else {
             return;
         };
-        let step = next_step(
-            &m,
-            ws.mcp_checks.get(&m.name),
-            ws.mcp_sign_ins.get(&m.name),
-        );
+        let step = next_step(&m, ws.mcp_checks.get(&m.name), ws.mcp_sign_ins.get(&m.name));
         if step == NextStep::SignIn {
             ws.sign_in_mcp_server(&m.name, cx);
         } else {
@@ -266,7 +266,10 @@ pub(crate) fn card(
         .when(selected, |el| el.bg(theme.foreground.opacity(0.03)))
         .hover(|el| el.bg(theme.foreground.opacity(0.04)))
         .cursor_pointer()
-        .aria_label(SharedString::from(format!("{}: {}", entry.name, entry.about)))
+        .aria_label(SharedString::from(format!(
+            "{}: {}",
+            entry.name, entry.about
+        )))
         .on_click(move |_, window, cx| on_open(window, cx))
         .child(logo(entry, 40., cx))
         .child(
@@ -289,10 +292,22 @@ pub(crate) fn card(
                         .line_height(relative(1.4))
                         .text_color(line_color)
                         .line_clamp(2)
+                        .text_ellipsis()
                         .child(line),
                 ),
         )
         .child(div().flex_none().child(control))
+        .into_any_element()
+}
+
+/// What fills the second half of a row with one card: as wide as a card is, padding and all.
+pub(crate) fn card_spacer() -> AnyElement {
+    div()
+        .flex_1()
+        .min_w_0()
+        .px(px(14.))
+        .border_1()
+        .border_color(transparent_black())
         .into_any_element()
 }
 
@@ -512,10 +527,7 @@ impl IntegrationsSheet {
             let in_row: Vec<usize> = (0..places.len())
                 .filter(|i| places[*i].0 == target)
                 .collect();
-            in_row
-                .get(col)
-                .or(in_row.last())
-                .copied()
+            in_row.get(col).or(in_row.last()).copied()
         };
         match key {
             "left" => from.checked_sub(1),
@@ -526,7 +538,13 @@ impl IntegrationsSheet {
         }
     }
 
-    fn select(&mut self, ix: usize, places: &[(usize, usize)], window: &mut Window, cx: &mut Context<Self>) {
+    fn select(
+        &mut self,
+        ix: usize,
+        places: &[(usize, usize)],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.selected = Some(ix);
         if let Some((line, _)) = places.get(ix) {
             // The heading over the first row comes into view with it.
@@ -623,7 +641,8 @@ impl IntegrationsSheet {
                     return;
                 }
                 "space" if plain => {
-                    if let Some(entry) = self.selected.and_then(|i| self.shown(cx).get(i).copied()) {
+                    if let Some(entry) = self.selected.and_then(|i| self.shown(cx).get(i).copied())
+                    {
                         cx.stop_propagation();
                         self.open_detail(entry, window, cx);
                         return;
@@ -696,10 +715,19 @@ impl IntegrationsSheet {
         let servers = self.workspace.read(cx).settings.tools.mcp_servers.clone();
         let searching = !self.query(cx).is_empty();
         let added = ENTRIES.iter().filter(|e| e.added(&servers)).count();
-        let mut items: Vec<(Scope, SharedString, usize, SharedString)> =
-            vec![(Scope::All, "All".into(), ENTRIES.len(), "mkt-scope-all".into())];
+        let mut items: Vec<(Scope, SharedString, usize, SharedString)> = vec![(
+            Scope::All,
+            "All".into(),
+            ENTRIES.len(),
+            "mkt-scope-all".into(),
+        )];
         if added > 0 {
-            items.push((Scope::Added, "Added".into(), added, "mkt-scope-added".into()));
+            items.push((
+                Scope::Added,
+                "Added".into(),
+                added,
+                "mkt-scope-added".into(),
+            ));
         }
         let categories: Vec<_> = Category::ALL
             .iter()
@@ -820,20 +848,20 @@ impl IntegrationsSheet {
                     #[cfg(any(test, feature = "test-support"))]
                     super::shown::text(&words);
                     div()
-                    .pt(px(if i == 0 { 2. } else { 16. }))
-                    .pb(px(8.))
-                    .text_size(px(text::LABEL))
-                    .font_medium()
-                    .text_color(theme.muted_foreground)
-                    .child(words)
-                    .into_any_element()
-                },
+                        .pt(px(if i == 0 { 2. } else { 16. }))
+                        .pb(px(8.))
+                        .text_size(px(text::LABEL))
+                        .font_medium()
+                        .text_color(theme.muted_foreground)
+                        .child(words)
+                        .into_any_element()
+                }
                 Line::Row(entries) => {
                     let mut row = h_flex().w_full().gap(px(10.)).pb(px(10.));
                     let n = entries.len();
                     for entry in entries {
-                        let selected = self.selected == Some(card_ix)
-                            && places.get(card_ix).is_some();
+                        let selected =
+                            self.selected == Some(card_ix) && places.get(card_ix).is_some();
                         card_ix += 1;
                         let view = view.clone();
                         row = row.child(card(
@@ -850,7 +878,7 @@ impl IntegrationsSheet {
                     }
                     // A row of one keeps its card half wide.
                     if n == 1 {
-                        row = row.child(div().flex_1().min_w_0());
+                        row = row.child(card_spacer());
                     }
                     row.into_any_element()
                 }
@@ -998,29 +1026,29 @@ impl IntegrationsSheet {
                         .text_color(muted)
                         .child(label),
                 )
-                .child(div().flex_1().min_w_0().text_size(px(text::BODY)).child(value))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_size(px(text::BODY))
+                        .child(value),
+                )
                 .into_any_element()
         };
-        let words = |s: String| {
-            div()
-                .line_height(relative(1.5))
-                .child(s)
-                .into_any_element()
-        };
+        let words = |s: String| div().line_height(relative(1.5)).child(s).into_any_element();
         let docs_host = host(entry.docs).trim_start_matches("www.").to_string();
         let docs = h_flex()
             .id("mkt-detail-docs")
             .test_support()
             .gap(px(5.))
             .cursor_pointer()
-            .text_color(palette::link(cx))
             .hover(|el| el.underline())
             .on_click(move |_, _, cx| cx.open_url(entry.docs))
             .child(format!("{}'s page on {docs_host}", entry.name))
             .child(
                 Icon::new(crate::assets::Lucide::SquareArrowOutUpRight)
                     .size(px(12.))
-                    .text_color(palette::link(cx)),
+                    .text_color(muted),
             )
             .into_any_element();
         let mono = theme.mono_font_family.clone();

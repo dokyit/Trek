@@ -5,16 +5,14 @@
 
 use super::SettingsView;
 use super::connections::Tone;
+use super::marketplace;
 use crate::scale::text;
 use crate::workspace::{McpCheck, McpSignIn};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use super::marketplace;
 use trek_core::mcp_catalog::{self, Access, Entry};
 use trek_core::settings::McpServerConfig;
 
@@ -461,9 +459,7 @@ impl SettingsView {
         let mut rows = v_flex().w_full().gap(px(10.));
         let mut cards = cards.into_iter();
         while let Some(first) = cards.next() {
-            let second = cards
-                .next()
-                .unwrap_or_else(|| div().flex_1().min_w_0().into_any_element());
+            let second = cards.next().unwrap_or_else(marketplace::card_spacer);
             rows = rows.child(h_flex().w_full().gap(px(10.)).child(first).child(second));
         }
         let browse = {
@@ -471,7 +467,10 @@ impl SettingsView {
             Button::new("mcp-browse")
                 .outline()
                 .icon(crate::assets::Lucide::Blocks)
-                .label(format!("Browse all {} integrations", mcp_catalog::ENTRIES.len()))
+                .label(format!(
+                    "Browse all {} integrations",
+                    mcp_catalog::ENTRIES.len()
+                ))
                 .on_click(move |_, window, cx| marketplace::open(ws.clone(), None, window, cx))
         };
         vec![

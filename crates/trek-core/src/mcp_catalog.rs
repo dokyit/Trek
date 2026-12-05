@@ -107,7 +107,9 @@ pub const ENTRIES: &[Entry] = &[
         name: "GitHub",
         url: "https://api.githubcopilot.com/mcp/",
         about: "Work with repositories, issues, pull requests and workflows.",
-        access: Access::Token { from: "https://github.com/settings/personal-access-tokens" },
+        access: Access::Token {
+            from: "https://github.com/settings/personal-access-tokens",
+        },
         docs: "https://github.com/github/github-mcp-server",
         category: Category::Code,
         note: None,
@@ -136,7 +138,7 @@ pub const ENTRIES: &[Entry] = &[
         id: "vercel",
         name: "Vercel",
         url: "https://mcp.vercel.com",
-        about: "Look at projects and deployments, read build logs and search Vercel's docs.",
+        about: "See deployments, read build logs and search Vercel's docs.",
         access: Access::SignIn,
         docs: "https://vercel.com/docs/agent-resources/vercel-mcp",
         category: Category::Code,
@@ -167,7 +169,9 @@ pub const ENTRIES: &[Entry] = &[
         name: "Render",
         url: "https://mcp.render.com/mcp",
         about: "Create services and databases, and read their logs and metrics.",
-        access: Access::Token { from: "https://dashboard.render.com/u/settings#api-keys" },
+        access: Access::Token {
+            from: "https://dashboard.render.com/u/settings#api-keys",
+        },
         docs: "https://render.com/docs/mcp-server",
         category: Category::Code,
         note: None,
@@ -510,7 +514,9 @@ pub const ENTRIES: &[Entry] = &[
         access: Access::SignIn,
         docs: "https://developers.webflow.com/mcp/reference/getting-started",
         category: Category::Design,
-        note: Some("For a workspace hosted in the EU, add the server at https://mcp.eu.webflow.com/mcp."),
+        note: Some(
+            "For a workspace hosted in the EU, add the server at https://mcp.eu.webflow.com/mcp.",
+        ),
     },
     Entry {
         id: "framer",
@@ -580,7 +586,9 @@ pub const ENTRIES: &[Entry] = &[
         access: Access::SignIn,
         docs: "https://www.contentful.com/developers/docs/tools/mcp-server/",
         category: Category::Design,
-        note: Some("For a space hosted in the EU, add the server at https://mcp.eu.contentful.com/mcp."),
+        note: Some(
+            "For a space hosted in the EU, add the server at https://mcp.eu.contentful.com/mcp.",
+        ),
     },
     Entry {
         id: "stripe",
@@ -670,7 +678,9 @@ pub const ENTRIES: &[Entry] = &[
         access: Access::SignIn,
         docs: "https://docs.datadoghq.com/mcp_server/setup/",
         category: Category::Data,
-        note: Some("This is Datadog's US1 site. For another site (EU, US3, US5, AP1, …), add the server at that site's address."),
+        note: Some(
+            "This is Datadog's US1 site. For another site (EU, US3, US5, AP1, …), add the server at that site's address.",
+        ),
     },
     Entry {
         id: "posthog",
@@ -720,7 +730,9 @@ pub const ENTRIES: &[Entry] = &[
         access: Access::SignIn,
         docs: "https://docs.honeycomb.io/integrations/mcp/configuration-guide/",
         category: Category::Data,
-        note: Some("For a team in Honeycomb's EU region, add the server at https://mcp.eu1.honeycomb.io/mcp."),
+        note: Some(
+            "For a team in Honeycomb's EU region, add the server at https://mcp.eu1.honeycomb.io/mcp.",
+        ),
     },
     Entry {
         id: "newrelic",
@@ -730,7 +742,9 @@ pub const ENTRIES: &[Entry] = &[
         access: Access::SignIn,
         docs: "https://docs.newrelic.com/docs/agentic-ai/mcp/setup/",
         category: Category::Data,
-        note: Some("For New Relic's EU region, add the server at https://mcp.eu.newrelic.com/mcp/."),
+        note: Some(
+            "For New Relic's EU region, add the server at https://mcp.eu.newrelic.com/mcp/.",
+        ),
     },
     Entry {
         id: "incidentio",
@@ -863,7 +877,11 @@ impl Entry {
         }
         let all = format!(
             "{} {} {} {} {}",
-            self.name, self.id, self.about, self.category.name(), self.url
+            self.name,
+            self.id,
+            self.about,
+            self.category.name(),
+            self.url
         )
         .to_lowercase();
         words.iter().all(|w| all.contains(w.as_str()))
@@ -947,7 +965,11 @@ mod tests {
         // By name, whatever the case, a name that starts so coming first.
         assert_eq!(search("LIN")[0].id, "linear");
         // By what it does, or its category.
-        assert!(search("feature flags").iter().any(|e| e.id == "launchdarkly"));
+        assert!(
+            search("feature flags")
+                .iter()
+                .any(|e| e.id == "launchdarkly")
+        );
         let observability = search("observability");
         assert!(observability.iter().all(|e| e.category == Category::Data));
         assert_eq!(observability.len(), Category::Data.entries().count());

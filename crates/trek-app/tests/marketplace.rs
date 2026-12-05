@@ -48,14 +48,21 @@ fn the_sheet_opens_from_connections_with_every_integration_by_category() {
         assert!(trek.visible(cx, "mkt-card-github"));
         let said = shown::take();
         for c in Category::ALL {
-            assert!(said.iter().any(|s| s == c.name()), "{} is a section", c.name());
+            assert!(
+                said.iter().any(|s| s == c.name()),
+                "{} is a section",
+                c.name()
+            );
         }
         // A category shows its own alone.
         let data = Category::ALL
             .iter()
             .position(|c| *c == Category::Data)
             .unwrap();
-        trek.click(cx, gpui_kit::SharedString::from(format!("mkt-scope-{data}")));
+        trek.click(
+            cx,
+            gpui_kit::SharedString::from(format!("mkt-scope-{data}")),
+        );
         trek.render(cx);
         assert!(trek.visible(cx, "mkt-card-datadog"));
         assert!(!trek.visible(cx, "mkt-card-github"));
@@ -112,7 +119,14 @@ fn typing_searches_and_an_empty_search_says_so() {
         trek.type_live(cx, "feature flags");
         trek.render(cx);
         for e in &flags {
-            assert!(trek.visible(cx, gpui_kit::SharedString::from(format!("mkt-card-{}", e.id))), "{}", e.id);
+            assert!(
+                trek.visible(
+                    cx,
+                    gpui_kit::SharedString::from(format!("mkt-card-{}", e.id))
+                ),
+                "{}",
+                e.id
+            );
         }
     });
 }
@@ -159,7 +173,10 @@ fn adding_from_the_sheet_adds_the_server_and_its_card_says_so() {
         assert!(!trek.visible(cx, "mkt-add-deepwiki"));
         let saved = trek.read(cx, |ws, _| ws.settings.tools.mcp_servers.clone());
         let deepwiki = saved.iter().find(|s| s.name == "deepwiki").expect("added");
-        assert_eq!(deepwiki.url.as_deref(), Some("https://mcp.deepwiki.com/mcp"));
+        assert_eq!(
+            deepwiki.url.as_deref(),
+            Some("https://mcp.deepwiki.com/mcp")
+        );
         assert!(deepwiki.enabled);
         // Adding twice is a no-op.
         let entry = mcp_catalog::by_id("deepwiki").unwrap();
@@ -194,10 +211,8 @@ fn each_card_says_where_its_server_stands() {
                 let entry = mcp_catalog::by_id(id).unwrap();
                 ws.settings.tools.mcp_servers.push(entry.server());
             }
-            ws.mcp_checks.insert(
-                "linear".into(),
-                McpCheck::Works(vec!["list_issues".into()]),
-            );
+            ws.mcp_checks
+                .insert("linear".into(), McpCheck::Works(vec!["list_issues".into()]));
             ws.mcp_sign_ins.insert(
                 "notion".into(),
                 McpSignIn::Failed("It was declined in the browser.".into()),
@@ -229,8 +244,14 @@ fn each_card_says_where_its_server_stands() {
         // Failed: why, and another go.
         assert!(trek.visible(cx, "mkt-retry-notion"));
         let said = shown::take();
-        assert!(said.iter().any(|s| s == "It was declined in the browser."), "{said:?}");
-        assert!(said.iter().any(|s| s == "Waiting for your browser"), "{said:?}");
+        assert!(
+            said.iter().any(|s| s == "It was declined in the browser."),
+            "{said:?}"
+        );
+        assert!(
+            said.iter().any(|s| s == "Waiting for your browser"),
+            "{said:?}"
+        );
         // A working one's page says how it is and lists its tools.
         trek.click(cx, "mkt-card-linear");
         trek.render(cx);
