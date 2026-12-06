@@ -25,6 +25,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 import build as b
+import viz
 
 CONTENT = b.HERE / "content"
 UPDATED = "2026-12-04"  # the home page and the hubs, when their words last changed
@@ -62,7 +63,9 @@ def place_pics(body):
     def one(m):
         name, _, cap = m.group(1).partition("|")
         return figure(name.strip(), cap.strip())
-    return label_cells(re.sub(r"<!--pic:([^>]+?)-->", one, body))
+    body = label_cells(re.sub(r"<!--pic:([^>]+?)-->", one, body))
+    # After label_cells, whose pattern would catch a matrix's own table.
+    return re.sub(r"<!--viz:([a-z-]+)-->", lambda m: viz.worktrees(m.group(1)), body)
 
 
 def load(kind):
@@ -234,10 +237,27 @@ def compare_hub(reg):
             f'<td data-h="{h}">{html.escape(c)}</td>' for h, c in zip(("Agents", "Platforms", "Licence", "Price"), cells[1:])) + "</tr>")
     body = tr(trek, b.REPO) + "".join(tr((fm["product"], fm["agents"], fm["platforms"], fm["licence"], fm["price"]), f"/compare/{slug}/") for slug, fm in rows)
     checked = max(fm["checked"] for _, fm in rows)
-    table = (f'<section class="doc-sec hub-table" id="table" aria-labelledby="table-h"><h2 id="table-h">At a glance</h2>'
-             f'<div class="table table-hub"><table><thead><tr>{head_row}</tr></thead><tbody>{body}</tbody></table></div>'
-             f'<p class="hub-note">Each comparison page links to its sources. Trek’s row is for Trek {b.VERSION or ""}, made by one developer, '
-             f'Toby Dokyi.</p></section>')
+    # Every product's marks in one matrix: the dots alone, each with its word and note for a reader;
+    # a column's name leads to its page, where the notes show.
+    cols, links, agents, mem = [("Trek", viz.DATA["trek"])], {}, [], []
+    for slug, _ in rows:
+        p = viz.product(slug)
+        for n, marks in p["cols"].items():
+            cols.append((n, marks)); links[n] = f"/compare/{slug}/"
+        if p.get("agents_named"):
+            agents.append((p["short"], *p["agents_named"]))
+        if p.get("memory"):
+            mem.append(p["memory"])
+    grid = (f'<section class="doc-sec hub-glance" id="table" aria-labelledby="table-h"><h2 id="table-h">At a glance</h2>'
+            f'{viz.matrix(cols, "What each app does, row by row", notes=False, links=links, cls="mx-hub")}{viz.legend()}'
+            f'<p class="hub-note">Each mark restates a line of that app’s comparison page, where the reason and its source are. '
+            f'Trek’s column is for Trek {b.VERSION or ""}, made by one developer, Toby Dokyi.</p></section>')
+    nums = (f'<section class="doc-sec hub-numbers" id="numbers" aria-labelledby="numbers-h"><h2 id="numbers-h">In numbers</h2>'
+            f'<div class="viz-row">{viz.memory_chart("mem-all", mem)}{viz.agents_chart("agents-all", agents)}</div>'
+            f'<h3 class="viz-h">Trek’s own</h3>'
+            f'<div class="viz-row">{viz.own_chart("own-launch", "launch")}{viz.own_chart("own-idle", "idle_agents")}</div></section>')
+    table = (f'{grid}{nums}<section class="doc-sec hub-table" id="details" aria-labelledby="details-h"><h2 id="details-h">Agents, platforms, licence and price</h2>'
+             f'<div class="table table-hub"><table><thead><tr>{head_row}</tr></thead><tbody>{body}</tbody></table></div></section>')
     listing = (f'<nav class="doc-also vs" aria-labelledby="each-h"><h2 id="each-h" data-rise>One page each</h2>'
                f'<ul class="vs-list">{vs_items([f"/compare/{s}/" for s, _ in rows], reg)}</ul>'
                f'<p class="doc-hub"><a class="text-link" href="/guides/best-apps-to-run-coding-agents/">The best apps to run several coding agents at once, ranked</a></p></nav>')
@@ -252,7 +272,7 @@ def compare_hub(reg):
                   og_type="website", question="How does Trek compare with the app I use now?", h1="Trek compared with other apps for coding agents",
                   lede="Trek is a free, Apache-2.0 desktop app that runs Claude Code, Codex and other agent CLIs on your own computer, as all nine apps below can. Six of the nine are open source too. Trek lists every agent’s waiting threads in one inbox, and also runs models on an API key or from Ollama, LM Studio or llama.cpp as agents. It has no cloud option or team plan. Claude Code, Codex, Conductor, Paradev and cmux can run agents in the cloud, and Orca can start a cloud VM for a workspace.",
                   after=f'<div class="read-after read-wide">{table}</div>{listing}', date=checked,
-                  parts=[("#table", "At a glance")] + [(f"/compare/{s}/", fm["link"]) for s, fm in rows]
+                  parts=[("#table", "At a glance"), ("#numbers", "In numbers"), ("#details", "Agents, platforms, licence and price")] + [(f"/compare/{s}/", fm["link"]) for s, fm in rows]
                   ).replace(f'<time class="read-date" datetime="{checked}">', f'<time class="read-date" datetime="{checked}">Checked on ', 1)
 
 

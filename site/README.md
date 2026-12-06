@@ -12,8 +12,10 @@ site/
                         visitor; it turns to "You said yes" after a download or a copied command.
                         The sidebar lists the questions the page answers, each answered below with a
                         real capture. The questions and answers are also its FAQPage markup.
-  compare/<slug>/       Trek beside Claude desktop, the Codex app, T3 Code and Conductor, with the
-                        sources each fact came from
+  compare/<slug>/       Trek beside Claude desktop, the Codex app, Conductor and six more, with the
+                        sources each fact came from: a matrix of marks, small charts and a card for
+                        when to pick which (script/site/ask/viz.py, from compare_data.json), with
+                        every fact in words folded under the marks
   index.html and compare/ are written by script/site/ask/build.py from one set of words
                         (script/site/ask/content/*.md for the compare pages). Edit there, build,
                         then stamp; never edit the output by hand.
@@ -31,7 +33,7 @@ site/
                         the motion, with the Web Animations API)
   assets/img/ask/       the real captures those pages show, Paper and Night, at 2x with half-size
                         copies (@1x); where each came from is in script/site/ask/README.md
-  assets/fonts/         Bricolage Grotesque, Hanken Grotesk and JetBrains Mono, with their OFL licences
+  assets/fonts/         Spectral, Bricolage Grotesque (the wordmark) and JetBrains Mono, with their OFL licences
   assets/img/           mark.svg (the shipping mark, the only copy of its shape), icons, the share
                         image
   _headers  _redirects  Cloudflare Pages: security headers, caching, short addresses
@@ -123,15 +125,21 @@ These places say a state in words, and should be read again when it changes:
 
 | Face | Use | File |
 |---|---|---|
-| Bricolage Grotesque | Headlines at 600, the wordmark at 500 | `BricolageGrotesque.woff2`, a variable file, Latin |
-| Hanken Grotesk | Text at 400 and 500 | `HankenGrotesk.woff2`, a variable file, Latin |
+| Spectral | Display lines only, 28 px and up: the answers, page titles, section headings and "Every agent. One trail." At 700 (600 is there too) | `Spectral-Bold.woff2`, `Spectral-SemiBold.woff2`, Latin |
+| The system's own face | Text, and every heading under 28 px: SF on a Mac, Segoe UI on Windows, Noto Sans, Ubuntu or Cantarell on Linux | none: nothing is downloaded |
+| Bricolage Grotesque | The lowercase "trek" wordmark alone, at 700 | `BricolageGrotesque.woff2`, a variable file, Latin |
 | JetBrains Mono | Commands and code | `JetBrainsMono-Regular.woff2`, a Latin subset of the app's own copy (`crates/trek-assets/assets/fonts`) |
 
-All three are under the SIL Open Font License 1.1, and the first two have no reserved font name.
-Each licence text is beside its file as `OFL-*.txt`. The two variable files are the Latin files of
-the `@fontsource-variable/bricolage-grotesque` and `@fontsource-variable/hanken-grotesk` packages,
-copied as they are. Fonts are served from this domain and cached for a year, so give a changed
-font a new file name.
+Spectral is the serif Trek itself ships for reading (`crates/trek-assets/assets/fonts`), so the
+site speaks in the app's own reading voice; the text is in the face of the system the app runs on,
+as a native app's is. The Spectral files are the Latin files of the `@fontsource/spectral` package,
+the Bricolage file the Latin file of `@fontsource-variable/bricolage-grotesque`, copied as they are.
+All three are under the SIL Open Font License 1.1, each licence beside its file as `OFL-*.txt`.
+Fonts are served from this domain and cached for a year, so give a changed font a new file name.
+
+Two numbers in `ask.css` follow the display face and change with it: `--answer-w` and `--close-w`,
+the width in ems of the widest line of the first answer and of the closing line, which their sizes
+are worked out from, and `--track`, which scales every headline's letter-spacing.
 
 There are no italics: no italic file is shipped, and the stylesheet stops the browser from
 slanting or thickening a face itself.

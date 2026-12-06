@@ -1,507 +1,730 @@
 {
  "schemaVersion": 2,
- "generatedAt": "2026-11-28T23:43:08Z",
+ "generatedAt": "2026-12-06T04:10:42Z",
  "title": "Design System: trekdesktop.com",
  "extensions": {
   "colorMeta": {
-   "paper": {
+   "bg": {
     "role": "neutral",
-    "displayName": "Paper",
-    "canonical": "#F2EFF6",
+    "displayName": "Window Tint",
+    "canonical": "oklch(97.3% 0.006 265)",
     "tonalRamp": [
      "#0B0B0C",
-     "#252427",
-     "#434145",
-     "#626065",
-     "#838187",
-     "#A6A4A8",
-     "#CAC8CC",
-     "#EFEEF0"
-    ]
+     "#232425",
+     "#3F4042",
+     "#5C5E60",
+     "#7C7D80",
+     "#9D9EA1",
+     "#C3C4C6",
+     "#EEEEEF"
+    ],
+    "usage": "The sidebar, the closing band, the other app's pick card and Trek's column in a matrix."
    },
-   "paper-2": {
+   "win": {
     "role": "neutral",
-    "displayName": "Paper, the end",
-    "canonical": "#E9E4F1",
+    "displayName": "Window White",
+    "canonical": "oklch(100.0% 0.000 90)",
     "tonalRamp": [
-     "#0C0B0D",
-     "#262429",
-     "#434048",
-     "#635F69",
-     "#84808B",
-     "#A6A3AC",
-     "#CAC8CE",
-     "#EFEEF1"
-    ]
+     "#0B0B0B",
+     "#242424",
+     "#404040",
+     "#5D5D5D",
+     "#7D7D7D",
+     "#9E9E9E",
+     "#C4C4C4",
+     "#EEEEEE"
+    ],
+    "usage": "The thread, the page itself, the waiting card and the Trek pick card."
    },
-   "wash": {
+   "surface": {
     "role": "neutral",
-    "displayName": "Wash",
-    "canonical": "#DAD2EC",
+    "displayName": "Bubble Grey",
+    "canonical": "oklch(95.5% 0.009 265)",
     "tonalRamp": [
-     "#0C0A0F",
-     "#26232C",
-     "#443F4E",
-     "#645D71",
-     "#857E94",
-     "#A7A2B3",
-     "#CBC7D3",
-     "#EFEDF4"
-    ]
+     "#0B0B0C",
+     "#232426",
+     "#3E4043",
+     "#5C5E62",
+     "#7B7D82",
+     "#9D9EA2",
+     "#C3C4C7",
+     "#EEEEF0"
+    ],
+    "usage": "The visitor's bubble and the one tinted section."
+   },
+   "raised": {
+    "role": "neutral",
+    "displayName": "Raised Plate",
+    "canonical": "oklch(100.0% 0.000 90)",
+    "tonalRamp": [
+     "#0B0B0B",
+     "#242424",
+     "#404040",
+     "#5D5D5D",
+     "#7D7D7D",
+     "#9E9E9E",
+     "#C4C4C4",
+     "#EEEEEE"
+    ],
+    "usage": "The selected key's plate."
+   },
+   "bd": {
+    "role": "neutral",
+    "displayName": "Hairline",
+    "canonical": "oklch(92.3% 0.012 260)",
+    "tonalRamp": [
+     "#0A0B0C",
+     "#232427",
+     "#3D4044",
+     "#5A5E63",
+     "#7A7D83",
+     "#9B9FA3",
+     "#C2C4C8",
+     "#EDEEF0"
+    ],
+    "usage": "Rules between rows, matrix and chart rows."
+   },
+   "bd-2": {
+    "role": "neutral",
+    "displayName": "Edge",
+    "canonical": "oklch(87.0% 0.019 258)",
+    "tonalRamp": [
+     "#0A0B0D",
+     "#222428",
+     "#3C4046",
+     "#595E66",
+     "#787E87",
+     "#9A9FA6",
+     "#C1C4CA",
+     "#EDEFF2"
+    ],
+    "usage": "Captures' edges, ruled rows, the other pick card's edge."
    },
    "ink": {
     "role": "neutral",
     "displayName": "Ink",
-    "canonical": "#1F1714",
+    "canonical": "oklch(22.2% 0.019 266)",
     "tonalRamp": [
-     "#0D0B0A",
-     "#282422",
-     "#47403E",
-     "#685F5C",
-     "#89807C",
-     "#ABA3A0",
-     "#CDC8C6",
-     "#F1EEEC"
-    ]
+     "#0A0B0D",
+     "#222428",
+     "#3D4046",
+     "#5A5E66",
+     "#797D87",
+     "#9B9EA6",
+     "#C1C4CA",
+     "#EDEEF2"
+    ],
+    "usage": "Headlines, text, yes and partly marks, Trek's bar, the Trek pick card's edge."
    },
    "ink-2": {
     "role": "neutral",
     "displayName": "Second Ink",
-    "canonical": "#463C47",
+    "canonical": "oklch(49.0% 0.041 267)",
     "tonalRamp": [
-     "#0C0A0D",
-     "#282328",
-     "#463F47",
-     "#675D68",
-     "#897E8A",
-     "#AAA2AB",
-     "#CDC7CD",
-     "#F1EDF1"
-    ]
-   },
-   "stroke": {
-    "role": "neutral",
-    "displayName": "The Line",
-    "canonical": "#1F1714",
-    "tonalRamp": [
-     "#0D0B0A",
-     "#282422",
-     "#47403E",
-     "#685F5C",
-     "#89807C",
-     "#ABA3A0",
-     "#CDC8C6",
-     "#F1EEEC"
-    ]
+     "#090B0F",
+     "#20242D",
+     "#3A404D",
+     "#555D70",
+     "#747D92",
+     "#979EB0",
+     "#BFC4D1",
+     "#EBEEF5"
+    ],
+    "usage": "Text under headlines, labels, no and not-stated marks, the other bars at 42%."
    },
    "ember": {
     "role": "primary",
     "displayName": "Ember",
-    "canonical": "#EE5A24",
+    "canonical": "oklch(65.6% 0.193 38)",
     "tonalRamp": [
-     "#1C0200",
-     "#480D00",
-     "#781C00",
-     "#AD2C00",
-     "#D55325",
-     "#EB8565",
-     "#FFB59D",
-     "#FFE3D5"
-    ]
+     "#1B0300",
+     "#431001",
+     "#702103",
+     "#A03406",
+     "#CA532A",
+     "#E18162",
+     "#F7B19A",
+     "#FFE4D8"
+    ],
+    "usage": "Only what waits on the visitor: the waiting card's dot and Download, the sidebar's waiting row."
    },
    "ember-hover": {
     "role": "primary",
     "displayName": "Ember, hover",
-    "canonical": "#F26A37",
+    "canonical": "oklch(68.4% 0.180 40)",
     "tonalRamp": [
-     "#1B0300",
-     "#451000",
-     "#752100",
-     "#A83400",
-     "#CF592C",
-     "#E68968",
-     "#FBB79F",
-     "#FFE4D6"
-    ]
+     "#1A0401",
+     "#411303",
+     "#6D2508",
+     "#9C3910",
+     "#C5582F",
+     "#DC8465",
+     "#F3B39C",
+     "#FFE5D9"
+    ],
+    "usage": "The Download button under the pointer."
+   },
+   "ember-ink": {
+    "role": "primary",
+    "displayName": "Ember Text",
+    "canonical": "oklch(52.7% 0.169 37)",
+    "tonalRamp": [
+     "#190401",
+     "#401407",
+     "#6B2712",
+     "#993C1E",
+     "#C25A3B",
+     "#D9856C",
+     "#F1B3A1",
+     "#FFE6DB"
+    ],
+    "usage": "\"Waiting on you\" as words."
    },
    "on-ember": {
     "role": "neutral",
     "displayName": "Ink on Ember",
-    "canonical": "#1F1714",
+    "canonical": "oklch(21.3% 0.014 42)",
     "tonalRamp": [
-     "#0D0B0A",
-     "#282422",
-     "#47403E",
-     "#685F5C",
-     "#89807C",
-     "#ABA3A0",
-     "#CDC8C6",
-     "#F1EEEC"
+     "#0C0B0A",
+     "#272322",
+     "#443E3C",
+     "#635C59",
+     "#847B78",
+     "#A49D9A",
+     "#C8C3C1",
+     "#F1EEED"
+    ],
+    "usage": "Text on the ember button."
+   },
+   "work": {
+    "role": "secondary",
+    "displayName": "Work Blue",
+    "canonical": "oklch(51.9% 0.171 260)",
+    "tonalRamp": [
+     "#030A1D",
+     "#0D2347",
+     "#1C3E76",
+     "#2C5BA8",
+     "#487BD1",
+     "#759FE4",
+     "#A7C6F8",
+     "#DEF0FF"
+    ],
+    "usage": "Work in progress and what is chosen: the selection, the nudge ring."
+   },
+   "done": {
+    "role": "tertiary",
+    "displayName": "Done Green",
+    "canonical": "oklch(52.2% 0.116 157)",
+    "tonalRamp": [
+     "#020F07",
+     "#0B2B1A",
+     "#194B31",
+     "#286D49",
+     "#468F66",
+     "#76AD8C",
+     "#A9CFB7",
+     "#E0F5E7"
+    ],
+    "usage": "After a yes: the dot and words turn done."
+   },
+   "shade": {
+    "role": "neutral",
+    "displayName": "Shade",
+    "canonical": "oklch(22.2% 0.019 266)",
+    "tonalRamp": [
+     "#0A0B0D",
+     "#222428",
+     "#3D4046",
+     "#5A5E66",
+     "#797D87",
+     "#9B9EA6",
+     "#C1C4CA",
+     "#EDEEF2"
+    ],
+    "usage": "Where shadows are drawn from."
+   },
+   "bg-night": {
+    "role": "neutral",
+    "displayName": "Night window Tint",
+    "canonical": "oklch(19.6% 0.029 262)",
+    "tonalRamp": [
+     "#0A0B0E",
+     "#21242A",
+     "#3B4049",
+     "#575E6B",
+     "#767E8C",
+     "#989FAA",
+     "#C0C4CD",
+     "#ECEFF3"
     ]
    },
-   "raised": {
+   "win-night": {
     "role": "neutral",
-    "displayName": "Raised",
-    "canonical": "#FBFAFD",
+    "displayName": "Night window White",
+    "canonical": "oklch(17.4% 0.027 264)",
     "tonalRamp": [
-     "#0B0B0C",
-     "#252526",
-     "#424243",
-     "#616163",
-     "#838284",
-     "#A5A5A6",
-     "#C9C9CA",
-     "#EEEEEF"
+     "#0A0B0E",
+     "#21242A",
+     "#3B4049",
+     "#575E6A",
+     "#767D8B",
+     "#999FAA",
+     "#C0C4CC",
+     "#ECEEF3"
     ]
    },
-   "paper-night": {
+   "surface-night": {
     "role": "neutral",
-    "displayName": "Night Paper",
-    "canonical": "#17151F",
+    "displayName": "Night bubble Grey",
+    "canonical": "oklch(24.5% 0.039 264)",
     "tonalRamp": [
-     "#0B0B0D",
-     "#252429",
-     "#424149",
-     "#615F6B",
-     "#83808C",
-     "#A5A4AD",
-     "#C9C8CF",
-     "#EEEEF2"
+     "#090B0F",
+     "#20242C",
+     "#39404D",
+     "#555E6F",
+     "#747D91",
+     "#979FAF",
+     "#BEC4D0",
+     "#EBEFF5"
     ]
    },
-   "paper-2-night": {
+   "raised-night": {
     "role": "neutral",
-    "displayName": "Night Paper, the end",
-    "canonical": "#1D1A28",
+    "displayName": "Night raised Plate",
+    "canonical": "oklch(26.1% 0.040 264)",
     "tonalRamp": [
-     "#0B0B0E",
-     "#25242B",
-     "#42404B",
-     "#625F6E",
-     "#838090",
-     "#A5A3B0",
-     "#C9C8D1",
-     "#EEEEF3"
+     "#090B0F",
+     "#20242D",
+     "#39404D",
+     "#545E70",
+     "#737E92",
+     "#969FAF",
+     "#BEC4D1",
+     "#EBEFF5"
     ]
    },
-   "wash-night": {
+   "bd-night": {
     "role": "neutral",
-    "displayName": "Night Wash",
-    "canonical": "#2A2640",
+    "displayName": "Night hairline",
+    "canonical": "oklch(30.9% 0.049 262)",
     "tonalRamp": [
-     "#0B0A10",
-     "#25232F",
-     "#413F52",
-     "#615D78",
-     "#827E9A",
-     "#A4A2B9",
-     "#C8C7D7",
-     "#EEEDF7"
+     "#080B10",
+     "#1E242E",
+     "#374050",
+     "#525E74",
+     "#707E96",
+     "#939FB3",
+     "#BCC5D3",
+     "#EAEFF7"
+    ]
+   },
+   "bd-2-night": {
+    "role": "neutral",
+    "displayName": "Night edge",
+    "canonical": "oklch(39.3% 0.067 264)",
+    "tonalRamp": [
+     "#080B12",
+     "#1D2432",
+     "#354056",
+     "#4E5E7C",
+     "#6C7D9F",
+     "#919FBB",
+     "#BAC4D9",
+     "#E9EFFA"
     ]
    },
    "ink-night": {
     "role": "neutral",
-    "displayName": "Night Ink",
-    "canonical": "#F3EEF6",
+    "displayName": "Night ink",
+    "canonical": "oklch(93.0% 0.015 264)",
     "tonalRamp": [
-     "#0C0B0C",
-     "#262427",
-     "#434145",
-     "#636066",
-     "#858187",
-     "#A7A4A9",
-     "#CAC8CC",
-     "#EFEEF0"
+     "#0A0B0D",
+     "#222427",
+     "#3D4045",
+     "#5A5E64",
+     "#7A7D85",
+     "#9B9EA5",
+     "#C2C4C8",
+     "#EDEEF1"
     ]
    },
    "ink-2-night": {
     "role": "neutral",
-    "displayName": "Night Second Ink",
-    "canonical": "#D3CBDD",
+    "displayName": "Night second Ink",
+    "canonical": "oklch(72.3% 0.036 264)",
     "tonalRamp": [
-     "#0C0A0E",
-     "#26242A",
-     "#44404A",
-     "#645E6C",
-     "#867F8E",
-     "#A8A2AE",
-     "#CBC7D0",
-     "#EFEDF2"
-    ]
-   },
-   "stroke-night": {
-    "role": "neutral",
-    "displayName": "The Line at Night",
-    "canonical": "#EDE6F2",
-    "tonalRamp": [
-     "#0C0B0D",
-     "#262428",
-     "#444047",
-     "#645F68",
-     "#858089",
-     "#A7A3AB",
-     "#CBC8CD",
-     "#EFEDF1"
+     "#090B0F",
+     "#20242C",
+     "#3A404C",
+     "#555E6E",
+     "#747E90",
+     "#979FAE",
+     "#BFC4CF",
+     "#EBEFF5"
     ]
    },
    "ember-night": {
     "role": "primary",
     "displayName": "Night Ember",
-    "canonical": "#FF7A3D",
+    "canonical": "oklch(72.6% 0.178 43)",
     "tonalRamp": [
-     "#1B0400",
-     "#451200",
-     "#742300",
-     "#A63700",
-     "#CE5B24",
-     "#E58A64",
-     "#FAB89D",
-     "#FFE5D5"
+     "#190400",
+     "#401400",
+     "#6C2701",
+     "#9B3B03",
+     "#C35A28",
+     "#DB8561",
+     "#F2B39A",
+     "#FFE6D8"
+    ]
+   },
+   "ember-hover-night": {
+    "role": "primary",
+    "displayName": "Night Ember, hover",
+    "canonical": "oklch(75.2% 0.159 45)",
+    "tonalRamp": [
+     "#180501",
+     "#3E1704",
+     "#672B0B",
+     "#954214",
+     "#BC6033",
+     "#D48967",
+     "#EDB69D",
+     "#FFE7D9"
+    ]
+   },
+   "ember-ink-night": {
+    "role": "primary",
+    "displayName": "Night Ember Text",
+    "canonical": "oklch(76.1% 0.152 45)",
+    "tonalRamp": [
+     "#170601",
+     "#3D1805",
+     "#662D0F",
+     "#92431A",
+     "#B96237",
+     "#D28A6A",
+     "#EBB79F",
+     "#FFE7DA"
     ]
    },
    "on-ember-night": {
     "role": "neutral",
-    "displayName": "Night Ink on Ember",
-    "canonical": "#1D1A2C",
-    "tonalRamp": [
-     "#0B0A0F",
-     "#25242D",
-     "#42404E",
-     "#615E72",
-     "#827F94",
-     "#A5A3B3",
-     "#C9C7D3",
-     "#EEEDF4"
-    ]
-   },
-   "raised-night": {
-    "role": "neutral",
-    "displayName": "Night Raised",
-    "canonical": "#221F30",
+    "displayName": "Night ink on Ember",
+    "canonical": "oklch(23.0% 0.035 291)",
     "tonalRamp": [
      "#0B0B0F",
-     "#25242C",
-     "#42404D",
-     "#615F71",
-     "#828093",
-     "#A5A3B2",
-     "#C9C8D3",
-     "#EEEDF4"
+     "#24232B",
+     "#3F3E4A",
+     "#5D5B6C",
+     "#7D7B8E",
+     "#9E9CAC",
+     "#C4C2CE",
+     "#EEEEF4"
     ]
    },
-   "line": {
-    "role": "neutral",
-    "displayName": "Hairline",
-    "canonical": "rgb(31 23 20 / 0.18)",
+   "work-night": {
+    "role": "secondary",
+    "displayName": "Night work Blue",
+    "canonical": "oklch(76.0% 0.124 257)",
     "tonalRamp": [
-     "#0D0B0A",
-     "#282422",
-     "#47403E",
-     "#685F5C",
-     "#89807C",
-     "#ABA3A0",
-     "#CDC8C6",
-     "#F1EEEC"
+     "#040B18",
+     "#12243D",
+     "#244067",
+     "#385E94",
+     "#547EBA",
+     "#7EA0D1",
+     "#ADC6E9",
+     "#E2F0FF"
     ]
    },
-   "line-night": {
-    "role": "neutral",
-    "displayName": "Night Hairline",
-    "canonical": "rgb(243 238 246 / 0.2)",
+   "done-night": {
+    "role": "tertiary",
+    "displayName": "Night done Green",
+    "canonical": "oklch(77.5% 0.152 160)",
     "tonalRamp": [
-     "#0C0B0C",
-     "#262427",
-     "#434145",
-     "#636066",
-     "#858187",
-     "#A7A4A9",
-     "#CAC8CC",
-     "#EFEEF0"
+     "#001006",
+     "#002D19",
+     "#004E2E",
+     "#007145",
+     "#199463",
+     "#62B289",
+     "#9DD3B5",
+     "#DAF7E6"
+    ]
+   },
+   "shade-night": {
+    "role": "neutral",
+    "displayName": "Night shade",
+    "canonical": "oklch(0.0% 0.000 0)",
+    "tonalRamp": [
+     "#0B0B0B",
+     "#242424",
+     "#404040",
+     "#5D5D5D",
+     "#7D7D7D",
+     "#9E9E9E",
+     "#C4C4C4",
+     "#EEEEEE"
     ]
    }
   },
   "typographyMeta": {
-   "display": {
-    "displayName": "Display",
-    "usage": "The first screen's headline only."
+   "answer": {
+    "displayName": "First answer",
+    "purpose": "The first screen's answer, h1.answer: three lines, sized from the room beside the card divided by --answer-w (7.24)."
+   },
+   "closing": {
+    "displayName": "Closing line",
+    "purpose": "\"Every agent. One trail.\", h2.close-h: two lines, sized from the room beside the card divided by --close-w (5.71)."
+   },
+   "doc-title": {
+    "displayName": "Page title",
+    "purpose": "The title of a compare, feature, guide or reading page (.doc h1)."
    },
    "headline": {
-    "displayName": "Headline",
-    "usage": "Section headlines: Walk away, All of it, No account, Get Trek."
+    "displayName": "Section answer",
+    "purpose": "The answer under each question on the home page, h2.say."
+   },
+   "section-title": {
+    "displayName": "Section heading",
+    "purpose": "A compare page's section h2s."
    },
    "title": {
     "displayName": "Title",
-    "usage": "Group names in the list, facts in the privacy box, each build."
+    "purpose": "h3s, facts and capture captions, chart group heads: the text face."
+   },
+   "pick-title": {
+    "displayName": "Pick card title",
+    "purpose": "\"Pick Trek if you want\" and its pair."
+   },
+   "card-title": {
+    "displayName": "Card title",
+    "purpose": "\"Download Trek\" in the waiting card."
+   },
+   "chart-title": {
+    "displayName": "Chart title",
+    "purpose": "A bar chart's title over its ink rule."
+   },
+   "matrix-head": {
+    "displayName": "Matrix head",
+    "purpose": "An app's name over a matrix column."
+   },
+   "figure": {
+    "displayName": "Figure",
+    "purpose": "A bar's value, in tabular figures."
    },
    "wordmark": {
     "displayName": "Wordmark",
-    "usage": "The lowercase \"trek\" beside the mark."
+    "purpose": "The lowercase \"trek\" beside the mark; Bricolage Grotesque does nothing else."
+   },
+   "question": {
+    "displayName": "Question",
+    "purpose": "The visitor's bubble, a paragraph."
    },
    "lede": {
     "displayName": "Lede",
-    "usage": "The sentence under a headline."
+    "purpose": "The sentence under an answer or a title."
    },
    "body": {
     "displayName": "Body",
-    "usage": "Everything else."
+    "purpose": "Everything else."
    },
-   "run": {
-    "displayName": "Run",
-    "usage": "A group's items, run together with middots."
+   "sidebar": {
+    "displayName": "Sidebar",
+    "purpose": "The sidebar's questions."
    },
-   "field": {
-    "displayName": "Field",
-    "usage": "The character field only: texture, aria-hidden."
+   "code": {
+    "displayName": "Code",
+    "purpose": "Install commands and code in the reading pages."
    }
   },
   "shadows": [
    {
-    "name": "ember-button",
-    "value": "0 1px 0 rgb(255 255 255 / 0.3) inset, 0 10px 24px -12px rgb(31 23 20 / 0.5)",
-    "purpose": "The one main button."
+    "name": "capture",
+    "value": "0 0 0 1px var(--bd-2), 0 24px 60px -24px rgb(var(--shade) / 0.3)",
+    "purpose": "A real capture of the app."
+   },
+   {
+    "name": "waiting-card",
+    "value": "0 0 0 1px var(--bd-2), 0 1px 2px rgb(var(--shade) / 0.05), 0 26px 60px -34px rgb(var(--shade) / 0.34)",
+    "purpose": "The waiting card, the one lifted thing."
    },
    {
     "name": "window",
-    "value": "0 0 0 1px rgb(0 0 0 / 0.10), 0 2px 4px rgb(0 0 0 / 0.05), 0 30px 60px -24px rgb(31 23 20 / 0.45)",
-    "purpose": "Trek's redrawn window in its screen."
+    "value": "0 0 0 1px var(--bd-2), 0 2px 6px rgb(var(--shade) / 0.06), 0 34px 80px -20px rgb(var(--shade) / 0.3)",
+    "purpose": "The explorable window's frame."
+   },
+   {
+    "name": "pick-trek-edge",
+    "value": "inset 0 0 0 1.5px var(--ink)",
+    "purpose": "The Trek pick card's edge; the other card takes inset 0 0 0 1px var(--bd-2)."
    }
   ],
   "motion": [
    {
-    "name": "line-to-dot",
-    "value": "stroke-dashoffset set each frame so the line ends at the dot; the dot keeps level with 60% of the window where the line runs down, steady pace where it runs across",
-    "purpose": "The page's one story, tied to the scroll both ways."
+    "name": "out",
+    "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+    "purpose": "Default easing; the fallback where linear() is not supported."
    },
    {
-    "name": "first-draw",
-    "value": "the desk then the line draw over 1.5s, cubic ease-out",
-    "purpose": "Once on load."
+    "name": "spring",
+    "value": "linear(0, 0.36 9%, 0.74 18%, 0.98 27%, 1.08 36%, 1.09 44%, 1.04 56%, 1 70%, 0.995 84%, 1)",
+    "purpose": "The card rising, the sidebar's plate, the keys' thumb, a question popping in."
    },
    {
-    "name": "field-drift",
-    "value": "each row translateX(-50%) to 0, linear, 40 to 110s, infinite; paused off screen",
-    "purpose": "The character field, as output running."
-   },
-   {
-    "name": "field-ripple",
-    "value": "a ring of scrambled characters to 180px (120 on a phone) over 1.1s, fading; ember spark 0.8s",
-    "purpose": "A click or touch on the field."
-   },
-   {
-    "name": "caret",
-    "value": "opacity 1 to 0.35, 2.4s ease-in-out, infinite",
-    "purpose": "The ember caret in the field."
-   },
-   {
-    "name": "phones-together",
-    "value": "back phone from -90px 46px, front from 110px 70px and 6deg, to rest over 0.7 of a screen, cubic ease-out",
-    "purpose": "The phones as their section arrives."
-   },
-   {
-    "name": "phone-tap",
-    "value": "a ring scaling 0.4 to 1.6 and a press over 0.9s",
-    "purpose": "The Allow, as the dot arrives under the phone."
-   },
-   {
-    "name": "native-banner",
-    "value": "translateX(290px) to 0 at 14% (expo out), back at 76% (expo in), 5s loop",
-    "purpose": "Trek's notification beside Native."
-   },
-   {
-    "name": "private-pulse",
-    "value": "translateX 0 to 246px and back, 3.6s ease-in-out loop",
-    "purpose": "The note between computer and phone."
+    "name": "rise",
+    "value": "opacity 700ms, translateY(18px) 900ms, blur(6px) 700ms, staggered 70 ms",
+    "purpose": "What arrives as it is scrolled to; captures from scale(0.972) with no blur."
    },
    {
     "name": "reduce-motion",
-    "value": "every loop stops; the line is whole and the dot at Download; the drawings at their telling frame",
+    "value": "every animation and transition off; everything in place",
     "purpose": "prefers-reduced-motion: reduce."
    }
   ],
   "breakpoints": [
    {
-    "name": "one-column-hero",
-    "value": "1000px"
+    "name": "sidebar-to-bar",
+    "value": "1100px"
+   },
+   {
+    "name": "band-stacks",
+    "value": "900px"
+   },
+   {
+    "name": "hero-stacks",
+    "value": "860px"
    },
    {
     "name": "phone",
     "value": "720px"
    },
    {
-    "name": "window-phone-layout",
-    "value": "560px"
+    "name": "matrix-rows-stack",
+    "value": "640px"
    }
   ]
  },
  "components": [
   {
+   "name": "Question Bubble",
+   "kind": "custom",
+   "refersTo": "question",
+   "description": "The visitor's question, a paragraph on the right; the answer under it is the heading.",
+   "html": "<div class=\"ds-ex\"><p class=\"ds-q\">Can I undo what an agent did?</p><h2 class=\"ds-say\">Review every turn. Undo any of them.</h2></div>",
+   "css": ":host{--bg:#F4F6FA;--win:#FFFFFF;--surface:#EDF0F6;--raised:#FFFFFF;--bd:#E1E6EE;--bd-2:#CDD5E1;--ink:#171B24;--ink-2:#566078;--ember:#EE5A24;--ember-hover:#F26A37;--ember-ink:#B73A0B;--on-ember:#1F1714;--done:#177D4E;--out:cubic-bezier(0.16,1,0.3,1);--text:-apple-system,BlinkMacSystemFont,\"Segoe UI Variable Text\",\"Segoe UI\",\"Noto Sans\",Ubuntu,Cantarell,\"Helvetica Neue\",Arial,sans-serif;--display:\"Spectral\",Georgia,serif;--track:0.35;font:400 17px/1.55 var(--text);color:var(--ink);}.ds-ex{display:grid;gap:20px;max-width:620px;padding:24px;background:var(--win);}.ds-q{justify-self:end;margin:0;padding:11px 18px 12px;border-radius:18px 18px 6px 18px;background:var(--surface);font:500 19px/1.4 var(--text);color:var(--ink);}.ds-say{margin:0;font:700 40px/1.03 var(--display);letter-spacing:calc(-0.032em * var(--track));font-variant-numeric:lining-nums;text-wrap:balance;}"
+  },
+  {
+   "name": "Waiting Card",
+   "kind": "card",
+   "refersTo": "waiting-card",
+   "description": "The download as the one Inbox item waiting on the visitor: ember dot, \"Waiting on you\", keys, the ember button.",
+   "html": "<div class=\"ds-card\"><div class=\"ds-h\"><i class=\"ds-dot\"></i><b>Download Trek</b><span>Waiting on you</span></div><div class=\"ds-keys\"><span class=\"on\">macOS</span><span>Windows</span><span>Linux</span><span>Terminal</span></div><a class=\"ds-btn\" href=\"#\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path class=\"arr\" d=\"M12 4v11\"/><path class=\"arr\" d=\"m7 10 5 5 5-5\"/><path d=\"M5 20h14\"/></svg>Download for macOS</a></div>",
+   "css": ":host{--bg:#F4F6FA;--win:#FFFFFF;--surface:#EDF0F6;--raised:#FFFFFF;--bd:#E1E6EE;--bd-2:#CDD5E1;--ink:#171B24;--ink-2:#566078;--ember:#EE5A24;--ember-hover:#F26A37;--ember-ink:#B73A0B;--on-ember:#1F1714;--done:#177D4E;--out:cubic-bezier(0.16,1,0.3,1);--text:-apple-system,BlinkMacSystemFont,\"Segoe UI Variable Text\",\"Segoe UI\",\"Noto Sans\",Ubuntu,Cantarell,\"Helvetica Neue\",Arial,sans-serif;--display:\"Spectral\",Georgia,serif;--track:0.35;font:400 17px/1.55 var(--text);color:var(--ink);}.ds-card{display:grid;gap:14px;width:468px;max-width:100%;padding:15px 18px 18px;border-radius:16px;background:var(--win);box-shadow:0 0 0 1px var(--bd-2),0 1px 2px rgb(23 27 36/.05),0 26px 60px -34px rgb(23 27 36/.34);}.ds-h{display:flex;align-items:center;gap:9px;font:500 15px/1.3 var(--text);}.ds-h b{font:660 19px/1.2 var(--text);letter-spacing:calc(-0.02em * var(--track));}.ds-h span{margin-left:auto;font-weight:580;color:var(--ember-ink);}.ds-dot{width:9px;height:9px;margin:0 4px 0 3px;border-radius:50%;background:var(--ember);}.ds-keys{display:flex;gap:4px;}.ds-keys span{display:inline-flex;align-items:center;height:38px;padding:0 10px;border-radius:10px;font:550 14.5px/1 var(--text);color:var(--ink-2);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ink) 12%,transparent);}.ds-keys span.on{color:var(--ink);background:color-mix(in srgb,var(--ink) 9%,var(--win));box-shadow:none;}.ds-btn{display:flex;justify-content:center;align-items:center;gap:10px;height:56px;border-radius:14px;background:var(--ember);color:var(--on-ember);font:650 17px/1 var(--text);text-decoration:none;}.ds-btn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;}.ds-btn:hover{background:var(--ember-hover);}.ds-btn:active{transform:scale(.97);}.ds-btn:focus-visible{outline:2px solid var(--ink);outline-offset:3px;}"
+  },
+  {
    "name": "Ember Button",
    "kind": "button",
    "refersTo": "button-ember",
-   "description": "The one action: Download for the visitor's computer.",
-   "html": "<a class=\"b e\" href=\"#\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 4v11\"/><path d=\"m7 10 5 5 5-5\"/><path d=\"M5 20h14\"/></svg><span>Download for macOS</span></a>",
-   "css": ":host{--paper:#F2EFF6;--wash:#DAD2EC;--ink:#1F1714;--ink-2:#463C47;--line:rgb(31 23 20 / 0.18);--stroke:#1F1714;--ember:#EE5A24;--ember-hover:#F26A37;--on-ember:#1F1714;--raised:#FBFAFD;--out:cubic-bezier(0.16,1,0.3,1);font-family:'Hanken Grotesk',ui-sans-serif,system-ui,sans-serif;color:var(--ink);}.b{display:inline-flex;align-items:center;gap:10px;font:600 16px/1 'Hanken Grotesk',ui-sans-serif,sans-serif;border-radius:14px;text-decoration:none;transition:background-color 180ms var(--out),translate 220ms var(--out);} .b svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;} .e{height:56px;padding:0 24px 0 20px;font-size:17px;background:var(--ember);color:var(--on-ember);box-shadow:0 1px 0 rgb(255 255 255 / 0.3) inset,0 10px 24px -12px rgb(31 23 20 / 0.5);} .e:hover{background:var(--ember-hover);translate:0 -1px;}"
+   "description": "The one main action: Download. Its arrow drops into the tray on hover.",
+   "html": "<a class=\"ds-btn\" href=\"#\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path class=\"arr\" d=\"M12 4v11\"/><path class=\"arr\" d=\"m7 10 5 5 5-5\"/><path d=\"M5 20h14\"/></svg>Download for macOS</a>",
+   "css": ":host{--bg:#F4F6FA;--win:#FFFFFF;--surface:#EDF0F6;--raised:#FFFFFF;--bd:#E1E6EE;--bd-2:#CDD5E1;--ink:#171B24;--ink-2:#566078;--ember:#EE5A24;--ember-hover:#F26A37;--ember-ink:#B73A0B;--on-ember:#1F1714;--done:#177D4E;--out:cubic-bezier(0.16,1,0.3,1);--text:-apple-system,BlinkMacSystemFont,\"Segoe UI Variable Text\",\"Segoe UI\",\"Noto Sans\",Ubuntu,Cantarell,\"Helvetica Neue\",Arial,sans-serif;--display:\"Spectral\",Georgia,serif;--track:0.35;font:400 17px/1.55 var(--text);color:var(--ink);}.ds-btn{display:inline-flex;align-items:center;gap:10px;height:56px;padding:0 24px 0 20px;border-radius:14px;background:var(--ember);color:var(--on-ember);font:650 17px/1 var(--text);text-decoration:none;transition:transform 160ms var(--out);}.ds-btn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;overflow:visible;}.ds-btn:hover{background:var(--ember-hover);}.ds-btn:hover .arr{animation:ds-drop 620ms var(--out);}@keyframes ds-drop{38%{transform:translateY(6px);opacity:0}39%{transform:translateY(-9px);opacity:0}}.ds-btn:active{transform:scale(.97);}.ds-btn:focus-visible{outline:2px solid var(--ink);outline-offset:3px;}"
   },
   {
-   "name": "Ink Button",
+   "name": "Done Button",
    "kind": "button",
-   "refersTo": "button-ink",
-   "description": "The bar's Download.",
-   "html": "<a class=\"b i\" href=\"#\">Download</a>",
-   "css": ":host{--paper:#F2EFF6;--wash:#DAD2EC;--ink:#1F1714;--ink-2:#463C47;--line:rgb(31 23 20 / 0.18);--stroke:#1F1714;--ember:#EE5A24;--ember-hover:#F26A37;--on-ember:#1F1714;--raised:#FBFAFD;--out:cubic-bezier(0.16,1,0.3,1);font-family:'Hanken Grotesk',ui-sans-serif,system-ui,sans-serif;color:var(--ink);}.b{display:inline-flex;align-items:center;gap:10px;font:600 16px/1 'Hanken Grotesk',ui-sans-serif,sans-serif;border-radius:14px;text-decoration:none;transition:background-color 180ms var(--out),translate 220ms var(--out);} .b svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;} .i{height:40px;padding:0 16px;border-radius:11px;font-size:15px;background:var(--ink);color:var(--paper);}"
+   "refersTo": "button-done",
+   "description": "After a yes the button gives up its ember for ink.",
+   "html": "<a class=\"ds-btn\" href=\"#\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path class=\"arr\" d=\"M12 4v11\"/><path class=\"arr\" d=\"m7 10 5 5 5-5\"/><path d=\"M5 20h14\"/></svg>Download for macOS</a>",
+   "css": ":host{--bg:#F4F6FA;--win:#FFFFFF;--surface:#EDF0F6;--raised:#FFFFFF;--bd:#E1E6EE;--bd-2:#CDD5E1;--ink:#171B24;--ink-2:#566078;--ember:#EE5A24;--ember-hover:#F26A37;--ember-ink:#B73A0B;--on-ember:#1F1714;--done:#177D4E;--out:cubic-bezier(0.16,1,0.3,1);--text:-apple-system,BlinkMacSystemFont,\"Segoe UI Variable Text\",\"Segoe UI\",\"Noto Sans\",Ubuntu,Cantarell,\"Helvetica Neue\",Arial,sans-serif;--display:\"Spectral\",Georgia,serif;--track:0.35;font:400 17px/1.55 var(--text);color:var(--ink);}.ds-btn{display:inline-flex;align-items:center;gap:10px;height:56px;padding:0 24px 0 20px;border-radius:14px;background:var(--ink);color:var(--win);font:650 17px/1 var(--text);text-decoration:none;}.ds-btn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;}.ds-btn:hover{background:color-mix(in srgb,var(--ink) 86%,var(--win));}.ds-btn:active{transform:scale(.97);}.ds-btn:focus-visible{outline:2px solid var(--ink);outline-offset:3px;}"
   },
   {
-   "name": "Line Button",
-   "kind": "button",
-   "refersTo": "button-line",
-   "description": "One build in the downloads, its size beside it; the visitor's own has an ember ring.",
-   "html": "<a class=\"b l\" href=\"#\">AppImage <small>46 MB</small></a> <a class=\"b l y\" href=\"#\">Apple silicon <small>45 MB</small></a>",
-   "css": ":host{--paper:#F2EFF6;--wash:#DAD2EC;--ink:#1F1714;--ink-2:#463C47;--line:rgb(31 23 20 / 0.18);--stroke:#1F1714;--ember:#EE5A24;--ember-hover:#F26A37;--on-ember:#1F1714;--raised:#FBFAFD;--out:cubic-bezier(0.16,1,0.3,1);font-family:'Hanken Grotesk',ui-sans-serif,system-ui,sans-serif;color:var(--ink);}.b{display:inline-flex;align-items:center;gap:10px;font:600 16px/1 'Hanken Grotesk',ui-sans-serif,sans-serif;border-radius:14px;text-decoration:none;transition:background-color 180ms var(--out),translate 220ms var(--out);} .b svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;} .l{height:40px;padding:0 13px;border-radius:11px;font-size:15px;color:var(--ink);background:var(--raised);box-shadow:inset 0 0 0 1px var(--line);} .l small{font-size:13px;opacity:.72;font-variant-numeric:tabular-nums;} .y{box-shadow:inset 0 0 0 2px var(--ember);}"
+   "name": "Comparison Matrix",
+   "kind": "custom",
+   "refersTo": "matrix-trek-column",
+   "description": "At a glance: a real table of marks, each with its word and a note; Trek's column on the window tint.",
+   "html": "<table class=\"ds-mx\"><thead><tr><td></td><th class=\"t\">Trek</th><th>Orca</th></tr></thead><tbody><tr><th>Agents from several makers</th><td class=\"t\"><svg class=\"ds-mk ds-y\" viewBox=\"0 0 16 16\" aria-hidden=\"true\"><circle cx=\"8\" cy=\"8\" r=\"6.25\"/></svg><span class=\"w\">Yes</span><span class=\"n\">13 named, plus any ACP agent</span></td><td><svg class=\"ds-mk ds-y\" viewBox=\"0 0 16 16\" aria-hidden=\"true\"><circle cx=\"8\" cy=\"8\" r=\"6.25\"/></svg><span class=\"w\">Yes</span><span class=\"n\">34 named, any CLI agent</span></td></tr><tr><th>API-key and local models</th><td class=\"t\"><svg class=\"ds-mk ds-y\" viewBox=\"0 0 16 16\" aria-hidden=\"true\"><circle cx=\"8\" cy=\"8\" r=\"5.5\" class=\"o\"/><path d=\"M8 2.5a5.5 5.5 0 0 0 0 11z\"/></svg><span class=\"w\">Partly</span><span class=\"n\">Example note</span></td><td><svg class=\"ds-mk ds-n\" viewBox=\"0 0 16 16\" aria-hidden=\"true\"><path d=\"M4.5 8h7\" class=\"o\"/></svg><span class=\"w u\">Not stated</span><span class=\"n\">Local models not stated</span></td></tr><tr><th>Phone app</th><td class=\"t\"><svg class=\"ds-mk ds-y\" viewBox=\"0 0 16 16\" aria-hidden=\"true\"><circle cx=\"8\" cy=\"8\" r=\"6.25\"/></svg><span class=\"w\">Yes</span></td><td><svg class=\"ds-mk ds-n\" viewBox=\"0 0 16 16\" aria-hidden=\"true\"><circle cx=\"8\" cy=\"8\" r=\"5.5\" class=\"o\"/></svg><span class=\"w u\">No</span></td></tr></tbody></table>",
+   "css": ":host{--bg:#F4F6FA;--win:#FFFFFF;--surface:#EDF0F6;--raised:#FFFFFF;--bd:#E1E6EE;--bd-2:#CDD5E1;--ink:#171B24;--ink-2:#566078;--ember:#EE5A24;--ember-hover:#F26A37;--ember-ink:#B73A0B;--on-ember:#1F1714;--done:#177D4E;--out:cubic-bezier(0.16,1,0.3,1);--text:-apple-system,BlinkMacSystemFont,\"Segoe UI Variable Text\",\"Segoe UI\",\"Noto Sans\",Ubuntu,Cantarell,\"Helvetica Neue\",Arial,sans-serif;--display:\"Spectral\",Georgia,serif;--track:0.35;font:400 17px/1.55 var(--text);color:var(--ink);}.ds-mx{width:640px;max-width:100%;border-collapse:separate;border-spacing:0;font-size:15.5px;line-height:1.35;}.ds-mx th,.ds-mx td{padding:13px 18px 13px 0;text-align:left;vertical-align:top;border-bottom:1px solid var(--bd);}.ds-mx thead th,.ds-mx thead td{border-bottom-color:var(--ink);}.ds-mx thead th{font:650 17px/1.2 var(--text);letter-spacing:calc(-0.012em * var(--track));vertical-align:bottom;}.ds-mx tbody th{width:30%;font-weight:550;}.ds-mx tbody tr:last-child>*{border-bottom:0;}.ds-mx .t{background:var(--bg);padding-left:16px;}.ds-mx thead .t{border-radius:12px 12px 0 0;}.ds-mx tbody tr:last-child .t{border-radius:0 0 12px 12px;}.ds-mk{display:inline-block;width:16px;height:16px;margin-right:8px;vertical-align:-3px;fill:currentColor;}.ds-mk .o{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;}.ds-y{color:var(--ink);}.ds-n{color:var(--ink-2);}.w{font-weight:600;}.w.u{font-weight:500;color:var(--ink-2);}.n{display:block;margin:3px 0 0 24px;font-size:14.5px;color:var(--ink-2);}.ds-mx tbody tr:hover>*{border-bottom-color:var(--bd-2);}"
   },
   {
-   "name": "The Line and its Dot",
-   "kind": "illustration",
-   "description": "One 2.25px ink line with round 26px corners; its head is the ember dot with a paper ring, its words riding under it.",
-   "html": "<svg viewBox=\"0 0 360 120\" width=\"360\" height=\"120\"><path d=\"M0 40H270A26 26 0 0 1 296 66V90\" fill=\"none\" stroke=\"#1F1714\" stroke-width=\"2.25\" stroke-linecap=\"round\"/><circle cx=\"296\" cy=\"90\" r=\"8\" fill=\"#EE5A24\" stroke=\"#F2EFF6\" stroke-width=\"3\"/><text x=\"180\" y=\"118\" font-family=\"Hanken Grotesk\" font-weight=\"650\" font-size=\"13\" fill=\"#1F1714\">Run ./migrate?</text></svg>",
-   "css": ":host{--paper:#F2EFF6;--wash:#DAD2EC;--ink:#1F1714;--ink-2:#463C47;--line:rgb(31 23 20 / 0.18);--stroke:#1F1714;--ember:#EE5A24;--ember-hover:#F26A37;--on-ember:#1F1714;--raised:#FBFAFD;--out:cubic-bezier(0.16,1,0.3,1);font-family:'Hanken Grotesk',ui-sans-serif,system-ui,sans-serif;color:var(--ink);}"
+   "name": "Bar Chart",
+   "kind": "custom",
+   "refersTo": "bar-trek",
+   "description": "A small chart that is a real table; the bar is an SVG whose width attribute is a share of the cell. Trek in ink, others ink-2 at 42%.",
+   "html": "<figure class=\"ds-viz\"><figcaption><span class=\"t\">Memory at rest</span><span class=\"s\">Lower is lighter</span></figcaption><table class=\"ds-bars\"><tbody><tr class=\"trek\"><th>Trek 0.4.72</th><td><div class=\"c\"><svg class=\"bar\" width=\"5.21%\" height=\"14\" aria-hidden=\"true\"><rect width=\"100%\" height=\"100%\" rx=\"3\"/></svg><span class=\"v\">65 MB</span></div></td></tr><tr><th>Orca 1.4.222</th><td><div class=\"c\"><svg class=\"bar\" width=\"64%\" height=\"14\" aria-hidden=\"true\"><rect width=\"100%\" height=\"100%\" rx=\"3\"/></svg><span class=\"v\">798 MB</span></div></td></tr></tbody></table><p class=\"note\">Footprint summed over every process, 25 seconds after launch. One Mac, 27 to 29 November 2026.</p></figure>",
+   "css": ":host{--bg:#F4F6FA;--win:#FFFFFF;--surface:#EDF0F6;--raised:#FFFFFF;--bd:#E1E6EE;--bd-2:#CDD5E1;--ink:#171B24;--ink-2:#566078;--ember:#EE5A24;--ember-hover:#F26A37;--ember-ink:#B73A0B;--on-ember:#1F1714;--done:#177D4E;--out:cubic-bezier(0.16,1,0.3,1);--text:-apple-system,BlinkMacSystemFont,\"Segoe UI Variable Text\",\"Segoe UI\",\"Noto Sans\",Ubuntu,Cantarell,\"Helvetica Neue\",Arial,sans-serif;--display:\"Spectral\",Georgia,serif;--track:0.35;font:400 17px/1.55 var(--text);color:var(--ink);}.ds-viz{margin:0;width:420px;max-width:100%;}.ds-viz figcaption{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;padding-bottom:12px;border-bottom:1px solid var(--ink);}.t{font:650 19px/1.25 var(--text);letter-spacing:calc(-0.014em * var(--track));}.s{font-size:14px;color:var(--ink-2);}.ds-bars{width:100%;border-collapse:collapse;font-size:15px;line-height:1.3;}.ds-bars th,.ds-bars td{padding:9px 0;border-bottom:1px solid var(--bd);text-align:left;vertical-align:middle;}.ds-bars th{width:38%;padding-right:14px;font-weight:500;color:var(--ink-2);}.ds-bars tr.trek th{color:var(--ink);font-weight:650;}.c{display:flex;align-items:center;gap:10px;}.bar{flex:none;height:14px;fill:color-mix(in srgb,var(--ink-2) 42%,transparent);}.trek .bar{fill:var(--ink);}.v{font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap;}.note{margin:12px 0 0;font-size:13.5px;line-height:1.5;color:var(--ink-2);}"
   },
   {
-   "name": "Feature Row",
-   "kind": "list",
-   "description": "A group hanging off the line: its name and count, then its items run together with middots; a tag for what is Mac only, partial or a preview.",
-   "html": "<div class=\"r\"><h3>Native <span>8</span></h3><ul><li>A menu bar or tray icon</li><li>Updates itself, never mid-turn</li><li>Linux <em>Preview</em></li></ul></div>",
-   "css": ":host{--paper:#F2EFF6;--wash:#DAD2EC;--ink:#1F1714;--ink-2:#463C47;--line:rgb(31 23 20 / 0.18);--stroke:#1F1714;--ember:#EE5A24;--ember-hover:#F26A37;--on-ember:#1F1714;--raised:#FBFAFD;--out:cubic-bezier(0.16,1,0.3,1);font-family:'Hanken Grotesk',ui-sans-serif,system-ui,sans-serif;color:var(--ink);} .r{display:grid;grid-template-columns:200px 1fr;gap:12px 40px;padding:22px 0 28px;border-top:1px solid var(--line);} h3{margin:0;font:650 22px/1.2 'Bricolage Grotesque',sans-serif;letter-spacing:-0.02em;} h3 span{font:500 14px 'Hanken Grotesk',sans-serif;color:var(--ink-2);} ul{margin:0;padding:0;font-size:16.5px;line-height:1.75;} li{display:inline;} li+li::before{content:'·';margin:0 .6em;color:var(--ink-2);} em{font:600 12px/1.2 'Hanken Grotesk',sans-serif;font-style:normal;padding:2px 6px 3px;border-radius:5px;box-shadow:inset 0 0 0 1px var(--line);color:var(--ink-2);}"
-  },
-  {
-   "name": "Code",
-   "kind": "text",
-   "description": "Code in the reading pages (privacy, terms, the blog): JetBrains Mono, a faint ink wash, inline at 0.88em with tag corners, blocks at 13.5/1.6 on the 14 px radius.",
-   "html": "<div class=\"doc\"><p>Set <code>DO_NOT_TRACK</code> to turn it off.</p><pre><code>claude --resume</code></pre></div>",
-   "css": ".doc code{font-family:\"JetBrains Mono\",ui-monospace,monospace;font-size:.88em;font-weight:400;line-height:1;padding:2px 5px;border-radius:5px;background:color-mix(in srgb,var(--ink) 7%,transparent)}\n.doc pre{margin:0 0 18px;padding:14px 16px;overflow-x:auto;border-radius:14px;background:color-mix(in srgb,var(--ink) 6%,transparent);font-family:\"JetBrains Mono\",ui-monospace,monospace;font-size:13.5px;line-height:1.6;tab-size:2}\n.doc pre code{padding:0;border-radius:0;background:none;font:inherit}"
+   "name": "Pick Cards",
+   "kind": "card",
+   "refersTo": "pick-card-trek",
+   "description": "Pick the other app, then pick Trek: short lists with drawn check marks, the reasons folded in \"Why, with sources\".",
+   "html": "<div class=\"ds-picks\"><section class=\"p\"><h2>Pick Orca if you want</h2><ul><li>The longest list of agents: 34 named</li><li>SSH hosts and a cloud VM per workspace</li></ul><details><summary>Why, with sources</summary><p>Each reason links its source.</p></details></section><section class=\"p trek\"><h2>Pick Trek if you want</h2><ul><li>One window for every agent</li><li>65 MB at rest</li></ul><details><summary>Why, with sources</summary><p>Each reason links its source.</p></details></section></div>",
+   "css": ":host{--bg:#F4F6FA;--win:#FFFFFF;--surface:#EDF0F6;--raised:#FFFFFF;--bd:#E1E6EE;--bd-2:#CDD5E1;--ink:#171B24;--ink-2:#566078;--ember:#EE5A24;--ember-hover:#F26A37;--ember-ink:#B73A0B;--on-ember:#1F1714;--done:#177D4E;--out:cubic-bezier(0.16,1,0.3,1);--text:-apple-system,BlinkMacSystemFont,\"Segoe UI Variable Text\",\"Segoe UI\",\"Noto Sans\",Ubuntu,Cantarell,\"Helvetica Neue\",Arial,sans-serif;--display:\"Spectral\",Georgia,serif;--track:0.35;font:400 17px/1.55 var(--text);color:var(--ink);}.ds-picks{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:16px;width:720px;max-width:100%;}.p{display:flex;flex-direction:column;padding:24px 26px 22px;border-radius:16px;background:var(--bg);box-shadow:inset 0 0 0 1px var(--bd-2);}.p.trek{background:var(--win);box-shadow:inset 0 0 0 1.5px var(--ink);}.p h2{margin:0 0 16px;font:660 26px/1.1 var(--text);letter-spacing:calc(-0.024em * var(--track));}.p ul{display:grid;gap:10px;margin:0;padding:0;list-style:none;font-size:17px;line-height:1.4;}.p li{position:relative;padding-left:28px;font-weight:500;}.p li::before{content:'';position:absolute;left:2px;top:.42em;width:14px;height:8px;border:solid var(--ink);border-width:0 0 2px 2px;transform:rotate(-45deg);}.p details{margin-top:auto;padding-top:18px;}.p summary{padding:14px 0 4px;border-top:1px solid var(--bd-2);font-size:15px;font-weight:600;color:var(--ink-2);cursor:pointer;}.p summary:hover{color:var(--ink);}.p summary:focus-visible{outline:2px solid var(--ink);outline-offset:3px;}.p details p{font-size:16px;color:var(--ink-2);}"
   }
  ],
  "narrative": {
-  "northStar": "One line",
-  "overview": "Every agent, one trail, drawn as one ink line that runs the whole page. The first screen stands in\na field of characters, the agents' own output running in rows, that thins out to nothing at the\ndesk; there the one line takes over. It is the desk under Trek's window, turns down the right edge,\nbecomes the ground the two phones stand on, runs down the left edge past everything Trek does,\ncloses round \"your computer and phone\", and stops at the Download button, over the same field of\ncharacters lying still. The ember dot at the line's head is the thread that needs you: it carries\n\"Run ./migrate?\" from the desk to the phone, where its Allow is tapped, and rests at Download. The\nline is drawn exactly to the dot as the page scrolls, never past it; scrolled to the end, the line\nis whole.\n\nThe world is paper and ink: a pale lilac paper by day, a deep violet-black at night, a 512 px paper\ntooth over both, one ink weight for the line and the drawings, and ember for the one thing that\nneeds you. Type is two grotesques, upright, and a monospace face for the field and for code in the reading pages.",
+  "northStar": "Ask",
+  "overview": "The page is a Trek thread. The visitor's questions are the prompts, chat bubbles on the right; each answer is a big Spectral headline under its bubble, with a real capture of the app. A sidebar lists the questions as Trek's sidebar lists threads. Above them sits the Inbox with one item: \"Download Trek, Waiting on you\". Once the visitor says yes, its dot turns green and the count goes to 0.\n\nThe world is Trek's own window, Paper by day and Night after dark. Spectral, the serif the app ships for reading, carries the display lines; the system's own face carries everything else. Ember is kept for the one thing that waits on the visitor. A comparison is drawn in ink before it is told: a matrix of marks, small bar charts and two pick cards, every number from a cited source.",
   "keyCharacteristics": [
-   "One line, one dot, one ember. Ember is the dot, the main button, the caret in the field, and the",
-   "The character field is text, not a picture: rows built once and slid by CSS transforms. A click",
-   "Drawings are ink lines on the page's paper (faces filled with it, so what is behind stays",
-   "The product is shown alive: Trek's window redrawn so it can act (and saying so), and real iPhone",
+   "One thing waits on you, and only it is ember: the waiting card, its button and the sidebar's waiting row.",
+   "Every picture is a real capture of the app, Paper and Night, shown large and sharp.",
+   "The answers are the page's headings, so its headings are its largest type; the questions and answers are also its FAQ markup.",
+   "A comparison is drawn before it is told: marks, small bars and pick cards, each a real table or list.",
    "Every colour is defined for Paper and Night, following the system.",
-   "Reads whole with Reduce Motion on: the field and drawings stand still, the line is drawn whole"
+   "Reads whole without script and with Reduce Motion on."
   ],
-  "rules": [],
+  "rules": [
+   {
+    "name": "The One Waiting Thing Rule",
+    "body": "Ember marks only what waits on the visitor, and a yes clears it everywhere at once.",
+    "section": "colors"
+   },
+   {
+    "name": "The Ink Chart Rule",
+    "body": "Marks and bars are ink and ink-2 only. Never ember, since nothing in a chart waits on the visitor, and never green, since nothing in it is done.",
+    "section": "colors"
+   },
+   {
+    "name": "The 28 Pixel Rule",
+    "body": "Spectral is set at 28 px and up only, at 700 in lining figures; every smaller heading is the system's text face.",
+    "section": "typography"
+   },
+   {
+    "name": "The Answer Is the Heading Rule",
+    "body": "The question bubble is a paragraph and the answer under it is the heading. Only \"Show me.\", with no answer after it, keeps its bubble as an h2.",
+    "section": "typography"
+   },
+   {
+    "name": "The Shape and Word Rule",
+    "body": "A mark is a shape (filled, half, ring, dash) and a word as well as a tone, so it reads without colour and to a screen reader.",
+    "section": "components"
+   },
+   {
+    "name": "The Cited Number Rule",
+    "body": "Every number in a chart comes from a cited source, named under the chart with where and when it was measured. None is invented.",
+    "section": "components"
+   }
+  ],
   "dos": [
-   "Keep the line drawn exactly to the dot, and whole at the end of the page.",
-   "Keep every claim true for the latest release; tag what is Mac only, partial or a preview.",
-   "Run `python3 script/site/stamp.py site` after any change under `site/`.",
-   "Keep all styling in the stylesheets and all script in files: the CSP forbids inline styles and scripts. Script may set custom properties through the CSSOM."
+   "Do keep ember for what waits on the visitor, and let a yes clear it everywhere at once.",
+   "Do keep every claim true for the latest release; tag what is Mac only, partial or a preview.",
+   "Do draw a comparison before telling it: the matrix, then the numbers, then the picks, with every fact in words and its source one click away.",
+   "Do make every chart and matrix a real table or list, and give every mark a word as well as a shape.",
+   "Do take every number from a cited source, and say on the chart where and when it was measured.",
+   "Do build with python3 script/site/ask/build.py, then run python3 script/site/stamp.py site after any change under site/.",
+   "Do keep all styling in the stylesheets and all script in files: the CSP forbids inline styles and scripts. Script may set custom properties through the CSSOM."
   ],
   "donts": [
    "Don't draw anything outdoors (hills, trails, mountains), and don't use the mark as scenery.",
-   "Don't let a line leave the privacy box or stop short of a joint.",
-   "Don't load type, script or pictures from another domain; the only request elsewhere is GitHub's release API, for the download.",
+   "Don't put a pill or label above a headline, or a second colour inside one.",
+   "Don't set Spectral under 28 px, or the text face in a display heading.",
+   "Don't make a question bubble a heading when an answer follows it.",
+   "Don't colour a mark or a bar ember or green, or tell a mark only by its colour.",
+   "Don't show a picture of the app that isn't a real capture.",
+   "Don't load type, script or pictures from another domain; the only request elsewhere is the release API, for the download.",
    "Don't add trackers, analytics or cookies."
   ]
  }

@@ -1,6 +1,6 @@
 ---
 name: trekdesktop.com
-description: "Trek's website, \"Ask\": the page is a Trek thread. The visitor's questions are the prompts, the answers are big headlines with real captures of the app, and the download is the one Inbox item waiting on the visitor."
+description: "Trek's website, \"Ask\": the page is a Trek thread. The visitor's questions are the prompts, the answers are big serif headlines with real captures of the app, and the download is the one Inbox item waiting on the visitor."
 colors:
   bg: "#F4F6FA"
   win: "#FFFFFF"
@@ -34,41 +34,76 @@ colors:
   shade-night: "#000000"
 typography:
   answer:
-    fontFamily: "Bricolage Grotesque, ui-sans-serif, system-ui, sans-serif"
-    fontSize: "clamp(40px, calc((100cqw - 468px - 3.4vw) / 6.45), 80px)"
+    fontFamily: "Spectral, Georgia, serif"
+    fontSize: "clamp(40px, calc((100cqw - 468px - 3.4vw) / 7.24), 80px)"
     fontWeight: 700
     lineHeight: 0.97
-    letterSpacing: "-0.032em"
+    letterSpacing: "-0.0112em"
+    fontFeature: "lnum"
   closing:
-    fontFamily: "Bricolage Grotesque, ui-sans-serif, system-ui, sans-serif"
-    fontSize: "clamp(44px, calc((100cqw - 500px - 5vw) / 5.3), 112px)"
+    fontFamily: "Spectral, Georgia, serif"
+    fontSize: "clamp(44px, calc((100cqw - 500px - 5vw) / 5.71), 112px)"
     fontWeight: 700
     lineHeight: 0.96
-    letterSpacing: "-0.032em"
+    letterSpacing: "-0.0112em"
+    fontFeature: "lnum"
   doc-title:
-    fontFamily: "Bricolage Grotesque, ui-sans-serif, system-ui, sans-serif"
+    fontFamily: "Spectral, Georgia, serif"
     fontSize: "clamp(44px, 6.2vw, 96px)"
     fontWeight: 700
     lineHeight: 0.96
-    letterSpacing: "-0.032em"
+    letterSpacing: "-0.0112em"
+    fontFeature: "lnum"
   headline:
-    fontFamily: "Bricolage Grotesque, ui-sans-serif, system-ui, sans-serif"
+    fontFamily: "Spectral, Georgia, serif"
     fontSize: "clamp(30px, 3.3vw, 48px)"
-    fontWeight: 680
+    fontWeight: 700
     lineHeight: 1.03
-    letterSpacing: "-0.032em"
+    letterSpacing: "-0.0112em"
+    fontFeature: "lnum"
+  section-title:
+    fontFamily: "Spectral, Georgia, serif"
+    fontSize: "clamp(28px, 3vw, 42px)"
+    fontWeight: 700
+    lineHeight: 1.05
+    letterSpacing: "-0.0105em"
+    fontFeature: "lnum"
   title:
-    fontFamily: "Bricolage Grotesque, ui-sans-serif, system-ui, sans-serif"
+    fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", "Noto Sans", Ubuntu, Cantarell, "Helvetica Neue", Arial, sans-serif'
     fontSize: "21px"
     fontWeight: 640
     lineHeight: 1.2
-    letterSpacing: "-0.02em"
+    letterSpacing: "-0.007em"
+  pick-title:
+    fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", "Noto Sans", Ubuntu, Cantarell, "Helvetica Neue", Arial, sans-serif'
+    fontSize: "clamp(23px, 2.2vw, 30px)"
+    fontWeight: 660
+    lineHeight: 1.1
+    letterSpacing: "-0.0084em"
   card-title:
-    fontFamily: "Bricolage Grotesque, ui-sans-serif, system-ui, sans-serif"
+    fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", "Noto Sans", Ubuntu, Cantarell, "Helvetica Neue", Arial, sans-serif'
     fontSize: "19px"
     fontWeight: 660
     lineHeight: 1.2
-    letterSpacing: "-0.02em"
+    letterSpacing: "-0.007em"
+  chart-title:
+    fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", "Noto Sans", Ubuntu, Cantarell, "Helvetica Neue", Arial, sans-serif'
+    fontSize: "19px"
+    fontWeight: 650
+    lineHeight: 1.25
+    letterSpacing: "-0.0049em"
+  matrix-head:
+    fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", "Noto Sans", Ubuntu, Cantarell, "Helvetica Neue", Arial, sans-serif'
+    fontSize: "17px"
+    fontWeight: 650
+    lineHeight: 1.2
+    letterSpacing: "-0.0042em"
+  figure:
+    fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", "Noto Sans", Ubuntu, Cantarell, "Helvetica Neue", Arial, sans-serif'
+    fontSize: "15px"
+    fontWeight: 600
+    lineHeight: 1.3
+    fontFeature: "tnum"
   wordmark:
     fontFamily: "Bricolage Grotesque, ui-sans-serif, system-ui, sans-serif"
     fontSize: "26px"
@@ -76,22 +111,22 @@ typography:
     lineHeight: 1
     letterSpacing: "-0.035em"
   question:
-    fontFamily: "Hanken Grotesk, ui-sans-serif, system-ui, sans-serif"
+    fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", "Noto Sans", Ubuntu, Cantarell, "Helvetica Neue", Arial, sans-serif'
     fontSize: "clamp(16.5px, 1.3vw, 19px)"
     fontWeight: 500
     lineHeight: 1.4
   lede:
-    fontFamily: "Hanken Grotesk, ui-sans-serif, system-ui, sans-serif"
+    fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", "Noto Sans", Ubuntu, Cantarell, "Helvetica Neue", Arial, sans-serif'
     fontSize: "clamp(17.5px, 1.45vw, 20.5px)"
     fontWeight: 400
     lineHeight: 1.55
   body:
-    fontFamily: "Hanken Grotesk, ui-sans-serif, system-ui, sans-serif"
+    fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", "Noto Sans", Ubuntu, Cantarell, "Helvetica Neue", Arial, sans-serif'
     fontSize: "17px"
     fontWeight: 400
     lineHeight: 1.55
   sidebar:
-    fontFamily: "Hanken Grotesk, ui-sans-serif, system-ui, sans-serif"
+    fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", "Noto Sans", Ubuntu, Cantarell, "Helvetica Neue", Arial, sans-serif'
     fontSize: "14.5px"
     fontWeight: 450
     lineHeight: 1.35
@@ -106,6 +141,7 @@ rounded:
   key: "10px"
   crop: "12px"
   button: "14px"
+  column: "12px"
   card: "16px"
   bubble: "18px 18px 6px 18px"
 spacing:
@@ -139,6 +175,36 @@ components:
     backgroundColor: "{colors.bg}"
     textColor: "{colors.ink}"
     rounded: "{rounded.key}"
+  matrix-trek-column:
+    backgroundColor: "{colors.bg}"
+    textColor: "{colors.ink}"
+    typography: "{typography.matrix-head}"
+    rounded: "{rounded.column}"
+  mark:
+    textColor: "{colors.ink}"
+    size: "16px"
+  bar-trek:
+    backgroundColor: "{colors.ink}"
+    textColor: "{colors.ink}"
+    typography: "{typography.figure}"
+    height: "14px"
+  bar-other:
+    backgroundColor: "{colors.ink-2}"
+    textColor: "{colors.ink}"
+    typography: "{typography.figure}"
+    height: "14px"
+  pick-card:
+    backgroundColor: "{colors.bg}"
+    textColor: "{colors.ink}"
+    typography: "{typography.pick-title}"
+    rounded: "{rounded.card}"
+    padding: "24px 26px 22px"
+  pick-card-trek:
+    backgroundColor: "{colors.win}"
+    textColor: "{colors.ink}"
+    typography: "{typography.pick-title}"
+    rounded: "{rounded.card}"
+    padding: "24px 26px 22px"
 ---
 
 # Design System: trekdesktop.com
@@ -168,15 +234,17 @@ kept for the one thing that waits on the visitor.
   waiting row.
 - Every picture is a real capture of the app, Paper and Night, shown large and sharp. Staged
   threads are said to be staged.
-- The questions are the page's headings and its FAQ markup, so what search engines read is what
-  visitors read.
+- The answers are the page's headings, so its headings are its largest type. The questions and
+  answers are also its FAQ markup, so what search engines read is what visitors read.
+- A comparison is drawn before it is told: marks, small bars and two pick cards, each a real table
+  or list, every number from a cited source.
 - Every colour is defined for Paper and Night, following the system.
 - Reads whole without script and with Reduce Motion on.
 
 ## Colors
 
-`win` is the thread, the page itself; `bg` is the sidebar, the closing band and the compare pages'
-pick cards; `surface` is the visitor's bubble and the one tinted section ("Where does my code
+`win` is the thread, the page itself, and the Trek pick card; `bg` is the sidebar, the closing band,
+the other app's pick card and Trek's column in a matrix; `surface` is the visitor's bubble and the one tinted section ("Where does my code
 go?"), where the bubble takes `win` instead. `raised` is the selected key's plate. `bd` and `bd-2`
 are hairlines and the captures' edges. `ink` is headlines and text; `ink-2` is text under them,
 labels, captions and the sidebar's questions. Shadows are drawn from `shade`.
@@ -188,15 +256,29 @@ and what is chosen: the text selection, and the ring that nudges the waiting thr
 explorable window. Green (`done`) marks done: after a yes, the card's and the row's dot and words
 turn `done`, and the button gives up its ember for `ink`. Nothing else is ember, orange or amber.
 
+The comparisons are drawn in ink alone. A mark is `ink` for yes and partly, `ink-2` for no and not
+stated. Trek's bar is `ink`, the others `ink-2` at 42%. Never ember there, since nothing in a chart
+waits on the visitor, and never green, since nothing in it is done.
+
 Night uses the `-night` values. Text is 4.5:1 or better against its ground in both.
 
 ## Typography
 
-Bricolage Grotesque for the answers, headlines, card and section titles and the wordmark, at 640
-to 700 and never light; Hanken Grotesk for the questions, the text and the sidebar; JetBrains Mono
-for commands. The first answer is always its three lines and the closing line its two, each sized
-from the room its column has beside the card. No italics, no bold lead-ins, no two-tone headlines,
-no pill or label above a headline, no colon or semicolon in display copy.
+Three faces, each with one job. Spectral (Production Type, OFL, the serif the Trek app ships for
+reading) is the display face, at 28 px and up only: the first answer, the closing line, page
+titles, the section answers and section headings. Only its 600 and 700 files ship, and the
+headings are set at 700, upright, in lining figures. Everything else is the system's own face, as
+the app is a native app: SF on a Mac, Segoe UI on Windows, a named face on Linux (`--text`). Every
+heading under 28 px is set in it: h3s, card titles, table and matrix heads, chart titles, pick
+card titles and "Sources". Bricolage Grotesque is kept for the lowercase "trek" wordmark alone
+(`--mark`). JetBrains Mono is for commands.
+
+Display tracking is the old grotesque's values times `--track` (0.35), so a Spectral line keeps
+the same rhythm with less squeeze. The first answer is always its three lines and the closing line
+its two. Each is sized from the room its column has beside the card, divided by `--answer-w`
+(7.24) or `--close-w` (5.71), the width in ems of its widest line in Spectral. Numbers in charts
+use tabular figures. No italics, no bold lead-ins, no two-tone headlines, no pill or label above a
+headline, no colon or semicolon in display copy.
 
 ## Layout
 
@@ -215,8 +297,10 @@ size its words can be read at and scrolls sideways, its right edge fading.
 ## Components
 
 ### The question
-A bubble on the right, `surface` on `win`, corners 18 px with the bottom right at 6 px, Hanken
-Grotesk 500. It is the section's heading (`h1` for the first, `h2` after).
+A bubble on the right, `surface` on `win`, corners 18 px with the bottom right at 6 px, the text
+face at 500. It is a paragraph. The answer under it is the heading: `h1.answer` in the first
+screen, `h2.say` in each section. The one exception is "Show me.", whose bubble is still an `h2`,
+since no answer follows it.
 
 ### The sidebar
 The wordmark, then "Inbox 1" with its one row, then "Questions" with a link to each answer. A
@@ -256,11 +340,43 @@ card goes under the line when the band is under 900 px. The footer under them: t
 links and the licence.
 
 ### The compare pages
-A question in a bubble, a large title (`doc-title`), an intro, the explorable window, then the
-sections as a document: two that belong together side by side (the shorter one stays in view),
-the two pick cards on `bg`, one table that becomes named rows on a phone, a FAQ of rows that
-open, and the sources. The other compare pages are listed at the end. Their words live in
-`script/site/ask/content/*.md`.
+A question in a bubble, a large title (`doc-title`), an intro, then the comparison drawn before it
+is told: "At a glance" (a matrix), "In numbers" (bar charts), the two pick cards, the explorable
+window, and then the words: two sections that belong together side by side (the shorter one stays
+in view), a FAQ of rows that open, and the sources. The other compare pages are listed at the end.
+Their words live in `script/site/ask/content/*.md`, their facts and numbers in
+`script/site/ask/compare_data.json`, drawn by `script/site/ask/viz.py`.
+
+The /compare/ hub has one matrix of eleven apps (dots only, each column's name a link to its page),
+memory and agent-count charts across the apps, and "Trek's own" charts: launch time, and memory
+with 10 Claude Code threads at rest. /worktrees/ has its own matrix and three pick cards. Every
+number comes from a cited source (the benchmark branch, `docs/PERFORMANCE.md`, a pull request, a
+README). None is invented.
+
+### The matrix
+A real table, one row per question and one column per app, Trek's first. Each cell is a mark, its
+word for a reader ("Yes", "Partly", "No", "Not stated") and a short note. Heads in the text face
+(`matrix-head`) over an `ink` rule, rows on `bd` hairlines. Trek's column sits on `bg`, its top
+and bottom corners 12 px. The full table of facts with sources is folded beneath it in a `details`,
+"Every fact in words, with its source". On a phone a row becomes its label across the width with
+one cell per app under it. The hub's matrix scrolls sideways instead, its row names sticky.
+
+### The mark
+A 16 px shape, so it reads without colour: a filled dot for yes, a half dot for partly, a ring for
+no, a dash for not stated or up to the agent. Yes and partly in `ink`, no and not stated in
+`ink-2`. A key under the matrix names all four.
+
+### The bar chart
+A small chart that is a real table: the row's name, then its bar with the value at its end. The bar
+is an SVG whose width attribute is a share of the cell, since the CSP allows no inline style. 14 px
+tall, corners 3. Trek's row is `ink` and its name bold; the others `ink-2` at 42%. Values in
+tabular figures. A title (`chart-title`) and what the number means over an `ink` rule, then a note
+under it with its sources. Charts sit side by side, at least 340 px each.
+
+### The pick cards
+Two cards side by side: "Pick <other> if you want" on `bg` with a `bd-2` edge, then "Pick Trek if
+you want" on `win` with a 1.5 px `ink` edge. Corners 16 px. Each is a short list with check marks
+drawn in `ink`, and the reasons with their sources folded in "Why, with sources" at its foot.
 
 ### Buttons
 The ember button (56 px, corners 14) is the one main action, and after a yes it turns `ink`.
@@ -268,7 +384,7 @@ Keys are 38 to 40 px with corners 10; copy buttons 30 px with corners 8. Hover o
 is a hover.
 
 ### Text sizes
-Body text is 17 to 20.5 px. The smallest words are the tags that mark what is Mac only, not on
+Body text is 17 to 20.5 px. Chart notes are 13.5 px, matrix notes 14.5. The smallest words are the tags that mark what is Mac only, not on
 Linux, partial or a preview, at 11.5 px, and the keys' names on a phone, at 12.5 px. The captures' own text is
 the app's, at its real size.
 
@@ -298,6 +414,10 @@ page reads the same and every download link goes to the latest release.
 - Keep every claim true for the latest release; tag what is Mac only, partial or a preview.
 - Build with `python3 script/site/ask/build.py`, then run `python3 script/site/stamp.py site`
   after any change under `site/`.
+- Draw a comparison before telling it: the matrix, then the numbers, then the picks, with every fact
+  in words and its source one click away.
+- Make every chart and matrix a real table or list, and give every mark a word as well as a shape.
+- Take every number from a cited source, and say on the chart where and when it was measured.
 - Keep all styling in the stylesheets and all script in files: the CSP forbids inline styles and
   scripts. Script may set custom properties through the CSSOM.
 
@@ -305,6 +425,9 @@ page reads the same and every download link goes to the latest release.
 - Don't draw anything outdoors (hills, trails, mountains), and don't use the mark as scenery: it
   is in the sidebar and the footer only.
 - Don't put a pill or label above a headline, or a second colour inside one.
+- Don't set Spectral under 28 px, or the text face in a display heading.
+- Don't make a question bubble a heading when an answer follows it.
+- Don't colour a mark or a bar ember or green, or tell a mark only by its colour.
 - Don't show a picture of the app that isn't a real capture.
 - Don't load type, script or pictures from another domain; the only request elsewhere is the
   release API, for the download.
