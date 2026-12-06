@@ -1043,7 +1043,10 @@ impl IntegrationsSheet {
             ),
             None => (None, None),
         };
-        let address_host = host(entry.url);
+        let address_host = match entry.runs_here() {
+            true => "On this computer".to_string(),
+            false => host(entry.url),
+        };
         let store = crate::words::words().your_credential_store;
         let how = match entry.access {
             Access::SignIn => format!(
