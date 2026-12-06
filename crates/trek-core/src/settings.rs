@@ -1901,6 +1901,11 @@ pub mod secrets {
     use crate::keychain::{self, Lookup};
 
     pub fn set_api_key(provider: &str, key: &str) -> anyhow::Result<()> {
+        // An API key stays with the build that saved it, never in the store every build reads.
+        anyhow::ensure!(
+            !keychain::follows_builds(provider),
+            "{provider} isn't a provider's name"
+        );
         keychain::write(provider, key)?;
         crate::session_secrets::remember(&format!("{provider} API key"), key);
         Ok(())
