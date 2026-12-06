@@ -542,7 +542,7 @@ fn the_sheet_searches_every_integration() {
         trek.render(cx);
         assert!(trek.visible(cx, "mkt-card-postgres"));
         assert!(trek.visible(cx, "mkt-card-neon"));
-        trek.press_live(cx, "cmd-a");
+        trek.press_live(cx, "secondary-a");
         trek.type_live(cx, "devtools");
         trek.render(cx);
         assert!(trek.visible(cx, "mkt-card-chromedevtools"));
