@@ -412,23 +412,23 @@ Facts about the other three come from their own docs, checked on 5 December 2026
 
 Trek | Conductor | Pane | claude --worktree
 
-A desktop app | Yes Desktop app | Yes Desktop app | Yes Desktop app | No A Claude Code flag
+A desktop app | Yes. Desktop app | Yes. Desktop app | Yes. Desktop app | No. A Claude Code flag
 
-Windows | Yes Windows 11 x64 | No macOS, and paid cloud | Yes Windows | Yes Wherever Claude Code runs
+Windows | Yes. Windows 11 x64 | No. macOS, and paid cloud | Yes. Windows | Yes. Wherever Claude Code runs
 
-Linux | Partly Preview | No macOS, and paid cloud | Yes Linux | Yes Wherever Claude Code runs
+Linux | Partly. Preview | No. macOS, and paid cloud | Yes. Linux | Yes. Wherever Claude Code runs
 
-Agents from several makers | Yes Plus API-key and local models | Yes Six harnesses | Yes Claude Code, Codex, other CLIs | No Claude Code only
+Agents from several makers | Yes. Plus API-key and local models | Yes. Six harnesses | Yes. Claude Code, Codex, other CLIs | No. Claude Code only
 
-Copies .env into the worktree | Yes .env and .env.local by default | Yes .worktreeinclude, else .env* | Yes .env*, node_modules too | Partly Names in .worktreeinclude
+Copies .env into the worktree | Yes. .env and .env.local by default | Yes. .worktreeinclude, else .env* | Yes. .env*, node_modules too | Partly. Names in .worktreeinclude
 
-Runs a setup script | No Use an Action or a hook | Yes Plus an archive script | Yes Reads conductor.json too | No A WorktreeCreate hook instead
+Runs a setup script | No. Use an Action or a hook | Yes. Plus an archive script | Yes. Reads conductor.json too | No. A WorktreeCreate hook instead
 
-Its own ports per worktree | No | Yes 10 from CONDUCTOR_PORT | Yes 10 from PANE_PORT | No
+Its own ports per worktree | No | Yes. 10 from CONDUCTOR_PORT | Yes. 10 from PANE_PORT | No
 
-Cleanup keeps uncommitted work | Yes Asks first, with the counts | Yes Archive saves it; History restores | No Archive removes uncommitted changes | Partly Asks when it has changes
+Cleanup keeps uncommitted work | Yes. Asks first, with the counts | Yes. Archive saves it; History restores | No. Archive removes uncommitted changes | Partly. Asks when it has changes
 
-Open source | Yes Apache-2.0, free | No Proprietary, free today | Yes AGPL-3.0 with an attribution term | No Part of Claude Code
+Open source | Yes. Apache-2.0, free | No. Proprietary, free today | Yes. AGPL-3.0 with an attribution term | No. Part of Claude Code
 
 - Yes
 
@@ -1209,31 +1209,31 @@ Checked on 4 December 2026
 
 Trek | [Claude desktop](https://trekdesktop.com/compare/claude-code/) | [Codex app](https://trekdesktop.com/compare/codex-app/) | [Conductor](https://trekdesktop.com/compare/conductor/) | [Paradev](https://trekdesktop.com/compare/superset/) | [Nimbalyst](https://trekdesktop.com/compare/nimbalyst/) | [T3 Code](https://trekdesktop.com/compare/t3-code/) | [Orca](https://trekdesktop.com/compare/orca/) | [cmux](https://trekdesktop.com/compare/cmux-tmux/) | [tmux](https://trekdesktop.com/compare/cmux-tmux/) | [Vibe Kanban](https://trekdesktop.com/compare/vibe-kanban/)
 
-Agents from several makers |  |  |  |  |  |  |  |  |  |  |
+Agents from several makers | Yes. 14 named, plus any ACP agent | No. Claude sessions only | No. Codex only | Yes. Six harnesses | Yes. 22 built in | Yes. 8, five of them in alpha | Yes. 10 named, plus ACP | Yes. 34 named, any CLI agent | Yes. Any terminal agent | Yes. Any terminal program | Yes. 10 named, plus ACP
 
-API-key and local models |  |  |  |  |  |  |  |  |  |  |
+API-key and local models | Yes. 8 API providers, Ollama and LM Studio | Partly. Bedrock, Foundry or a gateway | Partly. OpenAI key or Bedrock | No. Only inside its harnesses | Partly. API keys; local not stated | Partly. Not as coding agents, but its alpha OpenCode agent can | Partly. API keys, not local | Not stated. Local models not stated | Up to the agent | Up to the agent | No. CLI agents only
 
-Open source |  |  |  |  |  |  |  |  |  |  |
+Open source | Yes. Apache-2.0 | No. All rights reserved | Partly. The CLI is, the app isn’t | No. Proprietary | Yes. MIT since November | Yes. MIT | Yes. MIT | Yes. MIT | Yes. GPL-3.0; server parts BUSL | Yes. ISC | Yes. Apache-2.0
 
-Windows |  |  |  |  |  |  |  |  |  |  |
+Windows | Yes. Windows 11 x64 | Yes. Windows 10 or later | Yes. From the Microsoft Store | No. macOS only | No. Planned, no date | Yes. Windows | Yes. Windows 10 and 11 | Yes. Including ARM64 | No. Waitlist | Not stated | Yes. Windows
 
-Linux |  |  |  |  |  |  |  |  |  |  |
+Linux | Partly. Preview | Partly. Beta | Partly. Preview | No. macOS only | Partly. Experimental AppImage | Yes. Linux | Yes. Linux | Yes. AppImage, .deb, .rpm | No. Waitlist | Yes. And the BSDs | Yes. Linux
 
-Free to use |  |  |  |  |  |  |  |  |  |  |
+Free to use | Yes. No paid plan | No. Pro from $20 a month | Yes. In ChatGPT Free | Yes. Cloud on paid plans | Yes. One user, local | Yes. Free for individuals | Yes. Free | Yes. Free | Yes. Cloud from $15 a month | Yes. Free | Yes. Paid plans ended
 
-A worktree per task |  |  |  |  |  |  |  |  |  |  |
+A worktree per task | Yes. Per thread, when you choose | Yes. A switch per session | Yes. With setup scripts | Yes. Every workspace | Yes. Every task, by default | Yes. Optional, in Developer Mode | Yes. Checkout or new worktree | Yes. Every task | Partly. A command you write | Up to the agent | Yes. Every workspace
 
-Line comments to the agent |  |  |  |  |  |  |  |  |  |  |
+Line comments to the agent | Yes. On each turn’s diff | Yes. Line comments to Claude | Yes. Line comments | Yes. Line comments | Partly. From a pull request’s Code tab | Not stated. Keep or revert each change | Yes. Line comments | Yes. Line comments | Yes. Line comments | Up to the agent | Yes. Line comments
 
-Undo a turn, files too |  |  |  |  |  |  |  |  |  |  |
+Undo a turn, files too | Yes. Any turn, in a git repo | Not stated. The CLI has /rewind | Partly. Reverts the current diff | Yes. Checkpoints per turn | Partly. In its experimental chat | Partly. Per change, not per turn | Partly. Files only in unshared worktrees | Partly. Rewind; files not stated | Up to the agent | Up to the agent | Partly. Edits branch the chat
 
-Pull requests and checks |  |  |  |  |  |  |  |  |  |  |
+Pull requests and checks | Yes. A card follows its checks | Yes. CI checks, merge when ready | Yes. Fix button for failed checks | Yes. A Checks tab | Yes. Merge queue and stacks | Partly. Reviews and merges | Yes. Six git hosts | Yes. Fix broken checks | Partly. Shows its status | Up to the agent | Yes. Through the GitHub CLI
 
-One list of what waits on you |  |  |  |  |  |  |  |  |  |  |
+One list of what waits on you | Yes. Each row says what it needs | Partly. Agent view sorts by need | Yes. An Activity view | Partly. A needs-input state | Partly. Some agents send no signal | Yes. An Awaiting input group | Partly. Back to the top of Active | Partly. An experimental view | Partly. Rings and unread badges | Partly. Highlights on activity | Partly. A raised hand per workspace
 
-A browser the agent drives |  |  |  |  |  |  |  |  |  |  |
+A browser the agent drives | Yes. Agents drive it | Yes. A pane Claude drives | Yes. Through computer use | Not stated. It has browser tabs | Yes. With Design Mode | Yes. Chromium, agents drive it | Yes. Agents drive it | Yes. One per worktree | Yes. Agents drive it | No. No browser | Not stated. It has a preview
 
-Runs with your computer off |  |  |  |  |  |  |  |  |  |  |
+Runs with your computer off | No. Your own computers only | Yes. Cloud sessions | Yes. Cloud tasks | Yes. Paid cloud workspaces | Yes. On paid plans | Not stated | Partly. On a server you run | Yes. A cloud VM on your account | Yes. Paid cloud machines | Partly. On a server, over SSH | Partly. On a server you run
 
 - Yes
 
@@ -1265,7 +1265,7 @@ Memory as Activity Monitor counts it (footprint), summed over every process the 
 
 Coding agents each app names
 
-Trek | 13 + ACP
+Trek | 14 + ACP
 
 Orca | 34
 
@@ -1283,7 +1283,7 @@ Claude desktop | 1
 
 Codex app | 1
 
-Agent CLIs each app names on its own pages, counted from the table on each comparison page. “+ ACP” means any agent that speaks the Agent Client Protocol works too. Trek’s 13 are in its README, beside 12 API and local model providers. [Trek’s list](https://github.com/dokyit/Trek#works-with)
+Agent CLIs each app names on its own pages, counted from the table on each comparison page. “+ ACP” means any agent that speaks the Agent Client Protocol works too. Trek’s 14 are in its agent catalog, beside 8 API providers, Ollama and LM Studio. [Trek’s agent catalog](https://github.com/dokyit/Trek/blob/main/crates/trek-core/src/catalog.rs)
 
 ### Trek’s own
 
@@ -1295,7 +1295,7 @@ No threads | 201 ms
 
 100 threads | 186 ms
 
-Warm launch on a Mac, the median of five. It doesn’t grow with the number of threads. [docs/PERFORMANCE.md](https://github.com/dokyit/Trek/blob/main/docs/PERFORMANCE.md)
+Warm launch on a MacBook Air (M5), the median of five, measured 2026-11-05. It doesn’t grow with the number of threads. [docs/PERFORMANCE.md](https://github.com/dokyit/Trek/blob/main/docs/PERFORMANCE.md)
 
 10 Claude Code threads, every turn endedLower is lighter
 
@@ -1303,7 +1303,7 @@ Before Trek 0.4.72 | 1,623 MB
 
 Since Trek 0.4.72 | 123 MB
 
-Trek and its agents’ processes, 15 seconds after the last turn. Since 0.4.72 a quiet thread’s agent ends after 90 seconds and comes back on the next message. [Pull request 109](https://github.com/dokyit/Trek/pull/109)
+Trek and its agents’ processes once every thread had been quiet for more than 90 seconds, measured 2026-11-28. Since 0.4.72 a quiet thread’s agent ends after 90 seconds and comes back on the next message. [Pull request 109](https://github.com/dokyit/Trek/pull/109)
 
 ## Agents, platforms, licence and price
 
@@ -1348,31 +1348,31 @@ Checked against each product’s own pages on 4 December 2026, with Trek 0.4.75
 
 Trek | Claude desktop
 
-Agents from several makers | Yes 13 named, plus any ACP agent | No Claude sessions only
+Agents from several makers | Yes. 14 named, plus any ACP agent | No. Claude sessions only
 
-API-key and local models | Yes 12 providers, Ollama and LM Studio | Partly Bedrock, Foundry or a gateway
+API-key and local models | Yes. 8 API providers, Ollama and LM Studio | Partly. Bedrock, Foundry or a gateway
 
-Open source | Yes Apache-2.0 | No All rights reserved
+Open source | Yes. Apache-2.0 | No. All rights reserved
 
-Windows | Yes Windows 11 x64 | Yes Windows 10 or later
+Windows | Yes. Windows 11 x64 | Yes. Windows 10 or later
 
-Linux | Partly Preview | Partly Beta
+Linux | Partly. Preview | Partly. Beta
 
-Free to use | Yes No paid plan | No Pro from $20 a month
+Free to use | Yes. No paid plan | No. Pro from $20 a month
 
-A worktree per task | Yes Per thread, when you choose | Yes A switch per session
+A worktree per task | Yes. Per thread, when you choose | Yes. A switch per session
 
-Line comments to the agent | Yes On each turn’s diff | Yes Line comments to Claude
+Line comments to the agent | Yes. On each turn’s diff | Yes. Line comments to Claude
 
-Undo a turn, files too | Yes Any turn, in a git repo | Partly Not stated; the CLI has /rewind
+Undo a turn, files too | Yes. Any turn, in a git repo | Not stated. The CLI has /rewind
 
-Pull requests and checks | Yes A card follows its checks | Yes CI checks, merge when ready
+Pull requests and checks | Yes. A card follows its checks | Yes. CI checks, merge when ready
 
-One list of what waits on you | Yes Each row says what it needs | Partly Agent view sorts by need
+One list of what waits on you | Yes. Each row says what it needs | Partly. Agent view sorts by need
 
-A browser the agent drives | Yes Agents drive it | Yes A pane Claude drives
+A browser the agent drives | Yes. Agents drive it | Yes. A pane Claude drives
 
-Runs with your computer off | No Your own computers only | Yes Cloud sessions
+Runs with your computer off | No. Your own computers only | Yes. Cloud sessions
 
 - Yes
 
@@ -1422,11 +1422,11 @@ Memory as Activity Monitor counts it (footprint), summed over every process the 
 
 Coding agents each app names
 
-Trek | 13 + ACP
+Trek | 14 + ACP
 
 Claude desktop | 1
 
-Agent CLIs each app names on its own pages, counted from the table on each comparison page. “+ ACP” means any agent that speaks the Agent Client Protocol works too. Trek’s 13 are in its README, beside 12 API and local model providers. [Trek’s list](https://github.com/dokyit/Trek#works-with)
+Agent CLIs each app names on its own pages, counted from the table on each comparison page. “+ ACP” means any agent that speaks the Agent Client Protocol works too. Trek’s 14 are in its agent catalog, beside 8 API providers, Ollama and LM Studio. [Trek’s agent catalog](https://github.com/dokyit/Trek/blob/main/crates/trek-core/src/catalog.rs)
 
 ## Pick the Claude desktop app if you want
 
@@ -1557,31 +1557,31 @@ Checked against each product’s own pages on 4 December 2026, with Trek 0.4.75
 
 Trek | Codex app
 
-Agents from several makers | Yes 13 named, plus any ACP agent | No Codex only
+Agents from several makers | Yes. 14 named, plus any ACP agent | No. Codex only
 
-API-key and local models | Yes 12 providers, Ollama and LM Studio | Partly OpenAI key or Bedrock
+API-key and local models | Yes. 8 API providers, Ollama and LM Studio | Partly. OpenAI key or Bedrock
 
-Open source | Yes Apache-2.0 | Partly The CLI is, the app isn’t
+Open source | Yes. Apache-2.0 | Partly. The CLI is, the app isn’t
 
-Windows | Yes Windows 11 x64 | Yes From the Microsoft Store
+Windows | Yes. Windows 11 x64 | Yes. From the Microsoft Store
 
-Linux | Partly Preview | Partly Preview
+Linux | Partly. Preview | Partly. Preview
 
-Free to use | Yes No paid plan | Yes In ChatGPT Free
+Free to use | Yes. No paid plan | Yes. In ChatGPT Free
 
-A worktree per task | Yes Per thread, when you choose | Yes With setup scripts
+A worktree per task | Yes. Per thread, when you choose | Yes. With setup scripts
 
-Line comments to the agent | Yes On each turn’s diff | Yes Line comments
+Line comments to the agent | Yes. On each turn’s diff | Yes. Line comments
 
-Undo a turn, files too | Yes Any turn, in a git repo | Partly Reverts the current diff
+Undo a turn, files too | Yes. Any turn, in a git repo | Partly. Reverts the current diff
 
-Pull requests and checks | Yes A card follows its checks | Yes Fix button for failed checks
+Pull requests and checks | Yes. A card follows its checks | Yes. Fix button for failed checks
 
-One list of what waits on you | Yes Each row says what it needs | Yes An Activity view
+One list of what waits on you | Yes. Each row says what it needs | Yes. An Activity view
 
-A browser the agent drives | Yes Agents drive it | Yes Through computer use
+A browser the agent drives | Yes. Agents drive it | Yes. Through computer use
 
-Runs with your computer off | No Your own computers only | Yes Cloud tasks
+Runs with your computer off | No. Your own computers only | Yes. Cloud tasks
 
 - Yes
 
@@ -1631,11 +1631,11 @@ Memory as Activity Monitor counts it (footprint), summed over every process the 
 
 Coding agents each app names
 
-Trek | 13 + ACP
+Trek | 14 + ACP
 
 Codex app | 1
 
-Agent CLIs each app names on its own pages, counted from the table on each comparison page. “+ ACP” means any agent that speaks the Agent Client Protocol works too. Trek’s 13 are in its README, beside 12 API and local model providers. [Trek’s list](https://github.com/dokyit/Trek#works-with)
+Agent CLIs each app names on its own pages, counted from the table on each comparison page. “+ ACP” means any agent that speaks the Agent Client Protocol works too. Trek’s 14 are in its agent catalog, beside 8 API providers, Ollama and LM Studio. [Trek’s agent catalog](https://github.com/dokyit/Trek/blob/main/crates/trek-core/src/catalog.rs)
 
 ## Pick the Codex app if you want
 
@@ -1794,31 +1794,31 @@ Checked against each product’s own pages on 4 December 2026, with Trek 0.4.75
 
 Trek | Conductor
 
-Agents from several makers | Yes 13 named, plus any ACP agent | Yes Six harnesses
+Agents from several makers | Yes. 14 named, plus any ACP agent | Yes. Six harnesses
 
-API-key and local models | Yes 12 providers, Ollama and LM Studio | No Only inside its harnesses
+API-key and local models | Yes. 8 API providers, Ollama and LM Studio | No. Only inside its harnesses
 
-Open source | Yes Apache-2.0 | No Proprietary
+Open source | Yes. Apache-2.0 | No. Proprietary
 
-Windows | Yes Windows 11 x64 | No macOS only
+Windows | Yes. Windows 11 x64 | No. macOS only
 
-Linux | Partly Preview | No macOS only
+Linux | Partly. Preview | No. macOS only
 
-Free to use | Yes No paid plan | Yes Cloud on paid plans
+Free to use | Yes. No paid plan | Yes. Cloud on paid plans
 
-A worktree per task | Yes Per thread, when you choose | Yes Every workspace
+A worktree per task | Yes. Per thread, when you choose | Yes. Every workspace
 
-Line comments to the agent | Yes On each turn’s diff | Yes Line comments
+Line comments to the agent | Yes. On each turn’s diff | Yes. Line comments
 
-Undo a turn, files too | Yes Any turn, in a git repo | Yes Checkpoints per turn
+Undo a turn, files too | Yes. Any turn, in a git repo | Yes. Checkpoints per turn
 
-Pull requests and checks | Yes A card follows its checks | Yes A Checks tab
+Pull requests and checks | Yes. A card follows its checks | Yes. A Checks tab
 
-One list of what waits on you | Yes Each row says what it needs | Partly A needs-input state
+One list of what waits on you | Yes. Each row says what it needs | Partly. A needs-input state
 
-A browser the agent drives | Yes Agents drive it | Partly Browser tabs; driving not stated
+A browser the agent drives | Yes. Agents drive it | Not stated. It has browser tabs
 
-Runs with your computer off | No Your own computers only | Yes Paid cloud workspaces
+Runs with your computer off | No. Your own computers only | Yes. Paid cloud workspaces
 
 - Yes
 
@@ -1868,11 +1868,11 @@ Memory as Activity Monitor counts it (footprint), summed over every process the 
 
 Coding agents each app names
 
-Trek | 13 + ACP
+Trek | 14 + ACP
 
 Conductor | 6
 
-Agent CLIs each app names on its own pages, counted from the table on each comparison page. “+ ACP” means any agent that speaks the Agent Client Protocol works too. Trek’s 13 are in its README, beside 12 API and local model providers. [Trek’s list](https://github.com/dokyit/Trek#works-with)
+Agent CLIs each app names on its own pages, counted from the table on each comparison page. “+ ACP” means any agent that speaks the Agent Client Protocol works too. Trek’s 14 are in its agent catalog, beside 8 API providers, Ollama and LM Studio. [Trek’s agent catalog](https://github.com/dokyit/Trek/blob/main/crates/trek-core/src/catalog.rs)
 
 ## Pick Conductor if you want
 
@@ -2017,31 +2017,31 @@ Checked against each product’s own pages on 4 December 2026, with Trek 0.4.75
 
 Trek | Paradev
 
-Agents from several makers | Yes 13 named, plus any ACP agent | Yes 22 built in
+Agents from several makers | Yes. 14 named, plus any ACP agent | Yes. 22 built in
 
-API-key and local models | Yes 12 providers, Ollama and LM Studio | Partly API keys; local not stated
+API-key and local models | Yes. 8 API providers, Ollama and LM Studio | Partly. API keys; local not stated
 
-Open source | Yes Apache-2.0 | Yes MIT since November
+Open source | Yes. Apache-2.0 | Yes. MIT since November
 
-Windows | Yes Windows 11 x64 | No Planned, no date
+Windows | Yes. Windows 11 x64 | No. Planned, no date
 
-Linux | Partly Preview | Partly Experimental AppImage
+Linux | Partly. Preview | Partly. Experimental AppImage
 
-Free to use | Yes No paid plan | Yes One user, local
+Free to use | Yes. No paid plan | Yes. One user, local
 
-A worktree per task | Yes Per thread, when you choose | Yes Every task, by default
+A worktree per task | Yes. Per thread, when you choose | Yes. Every task, by default
 
-Line comments to the agent | Yes On each turn’s diff | Partly From a pull request’s Code tab
+Line comments to the agent | Yes. On each turn’s diff | Partly. From a pull request’s Code tab
 
-Undo a turn, files too | Yes Any turn, in a git repo | Partly In its experimental chat
+Undo a turn, files too | Yes. Any turn, in a git repo | Partly. In its experimental chat
 
-Pull requests and checks | Yes A card follows its checks | Yes Merge queue and stacks
+Pull requests and checks | Yes. A card follows its checks | Yes. Merge queue and stacks
 
-One list of what waits on you | Yes Each row says what it needs | Partly Some agents send no signal
+One list of what waits on you | Yes. Each row says what it needs | Partly. Some agents send no signal
 
-A browser the agent drives | Yes Agents drive it | Yes With Design Mode
+A browser the agent drives | Yes. Agents drive it | Yes. With Design Mode
 
-Runs with your computer off | No Your own computers only | Yes On paid plans
+Runs with your computer off | No. Your own computers only | Yes. On paid plans
 
 - Yes
 
@@ -2083,11 +2083,11 @@ Terminal, browser, editor | A terminal, an editor and a [browser agents can driv
 
 Coding agents each app names
 
-Trek | 13 + ACP
+Trek | 14 + ACP
 
 Paradev | 22
 
-Agent CLIs each app names on its own pages, counted from the table on each comparison page. “+ ACP” means any agent that speaks the Agent Client Protocol works too. Trek’s 13 are in its README, beside 12 API and local model providers. [Trek’s list](https://github.com/dokyit/Trek#works-with)
+Agent CLIs each app names on its own pages, counted from the table on each comparison page. “+ ACP” means any agent that speaks the Agent Client Protocol works too. Trek’s 14 are in its agent catalog, beside 8 API providers, Ollama and LM Studio. [Trek’s agent catalog](https://github.com/dokyit/Trek/blob/main/crates/trek-core/src/catalog.rs)
 
 ## Pick Paradev if you want
 
@@ -2246,31 +2246,31 @@ Checked against each product’s own pages on 4 December 2026, with Trek 0.4.75
 
 Trek | Nimbalyst
 
-Agents from several makers | Yes 13 named, plus any ACP agent | Yes 8, five of them in alpha
+Agents from several makers | Yes. 14 named, plus any ACP agent | Yes. 8, five of them in alpha
 
-API-key and local models | Yes 12 providers, Ollama and LM Studio | Partly Not as coding agents
+API-key and local models | Yes. 8 API providers, Ollama and LM Studio | Partly. Not as coding agents, but its alpha OpenCode agent can
 
-Open source | Yes Apache-2.0 | Yes MIT
+Open source | Yes. Apache-2.0 | Yes. MIT
 
-Windows | Yes Windows 11 x64 | Yes Windows
+Windows | Yes. Windows 11 x64 | Yes. Windows
 
-Linux | Partly Preview | Yes Linux
+Linux | Partly. Preview | Yes. Linux
 
-Free to use | Yes No paid plan | Yes Free for individuals
+Free to use | Yes. No paid plan | Yes. Free for individuals
 
-A worktree per task | Yes Per thread, when you choose | Yes Optional, in Developer Mode
+A worktree per task | Yes. Per thread, when you choose | Yes. Optional, in Developer Mode
 
-Line comments to the agent | Yes On each turn’s diff | Partly Keep or revert; comments not stated
+Line comments to the agent | Yes. On each turn’s diff | Not stated. Keep or revert each change
 
-Undo a turn, files too | Yes Any turn, in a git repo | Partly Per change, not per turn
+Undo a turn, files too | Yes. Any turn, in a git repo | Partly. Per change, not per turn
 
-Pull requests and checks | Yes A card follows its checks | Partly Reviews and merges
+Pull requests and checks | Yes. A card follows its checks | Partly. Reviews and merges
 
-One list of what waits on you | Yes Each row says what it needs | Yes An Awaiting input group
+One list of what waits on you | Yes. Each row says what it needs | Yes. An Awaiting input group
 
-A browser the agent drives | Yes Agents drive it | Yes Chromium, agents drive it
+A browser the agent drives | Yes. Agents drive it | Yes. Chromium, agents drive it
 
-Runs with your computer off | No Your own computers only | Not stated
+Runs with your computer off | No. Your own computers only | Not stated
 
 - Yes
 
@@ -2312,11 +2312,11 @@ Terminal, browser, editor | A terminal, an editor and a [browser agents can driv
 
 Coding agents each app names
 
-Trek | 13 + ACP
+Trek | 14 + ACP
 
 Nimbalyst | 8
 
-Agent CLIs each app names on its own pages, counted from the table on each comparison page. “+ ACP” means any agent that speaks the Agent Client Protocol works too. Trek’s 13 are in its README, beside 12 API and local model providers. [Trek’s list](https://github.com/dokyit/Trek#works-with)
+Agent CLIs each app names on its own pages, counted from the table on each comparison page. “+ ACP” means any agent that speaks the Agent Client Protocol works too. Trek’s 14 are in its agent catalog, beside 8 API providers, Ollama and LM Studio. [Trek’s agent catalog](https://github.com/dokyit/Trek/blob/main/crates/trek-core/src/catalog.rs)
 
 ## Pick Nimbalyst if you want
 
@@ -2465,31 +2465,31 @@ Checked against each product’s own pages on 4 December 2026, with Trek 0.4.75
 
 Trek | T3 Code
 
-Agents from several makers | Yes 13 named, plus any ACP agent | Yes 10 named, plus ACP
+Agents from several makers | Yes. 14 named, plus any ACP agent | Yes. 10 named, plus ACP
 
-API-key and local models | Yes 12 providers, Ollama and LM Studio | Partly API keys, not local
+API-key and local models | Yes. 8 API providers, Ollama and LM Studio | Partly. API keys, not local
 
-Open source | Yes Apache-2.0 | Yes MIT
+Open source | Yes. Apache-2.0 | Yes. MIT
 
-Windows | Yes Windows 11 x64 | Yes Windows 10 and 11
+Windows | Yes. Windows 11 x64 | Yes. Windows 10 and 11
 
-Linux | Partly Preview | Yes Linux
+Linux | Partly. Preview | Yes. Linux
 
-Free to use | Yes No paid plan | Yes Free
+Free to use | Yes. No paid plan | Yes. Free
 
-A worktree per task | Yes Per thread, when you choose | Yes Checkout or new worktree
+A worktree per task | Yes. Per thread, when you choose | Yes. Checkout or new worktree
 
-Line comments to the agent | Yes On each turn’s diff | Yes Line comments
+Line comments to the agent | Yes. On each turn’s diff | Yes. Line comments
 
-Undo a turn, files too | Yes Any turn, in a git repo | Partly Files only in unshared worktrees
+Undo a turn, files too | Yes. Any turn, in a git repo | Partly. Files only in unshared worktrees
 
-Pull requests and checks | Yes A card follows its checks | Yes Six git hosts
+Pull requests and checks | Yes. A card follows its checks | Yes. Six git hosts
 
-One list of what waits on you | Yes Each row says what it needs | Partly Back to the top of Active
+One list of what waits on you | Yes. Each row says what it needs | Partly. Back to the top of Active
 
-A browser the agent drives | Yes Agents drive it | Yes Agents drive it
+A browser the agent drives | Yes. Agents drive it | Yes. Agents drive it
 
-Runs with your computer off | No Your own computers only | Partly On a server you run
+Runs with your computer off | No. Your own computers only | Partly. On a server you run
 
 - Yes
 
@@ -2539,11 +2539,11 @@ Memory as Activity Monitor counts it (footprint), summed over every process the 
 
 Coding agents each app names
 
-Trek | 13 + ACP
+Trek | 14 + ACP
 
 T3 Code | 10 + ACP
 
-Agent CLIs each app names on its own pages, counted from the table on each comparison page. “+ ACP” means any agent that speaks the Agent Client Protocol works too. Trek’s 13 are in its README, beside 12 API and local model providers. [Trek’s list](https://github.com/dokyit/Trek#works-with)
+Agent CLIs each app names on its own pages, counted from the table on each comparison page. “+ ACP” means any agent that speaks the Agent Client Protocol works too. Trek’s 14 are in its agent catalog, beside 8 API providers, Ollama and LM Studio. [Trek’s agent catalog](https://github.com/dokyit/Trek/blob/main/crates/trek-core/src/catalog.rs)
 
 ## Pick T3 Code if you want
 
@@ -2682,31 +2682,31 @@ Checked against each product’s own pages on 4 December 2026, with Trek 0.4.75
 
 Trek | Orca
 
-Agents from several makers | Yes 13 named, plus any ACP agent | Yes 34 named, any CLI agent
+Agents from several makers | Yes. 14 named, plus any ACP agent | Yes. 34 named, any CLI agent
 
-API-key and local models | Yes 12 providers, Ollama and LM Studio | Not stated Local models not stated
+API-key and local models | Yes. 8 API providers, Ollama and LM Studio | Not stated. Local models not stated
 
-Open source | Yes Apache-2.0 | Yes MIT
+Open source | Yes. Apache-2.0 | Yes. MIT
 
-Windows | Yes Windows 11 x64 | Yes Including ARM64
+Windows | Yes. Windows 11 x64 | Yes. Including ARM64
 
-Linux | Partly Preview | Yes AppImage, .deb, .rpm
+Linux | Partly. Preview | Yes. AppImage, .deb, .rpm
 
-Free to use | Yes No paid plan | Yes Free
+Free to use | Yes. No paid plan | Yes. Free
 
-A worktree per task | Yes Per thread, when you choose | Yes Every task
+A worktree per task | Yes. Per thread, when you choose | Yes. Every task
 
-Line comments to the agent | Yes On each turn’s diff | Yes Line comments
+Line comments to the agent | Yes. On each turn’s diff | Yes. Line comments
 
-Undo a turn, files too | Yes Any turn, in a git repo | Partly Rewind; files not stated
+Undo a turn, files too | Yes. Any turn, in a git repo | Partly. Rewind; files not stated
 
-Pull requests and checks | Yes A card follows its checks | Yes Fix broken checks
+Pull requests and checks | Yes. A card follows its checks | Yes. Fix broken checks
 
-One list of what waits on you | Yes Each row says what it needs | Partly An experimental view
+One list of what waits on you | Yes. Each row says what it needs | Partly. An experimental view
 
-A browser the agent drives | Yes Agents drive it | Yes One per worktree
+A browser the agent drives | Yes. Agents drive it | Yes. One per worktree
 
-Runs with your computer off | No Your own computers only | Yes A cloud VM on your account
+Runs with your computer off | No. Your own computers only | Yes. A cloud VM on your account
 
 - Yes
 
@@ -2756,11 +2756,11 @@ Memory as Activity Monitor counts it (footprint), summed over every process the 
 
 Coding agents each app names
 
-Trek | 13 + ACP
+Trek | 14 + ACP
 
 Orca | 34
 
-Agent CLIs each app names on its own pages, counted from the table on each comparison page. “+ ACP” means any agent that speaks the Agent Client Protocol works too. Trek’s 13 are in its README, beside 12 API and local model providers. [Trek’s list](https://github.com/dokyit/Trek#works-with)
+Agent CLIs each app names on its own pages, counted from the table on each comparison page. “+ ACP” means any agent that speaks the Agent Client Protocol works too. Trek’s 14 are in its agent catalog, beside 8 API providers, Ollama and LM Studio. [Trek’s agent catalog](https://github.com/dokyit/Trek/blob/main/crates/trek-core/src/catalog.rs)
 
 ## Pick Orca if you want
 
@@ -2921,31 +2921,31 @@ Checked against each product’s own pages on 4 December 2026, with Trek 0.4.75
 
 Trek | cmux | tmux
 
-Agents from several makers | Yes 13 named, plus any ACP agent | Yes Any terminal agent | Yes Any terminal program
+Agents from several makers | Yes. 14 named, plus any ACP agent | Yes. Any terminal agent | Yes. Any terminal program
 
-API-key and local models | Yes 12 providers, Ollama and LM Studio | Up to the agent | Up to the agent
+API-key and local models | Yes. 8 API providers, Ollama and LM Studio | Up to the agent | Up to the agent
 
-Open source | Yes Apache-2.0 | Yes GPL-3.0; server parts BUSL | Yes ISC
+Open source | Yes. Apache-2.0 | Yes. GPL-3.0; server parts BUSL | Yes. ISC
 
-Windows | Yes Windows 11 x64 | No Waitlist | Not stated
+Windows | Yes. Windows 11 x64 | No. Waitlist | Not stated
 
-Linux | Partly Preview | No Waitlist | Yes And the BSDs
+Linux | Partly. Preview | No. Waitlist | Yes. And the BSDs
 
-Free to use | Yes No paid plan | Yes Cloud from $15 a month | Yes Free
+Free to use | Yes. No paid plan | Yes. Cloud from $15 a month | Yes. Free
 
-A worktree per task | Yes Per thread, when you choose | Partly A command you write | Up to the agent
+A worktree per task | Yes. Per thread, when you choose | Partly. A command you write | Up to the agent
 
-Line comments to the agent | Yes On each turn’s diff | Yes Line comments | Up to the agent
+Line comments to the agent | Yes. On each turn’s diff | Yes. Line comments | Up to the agent
 
-Undo a turn, files too | Yes Any turn, in a git repo | Up to the agent | Up to the agent
+Undo a turn, files too | Yes. Any turn, in a git repo | Up to the agent | Up to the agent
 
-Pull requests and checks | Yes A card follows its checks | Partly Shows its status | Up to the agent
+Pull requests and checks | Yes. A card follows its checks | Partly. Shows its status | Up to the agent
 
-One list of what waits on you | Yes Each row says what it needs | Partly Rings and unread badges | Partly Highlights on activity
+One list of what waits on you | Yes. Each row says what it needs | Partly. Rings and unread badges | Partly. Highlights on activity
 
-A browser the agent drives | Yes Agents drive it | Yes Agents drive it | No No browser
+A browser the agent drives | Yes. Agents drive it | Yes. Agents drive it | No. No browser
 
-Runs with your computer off | No Your own computers only | Yes Paid cloud machines | Partly On a server, over SSH
+Runs with your computer off | No. Your own computers only | Yes. Paid cloud machines | Partly. On a server, over SSH
 
 - Yes
 
@@ -3118,31 +3118,31 @@ Checked against each product’s own pages on 4 December 2026, with Trek 0.4.75
 
 Trek | Vibe Kanban
 
-Agents from several makers | Yes 13 named, plus any ACP agent | Yes 10 named, plus ACP
+Agents from several makers | Yes. 14 named, plus any ACP agent | Yes. 10 named, plus ACP
 
-API-key and local models | Yes 12 providers, Ollama and LM Studio | No CLI agents only
+API-key and local models | Yes. 8 API providers, Ollama and LM Studio | No. CLI agents only
 
-Open source | Yes Apache-2.0 | Yes Apache-2.0
+Open source | Yes. Apache-2.0 | Yes. Apache-2.0
 
-Windows | Yes Windows 11 x64 | Yes Windows
+Windows | Yes. Windows 11 x64 | Yes. Windows
 
-Linux | Partly Preview | Yes Linux
+Linux | Partly. Preview | Yes. Linux
 
-Free to use | Yes No paid plan | Yes Paid plans ended
+Free to use | Yes. No paid plan | Yes. Paid plans ended
 
-A worktree per task | Yes Per thread, when you choose | Yes Every workspace
+A worktree per task | Yes. Per thread, when you choose | Yes. Every workspace
 
-Line comments to the agent | Yes On each turn’s diff | Yes Line comments
+Line comments to the agent | Yes. On each turn’s diff | Yes. Line comments
 
-Undo a turn, files too | Yes Any turn, in a git repo | Partly Edits branch the chat
+Undo a turn, files too | Yes. Any turn, in a git repo | Partly. Edits branch the chat
 
-Pull requests and checks | Yes A card follows its checks | Yes Through the GitHub CLI
+Pull requests and checks | Yes. A card follows its checks | Yes. Through the GitHub CLI
 
-One list of what waits on you | Yes Each row says what it needs | Partly A raised hand per workspace
+One list of what waits on you | Yes. Each row says what it needs | Partly. A raised hand per workspace
 
-A browser the agent drives | Yes Agents drive it | Partly Preview; driving not stated
+A browser the agent drives | Yes. Agents drive it | Not stated. It has a preview
 
-Runs with your computer off | No Your own computers only | Partly On a server you run
+Runs with your computer off | No. Your own computers only | Partly. On a server you run
 
 - Yes
 
@@ -3184,11 +3184,11 @@ Terminal, browser, editor | A terminal, an editor and a [browser agents can driv
 
 Coding agents each app names
 
-Trek | 13 + ACP
+Trek | 14 + ACP
 
 Vibe Kanban | 10 + ACP
 
-Agent CLIs each app names on its own pages, counted from the table on each comparison page. “+ ACP” means any agent that speaks the Agent Client Protocol works too. Trek’s 13 are in its README, beside 12 API and local model providers. [Trek’s list](https://github.com/dokyit/Trek#works-with)
+Agent CLIs each app names on its own pages, counted from the table on each comparison page. “+ ACP” means any agent that speaks the Agent Client Protocol works too. Trek’s 14 are in its agent catalog, beside 8 API providers, Ollama and LM Studio. [Trek’s agent catalog](https://github.com/dokyit/Trek/blob/main/crates/trek-core/src/catalog.rs)
 
 ## Pick Vibe Kanban if you want
 

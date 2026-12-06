@@ -279,7 +279,8 @@ def compare_hub(reg):
 # ---- what search engines and AI assistants read ----
 class Text(HTMLParser):
     """A page's <main> as plain Markdown-like text: headings, paragraphs, lists, tables and code.
-    The download card, the explorable window and anything hidden from screen readers are left out."""
+    The download card, the explorable window and anything hidden from screen readers are left out.
+    A matrix cell's word and note stay, though they're hidden from sight: they are its facts."""
     SKIP = {"ask-card", "tw", "op-comp", "op-work", "vh", "pm", "go"}
     BLOCK = {"p", "li", "h1", "h2", "h3", "tr", "pre", "figcaption", "time", "summary"}
 
@@ -287,6 +288,7 @@ class Text(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.out, self.buf, self.depth, self.skip, self.inmain, self.pre, self.href = [], [], 0, 0, False, False, None
         self.stack = []
+        self.mxcell = 0
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
@@ -297,8 +299,11 @@ class Text(HTMLParser):
         if tag in ("img", "br", "source", "input", "meta", "link", "use"):
             return
         cls = set((a.get("class") or "").split())
-        hide = self.skip or cls & self.SKIP or a.get("aria-hidden") == "true" or tag in ("script", "style", "svg", "nav")
-        self.stack.append((tag, bool(hide)))
+        skip = self.SKIP - {"vh"} if self.mxcell else self.SKIP
+        hide = self.skip or cls & skip or a.get("aria-hidden") == "true" or tag in ("script", "style", "svg", "nav")
+        cell = tag == "td" and "mx-c" in cls
+        self.mxcell += cell
+        self.stack.append((tag, bool(hide), cell))
         if hide:
             self.skip += 1
             return
@@ -318,10 +323,11 @@ class Text(HTMLParser):
         if tag == "main":
             self.flush(); self.inmain = False
             return
-        if not self.inmain or not any(t == tag for t, _ in self.stack):
+        if not self.inmain or not any(t == tag for t, *_ in self.stack):
             return  # a void or self-closed tag (<use/>, <img>) never went on the stack
         while self.stack:
-            t, hid = self.stack.pop()
+            t, hid, cell = self.stack.pop()
+            self.mxcell -= cell
             if hid:
                 self.skip -= 1
             if t == tag:

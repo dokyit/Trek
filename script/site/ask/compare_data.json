@@ -55,8 +55,8 @@
     ]
   ],
   "trek": {
-    "agents": "y|13 named, plus any ACP agent",
-    "models": "y|12 providers, Ollama and LM Studio",
+    "agents": "y|14 named, plus any ACP agent",
+    "models": "y|8 API providers, Ollama and LM Studio",
     "open": "y|Apache-2.0",
     "windows": "y|Windows 11 x64",
     "linux": "p|Preview",
@@ -83,7 +83,7 @@
           "free": "n|Pro from $20 a month",
           "worktree": "y|A switch per session",
           "review": "y|Line comments to Claude",
-          "undo": "p|Not stated; the CLI has /rewind",
+          "undo": "u|The CLI has /rewind",
           "pr": "y|CI checks, merge when ready",
           "inbox": "p|Agent view sorts by need",
           "browser": "y|A pane Claude drives",
@@ -162,7 +162,7 @@
           "undo": "y|Checkpoints per turn",
           "pr": "y|A Checks tab",
           "inbox": "p|A needs-input state",
-          "browser": "p|Browser tabs; driving not stated",
+          "browser": "u|It has browser tabs",
           "cloud": "y|Paid cloud workspaces"
         }
       },
@@ -189,13 +189,13 @@
       "cols": {
         "Nimbalyst": {
           "agents": "y|8, five of them in alpha",
-          "models": "p|Not as coding agents",
+          "models": "p|Not as coding agents, but its alpha OpenCode agent can",
           "open": "y|MIT",
           "windows": "y|Windows",
           "linux": "y|Linux",
           "free": "y|Free for individuals",
           "worktree": "y|Optional, in Developer Mode",
-          "review": "p|Keep or revert; comments not stated",
+          "review": "u|Keep or revert each change",
           "undo": "p|Per change, not per turn",
           "pr": "p|Reviews and merges",
           "inbox": "y|An Awaiting input group",
@@ -348,7 +348,7 @@
           "undo": "p|Edits branch the chat",
           "pr": "y|Through the GitHub CLI",
           "inbox": "p|A raised hand per workspace",
-          "browser": "p|Preview; driving not stated",
+          "browser": "u|It has a preview",
           "cloud": "p|On a server you run"
         }
       },
@@ -467,14 +467,14 @@
     "title": "Coding agents each app names",
     "trek": [
       "Trek",
-      13,
+      14,
       true
     ],
-    "note": "Agent CLIs each app names on its own pages, counted from the table on each comparison page. “+ ACP” means any agent that speaks the Agent Client Protocol works too. Trek’s 13 are in its README, beside 12 API and local model providers.",
+    "note": "Agent CLIs each app names on its own pages, counted from the table on each comparison page. “+ ACP” means any agent that speaks the Agent Client Protocol works too. Trek’s 14 are in its agent catalog, beside 8 API providers, Ollama and LM Studio.",
     "sources": [
       [
-        "Trek’s list",
-        "https://github.com/dokyit/Trek#works-with"
+        "Trek’s agent catalog",
+        "https://github.com/dokyit/Trek/blob/main/crates/trek-core/src/catalog.rs"
       ]
     ]
   },
@@ -497,7 +497,7 @@
       ],
       "unit": "ms",
       "max": 250,
-      "note": "Warm launch on a Mac, the median of five. It doesn’t grow with the number of threads.",
+      "note": "Warm launch on a MacBook Air (M5), the median of five, measured 2026-11-05. It doesn’t grow with the number of threads.",
       "sources": [
         [
           "docs/PERFORMANCE.md",
@@ -518,7 +518,7 @@
         ]
       ],
       "unit": "MB",
-      "note": "Trek and its agents’ processes, 15 seconds after the last turn. Since 0.4.72 a quiet thread’s agent ends after 90 seconds and comes back on the next message.",
+      "note": "Trek and its agents’ processes once every thread had been quiet for more than 90 seconds, measured 2026-11-28. Since 0.4.72 a quiet thread’s agent ends after 90 seconds and comes back on the next message.",
       "sources": [
         [
           "Pull request 109",

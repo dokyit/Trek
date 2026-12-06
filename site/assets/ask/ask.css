@@ -858,7 +858,7 @@ details.facts-all > ul { padding-bottom: 24px; }
 @media (max-width: 640px) {
   .mx-wrap:not(.mx-hub) .mx, .mx-wrap:not(.mx-hub) .mx thead, .mx-wrap:not(.mx-hub) .mx tbody { display: block; }
   .mx-wrap:not(.mx-hub) .mx tr { display: grid; grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr)); column-gap: 10px; border-bottom: 1px solid var(--bd); }
-  .mx-wrap:not(.mx-hub) .mx th, .mx-wrap:not(.mx-hub) .mx td { border: 0; padding: 0; }
+  .mx-wrap:not(.mx-hub) .mx th, .mx-wrap:not(.mx-hub) .mx td { border: 0; padding: 0; overflow-wrap: break-word; }
   .mx-wrap:not(.mx-hub) .mx thead tr { border-bottom: 1px solid var(--ink); padding-bottom: 8px; }
   .mx-wrap:not(.mx-hub) .mx thead td { display: none; }
   .mx-wrap:not(.mx-hub) .mx tbody tr { padding: 12px 0 14px; row-gap: 8px; }
@@ -866,9 +866,21 @@ details.facts-all > ul { padding-bottom: 24px; }
   .mx-wrap:not(.mx-hub) .mx td.mx-trek, .mx-wrap:not(.mx-hub) .mx th.mx-trek { background: none; padding: 0; border-radius: 0; }
   .mx-wrap:not(.mx-hub) .mx-note { margin-left: 24px; font-size: 13.5px; }
   .mx-n2 { --cols: 2; } .mx-n3 { --cols: 3; } .mx-n4 { --cols: 4; }
-  .mx-n4 .mx-note { margin-left: 0; }
+  .mx-wrap:not(.mx-hub) .mx-n4 .mx-note { margin-left: 0; }
   .mx-n4 .mx-c .mk { display: block; margin-bottom: 4px; }
   .mx-hub { margin-inline: calc(var(--gutter) * -1); padding-inline: var(--gutter); }
+}
+/* Three or four apps don't fit side by side on a narrow phone: two to a line, each cell named. The
+   header row stays for a screen reader, which reads the name from it rather than from the cell. */
+@media (max-width: 480px) {
+  .mx-n3, .mx-n4 { --cols: 2; }
+  .mx-wrap:not(.mx-hub) :is(.mx-n3, .mx-n4) thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .mx-wrap:not(.mx-hub) :is(.mx-n3, .mx-n4) tbody tr { row-gap: 12px; }
+  .mx-wrap:not(.mx-hub) :is(.mx-n3, .mx-n4) td::before { content: attr(data-col); content: attr(data-col) / ""; display: block; margin-bottom: 3px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+  .mx-n4 .mx-c .mk { display: inline-block; margin-bottom: 0; }
+  .mx-wrap:not(.mx-hub) .mx-n4 .mx-note { margin-left: 24px; }
+}
+@media (max-width: 640px) {
   .mx-hub .mx tbody th, .mx-hub .mx thead td { position: sticky; left: 0; z-index: 1; background: var(--win); width: 150px; }
   .mx-hub .mx { min-width: 820px; }
   .doc-picks .pick, .pick-row .pick { padding: 20px 18px 18px; }

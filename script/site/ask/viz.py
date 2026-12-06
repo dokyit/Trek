@@ -49,12 +49,12 @@ def matrix(cols, caption, notes=True, links=None, cls="", features=None):
     rows = []
     for key, label in features or FEATURES:
         cells = []
-        for i, (_, marks) in enumerate(cols):
+        for i, (col, marks) in enumerate(cols):
             k, note = split(marks[key])
             w = word(k, note)
-            extra = f' <span class="mx-note">{html.escape(note)}</span>' if notes and note and note != w else (
+            extra = f'<span class="vh">.</span> <span class="mx-note">{html.escape(note)}</span>' if notes and note and note != w else (
                 f'<span class="vh">. {html.escape(note)}</span>' if note and note != w else "")
-            cells.append(f'<td class="mx-c mx-{k}{" mx-trek" if i == 0 else ""}">{glyph(k)}<span class="{"mx-w" if notes else "vh"}">{html.escape(w)}</span>{extra}</td>')
+            cells.append(f'<td class="mx-c mx-{k}{" mx-trek" if i == 0 else ""}" data-col="{html.escape(col)}">{glyph(k)}<span class="{"mx-w" if notes else "vh"}">{html.escape(w)}</span>{extra}</td>')
         rows.append(f'<tr><th scope="row">{html.escape(label)}</th>{"".join(cells)}</tr>')
     return aria(f'<div class="mx-wrap {cls}"><table class="mx mx-n{len(cols)}"><caption class="vh">{html.escape(caption)}</caption>'
             f'<thead><tr><td></td>{head}</tr></thead><tbody>{"".join(rows)}</tbody></table></div>')
