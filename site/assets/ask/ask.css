@@ -1,12 +1,23 @@
-/* Shared by the round 2 directions: faces, the app's own colours, reset, and what a browser draws by itself. */
+/* Faces, the app's own colours, reset, and what a browser draws by itself.
+   Type: Spectral, the serif Trek itself ships for reading, at display sizes only (28 px and up);
+   the system's own face for everything else, as the app is a native app; Bricolage Grotesque for the
+   lowercase "trek" wordmark alone; JetBrains Mono, the app's mono, for commands. */
 @font-face { font-family: "Bricolage Grotesque"; src: url("/assets/fonts/BricolageGrotesque.woff2?v=a79fdb52") format("woff2"); font-weight: 200 800; font-display: swap; }
-@font-face { font-family: "Hanken Grotesk"; src: url("/assets/fonts/HankenGrotesk.woff2?v=e9201edd") format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Spectral"; src: url("/assets/fonts/Spectral-SemiBold.woff2?v=33faca8b") format("woff2"); font-weight: 600; font-display: swap; }
+@font-face { font-family: "Spectral"; src: url("/assets/fonts/Spectral-Bold.woff2?v=5276f202") format("woff2"); font-weight: 700; font-display: swap; }
 @font-face { font-family: "JetBrains Mono"; src: url("/assets/fonts/JetBrainsMono-Regular.woff2?v=8a06596f") format("woff2"); font-weight: 400; font-display: swap; }
 
 :root {
-  --display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
-  --text: "Hanken Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --display: "Spectral", Georgia, serif;
+  /* SF on a Mac, Segoe UI on Windows; on Linux a named face, not whatever system-ui finds. */
+  --text: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", "Noto Sans", Ubuntu, Cantarell, "Helvetica Neue", Arial, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, monospace;
+  --mark: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --track: 0.35;
+  /* How many ems the widest line of the first answer and of the closing line takes in --display:
+     their size is the room beside the card divided by it. */
+  --answer-w: 7.24;
+  --close-w: 5.71;
   --out: cubic-bezier(0.16, 1, 0.3, 1);
   --spring: linear(0, 0.36 9%, 0.74 18%, 0.98 27%, 1.08 36%, 1.09 44%, 1.04 56%, 1 70%, 0.995 84%, 1);
   --gutter: clamp(20px, 4.4vw, 64px);
@@ -26,7 +37,9 @@ html { -webkit-text-size-adjust: 100%; overflow-x: clip; scroll-padding-top: 84p
 body { margin: 0; font: 400 17px/1.55 var(--text); font-synthesis: none; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
 h1, h2, h3, p, ul, ol, dl, dd, dt, figure, fieldset, pre { margin: 0; padding: 0; }
 fieldset { border: 0; min-width: 0; }
-h1, h2, h3 { font-family: var(--display); text-wrap: balance; font-weight: 660; }
+h1, h2, h3 { font-family: var(--display); text-wrap: balance; font-weight: 660; font-variant-numeric: lining-nums; }
+/* Under 28 px a heading is set in the text face: Spectral is for the large lines. */
+h3 { font-family: var(--text); }
 p, dd, li { text-wrap: pretty; }
 ul, ol { list-style: none; }
 img, svg { display: block; max-width: 100%; }
@@ -42,7 +55,7 @@ code, kbd, pre { font-family: var(--mono); }
 .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
 .sprite .stroke, .stroke { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
-.lockup { display: inline-flex; align-items: center; gap: 9px; font: 700 26px/1 var(--display); letter-spacing: -0.035em; }
+.lockup { display: inline-flex; align-items: center; gap: 9px; font: 700 26px/1 var(--mark); letter-spacing: -0.035em; }
 .lockup .mark { width: 26px; height: 26px; fill: currentColor; }
 .tag { font: 600 11.5px/1 var(--text); letter-spacing: 0.01em; padding: 3px 7px; border-radius: 5px; margin-left: 6px; white-space: nowrap; box-shadow: inset 0 0 0 1px var(--bd-2); color: var(--ink-2); vertical-align: 1px; }
 
@@ -76,7 +89,7 @@ code, kbd, pre { font-family: var(--mono); }
 /* ---- sections ---- */
 .sec { max-width: calc(var(--wide) + 2 * var(--gutter)); margin-inline: auto; padding: clamp(76px, 9vw, 136px) var(--gutter) 0; }
 .say { font-family: var(--display); font-weight: 680; text-wrap: balance; }
-.say, .doc-sec h2, .doc-also h2 { font-size: clamp(32px, 3.7vw, 54px); line-height: 1.03; letter-spacing: -0.032em; }
+.say, .doc-sec h2, .doc-also h2 { font-size: clamp(32px, 3.7vw, 54px); line-height: 1.03; letter-spacing: calc(-0.032em * var(--track)); }
 .body { margin-top: 18px; max-width: 56ch; font-size: 18.5px; color: var(--ink-2); }
 
 .spot { display: grid; gap: clamp(28px, 3.4vw, 44px); }
@@ -84,21 +97,21 @@ code, kbd, pre { font-family: var(--mono); }
 .crop-wide img { max-width: 1260px; }
 .sub { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 894px); gap: 16px; }
 .sub-cap { max-width: 60ch; color: var(--ink-2); }
-.sub-cap h3 { margin-bottom: 6px; font: 640 21px/1.2 var(--display); letter-spacing: -0.02em; color: var(--ink); }
+.sub-cap h3 { margin-bottom: 6px; font: 640 21px/1.2 var(--text); letter-spacing: calc(-0.02em * var(--track)); color: var(--ink); }
 .crop-mid img { max-width: 930px; }
 
 .agents { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: clamp(32px, 5vw, 80px); align-items: start; }
 .agents-lists { display: grid; gap: 36px; }
 .agents-lists h3 { font: 600 14.5px/1 var(--text); color: var(--ink-2); margin-bottom: 12px; }
 .names { display: flex; flex-wrap: wrap; gap: 2px 0; margin-left: -10px; }
-.names li { padding: 3px 10px; font: 600 clamp(19px, 1.75vw, 25px)/1.3 var(--display); letter-spacing: -0.02em; color: var(--ink); }
+.names li { padding: 3px 10px; font: 600 clamp(19px, 1.75vw, 25px)/1.3 var(--text); letter-spacing: calc(-0.02em * var(--track)); color: var(--ink); }
 
 .every-head { margin-bottom: clamp(24px, 3vw, 40px); }
 details.row, details.qa { border-top: 1px solid var(--bd-2); }
 details.row:last-child, details.qa:last-child { border-bottom: 1px solid var(--bd-2); }
 details summary { display: flex; align-items: center; gap: 14px; padding: 20px 0; cursor: pointer; list-style: none; }
 details summary::-webkit-details-marker { display: none; }
-details summary h3 { font-size: clamp(21px, 2vw, 27px); letter-spacing: -0.022em; }
+details summary h3 { font-size: clamp(21px, 2vw, 27px); letter-spacing: calc(-0.022em * var(--track)); }
 details.row .n { font: 550 15px/1 var(--text); color: var(--ink-2); font-variant-numeric: tabular-nums; }
 /* A row's plus: the upright stroke leans when the pointer arrives and lies down when the row opens. */
 .pm { position: relative; flex: none; width: 18px; height: 18px; margin-left: auto; color: var(--ink-2); }
@@ -133,7 +146,7 @@ figure[data-rise], .sub[data-rise] { transform-origin: 50% 0; }
 /* The names come in one after the other, along their lines. */
 .is-armed [data-names] li { opacity: 0; transform: translateY(6px); }
 .is-armed .is-in [data-names] li { opacity: 1; transform: none; transition: opacity 420ms var(--out), transform 520ms var(--out); transition-delay: calc(var(--n, 0) * 22ms + 120ms); }
-.facts dt { font: 640 21px/1.2 var(--display); letter-spacing: -0.02em; }
+.facts dt { font: 640 21px/1.2 var(--text); letter-spacing: calc(-0.02em * var(--track)); }
 .facts dd { margin-top: 8px; color: var(--ink-2); }
 .private-more { margin-top: 28px; font-weight: 600; }
 
@@ -141,7 +154,7 @@ figure[data-rise], .sub[data-rise] { transform-origin: 50% 0; }
 .vs-list { margin-top: clamp(24px, 3vw, 40px); border-top: 1px solid var(--bd-2); }
 .vs-list a { position: relative; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr) 24px; align-items: center; gap: 20px; padding: 24px 0; border-bottom: 1px solid var(--bd-2); }
 .vs-list a::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; background: var(--ink); transform: scaleX(0); transform-origin: 0 50%; transition: transform 520ms var(--out); }
-.vs-name { font: 650 clamp(22px, 2.2vw, 30px)/1.1 var(--display); letter-spacing: -0.025em; }
+.vs-name { font: 650 clamp(22px, 2.2vw, 30px)/1.1 var(--text); letter-spacing: calc(-0.025em * var(--track)); }
 .vs-line { color: var(--ink-2); }
 .vs-list .go { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; overflow: visible; }
 @media (hover: hover) {
@@ -169,7 +182,7 @@ figure[data-rise], .sub[data-rise] { transform-origin: 50% 0; }
   .table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .table tbody tr { display: grid; gap: 8px; padding: 16px 0 18px; border-bottom: 1px solid var(--bd-2); }
   .table tbody th, .table tbody td { display: block; width: auto; padding: 0; border: 0; }
-  .table tbody th { font: 650 18px/1.3 var(--display); letter-spacing: -0.015em; color: var(--ink); }
+  .table tbody th { font: 650 18px/1.3 var(--text); letter-spacing: calc(-0.015em * var(--track)); color: var(--ink); }
   .table td:nth-child(2), .table td:nth-child(3) { width: auto; }
   .table tbody td::before { content: attr(data-h); display: block; font: 600 13.5px/1.4 var(--text); color: var(--ink-2); }
   .crop img { width: auto; max-width: none; height: 190px; box-shadow: 0 0 0 1px var(--bd-2); }
@@ -422,14 +435,14 @@ html.js[data-os0="linux"] .get:not(.is-set) .get-top, html.js[data-os0="linux"] 
 .d-ask [data-rise] { --lag: 180ms; }
 .is-armed .d-ask [data-rise].is-in { transition-delay: calc(var(--lag) + var(--i, 0) * 70ms); }
 /* The answer is always its three lines, sized from the room its column has beside the card. */
-.answer { font: 700 clamp(40px, calc((100cqw - 468px - 3.4vw) / 6.45), 80px)/0.97 var(--display); letter-spacing: -0.032em; }
+.answer { font: 700 clamp(40px, calc((100cqw - 468px - 3.4vw) / var(--answer-w, 6.45)), 80px)/0.97 var(--display); letter-spacing: calc(-0.032em * var(--track)); }
 .answer .w { display: block; white-space: nowrap; }
 .d-ask .hero .lede { margin-top: 22px; font-size: clamp(17.5px, 1.45vw, 20.5px); color: var(--ink-2); max-width: 46ch; }
 
 /* The download, as the thing in the Inbox that waits on you: the same row the sidebar shows, opened. */
 .ask-card { display: grid; gap: 14px; width: 100%; max-width: 468px; padding: 15px 18px 18px; border-radius: 16px; background: var(--win); box-shadow: 0 0 0 1px var(--bd-2), 0 1px 2px rgb(var(--shade) / 0.05), 0 26px 60px -34px rgb(var(--shade) / 0.34); }
 .ask-card-h { display: flex; align-items: center; gap: 9px; font: 500 15px/1.3 var(--text); }
-.ask-card-h b { font: 660 19px/1.2 var(--display); letter-spacing: -0.02em; }
+.ask-card-h b { font: 660 19px/1.2 var(--text); letter-spacing: calc(-0.02em * var(--track)); }
 .ask-card-h span { margin-left: auto; font-weight: 580; color: var(--ember-ink); }
 .ask-card-h .p-dot { position: relative; flex: none; width: 9px; height: 9px; margin: 0 4px 0 3px; border-radius: 50%; background: var(--ember); }
 .ask-card-h .p-dot::after { content: ""; position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 2px var(--ember); animation: side-ping 2.6s var(--out) 3; }
@@ -520,7 +533,7 @@ html.js[data-os0="linux"] .get:not(.is-set) .get-top, html.js[data-os0="linux"] 
 .close-in { container: close / inline-size; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 500px); column-gap: clamp(32px, 5vw, 96px); align-items: center; padding: clamp(36px, 4.4vw, 64px) 0 clamp(44px, 5vw, 72px); }
 .close-in > .q { grid-column: 1 / -1; margin-bottom: clamp(18px, 2.4vw, 32px); }
 /* Two lines, sized from the room beside the card, as the first answer is. */
-.close-h { font: 700 clamp(44px, calc((100cqw - 500px - 5vw) / 5.3), 112px)/0.96 var(--display); letter-spacing: -0.032em; }
+.close-h { font: 700 clamp(44px, calc((100cqw - 500px - 5vw) / var(--close-w, 5.3)), 112px)/0.96 var(--display); letter-spacing: calc(-0.032em * var(--track)); }
 .close-h .w { display: block; white-space: nowrap; }
 .close-lede { margin-top: 20px; max-width: 34ch; font-size: clamp(17.5px, 1.45vw, 20.5px); color: var(--ink-2); }
 .close .ask-card { justify-self: end; max-width: 500px; }
@@ -542,13 +555,13 @@ html.js[data-os0="linux"] .get:not(.is-set) .get-top, html.js[data-os0="linux"] 
 .doc { padding-top: clamp(18px, 3.4vh, 36px); }
 .doc > .q-first { margin-bottom: clamp(18px, 2.4vh, 30px); }
 .doc-head { display: grid; gap: 22px; }
-.doc h1 { font-size: clamp(44px, 6.2vw, 96px); line-height: 0.96; letter-spacing: -0.032em; font-weight: 700; }
+.doc h1 { font-size: clamp(44px, 6.2vw, 96px); line-height: 0.96; letter-spacing: calc(-0.032em * var(--track)); font-weight: 700; }
 .doc-intro p { max-width: 62ch; font-size: clamp(17.5px, 1.45vw, 20.5px); color: var(--ink-2); }
 .doc-intro p + p { margin-top: 12px; }
 .doc-window { margin-top: clamp(40px, 5vw, 72px); }
 .doc-body { display: grid; gap: clamp(56px, 6vw, 96px); padding-top: clamp(56px, 6vw, 96px); }
-.doc-sec h2 { font-size: clamp(28px, 3vw, 42px); line-height: 1.05; letter-spacing: -0.03em; margin-bottom: 18px; }
-.doc-sec h3 { font-size: 21px; letter-spacing: -0.018em; margin-top: 26px; }
+.doc-sec h2 { font-size: clamp(28px, 3vw, 42px); line-height: 1.05; letter-spacing: calc(-0.03em * var(--track)); margin-bottom: 18px; }
+.doc-sec h3 { font-size: 21px; letter-spacing: calc(-0.018em * var(--track)); margin-top: 26px; }
 .doc-sec p { max-width: 66ch; color: var(--ink-2); font-size: 18px; }
 .doc-sec p + p { margin-top: 12px; }
 .doc-sec ul { display: grid; gap: 10px; font-size: 18px; }
@@ -563,14 +576,14 @@ html.js[data-os0="linux"] .get:not(.is-set) .get-top, html.js[data-os0="linux"] 
 .doc-faq details.qa p { padding: 0 0 24px; max-width: 70ch; font-size: 18px; }
 .doc-faq summary h3 { margin-top: 0; }
 .doc-sources ul { gap: 6px; font-size: 15px; color: var(--ink-2); }
-.doc-sources h2 { font-size: 22px; letter-spacing: -0.02em; }
+.doc-sources h2 { font-family: var(--text); font-size: 22px; letter-spacing: calc(-0.02em * var(--track)); }
 .doc-sources ul li::before { display: none; }
 .doc-sources ul li { padding-left: 0; }
 .doc-also { padding-top: clamp(64px, 7vw, 104px); }
 .table { overflow-x: auto; scrollbar-width: thin; }
 .table table { width: 100%; min-width: 640px; border-collapse: collapse; font-size: 16.5px; line-height: 1.45; }
 .table th, .table td { text-align: left; vertical-align: top; padding: 15px 22px 15px 0; border-bottom: 1px solid var(--bd-2); }
-.table thead th { font: 650 19px/1.2 var(--display); letter-spacing: -0.015em; padding-bottom: 12px; border-bottom-color: var(--ink); }
+.table thead th { font: 650 19px/1.2 var(--text); letter-spacing: calc(-0.015em * var(--track)); padding-bottom: 12px; border-bottom-color: var(--ink); }
 .table tbody th { width: 20%; font-weight: 600; color: var(--ink-2); }
 .table td:nth-child(2) { width: 40%; color: var(--ink); }
 .table td:nth-child(3) { color: var(--ink-2); }
@@ -598,7 +611,7 @@ html.js[data-os0="linux"] .get:not(.is-set) .get-top, html.js[data-os0="linux"] 
   .table { overflow: visible; }
   .table table { min-width: 0; }
   .table tbody th, .table tbody td { display: block; width: auto; padding: 0; border: 0; }
-  .table tbody th { font: 650 18px/1.3 var(--display); letter-spacing: -0.015em; color: var(--ink); }
+  .table tbody th { font: 650 18px/1.3 var(--text); letter-spacing: calc(-0.015em * var(--track)); color: var(--ink); }
   .table td:nth-child(2), .table td:nth-child(3) { width: auto; }
   .ask-card .os-k { height: 56px; padding: 0 2px; gap: 6px; font-size: 12.5px; }
   .ask-card .get.is-live .get-os::before { height: 56px; }
@@ -614,7 +627,7 @@ html.js[data-os0="linux"] .get:not(.is-set) .get-top, html.js[data-os0="linux"] 
 .read-date { display: block; margin-top: 14px; font-size: 15px; color: var(--ink-2); }
 .prose { max-width: 68ch; padding-top: clamp(40px, 5vw, 72px); font-size: 18px; line-height: 1.65; color: var(--ink); }
 .prose > * + * { margin-top: 16px; }
-.prose h2 { margin-top: clamp(48px, 5vw, 72px); font-size: clamp(26px, 2.6vw, 36px); line-height: 1.08; letter-spacing: -0.028em; scroll-margin-top: 84px; }
+.prose h2 { margin-top: clamp(48px, 5vw, 72px); font-size: clamp(28px, 2.6vw, 36px); line-height: 1.08; letter-spacing: calc(-0.028em * var(--track)); scroll-margin-top: 84px; }
 .prose h2:first-child { margin-top: 0; }
 .prose h2 + * { margin-top: 14px; }
 .prose ul, .prose ol { padding-left: 1.25em; }
@@ -632,7 +645,7 @@ html.js[data-os0="linux"] .get:not(.is-set) .get-top, html.js[data-os0="linux"] 
 .prose table { width: 100%; border-collapse: collapse; font-size: 16px; line-height: 1.5; }
 .prose th, .prose td { padding: 12px 16px 12px 0; border-top: 1px solid var(--bd-2); text-align: left; vertical-align: top; }
 .prose thead th { padding-top: 0; border-top: 0; font-weight: 600; color: var(--ink-2); }
-.prose tbody th { font-family: var(--display); font-weight: 650; }
+.prose tbody th { font-family: var(--text); font-weight: 650; }
 .prose .updated { margin-top: 40px; font-size: 15px; color: var(--ink-2); }
 .read-list { margin-top: clamp(40px, 5vw, 72px); }
 @media (max-width: 720px) {
@@ -650,13 +663,13 @@ html.js[data-os0="linux"] .get:not(.is-set) .get-top, html.js[data-os0="linux"] 
 .prose > .fig.crop-menu { max-width: 253px; }
 .prose > .fig figcaption { margin-top: 10px; font-size: 15px; color: var(--ink-2); }
 .table-even td:nth-child(2), .table-even td:nth-child(3) { width: auto; color: var(--ink); }
-.prose h3 { margin-top: 32px; font: 640 21px/1.2 var(--display); letter-spacing: -0.02em; }
+.prose h3 { margin-top: 32px; font: 640 21px/1.2 var(--text); letter-spacing: calc(-0.02em * var(--track)); }
 .prose h3 + * { margin-top: 10px; }
 .prose ol > li::marker { font-weight: 600; }
 .read-after { display: grid; gap: clamp(48px, 5vw, 72px); max-width: 68ch; padding-top: clamp(56px, 6vw, 88px); }
 .read-after.read-wide { max-width: none; }
 .read-after .doc-sec h2 { margin-bottom: 18px; }
-.read-after .doc-faq h2, .read-after .hub-table h2 { font-size: clamp(26px, 2.6vw, 36px); }
+.read-after .doc-faq h2, .read-after .hub-table h2 { font-size: clamp(28px, 2.6vw, 36px); }
 .doc-hub { margin-top: 28px; font-size: 16px; color: var(--ink-2); }
 .hub-note { margin-top: 16px; max-width: 70ch; font-size: 15px; color: var(--ink-2); }
 .table-hub table { min-width: 860px; font-size: 15.5px; }
@@ -746,3 +759,139 @@ html.js[data-os0="linux"] .get:not(.is-set) .get-top, html.js[data-os0="linux"] 
   .d-ask .look .q { margin-bottom: 12px; }
   .tw:not(.tw-stage) .tw-cap { order: 0; }
 }
+
+/* ---- the comparisons, drawn: a matrix of marks, small bar charts and a card for each pick ----
+   Each is a real table or list (script/site/ask/viz.py), so a reader hears it as one. A mark is a
+   shape as well as a tone (filled yes, half partly, ring no, dash not stated), all in ink: no ember,
+   since nothing here waits on the visitor, and no green, since nothing here is done. */
+.mk { flex: none; width: 16px; height: 16px; fill: currentColor; }
+.mk .o { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
+.mk-y, .mk-p { color: var(--ink); }
+.mk-n, .mk-u { color: var(--ink-2); }
+.mx-wrap { margin-top: 6px; }
+.mx { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 15.5px; line-height: 1.35; }
+.mx th, .mx td { padding: 13px 18px 13px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--bd); }
+.mx thead th { padding-block: 14px 12px; font: 650 17px/1.2 var(--text); letter-spacing: calc(-0.012em * var(--track)); color: var(--ink); border-bottom-color: var(--ink); vertical-align: bottom; }
+.mx thead td { border-bottom-color: var(--ink); }
+.mx tbody th { width: 30%; font-weight: 550; color: var(--ink); }
+.mx tbody tr:last-child > * { border-bottom: 0; }
+.mx td.mx-trek, .mx th.mx-trek { background: var(--bg); padding-left: 16px; }
+.mx thead th.mx-trek { border-radius: 12px 12px 0 0; }
+.mx tbody tr:last-child td.mx-trek { border-radius: 0 0 12px 12px; }
+
+.mx-c .mk { display: inline-block; vertical-align: -3px; margin-right: 8px; }
+.mx-w { font-weight: 600; color: var(--ink); }
+.mx-n .mx-w, .mx-u .mx-w { color: var(--ink-2); font-weight: 500; }
+.mx-note { display: block; margin: 3px 0 0 24px; font-size: 14.5px; color: var(--ink-2); }
+.mx-key { display: flex; flex-wrap: wrap; gap: 8px 22px; margin-top: 16px; font-size: 14px; color: var(--ink-2); }
+.mx-key li { display: inline-flex; align-items: center; gap: 7px; }
+/* The hub's matrix: eleven apps across, dots only; each column's name leads to its page. */
+.mx-hub { overflow-x: auto; scrollbar-width: thin; }
+.mx-hub .mx { min-width: 900px; table-layout: fixed; font-size: 14.5px; }
+.mx-hub .mx tbody th { width: 210px; }
+.mx-hub .mx thead th { font-size: 14.5px; line-height: 1.2; padding-right: 8px; text-align: center; letter-spacing: calc(-0.005em * var(--track)); }
+.mx-hub .mx thead th a { display: inline-block; padding-bottom: 2px; background: linear-gradient(currentColor, currentColor) 0 100% / 100% 1px no-repeat; }
+.mx-hub .mx td { padding: 11px 4px; text-align: center; }
+.mx-hub .mx td.mx-trek, .mx-hub .mx th.mx-trek { padding-left: 4px; }
+.mx-hub .mx-c .mk { margin: 0; vertical-align: middle; }
+@media (hover: hover) {
+  .mx tbody tr:hover > th { color: var(--ink); }
+  .mx tbody tr:hover > * { border-bottom-color: var(--bd-2); }
+  .mx-hub .mx thead th a { background-size: 0 1px; background-position: 100% 100%; transition: background-size 320ms var(--out); }
+  .mx-hub .mx thead th a:hover { background-size: 100% 1px; background-position: 0 100%; }
+}
+
+/* Every fact in words, folded under the marks. */
+details.facts-all { margin-top: 28px; border-top: 1px solid var(--bd-2); border-bottom: 1px solid var(--bd-2); }
+details.facts-all > summary h3 { margin: 0; font-size: 19px; letter-spacing: calc(-0.012em * var(--track)); }
+details.facts-all > .table, details.facts-all > .table-wide { padding-bottom: 24px; }
+details.facts-all > ul { padding-bottom: 24px; }
+
+/* Small bar charts: the row's name, then its bar with the value at its end. */
+.viz-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: clamp(28px, 3.4vw, 48px); align-items: start; }
+.viz { margin: 0; }
+.viz figcaption { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding-bottom: 12px; border-bottom: 1px solid var(--ink); }
+.viz-t { font: 650 19px/1.25 var(--text); letter-spacing: calc(-0.014em * var(--track)); color: var(--ink); }
+.viz-sub { font-size: 14px; color: var(--ink-2); }
+.bars { width: 100%; border-collapse: collapse; font-size: 15px; line-height: 1.3; }
+.bars th, .bars td { padding: 9px 0; border-bottom: 1px solid var(--bd); text-align: left; vertical-align: middle; }
+.bars th { width: 38%; padding-right: 14px; font-weight: 500; color: var(--ink-2); }
+.bars tr.is-trek th { color: var(--ink); font-weight: 650; }
+.bar-cell { display: flex; align-items: center; gap: 10px; }
+.bar { flex: none; height: 14px; fill: color-mix(in srgb, var(--ink-2) 42%, transparent); }
+.bars tr.is-trek .bar { fill: var(--ink); }
+.bar-v { flex: none; font-variant-numeric: tabular-nums; font-weight: 600; color: var(--ink); white-space: nowrap; }
+.bar-acp { font-weight: 500; color: var(--ink-2); }
+.viz-note { margin-top: 12px; max-width: 62ch; font-size: 13.5px; line-height: 1.5; color: var(--ink-2); }
+.viz-h { margin: clamp(40px, 4.4vw, 60px) 0 16px; font-size: 21px; letter-spacing: calc(-0.016em * var(--track)); }
+.doc-sec .viz-note { font-size: 13.5px; }
+
+/* When to pick which: the other app first, then Trek, each a short list with the reasons folded in. */
+.doc-picks .pick, .pick-row .pick { display: flex; flex-direction: column; padding: 24px 26px 22px; border-radius: 16px; background: var(--bg); box-shadow: inset 0 0 0 1px var(--bd-2); }
+.doc-picks .pick.pick-trek, .pick-row .pick-trek { background: var(--win); box-shadow: inset 0 0 0 1.5px var(--ink); }
+.doc-picks .pick h2, .pick-h { margin-bottom: 16px; font: 660 clamp(23px, 2.2vw, 30px)/1.1 var(--text); letter-spacing: calc(-0.024em * var(--track)); color: var(--ink); }
+.doc-sec ul.pick-list, .pick-list { display: grid; gap: 10px; font-size: 18px; line-height: 1.4; }
+.pick-list li { position: relative; padding-left: 28px; color: var(--ink); font-weight: 500; }
+.doc-sec .pick-list li::before, .pick-list li::before { content: ""; position: absolute; left: 2px; top: 0.42em; width: 14px; height: 8px; border: solid var(--ink); border-width: 0 0 2px 2px; border-radius: 0 0 0 1px; transform: rotate(-45deg); box-shadow: none; }
+.pick-why { margin-top: auto; padding-top: 18px; }
+.pick-why > summary { padding: 14px 0 4px; border-top: 1px solid var(--bd-2); font-size: 15px; font-weight: 600; color: var(--ink-2); }
+@media (hover: hover) { .pick-why > summary:hover { color: var(--ink); } }
+.pick-why ul { padding: 10px 0 4px; font-size: 16px; }
+.pick-why ul li { color: var(--ink-2); }
+.pick-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 16px; }
+.pick-row .pick-h { font-size: clamp(20px, 1.8vw, 24px); }
+.pick-row .pick-list { font-size: 16.5px; }
+.prose > .pick-row { margin-block: 20px 8px; }
+.prose .pick-list { list-style: none; padding-left: 0; }
+.prose .pick-list li + li { margin-top: 0; }
+.prose > .mx-wrap { margin-top: 20px; }
+.prose > details.facts-all { margin-top: 28px; }
+.prose details.facts-all > summary { padding: 18px 0; }
+
+/* A matrix of four or more apps in a reading column runs to the page's width, as a wide table does. */
+.read:has(.mx-wrap) { container: readcol / inline-size; }
+@media (min-width: 721px) {
+  .prose > .mx-wrap, .prose > .mx-key, .prose > .pick-row { width: min(1080px, 100cqi); max-width: none; }
+  .prose .mx tbody th { width: 24%; }
+}
+/* On a phone a matrix row is its question across the width, then a cell for each app under it. */
+@media (max-width: 640px) {
+  .mx-wrap:not(.mx-hub) .mx, .mx-wrap:not(.mx-hub) .mx thead, .mx-wrap:not(.mx-hub) .mx tbody { display: block; }
+  .mx-wrap:not(.mx-hub) .mx tr { display: grid; grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr)); column-gap: 10px; border-bottom: 1px solid var(--bd); }
+  .mx-wrap:not(.mx-hub) .mx th, .mx-wrap:not(.mx-hub) .mx td { border: 0; padding: 0; overflow-wrap: break-word; }
+  .mx-wrap:not(.mx-hub) .mx thead tr { border-bottom: 1px solid var(--ink); padding-bottom: 8px; }
+  .mx-wrap:not(.mx-hub) .mx thead td { display: none; }
+  .mx-wrap:not(.mx-hub) .mx tbody tr { padding: 12px 0 14px; row-gap: 8px; }
+  .mx-wrap:not(.mx-hub) .mx tbody th { grid-column: 1 / -1; width: auto; font-weight: 600; }
+  .mx-wrap:not(.mx-hub) .mx td.mx-trek, .mx-wrap:not(.mx-hub) .mx th.mx-trek { background: none; padding: 0; border-radius: 0; }
+  .mx-wrap:not(.mx-hub) .mx-note { margin-left: 24px; font-size: 13.5px; }
+  .mx-n2 { --cols: 2; } .mx-n3 { --cols: 3; } .mx-n4 { --cols: 4; }
+  .mx-wrap:not(.mx-hub) .mx-n4 .mx-note { margin-left: 0; }
+  .mx-n4 .mx-c .mk { display: block; margin-bottom: 4px; }
+  .mx-hub { margin-inline: calc(var(--gutter) * -1); padding-inline: var(--gutter); }
+}
+/* Three or four apps don't fit side by side on a narrow phone: two to a line, each cell named. The
+   header row stays for a screen reader, which reads the name from it rather than from the cell. */
+@media (max-width: 480px) {
+  .mx-n3, .mx-n4 { --cols: 2; }
+  .mx-wrap:not(.mx-hub) :is(.mx-n3, .mx-n4) thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .mx-wrap:not(.mx-hub) :is(.mx-n3, .mx-n4) tbody tr { row-gap: 12px; }
+  .mx-wrap:not(.mx-hub) :is(.mx-n3, .mx-n4) td::before { content: attr(data-col); content: attr(data-col) / ""; display: block; margin-bottom: 3px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+  .mx-n4 .mx-c .mk { display: inline-block; margin-bottom: 0; }
+  .mx-wrap:not(.mx-hub) .mx-n4 .mx-note { margin-left: 24px; }
+}
+@media (max-width: 640px) {
+  .mx-hub .mx tbody th, .mx-hub .mx thead td { position: sticky; left: 0; z-index: 1; background: var(--win); width: 150px; }
+  .mx-hub .mx { min-width: 820px; }
+  .doc-picks .pick, .pick-row .pick { padding: 20px 18px 18px; }
+  .pick-list { font-size: 17px; }
+  .bars th { width: 44%; }
+}
+.doc-sec ul.mx-key, .prose ul.mx-key { display: flex; gap: 8px 22px; padding-left: 0; list-style: none; font-size: 14px; }
+.doc-sec ul.mx-key li, .prose ul.mx-key li { padding-left: 0; margin: 0; }
+.doc-sec ul.mx-key li::before { display: none; }
+.mx-hub .mx thead td { width: 200px; }
+/* A grid item is as wide as its content by default; the hub's matrix scrolls inside its own box. */
+.read-after > *, .doc-body > *, .viz-row > *, .doc-sec { min-width: 0; }
+.doc-sec .hub-note { font-size: 15px; }
+@media (max-width: 640px) { .bars { font-size: 14px; } .bars th { width: 36%; } }

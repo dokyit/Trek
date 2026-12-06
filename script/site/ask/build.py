@@ -21,6 +21,8 @@ import re
 import urllib.request
 from pathlib import Path
 
+import viz
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent.parent
 SITE = ROOT / "site"
@@ -289,13 +291,15 @@ QA = [
 Q = {k: (q, say, body) for k, q, say, body in QA}
 
 
-def ask(key, tag="h2"):
-    """The visitor's question, as a prompt bubble. It is the section's heading."""
+def ask(key, tag="p"):
+    """The visitor's question, as a prompt bubble. The answer under it is the section's heading,
+    so the page's headings are its largest type (the bubble is a heading only where no answer
+    follows it)."""
     return f'<{tag} class="q" id="{key}-q">{Q[key][0]}</{tag}>'
 
 
 def say(key):
-    return f'<p class="say" data-rise>{Q[key][1]}</p>'
+    return f'<h2 class="say" id="{key}-h" data-rise>{Q[key][1]}</h2>'
 
 
 def body(key):
@@ -303,9 +307,9 @@ def body(key):
 
 
 def hero():
-    return f"""<section class="hero" id="top" aria-labelledby="top-q">
-  <h1 class="q q-first" id="top-q">{Q["top"][0]}</h1>
-  <p class="answer"><span class="w">Yes.</span> <span class="w">In one window,</span> <span class="w">with one inbox.</span></p>
+    return f"""<section class="hero" id="top" aria-labelledby="top-h">
+  <p class="q q-first" id="top-q">{Q["top"][0]}</p>
+  <h1 class="answer" id="top-h"><span class="w">Yes.</span> <span class="w">In one window,</span> <span class="w">with one inbox.</span></h1>
   <p class="lede">Trek is a free, open-source desktop app for Mac, Windows and Linux (a preview). Each thread has its own agent and model.</p>
   {card("h", "download")}
   <div class="op-comp" aria-hidden="true"><p class="op-line"><span class="op-text"></span><span class="op-ph" data-t="Ask or build"></span></p><span class="op-send"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></span></div>
@@ -321,23 +325,23 @@ def sections():
     vs = "".join(f'<li><a href="/compare/{slug}/"><span class="vs-name">{name}</span><span class="vs-line">{line}</span>{ARROW}</a></li>' for slug, name, _, line in COMPARE)
     return f"""
 <section class="sec look" id="look" aria-labelledby="look-q">
-  {ask("look")}
+  {ask("look", "h2")}
   {tw("split")}
 </section>
 
-<section class="sec spot" id="features" aria-labelledby="features-q">
+<section class="sec spot" id="features" aria-labelledby="features-h">
   {ask("features")}
   <div class="spot-text">{say("features")}{body("features")}</div>
   <figure class="crop crop-wide" data-rise>{pic("approval", 1260, 212, "Trek's Inbox with Migrate the schema on top, waiting to run ./scripts/migrate.sh, beside Claude Code's approval card with Deny, Allow for session, Always allow and Allow.", phone=190)}</figure>
 </section>
 
-<section class="sec spot" id="undo" aria-labelledby="undo-q">
+<section class="sec spot" id="undo" aria-labelledby="undo-h">
   {ask("undo")}
   <div class="spot-text">{say("undo")}{body("undo")}</div>
   <figure class="crop crop-mid" data-rise>{pic("review", 930, 405, ALT["changes"], phone=300)}</figure>
 </section>
 
-<section class="sec agents" id="agents" aria-labelledby="agents-q">
+<section class="sec agents" id="agents" aria-labelledby="agents-h">
   {ask("agents")}
   <div class="agents-text">{say("agents")}{body("agents")}</div>
   <div class="agents-lists">
@@ -350,7 +354,7 @@ def sections():
   </div>
 </section>
 
-<section class="sec wt" id="worktrees" aria-labelledby="worktrees-q">
+<section class="sec wt" id="worktrees" aria-labelledby="worktrees-h">
   {ask("worktrees")}
   <div class="wt-text">{say("worktrees")}{body("worktrees")}
     <p class="wt-more" data-rise><a class="text-link" href="/guides/parallel-coding-agents-git-worktrees/">Worktrees step by step, with the git commands</a></p></div>
@@ -360,31 +364,31 @@ def sections():
   </div>
 </section>
 
-<section class="sec spot spot-side" id="more" aria-labelledby="more-q">
+<section class="sec spot spot-side" id="more" aria-labelledby="more-h">
   {ask("more")}
   <div class="spot-text">{say("more")}{body("more")}</div>
   <figure class="crop crop-term" data-rise>{pic("terminal", 611, 240, "The terminal under a Trek thread after cargo test: 14 passed, 0 failed.", phone=200)}</figure>
 </section>
 
-<section class="sec every" id="every" aria-labelledby="every-q">
+<section class="sec every" id="every" aria-labelledby="every-h">
   {ask("every")}
   <header class="every-head">
-    <p class="say" data-rise>Everything Trek does.</p>
+    <h2 class="say" id="every-h" data-rise>Everything Trek does.</h2>
     <p class="body" data-rise>Grouped the way the app is. A tag marks what is Mac only, not on Linux, partial, or a preview.</p>
   </header>
   <div class="rows">{rows}</div>
 </section>
 
-<section class="sec private" id="private" aria-labelledby="private-q">
+<section class="sec private" id="private" aria-labelledby="private-h">
   {ask("private")}
   {say("private")}
   <dl class="facts">{facts}</dl>
   <p class="private-more"><a class="text-link" href="/privacy/">Everything Trek and this site send</a></p>
 </section>
 
-<section class="sec vs" id="compare" aria-labelledby="compare-q">
+<section class="sec vs" id="compare" aria-labelledby="compare-h">
   {ask("compare")}
-  <p class="say" data-rise>Trek beside the app you use now.</p>
+  <h2 class="say" id="compare-h" data-rise>Trek beside the app you use now.</h2>
   <ul class="vs-list">{vs}</ul>
   <p class="doc-hub"><a class="text-link" href="/compare/">All of them in one table</a> · <a class="text-link" href="/guides/">Guides</a> · <a class="text-link" href="/features/">Features</a></p>
 </section>
@@ -470,8 +474,8 @@ def head(title, desc, canon, og_desc, ld, og_type="website", extra="", index=Tru
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="manifest" href="/site.webmanifest">
+<link rel="preload" href="/assets/fonts/Spectral-Bold.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/BricolageGrotesque.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/assets/fonts/HankenGrotesk.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/assets/ask/ask.css">
 <script src="/assets/ask/pre.js"></script>
 <script src="/assets/ask/ask.js" defer></script>
@@ -581,16 +585,32 @@ def doc(path, slug, name, who):
 
     def sec(s, cls=""):
         return f'<section class="doc-sec {cls}" id="{s["id"]}" aria-labelledby="{s["id"]}-h"><h2 id="{s["id"]}-h" data-rise>{inline(s["title"])}</h2>{"".join(s["html"])}</section>'
-    out, done = [], set()
+    # Above the window: the matrix of marks (the full table with its sources folded under it), the
+    # charts there are numbers for, and a card each saying when to pick which. Below it: the words.
+    top, out, done = [], [], set()
     picks = [x for x in secs if x["id"].endswith("-does-better") or x["id"].startswith("pick-")]
+    p = viz.product(slug)
+    names = [n for n, _ in viz.compare_cols(slug)]
+    if "at-a-glance" in by:
+        g = by["at-a-glance"]
+        top.append(f'<section class="doc-sec doc-glance" id="{g["id"]}" aria-labelledby="{g["id"]}-h"><h2 id="{g["id"]}-h" data-rise>At a glance</h2>'
+                   f'{viz.matrix(viz.compare_cols(slug), "What " + " and ".join(names) + " do, row by row")}{viz.legend()}'
+                   f'<details class="facts-all"><summary><h3>Every fact in words, with its source</h3><span class="pm" aria-hidden="true"></span></summary>{"".join(g["html"])}</details></section>')
+        done.add(g["id"])
+    figs = viz.numbers(slug)
+    if figs:
+        top.append(f'<section class="doc-sec doc-numbers" id="in-numbers" aria-labelledby="in-numbers-h"><h2 id="in-numbers-h" data-rise>In numbers</h2><div class="viz-row">{figs}</div></section>')
+    if len(picks) == 2:
+        other, mine = picks if "trek" not in picks[0]["id"] else picks[::-1]
+        top.append('<div class="doc-pair doc-picks">'
+                   + viz.pick_card(other["id"], p["pick_name"], p["pick_other"], "".join(other["html"]))
+                   + viz.pick_card(mine["id"], "Trek", p["pick_trek"], "".join(mine["html"]), trek=True) + "</div>")
+        done |= {other["id"], mine["id"]}
     for s in secs:
         if s["id"] in done:
             continue
         if s["id"] == "where-they-are-alike" and "where-they-differ" in by:
             out.append(f'<div class="doc-pair">{sec(s)}{sec(by["where-they-differ"])}</div>'); done |= {s["id"], "where-they-differ"}
-        elif s in picks and len(picks) == 2:
-            a, b = picks
-            out.append(f'<div class="doc-pair doc-picks">{sec(a, "pick")}{sec(b, "pick")}</div>'); done |= {a["id"], b["id"]}
         else:
             out.append(sec(s, "doc-" + s["id"]))
             done.add(s["id"])
@@ -602,13 +622,17 @@ def doc(path, slug, name, who):
     <h1 id="doc-h">{html.escape(fm["h1"])}</h1>
     <div class="doc-intro">{intro}<time class="read-date" datetime="{checked}">Checked against each product’s own pages on {long_date(checked)}, with Trek {fm.get("checked_version") or VERSION or "0.4"}</time></div>
   </header>
-  <div class="doc-body">{out[0]}</div>
+  <div class="doc-body">{"".join(top)}</div>
   <div class="doc-window">{tw("split")}</div>
-  <div class="doc-body">{"".join(out[1:])}</div>
+  <div class="doc-body">{"".join(out)}</div>
   <nav class="doc-also vs" aria-labelledby="also-h"><h2 id="also-h" data-rise>More comparisons</h2><ul class="vs-list">{also}</ul>
     <p class="doc-hub"><a class="text-link" href="/compare/">All comparisons in one table</a> · <a class="text-link" href="/guides/best-apps-to-run-coding-agents/">The best apps to run several coding agents at once</a></p></nav>
 </article>"""
-    parts = [("#top", question)] + [(f"#{s['id']}", s["title"]) for s in secs]
+    order = ["at-a-glance"] + (["in-numbers"] if figs else []) + [x["id"] for x in picks]
+    titles = {s["id"]: s["title"] for s in secs} | {"in-numbers": "In numbers"}
+    titles |= {x["id"]: ("Pick Trek if…" if "trek" in x["id"] else f"Pick {p['pick_name']} if…") for x in picks}
+    parts = [("#top", question)] + [(f"#{i}", titles[i]) for i in order if i in titles] + [
+        (f"#{s['id']}", s["title"]) for s in secs if s["id"] not in order]
     return page(head(fm["title"], fm["description"], fm["slug"], fm["description"], ld, "article",
                      f'<meta property="article:modified_time" content="{checked}">\n'),
                 side(parts, back=True, need="#install"), main_html)

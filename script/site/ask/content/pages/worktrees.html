@@ -56,6 +56,8 @@ npm install</code></pre>
 
 <h2 id="compared">Trek, Conductor, Pane and claude --worktree compared</h2>
 <p>Facts about the other three come from their own docs, checked on 5 December 2026 and listed under Sources. Conductor’s site now reads Conductor from Meta. Its November plan to wind down was withdrawn on 13 November, and new releases have come out since.</p>
+<!--viz:wt-matrix-->
+<details class="facts-all"><summary><h3>Every detail, side by side</h3><span class="pm" aria-hidden="true"></span></summary>
 <div class="table-wide"><div class="table"><table><thead><tr><th scope="col"></th><th scope="col">Trek</th><th scope="col">Conductor</th><th scope="col">Pane</th><th scope="col">claude --worktree</th></tr></thead><tbody>
 <tr><th scope="row">What it is</th><td>Desktop app</td><td>Desktop app</td><td>Desktop app</td><td>A flag of the Claude Code CLI</td></tr>
 <tr><th scope="row">Runs on</th><td>macOS 13 or later, Windows 11 x64, Linux (preview)</td><td>macOS, and cloud workspaces on paid plans</td><td>macOS, Windows, Linux</td><td>Wherever Claude Code runs</td></tr>
@@ -67,13 +69,17 @@ npm install</code></pre>
 <tr><th scope="row">Cleanup</th><td>Never by itself. Asks first, with the count of uncommitted changes and unmerged commits. Ignored files aren’t counted</td><td>Archiving saves the git state, uncommitted files included, and History restores it. Your archive script runs first</td><td>Archiving removes the worktree, uncommitted changes included. The branch stays, and Restore makes it again</td><td>On exit, an unnamed session’s clean worktree goes. A named one, or one with changes, asks first. Ignored files don’t count as changes</td></tr>
 <tr><th scope="row">Licence and price</th><td>Apache-2.0, free</td><td>Proprietary. Free today, cloud workspaces need a Pro, Teams or Enterprise plan</td><td>AGPL-3.0 with an attribution term, free</td><td>Part of Claude Code</td></tr>
 </tbody></table></div></div>
+</details>
 
 <h2 id="which">Which one to pick</h2>
+<!--viz:wt-picks-->
+<details class="facts-all"><summary><h3>The same, in full</h3><span class="pm" aria-hidden="true"></span></summary>
 <ul>
 <li>If you only use Claude Code, start with <code>claude -w</code> and a <code>.worktreeinclude</code> file. If you only use Codex, use the Codex app’s Worktree option, which reads the same file.</li>
 <li>If every worktree needs a setup script and its own ports, Conductor does both on a Mac, and Pane does both on macOS, Windows and Linux.</li>
 <li>If you want worktree threads on macOS, Windows and Linux under Apache-2.0, with a model from an API key or a local one such as Ollama beside Claude Code and Codex, and an app that checks a merge before it makes it and never deletes a worktree on its own, use Trek.</li>
 </ul>
+</details>
 <p>Eleven other apps and four terminal tools are in <a href="/guides/parallel-coding-agents-git-worktrees/">the full worktree guide</a> and <a href="/guides/best-apps-to-run-coding-agents/">the ranking of apps that run several agents</a>.</p>
 
 <h2 id="from-conductor">Moving from Conductor to Trek</h2>

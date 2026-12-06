@@ -9,29 +9,29 @@ Each page below starts with its address and the date it was last changed. Built 
 URL: https://trekdesktop.com/
 Updated: 2026-12-04
 
-# Can I run Claude Code and Codex side by side?
+Can I run Claude Code and Codex side by side?
 
-Yes. In one window, with one inbox.
+# Yes. In one window, with one inbox.
 
 Trek is a free, open-source desktop app for Mac, Windows and Linux (a preview). Each thread has its own agent and model.
 
 ## Show me.
 
-## How does the Inbox work?
+How does the Inbox work?
 
-One inbox. What needs you is on top.
+## One inbox. What needs you is on top.
 
 Every thread from every agent sits in one sidebar. A thread that waits on an approval, a question or a plan goes to the top, with the reason in words.
 
-## Can I undo what an agent did?
+Can I undo what an agent did?
 
-Review every turn. Undo any of them.
+## Review every turn. Undo any of them.
 
 Each turn shows the files it changed. Comment on a line and send it to the agent. Undo a turn and, in a git repository, its files go back too. Edit it, retry it or fork it.
 
-## Which agents does it run?
+Which agents does it run?
 
-The agents you already use.
+## The agents you already use.
 
 Trek drives each vendor's own CLI, so your subscriptions work as they do in the terminal. Trek never copies or sends those credentials. Ask one agent to check another's plan.
 
@@ -95,9 +95,9 @@ Trek drives each vendor's own CLI, so your subscriptions work as they do in the 
 
 Here Codex has sent two ahead. Each has its own row and its own clock.
 
-## Can each agent work in its own git worktree?
+Can each agent work in its own git worktree?
 
-Yes. Give each thread its own.
+## Yes. Give each thread its own.
 
 On a new thread in a Git project, pick New worktree before you send. Trek makes the checkout on a trek/ branch off the branch you're on. The thread runs there with whichever agent you picked, so Claude Code in one thread and Codex in another don't edit each other's files. From the thread you can commit, push, open a pull request or merge the branch back.
 
@@ -107,15 +107,15 @@ Where a new thread runs.
 
 The branch's pull request, live in its thread.
 
-## What else is in the window?
+What else is in the window?
 
-A terminal, a Browser and an editor.
+## A terminal, a Browser and an editor.
 
 A real terminal next to every thread. A Browser your agents can drive, with element picking and devtools. An editor beside the agent, where you keep or undo its hunks.
 
-## What is the full list?
+What is the full list?
 
-Everything Trek does.
+## Everything Trek does.
 
 Grouped the way the app is. A tag marks what is Mac only, not on Linux, partial, or a preview.
 
@@ -265,17 +265,17 @@ Grouped the way the app is. A tag marks what is Mac only, not on Linux, partial,
 
 - Delete all Trek data in one step
 
-## Where does my code go?
+Where does my code go?
 
-On your computer, and to the agents you choose.
+## On your computer, and to the agents you choose.
 
 Your agents, your providersPrompts and code go to the agents and providers you choose, through their own tools or your API keys, as they do in a terminal. Trek never copies or sends their logins.Usage data only with a yesTrek asks once. Say no and it sends nothing but feedback you choose to send.Never in usage dataPrompts, code, file names, paths, transcripts, keys and account emails.
 
 [Everything Trek and this site send](https://trekdesktop.com/privacy/)
 
-## How is it different from what I use now?
+How is it different from what I use now?
 
-Trek beside the app you use now.
+## Trek beside the app you use now.
 
 - [Trek vs the Claude desktop app and agent viewClaude Code in Anthropic’s desktop app and agent view. Trek runs it beside other agents.](https://trekdesktop.com/compare/claude-code/)
 
@@ -412,6 +412,36 @@ Facts about the other three come from their own docs, checked on 5 December 2026
 
 Trek | Conductor | Pane | claude --worktree
 
+A desktop app | Yes. Desktop app | Yes. Desktop app | Yes. Desktop app | No. A Claude Code flag
+
+Windows | Yes. Windows 11 x64 | No. macOS, and paid cloud | Yes. Windows | Yes. Wherever Claude Code runs
+
+Linux | Partly. Preview | No. macOS, and paid cloud | Yes. Linux | Yes. Wherever Claude Code runs
+
+Agents from several makers | Yes. Plus API-key and local models | Yes. Six harnesses | Yes. Claude Code, Codex, other CLIs | No. Claude Code only
+
+Copies .env into the worktree | Yes. .env and .env.local by default | Yes. .worktreeinclude, else .env* | Yes. .env*, node_modules too | Partly. Names in .worktreeinclude
+
+Runs a setup script | No. Use an Action or a hook | Yes. Plus an archive script | Yes. Reads conductor.json too | No. A WorktreeCreate hook instead
+
+Its own ports per worktree | No | Yes. 10 from CONDUCTOR_PORT | Yes. 10 from PANE_PORT | No
+
+Cleanup keeps uncommitted work | Yes. Asks first, with the counts | Yes. Archive saves it; History restores | No. Archive removes uncommitted changes | Partly. Asks when it has changes
+
+Open source | Yes. Apache-2.0, free | No. Proprietary, free today | Yes. AGPL-3.0 with an attribution term | No. Part of Claude Code
+
+- Yes
+
+- Partly
+
+- No
+
+- Not stated
+
+### Every detail, side by side
+
+Trek | Conductor | Pane | claude --worktree
+
 What it is | Desktop app | Desktop app | Desktop app | A flag of the Claude Code CLI
 
 Runs on | macOS 13 or later, Windows 11 x64, Linux (preview) | macOS, and cloud workspaces on paid plans | macOS, Windows, Linux | Wherever Claude Code runs
@@ -431,6 +461,34 @@ Cleanup | Never by itself. Asks first, with the count of uncommitted changes and
 Licence and price | Apache-2.0, free | Proprietary. Free today, cloud workspaces need a Pro, Teams or Enterprise plan | AGPL-3.0 with an attribution term, free | Part of Claude Code
 
 ## Which one to pick
+
+Pick claude -w, or the Codex app if you want
+
+- You use one agent, Claude Code or Codex
+
+- A .worktreeinclude file both of them read
+
+Pick Conductor or Pane if you want
+
+- A setup script for every worktree
+
+- Its own range of ports for each
+
+- Conductor on a Mac, Pane on all three systems
+
+Pick Trek if you want
+
+- Worktree threads on macOS, Windows and Linux
+
+- API-key and local models beside Claude Code and Codex
+
+- A merge checked before it is made
+
+- No worktree ever deleted on its own
+
+- Apache-2.0
+
+### The same, in full
 
 - If you only use Claude Code, start with `claude -w` and a `.worktreeinclude` file. If you only use Codex, use the Codex app’s Worktree option, which reads the same file.
 
@@ -555,7 +613,7 @@ What does Trek do?
 
 Trek runs coding agents side by side in one desktop window, with one inbox for the threads waiting on you. It runs Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and other ACP agents, plus models on an API key and local models. It is free and [open source under Apache-2.0](https://github.com/dokyit/Trek), made by one developer, for macOS 13 or later and Windows 11 x64, with Linux in preview. The Mac build isn’t notarized yet, and Trek has no cloud option or team plan.
 
-Updated 5 December 2026, for Trek 0.4.77
+Updated 5 December 2026, for Trek 0.4.78
 
 Each turn’s changes show in the thread, and line comments on them go back to the agent. Any turn can be undone, and in a git repository its files go back too. Trek also has an editor with language servers, a terminal, live cards for pull requests and CI, and your history from Claude Code, Codex and OpenCode. [The full list](https://trekdesktop.com/#every) is on the home page.
 
@@ -1149,6 +1207,106 @@ Checked on 4 December 2026
 
 ## At a glance
 
+Trek | [Claude desktop](https://trekdesktop.com/compare/claude-code/) | [Codex app](https://trekdesktop.com/compare/codex-app/) | [Conductor](https://trekdesktop.com/compare/conductor/) | [Paradev](https://trekdesktop.com/compare/superset/) | [Nimbalyst](https://trekdesktop.com/compare/nimbalyst/) | [T3 Code](https://trekdesktop.com/compare/t3-code/) | [Orca](https://trekdesktop.com/compare/orca/) | [cmux](https://trekdesktop.com/compare/cmux-tmux/) | [tmux](https://trekdesktop.com/compare/cmux-tmux/) | [Vibe Kanban](https://trekdesktop.com/compare/vibe-kanban/)
+
+Agents from several makers | Yes. 14 named, plus any ACP agent | No. Claude sessions only | No. Codex only | Yes. Six harnesses | Yes. 22 built in | Yes. 8, five of them in alpha | Yes. 10 named, plus ACP | Yes. 34 named, any CLI agent | Yes. Any terminal agent | Yes. Any terminal program | Yes. 10 named, plus ACP
+
+API-key and local models | Yes. 8 API providers, Ollama and LM Studio | Partly. Bedrock, Foundry or a gateway | Partly. OpenAI key or Bedrock | No. Only inside its harnesses | Partly. API keys; local not stated | Partly. Not as coding agents, but its alpha OpenCode agent can | Partly. API keys, not local | Not stated. Local models not stated | Up to the agent | Up to the agent | No. CLI agents only
+
+Open source | Yes. Apache-2.0 | No. All rights reserved | Partly. The CLI is, the app isn’t | No. Proprietary | Yes. MIT since November | Yes. MIT | Yes. MIT | Yes. MIT | Yes. GPL-3.0; server parts BUSL | Yes. ISC | Yes. Apache-2.0
+
+Windows | Yes. Windows 11 x64 | Yes. Windows 10 or later | Yes. From the Microsoft Store | No. macOS only | No. Planned, no date | Yes. Windows | Yes. Windows 10 and 11 | Yes. Including ARM64 | No. Waitlist | Not stated | Yes. Windows
+
+Linux | Partly. Preview | Partly. Beta | Partly. Preview | No. macOS only | Partly. Experimental AppImage | Yes. Linux | Yes. Linux | Yes. AppImage, .deb, .rpm | No. Waitlist | Yes. And the BSDs | Yes. Linux
+
+Free to use | Yes. No paid plan | No. Pro from $20 a month | Yes. In ChatGPT Free | Yes. Cloud on paid plans | Yes. One user, local | Yes. Free for individuals | Yes. Free | Yes. Free | Yes. Cloud from $15 a month | Yes. Free | Yes. Paid plans ended
+
+A worktree per task | Yes. Per thread, when you choose | Yes. A switch per session | Yes. With setup scripts | Yes. Every workspace | Yes. Every task, by default | Yes. Optional, in Developer Mode | Yes. Checkout or new worktree | Yes. Every task | Partly. A command you write | Up to the agent | Yes. Every workspace
+
+Line comments to the agent | Yes. On each turn’s diff | Yes. Line comments to Claude | Yes. Line comments | Yes. Line comments | Partly. From a pull request’s Code tab | Not stated. Keep or revert each change | Yes. Line comments | Yes. Line comments | Yes. Line comments | Up to the agent | Yes. Line comments
+
+Undo a turn, files too | Yes. Any turn, in a git repo | Not stated. The CLI has /rewind | Partly. Reverts the current diff | Yes. Checkpoints per turn | Partly. In its experimental chat | Partly. Per change, not per turn | Partly. Files only in unshared worktrees | Partly. Rewind; files not stated | Up to the agent | Up to the agent | Partly. Edits branch the chat
+
+Pull requests and checks | Yes. A card follows its checks | Yes. CI checks, merge when ready | Yes. Fix button for failed checks | Yes. A Checks tab | Yes. Merge queue and stacks | Partly. Reviews and merges | Yes. Six git hosts | Yes. Fix broken checks | Partly. Shows its status | Up to the agent | Yes. Through the GitHub CLI
+
+One list of what waits on you | Yes. Each row says what it needs | Partly. Agent view sorts by need | Yes. An Activity view | Partly. A needs-input state | Partly. Some agents send no signal | Yes. An Awaiting input group | Partly. Back to the top of Active | Partly. An experimental view | Partly. Rings and unread badges | Partly. Highlights on activity | Partly. A raised hand per workspace
+
+A browser the agent drives | Yes. Agents drive it | Yes. A pane Claude drives | Yes. Through computer use | Not stated. It has browser tabs | Yes. With Design Mode | Yes. Chromium, agents drive it | Yes. Agents drive it | Yes. One per worktree | Yes. Agents drive it | No. No browser | Not stated. It has a preview
+
+Runs with your computer off | No. Your own computers only | Yes. Cloud sessions | Yes. Cloud tasks | Yes. Paid cloud workspaces | Yes. On paid plans | Not stated | Partly. On a server you run | Yes. A cloud VM on your account | Yes. Paid cloud machines | Partly. On a server, over SSH | Partly. On a server you run
+
+- Yes
+
+- Partly
+
+- No
+
+- Not stated
+
+Each mark restates a line of that app’s comparison page, where the reason and its source are. Trek’s column is for Trek 0.4.78, made by one developer, Toby Dokyi.
+
+## In numbers
+
+Memory at restLower is lighter
+
+Trek 0.4.72 | 65 MB
+
+Claude desktop 7.37095 | 489 MB
+
+T3 Code 0.0.33 | 720 MB
+
+Orca 1.4.222 | 798 MB
+
+Conductor 0.101.2 | 1,490 MB
+
+Codex app 26.1023 | 2,911 MB
+
+Memory as Activity Monitor counts it (footprint), summed over every process the app starts, 25 seconds after launch with no agent running; for the other apps, the median of three launches. Trek with 100 threads in its list. One Mac (Apple M5, 24 GB, macOS 27.2), 27 to 29 November 2026. [Every app’s numbers](https://github.com/dokyit/Trek/blob/bench/competitors-2026-11/bench-report/results/apps.json) · [Trek’s](https://github.com/dokyit/Trek/blob/bench/competitors-2026-11/bench-report/results/trek-perf-0472.json) · [how they were measured](https://github.com/dokyit/Trek/blob/bench/competitors-2026-11/bench-report/scripts/measure_apps.py)
+
+Coding agents each app names
+
+Trek | 14 + ACP
+
+Orca | 34
+
+Paradev | 22
+
+T3 Code | 10 + ACP
+
+Vibe Kanban | 10 + ACP
+
+Nimbalyst | 8
+
+Conductor | 6
+
+Claude desktop | 1
+
+Codex app | 1
+
+Agent CLIs each app names on its own pages, counted from the table on each comparison page. “+ ACP” means any agent that speaks the Agent Client Protocol works too. Trek’s 14 are in its agent catalog, beside 8 API providers, Ollama and LM Studio. [Trek’s agent catalog](https://github.com/dokyit/Trek/blob/main/crates/trek-core/src/catalog.rs)
+
+### Trek’s own
+
+Launch to the first frame
+
+No threads | 201 ms
+
+10 threads | 191 ms
+
+100 threads | 186 ms
+
+Warm launch on a MacBook Air (M5), the median of five, measured 2026-11-05. It doesn’t grow with the number of threads. [docs/PERFORMANCE.md](https://github.com/dokyit/Trek/blob/main/docs/PERFORMANCE.md)
+
+10 Claude Code threads, every turn endedLower is lighter
+
+Before Trek 0.4.72 | 1,623 MB
+
+Since Trek 0.4.72 | 123 MB
+
+Trek and its agents’ processes once every thread had been quiet for more than 90 seconds, measured 2026-11-28. Since 0.4.72 a quiet thread’s agent ends after 90 seconds and comes back on the next message. [Pull request 109](https://github.com/dokyit/Trek/pull/109)
+
+## Agents, platforms, licence and price
+
 Agents | Platforms | Licence | Price
 
 [Trek](https://github.com/dokyit/Trek) | Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and other ACP agents such as Gemini CLI. Also models on an API key, and local models | macOS 13 or later (not notarized yet), Windows 11 x64, Linux (preview) | Apache-2.0 | Free
@@ -1171,8 +1329,6 @@ Agents | Platforms | Licence | Price
 
 [Vibe Kanban](https://trekdesktop.com/compare/vibe-kanban/) | Claude Code, Codex, Gemini CLI, GitHub Copilot, Amp, Cursor, OpenCode, Droid, Qwen Code, ACP agents | macOS, Windows, Linux, in a browser or a desktop window | Apache-2.0 | Free. Its hosted cloud is shutting down
 
-Each comparison page links to its sources. Trek’s row is for Trek 0.4.77, made by one developer, Toby Dokyi.
-
 ---
 
 URL: https://trekdesktop.com/compare/claude-code/
@@ -1189,6 +1345,44 @@ Anthropic’s apps run only Claude, and the desktop app can also run it in Anthr
 Checked against each product’s own pages on 4 December 2026, with Trek 0.4.75
 
 ## At a glance
+
+Trek | Claude desktop
+
+Agents from several makers | Yes. 14 named, plus any ACP agent | No. Claude sessions only
+
+API-key and local models | Yes. 8 API providers, Ollama and LM Studio | Partly. Bedrock, Foundry or a gateway
+
+Open source | Yes. Apache-2.0 | No. All rights reserved
+
+Windows | Yes. Windows 11 x64 | Yes. Windows 10 or later
+
+Linux | Partly. Preview | Partly. Beta
+
+Free to use | Yes. No paid plan | No. Pro from $20 a month
+
+A worktree per task | Yes. Per thread, when you choose | Yes. A switch per session
+
+Line comments to the agent | Yes. On each turn’s diff | Yes. Line comments to Claude
+
+Undo a turn, files too | Yes. Any turn, in a git repo | Not stated. The CLI has /rewind
+
+Pull requests and checks | Yes. A card follows its checks | Yes. CI checks, merge when ready
+
+One list of what waits on you | Yes. Each row says what it needs | Partly. Agent view sorts by need
+
+A browser the agent drives | Yes. Agents drive it | Yes. A pane Claude drives
+
+Runs with your computer off | No. Your own computers only | Yes. Cloud sessions
+
+- Yes
+
+- Partly
+
+- No
+
+- Not stated
+
+### Every fact in words, with its source
 
 Trek | The Claude desktop app and agent view
 
@@ -1216,21 +1410,35 @@ Waiting on you | [One inbox](https://trekdesktop.com/features/inbox/), each row 
 
 Terminal, browser, editor | A terminal, an editor and a [browser agents can drive](https://trekdesktop.com/features/browser/) | [A terminal in local and SSH sessions](https://code.claude.com/docs/en/desktop#run-commands-in-the-terminal), [a browser pane Claude drives](https://code.claude.com/docs/en/desktop#preview-your-app), [a file pane that edits files in local sessions](https://code.claude.com/docs/en/desktop#open-and-edit-files), and [an iOS Simulator pane on macOS, in public beta](https://code.claude.com/docs/en/desktop-ios-simulator)
 
-## Where they are alike
+## In numbers
 
-Each runs several Claude Code sessions at once and shows which ones wait on you. In either, you get a diff of what the agent changed, with line comments that go back to it. Either one can put a session in its own git worktree. The desktop app and Trek each have a terminal, a browser the agent drives and an editor beside the chat. On a Mac with Xcode, each has an iOS Simulator, and computer use works on macOS and Windows in both.
+Memory at restLower is lighter
 
-## Where they differ
+Trek 0.4.72 | 65 MB
 
-[Agent view is a terminal screen in the Claude Code CLI, in research preview](https://code.claude.com/docs/en/agent-view). It groups background sessions by state, puts the ones that need you at the top, and moves each session into its own worktree before it edits. Its sessions run on your machine and stop if it shuts down. The desktop app has its own sidebar of sessions, and [can show two in a split view](https://code.claude.com/docs/en/desktop#work-in-parallel-with-sessions).
+Claude desktop 7.37095 | 489 MB
 
-Other tools reach a Claude Code session only as MCP servers. In Trek, Claude Code is one of the agent CLIs it drives, beside Codex, OpenCode, Droid and Cursor, with Gemini CLI and others from the ACP Registry. Each thread picks its own agent and model.
+Memory as Activity Monitor counts it (footprint), summed over every process the app starts, 25 seconds after launch with no agent running; for the other apps, the median of three launches. Trek with 100 threads in its list. One Mac (Apple M5, 24 GB, macOS 27.2), 27 to 29 November 2026. [Every app’s numbers](https://github.com/dokyit/Trek/blob/bench/competitors-2026-11/bench-report/results/apps.json) · [Trek’s](https://github.com/dokyit/Trek/blob/bench/competitors-2026-11/bench-report/results/trek-perf-0472.json) · [how they were measured](https://github.com/dokyit/Trek/blob/bench/competitors-2026-11/bench-report/scripts/measure_apps.py)
 
-The desktop app can run a session in Anthropic’s cloud, where it keeps going with your computer off. It can also run one over SSH on a remote machine, or in WSL 2 on Windows. Trek has no cloud. Its agents run on machines you own, and one Trek can drive another.
+Coding agents each app names
 
-[Computer use in the Code tab works on macOS 14 or later and on Windows, on Pro, Max and Ultra plans](https://code.claude.com/docs/en/desktop#let-claude-use-your-computer). It is not on Team or Enterprise plans. [Its iOS Simulator pane is in public beta](https://code.claude.com/docs/en/desktop-ios-simulator) and doesn’t need computer use. Trek offers [computer use](https://trekdesktop.com/features/computer-use/) to every agent it runs, on Linux X11 as well as macOS and Windows.
+Trek | 14 + ACP
 
-## What Claude Code does better
+Claude desktop | 1
+
+Agent CLIs each app names on its own pages, counted from the table on each comparison page. “+ ACP” means any agent that speaks the Agent Client Protocol works too. Trek’s 14 are in its agent catalog, beside 8 API providers, Ollama and LM Studio. [Trek’s agent catalog](https://github.com/dokyit/Trek/blob/main/crates/trek-core/src/catalog.rs)
+
+## Pick the Claude desktop app if you want
+
+- Cloud sessions that run with your computer off
+
+- Scheduled tasks and Projects in Anthropic’s cloud
+
+- SSH and WSL 2 sessions set up for you
+
+- An app made and supported by Anthropic
+
+### Why, with sources
 
 - [Cloud sessions](https://code.claude.com/docs/en/desktop#run-long-running-tasks-in-the-cloud), and [scheduled tasks that can run in Anthropic’s cloud](https://code.claude.com/docs/en/desktop-scheduled-tasks), keep going with the app closed or the computer off.
 
@@ -1246,7 +1454,17 @@ The desktop app can run a session in Anthropic’s cloud, where it keeps going w
 
 - Made and supported by Anthropic, and [the desktop app includes Claude Code](https://code.claude.com/docs/en/desktop-quickstart), so there is no CLI to install.
 
-## What Trek does better
+## Pick Trek if you want
+
+- Claude Code beside Codex and other agents
+
+- Codex checking Claude Code’s plan
+
+- Undo of any turn, files included
+
+- Apache-2.0 source and no account
+
+### Why, with sources
 
 - Claude Code runs beside Codex, OpenCode, Droid, Cursor, GitHub Copilot and ACP agents such as Gemini CLI, and beside API keys and local models from Ollama or LM Studio. The desktop app and agent view run Claude sessions only.
 
@@ -1257,6 +1475,20 @@ The desktop app can run a session in Anthropic’s cloud, where it keeps going w
 - Undo reaches any turn of any agent, and puts that turn’s files back in a git repository. [Claude Code’s CLI has `/rewind`](https://code.claude.com/docs/en/checkpointing), and its desktop pages don’t mention undo of a turn.
 
 - Apache-2.0, where [Claude Code is all rights reserved](https://github.com/anthropics/claude-code/blob/main/LICENSE.md). Trek has no account and no server between you and Claude, and sends usage data to PostHog only with your yes ([what is sent](https://trekdesktop.com/privacy/)).
+
+## Where they are alike
+
+Each runs several Claude Code sessions at once and shows which ones wait on you. In either, you get a diff of what the agent changed, with line comments that go back to it. Either one can put a session in its own git worktree. The desktop app and Trek each have a terminal, a browser the agent drives and an editor beside the chat. On a Mac with Xcode, each has an iOS Simulator, and computer use works on macOS and Windows in both.
+
+## Where they differ
+
+[Agent view is a terminal screen in the Claude Code CLI, in research preview](https://code.claude.com/docs/en/agent-view). It groups background sessions by state, puts the ones that need you at the top, and moves each session into its own worktree before it edits. Its sessions run on your machine and stop if it shuts down. The desktop app has its own sidebar of sessions, and [can show two in a split view](https://code.claude.com/docs/en/desktop#work-in-parallel-with-sessions).
+
+Other tools reach a Claude Code session only as MCP servers. In Trek, Claude Code is one of the agent CLIs it drives, beside Codex, OpenCode, Droid and Cursor, with Gemini CLI and others from the ACP Registry. Each thread picks its own agent and model.
+
+The desktop app can run a session in Anthropic’s cloud, where it keeps going with your computer off. It can also run one over SSH on a remote machine, or in WSL 2 on Windows. Trek has no cloud. Its agents run on machines you own, and one Trek can drive another.
+
+[Computer use in the Code tab works on macOS 14 or later and on Windows, on Pro, Max and Ultra plans](https://code.claude.com/docs/en/desktop#let-claude-use-your-computer). It is not on Team or Enterprise plans. [Its iOS Simulator pane is in public beta](https://code.claude.com/docs/en/desktop-ios-simulator) and doesn’t need computer use. Trek offers [computer use](https://trekdesktop.com/features/computer-use/) to every agent it runs, on Linux X11 as well as macOS and Windows.
 
 ## FAQ
 
@@ -1325,6 +1557,44 @@ Checked against each product’s own pages on 4 December 2026, with Trek 0.4.75
 
 Trek | Codex app
 
+Agents from several makers | Yes. 14 named, plus any ACP agent | No. Codex only
+
+API-key and local models | Yes. 8 API providers, Ollama and LM Studio | Partly. OpenAI key or Bedrock
+
+Open source | Yes. Apache-2.0 | Partly. The CLI is, the app isn’t
+
+Windows | Yes. Windows 11 x64 | Yes. From the Microsoft Store
+
+Linux | Partly. Preview | Partly. Preview
+
+Free to use | Yes. No paid plan | Yes. In ChatGPT Free
+
+A worktree per task | Yes. Per thread, when you choose | Yes. With setup scripts
+
+Line comments to the agent | Yes. On each turn’s diff | Yes. Line comments
+
+Undo a turn, files too | Yes. Any turn, in a git repo | Partly. Reverts the current diff
+
+Pull requests and checks | Yes. A card follows its checks | Yes. Fix button for failed checks
+
+One list of what waits on you | Yes. Each row says what it needs | Yes. An Activity view
+
+A browser the agent drives | Yes. Agents drive it | Yes. Through computer use
+
+Runs with your computer off | No. Your own computers only | Yes. Cloud tasks
+
+- Yes
+
+- Partly
+
+- No
+
+- Not stated
+
+### Every fact in words, with its source
+
+Trek | Codex app
+
 Agents it runs | Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and other ACP agents such as Gemini CLI. Also models on an API key, and local models | [Codex on OpenAI models, with a model and reasoning control](https://learn.chatgpt.com/docs/models), also [through Amazon Bedrock](https://learn.chatgpt.com/docs/amazon-bedrock). [It imports settings and skills from Claude Code, Claude Cowork and Cursor](https://learn.chatgpt.com/docs/import)
 
 Made by | Toby Dokyi, one developer | [OpenAI](https://learn.chatgpt.com/docs/glossary)
@@ -1349,19 +1619,35 @@ Waiting on you | [One inbox](https://trekdesktop.com/features/inbox/), each row 
 
 Terminal, browser, editor | A terminal, an editor and a [browser agents can drive](https://trekdesktop.com/features/browser/) | [A terminal per chat](https://learn.chatgpt.com/docs/integrated-terminal), [a built-in browser Codex can operate through computer use](https://learn.chatgpt.com/docs/browser), [previews of the files it makes](https://learn.chatgpt.com/docs/artifacts-viewer), and [editing of Markdown and code](https://learn.chatgpt.com/docs/changelog)
 
-## Where they are alike
+## In numbers
 
-Codex runs with the sign-in you already have in either app. Each shows what changed and takes line comments back to the agent. In both, git worktrees keep one piece of work apart from another. Each has a terminal and a browser beside the chat, and each offers computer use on macOS and Windows, which for Codex is [in supported regions](https://learn.chatgpt.com/docs/computer-use).
+Memory at restLower is lighter
 
-## Where they differ
+Trek 0.4.72 | 65 MB
 
-The Codex app runs Codex. Other agents come in only as an import of their setup. Trek drives Codex alongside Claude Code, OpenCode, Droid and Cursor. Gemini CLI and other agents come from the ACP Registry, and Trek installs those itself.
+Codex app 26.1023 | 2,911 MB
 
-Codex can also work away from your computer, in OpenAI’s cloud or on an SSH host. Trek’s agents run only on computers you own, and a second computer needs Trek on it too.
+Memory as Activity Monitor counts it (footprint), summed over every process the app starts, 25 seconds after launch with no agent running; for the other apps, the median of three launches. Trek with 100 threads in its list. One Mac (Apple M5, 24 GB, macOS 27.2), 27 to 29 November 2026. [Every app’s numbers](https://github.com/dokyit/Trek/blob/bench/competitors-2026-11/bench-report/results/apps.json) · [Trek’s](https://github.com/dokyit/Trek/blob/bench/competitors-2026-11/bench-report/results/trek-perf-0472.json) · [how they were measured](https://github.com/dokyit/Trek/blob/bench/competitors-2026-11/bench-report/scripts/measure_apps.py)
 
-Codex is one view in a larger app, with Chat and Work beside it, and [its history stays apart from ChatGPT history](https://help.openai.com/en/articles/20001276-moving-to-the-new-chatgpt-desktop-app).
+Coding agents each app names
 
-## What the Codex app does better
+Trek | 14 + ACP
+
+Codex app | 1
+
+Agent CLIs each app names on its own pages, counted from the table on each comparison page. “+ ACP” means any agent that speaks the Agent Client Protocol works too. Trek’s 14 are in its agent catalog, beside 8 API providers, Ollama and LM Studio. [Trek’s agent catalog](https://github.com/dokyit/Trek/blob/main/crates/trek-core/src/catalog.rs)
+
+## Pick the Codex app if you want
+
+- Cloud tasks that run while your computer sleeps
+
+- Setup scripts per OS for each worktree
+
+- Hand off between your computer and an SSH host
+
+- It comes with every ChatGPT plan
+
+### Why, with sources
 
 - [Cloud tasks, each in its own workspace, that keep working while your computer is asleep](https://learn.chatgpt.com/docs/cloud).
 
@@ -1377,7 +1663,17 @@ Codex is one view in a larger app, with Chat and Work beside it, and [its histor
 
 - [It comes with every ChatGPT plan, Free included, subject to rollout](https://learn.chatgpt.com/docs/pricing), and is made and supported by OpenAI.
 
-## What Trek does better
+## Pick Trek if you want
+
+- Codex beside Claude Code and other agents
+
+- One inbox across every agent
+
+- Undo of any earlier turn
+
+- macOS 13, and Apache-2.0 source
+
+### Why, with sources
 
 - Besides Codex, it runs Claude Code, OpenCode, Droid, Cursor and GitHub Copilot, ACP agents such as Gemini CLI, API keys, and local models in Ollama or LM Studio. [The Codex app runs Codex on OpenAI models, or through Amazon Bedrock](https://learn.chatgpt.com/docs/models).
 
@@ -1390,6 +1686,18 @@ Codex is one view in a larger app, with Chat and Work beside it, and [its histor
 - Any earlier turn can be undone, files included when the project is a git repository. [Codex’s review pane reverts the current diff, a file or a hunk](https://learn.chatgpt.com/docs/code-review?surface=app#staging-and-reverting-files).
 
 - Trek’s code is open under Apache-2.0, while [OpenAI’s list of open-source parts leaves out the desktop app](https://learn.chatgpt.com/docs/open-source). Nothing you type passes through a Trek server, and usage data goes to PostHog only if you agree ([what is sent](https://trekdesktop.com/privacy/)).
+
+## Where they are alike
+
+Codex runs with the sign-in you already have in either app. Each shows what changed and takes line comments back to the agent. In both, git worktrees keep one piece of work apart from another. Each has a terminal and a browser beside the chat, and each offers computer use on macOS and Windows, which for Codex is [in supported regions](https://learn.chatgpt.com/docs/computer-use).
+
+## Where they differ
+
+The Codex app runs Codex. Other agents come in only as an import of their setup. Trek drives Codex alongside Claude Code, OpenCode, Droid and Cursor. Gemini CLI and other agents come from the ACP Registry, and Trek installs those itself.
+
+Codex can also work away from your computer, in OpenAI’s cloud or on an SSH host. Trek’s agents run only on computers you own, and a second computer needs Trek on it too.
+
+Codex is one view in a larger app, with Chat and Work beside it, and [its history stays apart from ChatGPT history](https://help.openai.com/en/articles/20001276-moving-to-the-new-chatgpt-desktop-app).
 
 ## FAQ
 
@@ -1486,6 +1794,44 @@ Checked against each product’s own pages on 4 December 2026, with Trek 0.4.75
 
 Trek | Conductor
 
+Agents from several makers | Yes. 14 named, plus any ACP agent | Yes. Six harnesses
+
+API-key and local models | Yes. 8 API providers, Ollama and LM Studio | No. Only inside its harnesses
+
+Open source | Yes. Apache-2.0 | No. Proprietary
+
+Windows | Yes. Windows 11 x64 | No. macOS only
+
+Linux | Partly. Preview | No. macOS only
+
+Free to use | Yes. No paid plan | Yes. Cloud on paid plans
+
+A worktree per task | Yes. Per thread, when you choose | Yes. Every workspace
+
+Line comments to the agent | Yes. On each turn’s diff | Yes. Line comments
+
+Undo a turn, files too | Yes. Any turn, in a git repo | Yes. Checkpoints per turn
+
+Pull requests and checks | Yes. A card follows its checks | Yes. A Checks tab
+
+One list of what waits on you | Yes. Each row says what it needs | Partly. A needs-input state
+
+A browser the agent drives | Yes. Agents drive it | Not stated. It has browser tabs
+
+Runs with your computer off | No. Your own computers only | Yes. Paid cloud workspaces
+
+- Yes
+
+- Partly
+
+- No
+
+- Not stated
+
+### Every fact in words, with its source
+
+Trek | Conductor
+
 Agents it runs | Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and other ACP agents such as Gemini CLI. Also models on an API key, and local models | [Claude Code, Codex, Cursor, OpenCode, Muse Code and Antigravity](https://www.conductor.build/docs/reference/harnesses). Other CLIs in an [experimental terminal mode](https://www.conductor.build/docs/reference/big-terminal-mode)
 
 Made by | Toby Dokyi, one developer | [Meta. Its site’s footer reads “Conductor from Meta”](https://www.conductor.build/announcement). [Conductor’s team joined Meta in November 2026](https://www.conductor.build/changelog/0.93.0-conductor-is-joining-meta)
@@ -1510,19 +1856,33 @@ Waiting on you | [One inbox](https://trekdesktop.com/features/inbox/), each row 
 
 Terminal, browser, editor | A terminal, an editor and a [browser agents can drive](https://trekdesktop.com/features/browser/) | [Terminal and browser tabs in each workspace](https://www.conductor.build/changelog/0.95.0-agents-that-manage-your-local-workspaces), and a file editor
 
-## Where they are alike
+## In numbers
 
-Agents run on your own computer in either app, with the logins you already have, and [neither resells model usage](https://www.conductor.build/docs/reference/harnesses). Each keeps parallel work apart with git worktrees. You can see what an agent changed, send line comments back to it, and follow a pull request’s checks before a merge in both. Each has a terminal and a browser beside the chat.
+Memory at restLower is lighter
 
-## Where they differ
+Trek 0.4.72 | 65 MB
 
-In Conductor every task is a workspace with its own worktree, branch, terminal and diff, set up by a script you write once. A Trek thread works in the project folder unless you start it in a new worktree.
+Conductor 0.101.2 | 1,490 MB
 
-[Conductor bundles Claude Code, Codex, OpenCode and Muse Code. Antigravity installs from its settings, and Cursor runs through the Cursor API](https://www.conductor.build/docs/reference/harnesses). [It can use your own Claude Code or Codex instead](https://www.conductor.build/docs/troubleshooting/issues). Trek starts the agent CLIs you have, and also runs API keys and local models.
+Memory as Activity Monitor counts it (footprint), summed over every process the app starts, 25 seconds after launch with no agent running; for the other apps, the median of three launches. Trek with 100 threads in its list. One Mac (Apple M5, 24 GB, macOS 27.2), 27 to 29 November 2026. [Every app’s numbers](https://github.com/dokyit/Trek/blob/bench/competitors-2026-11/bench-report/results/apps.json) · [Trek’s](https://github.com/dokyit/Trek/blob/bench/competitors-2026-11/bench-report/results/trek-perf-0472.json) · [how they were measured](https://github.com/dokyit/Trek/blob/bench/competitors-2026-11/bench-report/scripts/measure_apps.py)
 
-Trek has no cloud workspaces and no paid plan.
+Coding agents each app names
 
-## What Conductor does better
+Trek | 14 + ACP
+
+Conductor | 6
+
+Agent CLIs each app names on its own pages, counted from the table on each comparison page. “+ ACP” means any agent that speaks the Agent Client Protocol works too. Trek’s 14 are in its agent catalog, beside 8 API providers, Ollama and LM Studio. [Trek’s agent catalog](https://github.com/dokyit/Trek/blob/main/crates/trek-core/src/catalog.rs)
+
+## Pick Conductor if you want
+
+- A setup script and 10 ports per workspace
+
+- Cloud workspaces teammates can share
+
+- An iOS app, and a Checks tab before a merge
+
+### Why, with sources
 
 - [A setup script](https://www.conductor.build/docs/configure-your-project) and [its own range of 10 ports](https://www.conductor.build/docs/reference/environment-variables) for each local workspace.
 
@@ -1534,7 +1894,17 @@ Trek has no cloud workspaces and no paid plan.
 
 - [Multi-repo workspaces, an experimental setting since 0.101.0 on 25 November 2026](https://www.conductor.build/changelog).
 
-## What Trek does better
+## Pick Trek if you want
+
+- Windows and Linux as well as macOS
+
+- Open source, Apache-2.0
+
+- API-key and local models as agents
+
+- Computer use and an iOS Simulator
+
+### Why, with sources
 
 - It runs on Windows as well as macOS, with Linux in preview. [Conductor runs only on macOS](https://www.conductor.build/docs/installation), with an iOS app.
 
@@ -1547,6 +1917,18 @@ Trek has no cloud workspaces and no paid plan.
 - Waiting threads from every agent rise to the top of one [inbox](https://trekdesktop.com/features/inbox/). [Conductor marks those sessions in its sidebar](https://www.conductor.build/docs/troubleshooting/issues).
 
 - Any agent can use other apps on your computer through [computer use](https://trekdesktop.com/features/computer-use/), and an iOS Simulator sits inside the window on a Mac with Xcode. Conductor’s pages describe [a remote desktop only in its cloud workspaces](https://www.conductor.build/changelog/0.84.0-edit-files-directly-in-diffs).
+
+## Where they are alike
+
+Agents run on your own computer in either app, with the logins you already have, and [neither resells model usage](https://www.conductor.build/docs/reference/harnesses). Each keeps parallel work apart with git worktrees. You can see what an agent changed, send line comments back to it, and follow a pull request’s checks before a merge in both. Each has a terminal and a browser beside the chat.
+
+## Where they differ
+
+In Conductor every task is a workspace with its own worktree, branch, terminal and diff, set up by a script you write once. A Trek thread works in the project folder unless you start it in a new worktree.
+
+[Conductor bundles Claude Code, Codex, OpenCode and Muse Code. Antigravity installs from its settings, and Cursor runs through the Cursor API](https://www.conductor.build/docs/reference/harnesses). [It can use your own Claude Code or Codex instead](https://www.conductor.build/docs/troubleshooting/issues). Trek starts the agent CLIs you have, and also runs API keys and local models.
+
+Trek has no cloud workspaces and no paid plan.
 
 ## FAQ
 
@@ -1635,6 +2017,44 @@ Checked against each product’s own pages on 4 December 2026, with Trek 0.4.75
 
 Trek | Paradev
 
+Agents from several makers | Yes. 14 named, plus any ACP agent | Yes. 22 built in
+
+API-key and local models | Yes. 8 API providers, Ollama and LM Studio | Partly. API keys; local not stated
+
+Open source | Yes. Apache-2.0 | Yes. MIT since November
+
+Windows | Yes. Windows 11 x64 | No. Planned, no date
+
+Linux | Partly. Preview | Partly. Experimental AppImage
+
+Free to use | Yes. No paid plan | Yes. One user, local
+
+A worktree per task | Yes. Per thread, when you choose | Yes. Every task, by default
+
+Line comments to the agent | Yes. On each turn’s diff | Partly. From a pull request’s Code tab
+
+Undo a turn, files too | Yes. Any turn, in a git repo | Partly. In its experimental chat
+
+Pull requests and checks | Yes. A card follows its checks | Yes. Merge queue and stacks
+
+One list of what waits on you | Yes. Each row says what it needs | Partly. Some agents send no signal
+
+A browser the agent drives | Yes. Agents drive it | Yes. With Design Mode
+
+Runs with your computer off | No. Your own computers only | Yes. On paid plans
+
+- Yes
+
+- Partly
+
+- No
+
+- Not stated
+
+### Every fact in words, with its source
+
+Trek | Paradev
+
 Agents it runs | Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and other ACP agents such as Gemini CLI. Also models on an API key, and local models | [22 built-in CLI agents, including Claude Code, Codex, OpenCode, Gemini CLI, Copilot and Cursor Agent](https://docs.paradev.com/agent-integration), plus [custom ones](https://docs.paradev.com/supported-agents). [A chat view for Claude Code, Codex, OpenCode and Pi](https://docs.paradev.com/chat), and [a terminal for the rest](https://paradev.com/)
 
 Made by | Toby Dokyi, one developer | [Superset Inc., the company behind Paradev](https://paradev.com/)
@@ -1659,19 +2079,27 @@ Waiting on you | [One inbox](https://trekdesktop.com/features/inbox/), each row 
 
 Terminal, browser, editor | A terminal, an editor and a [browser agents can drive](https://trekdesktop.com/features/browser/) | [A terminal per workspace whose sessions survive restarts](https://docs.paradev.com/terminal-integration), [a browser pane agents can drive](https://docs.paradev.com/browser), and [a file explorer and editor](https://docs.paradev.com/editor)
 
-## Where they are alike
+## In numbers
 
-Trek and Paradev are open source. Trek is free, and Paradev is free for one person working locally. Each drives the agent CLIs you already have, with your own subscriptions, and [neither resells model usage](https://docs.paradev.com/supported-agents). Either keeps parallel work apart with git worktrees, and each follows a pull request’s checks. Both have a terminal, an editor and a browser agents can drive. Each offers computer use.
+Coding agents each app names
 
-## Where they differ
+Trek | 14 + ACP
 
-By default, Paradev gives every task its own worktree and a branch named from the prompt, set up by scripts you write once. A Trek thread starts in the project folder or in a new worktree, whichever you pick when it starts.
+Paradev | 22
 
-Paradev lists 22 agents and runs most of them in a terminal, with a chat view for Claude Code, Codex, OpenCode and Pi. Every Trek agent runs as a chat thread with its own model, and so do models on an API key and local ones from Ollama and LM Studio.
+Agent CLIs each app names on its own pages, counted from the table on each comparison page. “+ ACP” means any agent that speaks the Agent Client Protocol works too. Trek’s 14 are in its agent catalog, beside 8 API providers, Ollama and LM Studio. [Trek’s agent catalog](https://github.com/dokyit/Trek/blob/main/crates/trek-core/src/catalog.rs)
 
-Paradev’s Linux AppImage is experimental and untested. Its paid plans add remote hosts, phone apps and cloud workspaces. Trek has no cloud option.
+## Pick Paradev if you want
 
-## What Paradev does better
+- 22 built-in agents
+
+- Setup scripts, a ports panel and a board
+
+- Merge stacks and a merge queue
+
+- Agents that keep running after you quit
+
+### Why, with sources
 
 - [22 built-in agents](https://docs.paradev.com/agent-integration), from Claude Code and Codex to Amp, Droid, Kiro and Devin, plus [any CLI agent you add](https://docs.paradev.com/supported-agents).
 
@@ -1685,7 +2113,17 @@ Paradev’s Linux AppImage is experimental and untested. Its paid plans add remo
 
 - A browser pane with [Design Mode](https://docs.paradev.com/browser), which sends the agent an element’s DOM, styles and a screenshot, plus DevTools and Chrome extensions.
 
-## What Trek does better
+## Pick Trek if you want
+
+- A Windows 11 build
+
+- One inbox for every agent
+
+- Undo of any turn, files too
+
+- Free remote access and computer use
+
+### Why, with sources
 
 - It runs on Windows 11 x64, where Paradev has no build yet.
 
@@ -1696,6 +2134,18 @@ Paradev’s Linux AppImage is experimental and untested. Its paid plans add remo
 - Agents can run on another computer of yours for free. [Paradev’s remote access is on its Pro plan](https://paradev.com/pricing).
 
 - Computer use is built in, on macOS, Windows and Linux X11 ([how it works](https://trekdesktop.com/features/computer-use/)). [Paradev’s computer skill needs a driver you install separately](https://docs.paradev.com/computer), such as Cua Driver.
+
+## Where they are alike
+
+Trek and Paradev are open source. Trek is free, and Paradev is free for one person working locally. Each drives the agent CLIs you already have, with your own subscriptions, and [neither resells model usage](https://docs.paradev.com/supported-agents). Either keeps parallel work apart with git worktrees, and each follows a pull request’s checks. Both have a terminal, an editor and a browser agents can drive. Each offers computer use.
+
+## Where they differ
+
+By default, Paradev gives every task its own worktree and a branch named from the prompt, set up by scripts you write once. A Trek thread starts in the project folder or in a new worktree, whichever you pick when it starts.
+
+Paradev lists 22 agents and runs most of them in a terminal, with a chat view for Claude Code, Codex, OpenCode and Pi. Every Trek agent runs as a chat thread with its own model, and so do models on an API key and local ones from Ollama and LM Studio.
+
+Paradev’s Linux AppImage is experimental and untested. Its paid plans add remote hosts, phone apps and cloud workspaces. Trek has no cloud option.
 
 ## FAQ
 
@@ -1796,6 +2246,44 @@ Checked against each product’s own pages on 4 December 2026, with Trek 0.4.75
 
 Trek | Nimbalyst
 
+Agents from several makers | Yes. 14 named, plus any ACP agent | Yes. 8, five of them in alpha
+
+API-key and local models | Yes. 8 API providers, Ollama and LM Studio | Partly. Not as coding agents, but its alpha OpenCode agent can
+
+Open source | Yes. Apache-2.0 | Yes. MIT
+
+Windows | Yes. Windows 11 x64 | Yes. Windows
+
+Linux | Partly. Preview | Yes. Linux
+
+Free to use | Yes. No paid plan | Yes. Free for individuals
+
+A worktree per task | Yes. Per thread, when you choose | Yes. Optional, in Developer Mode
+
+Line comments to the agent | Yes. On each turn’s diff | Not stated. Keep or revert each change
+
+Undo a turn, files too | Yes. Any turn, in a git repo | Partly. Per change, not per turn
+
+Pull requests and checks | Yes. A card follows its checks | Partly. Reviews and merges
+
+One list of what waits on you | Yes. Each row says what it needs | Yes. An Awaiting input group
+
+A browser the agent drives | Yes. Agents drive it | Yes. Chromium, agents drive it
+
+Runs with your computer off | No. Your own computers only | Not stated
+
+- Yes
+
+- Partly
+
+- No
+
+- Not stated
+
+### Every fact in words, with its source
+
+Trek | Nimbalyst
+
 Agents it runs | Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and other ACP agents such as Gemini CLI. Also models on an API key, and local models | [Claude Agent, its own built-in Claude coding agent, and OpenAI Codex, with the Claude Code CLI as an opt-in. In alpha, OpenCode, GitHub Copilot, Grok Build, Cursor Agent, and Gemini, which it reaches through Antigravity](https://nimbalyst.com/docs/setup-nimbalyst/ai-provider-setup-and-notifications/). [Claude Agent and Codex are built in, with no CLI to install](https://nimbalyst.com/docs/getting-started/quickstart/). [Anthropic, OpenAI or LM Studio models too, which its docs say are not coding agents](https://nimbalyst.com/docs/setup-nimbalyst/ai-provider-setup-and-notifications/)
 
 Made by | Toby Dokyi, one developer | [Nimbalyst Inc., founded by Karl Wirth and Greg Hinkle](https://nimbalyst.com/llms.txt)
@@ -1820,6 +2308,60 @@ Waiting on you | [One inbox](https://trekdesktop.com/features/inbox/), each row 
 
 Terminal, browser, editor | A terminal, an editor and a [browser agents can drive](https://trekdesktop.com/features/browser/) | [A Ghostty-powered terminal, in Developer Mode](https://nimbalyst.com/docs/developer-features/terminal-window/), [a Chromium browser agents can drive](https://nimbalyst.com/docs/visual-editors-powered-by-ai/browser/), [a Monaco code editor](https://nimbalyst.com/docs/llms.txt), and [editors for Markdown, mockups, diagrams and sheets](https://nimbalyst.com/)
 
+## In numbers
+
+Coding agents each app names
+
+Trek | 14 + ACP
+
+Nimbalyst | 8
+
+Agent CLIs each app names on its own pages, counted from the table on each comparison page. “+ ACP” means any agent that speaks the Agent Client Protocol works too. Trek’s 14 are in its agent catalog, beside 8 API providers, Ollama and LM Studio. [Trek’s agent catalog](https://github.com/dokyit/Trek/blob/main/crates/trek-core/src/catalog.rs)
+
+## Pick Nimbalyst if you want
+
+- Visual editors for docs, mockups and sheets
+
+- A built-in issue tracker and kanban
+
+- Shared editing with teammates
+
+- An extension marketplace
+
+### Why, with sources
+
+- [Visual editors that agents work in with you](https://nimbalyst.com/), for WYSIWYG Markdown, HTML mockups, Excalidraw, Mermaid, data models, CSV and spreadsheets.
+
+- [A built-in issue tracker for bugs, features, tasks and plans](https://nimbalyst.com/docs/task-management/overview/), and [a kanban of sessions by phase](https://nimbalyst.com/docs/session-management/agent-window-and-session-management/).
+
+- [Shared editing of docs, mockups and trackers with teammates](https://nimbalyst.com/docs/team-collaboration/overview/), [free while Teams is in beta](https://nimbalyst.com/pricing/).
+
+- [Any file can go back to its state before an AI edit](https://nimbalyst.com/docs/file-management/file-history-and-restore/), and [pull requests are reviewed and merged in the app](https://nimbalyst.com/docs/developer-features/pull-request-reviews/).
+
+- [An extension system and marketplace](https://nimbalyst.com/docs/extensions/extension-system-and-marketplace/). [Its diagram editor, mockups, data models and git panel are extensions on the same system you get](https://nimbalyst.com/).
+
+## Pick Trek if you want
+
+- Droid, and agents out of alpha
+
+- Undo of a whole turn, files too
+
+- Line comments sent to the agent
+
+- Agents on a second computer of yours
+
+### Why, with sources
+
+- Trek runs OpenCode, Droid, Cursor, GitHub Copilot and Gemini CLI. [Nimbalyst has OpenCode, Copilot, Cursor Agent and Gemini in alpha](https://nimbalyst.com/docs/setup-nimbalyst/ai-provider-setup-and-notifications/), and its list has no Droid.
+
+- A whole turn can be undone, and in a git repository its files go back too. In Editor mode, Trek’s editor view of a file, you can also keep or undo single hunks. [Nimbalyst keeps or reverts single changes](https://nimbalyst.com/docs/visual-editors-powered-by-ai/markdown-wysiwyg/ai-editing-red-green-diff-approval/).
+
+- Line comments on a diff go back to the agent. [Nimbalyst’s Pull Request mode takes comments on a pull request](https://nimbalyst.com/docs/developer-features/pull-request-reviews/), and its docs don’t mention comments sent to the agent from a diff.
+
+- Agents can run on a second computer of yours that has Trek.
+
+- Every agent gets [computer use](https://trekdesktop.com/features/computer-use/), on Linux X11 as well as macOS and Windows. On a Mac with Xcode, an iOS Simulator opens in the window.
+
 ## Where they are alike
 
 Both are open source, with builds for Mac, Windows and Linux, though Trek’s Linux build is a preview. Each uses your own agent subscriptions or API keys. Either can give a session its own git worktree, show what the agent changed and let you undo it. Each has a terminal and an editor beside the agents, and a browser agents can drive. Each lets one agent bring in others.
@@ -1833,30 +2375,6 @@ Nimbalyst runs Claude and Codex through its own integrations, so there is no CLI
 [Nimbalyst’s Agent Teams, an experimental setting, let a session start teammate agents that work in parallel](https://nimbalyst.com/docs/developer-features/agent-teams-and-super-loops/). A Trek thread’s agent can consult another agent or hand it a task ([delegation](https://trekdesktop.com/features/delegation/)).
 
 [Nimbalyst runs on Electron](https://github.com/Nimbalyst/nimbalyst/releases/tag/v0.84.5). Trek is a native app, written in Rust on GPUI.
-
-## What Nimbalyst does better
-
-- [Visual editors that agents work in with you](https://nimbalyst.com/), for WYSIWYG Markdown, HTML mockups, Excalidraw, Mermaid, data models, CSV and spreadsheets.
-
-- [A built-in issue tracker for bugs, features, tasks and plans](https://nimbalyst.com/docs/task-management/overview/), and [a kanban of sessions by phase](https://nimbalyst.com/docs/session-management/agent-window-and-session-management/).
-
-- [Shared editing of docs, mockups and trackers with teammates](https://nimbalyst.com/docs/team-collaboration/overview/), [free while Teams is in beta](https://nimbalyst.com/pricing/).
-
-- [Any file can go back to its state before an AI edit](https://nimbalyst.com/docs/file-management/file-history-and-restore/), and [pull requests are reviewed and merged in the app](https://nimbalyst.com/docs/developer-features/pull-request-reviews/).
-
-- [An extension system and marketplace](https://nimbalyst.com/docs/extensions/extension-system-and-marketplace/). [Its diagram editor, mockups, data models and git panel are extensions on the same system you get](https://nimbalyst.com/).
-
-## What Trek does better
-
-- Trek runs OpenCode, Droid, Cursor, GitHub Copilot and Gemini CLI. [Nimbalyst has OpenCode, Copilot, Cursor Agent and Gemini in alpha](https://nimbalyst.com/docs/setup-nimbalyst/ai-provider-setup-and-notifications/), and its list has no Droid.
-
-- A whole turn can be undone, and in a git repository its files go back too. In Editor mode, Trek’s editor view of a file, you can also keep or undo single hunks. [Nimbalyst keeps or reverts single changes](https://nimbalyst.com/docs/visual-editors-powered-by-ai/markdown-wysiwyg/ai-editing-red-green-diff-approval/).
-
-- Line comments on a diff go back to the agent. [Nimbalyst’s Pull Request mode takes comments on a pull request](https://nimbalyst.com/docs/developer-features/pull-request-reviews/), and its docs don’t mention comments sent to the agent from a diff.
-
-- Agents can run on a second computer of yours that has Trek.
-
-- Every agent gets [computer use](https://trekdesktop.com/features/computer-use/), on Linux X11 as well as macOS and Windows. On a Mac with Xcode, an iOS Simulator opens in the window.
 
 ## FAQ
 
@@ -1947,6 +2465,44 @@ Checked against each product’s own pages on 4 December 2026, with Trek 0.4.75
 
 Trek | T3 Code
 
+Agents from several makers | Yes. 14 named, plus any ACP agent | Yes. 10 named, plus ACP
+
+API-key and local models | Yes. 8 API providers, Ollama and LM Studio | Partly. API keys, not local
+
+Open source | Yes. Apache-2.0 | Yes. MIT
+
+Windows | Yes. Windows 11 x64 | Yes. Windows 10 and 11
+
+Linux | Partly. Preview | Yes. Linux
+
+Free to use | Yes. No paid plan | Yes. Free
+
+A worktree per task | Yes. Per thread, when you choose | Yes. Checkout or new worktree
+
+Line comments to the agent | Yes. On each turn’s diff | Yes. Line comments
+
+Undo a turn, files too | Yes. Any turn, in a git repo | Partly. Files only in unshared worktrees
+
+Pull requests and checks | Yes. A card follows its checks | Yes. Six git hosts
+
+One list of what waits on you | Yes. Each row says what it needs | Partly. Back to the top of Active
+
+A browser the agent drives | Yes. Agents drive it | Yes. Agents drive it
+
+Runs with your computer off | No. Your own computers only | Partly. On a server you run
+
+- Yes
+
+- Partly
+
+- No
+
+- Not stated
+
+### Every fact in words, with its source
+
+Trek | T3 Code
+
 Agents it runs | Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and other ACP agents such as Gemini CLI. Also models on an API key, and local models | [Claude Code, Codex, Grok Build, Antigravity, OpenCode, Kiro, Pi, Muse Code, fx and any ACP agent](https://t3.codes/docs), with [GitHub Copilot from the ACP Registry](https://t3.codes/docs/install). [Its Cursor integration is now Grok Build](https://t3.codes/docs/cursor). [API keys and OpenRouter, yes. Local models, no](https://t3.codes/docs/faq)
 
 Made by | Toby Dokyi, one developer | [T3 Tools Inc.](https://github.com/pingdotgg/t3code/blob/main/LICENSE)
@@ -1971,21 +2527,35 @@ Waiting on you | [One inbox](https://trekdesktop.com/features/inbox/), each row 
 
 Terminal, browser, editor | A terminal, an editor and a [browser agents can drive](https://trekdesktop.com/features/browser/) | [Terminals on the host machine](https://t3.codes/docs/terminal), [a browser agents can drive](https://t3.codes/docs/browser), and [files you can edit beside the conversation](https://t3.codes/docs/diffs)
 
-## Where they are alike
+## In numbers
 
-Both are free and open source, with desktop builds for macOS, Windows and Linux, where Trek’s is a preview. Each drives the agent CLIs you have installed, and [neither resells model usage](https://t3.codes/docs). A thread can work in the project folder or in a new worktree in either app. Each shows the diff, takes line comments back to the agent, and commits and pushes from the app. You can change model in a thread in both, and each has a terminal and a browser that agents can drive.
+Memory at restLower is lighter
 
-## Where they differ
+Trek 0.4.72 | 65 MB
 
-T3 Code runs one server that several clients share. There is a desktop app, a web app, and phone apps in the App Store and Google Play. You reach the server over your local network, Tailscale, SSH or T3 Connect. [Its desktop app is built on Electron](https://github.com/pingdotgg/t3code/blob/main/apps/desktop/package.json).
+T3 Code 0.0.33 | 720 MB
 
-Trek is one desktop app, written in Rust on GPUI. To use a second computer, you install Trek there too.
+Memory as Activity Monitor counts it (footprint), summed over every process the app starts, 25 seconds after launch with no agent running; for the other apps, the median of three launches. Trek with 100 threads in its list. One Mac (Apple M5, 24 GB, macOS 27.2), 27 to 29 November 2026. [Every app’s numbers](https://github.com/dokyit/Trek/blob/bench/competitors-2026-11/bench-report/results/apps.json) · [Trek’s](https://github.com/dokyit/Trek/blob/bench/competitors-2026-11/bench-report/results/trek-perf-0472.json) · [how they were measured](https://github.com/dokyit/Trek/blob/bench/competitors-2026-11/bench-report/scripts/measure_apps.py)
 
-[In T3 Code, a local server such as Ollama can write thread titles, branch names and commit messages](https://t3.codes/docs/text-generation), and [Edit from here reverts files only in a worktree thread that no other session shares](https://t3.codes/docs/composer).
+Coding agents each app names
 
-[T3 Code commits, pushes and opens a pull request with one button](https://github.com/pingdotgg/t3code), on [GitHub, GitLab, Forgejo, Gitea, Bitbucket or Azure DevOps](https://t3.codes/docs/source-control). Trek opens a pull request from a worktree thread, through the GitHub CLI.
+Trek | 14 + ACP
 
-## What T3 Code does better
+T3 Code | 10 + ACP
+
+Agent CLIs each app names on its own pages, counted from the table on each comparison page. “+ ACP” means any agent that speaks the Agent Client Protocol works too. Trek’s 14 are in its agent catalog, beside 8 API providers, Ollama and LM Studio. [Trek’s agent catalog](https://github.com/dokyit/Trek/blob/main/crates/trek-core/src/catalog.rs)
+
+## Pick T3 Code if you want
+
+- One server for desktop, web and phone
+
+- Phone apps in the App Store and Google Play
+
+- GitLab, Forgejo and four more git hosts
+
+- One prompt to several models at once
+
+### Why, with sources
 
 - [One server that desktop, web and phone clients share](https://t3.codes/docs/faq), so agents can run on a server, a VPS, [an SSH host](https://t3.codes/docs/remote-access) or [WSL](https://t3.codes/docs/install).
 
@@ -2001,13 +2571,35 @@ Trek is one desktop app, written in Rust on GPUI. To use a second computer, you 
 
 - [Outside agents and MCP clients can read, start and message its threads over MCP](https://t3.codes/docs/outside-agents).
 
-## What Trek does better
+## Pick Trek if you want
+
+- Local models from Ollama or LM Studio
+
+- Inbox rows that say what each needs
+
+- Undo in any thread, files too
+
+### Why, with sources
 
 - It runs local models, such as Ollama and LM Studio, as well as API keys. [T3 Code’s FAQ says its agents don’t run on local models](https://t3.codes/docs/faq).
 
 - In the [inbox](https://trekdesktop.com/features/inbox/), each waiting thread’s row says what it needs, such as the command it wants to run. [T3 Code moves a thread back to the top of Active when it finishes, fails or needs input](https://t3.codes/docs/thread-sidebar).
 
 - Undo works on any turn, in worktree threads and the project folder alike, when the project is a git repository. [T3 Code reverts files only in worktree threads no other thread shares](https://t3.codes/docs/composer).
+
+## Where they are alike
+
+Both are free and open source, with desktop builds for macOS, Windows and Linux, where Trek’s is a preview. Each drives the agent CLIs you have installed, and [neither resells model usage](https://t3.codes/docs). A thread can work in the project folder or in a new worktree in either app. Each shows the diff, takes line comments back to the agent, and commits and pushes from the app. You can change model in a thread in both, and each has a terminal and a browser that agents can drive.
+
+## Where they differ
+
+T3 Code runs one server that several clients share. There is a desktop app, a web app, and phone apps in the App Store and Google Play. You reach the server over your local network, Tailscale, SSH or T3 Connect. [Its desktop app is built on Electron](https://github.com/pingdotgg/t3code/blob/main/apps/desktop/package.json).
+
+Trek is one desktop app, written in Rust on GPUI. To use a second computer, you install Trek there too.
+
+[In T3 Code, a local server such as Ollama can write thread titles, branch names and commit messages](https://t3.codes/docs/text-generation), and [Edit from here reverts files only in a worktree thread that no other session shares](https://t3.codes/docs/composer).
+
+[T3 Code commits, pushes and opens a pull request with one button](https://github.com/pingdotgg/t3code), on [GitHub, GitLab, Forgejo, Gitea, Bitbucket or Azure DevOps](https://t3.codes/docs/source-control). Trek opens a pull request from a worktree thread, through the GitHub CLI.
 
 ## FAQ
 
@@ -2090,6 +2682,44 @@ Checked against each product’s own pages on 4 December 2026, with Trek 0.4.75
 
 Trek | Orca
 
+Agents from several makers | Yes. 14 named, plus any ACP agent | Yes. 34 named, any CLI agent
+
+API-key and local models | Yes. 8 API providers, Ollama and LM Studio | Not stated. Local models not stated
+
+Open source | Yes. Apache-2.0 | Yes. MIT
+
+Windows | Yes. Windows 11 x64 | Yes. Including ARM64
+
+Linux | Partly. Preview | Yes. AppImage, .deb, .rpm
+
+Free to use | Yes. No paid plan | Yes. Free
+
+A worktree per task | Yes. Per thread, when you choose | Yes. Every task
+
+Line comments to the agent | Yes. On each turn’s diff | Yes. Line comments
+
+Undo a turn, files too | Yes. Any turn, in a git repo | Partly. Rewind; files not stated
+
+Pull requests and checks | Yes. A card follows its checks | Yes. Fix broken checks
+
+One list of what waits on you | Yes. Each row says what it needs | Partly. An experimental view
+
+A browser the agent drives | Yes. Agents drive it | Yes. One per worktree
+
+Runs with your computer off | No. Your own computers only | Yes. A cloud VM on your account
+
+- Yes
+
+- Partly
+
+- No
+
+- Not stated
+
+### Every fact in words, with its source
+
+Trek | Orca
+
 Agents it runs | Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and other ACP agents such as Gemini CLI. Also models on an API key, and local models | [Any CLI agent](https://orca.dev/docs/agents/supported), with [34 named in its README](https://github.com/stablyai/orca). [A chat view for 19 of them](https://orca.dev/docs/agents/native-chat), among them Claude, Codex, Gemini CLI and GitHub Copilot. Local models are not stated on its site
 
 Made by | Toby Dokyi, one developer | [Stably AI, the trading name of Lovecast Inc.](https://orca.dev)
@@ -2114,21 +2744,35 @@ Waiting on you | [One inbox](https://trekdesktop.com/features/inbox/), each row 
 
 Terminal, browser, editor | A terminal, an editor and a [browser agents can drive](https://trekdesktop.com/features/browser/) | [An xterm.js terminal](https://orca.dev/docs/terminal), [a Chromium browser per worktree that agents can drive](https://orca.dev/docs/browser/overview), and [the Monaco editor](https://orca.dev/docs/editing/monaco)
 
-## Where they are alike
+## In numbers
 
-Both are free and open source, for macOS, Windows and Linux, with Trek’s Linux build in preview. Each drives the agent CLIs you already use with your own logins, and [neither resells model usage](https://orca.dev/docs). Either can put work in its own git worktree, show the diff, take line comments back to the agent and open a pull request. Each has a terminal and a browser that agents can drive. Agents can use desktop apps through computer use in both, [in beta in Orca](https://orca.dev/docs/cli/computer-use). Each can put an iOS Simulator beside the agent, which in Trek needs a Mac with Xcode.
+Memory at restLower is lighter
 
-## Where they differ
+Trek 0.4.72 | 65 MB
 
-Every Orca task gets its own worktree, terminal and browser tab, and a new worktree can copy in files such as `.env` and run setup commands. A Trek thread can stay in the project folder, or take a new worktree when it starts, which copies in `.env` and `.env.local` when git ignores them.
+Orca 1.4.222 | 798 MB
 
-[Orca is built on Electron](https://github.com/stablyai/orca/blob/main/package.json), with the Monaco editor and an xterm.js terminal. Trek is built in Rust on GPUI.
+Memory as Activity Monitor counts it (footprint), summed over every process the app starts, 25 seconds after launch with no agent running; for the other apps, the median of three launches. Trek with 100 threads in its list. One Mac (Apple M5, 24 GB, macOS 27.2), 27 to 29 November 2026. [Every app’s numbers](https://github.com/dokyit/Trek/blob/bench/competitors-2026-11/bench-report/results/apps.json) · [Trek’s](https://github.com/dokyit/Trek/blob/bench/competitors-2026-11/bench-report/results/trek-perf-0472.json) · [how they were measured](https://github.com/dokyit/Trek/blob/bench/competitors-2026-11/bench-report/scripts/measure_apps.py)
 
-For new launches, [Orca pre-fills each agent’s permission-bypass flag](https://orca.dev/docs/agents/supported), such as `--dangerously-skip-permissions` for Claude Code, `--dangerously-bypass-approvals-and-sandbox` for Codex and `--yolo` for Gemini CLI. Its docs give the reason that “worktrees are disposable”, and Settings › Agents › Agent Permissions switches those launches to Manual. By default, Trek lets agents edit files and asks before they run a command, apart from Codex, which runs commands inside its own sandbox. Full access stays locked until you turn it on in Settings.
+Coding agents each app names
 
-Orca can run agents over SSH, on remote Orca servers and in cloud VMs on your own provider account. Trek keeps agents on computers you own, and adds API keys and local models from Ollama and LM Studio.
+Trek | 14 + ACP
 
-## What Orca does better
+Orca | 34
+
+Agent CLIs each app names on its own pages, counted from the table on each comparison page. “+ ACP” means any agent that speaks the Agent Client Protocol works too. Trek’s 14 are in its agent catalog, beside 8 API providers, Ollama and LM Studio. [Trek’s agent catalog](https://github.com/dokyit/Trek/blob/main/crates/trek-core/src/catalog.rs)
+
+## Pick Orca if you want
+
+- The longest list of agents: 34 named
+
+- SSH hosts and a cloud VM per workspace
+
+- Bots in Slack, Linear and GitHub
+
+- Signed, notarized builds and an Android emulator
+
+### Why, with sources
 
 - [A longer list of agents](https://github.com/stablyai/orca#supported-agents). Its README names 34, and any agent that runs in a terminal works.
 
@@ -2146,7 +2790,17 @@ Orca can run agents over SSH, on remote Orca servers and in cloud VMs on your ow
 
 - [Its install page says](https://orca.dev/docs/install) “Orca is signed and notarized”. It also has builds for Windows 10 and 11 x64 and Windows 11 ARM64, and .deb and .rpm packages for Linux.
 
-## What Trek does better
+## Pick Trek if you want
+
+- Commands that ask first by default
+
+- API-key and local models
+
+- Undo of any turn, files too
+
+- An inbox that isn’t experimental
+
+### Why, with sources
 
 - Commands ask first by default.
 
@@ -2155,6 +2809,20 @@ Orca can run agents over SSH, on remote Orca servers and in cloud VMs on your ow
 - Every turn can be undone, with its files put back in a git repository. [Orca’s Rewind to here takes a chat back to a message](https://orca.dev/docs/agents/native-chat).
 
 - Waiting threads gather in the sidebar’s [inbox](https://trekdesktop.com/features/inbox/), each with the reason it waits. [Orca’s single inbox is an experimental view](https://orca.dev/docs/activity).
+
+## Where they are alike
+
+Both are free and open source, for macOS, Windows and Linux, with Trek’s Linux build in preview. Each drives the agent CLIs you already use with your own logins, and [neither resells model usage](https://orca.dev/docs). Either can put work in its own git worktree, show the diff, take line comments back to the agent and open a pull request. Each has a terminal and a browser that agents can drive. Agents can use desktop apps through computer use in both, [in beta in Orca](https://orca.dev/docs/cli/computer-use). Each can put an iOS Simulator beside the agent, which in Trek needs a Mac with Xcode.
+
+## Where they differ
+
+Every Orca task gets its own worktree, terminal and browser tab, and a new worktree can copy in files such as `.env` and run setup commands. A Trek thread can stay in the project folder, or take a new worktree when it starts, which copies in `.env` and `.env.local` when git ignores them.
+
+[Orca is built on Electron](https://github.com/stablyai/orca/blob/main/package.json), with the Monaco editor and an xterm.js terminal. Trek is built in Rust on GPUI.
+
+For new launches, [Orca pre-fills each agent’s permission-bypass flag](https://orca.dev/docs/agents/supported), such as `--dangerously-skip-permissions` for Claude Code, `--dangerously-bypass-approvals-and-sandbox` for Codex and `--yolo` for Gemini CLI. Its docs give the reason that “worktrees are disposable”, and Settings › Agents › Agent Permissions switches those launches to Manual. By default, Trek lets agents edit files and asks before they run a command, apart from Codex, which runs commands inside its own sandbox. Full access stays locked until you turn it on in Settings.
+
+Orca can run agents over SSH, on remote Orca servers and in cloud VMs on your own provider account. Trek keeps agents on computers you own, and adds API keys and local models from Ollama and LM Studio.
 
 ## FAQ
 
@@ -2251,6 +2919,44 @@ Checked against each product’s own pages on 4 December 2026, with Trek 0.4.75
 
 ## At a glance
 
+Trek | cmux | tmux
+
+Agents from several makers | Yes. 14 named, plus any ACP agent | Yes. Any terminal agent | Yes. Any terminal program
+
+API-key and local models | Yes. 8 API providers, Ollama and LM Studio | Up to the agent | Up to the agent
+
+Open source | Yes. Apache-2.0 | Yes. GPL-3.0; server parts BUSL | Yes. ISC
+
+Windows | Yes. Windows 11 x64 | No. Waitlist | Not stated
+
+Linux | Partly. Preview | No. Waitlist | Yes. And the BSDs
+
+Free to use | Yes. No paid plan | Yes. Cloud from $15 a month | Yes. Free
+
+A worktree per task | Yes. Per thread, when you choose | Partly. A command you write | Up to the agent
+
+Line comments to the agent | Yes. On each turn’s diff | Yes. Line comments | Up to the agent
+
+Undo a turn, files too | Yes. Any turn, in a git repo | Up to the agent | Up to the agent
+
+Pull requests and checks | Yes. A card follows its checks | Partly. Shows its status | Up to the agent
+
+One list of what waits on you | Yes. Each row says what it needs | Partly. Rings and unread badges | Partly. Highlights on activity
+
+A browser the agent drives | Yes. Agents drive it | Yes. Agents drive it | No. No browser
+
+Runs with your computer off | No. Your own computers only | Yes. Paid cloud machines | Partly. On a server, over SSH
+
+- Yes
+
+- Partly
+
+- No
+
+- Not stated
+
+### Every fact in words, with its source
+
 Because cmux and tmux are terminals, many rows below read “Whatever the agent in it does”. The agent’s own interface decides how approvals, undo and worktrees work there.
 
 Trek | cmux | tmux
@@ -2279,15 +2985,17 @@ Waiting on you | [One inbox](https://trekdesktop.com/features/inbox/), each row 
 
 Terminal, browser, editor | A terminal, an editor and a [browser agents can drive](https://trekdesktop.com/features/browser/) | [A terminal drawn with libghostty](https://github.com/manaflow-ai/cmux), [a browser pane agents can drive](https://cmux.com/docs/browser-automation), and [a built-in file editor](https://cmux.com/docs/configuration) | [A terminal multiplexer that runs inside your terminal](https://github.com/tmux/tmux). No browser or editor
 
-## Where they are alike
+## Pick cmux or tmux if you want
 
-All three run the agent CLIs you install, and all three are open source. In each, an agent can run on a remote machine as well as your own. cmux and Trek each have a browser pane that agents can drive, and line comments on a diff that go back to an agent. Both also offer computer use on a Mac, which [cmux gives to Claude Code and Codex sessions](https://cmux.com/docs/computer-use).
+- Any terminal agent, as it is
 
-## Where they differ
+- Sessions that survive a dropped SSH link
 
-In cmux and tmux you see each agent’s own terminal interface, with its own keys and screens. Trek reads the agent’s protocol and shows its approvals, plans and diffs in a thread. cmux’s preview rewrite, cmux NEXT, adds [agent chats with messages, tool calls and diffs](https://cmux.com/docs/nightly/next/agents).
+- Everything scriptable
 
-## What cmux or tmux does better
+- A native Swift app that reads your Ghostty config (cmux)
+
+### Why, with sources
 
 - [Any agent that runs in a terminal works as it is, in its own interface](https://cmux.com).
 
@@ -2301,7 +3009,17 @@ In cmux and tmux you see each agent’s own terminal interface, with its own key
 
 - [cmux restores windows, panes and working directories after a relaunch, and supported agents resume from their saved session IDs](https://github.com/manaflow-ai/cmux#are-my-sessions-saved).
 
-## What Trek does better
+## Pick Trek if you want
+
+- Approvals and questions from the agent itself
+
+- Undo of a turn, files included
+
+- Windows 11 and macOS 13
+
+- API-key and local models
+
+### Why, with sources
 
 - Approvals, questions and plans come to Trek from the agent itself, so the [inbox](https://trekdesktop.com/features/inbox/) says what each one needs. [cmux rings a pane when the agent in it sends a signal](https://cmux.com).
 
@@ -2312,6 +3030,14 @@ In cmux and tmux you see each agent’s own terminal interface, with its own key
 - It runs on Windows 11 as well as macOS 13 and later, with Linux in preview. [cmux needs macOS 14 or later](https://cmux.com/docs/getting-started).
 
 - Beside the agent CLIs, a thread can run a model on an API key, or a local one from Ollama, LM Studio or llama.cpp. cmux and tmux run whatever agent you start in a pane.
+
+## Where they are alike
+
+All three run the agent CLIs you install, and all three are open source. In each, an agent can run on a remote machine as well as your own. cmux and Trek each have a browser pane that agents can drive, and line comments on a diff that go back to an agent. Both also offer computer use on a Mac, which [cmux gives to Claude Code and Codex sessions](https://cmux.com/docs/computer-use).
+
+## Where they differ
+
+In cmux and tmux you see each agent’s own terminal interface, with its own keys and screens. Trek reads the agent’s protocol and shows its approvals, plans and diffs in a thread. cmux’s preview rewrite, cmux NEXT, adds [agent chats with messages, tool calls and diffs](https://cmux.com/docs/nightly/next/agents).
 
 ## FAQ
 
@@ -2392,6 +3118,44 @@ Checked against each product’s own pages on 4 December 2026, with Trek 0.4.75
 
 Trek | Vibe Kanban
 
+Agents from several makers | Yes. 14 named, plus any ACP agent | Yes. 10 named, plus ACP
+
+API-key and local models | Yes. 8 API providers, Ollama and LM Studio | No. CLI agents only
+
+Open source | Yes. Apache-2.0 | Yes. Apache-2.0
+
+Windows | Yes. Windows 11 x64 | Yes. Windows
+
+Linux | Partly. Preview | Yes. Linux
+
+Free to use | Yes. No paid plan | Yes. Paid plans ended
+
+A worktree per task | Yes. Per thread, when you choose | Yes. Every workspace
+
+Line comments to the agent | Yes. On each turn’s diff | Yes. Line comments
+
+Undo a turn, files too | Yes. Any turn, in a git repo | Partly. Edits branch the chat
+
+Pull requests and checks | Yes. A card follows its checks | Yes. Through the GitHub CLI
+
+One list of what waits on you | Yes. Each row says what it needs | Partly. A raised hand per workspace
+
+A browser the agent drives | Yes. Agents drive it | Not stated. It has a preview
+
+Runs with your computer off | No. Your own computers only | Partly. On a server you run
+
+- Yes
+
+- Partly
+
+- No
+
+- Not stated
+
+### Every fact in words, with its source
+
+Trek | Vibe Kanban
+
 Agents it runs | Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and other ACP agents such as Gemini CLI. Also models on an API key, and local models | [Claude Code, Codex, GitHub Copilot CLI, Gemini CLI, Amp, Cursor Agent CLI, OpenCode, Factory Droid, Claude Code Router and Qwen Code](https://vibekanban.com/docs/supported-coding-agents), and [agents from the ACP registry](https://github.com/BloopAI/vibe-kanban/releases/tag/v0.1.46.1794744340)
 
 Made by | Toby Dokyi, one developer | [Bloop, which shut down on 10 April 2026](https://www.vibekanban.com/blog/shutdown). [One maintainer keeps it going](https://github.com/BloopAI/vibe-kanban/issues/3444)
@@ -2416,19 +3180,27 @@ Waiting on you | [One inbox](https://trekdesktop.com/features/inbox/), each row 
 
 Terminal, browser, editor | A terminal, an editor and a [browser agents can drive](https://trekdesktop.com/features/browser/) | [An xterm.js terminal](https://vibekanban.com/docs/workspaces/interface), [a preview browser with devtools](https://vibekanban.com/docs/browser-testing), and [the editor you already use, opened from the app](https://vibekanban.com/docs/settings/general). Whether agents can drive the preview is not stated
 
-## Where they are alike
+## In numbers
 
-Both are free and open source under Apache-2.0, and each runs on macOS, Windows and Linux. Trek’s Linux build is a preview. Each drives agent CLIs you have installed and signed in to. Either can put work in its own git worktree, show a diff and take line comments back to the agent, and each flags work that waits on your approval.
+Coding agents each app names
 
-## Where they differ
+Trek | 14 + ACP
 
-Every Vibe Kanban workspace gets its own worktree, and one workspace can hold several repos. Trek gives a thread a new worktree only when you pick New worktree as it starts. Otherwise the thread works in the project folder.
+Vibe Kanban | 10 + ACP
 
-Vibe Kanban runs agent CLIs, such as Claude Code, Codex, Gemini CLI and Qwen Code, and agents from the ACP registry. Trek also runs API keys and local models, such as Ollama and LM Studio.
+Agent CLIs each app names on its own pages, counted from the table on each comparison page. “+ ACP” means any agent that speaks the Agent Client Protocol works too. Trek’s 14 are in its agent catalog, beside 8 API providers, Ollama and LM Studio. [Trek’s agent catalog](https://github.com/dokyit/Trek/blob/main/crates/trek-core/src/catalog.rs)
 
-Vibe Kanban opens the editor you already use, and Trek has an editor inside the app.
+## Pick Vibe Kanban if you want
 
-## What Vibe Kanban does better
+- Several repos in one workspace
+
+- Setup, cleanup and archive scripts
+
+- A preview browser with devtools and frames
+
+- A local MCP server for your other tools
+
+### Why, with sources
 
 - [Several repos in one workspace, each with its own git state](https://vibekanban.com/docs/workspaces/multi-repo-sessions).
 
@@ -2440,7 +3212,17 @@ Vibe Kanban opens the editor you already use, and Trek has an editor inside the 
 
 - [A browser interface you can serve from a remote machine and reach over a tunnel](https://github.com/BloopAI/vibe-kanban#remote-deployment).
 
-## What Trek does better
+## Pick Trek if you want
+
+- One inbox that says what each needs
+
+- A browser agents drive themselves
+
+- Undo of any turn, files too
+
+- API-key and local models
+
+### Why, with sources
 
 - Waiting threads rise to the top of one [inbox](https://trekdesktop.com/features/inbox/) that says what each needs. [Vibe Kanban marks the workspace with a raised hand](https://vibekanban.com/docs/workspaces/interface).
 
@@ -2451,6 +3233,18 @@ Vibe Kanban opens the editor you already use, and Trek has an editor inside the 
 - Models on an API key, or local ones in Ollama and LM Studio, run as agents in Trek. [Every agent on Vibe Kanban’s list is a CLI](https://vibekanban.com/docs/supported-coding-agents).
 
 - Trek’s agents can work in other desktop apps ([computer use](https://trekdesktop.com/features/computer-use/)), and a Mac with Xcode adds an iOS Simulator beside them.
+
+## Where they are alike
+
+Both are free and open source under Apache-2.0, and each runs on macOS, Windows and Linux. Trek’s Linux build is a preview. Each drives agent CLIs you have installed and signed in to. Either can put work in its own git worktree, show a diff and take line comments back to the agent, and each flags work that waits on your approval.
+
+## Where they differ
+
+Every Vibe Kanban workspace gets its own worktree, and one workspace can hold several repos. Trek gives a thread a new worktree only when you pick New worktree as it starts. Otherwise the thread works in the project folder.
+
+Vibe Kanban runs agent CLIs, such as Claude Code, Codex, Gemini CLI and Qwen Code, and agents from the ACP registry. Trek also runs API keys and local models, such as Ollama and LM Studio.
+
+Vibe Kanban opens the editor you already use, and Trek has an editor inside the app.
 
 ## FAQ
 
@@ -2527,7 +3321,7 @@ How do I run Claude Code, Codex and other agents on my computer?
 
 Install each agent’s CLI, run each in its own terminal or app, and give each its own git worktree so their edits stay apart. Most guides below show the manual way first and then Trek, and [one ranks the apps](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/) that run several agents at once.
 
-Updated 4 December 2026, for Trek 0.4.77
+Updated 4 December 2026, for Trek 0.4.78
 
 [Features](https://trekdesktop.com/features/) · [Trek compared](https://trekdesktop.com/compare/) · [Blog](https://trekdesktop.com/blog/)
 
