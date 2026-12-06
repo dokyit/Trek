@@ -27,7 +27,10 @@ uuid.workspace = true
 # Crash and error reports (`crashes`), with the same yes as the rest.
 sentry.workspace = true
 # Native crashes (signals, aborts, access violations): a minidump written by a crash reporter
-# process of Trek's own and sent to Sentry (`crashes`).
+# process of Trek's own (`crashes`), which walks the crashed threads' stacks itself and sends only
+# their addresses and the loaded libraries' ids: no memory of the app leaves the computer.
 minidumper-child = "0.7.1"
-# A minidump's home folder and user name taken out before it's sent.
-memchr = "2"
+minidump = "0.28.1"
+minidump-processor = { version = "0.28.1", default-features = false }
+# Unwinding with the libraries' own unwind tables, read from this computer (not their symbols).
+minidump-unwind = { version = "0.28.1", features = ["debuginfo-unwind"] }

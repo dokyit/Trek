@@ -167,7 +167,7 @@
 
 <h2 id="where-it-goes">Where it goes</h2>
 <p>Usage data, crash reports and feedback go to <a href="https://posthog.com">PostHog</a>, on its US cloud (<code>us.i.posthog.com</code>). The key built into Trek can only add events. It cannot read them.</p>
-<p>From the release after 0.4.78, the same yes also sends crash and error reports to <a href="https://sentry.io">Sentry</a>, on its US cloud. They are scrubbed as described below, and your user name is taken out too. They carry no install id, user or computer name. A crash that stops Trek outright is sent as a minidump, a snapshot of the crashed app’s threads with your user name blanked out. Saying no stops these too.</p>
+<p>From the release after 0.4.78, the same yes also sends crash and error reports to <a href="https://sentry.io">Sentry</a>, on its US cloud. Error reports are scrubbed as described below, and your user name is taken out too. They carry no install id, user or computer name. A crash that stops Trek outright is sent as its stack traces only: what crashed, the addresses of the code each thread was running, and the names of the libraries that code is in. None of the app’s memory leaves your computer. Saying no stops these too.</p>
 
 <h2 id="what-is-sent-exactly">What is sent, exactly</h2>
 <p>Every usage event carries the app version, the update channel (stable, beta or nightly), the operating system (with its version on macOS and Windows), and the architecture. These are all the events there are:</p>

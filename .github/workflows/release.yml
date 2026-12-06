@@ -1450,11 +1450,18 @@ jobs:
             echo "ok=true" >> "$GITHUB_OUTPUT"
           fi
 
-      # The release's own commit (its tag) and some history before it, for the commits in it.
+      # The release's own commit and some history before it, for the commits in it. A nightly has
+      # no v<version> tag, only the moving "nightly" one (script/release.sh).
+      - name: The release's tag
+        id: tag
+        if: steps.token.outputs.ok == 'true'
+        run: |
+          if [[ $CHANNEL == nightly ]]; then echo "ref=nightly"; else echo "ref=v${VERSION#v}"; fi >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         if: steps.token.outputs.ok == 'true'
         with:
-          ref: v${{ inputs.version }}
+          ref: ${{ steps.tag.outputs.ref }}
           fetch-depth: 200
 
       - name: Symbols

@@ -716,9 +716,9 @@ CARGO_TARGET_DIR=$PWD/target TREK_SENTRY_DEV=1 TREK_SENTRY_TEST=panic \
   ./.agents/skills/verify-trek/scripts/trek-dev start --release   # build it first and upload target/shots/release/trek.dSYM to have names
 ```
 
-The isolated app reports to environment `dev` whatever the profile says, and 8 seconds in logs a warning, an error and a panic, each naming `~/Projects/secret-client/notes.md`: in Sentry the error and the panic must say `~/[path]`, the panic's frames must be named, and the warning must be the error's breadcrumb. `TREK_SENTRY_TEST=abort` aborts instead: a fatal minidump event, from the "Trek Crash Reporter" process. Resolve the test issues afterwards.
+The isolated app reports to environment `dev` whatever the profile says, and 8 seconds in logs a warning, an error and a panic, each naming `~/Projects/secret-client/notes.md`: in Sentry the error and the panic must say `~/[path]`, the panic's frames must be named, and the warning must be the error's breadcrumb. `TREK_SENTRY_TEST=abort` aborts instead: a fatal event from the "Trek Crash Reporter" process, with the crashed threads' frames (named from the dSYM) and no attachment. Resolve the test issues afterwards.
 
-**Alerts** (set up in Sentry, mailed to the organization's owner): a new issue in the `stable` environment; an issue that comes back after it was resolved (a regression); and the crash-free session rate of `stable` under 99% over an hour.
+**Alerts** (set up in Sentry, mailed to the organization's owner): a new issue in the `stable` environment; an issue that comes back after it was resolved (a regression); and the crash-free session rate under 99% over an hour (every environment until `stable` has sessions; then scope it to `stable`).
 
 ## How an update installs
 

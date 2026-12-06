@@ -1,9 +1,10 @@
 //! Crash and error reports to Sentry (`toby-dok/trek-desktop`), under the same yes as the usage
 //! data, whose card lists "crash and error reports": panics, `tracing` errors (each place once a
 //! run) with the warnings before them as breadcrumbs, native crashes (signals, aborts, access
-//! violations) as minidumps, and release-health sessions. Nothing goes from a debug build or a
-//! test, from the isolated verify profile, with `DO_NOT_TRACK`, or without a yes: every envelope
-//! asks `allowed()` on its way out (`Http`), so a no stops what was queued too.
+//! violations) as the crashed threads' stacks, and release-health sessions. Nothing goes from a
+//! debug build or a test, from the isolated verify profile or a capture run, with `DO_NOT_TRACK`,
+//! or without a yes: every envelope asks `allowed()` on its way out (`Http`), one queued before a
+//! no never goes (`GENERATION`), and a no stops a send under way (`revoked`).
 //!
 //! What goes is scrubbed first (`before_send`, `before_breadcrumb`): messages and fields lose
 //! paths, web addresses, emails, secrets and quoted text (`Scrubber`, as PostHog's crash reports
@@ -13,19 +14,23 @@
 //!
 //! Native crashes: a crash reporter process (this executable again, with `REPORTER_ENV` set)
 //! holds the other end of a socket. When Trek crashes, its handler asks the reporter for a
-//! minidump of it, and the reporter sends the dump with the user's name blanked in it and no
-//! environment or command line (`sanitize_minidump`). The reporter is started off the main
-//! thread once Sentry is, so a launch never waits for it.
+//! minidump of it. The dump never leaves the computer (it holds the app's stacks, which can hold
+//! anything): the reporter walks each thread's stack itself, with the unwind tables of the
+//! libraries on disk, and sends only the return addresses and the ids of the libraries they are in
+//! (`walk`, `native_event`), which Sentry names from the release's symbols. The dump is deleted
+//! once read. The reporter is started off the main thread once Sentry is, so a launch never waits
+//! for it.
 
 use crate::config::Config;
 use crate::state::{Consent, Files};
 use sentry::protocol::{
-    Attachment, AttachmentType, Breadcrumb, Context, DebugImage, Event, Level, Stacktrace, Value,
+    Breadcrumb, Context, DebugImage, DebugMeta, Event, Exception, Frame, Level, Mechanism,
+    Stacktrace, SymbolicDebugImage, Thread, ThreadId, Value,
 };
 use sentry::transports::RateLimiter;
 use sentry::{ClientOptions, Envelope, Transport};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 use std::time::Duration;
 use trek_core::scrub::Scrubber;
@@ -40,10 +45,15 @@ pub const REPORTER_ENV: &str = "TREK_CRASH_REPORTER";
 pub const DEV_ENV: &str = "TREK_SENTRY_DEV";
 /// A `dev` build with this set makes something to report a few seconds after Sentry starts:
 /// `panic` (a warning, an error and a panic on a thread of its own, each naming a file in the
-/// home folder, which must arrive scrubbed) or `abort` (a native crash, as a minidump).
+/// home folder, which must arrive scrubbed) or `abort` (a native crash, walked by the reporter).
 pub const TEST_ENV: &str = "TREK_SENTRY_TEST";
 /// The most of any one text that's sent.
 const MAX_TEXT: usize = 1000;
+/// The most of a breadcrumb's message (a warning before the report): its gist, not what followed.
+const MAX_CRUMB: usize = 200;
+/// The most frames sent of one thread, and threads of one crash.
+const MAX_FRAMES: usize = 128;
+const MAX_THREADS: usize = 64;
 
 /// The environment reports carry: the channel the release workflow built for (`stable`, `beta`,
 /// `nightly`), or `dev` for any other build.
@@ -70,13 +80,32 @@ static GUARD: Mutex<Option<sentry::ClientInitGuard>> = Mutex::new(None);
 static REPORTER: Mutex<Option<minidumper_child::ClientHandle>> = Mutex::new(None);
 /// A reporter is being started.
 static STARTING: AtomicBool = AtomicBool::new(false);
+/// This is the crash reporter process: the answer is read from disk each time (the app's can
+/// change it while this runs).
+static IN_REPORTER: AtomicBool = AtomicBool::new(false);
+/// Goes up with each no: an envelope queued before it never leaves.
+static GENERATION: AtomicU64 = AtomicU64::new(0);
 static DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
 static SCRUB: RwLock<Option<Arc<Scrub>>> = RwLock::new(None);
 
 /// Whether a report may leave now.
 pub fn allowed() -> bool {
-    PERMITTED.load(Ordering::SeqCst)
-        && (FORCED.load(Ordering::SeqCst) || ALLOWED.load(Ordering::SeqCst))
+    if !PERMITTED.load(Ordering::SeqCst) {
+        return false;
+    }
+    if FORCED.load(Ordering::SeqCst) {
+        return true;
+    }
+    if IN_REPORTER.load(Ordering::SeqCst) {
+        return DATA_DIR.get().is_some_and(|dir| consent_on_disk(dir));
+    }
+    ALLOWED.load(Ordering::SeqCst)
+}
+
+/// Woken by a no, to stop a send under way.
+fn revoked() -> &'static tokio::sync::Notify {
+    static REVOKED: OnceLock<tokio::sync::Notify> = OnceLock::new();
+    REVOKED.get_or_init(tokio::sync::Notify::new)
 }
 
 /// In the crash reporter process (`REPORTER_ENV` set): be the reporter, and never return. First
@@ -88,36 +117,24 @@ pub fn run_if_reporter() {
     let data_dir = trek_core::paths::data_dir();
     let home = trek_core::paths::home();
     set_scrub(Scrub::new(default_scrubber(&data_dir, None), &home));
+    let crashes = crashes_dir(&data_dir);
+    let _ = DATA_DIR.set(data_dir);
+    IN_REPORTER.store(true, Ordering::SeqCst);
     PERMITTED.store(true, Ordering::SeqCst);
     FORCED.store(dev_forced(), Ordering::SeqCst);
     let _guard = sentry::init(options(true));
-    let crashes = crashes_dir(&data_dir);
     let reporter = minidumper_child::MinidumperChild::new()
         .with_server_env_var(REPORTER_ENV.to_string())
         .with_crashes_dir(crashes)
-        .on_minidump(move |dump, _path| {
-            // The answer as it is now: the app may have changed it since this started.
-            ALLOWED.store(consent_on_disk(&data_dir), Ordering::SeqCst);
+        .on_minidump(|dump, _path| {
+            // The answer as it is now (`allowed` reads it from disk here, and again as it's sent).
             if !allowed() {
                 return;
             }
-            let dump = sanitize_minidump(dump, &user_names(&home));
-            sentry::with_scope(
-                |scope| {
-                    scope.add_attachment(Attachment {
-                        buffer: dump,
-                        filename: "trek.dmp".into(),
-                        ty: Some(AttachmentType::Minidump),
-                        ..Default::default()
-                    });
-                },
-                || {
-                    sentry::capture_event(Event {
-                        level: Level::Fatal,
-                        ..Default::default()
-                    })
-                },
-            );
+            let Some(walked) = walk(&dump) else {
+                return;
+            };
+            sentry::capture_event(native_event(walked));
             if let Some(client) = sentry::Hub::current().client() {
                 client.flush(Some(Duration::from_secs(10)));
             }
@@ -139,7 +156,7 @@ pub fn start(data_dir: &Path, log_dir: &Path) {
     set_scrub(Scrub::new(default_scrubber(data_dir, Some(log_dir)), &home));
     if dev_forced() {
         FORCED.store(true, Ordering::SeqCst);
-    } else if Config::detect(data_dir).blocked.is_some() {
+    } else if blocked(data_dir) {
         return;
     }
     PERMITTED.store(true, Ordering::SeqCst);
@@ -161,6 +178,8 @@ pub fn set_allowed(yes: bool) {
     if allowed() {
         begin();
     } else {
+        GENERATION.fetch_add(1, Ordering::SeqCst);
+        revoked().notify_waiters();
         trek_logging::send_to_sentry(false);
         REPORTER
             .lock()
@@ -206,9 +225,14 @@ fn dev_forced() -> bool {
     environment() == "dev" && crate::config::yes(std::env::var(DEV_ENV).ok().as_deref())
 }
 
+/// Nothing may go from this process: Do Not Track, an isolated profile, or a capture run (which
+/// `start` comes before the isolation of: until then, `data_dir` is still the user's).
+fn blocked(data_dir: &Path) -> bool {
+    std::env::var_os("TREK_SHOT_DIR").is_some() || Config::detect(data_dir).blocked.is_some()
+}
+
 fn consent_on_disk(data_dir: &Path) -> bool {
-    Config::detect(data_dir).blocked.is_none()
-        && Files::new(data_dir).load_state().consent == Consent::Yes
+    !blocked(data_dir) && Files::new(data_dir).load_state().consent == Consent::Yes
 }
 
 fn crashes_dir(data_dir: &Path) -> PathBuf {
@@ -253,28 +277,46 @@ fn start_reporter() {
     let started = std::thread::Builder::new()
         .name("trek-crash-reporter".into())
         .spawn(move || {
-            let reporter = minidumper_child::MinidumperChild::new()
-                .with_server_env_var(REPORTER_ENV.to_string())
-                .with_crashes_dir(crashes)
-                .on_process(|command| {
-                    #[cfg(unix)]
-                    {
-                        use std::os::unix::process::CommandExt as _;
-                        command.arg0("Trek Crash Reporter");
+            loop {
+                let reporter = minidumper_child::MinidumperChild::new()
+                    .with_server_env_var(REPORTER_ENV.to_string())
+                    .with_crashes_dir(crashes.clone())
+                    .on_process(|command| {
+                        #[cfg(unix)]
+                        {
+                            use std::os::unix::process::CommandExt as _;
+                            command.arg0("Trek Crash Reporter");
+                        }
+                        command.stdin(std::process::Stdio::null());
+                    })
+                    // Runs in the reporter process only (`run_if_reporter` has the real one).
+                    .on_minidump(|_, _| {});
+                let dropped = match reporter.spawn() {
+                    Ok(handle) if allowed() => {
+                        *REPORTER.lock().unwrap_or_else(PoisonError::into_inner) = Some(handle);
+                        false
                     }
-                    command.stdin(std::process::Stdio::null());
-                })
-                // Runs in the reporter process only (`run_if_reporter` has the real one).
-                .on_minidump(|_, _| {});
-            match reporter.spawn() {
-                // A no while it started: it goes again.
-                Ok(handle) if allowed() => {
-                    *REPORTER.lock().unwrap_or_else(PoisonError::into_inner) = Some(handle);
+                    // A no while it started: it goes again.
+                    Ok(_) => true,
+                    Err(e) => {
+                        tracing::warn!("the crash reporter didn't start: {e}");
+                        false
+                    }
+                };
+                STARTING.store(false, Ordering::SeqCst);
+                // A yes that came back while it was being dropped found it starting, and left the
+                // start to this: start once more, unless something else has.
+                if !dropped
+                    || !allowed()
+                    || REPORTER
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .is_some()
+                    || STARTING.swap(true, Ordering::SeqCst)
+                {
+                    return;
                 }
-                Ok(_) => {}
-                Err(e) => tracing::warn!("the crash reporter didn't start: {e}"),
             }
-            STARTING.store(false, Ordering::SeqCst);
         });
     if started.is_err() {
         STARTING.store(false, Ordering::SeqCst);
@@ -434,10 +476,14 @@ impl Scrub {
 }
 
 fn truncate(text: String) -> String {
-    if text.chars().count() <= MAX_TEXT {
+    cut(text, MAX_TEXT)
+}
+
+fn cut(text: String, most: usize) -> String {
+    if text.chars().count() <= most {
         return text;
     }
-    let mut cut: String = text.chars().take(MAX_TEXT).collect();
+    let mut cut: String = text.chars().take(most).collect();
     cut.push('…');
     cut
 }
@@ -553,69 +599,158 @@ fn before_breadcrumb(mut crumb: Breadcrumb) -> Option<Breadcrumb> {
 
 /// A breadcrumb keeps its kind, place and scrubbed message; its fields could hold anything.
 fn scrub_breadcrumb(s: &Scrub, crumb: &mut Breadcrumb) {
-    crumb.message = crumb.message.as_deref().map(|m| s.text(m));
+    crumb.message = crumb.message.as_deref().map(|m| cut(s.text(m), MAX_CRUMB));
     crumb.data.clear();
 }
 
-/// A minidump as it may leave: no environment or command line (Linux keeps both in it), and each
-/// of the user's names blanked wherever it is (module paths, the stack), in UTF-8 and UTF-16,
-/// with the same number of bytes so nothing in it moves.
-pub fn sanitize_minidump(mut dump: Vec<u8>, users: &[String]) -> Vec<u8> {
-    const SIGNATURE: u32 = 0x504d_444d; // "MDMP"
-    const LINUX_CMD_LINE: u32 = 0x4767_0006;
-    const LINUX_ENVIRON: u32 = 0x4767_0007;
-    let u32_at = |d: &[u8], at: usize| -> Option<u32> {
-        d.get(at..at + 4)
-            .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-    };
-    if u32_at(&dump, 0) == Some(SIGNATURE) {
-        let streams = u32_at(&dump, 8).unwrap_or(0) as usize;
-        let directory = u32_at(&dump, 12).unwrap_or(0) as usize;
-        for n in 0..streams.min(4096) {
-            let entry = directory + n * 12;
-            let (Some(kind), Some(size), Some(rva)) = (
-                u32_at(&dump, entry),
-                u32_at(&dump, entry + 4),
-                u32_at(&dump, entry + 8),
-            ) else {
-                break;
-            };
-            if kind == LINUX_CMD_LINE || kind == LINUX_ENVIRON {
-                let len = dump.len();
-                let (start, end) = (rva as usize, rva as usize + size as usize);
-                if let Some(bytes) = dump.get_mut(start..end.min(len)) {
-                    bytes.fill(0);
-                }
-            }
-        }
-    }
-    if users.is_empty() {
-        return dump;
-    }
-    // Found in any case of its ASCII letters (`C:\Users\Me`, `me`), at the same places.
-    let lower = dump.to_ascii_lowercase();
-    for user in users {
-        let user = user.to_ascii_lowercase();
-        let utf16: Vec<u8> = user.encode_utf16().flat_map(u16::to_le_bytes).collect();
-        for needle in [user.as_bytes(), &utf16] {
-            blank(&mut dump, &lower, needle);
-        }
-    }
-    dump
+/// A native crash as the reporter walked it: each thread's return addresses (innermost first) and
+/// the libraries they are in. Nothing of the app's memory.
+#[derive(Debug, Default)]
+struct Walked {
+    /// What the system said happened (`EXC_BAD_ACCESS / KERN_INVALID_ADDRESS`, `SIGSEGV`, …).
+    reason: Option<String>,
+    /// Which of `threads` crashed.
+    crashed: Option<usize>,
+    threads: Vec<WalkedThread>,
+    images: Vec<SymbolicDebugImage>,
 }
 
-/// Each `needle` in `lower` (`dump` in lower case) as `*`s in `dump` (in UTF-16 the high bytes
-/// stay 0, so it reads `*` there too).
-fn blank(dump: &mut [u8], lower: &[u8], needle: &[u8]) {
-    if needle.is_empty() {
-        return;
-    }
-    for at in memchr::memmem::find_iter(lower, needle) {
-        for byte in &mut dump[at..at + needle.len()] {
-            if *byte != 0 {
-                *byte = b'*';
+#[derive(Debug, Default)]
+struct WalkedThread {
+    id: u32,
+    name: Option<String>,
+    frames: Vec<u64>,
+}
+
+/// Walk a minidump's threads here, with the unwind tables of the libraries on disk (the same
+/// ones the crashed app had loaded), and keep only addresses and the ids of the libraries in
+/// them. `None` for a dump that can't be read or a processor Sentry's symbols don't cover.
+fn walk(bytes: &[u8]) -> Option<Walked> {
+    use minidump::system_info::Cpu;
+    use minidump::{Minidump, MinidumpModuleList, MinidumpSystemInfo, Module};
+    let dump = Minidump::read(bytes).ok()?;
+    let system = dump.get_stream::<MinidumpSystemInfo>().ok()?;
+    let arch = match system.cpu {
+        Cpu::X86_64 => "x86_64",
+        Cpu::Arm64 => "arm64",
+        _ => return None,
+    };
+    let modules = dump
+        .get_stream::<MinidumpModuleList>()
+        .unwrap_or_else(|_| MinidumpModuleList::new());
+    let state = futures::executor::block_on(async {
+        let unwinder =
+            minidump_unwind::debuginfo::DebugInfoSymbolProvider::new(&system, &modules).await;
+        minidump_processor::process_minidump(&dump, &unwinder).await
+    })
+    .ok()?;
+    let mut used = std::collections::BTreeSet::new();
+    let threads: Vec<WalkedThread> = state
+        .threads
+        .iter()
+        .take(MAX_THREADS)
+        .map(|thread| WalkedThread {
+            id: thread.thread_id,
+            name: thread.thread_name.clone(),
+            frames: thread
+                .frames
+                .iter()
+                .take(MAX_FRAMES)
+                .map(|frame| {
+                    if let Some(module) = &frame.module {
+                        used.insert(module.base_address());
+                    }
+                    frame.resume_address
+                })
+                .collect(),
+        })
+        .collect();
+    let images = state
+        .modules
+        .iter()
+        .filter(|module| used.contains(&module.base_address()))
+        .filter_map(|module| {
+            Some(SymbolicDebugImage {
+                name: module.code_file().into_owned(),
+                arch: Some(arch.into()),
+                image_addr: module.base_address().into(),
+                image_size: module.size(),
+                image_vmaddr: 0u64.into(),
+                id: module.debug_identifier()?,
+                code_id: module.code_identifier(),
+                debug_file: module.debug_file().map(|f| f.into_owned()),
+            })
+        })
+        .collect();
+    Some(Walked {
+        reason: state.exception_info.map(|e| e.reason.to_string()),
+        crashed: state.requesting_thread.filter(|&i| i < threads.len()),
+        threads,
+        images,
+    })
+}
+
+/// The event a native crash is sent as: a fatal error whose frames are bare addresses in the
+/// listed libraries, for Sentry to name from the release's symbols.
+fn native_event(walked: Walked) -> Event<'static> {
+    let stack = |frames: &[u64]| Stacktrace {
+        // Sentry wants the outermost first; each address is a return address but the innermost.
+        frames: frames
+            .iter()
+            .rev()
+            .map(|&addr| Frame {
+                instruction_addr: Some(addr.into()),
+                ..Default::default()
+            })
+            .collect(),
+        ..Default::default()
+    };
+    let crashed = walked.crashed.and_then(|i| walked.threads.get(i));
+    let exception = Exception {
+        ty: walked
+            .reason
+            .clone()
+            .unwrap_or_else(|| "Native crash".into()),
+        stacktrace: crashed.map(|t| stack(&t.frames)),
+        thread_id: crashed.map(|t| ThreadId::Int(t.id.into())),
+        mechanism: Some(Mechanism {
+            ty: "minidump".into(),
+            handled: Some(false),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let threads: Vec<Thread> = walked
+        .threads
+        .iter()
+        .enumerate()
+        .map(|(i, t)| {
+            let is_crashed = walked.crashed == Some(i);
+            Thread {
+                id: Some(ThreadId::Int(t.id.into())),
+                name: t.name.clone(),
+                // The crashed thread's stack is the exception's.
+                stacktrace: (!is_crashed).then(|| stack(&t.frames)),
+                crashed: is_crashed,
+                current: is_crashed,
+                ..Default::default()
             }
-        }
+        })
+        .collect();
+    Event {
+        level: Level::Fatal,
+        platform: "native".into(),
+        exception: vec![exception].into(),
+        threads: threads.into(),
+        debug_meta: std::borrow::Cow::Owned(DebugMeta {
+            images: walked
+                .images
+                .into_iter()
+                .map(DebugImage::Symbolic)
+                .collect(),
+            ..Default::default()
+        }),
+        ..Default::default()
     }
 }
 
@@ -626,7 +761,8 @@ struct Http {
 }
 
 enum Job {
-    Send(Envelope),
+    /// With the `GENERATION` it was queued in.
+    Send(Envelope, u64),
     Flush(std::sync::mpsc::Sender<()>),
 }
 
@@ -649,7 +785,8 @@ impl Http {
 impl Transport for Http {
     fn send_envelope(&self, envelope: Envelope) {
         // Full (offline for a while): this one is dropped, as Sentry's own transports do.
-        let _ = self.jobs.try_send(Job::Send(envelope));
+        let generation = GENERATION.load(Ordering::SeqCst);
+        let _ = self.jobs.try_send(Job::Send(envelope, generation));
     }
 
     fn flush(&self, timeout: Duration) -> bool {
@@ -669,15 +806,17 @@ fn send_all(dsn: &sentry::types::Dsn, agent: &str, todo: std::sync::mpsc::Receiv
         return;
     };
     let mut limits = RateLimiter::new();
+    // Queued under the yes in force now: not one from before a no since.
+    let current = |generation| allowed() && GENERATION.load(Ordering::SeqCst) == generation;
     for job in todo {
-        let envelope = match job {
+        let (envelope, generation) = match job {
             Job::Flush(done) => {
                 let _ = done.send(());
                 continue;
             }
-            Job::Send(envelope) => envelope,
+            Job::Send(envelope, generation) => (envelope, generation),
         };
-        if !allowed() {
+        if !current(generation) {
             continue;
         }
         // What Sentry's own transports do; it has no other way to say it yet.
@@ -695,9 +834,21 @@ fn send_all(dsn: &sentry::types::Dsn, agent: &str, todo: std::sync::mpsc::Receiv
             .header("X-Sentry-Auth", &auth)
             .header("Content-Type", "application/x-sentry-envelope")
             .body(body);
-        // Inside the runtime: the request's timer needs its reactor.
-        let Ok(response) = trek_core::runtime().block_on(async move { request.send().await })
-        else {
+        // Inside the runtime: the request's timer needs its reactor. A no while it's sent stops
+        // it (what went already went; the rest doesn't).
+        let response = trek_core::runtime().block_on(async move {
+            let no = revoked().notified();
+            tokio::pin!(no);
+            no.as_mut().enable();
+            if !current(generation) {
+                return None;
+            }
+            tokio::select! {
+                response = request.send() => response.ok(),
+                () = no => None,
+            }
+        });
+        let Some(response) = response else {
             continue;
         };
         let header = |name: &str| {
@@ -720,7 +871,6 @@ fn send_all(dsn: &sentry::types::Dsn, agent: &str, todo: std::sync::mpsc::Receiv
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sentry::protocol::{DebugMeta, Exception, Frame, SymbolicDebugImage};
 
     fn scrubber(home: &str) -> Scrub {
         Scrub {
@@ -864,33 +1014,94 @@ mod tests {
     }
 
     #[test]
-    fn a_minidump_loses_its_environment_and_the_users_name() {
-        // Header, a directory of one stream (the environment), then its bytes and more.
-        let mut dump = Vec::new();
-        dump.extend(0x504d_444du32.to_le_bytes());
-        dump.extend(0u32.to_le_bytes());
-        dump.extend(1u32.to_le_bytes());
-        dump.extend(32u32.to_le_bytes());
-        dump.resize(32, 0);
-        let env = b"HOME=/somewhere\0";
-        dump.extend(0x4767_0007u32.to_le_bytes());
-        dump.extend((env.len() as u32).to_le_bytes());
-        dump.extend(44u32.to_le_bytes());
-        dump.extend(env);
-        dump.extend(b"/Users/tobias/x ");
-        dump.extend(
-            "C:\\Users\\Tobias"
-                .encode_utf16()
-                .flat_map(u16::to_le_bytes),
+    fn a_native_crash_sends_addresses_and_library_ids_only() {
+        let id: sentry::types::DebugId = "52375739-8447-3a4f-88db-b9ade7fe22d2".parse().unwrap();
+        let walked = Walked {
+            reason: Some("EXC_BAD_ACCESS / KERN_INVALID_ADDRESS".into()),
+            crashed: Some(1),
+            threads: vec![
+                WalkedThread {
+                    id: 1,
+                    name: Some("main".into()),
+                    frames: vec![0x1000, 0x2000],
+                },
+                WalkedThread {
+                    id: 7,
+                    name: Some("worker of tobias".into()),
+                    frames: vec![0x1042_ba654, 0x1042_b0000, 0x1042_a0000],
+                },
+            ],
+            images: vec![SymbolicDebugImage {
+                name: "/Users/tobias/Applications/Trek.app/Contents/MacOS/trek".into(),
+                arch: Some("arm64".into()),
+                image_addr: 0x1040_00000u64.into(),
+                image_size: 0x400_0000,
+                image_vmaddr: 0u64.into(),
+                id,
+                code_id: None,
+                debug_file: Some("/Users/tobias/Applications/Trek.app/Contents/MacOS/trek".into()),
+            }],
+        };
+        let mut event = native_event(walked);
+        scrub_event(&scrubber("/Users/tobias"), &mut event);
+
+        assert_eq!(event.level, Level::Fatal);
+        let exception = &event.exception.values[0];
+        assert_eq!(exception.ty, "EXC_BAD_ACCESS / KERN_INVALID_ADDRESS");
+        assert_eq!(exception.thread_id, Some(ThreadId::Int(7)));
+        assert_eq!(exception.mechanism.as_ref().unwrap().handled, Some(false));
+        // Outermost first, and nothing but the address.
+        let frames = &exception.stacktrace.as_ref().unwrap().frames;
+        let addrs: Vec<u64> = frames
+            .iter()
+            .map(|f| f.instruction_addr.unwrap().0)
+            .collect();
+        assert_eq!(addrs, [0x1042_a0000, 0x1042_b0000, 0x1042_ba654]);
+        assert!(
+            frames
+                .iter()
+                .all(|f| f.function.is_none() && f.vars.is_empty())
         );
-        let len = dump.len();
-        let clean = sanitize_minidump(dump, &["tobias".to_string()]);
-        assert_eq!(clean.len(), len);
-        assert!(clean[44..44 + env.len()].iter().all(|b| *b == 0));
-        assert!(memchr::memmem::find(&clean, b"tobias").is_none());
-        let text = String::from_utf8_lossy(&clean);
-        assert!(text.contains("/Users/******/x"), "{text}");
-        let utf16: Vec<u8> = "Tobias".encode_utf16().flat_map(u16::to_le_bytes).collect();
-        assert!(memchr::memmem::find(&clean, &utf16).is_none());
+        // The crashed thread's stack goes once, with the exception.
+        let crashed = &event.threads.values[1];
+        assert!(crashed.crashed && crashed.stacktrace.is_none());
+        assert_eq!(
+            event.threads.values[0]
+                .stacktrace
+                .as_ref()
+                .unwrap()
+                .frames
+                .len(),
+            2
+        );
+
+        let json = serde_json::to_string(&event).unwrap();
+        assert!(!json.to_lowercase().contains("tobias"), "{json}");
+        assert!(json.contains("~/Applications/Trek.app"), "{json}");
+        assert!(
+            json.contains("52375739-8447-3a4f-88db-b9ade7fe22d2"),
+            "{json}"
+        );
+    }
+
+    #[test]
+    fn what_isnt_a_minidump_sends_nothing() {
+        assert!(walk(b"").is_none());
+        assert!(walk(b"MDMP and then nothing a minidump has").is_none());
+    }
+
+    #[test]
+    fn a_breadcrumb_keeps_only_its_gist() {
+        let mut crumb = Breadcrumb {
+            message: Some(format!(
+                "session/load failed: {}",
+                "the agent said so ".repeat(40)
+            )),
+            ..Default::default()
+        };
+        scrub_breadcrumb(&scrubber("/Users/tobias"), &mut crumb);
+        let message = crumb.message.unwrap();
+        assert!(message.starts_with("session/load failed: "));
+        assert_eq!(message.chars().count(), MAX_CRUMB + 1);
     }
 }

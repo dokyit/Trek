@@ -95,7 +95,7 @@ impl SettingsView {
             Self::row("Where it goes", destination, div(), cx),
             Self::row(
                 "Crash and error reports",
-                "Sentry (ingest.us.sentry.io), scrubbed as the rest are, under the same answer.",
+                "Sentry (ingest.us.sentry.io), under the same answer: errors scrubbed as the rest are, crashes as stack addresses only.",
                 div(),
                 cx,
             ),
