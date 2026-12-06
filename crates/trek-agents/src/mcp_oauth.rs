@@ -1353,6 +1353,14 @@ mod tests {
             .iter()
             .filter(|e| only.is_empty() || only.split(',').any(|c| c == e.id))
         {
+            // One at the user's own address, or a command, has nothing here to ask.
+            if entry.asks_address() || (entry.runs_here() && entry.access != Access::DeviceCode) {
+                println!(
+                    "{}: at your own address, or runs on this computer",
+                    entry.name
+                );
+                continue;
+            }
             let found = match entry.access {
                 Access::SignIn => match begin(entry.url, None).await {
                     Ok(Begun::Browser(sign_in)) => {
@@ -1396,13 +1404,16 @@ mod tests {
                     }
                 }
                 Access::DeviceCode => Ok("runs on this computer and signs in itself".to_string()),
+                Access::Cli { .. } => Ok("runs on this computer as its command line's user".into()),
                 Access::Token { .. } => match discover(entry.url).await {
                     Ok(Door::SignIn(found)) if found.register.is_none() => {
                         Ok("has a sign-in clients can't register for: a token it is".to_string())
                     }
-                    Ok(Door::SignIn(_)) => {
-                        Err("lets clients register: it could sign in".to_string())
-                    }
+                    // One whose registration turns Trek away takes the token after all.
+                    Ok(Door::SignIn(_)) => match begin(entry.url, None).await {
+                        Err(why) => Ok(format!("turns registration away ({why}): a token it is")),
+                        Ok(_) => Err("lets clients register: it could sign in".to_string()),
+                    },
                     Ok(Door::Open) => Err("answers without a token".to_string()),
                     // No metadata Trek can use is as good a reason for a token.
                     Err(why) => Ok(format!("can't be signed in to ({why})")),

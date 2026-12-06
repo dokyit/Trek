@@ -8,6 +8,8 @@ mod connections;
 mod keyboard;
 mod local_models;
 pub(crate) mod marketplace;
+#[cfg(any(test, feature = "test-support"))]
+pub use marketplace::MISSING_FOR_TESTS;
 mod mcp_servers;
 pub(crate) mod mobile;
 mod pages;

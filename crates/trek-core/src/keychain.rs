@@ -625,7 +625,7 @@ mod platform {
             if account.contains('\n') {
                 return Read::Missing;
             }
-            let out = match std::process::Command::new(TOOL)
+            let out = match crate::procs::command(TOOL)
                 .args(["find-generic-password", "-s", self.0, "-a", account, "-w"])
                 .stdin(std::process::Stdio::null())
                 .output()
@@ -662,7 +662,7 @@ mod platform {
             anyhow::ensure!(!account.contains('\n'), "a name on two lines");
             use base64::Engine as _;
             let value = base64::engine::general_purpose::STANDARD.encode(value);
-            let mut child = std::process::Command::new(TOOL)
+            let mut child = crate::procs::command(TOOL)
                 .arg("-i")
                 .stdin(std::process::Stdio::piped())
                 .stdout(std::process::Stdio::null())
@@ -685,7 +685,7 @@ mod platform {
         }
 
         fn delete(&self, account: &str) -> anyhow::Result<()> {
-            let out = std::process::Command::new(TOOL)
+            let out = crate::procs::command(TOOL)
                 .args(["delete-generic-password", "-s", self.0, "-a", account])
                 .stdin(std::process::Stdio::null())
                 .output()?;

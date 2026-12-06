@@ -1080,6 +1080,17 @@ const TREK_TOOLS: &[(&str, &str)] = &[
     (trek_core::orchestrate::SERVER, "sub-agents and threads"),
 ];
 
+/// No listed integration (`trek_core::mcp_catalog`) takes the name of one of Trek's own servers:
+/// an agent would have two by that name, and the listed one would be a second way to the same
+/// thing.
+#[cfg(test)]
+#[test]
+fn no_listed_integration_is_named_as_trek_s_own_servers() {
+    for (name, _) in TREK_TOOLS {
+        assert_eq!(trek_core::mcp_catalog::by_id(name), None, "{name}");
+    }
+}
+
 /// Trek's computer-use server, as sessions name it.
 pub const COMPUTER_SERVER: &str = "trek-computer";
 

@@ -55,13 +55,13 @@ fn the_sheet_opens_from_connections_with_every_integration_by_category() {
             );
         }
         // A category shows its own alone.
-        let data = Category::ALL
+        let monitoring = Category::ALL
             .iter()
-            .position(|c| *c == Category::Data)
+            .position(|c| *c == Category::Monitoring)
             .unwrap();
         trek.click(
             cx,
-            gpui_kit::SharedString::from(format!("mkt-scope-{data}")),
+            gpui_kit::SharedString::from(format!("mkt-scope-{monitoring}")),
         );
         trek.render(cx);
         assert!(trek.visible(cx, "mkt-card-datadog"));
@@ -434,5 +434,127 @@ fn microsoft_365_runs_here_and_signs_in_with_a_code() {
         trek.render(cx);
         assert!(trek.visible(cx, "mkt-detail-sign-in"));
         assert!(trek.visible(cx, "mkt-detail-status"));
+    });
+}
+
+/// A server at the user's own address (n8n's, on their instance) asks for it and for its token
+/// before it's added; the token goes to the Keychain, not the settings.
+#[test]
+fn a_server_of_your_own_asks_for_its_address_and_token_first() {
+    run(async |cx| {
+        let trek = open(cx);
+        connections(&trek, cx);
+        browse(&trek, cx).await;
+        trek.click(cx, "mkt-search");
+        trek.type_live(cx, "n8n");
+        trek.render(cx);
+        assert!(trek.visible(cx, "mkt-card-n8n"));
+        // Its + opens its page: nothing's added until the form is filled.
+        trek.click(cx, "mkt-add-n8n");
+        trek.render(cx);
+        assert!(trek.visible(cx, "mkt-asks"));
+        assert!(!trek.visible(cx, "mkt-detail-add"), "the form comes first");
+        assert!(trek.read(cx, |ws, _| ws.settings.tools.mcp_servers.is_empty()));
+        trek.click(cx, "mkt-ask-0");
+        trek.type_live(cx, "https://n8n.example.com/mcp-server/http");
+        // One field of two: still nothing to add.
+        trek.click(cx, "mkt-asks-add");
+        trek.render(cx);
+        assert!(trek.read(cx, |ws, _| ws.settings.tools.mcp_servers.is_empty()));
+        trek.click(cx, "mkt-ask-1");
+        trek.type_live(cx, "n8n-test-token");
+        trek.press_live(cx, "enter");
+        trek.wait_until(cx, "n8n added", |trek, cx| {
+            trek.read(cx, |ws, _| {
+                ws.settings
+                    .tools
+                    .mcp_servers
+                    .iter()
+                    .any(|s| s.name == "n8n")
+            })
+        })
+        .await;
+        let server = trek.read(cx, |ws, _| {
+            ws.settings
+                .tools
+                .mcp_servers
+                .iter()
+                .find(|s| s.name == "n8n")
+                .cloned()
+                .unwrap()
+        });
+        assert_eq!(
+            server.url.as_deref(),
+            Some("https://n8n.example.com/mcp-server/http")
+        );
+        assert_eq!(server.headers.len(), 1);
+        assert!(server.headers[0].secret && server.headers[0].value.is_empty());
+        assert_eq!(
+            trek_core::settings::secrets::mcp_header("n8n", "Authorization").as_deref(),
+            Some("Bearer n8n-test-token")
+        );
+        // It's the listed one, at the user's address, logo and all.
+        assert_eq!(mcp_catalog::of(&server).map(|e| e.id), Some("n8n"));
+        trek.render(cx);
+        assert!(trek.visible(cx, "mkt-detail-status"));
+    });
+}
+
+/// A command whose runtime isn't installed says what it needs and where to get it, and isn't
+/// added.
+#[test]
+fn a_command_without_its_runtime_says_what_to_install() {
+    run(async |cx| {
+        *trek_app::settings_view::MISSING_FOR_TESTS.lock().unwrap() = Some(vec!["uvx"]);
+        let trek = open(cx);
+        connections(&trek, cx);
+        browse(&trek, cx).await;
+        trek.click(cx, "mkt-search");
+        trek.type_live(cx, "time");
+        trek.render(cx);
+        trek.click(cx, "mkt-add-time");
+        trek.render(cx);
+        assert!(trek.visible(cx, "mkt-detail"));
+        assert!(trek.visible(cx, "mkt-runtime"));
+        assert!(trek.visible(cx, "mkt-runtime-get"));
+        let said = shown::take();
+        assert!(
+            said.iter()
+                .any(|s| s.contains("uv, which isn't on this computer")),
+            "{said:?}"
+        );
+        trek.press(cx, "enter");
+        trek.render(cx);
+        assert!(trek.read(cx, |ws, _| ws.settings.tools.mcp_servers.is_empty()));
+        *trek_app::settings_view::MISSING_FOR_TESTS.lock().unwrap() = None;
+    });
+}
+
+/// The search finds the new ones by name, by what they do and by their category, quickly.
+#[test]
+fn the_sheet_searches_every_integration() {
+    run(async |cx| {
+        let trek = open(cx);
+        connections(&trek, cx);
+        browse(&trek, cx).await;
+        trek.click(cx, "mkt-search");
+        trek.type_live(cx, "postgres");
+        trek.render(cx);
+        assert!(trek.visible(cx, "mkt-card-postgres"));
+        assert!(trek.visible(cx, "mkt-card-neon"));
+        trek.press_live(cx, "cmd-a");
+        trek.type_live(cx, "devtools");
+        trek.render(cx);
+        assert!(trek.visible(cx, "mkt-card-chromedevtools"));
+        assert!(!trek.visible(cx, "mkt-card-postgres"));
+        let started = std::time::Instant::now();
+        for _ in 0..50 {
+            let _ = mcp_catalog::search("cloud");
+        }
+        assert!(
+            started.elapsed() < std::time::Duration::from_millis(200),
+            "fifty searches of every integration took {:?}",
+            started.elapsed()
+        );
     });
 }

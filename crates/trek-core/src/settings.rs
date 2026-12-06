@@ -527,6 +527,10 @@ impl Tools {
 
 /// The Figma desktop app's MCP server (Dev Mode): local, no login.
 pub const FIGMA_DESKTOP_URL: &str = "http://127.0.0.1:3845/mcp";
+
+/// Figma's remote MCP server, which lets in only clients Figma approved: Trek reaches it through
+/// Claude Code and Codex (Settings › Connections › Apps), never as a listed integration.
+pub const FIGMA_REMOTE_URL: &str = "https://mcp.figma.com/mcp";
 /// The name Trek gives it in a session.
 pub const FIGMA_DESKTOP_SERVER: &str = "figma-desktop";
 

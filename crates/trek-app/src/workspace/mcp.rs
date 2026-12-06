@@ -257,12 +257,60 @@ impl Workspace {
         entry: &'static trek_core::mcp_catalog::Entry,
         cx: &mut Context<Self>,
     ) {
-        use trek_core::mcp_catalog::Access;
         if entry.added(&self.settings.tools.mcp_servers) {
             return;
         }
         self.settings.tools.mcp_servers.push(entry.server());
         self.save_settings(cx);
+        self.after_listed_added(entry, cx);
+    }
+
+    /// Add a listed server with what the user filled in for what it asks (`Entry::asks`, in
+    /// order): its keys go to the Keychain first, then it's added as [`Self::add_listed_mcp_server`]
+    /// adds one.
+    pub fn add_listed_mcp_server_with(
+        &mut self,
+        entry: &'static trek_core::mcp_catalog::Entry,
+        values: Vec<String>,
+        cx: &mut Context<Self>,
+    ) {
+        if entry.added(&self.settings.tools.mcp_servers) {
+            return;
+        }
+        let mut server = entry.server_with(&values);
+        let stashed = trek_core::runtime()
+            .spawn_blocking(move || server.stash_secrets(None).map(|()| server));
+        let task = cx.spawn(async move |this, cx| {
+            let server = match stashed.await {
+                Ok(Ok(server)) => server,
+                Ok(Err(e)) => {
+                    tracing::warn!("couldn't keep {}'s keys: {e:#}", entry.id);
+                    return;
+                }
+                Err(e) => {
+                    tracing::warn!("couldn't keep {}'s keys: {e}", entry.id);
+                    return;
+                }
+            };
+            let _ = this.update(cx, |this, cx| {
+                if entry.added(&this.settings.tools.mcp_servers) {
+                    return;
+                }
+                this.settings.tools.mcp_servers.push(server);
+                this.save_settings(cx);
+                this.after_listed_added(entry, cx);
+            });
+        });
+        self.keep(task);
+    }
+
+    /// What follows a listed server's adding: its sign-in, or a check.
+    fn after_listed_added(
+        &mut self,
+        entry: &'static trek_core::mcp_catalog::Entry,
+        cx: &mut Context<Self>,
+    ) {
+        use trek_core::mcp_catalog::Access;
         match entry.access {
             Access::SignIn => self.sign_in_mcp_server(entry.id, cx),
             // With the user's client in hand it signs in at once; without, it waits for one.
@@ -273,9 +321,11 @@ impl Workspace {
             }
             // A server that keeps its own sign-in may have one already (another of Microsoft's,
             // signed in before): the check says, and Sign in is offered if not.
-            Access::Open | Access::Token { .. } | Access::OwnClient { .. } | Access::DeviceCode => {
-                self.check_mcp_server(entry.id, cx)
-            }
+            Access::Open
+            | Access::Token { .. }
+            | Access::OwnClient { .. }
+            | Access::DeviceCode
+            | Access::Cli { .. } => self.check_mcp_server(entry.id, cx),
         }
     }
 
@@ -347,7 +397,7 @@ impl Workspace {
             return;
         }
         use trek_core::mcp_catalog::{self, Access};
-        let access = mcp_catalog::at(&config.summary()).map(|e| e.access);
+        let access = mcp_catalog::of(&config).map(|e| e.access);
         // A server that signs in as a client of the user's own waits for that client.
         let own = match access {
             Some(Access::OwnClient { setup, scope }) => {
@@ -583,7 +633,7 @@ impl Workspace {
         cx.notify();
         let (tx, rx) = async_channel::bounded(1);
         use trek_core::mcp_catalog::{self, Access};
-        let listed = mcp_catalog::at(&config.summary()).map(|e| e.access);
+        let listed = mcp_catalog::of(&config).map(|e| e.access);
         trek_core::runtime().spawn(async move {
             // Google's servers list their tools to anyone and refuse only a call: one that isn't
             // signed in isn't working, whatever a list says.

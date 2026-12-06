@@ -109,7 +109,7 @@ pub(super) fn server_status(
         Some(McpCheck::NeedsSignIn(_))
             if !m.signed_in
                 && matches!(
-                    mcp_catalog::at(&m.summary()).map(|e| e.access),
+                    mcp_catalog::of(m).map(|e| e.access),
                     Some(Access::Token { .. })
                 ) =>
         {
@@ -137,7 +137,7 @@ pub(super) fn next_step(
     check: Option<&McpCheck>,
     sign_in: Option<&McpSignIn>,
 ) -> NextStep {
-    let listed = mcp_catalog::at(&m.summary()).map(|e| e.access);
+    let listed = mcp_catalog::of(m).map(|e| e.access);
     let refused = matches!(check, Some(McpCheck::NeedsSignIn(_)));
     if !m.is_http() {
         // A command that keeps its own sign-in (Microsoft 365's) has Trek run it.
@@ -170,7 +170,7 @@ impl SettingsView {
     /// Server `i`'s mark: its maker's logo when it's a listed one, else an icon for how it's
     /// reached.
     pub(super) fn mcp_mark(m: &McpServerConfig, cx: &App) -> AnyElement {
-        match mcp_catalog::at(&m.summary()) {
+        match mcp_catalog::of(m) {
             Some(entry) => div()
                 .flex_none()
                 .mt(px(1.))
