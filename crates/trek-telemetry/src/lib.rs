@@ -1,4 +1,5 @@
-//! Telemetry the user said yes to, crash reports and feedback, sent to PostHog. Asked once
+//! Telemetry the user said yes to, crash reports and feedback, sent to PostHog (and crash and
+//! error reports to Sentry, `crashes`, under the same answer). Asked once
 //! (Settings › Privacy changes it); with a no, nothing but feedback the user sends ever leaves.
 //! With a yes: an anonymous install id, a few events (`event`), and the panics of earlier runs
 //! with paths and secrets taken out (`scrub`), batched and sent in the background, tried again
@@ -7,6 +8,7 @@
 //! every event and what it carries.
 
 pub mod config;
+pub mod crashes;
 pub mod event;
 pub mod feedback;
 mod global;
@@ -141,6 +143,8 @@ impl Telemetry {
 
     fn share(&mut self, yes: bool, now: DateTime<Utc>) {
         self.state.consent = if yes { Consent::Yes } else { Consent::No };
+        // Sentry's crash and error reports go with the same answer.
+        crashes::set_allowed(yes);
         self.state.answered_at = Some(now.timestamp());
         if yes {
             self.install_id();

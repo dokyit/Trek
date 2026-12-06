@@ -345,7 +345,7 @@ class Driver:
             "test_display": test_display_support(),
         }
 
-    def build(self) -> dict[str, Any]:
+    def build(self, release: bool = False) -> dict[str, Any]:
         prereqs = self.prerequisites()
         if not prereqs["macos"] and not prereqs.get("linux"):
             raise CliError("Trek development builds require macOS 13 or later, or Linux (Windows: trek-dev.ps1).")
@@ -370,7 +370,7 @@ class Driver:
         env = os.environ.copy()
         env["CARGO_TARGET_DIR"] = str(self.shots_target_dir())
         proc = subprocess.run(
-            ["cargo", "build", "--locked", "-p", "trek-app", "--features", "shots", "--message-format", "json-render-diagnostics"],
+            ["cargo", "build", "--locked", "-p", "trek-app", "--features", "shots", *(["--release"] if release else []), "--message-format", "json-render-diagnostics"],
             cwd=self.root,
             env=env,
             text=True,
@@ -396,13 +396,14 @@ class Driver:
             "binary": str(self.shots_binary),
             "sha256": file_sha256(self.shots_binary),
             "feature": "shots",
+            "profile": "release" if release else "dev",
             "built_at": datetime.now(timezone.utc).isoformat(),
         }
         self.provenance_path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.provenance_path.with_name(f"{self.provenance_path.name}.{os.getpid()}.tmp")
         tmp.write_text(json.dumps(provenance, indent=2) + "\n")
         os.replace(tmp, self.provenance_path)
-        return {"binary": str(self.shots_binary), "seconds": round(time.monotonic() - started, 2)}
+        return {"binary": str(self.shots_binary), "profile": "release" if release else "dev", "seconds": round(time.monotonic() - started, 2)}
 
     def verified_binary(self) -> Path:
         try:
@@ -444,11 +445,11 @@ class Driver:
             "Created by verify-trek. TREK_SHOT_DIR isolates Keychain/data and only permits the mock agent, unless started with --real-agents.\n"
         )
 
-    def start(self, *, build: bool, size: str, real_agents: bool = False, test_display: Optional[bool] = None, first_run: bool = False) -> dict[str, Any]:
+    def start(self, *, build: bool, size: str, real_agents: bool = False, test_display: Optional[bool] = None, first_run: bool = False, release: bool = False) -> dict[str, Any]:
         with self.locked():
-            return self._start(build=build, size=size, real_agents=real_agents, test_display=test_display, first_run=first_run)
+            return self._start(build=build, size=size, real_agents=real_agents, test_display=test_display, first_run=first_run, release=release)
 
-    def _start(self, *, build: bool, size: str, real_agents: bool = False, test_display: Optional[bool] = None, first_run: bool = False) -> dict[str, Any]:
+    def _start(self, *, build: bool, size: str, real_agents: bool = False, test_display: Optional[bool] = None, first_run: bool = False, release: bool = False) -> dict[str, Any]:
         if test_display is None:
             test_display = wants_test_display()
         current = self.status()
@@ -456,7 +457,7 @@ class Driver:
             return {**current, "already_running": True}
         build_result = None
         if build:
-            build_result = self.build()
+            build_result = self.build(release=release)
         binary = self.verified_binary()
         self.seed(first_run)
         for stale in (self.shot_dir / "cmd", self.shot_dir / "done", self.shot_dir / "display.json", self.shot_dir / "windows.json", self.pending_path):
@@ -910,6 +911,11 @@ def parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Start as a first launch: onboarding is due (the profile has no finished onboarding), for measuring the way from first launch to a first answer.",
     )
+    start.add_argument(
+        "--release",
+        action="store_true",
+        help="Build with Cargo's release profile (no debug assertions, symbols in a .dSYM beside the binary) for what only a release build does, such as Sentry's crash reports (TREK_SENTRY_DEV=1). Slower to build.",
+    )
     start.epilog = "Example: trek-dev start --size 1280x820"
 
     status = sub.add_parser("status", help="Report whether the isolated app is running, where its files are, and its test display (id, size, where it sits).")
@@ -1007,7 +1013,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 raise CliError("--size must look like 1280x820.")
             on_display = wants_test_display(args.no_test_display)
             where = "on a display of its own (Trek Test Display)" if on_display else "on your screen, behind your windows"
-            data = dry_result(cmd, ["build Trek with the shots feature" if not args.no_build else "reuse the last verified shots binary", f"launch isolated app at {driver.home}, {where}, " + (REAL_AGENTS_ON if args.real_agents else "mock agent only")]) if args.dry_run else driver.start(build=not args.no_build, size=args.size, real_agents=args.real_agents, test_display=on_display, first_run=args.first_run)
+            data = dry_result(cmd, ["build Trek with the shots feature" if not args.no_build else "reuse the last verified shots binary", f"launch isolated app at {driver.home}, {where}, " + (REAL_AGENTS_ON if args.real_agents else "mock agent only")]) if args.dry_run else driver.start(build=not args.no_build, size=args.size, real_agents=args.real_agents, test_display=on_display, first_run=args.first_run, release=args.release)
         elif cmd == "open":
             line = route_command(args.route)
             data = dry_result(cmd, [f"send {line!r} to isolated Trek"]) if args.dry_run else (driver.batch([line]) and {"opened": args.route, "command_sent": line})

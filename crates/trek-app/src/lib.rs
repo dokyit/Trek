@@ -319,6 +319,8 @@ pub fn key_bindings() -> Vec<KeyBinding> {
 }
 
 pub fn run() {
+    // The crash reporter (this executable again, started by `crashes`) is that and nothing else.
+    trek_telemetry::crashes::run_if_reporter();
     // Linux: X11 windows (through Xwayland) in a Wayland session, while this is the only thread.
     #[cfg(target_os = "linux")]
     linux_gtk::prefer_x11();
@@ -332,6 +334,8 @@ pub fn run() {
     shots::isolate_accounts();
     perf::start();
     logging::init();
+    // Sentry, with the user's yes: after the log, so its panic hook goes first.
+    trek_telemetry::crashes::start(&trek_core::paths::data_dir(), &logging::log_dir());
     // Dictation keeps a speech model of its own on Windows: `dictation/` in the local data folder,
     // which a roaming profile doesn't carry between PCs (it downloads again wherever it's needed).
     dictate::keep_data_in(trek_core::paths::local_data_dir);
@@ -419,6 +423,8 @@ pub fn run() {
         // installing an update) may hold the main thread, and that's no freeze.
         cx.on_app_quit(|_| {
             logging::freeze::stop();
+            // An orderly exit ends Sentry's session as one (a crash has ended it already).
+            trek_telemetry::crashes::finish();
             async {}
         })
         .detach();

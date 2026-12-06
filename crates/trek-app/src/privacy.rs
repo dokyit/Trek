@@ -36,6 +36,8 @@ pub fn start(ws: &Entity<Workspace>, cx: &mut App) {
         os_version,
         scrubber: scrubber(ws.read(cx)),
     });
+    // Sentry's reports, too, now the projects' folders are known.
+    trek_telemetry::crashes::set_scrubber(scrubber(ws.read(cx)));
     trek_telemetry::set_setup(setup(ws.read(cx)));
     if let Some(changes) = trek_telemetry::changes() {
         cx.spawn(async move |cx| {

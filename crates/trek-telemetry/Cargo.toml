@@ -3,7 +3,7 @@ name = "trek-telemetry"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Part of the Trek app: telemetry the user said yes to, crash reports and feedback, sent to PostHog."
+description = "Part of the Trek app: telemetry the user said yes to, crash reports and feedback, sent to PostHog and Sentry."
 
 [features]
 # Items the UI tests reach for, on for `cargo test` via trek-app's dev-dep on itself.
@@ -24,3 +24,10 @@ tracing.workspace = true
 trek-core.workspace = true
 trek-logging = { path = "../trek-logging" }
 uuid.workspace = true
+# Crash and error reports (`crashes`), with the same yes as the rest.
+sentry.workspace = true
+# Native crashes (signals, aborts, access violations): a minidump written by a crash reporter
+# process of Trek's own and sent to Sentry (`crashes`).
+minidumper-child = "0.7.1"
+# A minidump's home folder and user name taken out before it's sent.
+memchr = "2"

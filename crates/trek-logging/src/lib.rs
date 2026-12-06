@@ -50,7 +50,8 @@ pub fn init() {
     let subscriber = tracing_subscriber::registry()
         .with(filter())
         .with(tracing_subscriber::fmt::layer().with_writer(std::io::stderr))
-        .with(file_layer);
+        .with(file_layer)
+        .with(ToSentry::default());
     // Not `init()`: that hands `log` records to tracing as they are, and GPUI's carry no target.
     if tracing::subscriber::set_global_default(subscriber).is_ok()
         && log::set_boxed_logger(Box::new(LogBridge::default())).is_ok()
@@ -60,6 +61,63 @@ pub fn init() {
         ));
     }
     install_panic_hook();
+}
+
+/// Warnings and errors go to Sentry too (`send_to_sentry`).
+static TO_SENTRY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The most `tracing` errors one run sends to Sentry as events; past it, and after a place's first,
+/// they're breadcrumbs.
+const MAX_SENTRY_ERRORS: usize = 20;
+
+thread_local! {
+    /// The panic hook is logging its panic, which Sentry's own hook has reported already.
+    static IN_PANIC_HOOK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Hand `tracing` warnings (as breadcrumbs) and errors (as events) to Sentry, or stop: only while
+/// the user's yes holds (trek-telemetry's `crashes`, which scrubs them before they leave).
+pub fn send_to_sentry(on: bool) {
+    TO_SENTRY.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// The layer that does it: an error's first time from its place is an event, each run's first
+/// `MAX_SENTRY_ERRORS` of them; the rest, and warnings, are breadcrumbs for the next event. Off,
+/// it does nothing at all with an event.
+#[derive(Default)]
+struct ToSentry {
+    errors: sentry_tracing::ErrorLayer,
+    breadcrumbs: sentry_tracing::BreadcrumbLayer,
+    told: Mutex<Vec<tracing::callsite::Identifier>>,
+}
+
+impl ToSentry {
+    /// Whether this error is one to send as an event (its place's first, under the cap).
+    fn first(&self, metadata: &tracing::Metadata<'_>) -> bool {
+        let mut told = self.told.lock().unwrap_or_else(PoisonError::into_inner);
+        let place = metadata.callsite();
+        if told.len() >= MAX_SENTRY_ERRORS || told.contains(&place) {
+            return false;
+        }
+        told.push(place);
+        true
+    }
+}
+
+impl<S> tracing_subscriber::Layer<S> for ToSentry
+where
+    S: tracing::Subscriber + for<'a> tracing_subscriber::registry::LookupSpan<'a>,
+{
+    fn on_event(&self, event: &tracing::Event<'_>, ctx: tracing_subscriber::layer::Context<'_, S>) {
+        if !TO_SENTRY.load(std::sync::atomic::Ordering::Relaxed) || IN_PANIC_HOOK.get() {
+            return;
+        }
+        let metadata = event.metadata();
+        match *metadata.level() {
+            tracing::Level::ERROR if self.first(metadata) => self.errors.on_event(event, ctx),
+            tracing::Level::ERROR | tracing::Level::WARN => self.breadcrumbs.on_event(event, ctx),
+            _ => {}
+        }
+    }
 }
 
 /// GPUI's (and other crates') `log` records, handed to tracing. What GPUI logs with `log_err`
@@ -168,7 +226,9 @@ fn install_panic_hook() {
             .unwrap_or("unnamed")
             .to_string();
         let backtrace = backtrace_text(&std::backtrace::Backtrace::force_capture());
+        IN_PANIC_HOOK.set(true);
         tracing::error!("panic on thread '{thread}' at {location}: {message}\n{backtrace}");
+        IN_PANIC_HOOK.set(false);
         let data_dir = trek_core::paths::data_dir();
         write_crash_note(&data_dir, &format!("{location}: {message}"));
         write_crash_report(
