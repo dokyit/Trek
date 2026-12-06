@@ -237,6 +237,7 @@ unclaimed = [
 "crates/trek-screenclip/src/lib.rs" = 6
 "crates/trek-script/examples/harness.rs" = 1
 "crates/trek-shortcuts/src/lib.rs" = 7
+"crates/trek-telemetry/src/crashes.rs" = 1
 "crates/trek-update/src/lib.rs" = 6
 "crates/trek-update/tests/swap.rs" = 11
 "crates/trek-winlook/src/lib.rs" = 16

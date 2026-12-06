@@ -102,6 +102,9 @@ env:
   # US cloud.
   TREK_POSTHOG_KEY: ${{ vars.TREK_POSTHOG_KEY }}
   TREK_POSTHOG_HOST: ${{ vars.TREK_POSTHOG_HOST }}
+  # Sentry's environment for the crash and error reports users say yes to (trek-telemetry's
+  # `crashes`): the channel, compiled in. Any other build says `dev`.
+  TREK_SENTRY_ENVIRONMENT: ${{ inputs.channel }}
 
 jobs:
   # A release is built from a commit CI passed on: both platforms' tests and lints. v0.4.49 went out
@@ -1418,6 +1421,86 @@ jobs:
             files+=("Trek-$version-linux-$arch.AppImage" "Trek-$version-linux-$arch.AppImage.minisig" "Trek-$version-linux-$arch.tar.gz" "trek_${version}_$debarch.deb" "Trek-$version-linux-$arch.debug.tar.gz")
           done
           want "the Linux preview" "${files[@]}"
+
+  # Sentry (docs/RELEASING.md, "Sentry"): every platform's symbols, so crash reports from this build
+  # come in with Trek's frames named, and the release with its commits and its deploy to the
+  # channel. Needs the repository secret SENTRY_AUTH_TOKEN (an organization token of toby-dok);
+  # without it this says so and skips. Nothing waits on it: a failure here never holds an update back.
+  sentry:
+    name: Symbols and release to Sentry
+    needs: [publish, publish-intel, publish-linux]
+    if: ${{ !cancelled() && inputs.dry_run != true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+      SENTRY_ORG: toby-dok
+      SENTRY_PROJECT: trek-desktop
+      VERSION: ${{ inputs.version }}
+      CHANNEL: ${{ inputs.channel }}
+    steps:
+      - name: Is there a token?
+        id: token
+        run: |
+          if [[ -z $SENTRY_AUTH_TOKEN ]]; then
+            echo "::notice::no SENTRY_AUTH_TOKEN secret: symbols and release not sent to Sentry"
+            echo "Sentry: skipped, no SENTRY_AUTH_TOKEN secret." >> "$GITHUB_STEP_SUMMARY"
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # The release's own commit and some history before it, for the commits in it. A nightly has
+      # no v<version> tag, only the moving "nightly" one (script/release.sh).
+      - name: The release's tag
+        id: tag
+        if: steps.token.outputs.ok == 'true'
+        run: |
+          if [[ $CHANNEL == nightly ]]; then echo "ref=nightly"; else echo "ref=v${VERSION#v}"; fi >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        if: steps.token.outputs.ok == 'true'
+        with:
+          ref: ${{ steps.tag.outputs.ref }}
+          fetch-depth: 200
+
+      - name: Symbols
+        if: steps.token.outputs.ok == 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: trek-symbols-${{ inputs.version }}-*
+          path: ${{ runner.temp }}/symbols
+
+      # A pinned sentry-cli, from npm (its platform binary comes as a dependency of that version).
+      - name: sentry-cli
+        if: steps.token.outputs.ok == 'true'
+        run: npm install --global --no-fund --no-audit @sentry/cli@3.8.2 && sentry-cli --version
+
+      - name: Upload the symbols
+        if: steps.token.outputs.ok == 'true'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/symbols"
+          mkdir -p files
+          shopt -s globstar nullglob
+          for f in **/*.dSYM.zip **/*.pdb.zip; do unzip -q -o "$f" -d "files/$(basename "$f" .zip)"; done
+          for f in **/*.debug.tar.gz; do d="files/$(basename "$f" .tar.gz)"; mkdir -p "$d"; tar -xzf "$f" -C "$d"; done
+          if [[ -z $(ls files) ]]; then
+            echo "::warning::no symbols were found to upload"
+          fi
+          sentry-cli debug-files upload --wait files | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: The release, its commits and its deploy
+        if: steps.token.outputs.ok == 'true'
+        run: |
+          set -euo pipefail
+          release=${VERSION#v}
+          sentry-cli releases new "$release"
+          sentry-cli releases set-commits "$release" --local --ignore-missing ||
+            echo "::warning::Sentry has the release but not its commits"
+          sentry-cli releases finalize "$release"
+          sentry-cli deploys new --release "$release" --env "$CHANNEL"
+          echo "Sentry: release $release, deployed to $CHANNEL." >> "$GITHUB_STEP_SUMMARY"
 
   # A stable release run on a branch of its own (release/v<version>, made at the beta's commit
   # because main had moved on: docs/RELEASING.md, "Nightly, beta, then stable") leaves

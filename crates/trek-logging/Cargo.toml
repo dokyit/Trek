@@ -21,6 +21,8 @@ tracing-log = "0.2"
 # Rust names in a freeze's stacks (`freeze`), which `sample` leaves mangled.
 rustc-demangle = "0.1"
 tracing-subscriber.workspace = true
+# `tracing` warnings and errors as Sentry breadcrumbs and events (trek-telemetry's `crashes`).
+sentry-tracing.workspace = true
 trek-core.workspace = true
 wry = { version = "0.53.3", package = "lb-wry", features = ["devtools", "transparent"] }
 

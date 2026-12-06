@@ -701,6 +701,25 @@ released" wants it. `agent-cli symbolicate` reads Mac reports only: for a Linux 
 `addr2line -e trek.debug -f -i -C <offset>…` (the offsets from the backtrace's addresses minus the
 load address in `/proc/<pid>/maps`), or `gdb trek` with the `.debug` beside it.
 
+## Sentry
+
+Crash and error reports users say yes to also go to Sentry (`toby-dok/trek-desktop`; what is sent: docs/PRIVACY.md, "Crash and error reports: Sentry"). Each release's reports arrive grouped by release (`0.4.79`, `0.4.80-beta.1`: the version without its `v`) and environment (the channel, compiled in from `TREK_SENTRY_ENVIRONMENT`, which the workflow sets to `inputs.channel`; any other build says `dev`).
+
+**In the workflow.** The job "Symbols and release to Sentry" runs after the publish jobs. It downloads the `trek-symbols-<version>-*` artifacts (the dSYMs, the PDBs and the Linux `.debug` files of "Symbols" above), unpacks them and uploads them with `sentry-cli debug-files upload` (`@sentry/cli` pinned to 3.8.2 from npm), then creates the release, sets its commits from the tag's history (`set-commits --local`), finalizes it and records a deploy to the channel. It needs the repository secret `SENTRY_AUTH_TOKEN`, an organization token of `toby-dok` (Settings › Developer Settings › Organization Tokens; its `org:ci` scope covers releases and debug files). Without the secret the job says so in its summary and does nothing else. Nothing needs the job, so a failure there never holds an update back: re-run it with `gh run rerun <run> --job <id>`.
+
+**A build of your own.** Sentry names a crash's frames from the debug file whose UUID is the binary's. For a build you made: `sentry-cli debug-files upload --org toby-dok --project trek-desktop --wait target/release/trek.dSYM` (with `SENTRY_AUTH_TOKEN` in the environment) before it crashes; a report that arrives first stays unnamed.
+
+**Proving it end to end** (macOS):
+
+```sh
+CARGO_TARGET_DIR=$PWD/target TREK_SENTRY_DEV=1 TREK_SENTRY_TEST=panic \
+  ./.agents/skills/verify-trek/scripts/trek-dev start --release   # build it first and upload target/shots/release/trek.dSYM to have names
+```
+
+The isolated app reports to environment `dev` whatever the profile says, and 8 seconds in logs a warning, an error and a panic, each naming `~/Projects/secret-client/notes.md`: in Sentry the error and the panic must say `~/[path]`, the panic's frames must be named, and the warning must be the error's breadcrumb. `TREK_SENTRY_TEST=abort` aborts instead: a fatal event from the "Trek Crash Reporter" process, with the crashed threads' frames (named from the dSYM) and no attachment. Resolve the test issues afterwards.
+
+**Alerts** (set up in Sentry, mailed to the organization's owner): a new issue in the `stable` environment; an issue that comes back after it was resolved (a regression); and the crash-free session rate under 99% over an hour (every environment until `stable` has sessions; then scope it to `stable`).
+
 ## How an update installs
 
 1. Check: on launch, then every hour by the wall clock (sleep counts) on every channel, and at once when

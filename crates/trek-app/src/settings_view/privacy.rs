@@ -93,6 +93,12 @@ impl SettingsView {
         let mut rows = vec![
             Self::row("Install ID", id_line, reset, cx),
             Self::row("Where it goes", destination, div(), cx),
+            Self::row(
+                "Crash and error reports",
+                "Sentry (ingest.us.sentry.io), under the same answer: errors scrubbed as the rest are, crashes as stack addresses only.",
+                div(),
+                cx,
+            ),
         ];
         if let Some(s) = status.as_ref().filter(|s| s.waiting > 0) {
             let mut line = match s.waiting {

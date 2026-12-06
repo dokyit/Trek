@@ -46,6 +46,7 @@ static STOPPED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::n
 /// again on the way out.
 pub fn stop() {
     STOPPED.store(true, std::sync::atomic::Ordering::SeqCst);
+    crate::crashes::set_allowed(false);
     if let Some(global) = GLOBAL.get() {
         global
             .telemetry
