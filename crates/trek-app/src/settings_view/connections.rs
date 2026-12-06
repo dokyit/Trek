@@ -120,7 +120,7 @@ pub(super) fn paper_tools(status: &PaperStatus) -> Option<(String, String)> {
 }
 
 /// Figma's remote MCP server.
-pub(super) const FIGMA_REMOTE_URL: &str = "https://mcp.figma.com/mcp";
+pub(super) const FIGMA_REMOTE_URL: &str = trek_core::settings::FIGMA_REMOTE_URL;
 
 /// Whether an agent has Figma's remote server set up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -8,9 +8,14 @@
 //! What's kept ([`Saved`]) goes to the Keychain, never to the settings file, and never to an
 //! agent: Trek makes the server's calls itself (`mcp_remote`), with a token it keeps fresh here.
 //!
+//! A server whose sign-in takes no registration (Google's Workspace servers) signs in with a
+//! client the user made with its vendor ([`OwnClient`]): Trek asks for it even when the server
+//! answers a first hello without a token (Google's do, and only refuse a tool call), and asks a
+//! Google sign-in for offline access, or it gives no refresh token and ends within the hour.
+//!
 //! Not done: Client ID Metadata Documents (the spec's newer way to name a client, which needs
-//! a page of Trek's on the web), and clients registered by hand with a vendor. A server that
-//! offers neither dynamic registration nor an open door says so, in words for Settings.
+//! a page of Trek's on the web). A server that offers neither dynamic registration nor an open
+//! door, and no client of the user's own, says so, in words for Settings.
 
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
@@ -102,6 +107,16 @@ fn split_outside_quotes(value: &str) -> Vec<&str> {
     }
     out.push(&value[start..]);
     out
+}
+
+/// A client the user registered with a server's sign-in themselves (Google Cloud's OAuth
+/// clients, say), for one that doesn't let apps register: Trek signs in as it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OwnClient {
+    pub id: String,
+    pub secret: Option<String>,
+    /// What to ask for (the server's own list can be long, and much of it more than's needed).
+    pub scope: Option<String>,
 }
 
 /// Where a server's sign-in lives and how it works.
@@ -222,6 +237,12 @@ fn issuer_documents(issuer: &url::Url) -> Vec<String> {
 
 /// Ask `url` without a token and follow what it says to its sign-in.
 pub async fn discover(url: &str) -> Result<Door, String> {
+    discover_with(url, None).await
+}
+
+/// [`discover`], for a sign-in as `own`: then the server is signed in to even when it answers
+/// a first hello without a token, and `own`'s scope is what's asked for.
+pub async fn discover_with(url: &str, own: Option<&OwnClient>) -> Result<Door, String> {
     let server = safe(url)?;
     let client = http()?;
     let resp = client
@@ -236,10 +257,10 @@ pub async fn discover(url: &str) -> Result<Door, String> {
         .await
         .map_err(unreachable)?;
     let status = resp.status();
-    if status.is_success() {
+    if status.is_success() && own.is_none() {
         return Ok(Door::Open);
     }
-    if status.as_u16() != 401 {
+    if !status.is_success() && status.as_u16() != 401 {
         return Err(format!(
             "The server answered {} to a first hello, not a request to sign in.",
             status.as_u16()
@@ -323,9 +344,9 @@ pub async fn discover(url: &str) -> Result<Door, String> {
     };
     let offered = words(&metadata["scopes_supported"]);
     let listed = words(&about["scopes_supported"]);
-    let base = asked
-        .scope
-        .clone()
+    let base = own
+        .and_then(|o| o.scope.clone())
+        .or_else(|| asked.scope.clone())
         .or_else(|| (!listed.is_empty()).then(|| listed.join(" ")));
     // On top of what the server asked for: staying signed in, and who signed in, where the
     // sign-in offers them. Nothing is added to nothing: a server that asks for no scope decides
@@ -607,15 +628,55 @@ pub enum Begun {
 /// client `was` registered, when it's the same sign-in and its port is free), and open a port
 /// for the browser to come back to.
 pub async fn begin(url: &str, was: Option<&Saved>) -> Result<Begun, String> {
-    let found = match discover(url).await? {
+    begin_with(url, was, None).await
+}
+
+/// Whether `issuer` is Google's sign-in.
+fn is_google(issuer: &str) -> bool {
+    url::Url::parse(issuer)
+        .ok()
+        .is_some_and(|u| u.host_str() == Some("accounts.google.com"))
+}
+
+/// [`begin`], as `own` (a client the user made) when given: nothing is registered then.
+pub async fn begin_with(
+    url: &str,
+    was: Option<&Saved>,
+    own: Option<&OwnClient>,
+) -> Result<Begun, String> {
+    let found = match discover_with(url, own).await? {
         Door::Open => return Ok(Begun::Open),
         Door::SignIn(found) => found,
     };
     let client = http()?;
     // The registration names the port, so the one it was made for is tried first.
-    let known = was.filter(|w| same_address(&w.issuer, &found.issuer));
+    let known = was.filter(|w| same_address(&w.issuer, &found.issuer) && own.is_none());
     let mut kept = None;
-    if let Some(w) = known
+    if let Some(own) = own {
+        // A client made for an app on this computer comes back to any port of it.
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .map_err(|e| format!("Couldn't open a port for the browser to come back to: {e}"))?;
+        let method = match &own.secret {
+            None => "none",
+            Some(_)
+                if found
+                    .auth_methods
+                    .iter()
+                    .any(|m| m == "client_secret_basic")
+                    && !found.auth_methods.iter().any(|m| m == "client_secret_post") =>
+            {
+                "client_secret_basic"
+            }
+            Some(_) => "client_secret_post",
+        };
+        kept = Some((
+            listener,
+            own.id.clone(),
+            own.secret.clone(),
+            method.to_string(),
+        ));
+    } else if let Some(w) = known
         && let Ok(listener) = tokio::net::TcpListener::bind(("127.0.0.1", w.port)).await
     {
         kept = Some((
@@ -654,6 +715,12 @@ pub async fn begin(url: &str, was: Option<&Saved>) -> Result<Begun, String> {
             .append_pair("resource", &found.resource);
         if let Some(scope) = &found.scope {
             q.append_pair("scope", scope);
+        }
+        // Google gives a refresh token only when asked for offline access (and again only on
+        // consent): without one the sign-in would end within the hour.
+        if is_google(&found.issuer) {
+            q.append_pair("access_type", "offline")
+                .append_pair("prompt", "consent");
         }
     }
     Ok(Begun::Browser(Box::new(SignIn {
@@ -1275,13 +1342,25 @@ mod tests {
     /// one that takes a token has no self-registration. It asks the vendors' servers and leaves
     /// a client named Trek registered at each, so it runs only when asked for:
     /// `cargo test -p trek-agents listed_servers -- --ignored --nocapture`, after a change to
-    /// the list.
+    /// the list (`TREK_LISTED_ONLY=gmail,outlook` for just those).
     #[tokio::test]
     #[ignore = "asks the vendors' real servers"]
     async fn listed_servers_let_trek_in_the_way_the_list_says() {
         use trek_core::mcp_catalog::{Access, ENTRIES};
         let mut wrong = vec![];
-        for entry in ENTRIES {
+        let only = std::env::var("TREK_LISTED_ONLY").unwrap_or_default();
+        for entry in ENTRIES
+            .iter()
+            .filter(|e| only.is_empty() || only.split(',').any(|c| c == e.id))
+        {
+            // One at the user's own address, or a command, has nothing here to ask.
+            if entry.asks_address() || (entry.runs_here() && entry.access != Access::DeviceCode) {
+                println!(
+                    "{}: at your own address, or runs on this computer",
+                    entry.name
+                );
+                continue;
+            }
             let found = match entry.access {
                 Access::SignIn => match begin(entry.url, None).await {
                     Ok(Begun::Browser(sign_in)) => {
@@ -1302,13 +1381,39 @@ mod tests {
                     Ok(Door::SignIn(_)) => Err("wants a sign-in".to_string()),
                     Err(why) => Err(why),
                 },
+                // As a client the user made (a made-up one: nothing is sent to Google but the
+                // discovery): Trek reaches Google's sign-in page, asking for offline access.
+                Access::OwnClient { scope, .. } => {
+                    let own = OwnClient {
+                        id: "probe.apps.googleusercontent.com".into(),
+                        secret: Some("probe".into()),
+                        scope: Some(scope.to_string()),
+                    };
+                    match begin_with(entry.url, None, Some(&own)).await {
+                        Ok(Begun::Browser(sign_in))
+                            if sign_in.url.contains("access_type=offline") =>
+                        {
+                            Ok(format!(
+                                "signs in as your client, at {}",
+                                sign_in.found.authorize
+                            ))
+                        }
+                        Ok(Begun::Browser(_)) => Err("no offline access asked for".into()),
+                        Ok(Begun::Open) => Err("treated as open".into()),
+                        Err(why) => Err(why),
+                    }
+                }
+                Access::DeviceCode => Ok("runs on this computer and signs in itself".to_string()),
+                Access::Cli { .. } => Ok("runs on this computer as its command line's user".into()),
                 Access::Token { .. } => match discover(entry.url).await {
                     Ok(Door::SignIn(found)) if found.register.is_none() => {
                         Ok("has a sign-in clients can't register for: a token it is".to_string())
                     }
-                    Ok(Door::SignIn(_)) => {
-                        Err("lets clients register: it could sign in".to_string())
-                    }
+                    // One whose registration turns Trek away takes the token after all.
+                    Ok(Door::SignIn(_)) => match begin(entry.url, None).await {
+                        Err(why) => Ok(format!("turns registration away ({why}): a token it is")),
+                        Ok(_) => Err("lets clients register: it could sign in".to_string()),
+                    },
                     Ok(Door::Open) => Err("answers without a token".to_string()),
                     // No metadata Trek can use is as good a reason for a token.
                     Err(why) => Ok(format!("can't be signed in to ({why})")),

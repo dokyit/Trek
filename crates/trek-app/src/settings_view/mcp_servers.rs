@@ -67,6 +67,17 @@ pub(super) fn server_status(
                 Some("Approve Trek there, then come back.".into()),
             );
         }
+        Some(McpSignIn::Code { url, code, .. }) => {
+            let page = url
+                .trim_start_matches("https://")
+                .trim_end_matches('/')
+                .to_string();
+            return (
+                Tone::NeedsYou,
+                format!("Enter the code {code}"),
+                Some(format!("At {page}, open in your browser. Then come back.")),
+            );
+        }
         Some(McpSignIn::Failed(why)) => return (Tone::Bad, why.clone(), None),
         None => {}
     }
@@ -98,7 +109,7 @@ pub(super) fn server_status(
         Some(McpCheck::NeedsSignIn(_))
             if !m.signed_in
                 && matches!(
-                    mcp_catalog::at(&m.summary()).map(|e| e.access),
+                    mcp_catalog::of(m).map(|e| e.access),
                     Some(Access::Token { .. })
                 ) =>
         {
@@ -126,22 +137,27 @@ pub(super) fn next_step(
     check: Option<&McpCheck>,
     sign_in: Option<&McpSignIn>,
 ) -> NextStep {
+    let listed = mcp_catalog::of(m).map(|e| e.access);
+    let refused = matches!(check, Some(McpCheck::NeedsSignIn(_)));
     if !m.is_http() {
-        return NextStep::Nothing;
+        // A command that keeps its own sign-in (Microsoft 365's) has Trek run it.
+        return match listed {
+            Some(Access::DeviceCode) if sign_in.is_some_and(McpSignIn::busy) => NextStep::Cancel,
+            Some(Access::DeviceCode) if refused || sign_in.is_some() => NextStep::SignIn,
+            _ => NextStep::Nothing,
+        };
     }
     if sign_in.is_some_and(McpSignIn::busy) {
         return NextStep::Cancel;
     }
-    let refused = matches!(check, Some(McpCheck::NeedsSignIn(_)));
     if m.signed_in && !refused {
         return NextStep::SignOut;
     }
-    let listed = mcp_catalog::at(&m.summary()).map(|e| e.access);
     // A sign-in that failed can be tried again; a listed server that signs in offers it before
     // its first check has said so.
-    let wanted = refused
-        || sign_in.is_some()
-        || (listed == Some(Access::SignIn) && !matches!(check, Some(McpCheck::Works(_))));
+    let signs_in = matches!(listed, Some(Access::SignIn | Access::OwnClient { .. }));
+    let wanted =
+        refused || sign_in.is_some() || (signs_in && !matches!(check, Some(McpCheck::Works(_))));
     match listed {
         Some(Access::Token { from }) if refused => NextStep::AddToken { from },
         Some(Access::Token { .. }) => NextStep::Nothing,
@@ -154,7 +170,7 @@ impl SettingsView {
     /// Server `i`'s mark: its maker's logo when it's a listed one, else an icon for how it's
     /// reached.
     pub(super) fn mcp_mark(m: &McpServerConfig, cx: &App) -> AnyElement {
-        match m.url.as_deref().and_then(mcp_catalog::at) {
+        match mcp_catalog::of(m) {
             Some(entry) => div()
                 .flex_none()
                 .mt(px(1.))

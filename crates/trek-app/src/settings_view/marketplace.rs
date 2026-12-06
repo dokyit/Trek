@@ -17,7 +17,8 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Enter, Input, InputEvent, InputState, MoveDown};
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, StyledExt as _,
+    WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -108,19 +109,11 @@ pub(crate) fn server_of<'a>(
     entry: &Entry,
     servers: &'a [McpServerConfig],
 ) -> Option<&'a McpServerConfig> {
-    servers
-        .iter()
-        .find(|s| {
-            s.url
-                .as_deref()
-                .and_then(mcp_catalog::at)
-                .is_some_and(|e| e.id == entry.id)
-        })
-        .or_else(|| {
-            servers
-                .iter()
-                .find(|s| s.name.eq_ignore_ascii_case(entry.id))
-        })
+    servers.iter().find(|s| entry.is(s)).or_else(|| {
+        servers
+            .iter()
+            .find(|s| s.name.eq_ignore_ascii_case(entry.id))
+    })
 }
 
 /// Where a listed server stands, as its card shows it.
@@ -152,6 +145,39 @@ pub(crate) fn standing(entry: &Entry, ws: &Workspace) -> Standing {
         (_, Tone::NeedsYou) => Standing::NeedsYou { words },
         _ => Standing::Added { words },
     }
+}
+
+/// Whether `entry` signs in as a client of the user's own that they haven't given Trek yet: its
+/// page asks for it before anything else.
+pub(crate) fn needs_client(entry: &Entry, ws: &Workspace) -> bool {
+    match entry.access {
+        Access::OwnClient { setup, .. } => ws.settings.tools.oauth_client(setup.vendor).is_none(),
+        _ => false,
+    }
+}
+
+/// The runtime `entry`'s command needs that this computer lacks (Node.js for `npx`, uv for
+/// `uvx`), looked for on the login PATH as a terminal has it.
+pub(crate) fn missing_runtime(entry: &Entry) -> Option<&'static mcp_catalog::Runtime> {
+    let runtime = entry.runtime()?;
+    #[cfg(any(test, feature = "test-support"))]
+    if let Some(missing) = MISSING_FOR_TESTS.lock().unwrap().as_ref() {
+        return missing.contains(&runtime.program).then_some(runtime);
+    }
+    trek_core::detect::which(runtime.program)
+        .is_none()
+        .then_some(runtime)
+}
+
+/// The programs tests pretend aren't installed (none, when unset: the real PATH is asked).
+#[cfg(any(test, feature = "test-support"))]
+pub static MISSING_FOR_TESTS: std::sync::Mutex<Option<Vec<&'static str>>> =
+    std::sync::Mutex::new(None);
+
+/// Whether `entry`'s page comes before it can be added: it asks for something (a key, a folder,
+/// an address, the user's own client), or its command's runtime isn't installed.
+pub(crate) fn needs_page(entry: &Entry, ws: &Workspace) -> bool {
+    needs_client(entry, ws) || !entry.asks.is_empty() || missing_runtime(entry).is_some()
 }
 
 /// Add `entry` (as Settings › Connections' Add does).
@@ -204,14 +230,20 @@ pub(crate) fn card(
         super::shown::text(entry.name);
         super::shown::text(&line);
     }
+    let on_open = std::rc::Rc::new(on_open);
     let control: AnyElement = match standing {
         Standing::Available => {
-            let (ws, entry) = (workspace.clone(), entry);
+            let (ws, entry, open) = (workspace.clone(), entry, on_open.clone());
             ui::icon_button(named("add"), IconName::Plus, format!("Add {}", entry.name))
                 .outline()
-                .on_click(move |_, _, cx| {
+                .on_click(move |_, window, cx| {
                     cx.stop_propagation();
-                    add(&ws, entry, cx);
+                    // One that needs something first (a client, a key, a runtime) asks on its page.
+                    if needs_page(entry, ws.read(cx)) {
+                        open(window, cx);
+                    } else {
+                        add(&ws, entry, cx);
+                    }
                 })
                 .into_any_element()
         }
@@ -332,6 +364,13 @@ enum Line {
 pub struct IntegrationsSheet {
     workspace: Entity<Workspace>,
     search: Entity<InputState>,
+    /// The OAuth client a server that takes one of the user's own (Google's) signs in as.
+    client_id: Entity<InputState>,
+    client_secret: Entity<InputState>,
+    /// What the open page's server asks for (`Entry::asks`), in order, and whose they are.
+    asks: Vec<Entity<InputState>>,
+    asks_for: Option<&'static str>,
+    _ask_subs: Vec<Subscription>,
     focus: FocusHandle,
     scope: Scope,
     /// The card the arrows are on, by its place in the list shown.
@@ -385,6 +424,14 @@ impl IntegrationsSheet {
             InputState::new(window, cx)
                 .placeholder(format!("Search {} integrations", ENTRIES.len()))
         });
+        let client_id = cx.new(|cx| {
+            InputState::new(window, cx).placeholder("Client ID (…apps.googleusercontent.com)")
+        });
+        let client_secret = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("Client secret")
+                .masked(true)
+        });
         let subs = vec![
             cx.observe(&workspace, |_, _, cx| cx.notify()),
             // What's typed starts the list over: from the top, on no card, off any page.
@@ -397,9 +444,14 @@ impl IntegrationsSheet {
                 }
             }),
         ];
-        Self {
+        let mut sheet = Self {
             workspace,
             search,
+            client_id,
+            client_secret,
+            asks: vec![],
+            asks_for: None,
+            _ask_subs: vec![],
             focus: cx.focus_handle(),
             scope: Scope::All,
             selected: None,
@@ -407,7 +459,71 @@ impl IntegrationsSheet {
             scroll: ScrollHandle::new(),
             bounds: Default::default(),
             _subscriptions: subs,
+        };
+        if let Some(entry) = detail {
+            sheet.make_asks(entry, window, cx);
         }
+        sheet
+    }
+
+    /// The fields for what `entry` asks for, unless they're there.
+    fn make_asks(&mut self, entry: &'static Entry, window: &mut Window, cx: &mut Context<Self>) {
+        if self.asks_for == Some(entry.id) {
+            return;
+        }
+        self.asks = entry
+            .asks
+            .iter()
+            .map(|ask| {
+                cx.new(|cx| {
+                    let hint = match (ask.hint.is_empty(), ask.optional) {
+                        (true, false) => "Paste it here".to_string(),
+                        (true, true) => "Optional".to_string(),
+                        (false, false) => ask.hint.to_string(),
+                        (false, true) => format!("{} (optional)", ask.hint),
+                    };
+                    InputState::new(window, cx)
+                        .placeholder(hint)
+                        .masked(ask.secret)
+                })
+            })
+            .collect();
+        // What's typed decides whether Add can be pressed.
+        self._ask_subs = self
+            .asks
+            .iter()
+            .map(|i| cx.subscribe(i, |_, _, _: &InputEvent, cx| cx.notify()))
+            .collect();
+        self.asks_for = Some(entry.id);
+    }
+
+    /// What's typed for what the open page's server asks, in order.
+    fn ask_values(&self, cx: &App) -> Vec<String> {
+        self.asks
+            .iter()
+            .map(|i| i.read(cx).value().trim().to_string())
+            .collect()
+    }
+
+    /// Whether everything `entry` must have is typed in.
+    fn asks_filled(&self, entry: &Entry, cx: &App) -> bool {
+        self.asks_for == Some(entry.id)
+            && entry
+                .asks
+                .iter()
+                .zip(self.ask_values(cx))
+                .all(|(ask, v)| ask.optional || !v.is_empty())
+    }
+
+    /// Add `entry` with what's typed for it, once it's all there and its runtime is installed.
+    fn add_with_asks(&mut self, entry: &'static Entry, cx: &mut Context<Self>) {
+        if !self.asks_filled(entry, cx) || missing_runtime(entry).is_some() {
+            return;
+        }
+        let values = self.ask_values(cx);
+        self.workspace.update(cx, |ws, cx| {
+            ws.add_listed_mcp_server_with(entry, values, cx)
+        });
     }
 
     /// The search, or (on a server's page) the sheet itself, so Return adds it.
@@ -494,6 +610,7 @@ impl IntegrationsSheet {
 
     fn open_detail(&mut self, entry: &'static Entry, window: &mut Window, cx: &mut Context<Self>) {
         self.detail = Some(entry);
+        self.make_asks(entry, window, cx);
         if let Some(ix) = self.shown(cx).iter().position(|e| e.id == entry.id) {
             self.selected = Some(ix);
         }
@@ -556,8 +673,27 @@ impl IntegrationsSheet {
         cx.notify();
     }
 
+    /// Whether a field has the keys: the search, or a client's ID or secret on a server's page.
     fn in_search(&self, window: &Window, cx: &App) -> bool {
-        self.search.read(cx).focus_handle(cx).is_focused(window)
+        [&self.search, &self.client_id, &self.client_secret]
+            .into_iter()
+            .chain(&self.asks)
+            .any(|i| i.read(cx).focus_handle(cx).is_focused(window))
+    }
+
+    /// Keep the client typed in for `entry`'s vendor, and sign in with it.
+    fn save_client(&mut self, entry: &'static Entry, cx: &mut Context<Self>) {
+        let Access::OwnClient { setup, .. } = entry.access else {
+            return;
+        };
+        let id = self.client_id.read(cx).value().trim().to_string();
+        let secret = self.client_secret.read(cx).value().trim().to_string();
+        if id.is_empty() {
+            return;
+        }
+        self.workspace.update(cx, |ws, cx| {
+            ws.save_oauth_client(setup.vendor, &id, &secret, entry, cx)
+        });
     }
 
     /// ↓ in the search (which binds it for itself) goes into the grid.
@@ -575,7 +711,21 @@ impl IntegrationsSheet {
 
     /// Return in the search opens the first card's page.
     fn search_enter(&mut self, _: &Enter, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.in_search(window, cx) || self.detail.is_some() {
+        // Return in a client's fields keeps it and signs in.
+        if let Some(entry) = self.detail {
+            if self.in_search(window, cx) && needs_client(entry, self.workspace.read(cx)) {
+                cx.stop_propagation();
+                self.save_client(entry, cx);
+            } else if self.in_search(window, cx)
+                && !entry.asks.is_empty()
+                && !entry.added(&self.workspace.read(cx).settings.tools.mcp_servers)
+            {
+                cx.stop_propagation();
+                self.add_with_asks(entry, cx);
+            }
+            return;
+        }
+        if !self.in_search(window, cx) {
             return;
         }
         if let Some(first) = self.shown(cx).first().copied() {
@@ -592,8 +742,14 @@ impl IntegrationsSheet {
         }
         if let Some(entry) = self.detail {
             cx.stop_propagation();
-            if !entry.added(&self.workspace.read(cx).settings.tools.mcp_servers) {
-                add(&self.workspace, entry, cx);
+            let ws = self.workspace.read(cx);
+            if needs_client(entry, ws) {
+                self.save_client(entry, cx);
+            } else if !entry.added(&ws.settings.tools.mcp_servers) {
+                match needs_page(entry, ws) {
+                    true => self.add_with_asks(entry, cx),
+                    false => add(&self.workspace, entry, cx),
+                }
             }
         } else if let Some(entry) = self.selected.and_then(|i| self.shown(cx).get(i).copied()) {
             cx.stop_propagation();
@@ -602,7 +758,7 @@ impl IntegrationsSheet {
     }
 
     fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if self.search.read(cx).focus_handle(cx).is_focused(window) {
+        if self.in_search(window, cx) {
             return;
         }
         let keys = &event.keystroke;
@@ -899,6 +1055,170 @@ impl IntegrationsSheet {
             .into_any_element()
     }
 
+    /// The client a server that takes one of the user's own signs in as: the steps that make
+    /// one, and its ID and secret to paste. One already kept is named, and can be replaced.
+    fn client_form(
+        &self,
+        entry: &'static Entry,
+        setup: &'static mcp_catalog::ClientSetup,
+        saved: Option<String>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme().clone();
+        let muted = theme.muted_foreground;
+        let line = |s: String| div().line_height(relative(1.5)).child(s);
+        let mut form = v_flex().id("mkt-client").test_support().gap(px(8.));
+        if let Some(id) = &saved {
+            form = form.child(line(format!(
+                "Trek signs in to {}'s servers as your client {id}. To use another, paste it below.",
+                setup.name
+            )));
+        } else {
+            form = form.child(line(format!(
+                "{} needs a client of your own before Trek can sign in:",
+                setup.name
+            )));
+        }
+        for (i, step) in setup.steps.iter().enumerate() {
+            form = form.child(
+                h_flex()
+                    .items_start()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(px(16.))
+                            .text_color(muted)
+                            .child(format!("{}.", i + 1)),
+                    )
+                    .child(line(step.to_string()).flex_1().min_w_0()),
+            );
+        }
+        let console = setup.console;
+        let entry_for_save = entry;
+        form.child(
+            h_flex().pt(px(2.)).child(
+                Button::new("mkt-client-console")
+                    .outline()
+                    .small()
+                    .icon(crate::assets::Lucide::SquareArrowOutUpRight)
+                    .label(format!("Open {} Cloud", setup.name))
+                    .on_click(move |_, _, cx| cx.open_url(console)),
+            ),
+        )
+        .child(Input::new(&self.client_id).id("mkt-client-id").small())
+        .child(
+            Input::new(&self.client_secret)
+                .id("mkt-client-secret")
+                .small()
+                .mask_toggle(),
+        )
+        .child(
+            h_flex().child(
+                Button::new("mkt-client-save")
+                    .primary()
+                    .small()
+                    .label(match saved {
+                        Some(_) => "Save and sign in again",
+                        None => "Save and sign in",
+                    })
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| this.save_client(entry_for_save, cx)),
+                    ),
+            ),
+        )
+        .child(
+            div()
+                .text_size(px(text::LABEL))
+                .line_height(relative(1.5))
+                .text_color(muted)
+                .child(setup.otherwise),
+        )
+        .into_any_element()
+    }
+
+    /// What a command needs installed, and where to get it when it's missing.
+    fn runtime_fact(&self, runtime: &'static mcp_catalog::Runtime, cx: &App) -> AnyElement {
+        let line = |s: String| div().line_height(relative(1.5)).child(s);
+        let Some(missing) = self.detail.and_then(missing_runtime) else {
+            return line(format!("{}, which is installed.", runtime.name)).into_any_element();
+        };
+        let install = missing.install;
+        let words = format!(
+            "{}, which isn't on this computer yet. Install it, then come back to add this.",
+            missing.name
+        );
+        #[cfg(any(test, feature = "test-support"))]
+        super::shown::text(&words);
+        v_flex()
+            .id("mkt-runtime")
+            .test_support()
+            .gap(px(8.))
+            .child(line(words).text_color(palette::needs_you_text(cx)))
+            .child(
+                h_flex().child(
+                    Button::new("mkt-runtime-get")
+                        .outline()
+                        .small()
+                        .icon(crate::assets::Lucide::SquareArrowOutUpRight)
+                        .label(format!("Get {}", missing.name))
+                        .on_click(move |_, _, cx| cx.open_url(install)),
+                ),
+            )
+            .into_any_element()
+    }
+
+    /// The fields for what a server asks before it's added (its keys, a folder, the address
+    /// of the user's own), and its Add.
+    fn asks_form(&self, entry: &'static Entry, cx: &mut Context<Self>) -> AnyElement {
+        let muted = cx.theme().muted_foreground;
+        let mut form = v_flex().id("mkt-asks").test_support().gap(px(8.));
+        if let Access::Token { from } = entry.access {
+            form = form.child(
+                h_flex().child(
+                    Button::new("mkt-asks-from")
+                        .outline()
+                        .small()
+                        .icon(crate::assets::Lucide::SquareArrowOutUpRight)
+                        .label(format!("Get it from {}", entry.name))
+                        .on_click(move |_, _, cx| cx.open_url(from)),
+                ),
+            );
+        }
+        for (i, (ask, input)) in entry.asks.iter().zip(&self.asks).enumerate() {
+            let mut field = Input::new(input)
+                .id(SharedString::from(format!("mkt-ask-{i}")))
+                .small();
+            if ask.secret {
+                field = field.mask_toggle();
+            }
+            form = form.child(
+                v_flex()
+                    .gap(px(4.))
+                    .child(div().text_size(px(text::LABEL)).text_color(muted).child(
+                        match ask.optional {
+                            true => format!("{} (optional)", ask.label),
+                            false => ask.label.to_string(),
+                        },
+                    ))
+                    .child(field),
+            );
+        }
+        let ready = self.asks_filled(entry, cx) && missing_runtime(entry).is_none();
+        form.child(
+            h_flex().pt(px(2.)).child(
+                Button::new("mkt-asks-add")
+                    .primary()
+                    .small()
+                    .icon(IconName::Plus)
+                    .label(format!("Add {}", entry.name))
+                    .disabled(!ready)
+                    .on_click(cx.listener(move |this, _, _, cx| this.add_with_asks(entry, cx))),
+            ),
+        )
+        .into_any_element()
+    }
+
     /// A server's page: what it does, how it lets Trek in, where it is, and its maker's page.
     fn detail(&self, entry: &'static Entry, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
@@ -913,9 +1233,37 @@ impl IntegrationsSheet {
             ),
             None => (None, None),
         };
-        let address_host = host(entry.url);
+        let address_host = match entry.runs_here() {
+            true => "On this computer".to_string(),
+            false if entry.asks_address() => "At your own address".to_string(),
+            false => host(entry.url),
+        };
         let store = crate::words::words().your_credential_store;
+        let runs_with = entry
+            .runtime()
+            .map(|r| {
+                format!(
+                    "It runs on this computer, started with {} ({}). ",
+                    r.program, r.name
+                )
+            })
+            .unwrap_or_default();
         let how = match entry.access {
+            Access::Open if entry.runs_here() => {
+                format!("{runs_with}There's nothing to sign in to.")
+            }
+            Access::Token { .. } if entry.runs_here() => format!(
+                "{runs_with}It takes a key from your {} account, which Trek keeps in {store} and hands to the server alone; no agent is given it.",
+                entry.name
+            ),
+            Access::Token { .. } if entry.asks.iter().any(|a| a.secret) => format!(
+                "It takes a token from your {} account, which Trek keeps in {store} and sends with each request; no agent is given it.",
+                entry.name
+            ),
+            Access::Cli { login } => format!(
+                "{runs_with}It acts as you, with the sign-in of {}'s own command line: run {login} once in a terminal.",
+                entry.name
+            ),
             Access::SignIn => format!(
                 "Trek opens {}'s sign-in in your browser, registers itself there, and keeps the sign-in in {store}. Agents reach the server through Trek, so none of them is handed the token.",
                 entry.name
@@ -925,8 +1273,18 @@ impl IntegrationsSheet {
                 "Make a token in your {} account and add it to the server here. Trek keeps it in {store} and sends it as Authorization: Bearer.",
                 entry.name
             ),
+            Access::OwnClient { setup, .. } => format!(
+                "{} lets in only apps registered with it, so Trek signs in as an OAuth client you make in {} Cloud (once, for all of {}'s servers). Trek keeps its secret and the sign-in in {store}; agents reach the server through Trek, so none of them is handed the token.",
+                setup.name, setup.name, setup.name
+            ),
+            Access::DeviceCode => "It runs on this computer (through npx, which comes with Node.js) and keeps its own sign-in. Sign in gives you a code to enter at Microsoft's page, in your browser, with a personal Microsoft account or a work or school one.".to_string(),
         };
+        let wants_client = needs_client(entry, ws);
         let action: AnyElement = match &standing {
+            // Its client, or what it asks for, first: the form below.
+            Standing::Available if wants_client || needs_page(entry, ws) => {
+                div().into_any_element()
+            }
             Standing::Available => {
                 let ws = self.workspace.clone();
                 Button::new("mkt-detail-add")
@@ -1056,7 +1414,11 @@ impl IntegrationsSheet {
         let mut facts = vec![
             fact("Signs in", words(how)),
             fact(
-                "Address",
+                if entry.runs_here() {
+                    "Command"
+                } else {
+                    "Address"
+                },
                 div()
                     .font_family(mono.clone())
                     .text_size(px(text::LABEL))
@@ -1067,7 +1429,31 @@ impl IntegrationsSheet {
             fact("Category", words(entry.category.name().to_string())),
         ];
         if let Some(note) = entry.note {
-            facts.insert(2, fact("Other regions", words(note.to_string())));
+            let label = match entry.category {
+                Category::Microsoft => "Accounts",
+                _ if note.contains("region") => "Other regions",
+                _ => "Good to know",
+            };
+            facts.insert(2, fact(label, words(note.to_string())));
+        }
+        if let Access::OwnClient { setup, .. } = entry.access {
+            let saved = ws
+                .settings
+                .tools
+                .oauth_client(setup.vendor)
+                .map(str::to_string);
+            // Wanted before anything else can happen: first. Kept: after how it signs in.
+            let at = if saved.is_none() { 0 } else { 1 };
+            facts.insert(
+                at,
+                fact("Your client", self.client_form(entry, setup, saved, cx)),
+            );
+        }
+        if let Some(runtime) = entry.runtime() {
+            facts.insert(1, fact("Needs", self.runtime_fact(runtime, cx)));
+        }
+        if !entry.asks.is_empty() && matches!(standing, Standing::Available) && !wants_client {
+            facts.insert(0, fact("Before adding", self.asks_form(entry, cx)));
         }
         if let Some(status) = status {
             facts.insert(0, fact("Status", status));
