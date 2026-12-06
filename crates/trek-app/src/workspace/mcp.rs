@@ -12,6 +12,9 @@ use trek_agents::mcp_remote::{self, Target};
 use trek_agents::{McpServer, McpTransport};
 use trek_core::settings::McpServerConfig;
 
+/// What a check found of a server that signs in but hasn't.
+const NOT_SIGNED_IN: &str = "Not signed in yet.";
+
 /// What checking a server found.
 #[derive(Debug, Clone, PartialEq)]
 pub enum McpCheck {
@@ -32,6 +35,8 @@ pub enum McpSignIn {
     Starting(u64),
     /// The browser has it: `url` is the page that was opened.
     Waiting { id: u64, url: String },
+    /// A server that runs here gave a code to enter at `url` (opened in the browser).
+    Code { id: u64, url: String, code: String },
     /// Why it didn't go through.
     Failed(String),
 }
@@ -44,7 +49,9 @@ impl McpSignIn {
 
     fn id(&self) -> Option<u64> {
         match self {
-            McpSignIn::Starting(id) | McpSignIn::Waiting { id, .. } => Some(*id),
+            McpSignIn::Starting(id)
+            | McpSignIn::Waiting { id, .. }
+            | McpSignIn::Code { id, .. } => Some(*id),
             McpSignIn::Failed(_) => None,
         }
     }
@@ -54,6 +61,11 @@ impl McpSignIn {
 enum Step {
     /// The browser should open `url`.
     Browser(String),
+    /// The browser should open `url`, where the user enters `code`.
+    Code {
+        url: String,
+        code: String,
+    },
     /// Signed in; who as, where the sign-in said.
     Done(Option<String>),
     /// The server answers without a sign-in.
@@ -253,8 +265,67 @@ impl Workspace {
         self.save_settings(cx);
         match entry.access {
             Access::SignIn => self.sign_in_mcp_server(entry.id, cx),
-            Access::Open | Access::Token { .. } => self.check_mcp_server(entry.id, cx),
+            // With the user's client in hand it signs in at once; without, it waits for one.
+            Access::OwnClient { setup, .. }
+                if self.settings.tools.oauth_client(setup.vendor).is_some() =>
+            {
+                self.sign_in_mcp_server(entry.id, cx)
+            }
+            // A server that keeps its own sign-in may have one already (another of Microsoft's,
+            // signed in before): the check says, and Sign in is offered if not.
+            Access::Open | Access::Token { .. } | Access::OwnClient { .. } | Access::DeviceCode => {
+                self.check_mcp_server(entry.id, cx)
+            }
         }
+    }
+
+    /// Keep the OAuth client the user made with `vendor` (its ID in the settings, its secret in
+    /// the Keychain), then add `entry` and sign in to it, or sign in again if it's there.
+    pub fn save_oauth_client(
+        &mut self,
+        vendor: &str,
+        id: &str,
+        secret: &str,
+        entry: &'static trek_core::mcp_catalog::Entry,
+        cx: &mut Context<Self>,
+    ) {
+        let (id, secret) = (id.trim().to_string(), secret.trim().to_string());
+        if id.is_empty() {
+            return;
+        }
+        self.settings.tools.set_oauth_client(vendor, &id);
+        self.save_settings(cx);
+        let vendor = vendor.to_string();
+        let saved = trek_core::runtime().spawn_blocking(move || match secret.is_empty() {
+            true => trek_core::settings::secrets::delete_oauth_client_secret(&vendor),
+            false => {
+                if let Err(e) =
+                    trek_core::settings::secrets::set_oauth_client_secret(&vendor, &secret)
+                {
+                    tracing::warn!("couldn't keep the {vendor} client's secret: {e:#}");
+                }
+            }
+        });
+        let task = cx.spawn(async move |this, cx| {
+            let _ = saved.await;
+            let _ = this.update(cx, |this, cx| {
+                let there = this
+                    .settings
+                    .tools
+                    .mcp_servers
+                    .iter()
+                    .find(|s| entry.is(s))
+                    .map(|s| s.name.clone());
+                match there {
+                    Some(name) => {
+                        this.cancel_mcp_sign_in(&name, cx);
+                        this.sign_in_mcp_server(&name, cx);
+                    }
+                    None => this.add_listed_mcp_server(entry, cx),
+                }
+            });
+        });
+        self.keep(task);
     }
 
     /// Sign in to remote server `name` in the user's browser: find its sign-in, register Trek
@@ -262,36 +333,99 @@ impl Workspace {
     /// the Keychain. `mcp_sign_ins` says how far it's got; signed in, the server is checked.
     pub fn sign_in_mcp_server(&mut self, name: &str, cx: &mut Context<Self>) {
         static NEXT: AtomicU64 = AtomicU64::new(1);
-        let Some(url) = self
+        let Some(config) = self
             .settings
             .tools
             .mcp_servers
             .iter()
             .find(|s| s.name == name)
-            .and_then(|s| s.url.clone())
+            .cloned()
         else {
             return;
         };
         if self.mcp_sign_ins.get(name).is_some_and(McpSignIn::busy) {
             return;
         }
+        use trek_core::mcp_catalog::{self, Access};
+        let access = mcp_catalog::at(&config.summary()).map(|e| e.access);
+        // A server that signs in as a client of the user's own waits for that client.
+        let own = match access {
+            Some(Access::OwnClient { setup, scope }) => {
+                match self.settings.tools.oauth_client(setup.vendor) {
+                    Some(id) => Some((setup.vendor, id.to_string(), scope)),
+                    None => {
+                        self.mcp_sign_ins.insert(
+                            name.to_string(),
+                            McpSignIn::Failed(format!(
+                                "Add your {} OAuth client first: Connections › Browse › {name}.",
+                                setup.name
+                            )),
+                        );
+                        cx.notify();
+                        return;
+                    }
+                }
+            }
+            _ => None,
+        };
+        let device = access == Some(Access::DeviceCode) && !config.is_http();
+        let Some(url) = config.url.clone().or(device.then(String::new)) else {
+            return;
+        };
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         self.mcp_sign_ins
             .insert(name.to_string(), McpSignIn::Starting(id));
         cx.notify();
         let (tx, rx) = async_channel::unbounded();
         let server = name.to_string();
+        let (command, args) = (config.command.clone(), config.args.clone());
         let work = trek_core::runtime().spawn(async move {
+            if device {
+                // It signs in itself: Trek runs its `--login` and shows the code it gives.
+                let (code_tx, code_rx) =
+                    tokio::sync::oneshot::channel::<trek_agents::mcp_device::DeviceCode>();
+                let env = tokio::task::spawn_blocking(move || config.resolved_env())
+                    .await
+                    .unwrap_or_default();
+                let tx2 = tx.clone();
+                let relay = async move {
+                    if let Ok(code) = code_rx.await {
+                        let _ = tx2
+                            .send(Step::Code {
+                                url: code.url,
+                                code: code.code,
+                            })
+                            .await;
+                    }
+                };
+                let login = trek_agents::mcp_device::login(&command, &args, &env, code_tx);
+                let (done, _) = tokio::join!(login, relay);
+                let _ = tx
+                    .send(match done {
+                        Ok(()) => Step::Done(None),
+                        Err(why) => Step::Failed(why),
+                    })
+                    .await;
+                return;
+            }
             // Registered here before? The same client signs in again (while its port is free).
             let asked = server.clone();
-            let was = tokio::task::spawn_blocking(move || {
-                trek_core::settings::secrets::mcp_sign_in(&asked)
-                    .and_then(|t| mcp_oauth::Saved::parse(&t))
+            let vendor = own.as_ref().map(|(v, _, _)| *v);
+            let (was, secret) = tokio::task::spawn_blocking(move || {
+                (
+                    trek_core::settings::secrets::mcp_sign_in(&asked)
+                        .and_then(|t| mcp_oauth::Saved::parse(&t)),
+                    vendor.and_then(trek_core::settings::secrets::oauth_client_secret),
+                )
             })
             .await
-            .ok()
-            .flatten();
-            let step = match mcp_oauth::begin(&url, was.as_ref()).await {
+            .unwrap_or_default();
+            let own = own.map(|(_, id, scope)| mcp_oauth::OwnClient {
+                id,
+                secret,
+                scope: Some(scope.to_string()),
+            });
+            let step = match mcp_oauth::begin_with(&url, was.as_ref(), own.as_ref()).await {
                 Err(why) => Step::Failed(why),
                 Ok(Begun::Open) => Step::Open,
                 Ok(Begun::Browser(sign_in)) => {
@@ -336,6 +470,12 @@ impl Workspace {
                                 .insert(name.clone(), McpSignIn::Waiting { id, url });
                             return false;
                         }
+                        Step::Code { url, code } => {
+                            open_sign_in_page(&url, cx);
+                            this.mcp_sign_ins
+                                .insert(name.clone(), McpSignIn::Code { id, url, code });
+                            return false;
+                        }
                         Step::Failed(why) => {
                             this.mcp_sign_ins
                                 .insert(name.clone(), McpSignIn::Failed(why));
@@ -354,7 +494,9 @@ impl Workspace {
                                 .iter_mut()
                                 .find(|s| s.name == name)
                             {
-                                s.signed_in = true;
+                                // One that runs here keeps its own sign-in: Trek makes no calls
+                                // for it, so it isn't marked as signed in from Trek.
+                                s.signed_in = s.is_http();
                                 s.signed_in_as = who.unwrap_or_default();
                             }
                             this.save_settings(cx);
@@ -440,12 +582,24 @@ impl Workspace {
             .insert(name.to_string(), McpCheck::Checking(id));
         cx.notify();
         let (tx, rx) = async_channel::bounded(1);
+        use trek_core::mcp_catalog::{self, Access};
+        let listed = mcp_catalog::at(&config.summary()).map(|e| e.access);
         trek_core::runtime().spawn(async move {
+            // Google's servers list their tools to anyone and refuse only a call: one that isn't
+            // signed in isn't working, whatever a list says.
+            if matches!(listed, Some(Access::OwnClient { .. })) && !config.signed_in {
+                let _ = tx.send(Err(NOT_SIGNED_IN.to_string())).await;
+                return;
+            }
             // The Keychain is read here, off the main thread, quietly: a token an earlier copy of
             // Trek saved is locked and left out, and the check says so rather than failing on it.
             let asked = config.clone();
             let server = tokio::task::spawn_blocking(move || {
                 let server = mcp_server_of(&config);
+                // Read so a sign-in only an older build of Trek could read is found locked.
+                if config.signed_in && config.is_http() {
+                    let _ = trek_core::settings::secrets::mcp_sign_in(&config.name);
+                }
                 (server, config.locked_secrets())
             })
             .await;
@@ -458,6 +612,10 @@ impl Workspace {
                 false => None,
             };
             let found = match server {
+                Ok((_, locked)) if locked == ["sign-in"] => Err(
+                    "Its sign-in is locked: an earlier copy of Trek saved it. Allow access above, or sign in again."
+                        .to_string(),
+                ),
                 Ok((_, locked)) if !locked.is_empty() => Err(format!(
                     "Its saved {} is locked: an earlier copy of Trek saved it. Allow access above, or edit the server and paste it again.",
                     locked.join(", ")
@@ -469,6 +627,21 @@ impl Workspace {
                         .map(|all| mcp_remote::names(&all)),
                     None => Err("It has no address.".to_string()),
                 },
+                // One that keeps its own sign-in is asked whether it has one first: its tools
+                // list without it, but every call would fail.
+                Ok((server, _)) if listed == Some(Access::DeviceCode) => {
+                    let signed_in = match &server.transport {
+                        McpTransport::Stdio { command, args, env } => {
+                            trek_agents::mcp_device::signed_in(command, args, env).await
+                        }
+                        McpTransport::Http { .. } => Ok(Some(String::new())),
+                    };
+                    match signed_in {
+                        Ok(None) => Err(NOT_SIGNED_IN.to_string()),
+                        // Signed in, or it couldn't say: the list says how it is.
+                        _ => trek_agents::mcp_check::list_tools(&server).await,
+                    }
+                }
                 Ok((server, _)) => trek_agents::mcp_check::list_tools(&server).await,
                 Err(e) => Err(e.to_string()),
             };
@@ -482,6 +655,9 @@ impl Workspace {
                 if this.mcp_checks.get(&name) == Some(&McpCheck::Checking(id)) {
                     let found = match found {
                         Ok(tools) => McpCheck::Works(tools),
+                        Err(why) if why == NOT_SIGNED_IN => {
+                            McpCheck::NeedsSignIn("Not signed in yet.".into())
+                        }
                         Err(why) if why == trek_agents::mcp_check::NEEDS_SIGN_IN => {
                             McpCheck::NeedsSignIn("Needs a sign-in or a token.".into())
                         }

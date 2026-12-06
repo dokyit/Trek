@@ -9,6 +9,23 @@
 //! take only clients their vendor registered by hand (or no PKCE, or no OAuth metadata), so
 //! Trek can't sign in to them; PayPal's documented addresses answer 404. Figma is reached
 //! through Claude Code and Codex instead (Settings › Connections › Apps).
+//!
+//! Google Workspace (2026-12-05): Google's own servers (`*mcp.googleapis.com/mcp/v1`, GA on
+//! 2026-11-24) for Gmail, Drive, Docs, Sheets, Slides and Calendar. Google registers no app by
+//! itself, so each signs in with an OAuth client the user makes in Google Cloud
+//! ([`Access::OwnClient`], one for all six, with the steps). Left out: Forms (Google has no
+//! server for it; the open-source `workspace-mcp` calls Forms' API directly, which Google's AI
+//! tools terms of 2026-11-24 rule out for agents) and Meet (`meetmcp.googleapis.com` lists no
+//! tools).
+//!
+//! Microsoft 365 (2026-12-05): Microsoft's own servers (Work IQ, Agent 365, the Enterprise
+//! server) take only work accounts with an admin's consent, an app registered in Entra and
+//! Copilot billing, so they aren't listed. Softeria's open-source `ms-365-mcp-server` (MIT,
+//! released near daily) runs on this computer with its own registered app, for personal and
+//! work accounts alike: Outlook, OneDrive and Excel, and for work or school accounts Teams and
+//! SharePoint, each its own server with just its tools ([`Access::DeviceCode`]: Trek runs its
+//! sign-in, a code entered at microsoft.com). Left out: Word and PowerPoint, which no server
+//! edits (their files only go up and down through OneDrive).
 
 use crate::settings::McpServerConfig;
 
@@ -22,7 +39,48 @@ pub enum Access {
     /// A token from the user's account, sent as `Authorization: Bearer …`. `from` is the page
     /// that makes one.
     Token { from: &'static str },
+    /// A sign-in in the browser as an OAuth client the user made with the vendor (one that
+    /// registers no app by itself): `setup` says how, and `scope` is what's asked for.
+    OwnClient {
+        setup: &'static ClientSetup,
+        scope: &'static str,
+    },
+    /// A server that runs on this computer and signs in itself: Trek runs its `--login`, which
+    /// gives a code to enter on the vendor's page.
+    DeviceCode,
 }
+
+/// How to make an OAuth client with a vendor, for [`Access::OwnClient`]: one client serves all
+/// of that vendor's servers.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ClientSetup {
+    /// Its name in Trek (where the client is kept: `secrets::oauth_client`).
+    pub vendor: &'static str,
+    /// The vendor's name.
+    pub name: &'static str,
+    /// The page that makes the client.
+    pub console: &'static str,
+    /// What to do there, in order.
+    pub steps: &'static [&'static str],
+    /// For an organisation's account, or anything the steps don't cover.
+    pub otherwise: &'static str,
+}
+
+/// Google Cloud's OAuth clients, as Google's own guide to its Workspace MCP servers gives them
+/// (developers.google.com/workspace/guides/configure-mcp-servers): a Desktop app client, which
+/// comes back to any port of this computer, marked for an AI-powered agent (without that Google
+/// turns its tokens down).
+pub static GOOGLE: ClientSetup = ClientSetup {
+    vendor: "google",
+    name: "Google",
+    console: "https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=desktop&isAgent=true",
+    steps: &[
+        "Open Google Cloud's personal setup, and pick a project or create one.",
+        "Name the client and keep \u{201c}Use this client for an AI-powered agent\u{201d} ticked. Agree to the policy and continue: Google turns on the Workspace APIs and their MCP servers, and makes a Desktop app client.",
+        "Copy the client's ID and secret into the fields below.",
+    ],
+    otherwise: "For a Workspace organisation's account: make a Desktop app client at console.cloud.google.com/auth/clients/create, tick \u{201c}Use this client for an AI-powered agent\u{201d}, and turn on each server's two APIs (gmailmcp.googleapis.com and gmail.googleapis.com, and so on for Drive, Docs, Sheets, Slides and Calendar).",
+};
 
 impl Access {
     /// How it lets Trek in, in a few words.
@@ -31,6 +89,8 @@ impl Access {
             Access::SignIn => "Signs in in your browser",
             Access::Open => "No sign-in needed",
             Access::Token { .. } => "Takes a token from your account",
+            Access::OwnClient { .. } => "Signs in with a client you make",
+            Access::DeviceCode => "Signs in with a code in your browser",
         }
     }
 }
@@ -41,6 +101,8 @@ pub enum Category {
     Code,
     Search,
     Work,
+    Google,
+    Microsoft,
     Design,
     Business,
     Data,
@@ -50,10 +112,12 @@ pub enum Category {
 
 impl Category {
     /// Every category, in the sheet's order.
-    pub const ALL: [Category; 8] = [
+    pub const ALL: [Category; 10] = [
         Category::Code,
         Category::Search,
         Category::Work,
+        Category::Google,
+        Category::Microsoft,
         Category::Design,
         Category::Business,
         Category::Data,
@@ -66,6 +130,8 @@ impl Category {
             Category::Code => "Code & deploy",
             Category::Search => "Docs & search",
             Category::Work => "Work & docs",
+            Category::Google => "Google Workspace",
+            Category::Microsoft => "Microsoft 365",
             Category::Design => "Design & content",
             Category::Business => "Payments & business",
             Category::Data => "Data & observability",
@@ -87,6 +153,7 @@ pub struct Entry {
     pub id: &'static str,
     /// Its name as its vendor writes it.
     pub name: &'static str,
+    /// Its address; for one that runs on this computer, the command line that starts it.
     pub url: &'static str,
     /// What agents do with it, in a line.
     pub about: &'static str,
@@ -807,6 +874,134 @@ pub const ENTRIES: &[Entry] = &[
         note: None,
     },
     Entry {
+        id: "gmail",
+        name: "Gmail",
+        url: "https://gmailmcp.googleapis.com/mcp/v1",
+        about: "Search, read and draft mail, and sort it with labels.",
+        access: Access::OwnClient {
+            setup: &GOOGLE,
+            scope: "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose https://www.googleapis.com/auth/gmail.modify",
+        },
+        docs: "https://developers.google.com/workspace/guides/configure-mcp-servers",
+        category: Category::Google,
+        note: None,
+    },
+    Entry {
+        id: "googledrive",
+        name: "Google Drive",
+        url: "https://drivemcp.googleapis.com/mcp/v1",
+        about: "Find, read and create files in your Drive.",
+        access: Access::OwnClient {
+            setup: &GOOGLE,
+            scope: "https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file",
+        },
+        docs: "https://developers.google.com/workspace/guides/configure-mcp-servers",
+        category: Category::Google,
+        note: None,
+    },
+    Entry {
+        id: "googledocs",
+        name: "Google Docs",
+        url: "https://docsmcp.googleapis.com/mcp/v1",
+        about: "Read documents and write into them.",
+        access: Access::OwnClient {
+            setup: &GOOGLE,
+            scope: "https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/documents",
+        },
+        docs: "https://developers.google.com/workspace/guides/configure-mcp-servers",
+        category: Category::Google,
+        note: None,
+    },
+    Entry {
+        id: "googlesheets",
+        name: "Google Sheets",
+        url: "https://sheetsmcp.googleapis.com/mcp/v1",
+        about: "Read and update spreadsheets, their sheets and cells.",
+        access: Access::OwnClient {
+            setup: &GOOGLE,
+            scope: "https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/spreadsheets",
+        },
+        docs: "https://developers.google.com/workspace/guides/configure-mcp-servers",
+        category: Category::Google,
+        note: None,
+    },
+    Entry {
+        id: "googleslides",
+        name: "Google Slides",
+        url: "https://slidesmcp.googleapis.com/mcp/v1",
+        about: "Read presentations and build slides.",
+        access: Access::OwnClient {
+            setup: &GOOGLE,
+            scope: "https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/presentations",
+        },
+        docs: "https://developers.google.com/workspace/guides/configure-mcp-servers",
+        category: Category::Google,
+        note: None,
+    },
+    Entry {
+        id: "googlecalendar",
+        name: "Google Calendar",
+        url: "https://calendarmcp.googleapis.com/mcp/v1",
+        about: "See your calendars, find free time and manage events.",
+        access: Access::OwnClient {
+            setup: &GOOGLE,
+            scope: "https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/calendar.events.freebusy https://www.googleapis.com/auth/calendar.events.readonly https://www.googleapis.com/auth/calendar.events",
+        },
+        docs: "https://developers.google.com/workspace/guides/configure-mcp-servers",
+        category: Category::Google,
+        note: None,
+    },
+    Entry {
+        id: "outlook",
+        name: "Outlook",
+        url: "npx -y @softeria/ms-365-mcp-server --preset outlook",
+        about: "Read and send mail, and manage your calendar and contacts.",
+        access: Access::DeviceCode,
+        docs: "https://github.com/Softeria/ms-365-mcp-server",
+        category: Category::Microsoft,
+        note: None,
+    },
+    Entry {
+        id: "onedrive",
+        name: "OneDrive",
+        url: "npx -y @softeria/ms-365-mcp-server --preset onedrive",
+        about: "Find, upload, move and share files in OneDrive.",
+        access: Access::DeviceCode,
+        docs: "https://github.com/Softeria/ms-365-mcp-server",
+        category: Category::Microsoft,
+        note: None,
+    },
+    Entry {
+        id: "excel",
+        name: "Excel",
+        url: "npx -y @softeria/ms-365-mcp-server --preset excel",
+        about: "Read and edit workbooks in OneDrive: ranges, tables, charts.",
+        access: Access::DeviceCode,
+        docs: "https://github.com/Softeria/ms-365-mcp-server",
+        category: Category::Microsoft,
+        note: None,
+    },
+    Entry {
+        id: "teams",
+        name: "Teams",
+        url: "npx -y @softeria/ms-365-mcp-server --org-mode --preset teams",
+        about: "Read and send chats and channel messages, and plan meetings.",
+        access: Access::DeviceCode,
+        docs: "https://github.com/Softeria/ms-365-mcp-server",
+        category: Category::Microsoft,
+        note: Some("For a work or school account only: its admin may need to approve the app."),
+    },
+    Entry {
+        id: "sharepoint",
+        name: "SharePoint",
+        url: "npx -y @softeria/ms-365-mcp-server --org-mode --enabled-tools sharepoint",
+        about: "Search sites, and read and edit their lists and items.",
+        access: Access::DeviceCode,
+        docs: "https://github.com/Softeria/ms-365-mcp-server",
+        category: Category::Microsoft,
+        note: Some("For a work or school account only: its admin may need to approve the app."),
+    },
+    Entry {
         id: "customerio",
         name: "Customer.io",
         url: "https://mcp.customer.io/mcp",
@@ -825,25 +1020,53 @@ fn same_url(a: &str, b: &str) -> bool {
         .eq_ignore_ascii_case(b.trim().trim_end_matches('/'))
 }
 
-/// The listed server at `url`, if it is one.
+/// The same command line, however it's quoted or spaced.
+fn same_command(a: &str, b: &str) -> bool {
+    match (crate::mcp::split_words(a), crate::mcp::split_words(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    }
+}
+
+/// The listed server at `url` (an address, or a command line as `McpServerConfig::summary`
+/// gives it), if it is one.
 pub fn at(url: &str) -> Option<&'static Entry> {
-    ENTRIES.iter().find(|e| same_url(e.url, url))
+    ENTRIES.iter().find(|e| match e.runs_here() {
+        false => same_url(e.url, url),
+        true => same_command(e.url, url),
+    })
 }
 
 impl Entry {
     /// The server as it's added: on, at its address, with nothing else yet (a sign-in or a
     /// token comes after).
     pub fn server(&self) -> McpServerConfig {
-        McpServerConfig::http(self.id, self.url, vec![])
+        match self.runs_here() {
+            false => McpServerConfig::http(self.id, self.url, vec![]),
+            true => McpServerConfig::parse(self.id, self.url)
+                .unwrap_or_else(|| McpServerConfig::stdio(self.id, self.url, vec![])),
+        }
     }
 
-    /// Whether `servers` already has it: one at its address, or one by its name (which would be
-    /// in its way).
+    /// Whether it runs on this computer (a command), not at an address.
+    pub fn runs_here(&self) -> bool {
+        !self.url.starts_with("https://")
+    }
+
+    /// Whether `server` is this one: at its address, or started by its command.
+    pub fn is(&self, server: &McpServerConfig) -> bool {
+        match self.runs_here() {
+            false => server.url.as_deref().is_some_and(|u| same_url(u, self.url)),
+            true => !server.is_http() && same_command(&server.summary(), self.url),
+        }
+    }
+
+    /// Whether `servers` already has it: one at its address (or with its command), or one by
+    /// its name (which would be in its way).
     pub fn added(&self, servers: &[McpServerConfig]) -> bool {
-        servers.iter().any(|s| {
-            s.name.eq_ignore_ascii_case(self.id)
-                || s.url.as_deref().is_some_and(|u| same_url(u, self.url))
-        })
+        servers
+            .iter()
+            .any(|s| s.name.eq_ignore_ascii_case(self.id) || self.is(s))
     }
 
     /// The letter on its tile.
@@ -908,11 +1131,14 @@ mod tests {
         let mut ids = std::collections::HashSet::new();
         for e in ENTRIES {
             assert!(ids.insert(e.id), "{} is listed twice", e.id);
+            // An address, or Softeria's server for Microsoft 365, the one command listed.
             assert!(
-                e.url.starts_with("https://") && crate::settings::is_mcp_url(e.url),
+                (e.url.starts_with("https://") && crate::settings::is_mcp_url(e.url))
+                    || e.url.starts_with("npx -y @softeria/ms-365-mcp-server "),
                 "{}",
                 e.url
             );
+            assert_eq!(e.runs_here(), e.access == Access::DeviceCode, "{}", e.id);
             assert!(e.docs.starts_with("https://"), "{}", e.docs);
             // A name an agent can put in a tool's name, and a line that fits a row.
             assert!(
@@ -925,8 +1151,9 @@ mod tests {
             assert!(!e.name.is_empty() && e.name.len() <= 20, "{}", e.name);
             assert!(e.note.is_none_or(|n| n.ends_with('.')), "{}", e.id);
             let server = e.server();
-            assert!(server.enabled && server.is_http() && !server.signed_in);
+            assert!(server.enabled && server.is_http() != e.runs_here() && !server.signed_in);
             assert_eq!(at(&server.summary()), Some(e));
+            assert!(e.is(&server) && e.added(std::slice::from_ref(&server)));
         }
     }
 
@@ -982,5 +1209,58 @@ mod tests {
             ["neon"]
         );
         assert!(search("nothing-is-called-this").is_empty());
+    }
+
+    /// Google's six and Microsoft's five, each signing in the only way it can, nothing else
+    /// listed for either.
+    #[test]
+    fn google_workspace_and_microsoft_365_are_listed_with_how_each_signs_in() {
+        let ids = |c: Category| c.entries().map(|e| e.id).collect::<Vec<_>>();
+        assert_eq!(
+            ids(Category::Google),
+            [
+                "gmail",
+                "googledrive",
+                "googledocs",
+                "googlesheets",
+                "googleslides",
+                "googlecalendar"
+            ]
+        );
+        assert_eq!(
+            ids(Category::Microsoft),
+            ["outlook", "onedrive", "excel", "teams", "sharepoint"]
+        );
+        for e in Category::Google.entries() {
+            let Access::OwnClient { setup, scope } = e.access else {
+                panic!("{} signs in as the user's own Google client", e.id);
+            };
+            assert_eq!(setup, &GOOGLE);
+            assert!(e.url.starts_with("https://") && e.url.ends_with("mcp.googleapis.com/mcp/v1"));
+            assert!(
+                scope
+                    .split(' ')
+                    .all(|s| s.starts_with("https://www.googleapis.com/auth/"))
+            );
+        }
+        for e in Category::Microsoft.entries() {
+            let server = e.server();
+            assert_eq!(server.command, "npx");
+            assert_eq!(&server.args[..2], ["-y", "@softeria/ms-365-mcp-server"]);
+            // Teams and SharePoint are a work account's; Outlook, OneDrive and Excel anyone's.
+            let work = server.args.iter().any(|a| a == "--org-mode");
+            assert_eq!(work, e.note.is_some(), "{}", e.id);
+        }
+        assert_eq!(
+            at("npx  -y @softeria/ms-365-mcp-server --preset 'outlook'").map(|e| e.id),
+            Some("outlook")
+        );
+        assert_eq!(at("npx -y @softeria/ms-365-mcp-server --preset mail"), None);
+        assert!(
+            search("google spreadsheets")
+                .iter()
+                .any(|e| e.id == "googlesheets")
+        );
+        assert!(search("microsoft").iter().any(|e| e.id == "teams"));
     }
 }

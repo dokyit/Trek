@@ -260,3 +260,179 @@ fn each_card_says_where_its_server_stands() {
         assert!(!trek.visible(cx, "mkt-detail-add"));
     });
 }
+
+/// Google's servers sign in as an OAuth client the user makes: its + opens its page, which says
+/// how to make one and takes it; kept (the secret in the Keychain, never the settings), the
+/// server is added and its sign-in starts.
+#[test]
+fn google_workspace_asks_for_your_own_client_then_signs_in_with_it() {
+    run(async |cx| {
+        let trek = open(cx);
+        connections(&trek, cx);
+        browse(&trek, cx).await;
+        let google = Category::ALL
+            .iter()
+            .position(|c| *c == Category::Google)
+            .unwrap();
+        trek.click(
+            cx,
+            gpui_kit::SharedString::from(format!("mkt-scope-{google}")),
+        );
+        trek.render(cx);
+        for id in [
+            "gmail",
+            "googledrive",
+            "googledocs",
+            "googlesheets",
+            "googleslides",
+            "googlecalendar",
+        ] {
+            assert!(
+                trek.visible(cx, gpui_kit::SharedString::from(format!("mkt-card-{id}"))),
+                "{id}"
+            );
+        }
+        assert!(
+            !trek.visible(cx, "mkt-card-outlook"),
+            "Microsoft's are apart"
+        );
+        // Its + asks for the client first: nothing's added yet.
+        trek.click(cx, "mkt-add-gmail");
+        trek.render(cx);
+        assert!(trek.visible(cx, "mkt-detail"));
+        assert!(trek.visible(cx, "mkt-client"));
+        assert!(trek.visible(cx, "mkt-client-console"));
+        assert!(!trek.visible(cx, "mkt-detail-add"), "the form comes first");
+        assert!(trek.read(cx, |ws, _| ws.settings.tools.mcp_servers.is_empty()));
+        // Pasted and saved.
+        trek.click(cx, "mkt-client-id");
+        trek.type_live(cx, "123-abc.apps.googleusercontent.com");
+        trek.click(cx, "mkt-client-secret");
+        trek.type_live(cx, "GOCSPX-test");
+        // Return in the field keeps it (as Save and sign in, below, does).
+        trek.press_live(cx, "enter");
+        trek.wait_until(cx, "gmail added", |trek, cx| {
+            trek.read(cx, |ws, _| {
+                ws.settings
+                    .tools
+                    .mcp_servers
+                    .iter()
+                    .any(|s| s.name == "gmail")
+            })
+        })
+        .await;
+        let (client, signing_in) = trek.read(cx, |ws, _| {
+            (
+                ws.settings.tools.oauth_client("google").map(str::to_string),
+                ws.mcp_sign_ins.get("gmail").cloned(),
+            )
+        });
+        assert_eq!(
+            client.as_deref(),
+            Some("123-abc.apps.googleusercontent.com")
+        );
+        assert!(signing_in.is_some_and(|s| s.busy()), "its sign-in started");
+        assert_eq!(
+            trek_core::settings::secrets::oauth_client_secret("google").as_deref(),
+            Some("GOCSPX-test")
+        );
+        let file = trek.read(cx, |ws, _| serde_json::to_string(&ws.settings).unwrap());
+        assert!(
+            !file.contains("GOCSPX-test"),
+            "the secret isn't in the settings"
+        );
+        trek.update(cx, |ws, cx| ws.cancel_mcp_sign_in("gmail", cx));
+        // Another of Google's needs no client again: its + adds it and signs in.
+        trek.click(cx, "mkt-back");
+        trek.render(cx);
+        trek.click(cx, "mkt-add-googlecalendar");
+        trek.render(cx);
+        let calendar = trek.read(cx, |ws, _| {
+            (
+                ws.settings
+                    .tools
+                    .mcp_servers
+                    .iter()
+                    .any(|s| s.name == "googlecalendar"),
+                ws.mcp_sign_ins
+                    .get("googlecalendar")
+                    .is_some_and(|s| s.busy()),
+            )
+        });
+        assert_eq!(calendar, (true, true));
+        trek.update(cx, |ws, cx| ws.cancel_mcp_sign_in("googlecalendar", cx));
+    });
+}
+
+/// Microsoft 365's servers run on this computer (Softeria's, each with just its product's
+/// tools) and keep their own sign-in: one not signed in offers Sign in, and a sign-in under way
+/// says the code to enter.
+#[test]
+fn microsoft_365_runs_here_and_signs_in_with_a_code() {
+    run(async |cx| {
+        let trek = open(cx);
+        trek.update(cx, |ws, cx| {
+            for id in ["outlook", "teams"] {
+                let entry = mcp_catalog::by_id(id).unwrap();
+                ws.settings.tools.mcp_servers.push(entry.server());
+            }
+            ws.mcp_checks.insert(
+                "outlook".into(),
+                McpCheck::NeedsSignIn("Not signed in yet.".into()),
+            );
+            ws.mcp_sign_ins.insert(
+                "teams".into(),
+                McpSignIn::Code {
+                    id: 1,
+                    url: "https://login.microsoft.com/device".into(),
+                    code: "QWERTY12".into(),
+                },
+            );
+            ws.save_settings(cx);
+        });
+        let outlook = trek
+            .read(cx, |ws, _| {
+                ws.settings
+                    .tools
+                    .mcp_servers
+                    .iter()
+                    .find(|s| s.name == "outlook")
+                    .cloned()
+            })
+            .unwrap();
+        assert_eq!(outlook.command, "npx");
+        assert_eq!(
+            outlook.args,
+            ["-y", "@softeria/ms-365-mcp-server", "--preset", "outlook"]
+        );
+        connections(&trek, cx);
+        browse(&trek, cx).await;
+        let microsoft = Category::ALL
+            .iter()
+            .position(|c| *c == Category::Microsoft)
+            .unwrap();
+        trek.click(
+            cx,
+            gpui_kit::SharedString::from(format!("mkt-scope-{microsoft}")),
+        );
+        shown::take();
+        trek.render(cx);
+        for id in ["outlook", "onedrive", "excel", "teams", "sharepoint"] {
+            assert!(
+                trek.visible(cx, gpui_kit::SharedString::from(format!("mkt-card-{id}"))),
+                "{id}"
+            );
+        }
+        assert!(trek.visible(cx, "mkt-signing-in-teams"));
+        let said = shown::take();
+        assert!(
+            said.iter().any(|s| s == "Enter the code QWERTY12"),
+            "{said:?}"
+        );
+        // Outlook's page: the command it runs, and Sign in.
+        trek.click(cx, "mkt-card-outlook");
+        trek.render(cx);
+        assert!(trek.visible(cx, "mkt-detail-sign-in"));
+        assert!(trek.visible(cx, "mkt-detail-status"));
+    });
+}

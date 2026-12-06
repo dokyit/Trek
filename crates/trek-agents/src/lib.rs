@@ -10,6 +10,7 @@ mod codex;
 mod direct;
 pub mod limits;
 pub mod mcp_check;
+pub mod mcp_device;
 pub mod mcp_oauth;
 pub mod mcp_remote;
 pub mod mock;

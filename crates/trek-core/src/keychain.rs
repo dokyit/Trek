@@ -13,6 +13,18 @@
 //! goes to the next free slot of that name ([`slot_account`]), created by this Trek and readable
 //! by it from then on; reads take the first slot that reads.
 //!
+//! Every build has a code signature of its own (Trek is signed without an Apple team, so macOS
+//! ties each item to the exact build that saved it: its partition is `cdhash:…`), which made
+//! every update, and every switch between nightly and stable, lock all of Trek's secrets: MCP
+//! sign-ins read as missing and had to be made again. So on macOS what any build should read
+//! ([`follows_builds`]: keys, tokens, sign-ins) is kept under [`SHARED_SERVICE`] instead, saved
+//! and read through Apple's `/usr/bin/security` tool: the item belongs to that tool (partition
+//! `apple-tool:`), and every build of Trek reads it through the tool without a prompt, as
+//! command-line tools keep their sign-ins. A value only an older build saved under [`SERVICE`]
+//! moves over the first time it reads (quietly when it can, else after Allow access). The keys
+//! that guard the Browser's saved passwords, passkeys and plugin permissions stay tied to the
+//! build: no other program may read those without the user's say.
+//!
 //! Windows' Credential Manager and Linux's secret service never prompt: there a read is a read.
 //! An isolated process (tests, the verify app) keeps everything in memory and never reaches the
 //! user's store.
@@ -27,6 +39,18 @@ pub const SERVICE: &str = "dev.trek.Trek";
 /// Here rather than there so a reset can name it on every platform: the vault is the Mac's alone,
 /// and removing an account nothing wrote does nothing.
 pub const BROWSER_PASSWORDS_KEY: &str = "browser passwords key";
+
+/// The service of the secrets every build of Trek reads (macOS): saved through `/usr/bin/security`.
+pub const SHARED_SERVICE: &str = "dev.trek.Trek.shared";
+
+/// Whether `account` is kept where every build of Trek reads it. Not the keys that guard the
+/// Browser's saved passwords, passkeys or plugin permissions: those stay with the build that
+/// made them, out of other programs' reach.
+pub fn follows_builds(account: &str) -> bool {
+    account != BROWSER_PASSWORDS_KEY
+        && account != crate::plugins::grant::KEY_ACCOUNT
+        && !account.starts_with("passkey ")
+}
 
 /// How many names one secret may take: its own, then `name (2)` … for each locked item in the way.
 const SLOTS: usize = 8;
@@ -189,6 +213,51 @@ fn clear_slots(store: &dyn Store, account: &str, value: &str) -> Vec<String> {
         .collect()
 }
 
+// ---------- one store every build reads, over the build's own ----------
+
+/// Read `account` from `shared` (every build's), else from `own` (where builds before it saved
+/// it, each its own): a value found there moves over to `shared`, so the next read, by this
+/// build or any later one, is quiet. `Ask` lets macOS ask only for an `own` item that's locked.
+pub fn read_layered(shared: &dyn Store, own: &dyn Store, account: &str, access: Access) -> Lookup {
+    if let Read::Value(v) = shared.read(account, Access::Quiet)
+        && !v.is_empty()
+    {
+        return Lookup::Found(v);
+    }
+    let found = read_in(own, account, access);
+    if let Lookup::Found(v) = &found {
+        match shared.add(account, v) {
+            // Its old items go: the one that holds it now is every build's.
+            Ok(()) => delete_in(own, account),
+            Err(e) => tracing::warn!("couldn't keep {account} for every build of Trek: {e:#}"),
+        }
+    }
+    found
+}
+
+/// Save `value` as `account` in `shared`; what older builds kept of it under their own goes.
+pub fn write_layered(
+    shared: &dyn Store,
+    own: &dyn Store,
+    account: &str,
+    value: &str,
+) -> anyhow::Result<()> {
+    shared.add(account, value)?;
+    if own
+        .accounts()
+        .is_none_or(|a| (0..SLOTS).any(|n| a.contains(&slot_account(account, n))))
+    {
+        delete_in(own, account);
+    }
+    Ok(())
+}
+
+/// Delete `account` from both; a locked item an older build saved stays (it reads as locked).
+pub fn delete_layered(shared: &dyn Store, own: &dyn Store, account: &str) {
+    let _ = shared.delete(account);
+    delete_in(own, account);
+}
+
 // ---------- the process's store ----------
 
 /// Accounts the last read found locked (for Settings to say so without reading again).
@@ -207,37 +276,60 @@ fn noted(account: &str, found: Lookup) -> Lookup {
     found
 }
 
-fn with_store<T>(f: impl FnOnce(&dyn Store) -> T) -> T {
+/// The stores `account` lives in: the build's own, and (on macOS, and in an isolated process
+/// that stands for it) the one every build reads, for an account that [`follows_builds`].
+fn with_stores<T>(account: &str, f: impl FnOnce(&dyn Store, Option<&dyn Store>) -> T) -> T {
+    let follows = follows_builds(account);
     if crate::paths::isolated() {
-        return f(&memory::Memory);
+        return f(
+            &memory::Memory::OWN,
+            follows.then_some(&memory::Memory::SHARED as _),
+        );
     }
-    f(&platform::Platform(SERVICE))
+    #[cfg(target_os = "macos")]
+    if follows {
+        return f(
+            &platform::Platform(SERVICE),
+            Some(&platform::Shared(SHARED_SERVICE)),
+        );
+    }
+    f(&platform::Platform(SERVICE), None)
+}
+
+fn read_with(account: &str, access: Access) -> Lookup {
+    with_stores(account, |own, shared| match shared {
+        Some(shared) => read_layered(shared, own, account, access),
+        None => read_in(own, account, access),
+    })
 }
 
 /// Read `account` without ever prompting.
 pub fn read(account: &str) -> Lookup {
-    noted(account, with_store(|s| read_in(s, account, Access::Quiet)))
+    noted(account, read_with(account, Access::Quiet))
 }
 
 /// Read `account`, letting macOS ask the user for a locked one. Only for a user's explicit
 /// action, after Trek has said a prompt is coming; it blocks until they answer, so call it off
 /// the main thread.
 pub fn unlock(account: &str) -> Lookup {
-    noted(account, with_store(|s| read_in(s, account, Access::Ask)))
+    noted(account, read_with(account, Access::Ask))
 }
 
 pub fn write(account: &str, value: &str) -> anyhow::Result<()> {
-    with_store(|s| write_in(s, account, value))?;
+    with_stores(account, |own, shared| match shared {
+        Some(shared) => write_layered(shared, own, account, value),
+        None => write_in(own, account, value),
+    })?;
     locked_set().remove(account);
     Ok(())
 }
 
 pub fn delete(account: &str) -> anyhow::Result<()> {
-    let found = with_store(|s| {
-        delete_in(s, account);
-        read_in(s, account, Access::Quiet)
+    with_stores(account, |own, shared| match shared {
+        Some(shared) => delete_layered(shared, own, account),
+        None => delete_in(own, account),
     });
-    noted(account, found);
+    noted(account, read_with(account, Access::Quiet));
     Ok(())
 }
 
@@ -245,7 +337,12 @@ pub fn delete(account: &str) -> anyhow::Result<()> {
 /// them, as does an isolated process's memory; `None` where the store can't list (Windows'
 /// Credential Manager, Linux's secret service), so a caller names what it knows of instead.
 pub fn accounts() -> Option<Vec<String>> {
-    with_store(|s| s.accounts()).map(|a| a.into_iter().collect())
+    // Any name will do: both stores are listed.
+    with_stores("", |own, shared| {
+        let mut all = own.accounts()?;
+        all.extend(shared.and_then(|s| s.accounts()).unwrap_or_default());
+        Some(all.into_iter().collect())
+    })
 }
 
 /// Whether the last read of `account` found it locked.
@@ -283,6 +380,8 @@ mod memory {
     }
 
     static ITEMS: Mutex<Option<BTreeMap<String, Item>>> = Mutex::new(None);
+    /// What stands for the items every build reads (`SHARED_SERVICE`).
+    static SHARED: Mutex<Option<BTreeMap<String, Item>>> = Mutex::new(None);
 
     pub(super) fn items() -> MutexGuard<'static, Option<BTreeMap<String, Item>>> {
         let mut items = ITEMS.lock().unwrap_or_else(PoisonError::into_inner);
@@ -298,15 +397,37 @@ mod memory {
         items
     }
 
-    pub(super) struct Memory;
+    fn shared() -> MutexGuard<'static, Option<BTreeMap<String, Item>>> {
+        SHARED.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// One of the two: the build's own items, or every build's.
+    pub(super) struct Memory {
+        shared: bool,
+    }
+
+    impl Memory {
+        pub(super) const OWN: Memory = Memory { shared: false };
+        pub(super) const SHARED: Memory = Memory { shared: true };
+
+        fn items(&self) -> MutexGuard<'static, Option<BTreeMap<String, Item>>> {
+            if self.shared { shared() } else { items() }
+        }
+    }
 
     impl Store for Memory {
         fn accounts(&self) -> Option<BTreeSet<String>> {
-            Some(items().iter().flatten().map(|(k, _)| k.clone()).collect())
+            Some(
+                self.items()
+                    .iter()
+                    .flatten()
+                    .map(|(k, _)| k.clone())
+                    .collect(),
+            )
         }
 
         fn read(&self, account: &str, access: Access) -> Read {
-            match items().iter().flatten().find(|(k, _)| *k == account) {
+            match self.items().iter().flatten().find(|(k, _)| *k == account) {
                 None => Read::Missing,
                 Some((_, Item::Ours(v))) => Read::Value(v.clone()),
                 // Asking stands for the user allowing it.
@@ -316,15 +437,17 @@ mod memory {
         }
 
         fn add(&self, account: &str, value: &str) -> anyhow::Result<()> {
-            let mut items = items();
+            let mut items = self.items();
             let items = items.get_or_insert_default();
-            anyhow::ensure!(!items.contains_key(account), "already saved");
+            // The shared store replaces (as `security add-generic-password -U`); a build's own
+            // refuses, as SecItemAdd does.
+            anyhow::ensure!(self.shared || !items.contains_key(account), "already saved");
             items.insert(account.to_string(), Item::Ours(value.to_string()));
             Ok(())
         }
 
         fn delete(&self, account: &str) -> anyhow::Result<()> {
-            let mut items = items();
+            let mut items = self.items();
             let items = items.get_or_insert_default();
             match items.get(account) {
                 Some(Item::Theirs(_)) => anyhow::bail!("not this app's to delete"),
@@ -336,13 +459,30 @@ mod memory {
         }
 
         fn overwrite(&self, account: &str, value: &str) -> anyhow::Result<()> {
-            let mut items = items();
+            let mut items = self.items();
             match items.get_or_insert_default().get_mut(account) {
                 Some(Item::Ours(v) | Item::Theirs(v)) => *v = value.to_string(),
                 None => anyhow::bail!("not saved"),
             }
             Ok(())
         }
+    }
+}
+
+/// In an isolated process, stand for Trek after an update (or a switch of channel): every item
+/// this build saved under its own service is now another build's, locked; what's kept for every
+/// build reads as before. Only the accounts that start with `prefix` (tests run side by side in
+/// one process). Does nothing outside one.
+pub fn simulate_new_build(prefix: &str) {
+    if crate::paths::isolated() {
+        for (account, item) in memory::items().get_or_insert_default().iter_mut() {
+            if let memory::Item::Ours(v) = item
+                && account.starts_with(prefix)
+            {
+                *item = memory::Item::Theirs(std::mem::take(v));
+            }
+        }
+        locked_set().retain(|a| !a.starts_with(prefix));
     }
 }
 
@@ -453,6 +593,110 @@ mod platform {
             self.add(account, value)
         }
     }
+    /// The items every build of Trek reads (`SHARED_SERVICE`), saved and read through Apple's
+    /// `/usr/bin/security`: the item is that tool's (partition `apple-tool:`), so it reads
+    /// without a prompt whichever build of Trek runs the tool. Values go to it on its standard
+    /// input (`security -i`), never on a command line other programs can see, and are kept as
+    /// base64, which `find-generic-password -w` prints as it is (it prints other bytes as hex).
+    pub(super) struct Shared(pub &'static str);
+
+    const TOOL: &str = "/usr/bin/security";
+
+    /// `s` as one quoted word for `security -i`.
+    fn quoted(s: &str) -> String {
+        format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
+    }
+
+    /// What the tool said, without the value.
+    fn said(out: &std::process::Output) -> String {
+        String::from_utf8_lossy(&out.stderr).trim().to_string()
+    }
+
+    /// errSecItemNotFound's exit status.
+    const NOT_FOUND: i32 = 44;
+
+    impl Store for Shared {
+        fn accounts(&self) -> Option<BTreeSet<String>> {
+            // Names are no secret: listed through Security.framework, as Trek's own are.
+            Platform(self.0).accounts()
+        }
+
+        fn read(&self, account: &str, _: Access) -> Read {
+            if account.contains('\n') {
+                return Read::Missing;
+            }
+            let out = match std::process::Command::new(TOOL)
+                .args(["find-generic-password", "-s", self.0, "-a", account, "-w"])
+                .stdin(std::process::Stdio::null())
+                .output()
+            {
+                Ok(out) => out,
+                Err(e) => {
+                    tracing::warn!("couldn't run {TOOL} to read {account}: {e}");
+                    return Read::Missing;
+                }
+            };
+            if !out.status.success() {
+                if out.status.code() != Some(NOT_FOUND) {
+                    tracing::warn!("{TOOL} couldn't read {account}: {}", said(&out));
+                }
+                return Read::Missing;
+            }
+            let text = String::from_utf8_lossy(&out.stdout);
+            use base64::Engine as _;
+            match base64::engine::general_purpose::STANDARD
+                .decode(text.trim_end_matches(['\n', '\r']))
+                .ok()
+                .and_then(|b| String::from_utf8(b).ok())
+            {
+                Some(v) => Read::Value(v),
+                None => {
+                    tracing::warn!("{account}'s saved value isn't Trek's to read");
+                    Read::Missing
+                }
+            }
+        }
+
+        fn add(&self, account: &str, value: &str) -> anyhow::Result<()> {
+            use std::io::Write as _;
+            anyhow::ensure!(!account.contains('\n'), "a name on two lines");
+            use base64::Engine as _;
+            let value = base64::engine::general_purpose::STANDARD.encode(value);
+            let mut child = std::process::Command::new(TOOL)
+                .arg("-i")
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::piped())
+                .spawn()?;
+            let line = format!(
+                "add-generic-password -U -s {} -a {} -w {}\n",
+                quoted(self.0),
+                quoted(account),
+                quoted(&value)
+            );
+            let wrote = child.stdin.take().map(|mut i| i.write_all(line.as_bytes()));
+            let out = child.wait_with_output()?;
+            anyhow::ensure!(
+                matches!(wrote, Some(Ok(()))) && out.status.success(),
+                "the Keychain didn't take {account}: {}",
+                said(&out)
+            );
+            Ok(())
+        }
+
+        fn delete(&self, account: &str) -> anyhow::Result<()> {
+            let out = std::process::Command::new(TOOL)
+                .args(["delete-generic-password", "-s", self.0, "-a", account])
+                .stdin(std::process::Stdio::null())
+                .output()?;
+            anyhow::ensure!(out.status.success(), "{}", said(&out));
+            Ok(())
+        }
+
+        fn overwrite(&self, account: &str, value: &str) -> anyhow::Result<()> {
+            self.add(account, value)
+        }
+    }
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -556,6 +800,12 @@ mod tests {
         }
         fn names(&self) -> Vec<String> {
             self.items.borrow().keys().cloned().collect()
+        }
+        /// Trek updated (or switched channel): what this build saved is another build's now.
+        fn new_build(&self) {
+            for item in self.items.borrow_mut().values_mut() {
+                item.1 = true;
+            }
         }
     }
 
@@ -711,6 +961,121 @@ mod tests {
         assert_eq!(read_in(&kc, "deepseek", Access::Quiet), Lookup::Missing);
     }
 
+    /// The bug: Trek is signed without an Apple team, so macOS ties a Keychain item to the
+    /// build that saved it, and the next build (an update, nightly to stable) found every
+    /// sign-in locked. Saved for every build, it reads after the update as before, quietly.
+    #[test]
+    fn a_new_build_reads_what_the_old_build_saved_without_a_prompt() {
+        let sign_in = r#"1
+{"access":"a-1","refresh":"r-1"}"#;
+        // Before: each build's own item.
+        let own = Fake::default();
+        write_in(&own, "mcp-oauth:posthog", sign_in).unwrap();
+        own.new_build();
+        assert_eq!(
+            read_in(&own, "mcp-oauth:posthog", Access::Quiet),
+            Lookup::Locked
+        );
+
+        // Now: kept where every build reads it.
+        let (shared, own) = (Fake::default(), Fake::default());
+        write_layered(&shared, &own, "mcp-oauth:posthog", sign_in).unwrap();
+        own.new_build();
+        assert_eq!(
+            read_layered(&shared, &own, "mcp-oauth:posthog", Access::Quiet),
+            Lookup::Found(sign_in.into())
+        );
+        // And again after the next one, and back the other way.
+        own.new_build();
+        assert_eq!(
+            read_layered(&shared, &own, "mcp-oauth:posthog", Access::Quiet),
+            Lookup::Found(sign_in.into())
+        );
+        assert_eq!(own.prompts.get() + shared.prompts.get(), 0);
+        assert!(own.names().is_empty(), "nothing tied to one build");
+    }
+
+    #[test]
+    fn what_an_older_build_saved_moves_over_the_first_time_it_reads() {
+        let (shared, own) = (Fake::default(), Fake::default().ours("anthropic", "sk-1"));
+        assert_eq!(
+            read_layered(&shared, &own, "anthropic", Access::Quiet),
+            Lookup::Found("sk-1".into())
+        );
+        assert_eq!(shared.names(), ["anthropic"]);
+        assert!(own.names().is_empty(), "the old item went");
+        own.new_build();
+        assert_eq!(
+            read_layered(&shared, &own, "anthropic", Access::Quiet),
+            Lookup::Found("sk-1".into())
+        );
+    }
+
+    #[test]
+    fn a_locked_older_item_moves_over_after_allow_access_and_never_asks_again() {
+        let shared = Fake::default();
+        let own = Fake {
+            allow: true,
+            ..Fake::default()
+        }
+        .theirs("mcp-oauth:sentry", "1\nkept");
+        assert_eq!(
+            read_layered(&shared, &own, "mcp-oauth:sentry", Access::Quiet),
+            Lookup::Locked
+        );
+        assert_eq!(own.prompts.get(), 0);
+        assert_eq!(
+            read_layered(&shared, &own, "mcp-oauth:sentry", Access::Ask),
+            Lookup::Found("1\nkept".into())
+        );
+        assert_eq!(own.prompts.get(), 1);
+        assert_eq!(shared.names(), ["mcp-oauth:sentry"]);
+        // The locked item can't be deleted, only emptied: it holds nothing now.
+        assert_eq!(own.items.borrow()["mcp-oauth:sentry"].0, "");
+        own.new_build();
+        assert_eq!(
+            read_layered(&shared, &own, "mcp-oauth:sentry", Access::Ask),
+            Lookup::Found("1\nkept".into())
+        );
+        assert_eq!(own.prompts.get(), 1, "asked once, ever");
+    }
+
+    #[test]
+    fn saving_again_replaces_and_deleting_deletes_everywhere() {
+        let (shared, own) = (Fake::default(), Fake::default().ours("bot:x", "old"));
+        write_layered(&shared, &own, "bot:x", "new").unwrap();
+        write_layered(&shared, &own, "bot:x", "newer").unwrap();
+        assert!(own.names().is_empty());
+        assert_eq!(
+            read_layered(&shared, &own, "bot:x", Access::Quiet),
+            Lookup::Found("newer".into())
+        );
+        delete_layered(&shared, &own, "bot:x");
+        assert_eq!(
+            read_layered(&shared, &own, "bot:x", Access::Quiet),
+            Lookup::Missing
+        );
+        assert!(shared.names().is_empty());
+    }
+
+    #[test]
+    fn the_keys_that_guard_other_secrets_stay_with_their_build() {
+        assert!(!follows_builds(BROWSER_PASSWORDS_KEY));
+        assert!(!follows_builds(crate::plugins::grant::KEY_ACCOUNT));
+        assert!(!follows_builds("passkey abc"));
+        for a in [
+            "anthropic",
+            "mcp-oauth:posthog",
+            "mcp-oauth:posthog:1",
+            "mcp-header:github:authorization",
+            "mcp-env:x:Y",
+            "agent-env:a:B",
+            "bot:t",
+        ] {
+            assert!(follows_builds(a), "{a}");
+        }
+    }
+
     #[test]
     fn security_framework_statuses() {
         assert_eq!(classify(-25300), Read::Missing, "errSecItemNotFound");
@@ -796,9 +1161,43 @@ mod tests {
         assert_eq!(unlock(&account), Lookup::Found("from-before".into()));
         assert!(!is_locked(&account));
         assert_eq!(read(&account), Lookup::Found("from-before".into()));
+        // Moved to where every build reads it: still there after an update.
+        simulate_new_build(&account);
+        assert_eq!(read(&account), Lookup::Found("from-before".into()));
         write(&account, "new").unwrap();
+        simulate_new_build(&account);
         assert_eq!(read(&account), Lookup::Found("new".into()));
         delete(&account).unwrap();
         assert_eq!(read(&account), Lookup::Locked, "the planted item stays");
+    }
+
+    /// The real login keychain, under a service of the test's own: what the shared store saves
+    /// reads back through `/usr/bin/security` without a prompt, from any program (as it will
+    /// from every later build of Trek). Run by hand: `cargo test -p trek-core keychain -- --ignored`.
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "uses the login keychain (a throwaway service), run by hand"]
+    fn the_shared_store_round_trips_through_the_security_tool() {
+        const TEST_SERVICE: &str = "dev.trek.Trek.sharedtest";
+        let kc = platform::Shared(TEST_SERVICE);
+        let _ = kc.delete("probe \"q\"");
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let kc = platform::Shared(TEST_SERVICE);
+            let value = "2\n{\"access\":\"ä-1\"} with spaces";
+            kc.add("probe \"q\"", value).unwrap();
+            kc.add("probe \"q\"", value).unwrap();
+            let read = kc.read("probe \"q\"", Access::Quiet);
+            let names = kc.accounts();
+            kc.delete("probe \"q\"").unwrap();
+            let gone = kc.read("probe \"q\"", Access::Quiet);
+            let _ = tx.send((read, names, gone, value));
+        });
+        let (read, names, gone, value) = rx
+            .recv_timeout(std::time::Duration::from_secs(20))
+            .expect("a keychain call waited for the user: it prompted");
+        assert_eq!(read, Read::Value(value.into()));
+        assert!(names.unwrap().contains("probe \"q\""));
+        assert_eq!(gone, Read::Missing);
     }
 }

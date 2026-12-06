@@ -108,19 +108,11 @@ pub(crate) fn server_of<'a>(
     entry: &Entry,
     servers: &'a [McpServerConfig],
 ) -> Option<&'a McpServerConfig> {
-    servers
-        .iter()
-        .find(|s| {
-            s.url
-                .as_deref()
-                .and_then(mcp_catalog::at)
-                .is_some_and(|e| e.id == entry.id)
-        })
-        .or_else(|| {
-            servers
-                .iter()
-                .find(|s| s.name.eq_ignore_ascii_case(entry.id))
-        })
+    servers.iter().find(|s| entry.is(s)).or_else(|| {
+        servers
+            .iter()
+            .find(|s| s.name.eq_ignore_ascii_case(entry.id))
+    })
 }
 
 /// Where a listed server stands, as its card shows it.
@@ -151,6 +143,15 @@ pub(crate) fn standing(entry: &Entry, ws: &Workspace) -> Standing {
         (_, Tone::Bad) => Standing::Failed { why: words },
         (_, Tone::NeedsYou) => Standing::NeedsYou { words },
         _ => Standing::Added { words },
+    }
+}
+
+/// Whether `entry` signs in as a client of the user's own that they haven't given Trek yet: its
+/// page asks for it before anything else.
+pub(crate) fn needs_client(entry: &Entry, ws: &Workspace) -> bool {
+    match entry.access {
+        Access::OwnClient { setup, .. } => ws.settings.tools.oauth_client(setup.vendor).is_none(),
+        _ => false,
     }
 }
 
@@ -204,14 +205,20 @@ pub(crate) fn card(
         super::shown::text(entry.name);
         super::shown::text(&line);
     }
+    let on_open = std::rc::Rc::new(on_open);
     let control: AnyElement = match standing {
         Standing::Available => {
-            let (ws, entry) = (workspace.clone(), entry);
+            let (ws, entry, open) = (workspace.clone(), entry, on_open.clone());
             ui::icon_button(named("add"), IconName::Plus, format!("Add {}", entry.name))
                 .outline()
-                .on_click(move |_, _, cx| {
+                .on_click(move |_, window, cx| {
                     cx.stop_propagation();
-                    add(&ws, entry, cx);
+                    // One that needs the user's own client first asks for it on its page.
+                    if needs_client(entry, ws.read(cx)) {
+                        open(window, cx);
+                    } else {
+                        add(&ws, entry, cx);
+                    }
                 })
                 .into_any_element()
         }
@@ -332,6 +339,9 @@ enum Line {
 pub struct IntegrationsSheet {
     workspace: Entity<Workspace>,
     search: Entity<InputState>,
+    /// The OAuth client a server that takes one of the user's own (Google's) signs in as.
+    client_id: Entity<InputState>,
+    client_secret: Entity<InputState>,
     focus: FocusHandle,
     scope: Scope,
     /// The card the arrows are on, by its place in the list shown.
@@ -385,6 +395,14 @@ impl IntegrationsSheet {
             InputState::new(window, cx)
                 .placeholder(format!("Search {} integrations", ENTRIES.len()))
         });
+        let client_id = cx.new(|cx| {
+            InputState::new(window, cx).placeholder("Client ID (…apps.googleusercontent.com)")
+        });
+        let client_secret = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("Client secret")
+                .masked(true)
+        });
         let subs = vec![
             cx.observe(&workspace, |_, _, cx| cx.notify()),
             // What's typed starts the list over: from the top, on no card, off any page.
@@ -400,6 +418,8 @@ impl IntegrationsSheet {
         Self {
             workspace,
             search,
+            client_id,
+            client_secret,
             focus: cx.focus_handle(),
             scope: Scope::All,
             selected: None,
@@ -556,8 +576,26 @@ impl IntegrationsSheet {
         cx.notify();
     }
 
+    /// Whether a field has the keys: the search, or a client's ID or secret on a server's page.
     fn in_search(&self, window: &Window, cx: &App) -> bool {
-        self.search.read(cx).focus_handle(cx).is_focused(window)
+        [&self.search, &self.client_id, &self.client_secret]
+            .iter()
+            .any(|i| i.read(cx).focus_handle(cx).is_focused(window))
+    }
+
+    /// Keep the client typed in for `entry`'s vendor, and sign in with it.
+    fn save_client(&mut self, entry: &'static Entry, cx: &mut Context<Self>) {
+        let Access::OwnClient { setup, .. } = entry.access else {
+            return;
+        };
+        let id = self.client_id.read(cx).value().trim().to_string();
+        let secret = self.client_secret.read(cx).value().trim().to_string();
+        if id.is_empty() {
+            return;
+        }
+        self.workspace.update(cx, |ws, cx| {
+            ws.save_oauth_client(setup.vendor, &id, &secret, entry, cx)
+        });
     }
 
     /// ↓ in the search (which binds it for itself) goes into the grid.
@@ -575,7 +613,15 @@ impl IntegrationsSheet {
 
     /// Return in the search opens the first card's page.
     fn search_enter(&mut self, _: &Enter, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.in_search(window, cx) || self.detail.is_some() {
+        // Return in a client's fields keeps it and signs in.
+        if let Some(entry) = self.detail {
+            if self.in_search(window, cx) && needs_client(entry, self.workspace.read(cx)) {
+                cx.stop_propagation();
+                self.save_client(entry, cx);
+            }
+            return;
+        }
+        if !self.in_search(window, cx) {
             return;
         }
         if let Some(first) = self.shown(cx).first().copied() {
@@ -592,7 +638,9 @@ impl IntegrationsSheet {
         }
         if let Some(entry) = self.detail {
             cx.stop_propagation();
-            if !entry.added(&self.workspace.read(cx).settings.tools.mcp_servers) {
+            if needs_client(entry, self.workspace.read(cx)) {
+                self.save_client(entry, cx);
+            } else if !entry.added(&self.workspace.read(cx).settings.tools.mcp_servers) {
                 add(&self.workspace, entry, cx);
             }
         } else if let Some(entry) = self.selected.and_then(|i| self.shown(cx).get(i).copied()) {
@@ -602,7 +650,7 @@ impl IntegrationsSheet {
     }
 
     fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if self.search.read(cx).focus_handle(cx).is_focused(window) {
+        if self.in_search(window, cx) {
             return;
         }
         let keys = &event.keystroke;
@@ -899,6 +947,88 @@ impl IntegrationsSheet {
             .into_any_element()
     }
 
+    /// The client a server that takes one of the user's own signs in as: the steps that make
+    /// one, and its ID and secret to paste. One already kept is named, and can be replaced.
+    fn client_form(
+        &self,
+        entry: &'static Entry,
+        setup: &'static mcp_catalog::ClientSetup,
+        saved: Option<String>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme().clone();
+        let muted = theme.muted_foreground;
+        let line = |s: String| div().line_height(relative(1.5)).child(s);
+        let mut form = v_flex().id("mkt-client").test_support().gap(px(8.));
+        if let Some(id) = &saved {
+            form = form.child(line(format!(
+                "Trek signs in to {}'s servers as your client {id}. To use another, paste it below.",
+                setup.name
+            )));
+        } else {
+            form = form.child(line(format!(
+                "{} needs a client of your own before Trek can sign in:",
+                setup.name
+            )));
+        }
+        for (i, step) in setup.steps.iter().enumerate() {
+            form = form.child(
+                h_flex()
+                    .items_start()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(px(16.))
+                            .text_color(muted)
+                            .child(format!("{}.", i + 1)),
+                    )
+                    .child(line(step.to_string()).flex_1().min_w_0()),
+            );
+        }
+        let console = setup.console;
+        let entry_for_save = entry;
+        form.child(
+            h_flex().pt(px(2.)).child(
+                Button::new("mkt-client-console")
+                    .outline()
+                    .small()
+                    .icon(crate::assets::Lucide::SquareArrowOutUpRight)
+                    .label(format!("Open {} Cloud", setup.name))
+                    .on_click(move |_, _, cx| cx.open_url(console)),
+            ),
+        )
+        .child(Input::new(&self.client_id).id("mkt-client-id").small())
+        .child(
+            Input::new(&self.client_secret)
+                .id("mkt-client-secret")
+                .small()
+                .mask_toggle(),
+        )
+        .child(
+            h_flex().child(
+                Button::new("mkt-client-save")
+                    .primary()
+                    .small()
+                    .label(match saved {
+                        Some(_) => "Save and sign in again",
+                        None => "Save and sign in",
+                    })
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| this.save_client(entry_for_save, cx)),
+                    ),
+            ),
+        )
+        .child(
+            div()
+                .text_size(px(text::LABEL))
+                .line_height(relative(1.5))
+                .text_color(muted)
+                .child(setup.otherwise),
+        )
+        .into_any_element()
+    }
+
     /// A server's page: what it does, how it lets Trek in, where it is, and its maker's page.
     fn detail(&self, entry: &'static Entry, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
@@ -925,8 +1055,16 @@ impl IntegrationsSheet {
                 "Make a token in your {} account and add it to the server here. Trek keeps it in {store} and sends it as Authorization: Bearer.",
                 entry.name
             ),
+            Access::OwnClient { setup, .. } => format!(
+                "{} lets in only apps registered with it, so Trek signs in as an OAuth client you make in {} Cloud (once, for all of {}'s servers). Trek keeps its secret and the sign-in in {store}; agents reach the server through Trek, so none of them is handed the token.",
+                setup.name, setup.name, setup.name
+            ),
+            Access::DeviceCode => "It runs on this computer (through npx, which comes with Node.js) and keeps its own sign-in. Sign in gives you a code to enter at Microsoft's page, in your browser, with a personal Microsoft account or a work or school one.".to_string(),
         };
+        let wants_client = needs_client(entry, ws);
         let action: AnyElement = match &standing {
+            // Its client first: the form below.
+            Standing::Available if wants_client => div().into_any_element(),
             Standing::Available => {
                 let ws = self.workspace.clone();
                 Button::new("mkt-detail-add")
@@ -1056,7 +1194,11 @@ impl IntegrationsSheet {
         let mut facts = vec![
             fact("Signs in", words(how)),
             fact(
-                "Address",
+                if entry.runs_here() {
+                    "Command"
+                } else {
+                    "Address"
+                },
                 div()
                     .font_family(mono.clone())
                     .text_size(px(text::LABEL))
@@ -1067,7 +1209,24 @@ impl IntegrationsSheet {
             fact("Category", words(entry.category.name().to_string())),
         ];
         if let Some(note) = entry.note {
-            facts.insert(2, fact("Other regions", words(note.to_string())));
+            let label = match entry.category {
+                Category::Microsoft => "Accounts",
+                _ => "Other regions",
+            };
+            facts.insert(2, fact(label, words(note.to_string())));
+        }
+        if let Access::OwnClient { setup, .. } = entry.access {
+            let saved = ws
+                .settings
+                .tools
+                .oauth_client(setup.vendor)
+                .map(str::to_string);
+            // Wanted before anything else can happen: first. Kept: after how it signs in.
+            let at = if saved.is_none() { 0 } else { 1 };
+            facts.insert(
+                at,
+                fact("Your client", self.client_form(entry, setup, saved, cx)),
+            );
         }
         if let Some(status) = status {
             facts.insert(0, fact("Status", status));
