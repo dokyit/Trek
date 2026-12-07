@@ -401,7 +401,10 @@ fn one_antigravity_row_and_its_note_stays_in_the_row() {
         let switch = trek
             .bounds(cx, format!("enable-{cli}"))
             .expect("the switch");
-        assert!(note.right() <= switch.left(), "{note:?} runs into {switch:?}");
+        assert!(
+            note.right() <= switch.left(),
+            "{note:?} runs into {switch:?}"
+        );
         // Without the CLI, the registry's Antigravity is the row.
         trek.update(cx, |ws, cx| {
             ws.agents.retain(|a| a.agent != antigravity());

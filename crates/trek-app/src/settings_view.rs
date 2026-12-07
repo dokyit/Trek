@@ -1697,7 +1697,8 @@ impl SettingsView {
                                 move |_, window, cx| confirm_remove(ws.clone(), &r, window, cx),
                             )
                         });
-                        let menu = menu.min_w(px(180.))
+                        let menu = menu
+                            .min_w(px(180.))
                             .item(PopupMenuItem::new("Switch account…").on_click(
                                 move |_, _, cx| {
                                     let cmd = login.clone();
