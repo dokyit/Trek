@@ -56,7 +56,8 @@ struct SettingsView: View {
                 machines
                 threads
                 notifications
-                approvals
+                // About computers' approvals and connections: there with one paired (or the demo).
+                if model.mode == .demo || !computers.isEmpty { approvals }
                 thisIPhone
                 privacy
                 about(update)
@@ -96,7 +97,7 @@ struct SettingsView: View {
         Section {
             ForEach(model.links) { link in
                 NavigationLink {
-                    MachineView(link: link)
+                    if link.isPhone { PhoneModelsView() } else { MachineView(link: link) }
                 } label: {
                     MachineLabel(link: link)
                 }
@@ -105,6 +106,13 @@ struct SettingsView: View {
                 scanning = true
             } label: {
                 SettingsLabel(title: "Add a machine…", symbol: "plus")
+            }
+            if model.mode != .demo, !model.links.contains(where: { !$0.isPhone }) {
+                Button {
+                    model.startDemo()
+                } label: {
+                    SettingsLabel(title: "Explore the demo", subtitle: "A sample Mac with threads at work", symbol: "sparkles")
+                }
             }
         } header: {
             Text(model.links.count > 1 ? "Machines" : "Machine")
@@ -126,7 +134,7 @@ struct SettingsView: View {
             } label: {
                 SettingsLabel(title: "While an agent works", symbol: "paperplane")
             }
-            if let link = model.selected {
+            if let link = model.selected, !link.isPhone {
                 NavigationLink {
                     MacSettingsView(machine: link)
                 } label: {
@@ -222,12 +230,15 @@ struct SettingsView: View {
     /// Some machine lets this iPhone allow a request for the rest of a session (a Mac that
     /// doesn't say takes them, as the approval card has it).
     private var sessionAllowed: Bool {
-        model.links.isEmpty || model.links.contains { $0.macSettings?.sessionApprovals != false }
+        computers.isEmpty || computers.contains { $0.macSettings?.sessionApprovals != false }
     }
+
+    /// The paired computers (and the demo's), without this phone.
+    private var computers: [HostLink] { model.links.filter { !$0.isPhone } }
 
     @ViewBuilder
     private var connectionValue: some View {
-        let plain = model.links.count { !$0.transport.isEncrypted }
+        let plain = computers.count { !$0.transport.isEncrypted }
         if model.mode == .demo {
             Text("Demo, on this \(ThisDevice.noun)")
         } else if plain == 0 {
@@ -235,7 +246,7 @@ struct SettingsView: View {
                 .labelStyle(SettingsLineLabelStyle())
                 .foregroundStyle(Trek.done)
         } else {
-            Label(model.links.count == 1 ? "Unencrypted" : "\(plain) unencrypted", systemImage: "lock.open.fill")
+            Label(computers.count == 1 ? "Unencrypted" : "\(plain) unencrypted", systemImage: "lock.open.fill")
                 .labelStyle(SettingsLineLabelStyle())
                 .foregroundStyle(Trek.caution)
         }
@@ -310,7 +321,7 @@ struct SettingsView: View {
         } header: {
             Text("Privacy and feedback")
         } footer: {
-            Text("What you send goes to your paired computer and on to the agent you chose there, which may be a cloud AI service; Trek has no servers in between. Dictation becomes text on this \(ThisDevice.noun) when your language allows it, and at Apple when it doesn't. The iPhone app sends no usage data or crash reports. Feedback goes only when you send it.")
+            Text("What you send in a computer's thread goes to that computer and on to the agent you chose there, which may be a cloud AI service. In a thread on this \(ThisDevice.noun) it goes straight to the provider you chose, with your own key, or nowhere with Apple Intelligence. Trek has no servers in between. Dictation becomes text on this \(ThisDevice.noun) when your language allows it, and at Apple when it doesn't. The iPhone app sends no usage data or crash reports. Feedback goes only when you send it.")
                 .font(.ui(.footnote))
         }
     }
@@ -371,7 +382,7 @@ private struct MachineLabel: View {
                 Text(link.name).font(.ui(.headline))
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Circle().fill(MachineStatus.color(link, demo: model.mode == .demo)).frame(width: 7, height: 7)
-                    Text(model.mode == .demo ? "Demo · sample data" : link.connectionText)
+                    Text(model.mode == .demo ? "Demo · sample data" : link.isPhone ? "Runs on this \(ThisDevice.noun)" : link.connectionText)
                         .font(.ui(.subheadline)).foregroundStyle(Trek.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -388,6 +399,9 @@ private struct MachineLabel: View {
     private var detail: String? {
         var parts: [String] = []
         if let host = link.host { parts.append("Trek \(host.version)") }
+        if link.isPhone {
+            return link.agents.isEmpty ? "No model set up yet" : link.agents.map(\.name).joined(separator: " · ")
+        }
         if !link.agents.isEmpty { parts.append(link.agents.count == 1 ? "1 agent" : "\(link.agents.count) agents") }
         if !link.projects.isEmpty { parts.append(link.projects.count == 1 ? "1 project" : "\(link.projects.count) projects") }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")

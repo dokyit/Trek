@@ -9,7 +9,7 @@ struct UsageView: View {
     /// The machine to show, when the caller has one (a thread's own); else the picked one, else
     /// the first connected.
     var host: HostLink? = nil
-    private var link: HostLink? { host ?? model.selected }
+    private var link: HostLink? { host ?? model.computer }
     private var providers: [ProviderUsage] { link?.usage?.providers ?? [] }
     private var asking: Bool { link?.usageLoading == true || link?.usage?.loading == true }
 
@@ -54,7 +54,7 @@ struct UsageView: View {
         .navigationTitle("Usage")
         .navigationSubtitle(asking && !providers.isEmpty ? "Asking your agents…" : "")
         .toolbar {
-            if host == nil { ToolbarItem(placement: .topBarTrailing) { MachinePicker() } }
+            if host == nil { ToolbarItem(placement: .topBarTrailing) { MachinePicker(computersOnly: true) } }
             if asking {
                 ToolbarItem(placement: .topBarTrailing) { ProgressView().controlSize(.small) }
             }
@@ -98,7 +98,7 @@ struct UsageButton: View {
     @Environment(AppModel.self) private var model
     var action: () -> Void
 
-    private var usage: Usage? { model.selected?.usage }
+    private var usage: Usage? { model.computer?.usage }
     private var peak: Double { usage?.peak ?? 0 }
 
     private var symbol: String {

@@ -96,9 +96,12 @@ struct SettingsHeader: View {
     @Environment(AppModel.self) private var model
 
     private var glances: [MachineGlance] {
-        model.links.map { MachineGlance(name: $0.name, connection: $0.connection, detail: $0.connectionDetail, encrypted: $0.transport.isEncrypted) }
+        // Connections only: this phone itself is never connected to.
+        model.links.filter { !$0.isPhone }.map { MachineGlance(name: $0.name, connection: $0.connection, detail: $0.connectionDetail, encrypted: $0.transport.isEncrypted) }
     }
     private var demo: Bool { model.mode == .demo }
+    /// No computer paired: this phone is the only machine.
+    private var onlyPhone: Bool { !demo && glances.isEmpty }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -110,7 +113,7 @@ struct SettingsHeader: View {
                     .clipShape(RoundedRectangle(cornerRadius: Trek.corner(13.5), style: .continuous))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(SettingsGlance.headline(glances, demo: demo))
+                    Text(onlyPhone ? "Trek on this \(ThisDevice.noun)" : SettingsGlance.headline(glances, demo: demo))
                         .font(.ui(.title3).weight(.semibold))
                         .foregroundStyle(Trek.foreground)
                         .fixedSize(horizontal: false, vertical: true)
@@ -120,9 +123,9 @@ struct SettingsHeader: View {
                         .foregroundStyle(Trek.muted)
                 }
             }
-            if !model.links.isEmpty {
+            if !onlyPhone {
                 FlowChips(spacing: 8) {
-                    ForEach(model.links) { MachineChip(link: $0) }
+                    ForEach(model.links.filter { !$0.isPhone }) { MachineChip(link: $0) }
                 }
             }
             if demo {
@@ -147,6 +150,9 @@ struct SettingsHeader: View {
             if demo {
                 Label("Sample threads, on this \(ThisDevice.noun)", systemImage: "play.circle.fill")
                     .foregroundStyle(Trek.plan)
+            } else if onlyPhone {
+                Label("Threads run here; add a computer for coding agents", systemImage: ThisDevice.isPad ? "ipad" : "iphone")
+                    .foregroundStyle(Trek.muted)
             } else if plain == 0 {
                 Label("Encrypted and pinned", systemImage: "lock.fill")
                     .foregroundStyle(Trek.done)

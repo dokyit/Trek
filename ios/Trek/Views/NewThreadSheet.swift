@@ -93,12 +93,22 @@ struct NewThreadSheet: View {
                     Text("What are we building?")
                         .font(.ui(size: 28, weight: .semibold))
                         .tracking(-0.5)
-                    if let host = link?.name {
+                    if let host = link.map({ $0.isPhone ? "this \(ThisDevice.noun)" : $0.name }) {
                         Text("Runs on \(host)").font(.ui(.subheadline)).foregroundStyle(Trek.muted)
                             .multilineTextAlignment(.center)
                             .minimumScaleFactor(0.7)
                     }
-                    if let why = cantStart {
+                    if needsModel {
+                        // This phone has no model yet: setting one up is the way to start.
+                        NavigationLink {
+                            PhoneModelsView()
+                        } label: {
+                            Label("Set up a model on this \(ThisDevice.noun)", systemImage: "key")
+                                .font(.ui(.subheadline).weight(.semibold))
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(Trek.ember)
+                    } else if let why = cantStart {
                         Label(why, systemImage: "wifi.exclamationmark")
                             .font(.ui(.footnote))
                             .foregroundStyle(Trek.caution)
@@ -125,6 +135,9 @@ struct NewThreadSheet: View {
         }
         .asksBeforeSharing()
         .onAppear {
+            // The machine it opened on stays its machine: a connection changing under it (a Mac
+            // dropping off, so the selection falls to this phone) mustn't move it.
+            if machine == nil { machine = model.selected }
             projectID = linkProjects.contains(where: { $0.id == projectID }) || isNoProject
                 ? projectID : linkProjects.first?.id ?? noProjectID
             startFromDefaults()
@@ -163,11 +176,16 @@ struct NewThreadSheet: View {
                     HStack(spacing: 8) {
                         photoChip
                         if model.links.count > 1 { machineChip }
-                        projectChip
-                        agentChip
-                        accessChip
-                        planChip
-                        if !isNoProject, project?.isRepo ?? true { worktreeChip }
+                        if link?.isPhone == true {
+                            // Threads on this phone have no folder, tools or plan mode of their own.
+                            agentChip
+                        } else {
+                            projectChip
+                            agentChip
+                            accessChip
+                            planChip
+                            if !isNoProject, project?.isRepo ?? true { worktreeChip }
+                        }
                     }
                 }
                 .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.88),
@@ -237,10 +255,14 @@ struct NewThreadSheet: View {
     /// it has. Nil when it can.
     private var cantStart: String? {
         guard let link else { return "No machine is paired." }
+        if needsModel { return "Set up a model first." }
         if link.connection != .connected { return "\(link.name) isn't connected. Start the thread once it is." }
         if link.agents.isEmpty { return "\(link.name) hasn't listed its agents yet." }
         return nil
     }
+
+    /// This phone, with no model set up on it yet.
+    private var needsModel: Bool { link?.isPhone == true && link?.agents.isEmpty == true }
 
     private var empty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && photos.isEmpty && files.isEmpty }
 
@@ -255,7 +277,7 @@ struct NewThreadSheet: View {
                 startFromDefaults()
             })) {
                 ForEach(model.links) { l in
-                    Text(l.kind.word.map { "\(l.name) · \($0)" } ?? l.name).tag(Optional(l.id))
+                    Text(l.isPhone ? l.name : l.kind.word.map { "\(l.name) · \($0)" } ?? l.name).tag(Optional(l.id))
                 }
             }
         } label: {
@@ -342,7 +364,8 @@ struct NewThreadSheet: View {
     private func start() {
         guard cantStart == nil, let pid = project?.id ?? (isNoProject ? noProjectID : nil), let agent else { return }
         // Asked before anything goes (Sharing.swift); "Not now" leaves the sheet as it is.
-        guard model.mayShare(with: .of(agent.ref), on: link, then: { start() }) else { return }
+        let recipient: SharingRecipient = link?.isPhone == true ? .onPhone(key: agent.key, name: agent.name) : .of(agent.ref)
+        guard model.mayShare(with: recipient, on: link, then: { start() }) else { return }
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let images = photos.compactMap(\.upload)
         let begin = { (ids: [String], failed: ((ErrorCode) -> Void)?) in

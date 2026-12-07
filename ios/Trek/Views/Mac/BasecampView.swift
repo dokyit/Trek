@@ -17,7 +17,8 @@ struct BasecampView: View {
     @AppStorage("basecampRange") private var range = BasecampRange.today
 
     /// The machine shown (the picked one, else the first connected).
-    private var link: HostLink? { model.selected }
+    /// A computer's: this phone keeps no Basecamp of its own.
+    private var link: HostLink? { model.computer }
     private var recap: Basecamp? { link?.basecamp[range] }
 
     var body: some View {
@@ -77,7 +78,7 @@ struct BasecampView: View {
                             model.loadBasecamp(range, on: link)
                         }
                     }
-                    MachinePicker()
+                    MachinePicker(computersOnly: true)
                     UsageButton { path.append(.usage) }
                 }
             }

@@ -70,6 +70,9 @@ nonisolated enum ThisDevice {
         }
         return model.hasPrefix("iPad") ? "iPad" : "iPhone"
     }()
+    static var isPad: Bool { noun == "iPad" }
+    /// Its name as a machine in the list (`PhoneHost`): "This iPhone".
+    static var name: String { "This \(noun)" }
 }
 
 extension View {

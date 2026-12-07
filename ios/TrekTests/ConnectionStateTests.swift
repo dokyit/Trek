@@ -155,7 +155,7 @@ struct ConnectionStateTests {
 
     // MARK: Leaving the demo
 
-    /// Settings › Pair with a Mac in the demo: the next launch opens on pairing, not back in the
+    /// Settings › Pair with a Mac in the demo: the next launch opens on this phone, not back in the
     /// demo (it left `demoMode` set, and a relaunch before pairing dropped the user back in).
     @Test func pairWithAMacLeavesTheDemoForGood() throws {
         let defaults = UserDefaults.standard
@@ -174,7 +174,9 @@ struct ConnectionStateTests {
         model.startDemo()
         model.leave(try #require(model.link(id: PairedMac.demo.hostId)))
         #expect(!defaults.bool(forKey: "demoMode"))
-        #expect(model.mode == .unpaired)
+        // What's left is this phone itself, not the first-run pairing screen.
+        #expect(model.mode == .live)
+        #expect(model.links.count == 1 && model.links.first?.isPhone == true)
     }
 
     // MARK: Waiting on a machine
