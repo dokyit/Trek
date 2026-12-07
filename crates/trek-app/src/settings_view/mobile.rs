@@ -145,11 +145,12 @@ impl SettingsView {
         let test = self.workspace.clone();
         let muted = theme.muted_foreground;
 
-        // iCloud: Trek on iPhone on the same Apple Account. Not shown in a build that can't use it.
+        // iCloud: Trek on iPhone on the same Apple Account. Not shown in a build that can't use it,
+        // nor before the first check has answered.
         crate::icloud::start();
         let icloud = match crate::icloud::status() {
-            crate::icloud::Status::Unavailable => None,
-            crate::icloud::Status::Unknown => Some(("Checking iCloud…".to_string(), false)),
+            // Until the first check answers, say nothing rather than flash a card that may go.
+            crate::icloud::Status::Unavailable | crate::icloud::Status::Unknown => None,
             crate::icloud::Status::NoAccount => Some((
                 format!("Sign in to iCloud on {this} to send them to Trek on your iPhone through your own iCloud."),
                 false,
