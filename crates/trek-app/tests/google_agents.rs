@@ -364,3 +364,51 @@ fn no_trek_bot_runs_on_a_personal_plan_google_agent() {
         }));
     });
 }
+
+/// Antigravity CLI and the registry's Google Antigravity both installed: one row, the CLI's,
+/// in Settings and in the model menu; the registry one shows when the CLI isn't there. The
+/// note under the row stays left of its switch.
+#[test]
+fn one_antigravity_row_and_its_note_stays_in_the_row() {
+    use trek_app::workspace::{Route, SettingsPage};
+    run(async |cx| {
+        let trek = open(cx);
+        google_agents(&trek, cx);
+        let registry = AgentId::Acp("antigravity-acp".into());
+        trek.update(cx, |ws, cx| {
+            ws.agents.push(DetectedAgent {
+                agent: registry.clone(),
+                name: "Google Antigravity".into(),
+                path: None,
+                version: None,
+                availability: Availability::Ready,
+                models: vec![],
+                install_hint: None,
+            });
+            ws.acp_info.insert(registry.key(), Ok(AcpInfo::default()));
+            ws.navigate(Route::Settings(SettingsPage::Agents), cx);
+        });
+        trek.render(cx);
+        let cli = antigravity().key();
+        assert!(trek.visible(cx, format!("account-{cli}")));
+        assert!(!trek.visible(cx, format!("account-{}", registry.key())));
+        assert!(trek.read(cx, |ws, _| ws.shadowed_by_cli(&registry)
+            && !ws.picker_agents().contains(&registry)
+            && ws.picker_agents().contains(&antigravity())));
+        let note = trek
+            .bounds(cx, format!("google-note-{cli}"))
+            .expect("the note");
+        let switch = trek
+            .bounds(cx, format!("enable-{cli}"))
+            .expect("the switch");
+        assert!(note.right() <= switch.left(), "{note:?} runs into {switch:?}");
+        // Without the CLI, the registry's Antigravity is the row.
+        trek.update(cx, |ws, cx| {
+            ws.agents.retain(|a| a.agent != antigravity());
+            cx.notify();
+        });
+        trek.render(cx);
+        assert!(trek.visible(cx, format!("account-{}", registry.key())));
+        assert!(!trek.read(cx, |ws, _| ws.shadowed_by_cli(&registry)));
+    });
+}

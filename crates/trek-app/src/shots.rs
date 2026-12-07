@@ -2616,6 +2616,12 @@ fn run(ws: &Entity<Workspace>, verb: &str, arg: &str, cx: &mut App) -> anyhow::R
         usage_demo(ws, cx);
         return basecamp_demo(ws, cx);
     }
+    // `google-agents-demo`: Antigravity CLI, the registry's Google Antigravity (added) and
+    // Gemini CLI, signed in with models; `google-agents-demo registry-only`: without the CLI.
+    if verb == "google-agents-demo" {
+        google_agents_demo(ws, arg == "registry-only", cx);
+        return Ok(());
+    }
     if verb == "models-demo" {
         models_demo(ws, cx);
         return Ok(());
@@ -5396,6 +5402,74 @@ fn id_text(id: &ElementId) -> String {
 /// (which has the mock alone): an OpenCode-style ACP agent ("Abliteration") whose names carry
 /// their provider ("Google/Gemini 3.1 Pro Preview"), OpenRouter's ("Google: …", long ids, a
 /// context size each), Ollama's, Claude Code's and Codex's.
+fn google_agents_demo(ws: &Entity<Workspace>, registry_only: bool, cx: &mut App) {
+    use trek_core::AgentId;
+    use trek_core::catalog::ModelInfo;
+    use trek_core::detect::{Availability, DetectedAgent};
+    let models = |n: usize| -> Vec<ModelInfo> {
+        (1..=n)
+            .map(|i| ModelInfo {
+                id: format!("model-{i}"),
+                name: format!("Model {i}"),
+                efforts: vec![],
+                tier: 1,
+                fast: None,
+                context: None,
+                caps: None,
+            })
+            .collect()
+    };
+    let mut agents = vec![
+        ("antigravity-acp", "Google Antigravity", 3),
+        ("gemini", "Gemini CLI", 2),
+    ];
+    if !registry_only {
+        agents.insert(0, ("antigravity", "Antigravity CLI", 4));
+    }
+    ws.update(cx, |ws, cx| {
+        ws.agents.retain(|a| {
+            !matches!(&a.agent, AgentId::Acp(id) if id.contains("antigravity") || id == "gemini")
+        });
+        for (id, name, n) in agents {
+            let agent = AgentId::Acp(id.into());
+            ws.agents.push(DetectedAgent {
+                agent: agent.clone(),
+                name: name.into(),
+                path: None,
+                version: None,
+                availability: Availability::Ready,
+                models: vec![],
+                install_hint: None,
+            });
+            ws.acp_info.insert(
+                agent.key(),
+                Ok(trek_agents::AcpInfo {
+                    models: models(n),
+                    ..Default::default()
+                }),
+            );
+        }
+        if !ws
+            .settings
+            .added_agents
+            .iter()
+            .any(|a| a.id == "antigravity-acp")
+        {
+            ws.settings
+                .added_agents
+                .push(trek_core::registry::AddedAgent {
+                    id: "antigravity-acp".into(),
+                    name: "Google Antigravity".into(),
+                    command: "agy_acp_server".into(),
+                    source: trek_core::registry::AgentSource::Registry,
+                    version: Some("1.5.0".into()),
+                    ..Default::default()
+                });
+        }
+        cx.notify();
+    });
+}
+
 fn models_demo(ws: &Entity<Workspace>, cx: &mut App) {
     use trek_core::AgentId;
     use trek_core::catalog::ModelInfo;

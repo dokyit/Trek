@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 pub const DOC_URL: &str = "https://github.com/dokyit/Trek/blob/main/docs/google-agents.md";
 
 /// The line the agent picker and Settings show on Gemini and Antigravity.
-pub const NOTE: &str = "Personal Google plans: use these yourself, in a thread. Google doesn't allow other agents, schedules or bots to drive them.";
+pub const NOTE: &str = "Personal Google plans: for your own threads only, not bots or schedules.";
 
 /// Which of Google's agents.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
