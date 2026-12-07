@@ -790,7 +790,10 @@ mod tests {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(&path, &text).unwrap();
         }
-        let kept = std::fs::read_to_string(&path).unwrap_or_default();
+        // A Windows checkout may have turned its line ends into CRLF.
+        let kept = std::fs::read_to_string(&path)
+            .unwrap_or_default()
+            .replace("\r\n", "\n");
         assert_eq!(
             kept, text,
             "the phone's fixture is out of date: run with TREK_WRITE_FIXTURES=1"
