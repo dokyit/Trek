@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 mod cards;
 mod composer_bars;
 mod from_here;
+mod integrations;
 mod look;
 mod machines;
 mod parity;
@@ -22,6 +23,7 @@ mod viewed;
 pub use cards::*;
 pub use composer_bars::*;
 pub use from_here::*;
+pub use integrations::*;
 pub use look::*;
 pub use machines::*;
 pub use parity::*;
@@ -286,6 +288,23 @@ pub enum ClientMessage {
     /// The web remote's notifications: this computer's key to subscribe with, and handing over
     /// (or taking back) the browser's subscription (answered with `web_push`; feature `web_push`).
     WebPush(WebPushRequest),
+    // Bots and Connections (`integrations.rs`; features `bots` and `connections`).
+    /// Every bot, and what Add offers (answered with `bots`).
+    Bots,
+    /// Pause, resume, remove a bot, give it its key again, take it over (answered with `bots`).
+    BotAction(BotActionRequest),
+    /// Check a bot's credential, or how a check that waits stands (answered with `bot_check`).
+    BotCheck(BotCheckRequest),
+    /// Add the bots a check found (answered with `bots`).
+    BotAdd(BotAddRequest),
+    /// Make one of Trek's own bots (answered with `bots`).
+    BotHire(BotHireRequest),
+    /// The user's MCP servers (answered with `connections`).
+    Connections,
+    /// Every listed server to add (answered with `connection_catalog`).
+    ConnectionCatalog,
+    /// Add, remove, switch, sign in or out of a server (answered with `connections`).
+    ConnectionAction(ConnectionActionRequest),
 }
 
 /// `web_push`. Neither field: only what's set now.
@@ -376,6 +395,14 @@ impl ClientMessage {
             Self::AlwaysAllow(_) => "always_allow",
             Self::SetViewed(_) => "set_viewed",
             Self::WebPush(_) => "web_push",
+            Self::Bots => "bots",
+            Self::BotAction(_) => "bot_action",
+            Self::BotCheck(_) => "bot_check",
+            Self::BotAdd(_) => "bot_add",
+            Self::BotHire(_) => "bot_hire",
+            Self::Connections => "connections",
+            Self::ConnectionCatalog => "connection_catalog",
+            Self::ConnectionAction(_) => "connection_action",
         }
     }
 }
@@ -408,6 +435,9 @@ impl ClientMessage {
                 | Self::SwitchPreview { .. }
                 | Self::Rules
                 | Self::RuleTest(_)
+                | Self::Bots
+                | Self::Connections
+                | Self::ConnectionCatalog
         )
     }
 }
@@ -746,6 +776,12 @@ pub mod feature {
     /// it shows the request as a notice, and the other computer says which Trek it needs
     /// ([`super::FROM_HERE_SINCE`]).
     pub const SECRET_ANSWER: &str = "secret_answer";
+    /// `bots`, `bot_action`, `bot_check`, `bot_add` and `bot_hire`, and `icon {bot}` / `icon
+    /// {pal}`: the Mac's Bots in the phone's Settings (`integrations.rs`).
+    pub const BOTS: &str = "bots";
+    /// `connections`, `connection_catalog` and `connection_action`, and `icon {integration}`:
+    /// Settings › Connections and its catalog in the phone's Settings (`integrations.rs`).
+    pub const CONNECTIONS: &str = "connections";
 
     /// Every feature above, for a Mac that serves them all.
     pub const ALL: &[&str] = &[
@@ -783,6 +819,8 @@ pub mod feature {
         DIFF_VIEWED,
         MACHINE_FILES,
         SECRET_ANSWER,
+        BOTS,
+        CONNECTIONS,
     ];
 }
 
@@ -1185,6 +1223,14 @@ pub enum ServerMessage {
     RuleTest(RuleTest),
     /// The reply to `web_push`.
     WebPush(WebPushState),
+    /// The reply to `bots`, `bot_action`, `bot_add` and `bot_hire`.
+    Bots(BotsList),
+    /// The reply to `bot_check`.
+    BotCheck(BotCheck),
+    /// The reply to `connections` and `connection_action`.
+    Connections(ConnectionsList),
+    /// The reply to `connection_catalog`.
+    ConnectionCatalog(ConnectionCatalog),
 }
 
 /// The reply to `search`: title matches first (best first), then message matches.

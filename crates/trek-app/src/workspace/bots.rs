@@ -80,6 +80,9 @@ pub struct BotsState {
     transcripts: std::cell::RefCell<HashMap<String, (i64, Arc<Vec<Item>>)>>,
     /// Chat apps as a way in to a Trek bot (`super::bot_gateway`).
     pub gateway: super::bot_gateway::GatewayState,
+    /// Bots whose credential wasn't in the keychain when they were read (or given since): they
+    /// need it again before Trek can reach them.
+    pub missing_keys: HashSet<String>,
 }
 
 impl BotsState {
@@ -124,8 +127,11 @@ impl Workspace {
                     .logs
                     .insert(b.id.clone(), bots::store::load_log(&b.id));
                 // Its credential joins what's scrubbed before it's ever used.
-                if b.platform != Platform::Trek {
-                    let _ = bots::read_secret(&b.id);
+                if b.platform != Platform::Trek
+                    && bots::read_secret(&b.id).is_none()
+                    && b.platform != Platform::Custom
+                {
+                    self.bots.missing_keys.insert(b.id.clone());
                 }
             }
             if self.bots.selected.is_none() {
@@ -581,6 +587,34 @@ impl Workspace {
         Ok(id)
     }
 
+    /// Give bot `id` its credential again (kept in the keychain only), and read it.
+    pub fn bot_set_key(
+        &mut self,
+        id: &str,
+        secret: &str,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<()> {
+        let Some(bot) = self.bot(id) else {
+            anyhow::bail!("That bot isn't here any more.");
+        };
+        if bot.platform == Platform::Trek {
+            anyhow::bail!("Trek's own bots need no credential.");
+        }
+        if secret.trim().is_empty() && bot.platform != Platform::Custom {
+            anyhow::bail!("Paste its key first.");
+        }
+        let incoming = bot.platform.capabilities().incoming.yes();
+        bots::save_secret(id, secret.trim())?;
+        self.bots.missing_keys.remove(id);
+        self.bots.errors.remove(id);
+        self.bot_note(id, "Credential given again", false);
+        if incoming {
+            self.bot_poll(id, cx);
+        }
+        cx.notify();
+        Ok(())
+    }
+
     /// Forget a bot, its log and its credential. Trek bots' threads stay, as any thread.
     pub fn bot_remove(&mut self, id: &str, cx: &mut Context<Self>) {
         let _ = bots::store::remove(&mut self.bots.bots, id);
@@ -591,6 +625,7 @@ impl Workspace {
         self.bots.errors.remove(id);
         self.bots.conflicts.remove(id);
         self.bots.took_over.remove(id);
+        self.bots.missing_keys.remove(id);
         if self.bots.selected.as_deref() == Some(id) {
             self.bots.selected = self.bots.bots.first().map(|b| b.id.clone());
         }

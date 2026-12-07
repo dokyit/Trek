@@ -2018,6 +2018,20 @@ async fn call<H: RemoteHost>(
         ClientMessage::RuleTest(req) => host.rule_test(req).await.map(ServerMessage::RuleTest),
         ClientMessage::AlwaysAllow(req) => host.always_allow(req).await.map(|()| ack(None)),
         ClientMessage::SetViewed(req) => host.set_viewed(req).await.map(ServerMessage::GitStatus),
+        ClientMessage::Bots => host.bots().await.map(ServerMessage::Bots),
+        ClientMessage::BotAction(req) => host.bot_action(req).await.map(ServerMessage::Bots),
+        ClientMessage::BotCheck(req) => host.bot_check(req).await.map(ServerMessage::BotCheck),
+        ClientMessage::BotAdd(req) => host.bot_add(req).await.map(ServerMessage::Bots),
+        ClientMessage::BotHire(req) => host.bot_hire(req).await.map(ServerMessage::Bots),
+        ClientMessage::Connections => host.connections().await.map(ServerMessage::Connections),
+        ClientMessage::ConnectionCatalog => host
+            .connection_catalog()
+            .await
+            .map(ServerMessage::ConnectionCatalog),
+        ClientMessage::ConnectionAction(req) => host
+            .connection_action(req)
+            .await
+            .map(ServerMessage::Connections),
         other => Err(HostError::bad_request(format!(
             "Unexpected \"{}\"",
             other.kind()

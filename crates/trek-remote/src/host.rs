@@ -28,6 +28,10 @@ use crate::protocol::{
 };
 use crate::protocol::{ContextCard, Media, MediaRequest, TurnPreview, TurnPreviewRequest};
 use crate::protocol::{SideChat, SideChatRequest, UploadPart, UploadProgress};
+use crate::protocol::{
+    BotActionRequest, BotAddRequest, BotCheck, BotCheckRequest, BotHireRequest, BotsList,
+    ConnectionActionRequest, ConnectionCatalog, ConnectionsList,
+};
 use crate::protocol::{SubAgentActionRequest, SubAgentRequest, SubAgentView};
 
 pub type HostResult<T> = Result<T, HostError>;
@@ -514,6 +518,57 @@ pub trait RemoteHost: Send + Sync + 'static {
         unsupported("mark files viewed")
     }
 
+    /// Every bot and what Add offers (feature `bots`).
+    fn bots(&self) -> impl Future<Output = HostResult<BotsList>> + Send {
+        unsupported("show your bots")
+    }
+
+    /// Pause, resume or remove a bot, give it its key, take it over (feature `bots`).
+    fn bot_action(
+        &self,
+        req: BotActionRequest,
+    ) -> impl Future<Output = HostResult<BotsList>> + Send {
+        let _ = req;
+        unsupported("change your bots")
+    }
+
+    /// Check a bot's credential, or how a check that waits stands (feature `bots`).
+    fn bot_check(&self, req: BotCheckRequest) -> impl Future<Output = HostResult<BotCheck>> + Send {
+        let _ = req;
+        unsupported("check a bot")
+    }
+
+    /// Add the bots a check found (feature `bots`).
+    fn bot_add(&self, req: BotAddRequest) -> impl Future<Output = HostResult<BotsList>> + Send {
+        let _ = req;
+        unsupported("add a bot")
+    }
+
+    /// Make one of Trek's own bots (feature `bots`).
+    fn bot_hire(&self, req: BotHireRequest) -> impl Future<Output = HostResult<BotsList>> + Send {
+        let _ = req;
+        unsupported("make a bot")
+    }
+
+    /// The user's MCP servers (feature `connections`).
+    fn connections(&self) -> impl Future<Output = HostResult<ConnectionsList>> + Send {
+        unsupported("show your connections")
+    }
+
+    /// Every listed server (feature `connections`).
+    fn connection_catalog(&self) -> impl Future<Output = HostResult<ConnectionCatalog>> + Send {
+        unsupported("list integrations")
+    }
+
+    /// Add, remove, switch, sign in or out of a server (feature `connections`).
+    fn connection_action(
+        &self,
+        req: ConnectionActionRequest,
+    ) -> impl Future<Output = HostResult<ConnectionsList>> + Send {
+        let _ = req;
+        unsupported("change your connections")
+    }
+
     /// No phone has `thread_id` open any more (its last subscriber unsubscribed or went away):
     /// the host can stop following its transcript. A `transcript` call for it after this starts
     /// following it again. Called as it happens, in order with the calls that follow.
@@ -807,6 +862,35 @@ pub enum HostRequest {
     SetViewed {
         req: SetViewedRequest,
         reply: Reply<GitStatus>,
+    },
+    Bots {
+        reply: Reply<BotsList>,
+    },
+    BotAction {
+        req: BotActionRequest,
+        reply: Reply<BotsList>,
+    },
+    BotCheck {
+        req: BotCheckRequest,
+        reply: Reply<BotCheck>,
+    },
+    BotAdd {
+        req: BotAddRequest,
+        reply: Reply<BotsList>,
+    },
+    BotHire {
+        req: BotHireRequest,
+        reply: Reply<BotsList>,
+    },
+    Connections {
+        reply: Reply<ConnectionsList>,
+    },
+    ConnectionCatalog {
+        reply: Reply<ConnectionCatalog>,
+    },
+    ConnectionAction {
+        req: ConnectionActionRequest,
+        reply: Reply<ConnectionsList>,
     },
 }
 
@@ -1183,6 +1267,41 @@ impl RemoteHost for ChannelHost {
 
     async fn set_viewed(&self, req: SetViewedRequest) -> HostResult<GitStatus> {
         self.call(|reply| HostRequest::SetViewed { req, reply })
+            .await
+    }
+
+    async fn bots(&self) -> HostResult<BotsList> {
+        self.call(|reply| HostRequest::Bots { reply }).await
+    }
+
+    async fn bot_action(&self, req: BotActionRequest) -> HostResult<BotsList> {
+        self.call(|reply| HostRequest::BotAction { req, reply })
+            .await
+    }
+
+    async fn bot_check(&self, req: BotCheckRequest) -> HostResult<BotCheck> {
+        self.call(|reply| HostRequest::BotCheck { req, reply }).await
+    }
+
+    async fn bot_add(&self, req: BotAddRequest) -> HostResult<BotsList> {
+        self.call(|reply| HostRequest::BotAdd { req, reply }).await
+    }
+
+    async fn bot_hire(&self, req: BotHireRequest) -> HostResult<BotsList> {
+        self.call(|reply| HostRequest::BotHire { req, reply }).await
+    }
+
+    async fn connections(&self) -> HostResult<ConnectionsList> {
+        self.call(|reply| HostRequest::Connections { reply }).await
+    }
+
+    async fn connection_catalog(&self) -> HostResult<ConnectionCatalog> {
+        self.call(|reply| HostRequest::ConnectionCatalog { reply })
+            .await
+    }
+
+    async fn connection_action(&self, req: ConnectionActionRequest) -> HostResult<ConnectionsList> {
+        self.call(|reply| HostRequest::ConnectionAction { req, reply })
             .await
     }
 }

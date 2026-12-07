@@ -3992,6 +3992,7 @@ fn project_icons_go_to_the_phone_by_hash() {
             let req = tr::IconRequest {
                 agent: None,
                 project_id: Some(project_id.to_string()),
+                ..Default::default()
             };
             move |reply| tr::HostRequest::Icon { req, reply }
         };
@@ -4047,6 +4048,7 @@ fn project_icons_go_to_the_phone_by_hash() {
             req: tr::IconRequest {
                 agent: Some("codex".into()),
                 project_id: None,
+                ..Default::default()
             },
             reply,
         });
