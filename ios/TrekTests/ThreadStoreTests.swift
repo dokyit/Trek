@@ -210,7 +210,7 @@ struct ThreadStoreTests {
         #expect(blocks.map(\.id) == ["i0", "g-i1", "u-i2", "g-i4", "i5", "u-i6"])
         guard case .unsupported = blocks[2].kind else { Issue.record("\(blocks[2].kind)"); return }
         #expect(blocks[2].count == 2, "one row for the two of them")
-        #expect(Block.unsupportedText == "Update Trek on this iPhone to see this")
+        #expect(Block.unsupportedText == "Update Trek on this \(ThisDevice.noun) to see this")
         // It ends no turn and starts none.
         #expect(Block.turnEnds(blocks, open: false) == ["i5"])
     }

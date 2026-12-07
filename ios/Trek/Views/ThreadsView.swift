@@ -48,91 +48,148 @@ struct ThreadsView: View {
 
     private var grouping: ThreadGrouping { ThreadGrouping(rawValue: Launch.grouping ?? groupingRaw) ?? .project }
 
+    /// Regular width (an iPad, or a wide window of one): the list is a sidebar and the open thread
+    /// fills the rest, as Mail and Messages are there. Compact (an iPhone, or an iPad app narrowed
+    /// in Split View or Stage Manager): the list and a pushed thread, as ever.
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    private var splitting: Bool { sizeClass == .regular }
+
     var body: some View {
-        NavigationStack(path: $path.onSet { if Perf.enabled { Perf.navigated = Perf.now } }) {
-            ScrollViewReader { proxy in
-                List {
-                    ThreadsHeader(picked: $pickedMachine, update: model.offeredUpdate,
-                                  unreachable: model.mode == .live || Launch.demoOffline != nil || Launch.demoConnection != nil
-                                      ? model.links.filter { $0.connection != .connected } : [])
-                        .reportsListHead($head)
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                        .listRowInsets(EdgeInsets())
-                    needsBlock
-                    switch grouping {
-                    case .project: byProject
-                    case .status: byStatus
-                    }
-                    if filtering, filtered(model.threads).isEmpty, !model.threads.isEmpty {
-                        // The filter, not the inbox, is why nothing shows.
-                        ContentUnavailableView {
-                            Label("No threads here", systemImage: "line.3.horizontal.decrease")
-                        } description: {
-                            Text("Nothing matches the project or machine you picked.")
-                        } actions: {
-                            Button("Show every thread") { projectFilter = nil; pickedMachine = nil }
-                                .buttonStyle(.glass)
-                        }
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                    }
-                    if model.threads.isEmpty, model.connection == .connected {
-                        ContentUnavailableView("No threads yet", systemImage: "bubble.left.and.text.bubble.right",
-                                               description: Text("Start one here or on your Mac."))
-                            .listRowBackground(Color.clear)
-                            .listRowSeparator(.hidden)
-                    }
-                }
-                .listStyle(.plain)
-                .listSectionSpacing(6)
-                .environment(\.defaultMinListHeaderHeight, 0)
-                // A quiet thread is one 44 pt line (the HIG's least), not the taller rows the
-                // list gives by default.
-                .environment(\.defaultMinListRowHeight, 44)
-                .scrollContentBackground(.hidden)
-                .background(RidgeBackdrop(height: 300))
-                // Rows fade out above the "New thread" pill and the tab bar, and the last row clears them.
-                .fadesUnderBottomBars()
-                // The bar turns solid as soon as the head goes under it, and says "Threads" once
-                // the list's own title has gone (drawn from where the head is: see `TopBarFade`).
-                .fadesUnderTopBar(title: "Threads", statusBar: statusBar, head: head, ground: RidgeBackdrop(height: 300))
-                .navigationTitle("Threads")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar(removing: .title)
-                .refreshable { await model.refresh() }
-                .toolbar { toolbar }
-                .navigationDestination(for: String.self) { tid in
-                    ThreadView(threadID: tid)
-                }
-                .confirmationDialog("Snooze", isPresented: Binding(get: { snoozeChoice != nil }, set: { if !$0 { snoozeChoice = nil } }),
-                                    titleVisibility: .visible, presenting: snoozeChoice) { t in
-                    ForEach(SnoozePreset.allCases) { preset in
-                        Button(preset.label) { model.snooze(t.id, preset) }
-                    }
-                    Button("Pick a time…") { snoozePicking = t }
-                } message: { t in
-                    Text(t.title)
-                }
-                .sheet(item: $snoozePicking) { SnoozePicker(thread: $0) }
-                .sheet(isPresented: $showingUsage) { UsageSheet() }
-                .task(id: model.connection == .connected || model.mode == .demo) {
-                    if model.connection == .connected || model.mode == .demo {
-                        for link in model.links { model.loadUsage(quiet: true, on: link) }
-                    }
-                }
-                .deleteConfirmation($deleteAsk, model: model)
-                .onChange(of: model.revealRequest) {
-                    // The hand on the "New thread" pill: bring the thread that waits into view.
-                    guard let id = model.revealRequest else { return }
-                    model.revealRequest = nil
-                    reveal(id, proxy: proxy)
-                }
-            }
+        Group {
+            if splitting { split } else { stack }
         }
         // The status bar's foot in the window: the stack's top edge (it keeps out of the status bar).
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { statusBar = $0 }
         .environment(\.openThread, OpenThreadAction { path.append($0) })
+    }
+
+    private var stack: some View {
+        NavigationStack(path: $path.onSet { if Perf.enabled { Perf.navigated = Perf.now } }) {
+            list
+                .navigationDestination(for: String.self) { tid in
+                    ThreadView(threadID: tid)
+                }
+        }
+    }
+
+    /// The sidebar picks the thread (`path`'s first); what the thread opens from there (a
+    /// sub-agent, a fork) is pushed over it in the detail column, as on an iPhone.
+    private var split: some View {
+        NavigationSplitView {
+            list
+            .navigationSplitViewColumnWidth(min: 320, ideal: 380, max: 480)
+        } detail: {
+            NavigationStack(path: Binding(get: { Array(path.dropFirst()) }, set: { path = Array(path.prefix(1)) + $0 })) {
+                Group {
+                    if let first = path.first {
+                        ThreadView(threadID: first)
+                            // Only while it's still the one open: a delete answered after another was picked.
+                            .environment(\.leaveDetail) { if path.first == first { path = [] } }
+                    } else {
+                        NoThreadPicked(needsYou: model.needsYouCount, working: model.workingCount) { showNew = true }
+                    }
+                }
+                .navigationDestination(for: String.self) { tid in
+                    ThreadView(threadID: tid)
+                }
+            }
+        }
+        .navigationSplitViewStyle(.balanced)
+    }
+
+    /// The list of threads, in a stack or a sidebar alike.
+    private var list: some View {
+        ScrollViewReader { proxy in
+            dress(List { listRows }, proxy: proxy)
+        }
+    }
+
+    /// A row picked beside the list (an iPad): the thread it opens replaces the one open there.
+    private func pick(_ id: String) {
+        guard id != path.first || path.count > 1 else { return }
+        if Perf.enabled { Perf.navigated = Perf.now }
+        path = [id]
+    }
+
+    @ViewBuilder
+    private var listRows: some View {
+        ThreadsHeader(picked: $pickedMachine, update: model.offeredUpdate,
+                      unreachable: model.mode == .live || Launch.demoOffline != nil || Launch.demoConnection != nil
+                          ? model.links.filter { $0.connection != .connected } : [])
+            .reportsListHead($head)
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets())
+        needsBlock
+        switch grouping {
+        case .project: byProject
+        case .status: byStatus
+        }
+        if filtering, filtered(model.threads).isEmpty, !model.threads.isEmpty {
+            // The filter, not the inbox, is why nothing shows.
+            ContentUnavailableView {
+                Label("No threads here", systemImage: "line.3.horizontal.decrease")
+            } description: {
+                Text("Nothing matches the project or machine you picked.")
+            } actions: {
+                Button("Show every thread") { projectFilter = nil; pickedMachine = nil }
+                    .buttonStyle(.glass)
+            }
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+        }
+        if model.threads.isEmpty, model.connection == .connected {
+            ContentUnavailableView("No threads yet", systemImage: "bubble.left.and.text.bubble.right",
+                                   description: Text("Start one here or on your Mac."))
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+        }
+    }
+
+    /// What the list wears, in a stack or a sidebar alike.
+    private func dress(_ list: some View, proxy: ScrollViewProxy) -> some View {
+        list
+            .listStyle(.plain)
+            .listSectionSpacing(6)
+            .environment(\.defaultMinListHeaderHeight, 0)
+            // A quiet thread is one 44 pt line (the HIG's least), not the taller rows the
+            // list gives by default.
+            .environment(\.defaultMinListRowHeight, 44)
+            .scrollContentBackground(.hidden)
+            .background(RidgeBackdrop(height: 300))
+            // Rows fade out above the "New thread" pill and the tab bar, and the last row clears them.
+            .fadesUnderBottomBars()
+            // The bar turns solid as soon as the head goes under it, and says "Threads" once
+            // the list's own title has gone (drawn from where the head is: see `TopBarFade`).
+            .fadesUnderTopBar(title: "Threads", statusBar: statusBar, head: head, ground: RidgeBackdrop(height: 300))
+            .navigationTitle("Threads")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(removing: .title)
+            .refreshable { await model.refresh() }
+            .toolbar { toolbar }
+            .confirmationDialog("Snooze", isPresented: Binding(get: { snoozeChoice != nil }, set: { if !$0 { snoozeChoice = nil } }),
+                                titleVisibility: .visible, presenting: snoozeChoice) { t in
+                ForEach(SnoozePreset.allCases) { preset in
+                    Button(preset.label) { model.snooze(t.id, preset) }
+                }
+                Button("Pick a time…") { snoozePicking = t }
+            } message: { t in
+                Text(t.title)
+            }
+            .sheet(item: $snoozePicking) { SnoozePicker(thread: $0) }
+            .sheet(isPresented: $showingUsage) { UsageSheet() }
+            .task(id: model.connection == .connected || model.mode == .demo) {
+                if model.connection == .connected || model.mode == .demo {
+                    for link in model.links { model.loadUsage(quiet: true, on: link) }
+                }
+            }
+            .deleteConfirmation($deleteAsk, model: model)
+            .onChange(of: model.revealRequest) {
+                // The hand on the "New thread" pill: bring the thread that waits into view.
+                guard let id = model.revealRequest else { return }
+                model.revealRequest = nil
+                reveal(id, proxy: proxy)
+            }
     }
 
     @ToolbarContentBuilder
@@ -142,6 +199,15 @@ struct ThreadsView: View {
             UsageButton { showingUsage = true }
         }
         ToolbarSpacer(.fixed, placement: .topBarTrailing)
+        // Beside the list in a sidebar: the "New thread" pill under the tab bar would sit over the
+        // open thread's composer there, so the sidebar has the compose button Mail has instead.
+        if splitting {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("New thread", systemImage: "square.and.pencil") { showNew = true }
+                    .keyboardShortcut("n", modifiers: .command)
+            }
+            ToolbarSpacer(.fixed, placement: .topBarTrailing)
+        }
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
                 Section("Group by") {
@@ -369,12 +435,11 @@ struct ThreadsView: View {
     private func row(_ t: ThreadSummary, showsProject: Bool, wash: NeedsWash.Part? = nil) -> some View {
         // A quiet thread is one 44 pt line; one with something to say is two.
         let quiet = compact || !RowState.of(t).says
-        return NavigationLink(value: t.id) {
+        return PickOrPush(id: t.id, pick: splitting ? { pick($0) } : nil) {
             ThreadRow(thread: t, showsProject: showsProject, host: host(of: t), hostKind: model.machineKind(of: t.id))
         }
         .id(t.id)
-        .navigationLinkIndicatorVisibility(.hidden)
-        .listRowBackground(RowGround(wash: wash))
+        .listRowBackground(RowGround(wash: wash, picked: splitting && path.first == t.id))
         .listRowSeparator(.hidden)
         .listRowInsets(EdgeInsets(top: quiet ? (compact ? 7 : 10) : 8, leading: 20, bottom: quiet ? (compact ? 7 : 10) : 8, trailing: 18))
         .swipeActions(edge: .leading) {
@@ -441,9 +506,42 @@ struct ThreadsView: View {
 /// The ground behind a row: the list's own, or a slice of the Needs you block's wash.
 private struct RowGround: View {
     var wash: NeedsWash.Part?
+    /// The thread open beside the list, in a sidebar.
+    var picked = false
 
     var body: some View {
-        if let wash { NeedsWash(part: wash) } else { Color.clear }
+        ZStack {
+            if let wash { NeedsWash(part: wash) }
+            PickedGround(picked: picked)
+        }
+    }
+}
+
+/// The detail column before a thread is picked (an iPad): what waits, and a way to start one.
+struct NoThreadPicked: View {
+    var needsYou: Int
+    var working: Int
+    var start: () -> Void
+
+    var body: some View {
+        ContentUnavailableView {
+            Label("Pick a thread", systemImage: "bubble.left.and.text.bubble.right")
+        } description: {
+            Text(summary)
+        } actions: {
+            Button("New thread", systemImage: "plus", action: start)
+                .buttonStyle(.glass)
+        }
+        .background(Trek.background)
+    }
+
+    private var summary: String {
+        switch (needsYou, working) {
+        case (0, 0): "Its transcript opens here, beside the list."
+        case (let n, 0): "\(n) \(n == 1 ? "thread needs" : "threads need") you."
+        case (0, let w): "\(w) \(w == 1 ? "thread is" : "threads are") working."
+        case (let n, let w): "\(n) \(n == 1 ? "thread needs" : "threads need") you, \(w) \(w == 1 ? "is" : "are") working."
+        }
     }
 }
 
@@ -1071,7 +1169,7 @@ struct IdentityChangedCard: View {
             } icon: {
                 Image(systemName: "exclamationmark.shield.fill").foregroundStyle(Trek.failed)
             }
-            Text("\(host ?? "Your Mac") answered with a different certificate than the one this iPhone paired with. Trek may have been reinstalled on it, or something else on the network is posing as it. Trek won't connect until you pair again.")
+            Text("\(host ?? "Your Mac") answered with a different certificate than the one this \(ThisDevice.noun) paired with. Trek may have been reinstalled on it, or something else on the network is posing as it. Trek won't connect until you pair again.")
                 .font(.ui(.subheadline))
                 .foregroundStyle(Trek.foreground.opacity(0.85))
                 .fixedSize(horizontal: false, vertical: true)

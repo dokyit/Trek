@@ -78,7 +78,7 @@ private struct MacSettingsForm: View {
         } header: {
             Text("Composer")
         } footer: {
-            Text("Steer slips your message in at the agent's next step. Queue holds it until the turn ends. For messages sent on the Mac; this iPhone has its own in Settings › Threads.")
+            Text("Steer slips your message in at the agent's next step. Queue holds it until the turn ends. For messages sent on the Mac; this \(ThisDevice.noun) has its own in Settings › Threads.")
                 .font(.ui(.footnote))
         }
 
@@ -183,7 +183,7 @@ private struct MacSettingsForm: View {
         } header: {
             Text("Appearance on the Mac")
         } footer: {
-            Text("This iPhone's own theme is under Appearance.")
+            Text("This \(ThisDevice.noun)'s own theme is under Appearance.")
                 .font(.ui(.footnote))
         }
     }

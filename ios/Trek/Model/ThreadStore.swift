@@ -110,7 +110,7 @@ nonisolated struct Block: Identifiable, Equatable {
     }
 
     /// What the row for items this app doesn't know says.
-    static let unsupportedText = "Update Trek on this iPhone to see this"
+    static let unsupportedText = "Update Trek on this \(ThisDevice.noun) to see this"
 
     /// The row for a run of items of kinds this app doesn't know.
     static func unsupported(_ run: [TItem]) -> Block {

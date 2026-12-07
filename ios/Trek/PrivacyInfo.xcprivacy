@@ -67,13 +67,15 @@
 		</dict>
 		<!-- contentModificationDateKey and .modificationDate on the app's own cache files, to drop
 		     the least recently used (Model/TranscriptCache.swift, Model/NoteFileStore.swift).
-		     C617.1: files inside the app's container. -->
+		     C617.1: files inside the app's container. 3B52.1: the size of a file the user picked to
+		     send (attributesOfItem in Model/Uploads.swift), shown and checked before it goes. -->
 		<dict>
 			<key>NSPrivacyAccessedAPIType</key>
 			<string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
 			<key>NSPrivacyAccessedAPITypeReasons</key>
 			<array>
 				<string>C617.1</string>
+				<string>3B52.1</string>
 			</array>
 		</dict>
 	</array>

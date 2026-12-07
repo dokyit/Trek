@@ -63,6 +63,7 @@ struct SettingsView: View {
             }
             .scrollContentBackground(.hidden)
             .fadesUnderBottomBars(Trek.grouped)
+            .readableMargins()
             .background(Trek.grouped)
             .navigationTitle("Settings")
             .navigationDestination(for: SettingsRoute.self) { route in
@@ -190,8 +191,8 @@ struct SettingsView: View {
             Text("Notifications")
         } footer: {
             Text(TurnActivities.installed
-                 ? "Your Mac can tell this iPhone when a thread needs you, through the ntfy app if you use it; the web remote on the Home Screen has notifications of its own. iOS soon stops Trek once you leave it, so the Live Activity says when it last heard from your Mac."
-                 : "Your Mac can tell this iPhone when a thread needs you, through the ntfy app if you use it. The web remote on the Home Screen has notifications of its own.")
+                 ? "Your Mac can tell this \(ThisDevice.noun) when a thread needs you, through the ntfy app if you use it; the web remote on the Home Screen has notifications of its own. iOS soon stops Trek once you leave it, so the Live Activity says when it last heard from your Mac."
+                 : "Your Mac can tell this \(ThisDevice.noun) when a thread needs you, through the ntfy app if you use it. The web remote on the Home Screen has notifications of its own.")
                 .font(.ui(.footnote))
         }
     }
@@ -213,7 +214,7 @@ struct SettingsView: View {
         } header: {
             Text("Approvals and security")
         } footer: {
-            Text("Trek never answers for you: an approval or question waits on the Mac and here, with no time limit, until someone decides. Your Mac decides whether this iPhone may allow a request for a whole session.")
+            Text("Trek never answers for you: an approval or question waits on the Mac and here, with no time limit, until someone decides. Your Mac decides whether this \(ThisDevice.noun) may allow a request for a whole session.")
                 .font(.ui(.footnote))
         }
     }
@@ -228,7 +229,7 @@ struct SettingsView: View {
     private var connectionValue: some View {
         let plain = model.links.count { !$0.transport.isEncrypted }
         if model.mode == .demo {
-            Text("Demo, on this iPhone")
+            Text("Demo, on this \(ThisDevice.noun)")
         } else if plain == 0 {
             Label("Encrypted · pinned", systemImage: "lock.fill")
                 .labelStyle(SettingsLineLabelStyle())
@@ -259,9 +260,9 @@ struct SettingsView: View {
                 }
             }
         } header: {
-            Text("This iPhone")
+            Text("This \(ThisDevice.noun)")
         } footer: {
-            Text("Kept on this iPhone only. Your threads and notes stay on your machines.")
+            Text("Kept on this \(ThisDevice.noun) only. Your threads and notes stay on your machines.")
                 .font(.ui(.footnote))
         }
     }
@@ -270,7 +271,7 @@ struct SettingsView: View {
     private var appearanceLine: String {
         let size = TextSizeChoice(rawValue: textSize) ?? .system
         let mode = (ThemeChoice(rawValue: theme) ?? .system).label
-        return "\(mode) · \(icon.label) icon · " + (size == .system ? "iPhone's text size" : "\(size.label) text")
+        return "\(mode) · \(icon.label) icon · " + (size == .system ? "\(ThisDevice.noun)'s text size" : "\(size.label) text")
     }
 
     /// "14 threads and 3 files kept for quick opening".
@@ -309,7 +310,7 @@ struct SettingsView: View {
         } header: {
             Text("Privacy and feedback")
         } footer: {
-            Text("What you send goes to your paired computer and on to the agent you chose there, which may be a cloud AI service; Trek has no servers in between. Dictation becomes text on this iPhone when your language allows it, and at Apple when it doesn't. The iPhone app sends no usage data or crash reports. Feedback goes only when you send it.")
+            Text("What you send goes to your paired computer and on to the agent you chose there, which may be a cloud AI service; Trek has no servers in between. Dictation becomes text on this \(ThisDevice.noun) when your language allows it, and at Apple when it doesn't. The iPhone app sends no usage data or crash reports. Feedback goes only when you send it.")
                 .font(.ui(.footnote))
         }
     }
@@ -345,7 +346,7 @@ struct SettingsView: View {
                     Text("Update available — your Mac will install it over Wi-Fi.").font(.ui(.footnote))
                 }
                 if AppSigning.expiry != nil {
-                    Text("A free signing lasts 7 days. Your Mac signs Trek again when two days are left, whenever it can reach this iPhone.")
+                    Text("A free signing lasts 7 days. Your Mac signs Trek again when two days are left, whenever it can reach this \(ThisDevice.noun).")
                         .font(.ui(.footnote))
                 }
                 Text("Trek is not affiliated with or endorsed by the makers of the agents it connects. Agent and provider names and logos are trademarks of their respective owners, shown only to identify the agent a thread uses.")
@@ -468,7 +469,7 @@ struct MachineView: View {
                 if model.mode == .demo {
                     Button("Pair with a Mac") { model.endDemo() }
                 } else {
-                    Button("Unpair this iPhone", role: .destructive) { confirmUnpair = true }
+                    Button("Unpair this \(ThisDevice.noun)", role: .destructive) { confirmUnpair = true }
                 }
             }
         }
@@ -482,7 +483,7 @@ struct MachineView: View {
             if link.usage == nil { model.loadUsage(quiet: true, on: link) }
         }
         .onChange(of: link.connection) { if link.connection == .connected { model.loadSettings(on: link) } }
-        .confirmationDialog("Unpair this iPhone?", isPresented: $confirmUnpair, titleVisibility: .visible) {
+        .confirmationDialog("Unpair this \(ThisDevice.noun)?", isPresented: $confirmUnpair, titleVisibility: .visible) {
             Button("Unpair", role: .destructive) { model.leave(link) }
         } message: {
             Text("You'll need a new code from \(link.name) to connect again. Revoke the device on it too to be sure. Other machines stay paired.")

@@ -62,6 +62,7 @@ struct BasecampView: View {
                 .transition(.opacity)
             }
             .fadesUnderBottomBars()
+            .readableMargins()
             .background(RidgeBackdrop(height: 300, surface: .pane))
             .navigationTitle("Basecamp")
             .navigationSubtitle(link?.serves(.basecampV2) == true ? "" : recap?.greeting ?? "")

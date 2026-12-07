@@ -506,7 +506,7 @@ nonisolated enum ReachStatus {
     private static func words(_ f: ReachFacts) -> Status {
         let mac = f.mac
         let tailscale = "Connecting to \(mac) over Tailscale…"
-        let tailscaleDown = "Can't reach \(mac) over Tailscale. Is Tailscale on, on this iPhone and on the Mac?"
+        let tailscaleDown = "Can't reach \(mac) over Tailscale. Is Tailscale on, on this \(ThisDevice.noun) and on the Mac?"
         guard let path = f.path else {
             return Status(text: "Looking for \(mac)…", trying: true)
         }
@@ -520,7 +520,7 @@ nonisolated enum ReachStatus {
             return Status(text: "Found \(mac) over \(cable.name), connecting…", trying: true)
         }
         if !path.up {
-            return Status(text: "No network. Trek connects to \(mac) when this iPhone is back online.", trying: false)
+            return Status(text: "No network. Trek connects to \(mac) when this \(ThisDevice.noun) is back online.", trying: false)
         }
         if !path.local {
             guard f.hasTailnet else {
@@ -559,7 +559,7 @@ nonisolated enum ReachStatus {
             return Status(text: lead + fix, trying: false)
         }
         return f.tailnetFailed
-            ? Status(text: lead + " Tailscale didn't answer either: is it on, on this iPhone and on the Mac?", trying: false)
+            ? Status(text: lead + " Tailscale didn't answer either: is it on, on this \(ThisDevice.noun) and on the Mac?", trying: false)
             : Status(text: lead + " Trying Tailscale…", trying: true)
     }
 }

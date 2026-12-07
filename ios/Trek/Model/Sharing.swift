@@ -110,7 +110,7 @@ nonisolated struct SharingConsent: Codable, Equatable, Sendable {
     }
 
     /// What a request hears back when the user said "Not now".
-    static let notSent = "Not sent. Nothing left this iPhone."
+    static let notSent = "Not sent. Nothing left this \(ThisDevice.noun)."
     /// The policy the sheet and Settings link to.
     static let policy = URL(string: "https://trekdesktop.com/privacy/")!
 }
@@ -142,7 +142,7 @@ nonisolated struct SharingWords: Equatable, Sendable {
         }
         trek = "Trek has no servers in between and keeps no copy on servers of its own."
         dictation = dictationOnDevice ? nil
-            : "Dictation in your language isn't done on this iPhone: Apple turns your speech into text."
+            : "Dictation in your language isn't done on this \(ThisDevice.noun): Apple turns your speech into text."
     }
 
     /// Whether this iPhone turns speech into text itself for the user's language. When it can't,

@@ -226,4 +226,32 @@ struct ConnectionStateTests {
         #expect(link.notesLoaded && !link.notesFailed)
         #expect(link.notes.isEmpty)
     }
+
+    /// An editor that closed with changes leaves them where a new editor of the note finds them
+    /// (an iPad window changing layout makes one) until a save of them is in; and a deleted note
+    /// is never saved again, nor kept.
+    @Test func whatAClosedEditorLeftIsKeptUntilSavedAndNotAfterADelete() throws {
+        let backend = RecordingBackend()
+        let link = HostLink(paired: .demo, backend: backend)
+        link.connection = .connected
+        let model = AppModel()
+        model.links = [link]
+        link.openNotes["n1"] = Note(id: "n1", title: "Plan", body: "Plan", modified: 1)
+
+        model.saveNoteLeft("n1", body: "Plan\n\n- more", on: link)
+        #expect(link.notesLeft["n1"] == "Plan\n\n- more")
+        let save = try #require(backend.sent.last)
+        guard case .saveNote(let id, let body, _) = save.message else { Issue.record("no save sent"); return }
+        #expect(id == "n1" && body == "Plan\n\n- more")
+        model.handle(.note(re: save.id, Note(id: "n1", title: "Plan", body: body, modified: 2)), from: link)
+        #expect(link.notesLeft["n1"] == nil)
+
+        model.saveNoteLeft("n1", body: "changed again", on: link)
+        model.deleteNote("n1", on: link)
+        #expect(link.notesLeft["n1"] == nil && link.notesDeleted.contains("n1"))
+        let sends = backend.sent.count
+        model.saveNoteLeft("n1", body: "after the delete", on: link)
+        #expect(backend.sent.count == sends)
+        #expect(link.notesLeft["n1"] == nil)
+    }
 }

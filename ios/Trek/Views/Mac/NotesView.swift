@@ -24,23 +24,76 @@ struct NotesView: View {
     /// machine even if the picked machine changes meanwhile.
     private func qid(_ note: NoteSummary) -> String { link?.qualified(note.id) ?? note.id }
 
+    /// Regular width (an iPad): the notes in a sidebar and the open one beside them.
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
     var body: some View {
-        NavigationStack(path: $path) {
-            List {
-                ForEach(shown) { note in
-                    NavigationLink(value: qid(note)) { NoteRow(note: note) }
-                        .navigationLinkIndicatorVisibility(.hidden)
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                        .listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 10, trailing: 18))
-                        .swipeActions {
-                            Button("Delete", systemImage: "trash", role: .destructive) { model.deleteNote(note.id, on: link) }
+        layout
+            // The open note deleted (from its row, or an empty new one that went): its editor closes.
+            .onChange(of: link?.notesDeleted) { _, deleted in
+                guard let open = path.first, let link, let deleted,
+                      deleted.contains(where: { link.qualified($0) == open }) else { return }
+                path = []
+            }
+    }
+
+    @ViewBuilder
+    private var layout: some View {
+        if sizeClass == .regular {
+            NavigationSplitView {
+                notes(picking: true)
+                    .navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 460)
+            } detail: {
+                NavigationStack {
+                    if let id = path.first {
+                        NoteEditor(noteID: id, isNew: made.contains(id))
+                            .id(id)
+                            .environment(\.leaveDetail) { if path.first == id { path = [] } }
+                    } else {
+                        ContentUnavailableView {
+                            Label("Pick a note", systemImage: "note.text")
+                        } description: {
+                            Text("It opens here, to read or write.")
+                        } actions: {
+                            Button("New note", systemImage: "square.and.pencil", action: newNote)
+                                .buttonStyle(.glass)
+                                .disabled(link?.connection != .connected)
                         }
-                        .contextMenu {
-                            Button("Delete", systemImage: "trash", role: .destructive) { model.deleteNote(note.id, on: link) }
-                        }
+                        .background(Trek.background)
+                    }
                 }
             }
+            .navigationSplitViewStyle(.balanced)
+        } else {
+            NavigationStack(path: $path) {
+                notes(picking: false)
+                    .navigationDestination(for: String.self) { id in
+                        NoteEditor(noteID: id, isNew: made.contains(id))
+                    }
+            }
+        }
+    }
+
+    /// Given `picking`, in a sidebar: a row opens its note beside the list instead of pushing it.
+    private func notes(picking: Bool) -> some View {
+        dress(List {
+            ForEach(shown) { note in
+                PickOrPush(id: qid(note), pick: picking ? { path = [$0] } : nil) { NoteRow(note: note) }
+                    .listRowBackground(PickedGround(picked: picking && path.first == qid(note)))
+                    .listRowSeparator(.hidden)
+                    .listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 10, trailing: 18))
+                    .swipeActions {
+                        Button("Delete", systemImage: "trash", role: .destructive) { model.deleteNote(note.id, on: link) }
+                    }
+                    .contextMenu {
+                        Button("Delete", systemImage: "trash", role: .destructive) { model.deleteNote(note.id, on: link) }
+                    }
+            }
+        })
+    }
+
+    private func dress(_ list: some View) -> some View {
+        list
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .fadesUnderBottomBars()
@@ -88,17 +141,13 @@ struct NotesView: View {
             .task(id: link?.id) { model.loadNotes(on: link) }
             // Back in reach: ask again for what an unanswered ask left out.
             .onChange(of: link?.connection) { _, now in if now == .connected, link?.notesLoaded != true { model.loadNotes(on: link) } }
-            .navigationDestination(for: String.self) { id in
-                NoteEditor(noteID: id, isNew: made.contains(id))
-            }
-        }
     }
 
     private func newNote() {
         model.createNote("", on: link) { note in
             let qid = qid(NoteSummary(id: note.id, title: note.title, preview: "", modified: note.modified))
             made.insert(qid)
-            path.append(qid)
+            if sizeClass == .regular { path = [qid] } else { path.append(qid) }
         }
     }
 }
@@ -140,6 +189,8 @@ struct NoteEditor: View {
 
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.leaveDetail) private var leaveDetail
     @State private var text = ""
     @State private var loaded = false
     @State private var writing = false
@@ -218,7 +269,8 @@ struct NoteEditor: View {
         .navigationTitle(NoteEditing.title(of: text))
         .navigationSubtitle(status)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarVisibility(.hidden, for: .tabBar)
+        // On an iPhone the thread has the screen; beside a sidebar (an iPad) the tabs stay in reach.
+        .toolbarVisibility(sizeClass == .regular ? .automatic : .hidden, for: .tabBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 if writing {
@@ -245,7 +297,7 @@ struct NoteEditor: View {
                 deleted = true
                 pending?.cancel()
                 model.deleteNote(bare, on: link)
-                dismiss()
+                if let leaveDetail { leaveDetail() } else { dismiss() }
             }
         } message: {
             Text("Your Mac keeps it in the notes folder's Deleted.")
@@ -269,6 +321,12 @@ struct NoteEditor: View {
 
     private func open() {
         if let note = link?.openNotes[bare] { load(note) }
+        // An editor of this note closed with changes not yet saved (an iPad window that changed
+        // layout made this one anew): carry on from them. The save they wait on still goes.
+        if let left = link?.notesLeft[bare], left != text {
+            if !loaded { loaded = true }
+            text = left
+        }
         model.openNote(bare, on: link) { note in
             // Only while nothing's been typed: the text on screen is the user's.
             if text == saved { load(note) }
@@ -579,7 +637,7 @@ private struct ConflictSheet: View {
                 .buttonStyle(.glass)
             }
             .controlSize(.large)
-            Text("Keep mine saves this iPhone's version over the Mac's.")
+            Text("Keep mine saves this \(ThisDevice.noun)'s version over the Mac's.")
                 .font(.ui(.footnote))
                 .foregroundStyle(Trek.muted)
                 .frame(maxWidth: .infinity)

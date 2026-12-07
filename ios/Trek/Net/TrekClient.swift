@@ -302,7 +302,7 @@ final class TrekClient: Backend {
 
     /// What pairing ends with when nothing answered.
     static let unreachable = "Mac unreachable — retrying"
-    static let tailnetUnreachable = "Can't reach your Mac over Tailscale — retrying. Is Tailscale on, on this iPhone?"
+    static let tailnetUnreachable = "Can't reach your Mac over Tailscale — retrying. Is Tailscale on, on this \(ThisDevice.noun)?"
 
     // MARK: Triggers
 
@@ -693,7 +693,7 @@ final class TrekClient: Backend {
             switch code {
             case .unauthorized:
                 stop()
-                setState(.unauthorized("This iPhone isn't paired with that Mac any more. Pair again."))
+                setState(.unauthorized("This \(ThisDevice.noun) isn't paired with that Mac any more. Pair again."))
             case .pairingFailed:
                 stop()
                 setState(.unauthorized(text.isEmpty ? "That code didn't work. Codes last 10 minutes." : text))

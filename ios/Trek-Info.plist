@@ -52,7 +52,7 @@
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Trek listens while you hold a message to say, so you can speak a follow-up instead of typing it.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Trek turns what you say into the words of your message. That happens on this iPhone when your language allows it; otherwise your speech goes to Apple to be turned into text.</string>
+	<string>Trek turns what you say into the words of your message. That happens on this device when your language allows it; otherwise your speech goes to Apple to be turned into text.</string>
 	<!-- "Save to Photos" on a long-pressed picture (PictureKeeper). Add-only: Trek puts the picture
 	     there and never reads the library, so there is no NSPhotoLibraryUsageDescription. -->
 	<key>NSPhotoLibraryAddUsageDescription</key>

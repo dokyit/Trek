@@ -68,7 +68,7 @@ struct RulesView: View {
                 }
             } else if list != nil {
                 Section {
-                    Label("Adding and removing rules from this iPhone is off on your Mac. Turn it on there in Settings › Phone, or change them on the Mac.",
+                    Label("Adding and removing rules from this \(ThisDevice.noun) is off on your Mac. Turn it on there in Settings › Phone, or change them on the Mac.",
                           systemImage: "lock")
                         .font(.ui(.footnote))
                         .foregroundStyle(Trek.muted)
@@ -212,7 +212,7 @@ struct AlwaysAllowSheet: View {
                 } header: {
                     Text("Allow \(draft.kind.label.lowercased())")
                 } footer: {
-                    Text("It runs without asking from now on. The Mac's Settings › Permissions lists it, and it can be removed there or from this iPhone's Trek settings.")
+                    Text("It runs without asking from now on. The Mac's Settings › Permissions lists it, and it can be removed there or from this \(ThisDevice.noun)'s Trek settings.")
                         .font(.ui(.footnote))
                 }
             }

@@ -19,7 +19,7 @@ enum DeviceOwner {
         let context = LAContext()
         var error: NSError?
         guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
-            return .failure(DeviceOwnerError(message: "Set a passcode on this iPhone to allow requests for a whole session."))
+            return .failure(DeviceOwnerError(message: "Set a passcode on this \(ThisDevice.noun) to allow requests for a whole session."))
         }
         do {
             try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)

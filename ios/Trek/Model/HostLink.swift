@@ -61,6 +61,11 @@ final class HostLink: Identifiable, Equatable {
     @ObservationIgnored var notesAsked = false
     @ObservationIgnored var notesSaving: Set<String> = []
     @ObservationIgnored var notesToSave: [String: String] = [:]
+    /// What an editor closed with, until a save of it is in: an editor opened again meanwhile (an
+    /// iPad window crossing between its layouts makes a new one) shows it, not the older body.
+    @ObservationIgnored var notesLeft: [String: String] = [:]
+    /// Notes deleted here: nothing saves them again, and an editor open on one closes.
+    var notesDeleted: Set<String> = []
     var macSettings: MacSettings?
 
     // MARK: Requests and replies (request ids are per connection)

@@ -145,7 +145,7 @@ struct SettingsHeader: View {
         let plain = SettingsGlance.unencrypted(glances)
         Group {
             if demo {
-                Label("Sample threads, on this iPhone", systemImage: "play.circle.fill")
+                Label("Sample threads, on this \(ThisDevice.noun)", systemImage: "play.circle.fill")
                     .foregroundStyle(Trek.plan)
             } else if plain == 0 {
                 Label("Encrypted and pinned", systemImage: "lock.fill")
@@ -284,7 +284,7 @@ struct StorageView: View {
                     SettingsLabel(title: "Files", subtitle: "PDFs, videos and pictures opened from notes and threads", symbol: "doc")
                 }
             } header: {
-                Text("Kept on this iPhone")
+                Text("Kept on this \(ThisDevice.noun)")
             } footer: {
                 Text("Copies only: your threads and notes stay on your machines, and come back from them the next time you open one. Files are kept up to \(ByteCountFormatter.string(fromByteCount: NoteFileStore.defaultLimit, countStyle: .memory)), the least recently opened going first.")
                     .font(.ui(.footnote))
