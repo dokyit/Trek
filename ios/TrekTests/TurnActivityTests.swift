@@ -44,7 +44,7 @@ struct TurnActivityPickTests {
         #expect(state?.title == "asking")
         #expect(state?.line == "Which CI?")
         #expect(state?.requestID == nil, "a question is answered in the app")
-        #expect(state?.others == "1 at work")
+        #expect(state?.others == "+1 thread")
     }
 
     @Test func theTurnStartedLastIsShownWithoutItsBackticks() throws {
@@ -54,7 +54,7 @@ struct TurnActivityPickTests {
         #expect(state.title == "last")
         #expect(state.line == "Reading store.rs")
         #expect(state.since == Date(timeIntervalSince1970: Double(nowMs - 1000) / 1000))
-        #expect(state.others == "1 more at work")
+        #expect(state.others == "+1 thread")
         #expect(state.hostID == "h" && state.bareID == "last" && state.threadID == "h:last")
         #expect(state.link?.absoluteString == "trek://open?thread=last&host=h")
     }
@@ -90,7 +90,7 @@ struct TurnActivityPickTests {
                           server])
         #expect(state?.title == "a", "the newest request")
         #expect(state?.waitingOnYou == 2)
-        #expect(state?.others == "1 more waiting on you · 1 at work · 1 in the background")
+        #expect(state?.others == "1 more needs you · +2")
     }
 
     @Test func longWordsAreClippedToFitWhatTheCardMayCarry() {
@@ -107,6 +107,37 @@ struct TurnActivityPickTests {
         #expect(end.kind == .finished)
         #expect(end.requestID == nil && end.warning == nil)
         #expect(end.others.isEmpty)
+    }
+
+    @Test func theMacsPlainWordsAndPlanAreShown() throws {
+        var t = thread("a", .working, since: nowMs, activity: "cd /Users/me/x && cargo test")
+        t.step = "Running the Rust tests"
+        t.stepProgress = StepProgress(done: 2, total: 5)
+        let state = try #require(pick([t]))
+        #expect(state.line == "Running the Rust tests")
+        #expect(state.stepsLine == "Step 3 of 5")
+        #expect(state.fraction == 0.4)
+        #expect(state.others.isEmpty)
+    }
+
+    @Test func anOlderMacsLineLosesItsFoldersAndCd() throws {
+        let state = try #require(pick([thread("a", .working, since: nowMs,
+            activity: #"cd "/Users/tobias/Library/Application Support/dev.trek.Trek/worktrees/Trek/x" && cargo test"#)]))
+        #expect(state.line == "cargo test")
+        #expect(StepWords.tidy("Edit /Users/tobias/Developer/Trek/ios/Trek/Phone/PhoneHost.swift") == "Edit PhoneHost.swift")
+        #expect(StepWords.tidy("Read ~/notes/today.md and src/a.rs") == "Read today.md and src/a.rs")
+        #expect(StepWords.tidy("Fetch https://docs.rs/serde/latest") == "Fetch https://docs.rs/serde/latest", "a link stays whole")
+        #expect(StepWords.tidy("Run cd /tmp && rm x?") == "Run rm x?")
+        #expect(pick([thread("b", .working, since: nowMs)])?.line == "Thinking")
+    }
+
+    @Test func aFailedTurnEndsTheCardWithWhatBroke() throws {
+        let working = try #require(pick([thread("a", .working, since: nowMs)]))
+        let failed = thread("a", .failed, needs: Needs(kind: .failed, text: "error in /Users/me/proj/src/main.rs"))
+        let end = TurnActivityPick.finished(working, thread: failed, now: now)
+        #expect(end.kind == .failed)
+        #expect(end.line == "error in main.rs")
+        #expect(TurnActivityPick.finished(working, thread: thread("a"), now: now).kind == .finished)
     }
 
     @Test func aStampAloneDoesntChangeHowItLooks() throws {

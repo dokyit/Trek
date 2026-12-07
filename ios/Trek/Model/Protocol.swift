@@ -290,6 +290,11 @@ nonisolated struct ThreadSummary: Codable, Identifiable, Hashable {
     /// `needs` is an approval of its own: the request, to answer it from outside the thread (the
     /// Live Activity). Nil from older Macs, and for anything else it may need.
     var ask: RowAsk? = nil
+    /// `activity` in plain words for a glance ("Running the iOS tests"): never a command or a
+    /// folder. The Live Activity shows it. Nil from older Macs.
+    var step: String? = nil
+    /// How far through its plan a working thread is, when its agent keeps one.
+    var stepProgress: StepProgress? = nil
     /// Its last turn was cut off when Trek closed on the Mac, and that isn't dealt with yet
     /// (`resumeInterrupted`). Nil from older Macs.
     var cutShort: CutShort? = nil
@@ -302,6 +307,11 @@ nonisolated struct ThreadSummary: Codable, Identifiable, Hashable {
 }
 
 /// The approval behind a row's `needs`.
+nonisolated struct StepProgress: Codable, Hashable {
+    var done: Int
+    var total: Int
+}
+
 nonisolated struct RowAsk: Codable, Hashable {
     var requestId: String
     /// All of the command or file it asks about, so it can be judged before it's answered.

@@ -1322,6 +1322,14 @@ pub struct ThreadSummary {
     /// What a working thread is doing now ("Editing src/auth.rs").
     #[serde(default)]
     pub activity: Option<String>,
+    /// The same in plain words for a glance ("Running the trek-remote tests", "Editing
+    /// auth.rs", "Waiting for CI"): never a command or a folder. Between calls, the agent's
+    /// latest reasoning headline or "Thinking". The iPhone's Live Activity shows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<String>,
+    /// How far through its plan a working thread is, when its agent keeps one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step_progress: Option<StepProgress>,
     /// When the current turn started (ms).
     #[serde(default)]
     pub working_since: Option<i64>,
@@ -1418,6 +1426,13 @@ pub struct ThreadSummary {
     /// answer takes. `needs` says so in words too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub secret: Option<SecretAsk>,
+}
+
+/// Steps of a plan done, of all of them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StepProgress {
+    pub done: u32,
+    pub total: u32,
 }
 
 /// A context window's use.
