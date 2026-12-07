@@ -1677,6 +1677,39 @@ silence: when the recognizer closes a round it gets a fresh request and keeps th
 Only ✓, ✕, backgrounding (which keeps the words) or an error — shown as a toast — ends it. It works
 with no Mac connected at all.
 
+### Siri, Shortcuts and Spotlight
+
+App Intents in the app itself (`ios/Trek/Intents/`: `Intents.swift` the intents and App
+Shortcuts, `Voice.swift` what they find and say, `Entities.swift` projects and threads). Each is
+a spoken phrase with the app's name, a Shortcuts action, a Spotlight result and an Action button
+choice:
+
+| Intent | Says | Gives back to Shortcuts |
+|---|---|---|
+| What Needs Me | The threads waiting on you, newest first, three read out ("And 2 more") | The threads |
+| Is My Agent Done | The latest thread (or one picked): still working and what it's doing, waiting on you, or finished and how much it changed | The thread (`done`, `needsYou`, `status`) |
+| Allow Waiting Request | Reads the request back ("Claude Code in “Migrate the schema” asks: Run ./migrate. Allow it?") and allows it on a yes | — |
+| Deny Waiting Request | Denies it | — |
+| Start a Thread | Asks which project and what to do; starts it with the machine's default agent, model and effort, in a worktree when the project is a repository (as the New thread sheet) | — |
+
+Allow and Deny answer an approval the machine sent with its row (`ask`, as the Live Activity's
+buttons do); with several waiting, voice asks which. A sub-agent's approval, a question or a plan
+is named and left to the app. Every intent asks a locked phone to unlock first
+(`requiresAuthentication`): threads are private, and an Allow runs a command on a computer.
+
+iOS starts the app in the background for one when it isn't running: `Voice.current()` starts its
+machines, then `reach` waits for each to connect and list its threads, for at most 10 s; whatever
+answered is used and the rest is named in what's said (ios/docs/never-hangs.md). The sharing
+question asked before a first message is never raised behind a voice: Start a Thread says to open
+Trek once instead. Project names are kept from each machine's last list (`VoiceCatalog`), so a
+project can be named before its machine has connected, and voice relearns them when they change
+(`updateAppShortcutParameters`). No Siri entitlement is needed for App Intents.
+
+App Intent text (titles, descriptions, prompts, phrases, short titles) never names a product of
+the phone's maker: App Store processing refuses it (ITMS-90626). `ios/scripts/intent-words.py`
+reads the text the build extracted (`Metadata.appintents`) and `testflight.sh` runs it on every
+archive; spoken answers use the machine's own name ("Studio") instead.
+
 ### Finding the Mac (phone side)
 
 Where the phone was paired doesn't matter: it looks for the Mac afresh wherever it is

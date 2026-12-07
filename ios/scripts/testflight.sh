@@ -73,6 +73,12 @@ xcodebuild archive -project Trek.xcodeproj -scheme Trek -configuration Release \
   -destination 'generic/platform=iOS' -archivePath "$ARCHIVE" \
   -xcconfig AppStore.xcconfig PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE" $SIGNING -quiet
 APP="$ARCHIVE/Products/Applications/Trek.app"
+# The same, read from what the build extracted (titles, prompts, phrases, short titles), which is
+# what App Store processing reads: the grep above sees only one line of source at a time.
+python3 scripts/intent-words.py "$APP" || {
+  echo "testflight: App Intent text above names an Apple product; App Store processing rejects it (ITMS-90626)" >&2
+  exit 1
+}
 # What the archived app carries (its build phase may have set them): the extension must match.
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist")"
 BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist")"
