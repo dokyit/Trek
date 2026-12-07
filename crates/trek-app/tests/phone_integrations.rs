@@ -66,8 +66,10 @@ fn the_phone_makes_pauses_and_removes_a_trek_bot() {
         assert!(list.bots.is_empty());
         // Add offers every platform, Trek's own first, and New bot's roles and characters.
         assert_eq!(list.platforms.first().map(|p| p.key.as_str()), Some("trek"));
-        assert!(list.platforms.iter().any(|p| p.key == "telegram"
-            && p.credential.as_deref() == Some("Bot token from @BotFather")));
+        assert!(
+            list.platforms.iter().any(|p| p.key == "telegram"
+                && p.credential.as_deref() == Some("Bot token from @BotFather"))
+        );
         let mausbot = list.platforms.iter().find(|p| p.key == "mausbot").unwrap();
         assert!(mausbot.signs_in && mausbot.credential.is_none() && !mausbot.names_bot);
         assert_eq!(list.roles.first().map(|r| r.name.as_str()), Some("Quill"));
@@ -86,15 +88,23 @@ fn the_phone_makes_pauses_and_removes_a_trek_bot() {
         .unwrap();
         let quill = made.bots.iter().find(|b| b.name == "Quill").expect("made");
         assert_eq!(quill.platform, "trek");
-        assert_eq!(quill.detail, "Docs and notes", "the role's title, as New bot gives it");
+        assert_eq!(
+            quill.detail, "Docs and notes",
+            "the role's title, as New bot gives it"
+        );
         assert!(quill.on && quill.can_pause);
         assert_eq!(quill.state, tr::BotState::Connected);
         assert_eq!(quill.words, "On a timer");
         let id = quill.id.clone();
         let schedule = trek.read(cx, |ws, _| {
-            ws.bot(&id).and_then(|b| b.trek.as_ref()).and_then(|t| t.schedule)
+            ws.bot(&id)
+                .and_then(|b| b.trek.as_ref())
+                .and_then(|t| t.schedule)
         });
-        assert!(schedule.is_some(), "its schedule, parsed as the Mac's field parses it");
+        assert!(
+            schedule.is_some(),
+            "its schedule, parsed as the Mac's field parses it"
+        );
 
         // A schedule that isn't one is refused in the field's words.
         let bad = ask(&trek, cx, |reply| tr::HostRequest::BotHire {
@@ -167,8 +177,12 @@ fn a_bot_token_from_the_phone_is_checked_once_and_kept_only_in_the_keychain() {
         let remote = account.bots.first().expect("its bot").clone();
         assert_eq!(remote.id, fake::BOT_ID.to_string());
         assert!(!remote.added);
-        let reply_text = tr::ServerEnvelope::push(tr::ServerMessage::BotCheck(check.clone())).to_json();
-        assert!(!reply_text.contains(&token), "the reply carries no credential");
+        let reply_text =
+            tr::ServerEnvelope::push(tr::ServerMessage::BotCheck(check.clone())).to_json();
+        assert!(
+            !reply_text.contains(&token),
+            "the reply carries no credential"
+        );
 
         // Asking again by its id says the same.
         let same = ask(&trek, cx, |reply| tr::HostRequest::BotCheck {
@@ -200,7 +214,10 @@ fn a_bot_token_from_the_phone_is_checked_once_and_kept_only_in_the_keychain() {
             .expect("the Telegram bot")
             .clone();
         assert_eq!(row.name, remote.name);
-        assert_eq!(trek_core::bots::read_secret(&row.id).as_deref(), Some(token.as_str()));
+        assert_eq!(
+            trek_core::bots::read_secret(&row.id).as_deref(),
+            Some(token.as_str())
+        );
         let file = std::fs::read_to_string(trek_core::paths::data_dir().join("bots/bots.json"))
             .unwrap_or_default();
         assert!(!file.contains(&token), "not in bots.json");
@@ -223,7 +240,11 @@ fn a_bot_token_from_the_phone_is_checked_once_and_kept_only_in_the_keychain() {
         trek.update(cx, |ws, _| {
             ws.bots.missing_keys.insert(id.clone());
         });
-        let row = bots(&trek, cx).bots.into_iter().find(|b| b.id == id).unwrap();
+        let row = bots(&trek, cx)
+            .bots
+            .into_iter()
+            .find(|b| b.id == id)
+            .unwrap();
         assert_eq!(row.state, tr::BotState::NeedsKey);
         assert_eq!(row.words, "Needs its bot token from @botfather");
         let fixed = ask(&trek, cx, |reply| tr::HostRequest::BotAction {
@@ -243,11 +264,19 @@ fn a_bot_token_from_the_phone_is_checked_once_and_kept_only_in_the_keychain() {
 fn the_catalog_has_every_listed_server_with_its_categories_and_logos() {
     run(async |cx| {
         let trek = open(cx);
-        let catalog = ask(&trek, cx, |reply| tr::HostRequest::ConnectionCatalog { reply }).unwrap();
+        let catalog = ask(&trek, cx, |reply| tr::HostRequest::ConnectionCatalog {
+            reply,
+        })
+        .unwrap();
         assert_eq!(catalog.entries.len(), mcp_catalog::ENTRIES.len());
         assert!(catalog.entries.len() > 150);
         assert!(catalog.categories.iter().any(|c| c.name == "Microsoft 365"));
-        assert!(catalog.categories.iter().any(|c| c.name == "Google Workspace"));
+        assert!(
+            catalog
+                .categories
+                .iter()
+                .any(|c| c.name == "Google Workspace")
+        );
         assert_eq!(catalog.featured.first().map(String::as_str), Some("linear"));
         for e in &catalog.entries {
             assert!(
@@ -267,7 +296,11 @@ fn the_catalog_has_every_listed_server_with_its_categories_and_logos() {
         let brave = catalog.entries.iter().find(|e| e.id == "brave").unwrap();
         assert!(brave.asks.first().is_some_and(|a| a.secret && !a.optional));
         // The same logo the Mac draws, as a picture in its own colours.
-        let with_logo = catalog.entries.iter().find(|e| e.logo.is_some()).expect("a logo");
+        let with_logo = catalog
+            .entries
+            .iter()
+            .find(|e| e.logo.is_some())
+            .expect("a logo");
         let icon = ask_later(&trek, cx, |reply| tr::HostRequest::Icon {
             req: tr::IconRequest {
                 integration: Some(with_logo.id.clone()),
@@ -321,7 +354,11 @@ fn the_phone_adds_switches_and_removes_a_connection_its_key_in_the_keychain() {
         .unwrap();
         // Its key goes to the Keychain off the main thread, then it's added.
         trek.wait(cx, "brave to be added", |ws| {
-            ws.settings.tools.mcp_servers.iter().any(|s| s.name == "brave")
+            ws.settings
+                .tools
+                .mcp_servers
+                .iter()
+                .any(|s| s.name == "brave")
         })
         .await;
         let saved = trek.read(cx, |ws, _| ws.settings.tools.mcp_servers.clone());
@@ -405,7 +442,13 @@ fn rows_say_what_the_page_says_and_a_code_sign_in_shows_its_code() {
             ws.save_settings(cx);
         });
         let list = connections(&trek, cx);
-        let row = |name: &str| list.servers.iter().find(|s| s.name == name).unwrap().clone();
+        let row = |name: &str| {
+            list.servers
+                .iter()
+                .find(|s| s.name == name)
+                .unwrap()
+                .clone()
+        };
         let linear = row("linear");
         assert_eq!(linear.state, tr::ConnectionState::Connected);
         assert_eq!(linear.words, "Connected");
@@ -433,7 +476,15 @@ fn rows_say_what_the_page_says_and_a_code_sign_in_shows_its_code() {
             reply,
         })
         .unwrap();
-        assert!(after.servers.iter().find(|s| s.name == "outlook").unwrap().sign_in.is_none());
+        assert!(
+            after
+                .servers
+                .iter()
+                .find(|s| s.name == "outlook")
+                .unwrap()
+                .sign_in
+                .is_none()
+        );
 
         // A Google client from the phone: its ID in the settings, its secret in the Keychain.
         let secret = format!("phone-client-{}", "s".repeat(10));
@@ -452,7 +503,11 @@ fn rows_say_what_the_page_says_and_a_code_sign_in_shows_its_code() {
         })
         .await;
         trek.wait(cx, "gmail to be added", |ws| {
-            ws.settings.tools.mcp_servers.iter().any(|s| s.name == "gmail")
+            ws.settings
+                .tools
+                .mcp_servers
+                .iter()
+                .any(|s| s.name == "gmail")
         })
         .await;
         let kept = trek_core::settings::secrets::oauth_client_secret("google");

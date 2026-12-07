@@ -156,9 +156,7 @@ impl Workspace {
                         Status::Paused => tr::BotState::Paused,
                         Status::Working => tr::BotState::Working,
                         Status::NeedsYou => tr::BotState::NeedsYou,
-                        Status::Idle | Status::Done | Status::Scheduled => {
-                            tr::BotState::Connected
-                        }
+                        Status::Idle | Status::Done | Status::Scheduled => tr::BotState::Connected,
                     };
                     let working = self.bots.working.contains(&b.id);
                     match (state, working) {
@@ -322,7 +320,10 @@ impl Workspace {
         if secret.is_empty() && platform != Platform::Custom {
             checks(|all| all.remove(&id));
             let what = platform.credential().unwrap_or("credential");
-            let _ = reply.send(Err(bad(format!("Paste the {} first.", what.to_lowercase()))));
+            let _ = reply.send(Err(bad(format!(
+                "Paste the {} first.",
+                what.to_lowercase()
+            ))));
             return;
         }
         let task = self.bot_validate(platform, secret, endpoint, cx);
@@ -485,16 +486,8 @@ impl Workspace {
                     detail: String::new(),
                     conversation: None,
                 });
-            self.bot_add(
-                platform,
-                &secret,
-                endpoint,
-                remote,
-                &req.name,
-                model,
-                cx,
-            )
-            .map_err(bad)?;
+            self.bot_add(platform, &secret, endpoint, remote, &req.name, model, cx)
+                .map_err(bad)?;
         } else {
             for r in picked {
                 // Each bot keeps its own copy of the credential, and its platform's name.
@@ -605,9 +598,7 @@ impl Workspace {
                     (Some(McpSignIn::Failed(_)), _) => tr::ConnectionState::Error,
                     (Some(_), _) => tr::ConnectionState::SigningIn,
                     (None, Some(McpCheck::Checking(_))) => tr::ConnectionState::Checking,
-                    (None, Some(McpCheck::Works(_))) if m.enabled => {
-                        tr::ConnectionState::Connected
-                    }
+                    (None, Some(McpCheck::Works(_))) if m.enabled => tr::ConnectionState::Connected,
                     (None, Some(McpCheck::Works(_))) => tr::ConnectionState::Off,
                     (None, Some(McpCheck::NeedsSignIn(_))) if token && !m.signed_in => {
                         tr::ConnectionState::NeedsKey
@@ -712,7 +703,10 @@ impl Workspace {
                 })
                 .collect(),
             entries,
-            featured: mcp_catalog::FEATURED.iter().map(|s| s.to_string()).collect(),
+            featured: mcp_catalog::FEATURED
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
         }
     }
 
@@ -722,13 +716,8 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> tr::HostResult<tr::ConnectionsList> {
         use tr::ConnectionActionRequest as A;
-        let there = |ws: &Self, name: &str| {
-            ws.settings
-                .tools
-                .mcp_servers
-                .iter()
-                .any(|s| s.name == name)
-        };
+        let there =
+            |ws: &Self, name: &str| ws.settings.tools.mcp_servers.iter().any(|s| s.name == name);
         let gone = || tr::HostError::not_found("That connection isn't there any more.");
         match req {
             A::Add { entry_id, values } => {
@@ -740,8 +729,10 @@ impl Workspace {
                         entry.name
                     )));
                 }
-                let values: Vec<String> =
-                    values.iter().map(|v| v.expose().trim().to_string()).collect();
+                let values: Vec<String> = values
+                    .iter()
+                    .map(|v| v.expose().trim().to_string())
+                    .collect();
                 if let Some(ask) = entry
                     .asks
                     .iter()
@@ -797,10 +788,16 @@ impl Workspace {
                 let entry = mcp_catalog::by_id(&entry_id)
                     .ok_or_else(|| tr::HostError::not_found("Trek doesn't list that one."))?;
                 let Access::OwnClient { setup, .. } = entry.access else {
-                    return Err(bad(format!("{} signs in without a client of yours.", entry.name)));
+                    return Err(bad(format!(
+                        "{} signs in without a client of yours.",
+                        entry.name
+                    )));
                 };
                 if setup.vendor != vendor {
-                    return Err(bad(format!("{} signs in with a {} client.", entry.name, setup.name)));
+                    return Err(bad(format!(
+                        "{} signs in with a {} client.",
+                        entry.name, setup.name
+                    )));
                 }
                 if client_id.trim().is_empty() {
                     return Err(bad("Paste the client's ID first."));
@@ -811,7 +808,10 @@ impl Workspace {
                 if !there(self, &name) {
                     return Err(gone());
                 }
-                let values = values.iter().map(|v| v.expose().trim().to_string()).collect();
+                let values = values
+                    .iter()
+                    .map(|v| v.expose().trim().to_string())
+                    .collect();
                 self.set_listed_mcp_values(&name, values, cx)
                     .map_err(|e| bad(format!("Not saved: {e}")))?;
             }
@@ -855,13 +855,17 @@ impl Workspace {
         }
         let id = req.bot.as_ref()?;
         let Some(bot) = self.bot(id) else {
-            return Some(Err(tr::HostError::not_found("That bot isn't here any more.")));
+            return Some(Err(tr::HostError::not_found(
+                "That bot isn't here any more.",
+            )));
         };
         Some(match bot.avatar() {
             Avatar::Pal(n) => pal(n),
             Avatar::Image(path) => std::fs::read(&path)
                 .map(|bytes| {
-                    let svg = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg"));
+                    let svg = path
+                        .extension()
+                        .is_some_and(|e| e.eq_ignore_ascii_case("svg"));
                     (format!("file:{}", path.display()), bytes, svg)
                 })
                 .map_err(|_| tr::HostError::not_found("Its picture isn't there any more.")),
@@ -908,6 +912,9 @@ mod tests {
                 },
             )
         });
-        assert!(!checks(|all| all.contains_key(&id)), "a stale check is dropped");
+        assert!(
+            !checks(|all| all.contains_key(&id)),
+            "a stale check is dropped"
+        );
     }
 }

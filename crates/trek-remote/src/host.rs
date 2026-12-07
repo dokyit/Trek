@@ -23,15 +23,15 @@ use crate::protocol::{
     Transcript, TranscriptPage, TurnActionDone, TurnActionRequest, Usage, WorktreeRemoveRequest,
 };
 use crate::protocol::{
+    BotActionRequest, BotAddRequest, BotCheck, BotCheckRequest, BotHireRequest, BotsList,
+    ConnectionActionRequest, ConnectionCatalog, ConnectionsList,
+};
+use crate::protocol::{
     CardActionRequest, CloneProjectRequest, FileUpload, MachineInfo, PhoneUpdate, ServerMessage,
     UpdatePhoneRequest,
 };
 use crate::protocol::{ContextCard, Media, MediaRequest, TurnPreview, TurnPreviewRequest};
 use crate::protocol::{SideChat, SideChatRequest, UploadPart, UploadProgress};
-use crate::protocol::{
-    BotActionRequest, BotAddRequest, BotCheck, BotCheckRequest, BotHireRequest, BotsList,
-    ConnectionActionRequest, ConnectionCatalog, ConnectionsList,
-};
 use crate::protocol::{SubAgentActionRequest, SubAgentRequest, SubAgentView};
 
 pub type HostResult<T> = Result<T, HostError>;
@@ -1280,7 +1280,8 @@ impl RemoteHost for ChannelHost {
     }
 
     async fn bot_check(&self, req: BotCheckRequest) -> HostResult<BotCheck> {
-        self.call(|reply| HostRequest::BotCheck { req, reply }).await
+        self.call(|reply| HostRequest::BotCheck { req, reply })
+            .await
     }
 
     async fn bot_add(&self, req: BotAddRequest) -> HostResult<BotsList> {

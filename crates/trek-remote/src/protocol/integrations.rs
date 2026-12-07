@@ -173,14 +173,25 @@ pub struct BotsList {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum BotActionRequest {
-    Pause { bot_id: String },
-    Resume { bot_id: String },
+    Pause {
+        bot_id: String,
+    },
+    Resume {
+        bot_id: String,
+    },
     /// Forget it, its log and its credential (a Trek bot's threads stay).
-    Remove { bot_id: String },
+    Remove {
+        bot_id: String,
+    },
     /// Give it its credential again (`needs_key`), kept in the keychain.
-    SetKey { bot_id: String, secret: Secret },
+    SetKey {
+        bot_id: String,
+        secret: Secret,
+    },
     /// Make Trek the one that reads it, after something else did.
-    TakeOver { bot_id: String },
+    TakeOver {
+        bot_id: String,
+    },
 }
 
 /// `bot_check`: check a credential and list what it can import, or (with `check_id` alone) how
@@ -304,7 +315,9 @@ pub enum ConnectionStep {
     Cancel,
     SignOut,
     /// Give it a token (`set_values`); `from` makes one.
-    AddKey { from: String },
+    AddKey {
+        from: String,
+    },
 }
 
 /// A sign-in under way.
@@ -363,7 +376,9 @@ pub enum CatalogAccess {
     SignIn,
     Open,
     /// A token from the user's account (an ask carries it); `from` makes one.
-    Token { from: String },
+    Token {
+        from: String,
+    },
     /// A sign-in as an OAuth client the user makes with the vendor: its ID and secret first
     /// (`set_client`), unless the Mac has one (`has_client`).
     OwnClient {
@@ -377,7 +392,9 @@ pub enum CatalogAccess {
     /// It runs on the Mac and signs in with a code entered at the vendor's page (on the phone).
     DeviceCode,
     /// It runs as the user its vendor's command line signed in, on the Mac (`login`, once).
-    Cli { login: String },
+    Cli {
+        login: String,
+    },
 }
 
 /// Something a listed server needs before it's added.
@@ -448,12 +465,25 @@ pub enum ConnectionActionRequest {
         #[serde(default)]
         values: Vec<Secret>,
     },
-    Remove { name: String },
-    SetOn { name: String, on: bool },
-    SignIn { name: String },
-    CancelSignIn { name: String },
-    SignOut { name: String },
-    Check { name: String },
+    Remove {
+        name: String,
+    },
+    SetOn {
+        name: String,
+        on: bool,
+    },
+    SignIn {
+        name: String,
+    },
+    CancelSignIn {
+        name: String,
+    },
+    SignOut {
+        name: String,
+    },
+    Check {
+        name: String,
+    },
     /// Keep the OAuth client the user made with `vendor`, then add `entry_id` and sign in.
     SetClient {
         vendor: String,
@@ -492,7 +522,10 @@ mod tests {
         assert!(!format!("{msg:?}").contains("client-secret-value"));
         // On the wire it's the string itself.
         let json = serde_json::to_string(&ClientEnvelope { id: None, msg }).unwrap();
-        assert!(json.contains("\"client_secret\":\"client-secret-value\""), "{json}");
+        assert!(
+            json.contains("\"client_secret\":\"client-secret-value\""),
+            "{json}"
+        );
     }
 
     #[test]
@@ -551,7 +584,10 @@ mod tests {
         });
         let text = ServerEnvelope::push(check.clone()).to_json();
         assert!(text.contains(r#""type":"bot_check""#), "{text}");
-        assert_eq!(serde_json::from_str::<ServerEnvelope>(&text).unwrap().msg, check);
+        assert_eq!(
+            serde_json::from_str::<ServerEnvelope>(&text).unwrap().msg,
+            check
+        );
     }
 
     /// What the Mac sends, as `ios/TrekTests/Fixtures/integrations-wire.jsonl` has it: the
