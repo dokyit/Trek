@@ -340,6 +340,7 @@ impl Fail {
     }
 
     /// UnknownItem, ZoneNotFound, UserDeletedZone: what was asked for isn't there.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     fn missing(&self) -> bool {
         matches!(self.code, 11 | 26 | 28)
     }
