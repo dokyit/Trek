@@ -22,7 +22,7 @@ final class NotificationService: UNNotificationServiceExtension {
             return
         }
         CloudNotes.dress(content, pushed)
-        let db = CKContainer(identifier: CloudNotes.container).privateCloudDatabase
+        let db = TrekCloud.database
         db.fetch(withRecordID: CloudNotes.noteID(pushed.record)) { record, _ in
             if let record {
                 CloudNotes.fill(content,

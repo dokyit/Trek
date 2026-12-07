@@ -10,21 +10,17 @@ import UserNotifications
 /// (TrekNotify) decrypts into the alert. It then writes a `TrekAck`, which tells the Mac the note
 /// arrived. Shared by the app and the extension.
 nonisolated enum CloudNotes {
-    static let container = "iCloud.dev.trek.Trek"
+    static let container = TrekCloud.containerID
     static let zoneName = "TrekNotes"
     static let noteType = "TrekNote"
     static let ackType = "TrekAck"
     static let subscriptionID = "trek-notes"
     static let category = "TREK_NOTE"
 
-    static var zone: CKRecordZone.ID { CKRecordZone.ID(zoneName: zoneName, ownerName: CKCurrentUserDefaultName) }
+    static var zone: CKRecordZone.ID { TrekCloud.zoneID(zoneName) }
 
-    /// Whether this build may use iCloud: only one signed with the iCloud entitlement
-    /// (ios/scripts/testflight.sh sets `TrekCloudPush`). CloudKit stops an app that asks for a
-    /// container it isn't entitled to, so nothing touches it without this.
-    static var enabled: Bool {
-        (Bundle.main.object(forInfoDictionaryKey: "TrekCloudPush") as? String) == "YES"
-    }
+    /// Whether this build may use iCloud (`TrekCloud.enabled`).
+    static var enabled: Bool { TrekCloud.enabled }
 
     /// What the push itself says about its note, before the record is read.
     struct Pushed: Equatable {
@@ -40,6 +36,7 @@ nonisolated enum CloudNotes {
     static func pushed(_ userInfo: [AnyHashable: Any]) -> Pushed? {
         guard let ck = userInfo["ck"] as? [String: Any],
               let qry = ck["qry"] as? [String: Any],
+              // Another zone's subscription (the phone's threads, later) isn't a note.
               (qry["sid"] as? String).map({ $0 == subscriptionID }) ?? true,
               let rid = qry["rid"] as? String, !rid.isEmpty else { return nil }
         let fields = qry["af"] as? [String: Any] ?? [:]

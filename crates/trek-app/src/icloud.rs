@@ -24,6 +24,9 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Duration;
 
+/// The container is Trek's, not the notes': other zones go beside `TrekNotes` in the same private
+/// database (docs/PHONE_STANDALONE.md plans `PhoneThreads`), through the same entitlement and the
+/// zone-taking helpers in `ck` (`zone_id`, `record_id`, `make_zone`).
 pub const CONTAINER: &str = "iCloud.dev.trek.Trek";
 /// The zone the notes go in: the phone's subscription watches it alone.
 pub const ZONE: &str = "TrekNotes";
@@ -410,22 +413,23 @@ mod ck {
         }
     }
 
-    fn zone_id() -> Retained<CKRecordZoneID> {
+    /// A zone of the user's private database in Trek's container.
+    fn zone_id(zone: &str) -> Retained<CKRecordZoneID> {
         unsafe {
             CKRecordZoneID::initWithZoneName_ownerName(
                 CKRecordZoneID::alloc(),
-                &NSString::from_str(ZONE),
+                &NSString::from_str(zone),
                 CKCurrentUserDefaultName,
             )
         }
     }
 
-    fn record_id(name: &str) -> Retained<CKRecordID> {
+    fn record_id(zone: &str, name: &str) -> Retained<CKRecordID> {
         unsafe {
             CKRecordID::initWithRecordName_zoneID(
                 CKRecordID::alloc(),
                 &NSString::from_str(name),
-                &zone_id(),
+                &zone_id(zone),
             )
         }
     }
@@ -537,7 +541,7 @@ mod ck {
             CKRecord::initWithRecordType_recordID(
                 CKRecord::alloc(),
                 &NSString::from_str(NOTE_TYPE),
-                &record_id(&note.name),
+                &record_id(ZONE, &note.name),
             )
         };
         set(&record, "kind", note.kind);
@@ -564,8 +568,9 @@ mod ck {
         rx
     }
 
-    fn make_zone() -> oneshot::Receiver<Result<(), Fail>> {
-        let zone = unsafe { CKRecordZone::initWithZoneID(CKRecordZone::alloc(), &zone_id()) };
+    /// Make a zone (saving one that exists already is fine).
+    fn make_zone(zone: &str) -> oneshot::Receiver<Result<(), Fail>> {
+        let zone = unsafe { CKRecordZone::initWithZoneID(CKRecordZone::alloc(), &zone_id(zone)) };
         let (send, rx) = answer::<Result<(), Fail>>();
         let block = RcBlock::new(move |_z: *mut CKRecordZone, e: *mut NSError| {
             send(match unsafe { e.as_ref() } {
@@ -587,7 +592,7 @@ mod ck {
         }
         match wait(save_once(note)).await {
             Err(e) if matches!(e.code, 26 | 28) => {
-                wait(make_zone()).await?;
+                wait(make_zone(ZONE)).await?;
                 wait(save_once(note)).await
             }
             other => other,
@@ -608,8 +613,10 @@ mod ck {
                 })
             });
             unsafe {
-                database()
-                    .fetchRecordWithID_completionHandler(&record_id(&super::ack_name(name)), &block)
+                database().fetchRecordWithID_completionHandler(
+                    &record_id(ZONE, &super::ack_name(name)),
+                    &block,
+                )
             };
             rx
         };
@@ -629,7 +636,9 @@ mod ck {
                     None => Ok(()),
                 })
             });
-            unsafe { database().deleteRecordWithID_completionHandler(&record_id(name), &block) };
+            unsafe {
+                database().deleteRecordWithID_completionHandler(&record_id(ZONE, name), &block)
+            };
             rx
         };
         if let Err(e) = wait(rx).await

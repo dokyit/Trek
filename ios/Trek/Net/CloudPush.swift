@@ -55,7 +55,7 @@ final class CloudPush {
         guard !busy else { return }
         busy = true
         defer { busy = false }
-        let container = CKContainer(identifier: CloudNotes.container)
+        let container = TrekCloud.container
         guard (try? await container.accountStatus()) == .available else { state = .noAccount; return }
         let center = UNUserNotificationCenter.current()
         var settings = await center.notificationSettings()
@@ -68,10 +68,8 @@ final class CloudPush {
             return
         }
         UIApplication.shared.registerForRemoteNotifications()
-        let db = container.privateCloudDatabase
         do {
-            _ = try await db.modifyRecordZones(saving: [CKRecordZone(zoneID: CloudNotes.zone)], deleting: [])
-            _ = try await db.modifySubscriptions(saving: [CloudNotes.subscription()], deleting: [])
+            try await TrekCloud.prepare(zone: CloudNotes.zoneName, subscriptions: [CloudNotes.subscription()])
             state = .on
         } catch {
             state = .failed(error.localizedDescription)
