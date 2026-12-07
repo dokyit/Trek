@@ -64,7 +64,7 @@ for (const id of bundles) {
     type: 'bundleIds',
     attributes: { identifier: id, name: `Trek ${id.split('.').pop()}`, platform: 'IOS' },
   })).data;
-  const caps = new Set((await api('GET', `/v1/bundleIds/${bundle.id}/bundleIdCapabilities?limit=50`)).data.map((c) => c.attributes.capabilityType));
+  const caps = new Set((await api('GET', `/v1/bundleIds/${bundle.id}/bundleIdCapabilities`)).data.map((c) => c.attributes.capabilityType));
   for (const [type, settings] of needs(id)) {
     if (caps.has(type)) continue;
     await api('POST', '/v1/bundleIdCapabilities', {
@@ -75,9 +75,17 @@ for (const id of bundles) {
     console.error(`asc-profiles: turned on ${type} for ${id}${type === 'ICLOUD' ? '; assign iCloud.dev.trek.Trek to it on developer.apple.com' : ''}`);
   }
   const name = `Trek App Store ${id}`;
-  // A profile the App ID's changes invalidated can't be used, and its name would clash.
+  // What the profile must grant (its plist is readable inside the signed blob). One made before a
+  // capability was turned on can still be listed as active without it.
+  const grants = (p) => {
+    const text = Buffer.from(p.attributes.profileContent, 'base64').toString('latin1');
+    return needs(id).every(([type]) => type === 'ICLOUD'
+      ? text.includes('com.apple.developer.icloud-container-identifiers') && text.includes('iCloud.dev.trek.Trek')
+      : text.includes('aps-environment'));
+  };
+  // A profile that's invalid or lacks a capability can't be used, and its name would clash.
   for (const p of (await api('GET', `/v1/profiles?filter[name]=${encodeURIComponent(name)}&limit=10`)).data) {
-    if (p.attributes.profileState !== 'ACTIVE') await api('DELETE', `/v1/profiles/${p.id}`);
+    if (p.attributes.profileState !== 'ACTIVE' || !grants(p)) await api('DELETE', `/v1/profiles/${p.id}`);
   }
   const existing = (await api('GET', `/v1/profiles?filter[name]=${encodeURIComponent(name)}&filter[profileState]=ACTIVE&include=certificates&limit=10`));
   let profile = existing.data.find((p) => p.relationships.certificates.data.some((c) => certs.some((d) => d.id === c.id)));
@@ -89,6 +97,11 @@ for (const id of bundles) {
       certificates: { data: certs.map((c) => ({ type: 'certificates', id: c.id })) },
     },
   })).data;
+  // An older one of the same name left installed would compete with it in the export.
+  for (const f of fs.readdirSync(dir).filter((f) => f.endsWith('.mobileprovision') && f !== `${profile.attributes.uuid}.mobileprovision`)) {
+    const text = fs.readFileSync(path.join(dir, f)).toString('latin1');
+    if (text.includes(`<string>${name}</string>`)) fs.rmSync(path.join(dir, f));
+  }
   fs.writeFileSync(path.join(dir, `${profile.attributes.uuid}.mobileprovision`), Buffer.from(profile.attributes.profileContent, 'base64'));
   console.log(`${id}=${name}`);
 }

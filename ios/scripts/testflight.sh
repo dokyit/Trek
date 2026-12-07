@@ -125,7 +125,9 @@ if [ $# -gt 0 ]; then
   [ "${NOTIFY:-1}" = 1 ] && IDS="$IDS $BUNDLE.Notify"
   export TREK_ASC_KEY_ID TREK_ASC_ISSUER_ID TREK_ASC_KEY_PATH
   # shellcheck disable=SC2086 # IDS is a list of bundle ids
-  PROFILES="$(node scripts/asc-profiles.mjs $IDS | sed 's|^\(.*\)=\(.*\)$|    <key>\1</key><string>\2</string>|')"
+  # Its own step: in a pipe, a failure here wouldn't stop the script.
+  PROFILES="$(node scripts/asc-profiles.mjs $IDS)"
+  PROFILES="$(printf '%s\n' "$PROFILES" | sed 's|^\(.*\)=\(.*\)$|    <key>\1</key><string>\2</string>|')"
   SIGNING_OPTIONS="  <key>signingStyle</key><string>manual</string>
   <key>signingCertificate</key><string>Apple Distribution</string>
   <key>provisioningProfiles</key><dict>
