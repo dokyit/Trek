@@ -122,7 +122,7 @@ struct PairingView: View {
 }
 
 extension PairingView {
-    static let plainWarning = "Without a fingerprint this iPhone can't check that it's really talking to your Mac, and everything you send and see, approvals included, crosses the network unencrypted. Only continue for an older Trek on a network you trust."
+    static let plainWarning = "Without a fingerprint this \(ThisDevice.noun) can't check that it's really talking to your Mac, and everything you send and see, approvals included, crosses the network unencrypted. Only continue for an older Trek on a network you trust."
 }
 
 /// The address, pairing code and fingerprint a Mac shows beside its QR code, for a phone that

@@ -49,7 +49,7 @@ struct TrekApp: App {
                     if let which = Launch.demoOffline {
                         try? await Task.sleep(for: .seconds(0.6))
                         if let link = model.links.first(where: { $0.id == which || $0.name == which }) {
-                            link.connectionDetail = "This Wi-Fi may not let devices see each other. Tailscale didn't answer either: is it on, on this iPhone and on the Mac?"
+                            link.connectionDetail = "This Wi-Fi may not let devices see each other. Tailscale didn't answer either: is it on, on this \(ThisDevice.noun) and on the Mac?"
                             link.connection = .offline("")
                         }
                     }
@@ -60,7 +60,7 @@ struct TrekApp: App {
                         if let link = model.links.first {
                             switch how {
                             case "identity": link.connection = .identityChanged(expected: "B138-0087", seen: "7F21-C4D0")
-                            case "refused": link.connection = .unauthorized("This Mac no longer knows this iPhone. Pair again to carry on.")
+                            case "refused": link.connection = .unauthorized("This Mac no longer knows this \(ThisDevice.noun). Pair again to carry on.")
                             case "connecting":
                                 link.connectionDetail = "Looking for \(link.name) on this Wi-Fi…"
                                 link.connection = .connecting
@@ -319,6 +319,7 @@ struct MainView: View {
     @State private var notesPath: [String] = []
     @State private var searchPath: [String] = []
     @State private var showNew = false
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     /// No "New thread" while the Mac can't be trusted or has refused this iPhone.
     private var canStartThreads: Bool {
@@ -348,10 +349,14 @@ struct MainView: View {
             }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
+        // An iPad: the tabs at the top, and a sidebar of them when the window is wide enough.
+        .tabViewStyle(.sidebarAdaptable)
         // The accessory stays on every tab. Shown on Threads alone, it left the bar to shrink to
         // its tabs on the others, and the bar resizing under the moving selection sent the
         // selection through Search on its way from Threads to Settings.
-        .modifier(NewThreadAccessoryModifier(enabled: !inside && canStartThreads) {
+        // Regular width (an iPad) has the sidebar's compose button instead: the pill spans the
+        // window there, over the open thread's composer.
+        .modifier(NewThreadAccessoryModifier(enabled: !inside && canStartThreads && sizeClass != .regular) {
             NewThreadAccessory(working: model.workingCount, needsYou: model.needsYouCount) { showNew = true }
         })
         .sheet(isPresented: $showNew) {

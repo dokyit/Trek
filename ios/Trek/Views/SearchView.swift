@@ -71,6 +71,7 @@ struct SearchView: View {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .fadesUnderBottomBars()
+            .readableMargins()
             .background(Trek.background)
             .overlay {
                 if results.isEmpty, !searching {

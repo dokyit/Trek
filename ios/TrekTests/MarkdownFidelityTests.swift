@@ -453,7 +453,7 @@ struct ThreadLinkTests {
         model.openRequest = nil
         #expect(model.open(link: URL(string: "trek://thread/t-3")!))
         #expect(model.openRequest == nil)
-        #expect(model.toast?.text == "That thread isn't on this iPhone's list")
+        #expect(model.toast?.text == "That thread isn't on this \(ThisDevice.noun)'s list")
         #expect(!model.open(link: URL(string: "trek://pair?host=1.2.3.4:7420&code=K7Q2-9XMV")!), "a pairing link is someone else's to read")
     }
 

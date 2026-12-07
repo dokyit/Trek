@@ -529,9 +529,9 @@ final class AppModel {
                 "That Mac's certificate doesn't match the pairing code. Nothing was sent to it. Show a new code on your Mac and try again."
             }
         case .offline(let why) where why == TrekClient.unreachable:
-            "Couldn't reach that Mac. Check the address, and that this iPhone is on the same network or tailnet."
+            "Couldn't reach that Mac. Check the address, and that this \(ThisDevice.noun) is on the same network or tailnet."
         case .offline(let why) where why == TrekClient.tailnetUnreachable:
-            "Couldn't reach that Mac over Tailscale. Install Tailscale on this iPhone, sign in with the account your Mac uses and turn it on, or pair on the Mac's Wi-Fi instead: Trek on your Mac then gives this iPhone its tailnet address too."
+            "Couldn't reach that Mac over Tailscale. Install Tailscale on this \(ThisDevice.noun), sign in with the account your Mac uses and turn it on, or pair on the Mac's Wi-Fi instead: Trek on your Mac then gives this \(ThisDevice.noun) its tailnet address too."
         case .offline(let why): why
         default: nil
         }

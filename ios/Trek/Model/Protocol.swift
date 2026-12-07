@@ -996,7 +996,7 @@ nonisolated extension ServerMessage {
         nonisolated struct Head: Decodable { var re: String? }
         guard let re = (try? decoder.decode(Head.self, from: data))?.re else { return nil }
         return .error(re: re, code: .unreadable,
-                      message: "This iPhone couldn't read the answer. Update Trek on this iPhone and on your computer.")
+                      message: "This \(ThisDevice.noun) couldn't read the answer. Update Trek on this \(ThisDevice.noun) and on your computer.")
     }
 }
 

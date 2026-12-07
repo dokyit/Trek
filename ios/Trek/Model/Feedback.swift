@@ -112,7 +112,7 @@ struct Feedback: Equatable {
         var out = "Trek feedback: \(kind.label)\n\n\(trimmedMessage)\n"
         if !trimmedEmail.isEmpty { out += "\nReply to: \(trimmedEmail)\n" }
         if let d = diagnostics {
-            out += "\nTrek \(d.appVersion) for iPhone\n\(d.os) \(d.osVersion), \(d.arch)\n"
+            out += "\nTrek \(d.appVersion) for \(ThisDevice.noun)\n\(d.os) \(d.osVersion), \(d.arch)\n"
         } else {
             out += "\nNo diagnostics.\n"
         }
@@ -125,7 +125,7 @@ struct Feedback: Equatable {
         let title = String(trimmedMessage.split(separator: "\n").first ?? "").prefix(80)
         var body = "\(trimmedMessage)\n"
         if let d = diagnostics {
-            body += "\n**Trek** \(d.appVersion) for iPhone · \(d.os) \(d.osVersion), \(d.arch)\n"
+            body += "\n**Trek** \(d.appVersion) for \(ThisDevice.noun) · \(d.os) \(d.osVersion), \(d.arch)\n"
         }
         var items = [URLQueryItem(name: "title", value: String(title)), URLQueryItem(name: "body", value: body)]
         switch kind {

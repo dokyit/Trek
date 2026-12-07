@@ -549,7 +549,7 @@ final class TranscriptController: UIViewController, UICollectionViewDataSource, 
         // The row says when it grows or shrinks by itself (the working footer's sub-agents card
         // coming in, a card's state moving on): measured again, so it never draws over the rows
         // around it or under the composer.
-        let content = row.padding(.horizontal, 20)
+        let content = row.readableWidth().padding(.horizontal, 20)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { [weak cell] h in cell?.contentHeight(h) }
             .id(row.id)
         let view = environment.map { AnyView($0.apply(content)) } ?? AnyView(content)

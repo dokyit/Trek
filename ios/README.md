@@ -1,10 +1,14 @@
-# Trek for iPhone
+# Trek for iPhone and iPad
 
 The companion app for Trek on the Mac: see every thread and its status, read transcripts, answer
 approvals, questions and plans, steer or queue follow-ups, stop a turn and start new threads while
 the agents keep running on your Mac. Design and wire protocol: [`docs/MOBILE.md`](../docs/MOBILE.md).
 
 SwiftUI, iOS 26 (Liquid Glass), bundle id `dev.trek.TrekMobile`, no third-party dependencies.
+iPhone and iPad: in regular width (an iPad) Threads and Notes are a sidebar with the open thread or
+note beside it, and the tabs sit at the top; compact width (an iPhone, or a narrow iPad window) is
+the list and a pushed screen. App Store readiness, review notes and metadata:
+[`docs/APP_STORE.md`](docs/APP_STORE.md).
 
 ## Build and run
 
@@ -180,7 +184,9 @@ paths:
   keyboards. Collected data: the feedback form alone (message, optional email, versions), to
   PostHog. A new use of a required-reason API needs its reason there, checked against
   [Apple's list](https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api).
-  The TrekActivity extension uses none of those APIs and sends nothing, so it has no manifest.
+  The size of a file the user picked to send is read too (`3B52.1`). The TrekActivity extension
+  uses none of those APIs and sends nothing; its own manifest (`TrekActivity/PrivacyInfo.xcprivacy`)
+  says so, as App Store Connect expects of every bundle.
 - **Privacy policy:** Settings and the sheet link to <https://trekdesktop.com/privacy/>.
 - **Export compliance:** `ITSAppUsesNonExemptEncryption` is false in `Trek-Info.plist`: the app's
   only encryption is the system's (TLS, the Keychain); CryptoKit is used for SHA-256 hashes alone.
@@ -258,11 +264,10 @@ limitation in `docs/MOBILE.md`); scanning pins the whole thing. See `docs/MOBILE
   usbmuxd as Finder's installs do, and `devicectl` is only the fallback (and still what reaches a
   phone paired over Wi-Fi only). `trek-mcp phone-device` also lists apps, copies files to and from
   the phone, and switches AssistiveTouch; Trek's iPhone tool uses the same path for agents.
-- **TestFlight (keeps a build 90 days, updates over the air):** needs the paid Apple Developer
-  Program on the Apple ID in Xcode. Once enrolled:
-  1. Xcode › Settings › Accounts: select your Apple ID so Xcode picks up the paid team.
-  2. App Store Connect › My Apps › + › New App: platform iOS, any free name (e.g. "Trek Agents"),
-     bundle id `dev.trek.TrekMobile` (register it when asked), SKU anything.
-  3. `ios/scripts/testflight.sh` archives, signs and uploads a build (numbered by date and time).
-  4. In App Store Connect › TestFlight, add yourself as an internal tester; install the TestFlight
-     app on the iPhone and accept the invite. Later builds arrive there.
+- **TestFlight and the App Store:** needs the paid Apple Developer Program. `ios/scripts/testflight.sh`
+  archives the app with its Live Activity, signs and uploads it, with an App Store Connect API key
+  (`TEAM`, `TREK_ASC_KEY_ID`, `TREK_ASC_ISSUER_ID`, `TREK_ASC_KEY_PATH`) or the Apple Account in
+  Xcode; `UPLOAD=0` signs an `.ipa` without uploading. The one-time steps on the web (agreements,
+  bundle ids, the app record, the key) are in [`docs/APP_STORE.md`](docs/APP_STORE.md).
+  `ios/scripts/appstore-screenshots.sh` captures the store screenshots (iPhone 6.9", iPad 13")
+  from the demo into `ios/screenshots/appstore/`.

@@ -242,7 +242,7 @@ struct SharingWordsTests {
 
     @Test func dictationThatLeavesThePhoneIsSaid() {
         let words = SharingWords(.of(claude), machine: "Studio", dictationOnDevice: false)
-        #expect(words.dictation == "Dictation in your language isn't done on this iPhone: Apple turns your speech into text.")
+        #expect(words.dictation == "Dictation in your language isn't done on this \(ThisDevice.noun): Apple turns your speech into text.")
     }
 
     @Test func thePolicyIsTheWebsites() {

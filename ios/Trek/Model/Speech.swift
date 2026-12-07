@@ -134,7 +134,7 @@ nonisolated private final class RequestBox: @unchecked Sendable {
         guard let recognizer = SFSpeechRecognizer(locale: .current) else {
             let language = Locale.current.language.languageCode
                 .flatMap { Locale.current.localizedString(forLanguageCode: $0.identifier) } ?? "your language"
-            return fail("Speech recognition isn't available for \(language) on this iPhone.")
+            return fail("Speech recognition isn't available for \(language) on this \(ThisDevice.noun).")
         }
         guard recognizer.isAvailable else {
             return fail("Speech recognition isn't available right now. Try again in a moment.")

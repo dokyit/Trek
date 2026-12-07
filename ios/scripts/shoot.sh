@@ -1,7 +1,7 @@
 #!/bin/sh
 # Build Trek for the simulator, then launch it in demo mode and screenshot one screen.
 #   ios/scripts/shoot.sh <out.png> [launch args…]     e.g. shoot.sh /tmp/a.png -TrekOpen t-flaky
-# Env: SIM (default "iPhone 18 Pro"), DD (derived data, default /tmp/trek-ios-dd), BUILD=0 to skip the build, WAIT seconds before the shot (default 3),
+# Env: SIM (a name or a UDID; default "iPhone 18 Pro"), DD (derived data, default /tmp/trek-ios-dd), BUILD=0 to skip the build, WAIT seconds before the shot (default 3),
 #      DEMO=0 to start unpaired (the pairing screen) instead of in demo mode, DEMO=live to launch as
 #      is (keeping a paired Mac).
 set -eu
@@ -10,7 +10,12 @@ SIM="${SIM:-iPhone 18 Pro}"
 OUT="$1"; shift
 DD="${DD:-/tmp/trek-ios-dd}"
 if [ "${BUILD:-1}" = 1 ]; then
-  xcodebuild -project Trek.xcodeproj -scheme Trek -destination "platform=iOS Simulator,name=$SIM" \
+  # A UDID names one simulator; a name may stand for one per installed iOS version.
+  case "$SIM" in
+    ????????-????-????-????-????????????) DEST="platform=iOS Simulator,id=$SIM" ;;
+    *) DEST="platform=iOS Simulator,name=$SIM" ;;
+  esac
+  xcodebuild -project Trek.xcodeproj -scheme Trek -destination "$DEST" \
     -derivedDataPath "$DD" build -quiet
 fi
 xcrun simctl boot "$SIM" 2>/dev/null || true

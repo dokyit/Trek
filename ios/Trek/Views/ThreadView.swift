@@ -168,6 +168,8 @@ private struct ThreadScreen: View {
     /// The side chat beside this thread, asked for (`/side`, the menu): its sheet is up.
     @State private var sideChat: SideChatAsk?
     @Environment(AppModel.self) private var model
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.leaveDetail) private var leaveDetail
     /// The thread's composer, kept by the model: leaving this screen doesn't lose what's in it.
     let composer: ComposerState
     @State private var renaming = false
@@ -220,6 +222,7 @@ private struct ThreadScreen: View {
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 6)
+                    .readableWidth(extra: 40)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { stripHeight = $0 }
                 }
             }
@@ -229,13 +232,14 @@ private struct ThreadScreen: View {
                              // A side chat has none of its own.
                              offersSide: side == nil && model.serves(.sideChat, on: threadID),
                              openSide: { sideChat = $0 })
+                    .readableWidth(extra: 40)
             }
             // Between the title bar and the keyboard (or the screen's foot): what the requests
             // over the composer may take, the strip under the title kept clear.
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room = $0 }
             // Not in the Mac's list any more (deleted or archived there): nothing here can be sent.
             .overlay {
-                if gone { MissingThread(machine: model.link(for: threadID)?.name) { dismiss() } }
+                if gone { MissingThread(machine: model.link(for: threadID)?.name) { leave() } }
             }
             .task(id: t == nil) {
                 guard side == nil, t == nil else {
@@ -256,7 +260,8 @@ private struct ThreadScreen: View {
             .navigationTitle(t?.title ?? "Thread")
             .navigationSubtitle(subtitle)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarVisibility(.hidden, for: .tabBar)
+            // On an iPhone the thread has the screen; beside a sidebar (an iPad) the tabs stay in reach.
+            .toolbarVisibility(sizeClass == .regular ? .automatic : .hidden, for: .tabBar)
             .toolbar { toolbar }
             .alert("Rename thread", isPresented: $renaming) {
                 TextField("Title", text: $newTitle)
@@ -279,7 +284,7 @@ private struct ThreadScreen: View {
             // One of the agent's own sub-agents, opened from its row or the at-work card.
             .sheet(item: Binding(get: { model.openSubAgent.flatMap { $0.threadId == threadID ? $0 : nil } },
                                  set: { if $0 == nil { model.openSubAgent = nil } })) { SubAgentView(target: $0).asksBeforeSharing() }
-            .deleteConfirmation($deleteAsk, model: model) { _ in dismiss() }
+            .deleteConfirmation($deleteAsk, model: model) { _ in leave() }
             .sheet(item: $newThread) { request in
                 NewThreadSheet(project: request.project, prompt: request.prompt, on: request.link) { model.openRequest = $0 }
             }
@@ -671,7 +676,7 @@ struct TranscriptWaiting: View {
                     .padding(.top, 4)
             } else {
                 Text("Can't reach \(wait.machine)").font(.ui(.headline))
-                Text("This thread isn't kept on this iPhone yet. It opens as soon as \(wait.machine) is back.")
+                Text("This thread isn't kept on this \(ThisDevice.noun) yet. It opens as soon as \(wait.machine) is back.")
                     .font(.ui(.subheadline))
                     .foregroundStyle(Trek.muted)
                     .multilineTextAlignment(.center)
@@ -1465,4 +1470,11 @@ struct NewThreadRequest: Identifiable {
     var link: HostLink
     var project: String
     var prompt: String
+}
+
+private extension ThreadScreen {
+    /// Back to the list: popped from a stack, or the pick cleared beside a sidebar.
+    func leave() {
+        if let leaveDetail { leaveDetail() } else { dismiss() }
+    }
 }
