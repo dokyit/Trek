@@ -192,7 +192,8 @@ final class AppModel {
     /// Where host-scoped requests with no id of their own go.
     var selected: HostLink? {
         if let l = links.first(where: { $0.id == selectedHostId }) { return l }
-        return links.first { $0.connection == .connected } ?? links.first
+        // A connected computer first; this phone (always connected) when none is.
+        return links.first { $0.connection == .connected && !$0.isPhone } ?? links.first { $0.isPhone } ?? links.first
     }
     /// The worst connection across the links, for chrome that asks about "the" connection.
     var connection: ConnectionState {
@@ -217,6 +218,9 @@ final class AppModel {
     /// `name` on every link's host, one per line (for toasts and errors that span hosts).
     var hostNames: String { links.map(\.name).joined(separator: ", ") }
 
+    /// The selected host when it's a computer, else the first computer: for what only a computer
+    /// has (Basecamp, plan usage).
+    var computer: HostLink? { selected.flatMap { $0.isPhone ? nil : $0 } ?? links.first { !$0.isPhone } }
     /// The selected host, where a caller still speaks of "the" machine.
     var host: HostInfo? { selected?.host }
     /// The selected host's features (what it doesn't list isn't offered). `serves(_:on:)` is the
@@ -268,7 +272,7 @@ final class AppModel {
             startDemo()
         } else {
             for paired in PairedMac.all() { startLive(paired) }
-            if links.isEmpty { mode = .unpaired }
+            attachPhone()
         }
         booted = true
     }
@@ -294,7 +298,15 @@ final class AppModel {
         UserDefaults.standard.set(false, forKey: "demoMode")
         leaveAll()
         for paired in PairedMac.all() { startLive(paired) }
-        if links.isEmpty { mode = .unpaired }
+        attachPhone()
+    }
+
+    /// This iPhone's own machine (`PhoneHost`): always there outside the demo, so the app opens
+    /// on threads, not on pairing.
+    func attachPhone() {
+        guard link(id: PhoneHost.hostId) == nil else { return }
+        attach(HostLink(paired: .phone, backend: PhoneHost()))
+        mode = .live
     }
 
     func startLive(_ paired: PairedMac) {
@@ -434,6 +446,8 @@ final class AppModel {
     /// Forget one machine: its link closes, its rows leave the list, its pairing is dropped.
     /// Others keep running.
     func leave(_ link: HostLink) {
+        // This phone isn't a pairing: there's nothing to leave.
+        guard !link.isPhone else { return }
         detach(link)
         PairedMac.remove(hostId: link.id)
         // What was typed for its threads and never sent goes with the pairing.
@@ -441,9 +455,9 @@ final class AppModel {
         pairingError = nil
         if links.isEmpty {
             drafts.removeAll()
-            mode = .unpaired
-            // Nothing left to come back to: the next launch opens on pairing, not the demo.
+            // Nothing left to come back to: the next launch opens on this phone, not the demo.
             UserDefaults.standard.set(false, forKey: "demoMode")
+            attachPhone()
         }
     }
 
@@ -1220,7 +1234,7 @@ final class AppModel {
     /// Ask for plan usage (`on`'s asks its agents, at most every 30 seconds). Quiet: in the
     /// background, for the Threads toolbar, so a failure isn't worth a toast.
     func loadUsage(quiet: Bool = false, on link: HostLink? = nil) {
-        guard let link = link ?? selected else { return }
+        guard let link = link ?? computer, !link.isPhone else { return }
         link.usageLoading = true
         link.request(.usage) { [weak self, weak link] reply in
             guard let self, let link else { return }
@@ -1623,6 +1637,12 @@ struct PairedMac: Codable {
     static var demo: PairedMac {
         var p = PairedMac(address: "", token: "", hostName: "Demo", hostId: "demo", transport: .plain)
         p.platform = "macos"
+        return p
+    }
+    /// This iPhone itself (`PhoneHost`): never saved, nothing to dial.
+    static var phone: PairedMac {
+        var p = PairedMac(address: "", token: "", hostName: ThisDevice.name, hostId: PhoneHost.hostId, transport: .plain)
+        p.platform = ThisDevice.isPad ? "ipados" : "ios"
         return p
     }
     /// The demo's Windows machine (`-TrekDemoPC`).

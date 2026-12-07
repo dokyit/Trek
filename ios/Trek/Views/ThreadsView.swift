@@ -140,7 +140,7 @@ struct ThreadsView: View {
         }
         if model.threads.isEmpty, model.connection == .connected {
             ContentUnavailableView("No threads yet", systemImage: "bubble.left.and.text.bubble.right",
-                                   description: Text("Start one here or on your Mac."))
+                                   description: Text(model.links.contains { !$0.isPhone } ? "Start one here or on your Mac." : "Start one here: it runs on this \(ThisDevice.noun)."))
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
         }
@@ -195,10 +195,13 @@ struct ThreadsView: View {
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         // Plan usage, always in reach, as the Usage button in the Mac's sidebar.
-        ToolbarItem(placement: .topBarTrailing) {
-            UsageButton { showingUsage = true }
+        // A computer's agents' plans: there with one paired (this phone's keys bill as they go).
+        if model.links.contains(where: { !$0.isPhone }) {
+            ToolbarItem(placement: .topBarTrailing) {
+                UsageButton { showingUsage = true }
+            }
+            ToolbarSpacer(.fixed, placement: .topBarTrailing)
         }
-        ToolbarSpacer(.fixed, placement: .topBarTrailing)
         // Beside the list in a sidebar: the "New thread" pill under the tab bar would sit over the
         // open thread's composer there, so the sidebar has the compose button Mail has instead.
         if splitting {

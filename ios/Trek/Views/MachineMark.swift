@@ -4,12 +4,15 @@ import SwiftUI
 /// machine's threads with it, so a Mac's and a Windows PC's read apart at a glance.
 nonisolated enum MachineKind: Equatable, Sendable {
     case mac, windows, linux, unknown
+    /// This iPhone or iPad itself (`PhoneHost`).
+    case phone
 
     init(platform: String?) {
         switch platform?.lowercased() {
         case "macos", "mac", "darwin": self = .mac
         case "windows": self = .windows
         case "linux": self = .linux
+        case "ios", "ipados": self = .phone
         default: self = .unknown
         }
     }
@@ -20,6 +23,7 @@ nonisolated enum MachineKind: Equatable, Sendable {
         case .mac: "Mac"
         case .windows: "Windows"
         case .linux: "Linux"
+        case .phone: ThisDevice.noun
         case .unknown: nil
         }
     }
@@ -29,7 +33,7 @@ nonisolated enum MachineKind: Equatable, Sendable {
         switch self {
         case .windows: Color(hex: 0x3B8EEA)
         case .linux: Color(hex: 0xE0A030)
-        case .mac, .unknown: Trek.foreground.opacity(0.85)
+        case .mac, .phone, .unknown: Trek.foreground.opacity(0.85)
         }
     }
 }
@@ -46,6 +50,7 @@ struct MachineMark: View {
             case .mac: Image(systemName: "apple.logo").font(.system(size: size, weight: .semibold))
             case .windows: WindowsPanes().frame(width: size * 0.92, height: size * 0.92)
             case .linux: Image(systemName: "terminal").font(.system(size: size * 0.9, weight: .semibold))
+            case .phone: Image(systemName: ThisDevice.isPad ? "ipad" : "iphone").font(.system(size: size * 0.9, weight: .semibold))
             case .unknown: Image(systemName: "laptopcomputer").font(.system(size: size * 0.9, weight: .medium))
             }
         }

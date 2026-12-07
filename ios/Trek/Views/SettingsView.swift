@@ -96,7 +96,7 @@ struct SettingsView: View {
         Section {
             ForEach(model.links) { link in
                 NavigationLink {
-                    MachineView(link: link)
+                    if link.isPhone { PhoneModelsView() } else { MachineView(link: link) }
                 } label: {
                     MachineLabel(link: link)
                 }
@@ -105,6 +105,13 @@ struct SettingsView: View {
                 scanning = true
             } label: {
                 SettingsLabel(title: "Add a machine…", symbol: "plus")
+            }
+            if model.mode != .demo, !model.links.contains(where: { !$0.isPhone }) {
+                Button {
+                    model.startDemo()
+                } label: {
+                    SettingsLabel(title: "Explore the demo", subtitle: "A sample Mac with threads at work", symbol: "sparkles")
+                }
             }
         } header: {
             Text(model.links.count > 1 ? "Machines" : "Machine")
@@ -126,7 +133,7 @@ struct SettingsView: View {
             } label: {
                 SettingsLabel(title: "While an agent works", symbol: "paperplane")
             }
-            if let link = model.selected {
+            if let link = model.selected, !link.isPhone {
                 NavigationLink {
                     MacSettingsView(machine: link)
                 } label: {
@@ -371,7 +378,7 @@ private struct MachineLabel: View {
                 Text(link.name).font(.ui(.headline))
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Circle().fill(MachineStatus.color(link, demo: model.mode == .demo)).frame(width: 7, height: 7)
-                    Text(model.mode == .demo ? "Demo · sample data" : link.connectionText)
+                    Text(model.mode == .demo ? "Demo · sample data" : link.isPhone ? "Runs on this \(ThisDevice.noun)" : link.connectionText)
                         .font(.ui(.subheadline)).foregroundStyle(Trek.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -388,6 +395,9 @@ private struct MachineLabel: View {
     private var detail: String? {
         var parts: [String] = []
         if let host = link.host { parts.append("Trek \(host.version)") }
+        if link.isPhone {
+            return link.agents.isEmpty ? "No model set up yet" : link.agents.map(\.name).joined(separator: " · ")
+        }
         if !link.agents.isEmpty { parts.append(link.agents.count == 1 ? "1 agent" : "\(link.agents.count) agents") }
         if !link.projects.isEmpty { parts.append(link.projects.count == 1 ? "1 project" : "\(link.projects.count) projects") }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")

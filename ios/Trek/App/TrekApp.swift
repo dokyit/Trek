@@ -335,8 +335,11 @@ struct MainView: View {
                 ThreadsView(path: $path, showNew: $showNew)
             }
             .badge(model.needsYouCount)
-            Tab("Basecamp", systemImage: "mountain.2", value: MainTab.basecamp) {
-                BasecampView(path: $basecampPath, showNew: $showNew)
+            // A computer's dashboard: there with one paired (or the demo's).
+            if model.links.contains(where: { !$0.isPhone }) {
+                Tab("Basecamp", systemImage: "mountain.2", value: MainTab.basecamp) {
+                    BasecampView(path: $basecampPath, showNew: $showNew)
+                }
             }
             Tab("Notes", systemImage: "note.text", value: MainTab.notes) {
                 NotesView(path: $notesPath)

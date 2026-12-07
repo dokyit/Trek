@@ -18,6 +18,8 @@ final class HostLink: Identifiable, Equatable {
     var name: String { host?.name ?? paired.hostName }
     /// What it runs on, as it said.
     var kind: MachineKind { MachineKind(platform: paired.platform) }
+    /// This iPhone itself (`PhoneHost`), not a paired machine.
+    var isPhone: Bool { backend is PhoneHost }
 
     var host: HostInfo?
     var connection: ConnectionState = .idle {
