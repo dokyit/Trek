@@ -30,6 +30,13 @@
 set -eu
 cd "$(dirname "$0")/.."
 
+# App Store processing rejects App Intent text that names an Apple product (ITMS-90626: a
+# description "cannot contain 'mac'"), and says so only by email after the upload. Catch it here.
+if grep -rn -E '(IntentDescription|LocalizedStringResource|static (let|var) title)[^"]*"[^"]*\b([Mm]ac|iPhone|iPad|Apple|Siri)\b' Trek TrekShared TrekActivity 2>/dev/null; then
+  echo "testflight: App Intent text above names an Apple product; App Store processing rejects it (ITMS-90626)" >&2
+  exit 1
+fi
+
 # The key's arguments, as "$@" (a path may hold spaces).
 TREK_ASC_KEY_ID="${TREK_ASC_KEY_ID:-4XFA2MCMZM}"
 TREK_ASC_ISSUER_ID="${TREK_ASC_ISSUER_ID:-faad455c-1d5f-4256-a109-d63a6acd023e}"

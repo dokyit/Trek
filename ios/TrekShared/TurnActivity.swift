@@ -79,7 +79,7 @@ nonisolated struct TurnActivityAttributes: ActivityAttributes {
 /// doesn't get to run commands on the Mac.
 struct AnswerAskIntent: LiveActivityIntent {
     nonisolated static let title: LocalizedStringResource = "Answer the agent"
-    nonisolated static let description = IntentDescription("Allow or deny what an agent is asking to do on your Mac.")
+    nonisolated static let description = IntentDescription("Allow or deny what an agent is asking to do.")
     nonisolated static let isDiscoverable = false
     nonisolated static var authenticationPolicy: IntentAuthenticationPolicy { .requiresAuthentication }
 
