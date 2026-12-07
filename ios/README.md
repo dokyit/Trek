@@ -265,9 +265,10 @@ limitation in `docs/MOBILE.md`); scanning pins the whole thing. See `docs/MOBILE
   phone paired over Wi-Fi only). `trek-mcp phone-device` also lists apps, copies files to and from
   the phone, and switches AssistiveTouch; Trek's iPhone tool uses the same path for agents.
 - **TestFlight and the App Store:** needs the paid Apple Developer Program. `ios/scripts/testflight.sh`
-  archives the app with its Live Activity, signs and uploads it, with an App Store Connect API key
-  (`TEAM`, `TREK_ASC_KEY_ID`, `TREK_ASC_ISSUER_ID`, `TREK_ASC_KEY_PATH`) or the Apple Account in
-  Xcode; `UPLOAD=0` signs an `.ipa` without uploading. The one-time steps on the web (agreements,
+  archives the app with its Live Activity, signs it with the team's Apple Distribution certificate
+  and App Store profiles (`scripts/asc-profiles.mjs`), and uploads it with Trek's App Store Connect
+  API key (its defaults; `TEAM`, `TREK_ASC_KEY_ID`, `TREK_ASC_ISSUER_ID`, `TREK_ASC_KEY_PATH`
+  override them); `UPLOAD=0` signs an `.ipa` without uploading. The one-time steps on the web (agreements,
   bundle ids, the app record, the key) are in [`docs/APP_STORE.md`](docs/APP_STORE.md).
   `ios/scripts/appstore-screenshots.sh` captures the store screenshots (iPhone 6.9", iPad 13")
   from the demo into `ios/screenshots/appstore/`.

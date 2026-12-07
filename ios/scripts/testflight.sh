@@ -3,15 +3,16 @@
 # (TestFlight first; the same build is the one submitted for review).
 #   ios/scripts/testflight.sh
 #
-# Signing and upload use an App Store Connect API key (App Store Connect › Users and Access ›
-# Integrations › Team Keys; role Admin, or App Manager once the certificates exist), so no Apple
-# Account has to be signed in to Xcode:
-#   TREK_ASC_KEY_ID      the key's id (10 characters)
-#   TREK_ASC_ISSUER_ID   the team's issuer id (a UUID, above the keys list)
-#   TREK_ASC_KEY_PATH    the AuthKey_<id>.p8 file (downloadable once: keep it out of the repo)
-#   TEAM                 the team id (10 characters, Membership details at developer.apple.com)
-# Without the three TREK_ASC_* it falls back to the Apple Account in Xcode › Settings › Accounts,
-# and TEAM defaults to the first paid team Xcode knows.
+# Signing and upload use Trek's App Store Connect API key (App Store Connect › Users and Access ›
+# Integrations › Team Keys, role App Manager), so no Apple Account has to be signed in to Xcode.
+# Each has Trek's value as its default:
+#   TREK_ASC_KEY_ID      the key's id (default 4XFA2MCMZM)
+#   TREK_ASC_ISSUER_ID   the team's issuer id (default faad455c-1d5f-4256-a109-d63a6acd023e)
+#   TREK_ASC_KEY_PATH    the AuthKey_<id>.p8 file (default ~/.trek-signing/AuthKey_<id>.p8; it is
+#                        downloadable once: keep it out of the repo, mode 600)
+#   TEAM                 the team id (default JARVVQ2RK3, Toby Justice Dokyi's individual team)
+# With no key file there it falls back to the Apple Account in Xcode › Settings › Accounts.
+# CI has the same key as the secrets APPLE_NOTARY_KEY, APPLE_NOTARY_KEY_ID, APPLE_NOTARY_ISSUER_ID.
 # Optional: BUNDLE (default dev.trek.TrekMobile; the extension is $BUNDLE.Activity),
 #   BUILD (build number; default the date and time, so each upload is newer),
 #   UPLOAD=0 (export a signed .ipa to $OUT/export instead of uploading), ACTIVITY=0 (leave the
@@ -22,22 +23,23 @@
 # The Trek scheme leaves the extension out on purpose (a free signing counts it as an app of its
 # own: ios/README.md, "Live Activity"), so it's built here and put inside the archived app, and
 # the export signs both for distribution.
+# The archive is unsigned (neither target has entitlements to keep): signing it would need a
+# development profile, which Apple only makes for a team with a registered device. The export
+# signs the app and its extension with the team's Apple Distribution certificate, making the
+# certificate and the App Store profiles the first time.
 set -eu
 cd "$(dirname "$0")/.."
 
 # The key's arguments, as "$@" (a path may hold spaces).
+TREK_ASC_KEY_ID="${TREK_ASC_KEY_ID:-4XFA2MCMZM}"
+TREK_ASC_ISSUER_ID="${TREK_ASC_ISSUER_ID:-faad455c-1d5f-4256-a109-d63a6acd023e}"
+TREK_ASC_KEY_PATH="${TREK_ASC_KEY_PATH:-$HOME/.trek-signing/AuthKey_$TREK_ASC_KEY_ID.p8}"
+TEAM="${TEAM:-JARVVQ2RK3}"
 set --
-if [ -n "${TREK_ASC_KEY_ID:-}${TREK_ASC_ISSUER_ID:-}${TREK_ASC_KEY_PATH:-}" ]; then
-  : "${TREK_ASC_KEY_ID:?set TREK_ASC_KEY_ID too}" "${TREK_ASC_ISSUER_ID:?set TREK_ASC_ISSUER_ID too}" "${TREK_ASC_KEY_PATH:?set TREK_ASC_KEY_PATH too}"
-  [ -f "$TREK_ASC_KEY_PATH" ] || { echo "No key file at $TREK_ASC_KEY_PATH" >&2; exit 1; }
+if [ -f "$TREK_ASC_KEY_PATH" ]; then
   set -- -authenticationKeyPath "$TREK_ASC_KEY_PATH" -authenticationKeyID "$TREK_ASC_KEY_ID" -authenticationKeyIssuerID "$TREK_ASC_ISSUER_ID"
-  : "${TEAM:?set TEAM to the team id, which the API key does not name}"
-fi
-TEAM="${TEAM:-$(defaults read com.apple.dt.Xcode IDEProvisioningTeamByIdentifier 2>/dev/null \
-  | awk '/isFreeProvisioningTeam = 0/ {paid=1} /teamID =/ && paid {gsub(/[;"]/,"",$3); print $3; exit}')}"
-if [ -z "$TEAM" ]; then
-  echo "No paid team: set TEAM and the TREK_ASC_* key (or sign in to Xcode › Settings › Accounts)." >&2
-  exit 1
+else
+  echo "No API key at $TREK_ASC_KEY_PATH: signing with the Apple Account in Xcode." >&2
 fi
 BUNDLE="${BUNDLE:-dev.trek.TrekMobile}"
 BUILD="${BUILD:-$(date +%Y%m%d%H%M)}"
@@ -49,40 +51,50 @@ ARCHIVE="$OUT/Trek.xcarchive"
 rm -rf "$OUT"; mkdir -p "$OUT"
 echo "Team $TEAM, bundle $BUNDLE, version $VERSION ($BUILD), $( [ $# -gt 0 ] && echo "API key $TREK_ASC_KEY_ID" || echo "Xcode's account")"
 
-SIGNING="DEVELOPMENT_TEAM=$TEAM CODE_SIGN_STYLE=Automatic CURRENT_PROJECT_VERSION=$BUILD MARKETING_VERSION=$VERSION"
+SIGNING="DEVELOPMENT_TEAM=$TEAM CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=$BUILD MARKETING_VERSION=$VERSION"
 # shellcheck disable=SC2086 # SIGNING is a list of arguments
 xcodebuild archive -project Trek.xcodeproj -scheme Trek -configuration Release \
-  -destination 'generic/platform=iOS' -archivePath "$ARCHIVE" -allowProvisioningUpdates "$@" \
+  -destination 'generic/platform=iOS' -archivePath "$ARCHIVE" \
   -xcconfig AppStore.xcconfig PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE" $SIGNING -quiet
 APP="$ARCHIVE/Products/Applications/Trek.app"
 # What the archived app carries (its build phase may have set them): the extension must match.
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist")"
 BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist")"
-SIGNING="DEVELOPMENT_TEAM=$TEAM CODE_SIGN_STYLE=Automatic CURRENT_PROJECT_VERSION=$BUILD MARKETING_VERSION=$VERSION"
+SIGNING="DEVELOPMENT_TEAM=$TEAM CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=$BUILD MARKETING_VERSION=$VERSION"
 
 if [ "${ACTIVITY:-1}" = 1 ]; then
   DD="$OUT/activity-dd"
   # shellcheck disable=SC2086
   xcodebuild build -project Trek.xcodeproj -scheme TrekActivity -configuration Release \
-    -destination 'generic/platform=iOS' -derivedDataPath "$DD" -allowProvisioningUpdates "$@" \
+    -destination 'generic/platform=iOS' -derivedDataPath "$DD" \
     -xcconfig AppStore.xcconfig PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE.Activity" $SIGNING -quiet
   mkdir -p "$APP/PlugIns"
   cp -R "$DD/Build/Products/Release-iphoneos/TrekActivity.appex" "$APP/PlugIns/"
   if [ -d "$DD/Build/Products/Release-iphoneos/TrekActivity.appex.dSYM" ]; then
     cp -R "$DD/Build/Products/Release-iphoneos/TrekActivity.appex.dSYM" "$ARCHIVE/dSYMs/"
   fi
-  # The app was signed before the extension went in: sign it again as the archive signed it, so
-  # the archive is whole (the export then signs both for distribution).
-  IDENTITY="$(codesign -dvv "$APP" 2>&1 | sed -n 's/^Authority=\(Apple Development: .*\)$/\1/p' | head -1)"
-  ENTITLEMENTS="$OUT/Trek.entitlements"
-  codesign -d --entitlements - --xml "$APP" > "$ENTITLEMENTS" 2>/dev/null
-  codesign -f -s "$IDENTITY" --entitlements "$ENTITLEMENTS" --generate-entitlement-der "$APP"
-  codesign --verify --deep --strict "$APP"
   echo "Live Activity embedded: $(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/PlugIns/TrekActivity.appex/Info.plist")"
 fi
 
 DESTINATION=upload
 [ "${UPLOAD:-1}" = 1 ] || DESTINATION="export"
+# With the key, sign by hand: the App Manager role can't use Apple's cloud-managed certificates,
+# which an automatic export asks for. asc-profiles.mjs makes or reuses an App Store profile for
+# each bundle id, with the Apple Distribution certificate in this keychain.
+if [ $# -gt 0 ]; then
+  IDS="$BUNDLE"
+  [ "${ACTIVITY:-1}" = 1 ] && IDS="$IDS $BUNDLE.Activity"
+  export TREK_ASC_KEY_ID TREK_ASC_ISSUER_ID TREK_ASC_KEY_PATH
+  # shellcheck disable=SC2086 # IDS is a list of bundle ids
+  PROFILES="$(node scripts/asc-profiles.mjs $IDS | sed 's|^\(.*\)=\(.*\)$|    <key>\1</key><string>\2</string>|')"
+  SIGNING_OPTIONS="  <key>signingStyle</key><string>manual</string>
+  <key>signingCertificate</key><string>Apple Distribution</string>
+  <key>provisioningProfiles</key><dict>
+$PROFILES
+  </dict>"
+else
+  SIGNING_OPTIONS="  <key>signingStyle</key><string>automatic</string>"
+fi
 cat > "$OUT/ExportOptions.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -90,7 +102,7 @@ cat > "$OUT/ExportOptions.plist" <<PLIST
   <key>method</key><string>app-store-connect</string>
   <key>destination</key><string>$DESTINATION</string>
   <key>teamID</key><string>$TEAM</string>
-  <key>signingStyle</key><string>automatic</string>
+$SIGNING_OPTIONS
   <key>uploadSymbols</key><true/>
   <key>manageAppVersionAndBuildNumber</key><false/>
 </dict></plist>

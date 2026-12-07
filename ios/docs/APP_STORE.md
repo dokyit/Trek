@@ -121,34 +121,46 @@ On the web, as the Account Holder (support@trekdesktop.com):
 
 1. **Agreements** (App Store Connect › Business): accept the Free Apps agreement if it's waiting.
    No tax or banking forms are needed for a free app.
-2. **Bundle ids** (developer.apple.com › Certificates, IDs & Profiles › Identifiers › +, App IDs,
-   App): `dev.trek.TrekMobile` (description "Trek") and `dev.trek.TrekMobile.Activity` ("Trek Live
-   Activity"), both explicit, no capabilities. If the first is taken, register
-   `com.trekdesktop.trek` and `com.trekdesktop.trek.Activity` instead, and run the script with
-   `BUNDLE=com.trekdesktop.trek`.
-3. **The app record** (App Store Connect › Apps › + › New App): platforms iOS; the name above;
-   primary language English (U.K.) or (U.S.); the bundle id from step 2 (`dev.trek.TrekMobile`, or
-   the fallback); SKU `trek-ios`; user access Full Access.
+2. **Bundle ids**: done. `dev.trek.TrekMobile` and `dev.trek.TrekMobile.Activity` are registered on
+   team JARVVQ2RK3 (by the API key, 2026-12-07), with no capabilities.
+3. **The app record** (App Store Connect › Apps › + › New App):
+   - Platforms: iOS only
+   - Name: Trek: Coding Agent Inbox (if refused as taken: Trek Desktop Companion)
+   - Primary language: English (U.K.), which matches the copy's spelling
+   - Bundle ID: `dev.trek.TrekMobile` (pick "XC dev trek TrekMobile" in the menu)
+   - SKU: `trek-ios`
+   - User access: Full Access
 4. **Availability**: under Pricing and Availability, turn off "Make this app available on Apple
    silicon Macs" (it would offer an iPad app on the Mac Trek itself runs on) and on Apple Vision
    Pro.
-5. **API key** (Users and Access › Integrations › App Store Connect API › Team Keys › +): name
-   "Trek CI", access Admin (it creates the signing certificates the first time; App Manager is
-   enough after). Download the `.p8` once, keep it outside the repo (for example
-   `~/.appstoreconnect/private_keys/`), and note the Key ID and Issuer ID.
-6. **Upload**:
-
-   ```sh
-   TEAM=<team id> TREK_ASC_KEY_ID=<key id> TREK_ASC_ISSUER_ID=<issuer id> \
-     TREK_ASC_KEY_PATH=~/.appstoreconnect/private_keys/AuthKey_<key id>.p8 \
-     ios/scripts/testflight.sh
-   ```
-
-   `UPLOAD=0` signs an `.ipa` without uploading, to check signing first.
+5. **API key**: done. Team key `4XFA2MCMZM` (role App Manager, issuer
+   `faad455c-1d5f-4256-a109-d63a6acd023e`), file `~/.trek-signing/AuthKey_4XFA2MCMZM.p8`, mode 600.
+   CI has it as `APPLE_NOTARY_KEY`, `APPLE_NOTARY_KEY_ID` and `APPLE_NOTARY_ISSUER_ID`.
+6. **Upload**: `ios/scripts/testflight.sh` (the key, team and key path are its defaults).
+   `UPLOAD=0` signs `/tmp/trek-testflight/export/Trek.ipa` without uploading. That passed on
+   2026-12-07, before the app record existed.
 7. **TestFlight**: once the build has processed, add yourself as an internal tester and install
    it from the TestFlight app on the iPhone and an iPad.
 8. **The version page**: paste the metadata, notes and answers above, upload the screenshots,
    pick the build, then Add for Review. Submitting is the account holder's call.
+
+## Signing
+
+App Manager keys can't use Apple's cloud-managed distribution certificates, which Xcode's automatic
+export asks for, so the export signs by hand:
+
+- **Certificate:** "Apple Distribution: TOBY JUSTICE DOKYI (JARVVQ2RK3)", made through the API on
+  2026-12-07 and valid until 2027-12-07. Its private key is in the login keychain and in
+  `~/.trek-signing/appstore-dist.p12` (password beside it, both mode 600), ready to be a CI secret.
+  A second Mac or CI imports that `.p12`; it doesn't make another certificate.
+- **Profiles:** `scripts/asc-profiles.mjs` makes or reuses "Trek App Store <bundle id>" for the app
+  and its Live Activity, and installs them. `testflight.sh` runs it before every export.
+- **Archive:** unsigned, because signing would need a development profile, and Apple makes those
+  only for a team with a registered device. Neither target has entitlements to lose. The export
+  signs both bundles.
+
+When the certificate expires, make a new one (CSR to `POST /v1/certificates`, type
+`DISTRIBUTION`) and run the script: it makes new profiles for the new certificate.
 
 ## Risks to know before submitting
 
