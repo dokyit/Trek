@@ -139,11 +139,63 @@ impl SettingsView {
                         .collect()
                 })
                 .unwrap_or_default();
-            let can_test = !names.is_empty() || !m.push_topic.is_empty();
+            let can_test = !names.is_empty() || !m.push_topic.is_empty() || crate::icloud::ready();
             (names, can_test)
         };
         let test = self.workspace.clone();
         let muted = theme.muted_foreground;
+
+        // iCloud: Trek on iPhone on the same Apple Account. Not shown in a build that can't use it.
+        crate::icloud::start();
+        let icloud = match crate::icloud::status() {
+            crate::icloud::Status::Unavailable => None,
+            crate::icloud::Status::Unknown => Some(("Checking iCloud…".to_string(), false)),
+            crate::icloud::Status::NoAccount => Some((
+                format!("Sign in to iCloud on {this} to send them to Trek on your iPhone through your own iCloud."),
+                false,
+            )),
+            crate::icloud::Status::NoPhone => Some((
+                "Open Trek on your iPhone, signed in to the same Apple Account as this Mac, and allow its notifications.".to_string(),
+                false,
+            )),
+            crate::icloud::Status::Ready => Some((
+                if m.push_topic.is_empty() || crate::icloud::proven() {
+                    "Going to Trek on your iPhone through your iCloud.".to_string()
+                } else {
+                    format!(
+                        "Going to Trek on your iPhone through your iCloud, and through ntfy too until iCloud has delivered {} in a row.",
+                        crate::icloud::PROVEN_AFTER
+                    )
+                },
+                true,
+            )),
+        };
+        if let Some((said, on)) = icloud {
+            out.push(div().h(px(12.)).into_any_element());
+            out.push(
+                v_flex()
+                    .id("push-icloud")
+                    .test_support()
+                    .gap(px(8.))
+                    .p(px(20.))
+                    .rounded(px(fluent::surface(radius::CARD)))
+                    .border_1()
+                    .border_color(theme.border)
+                    .text_size(px(text::BODY))
+                    .child(div().text_size(px(text::TITLE)).font_semibold().child("Through iCloud"))
+                    .child(
+                        div()
+                            .id(if on { "push-icloud-on" } else { "push-icloud-off" })
+                            .test_support()
+                            .when(!on, |d| d.text_color(muted))
+                            .child(said),
+                    )
+                    .child(div().text_size(to_rems(text::META)).text_color(muted).child(
+                        "Through your own iCloud, which Apple runs: no server of Trek's. Thread and project names, when they're on, are end-to-end encrypted.",
+                    ))
+                    .into_any_element(),
+            );
+        }
         out.push(div().h(px(12.)).into_any_element());
         out.push(
             v_flex()

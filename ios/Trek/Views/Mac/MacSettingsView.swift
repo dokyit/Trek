@@ -263,7 +263,7 @@ struct PhoneNotificationsSection: View {
             Toggle(isOn: Binding(get: { push.enabled }, set: { model.changeSettings(SettingsChange(push: $0), on: link) })) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Tell my phone when a thread needs me")
-                    Text("Also when one finishes or fails: on the Home Screen web remote once its Notifications are on, and through the ntfy app if you use it")
+                    Text("Also when one finishes or fails: here through your iCloud when your Mac uses the same Apple Account, on the Home Screen web remote once its Notifications are on, and through the ntfy app if you use it")
                         .font(.ui(.footnote))
                         .foregroundStyle(Trek.muted)
                 }

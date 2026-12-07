@@ -60,6 +60,11 @@
 	<!-- Export compliance: the only encryption is the system's (TLS through URLSession and
 	     Network.framework, the Keychain); CryptoKit is used for SHA-256 hashes alone (the pinned
 	     certificate's fingerprint, file names). Nothing of the app's own, so it's exempt. -->
+	<!-- YES only in a build signed with the iCloud entitlement (ios/scripts/testflight.sh): notes
+	     from a Mac through iCloud (TrekCloud/CloudNotes.swift). CloudKit stops an app that uses it
+	     without the entitlement, so other builds leave it alone. -->
+	<key>TrekCloudPush</key>
+	<string>$(TREK_CLOUD_PUSH)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>CFBundleURLTypes</key>

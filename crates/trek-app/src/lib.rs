@@ -64,6 +64,7 @@ pub mod photos;
 pub mod pictures;
 pub mod plugins;
 pub use trek_perf as perf;
+pub mod icloud;
 pub mod push;
 pub mod remote;
 pub mod root;

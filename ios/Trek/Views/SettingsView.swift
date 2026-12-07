@@ -186,6 +186,24 @@ struct SettingsView: View {
                     }
                 }
             }
+            if model.cloudPush.state != .unavailable {
+                // The route notes from a Mac on this Apple Account take: iCloud, or what's missing.
+                Button {
+                    if model.cloudPush.state == .notAllowed, let url = URL(string: UIApplication.openSettingsURLString) {
+                        UIApplication.shared.open(url)
+                    } else {
+                        Task { await model.cloudPush.start(ask: true) }
+                    }
+                } label: {
+                    SettingsValueRow {
+                        Text(model.cloudPush.summary)
+                    } label: {
+                        SettingsLabel(title: "Through iCloud", subtitle: model.cloudPush.detail, symbol: "icloud")
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("cloud-push")
+            }
             if TurnActivities.installed {
                 Toggle(isOn: $liveActivity) {
                     SettingsLabel(title: "Live Activity", subtitle: "The thread at work and what waits on you, on the Lock Screen and in the Dynamic Island",
@@ -199,8 +217,8 @@ struct SettingsView: View {
             Text("Notifications")
         } footer: {
             Text(TurnActivities.installed
-                 ? "Your Mac can tell this \(ThisDevice.noun) when a thread needs you, through the ntfy app if you use it; the web remote on the Home Screen has notifications of its own. iOS soon stops Trek once you leave it, so the Live Activity says when it last heard from your Mac."
-                 : "Your Mac can tell this \(ThisDevice.noun) when a thread needs you, through the ntfy app if you use it. The web remote on the Home Screen has notifications of its own.")
+                 ? "Your Mac can tell this \(ThisDevice.noun) when a thread needs you, through your iCloud when both use the same Apple Account, and through the ntfy app if you use it; the web remote on the Home Screen has notifications of its own. iOS soon stops Trek once you leave it, so the Live Activity says when it last heard from your Mac."
+                 : "Your Mac can tell this \(ThisDevice.noun) when a thread needs you, through your iCloud when both use the same Apple Account, and through the ntfy app if you use it. The web remote on the Home Screen has notifications of its own.")
                 .font(.ui(.footnote))
         }
     }

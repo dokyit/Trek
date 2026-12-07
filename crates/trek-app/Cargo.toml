@@ -144,6 +144,8 @@ block2 = "0.6"
 # Onboarding's permissions step: whether Trek may post notifications, and the prompt that asks
 # (the version GPUI's macOS platform posts them with).
 objc2-user-notifications = "0.3"
+# Phone notifications through the user's iCloud (src/icloud.rs).
+objc2-cloud-kit = { version = "0.3", default-features = false, features = ["std", "block2", "CKContainer", "CKDatabase", "CKRecord", "CKRecordID", "CKRecordZone", "CKRecordZoneID", "CKSubscription", "CKError"] }
 
 [target.'cfg(windows)'.dependencies]
 # LockFileEx on the data folder, a job object per language server, the registry for the OS name,

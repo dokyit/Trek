@@ -155,6 +155,8 @@ final class AppModel {
     @ObservationIgnored private var cacheSaves: Set<String> = []
     /// The Live Activity.
     @ObservationIgnored let activities = TurnActivities()
+    /// Notes from a Mac through iCloud (CloudPush): what Settings shows of it.
+    let cloudPush = CloudPush()
 
     /// What was typed and not sent, by thread, kept across launches (AppModel+Drafts.swift).
     @ObservationIgnored let drafts: DraftStore
