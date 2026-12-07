@@ -56,9 +56,11 @@ else
 fi
 BUNDLE="${BUNDLE:-dev.trek.TrekMobile}"
 BUILD="${BUILD:-$(date +%Y%m%d%H%M)}"
-# The app's version is Trek's (the "Version from Cargo.toml" phase sets it in the app); the
-# extension must carry the same version and build, or App Store Connect refuses the upload.
-VERSION="$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' ../Cargo.toml | head -1)"
+# The app's version is the newest Trek release this checkout contains, as x.y.z (a beta's
+# 0.4.79-beta.2, or main after it, is 0.4.79; never older than Cargo.toml's): the "Trek release
+# version" phase sets the same in the app (scripts/app-version.sh). The extension must carry the
+# same version and build, or App Store Connect refuses the upload.
+VERSION="$(sh scripts/app-version.sh ..)"
 OUT="${OUT:-/tmp/trek-testflight}"
 ARCHIVE="$OUT/Trek.xcarchive"
 rm -rf "$OUT"; mkdir -p "$OUT"

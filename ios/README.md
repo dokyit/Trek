@@ -34,6 +34,19 @@ target without touching `project.pbxproj` (and files under `ios/TrekTests/` are 
 `xcodebuild … test` with the same destination). For a device build, set your team in Signing &
 Capabilities.
 
+### Version and build
+
+The app's version (`CFBundleShortVersionString`, what Settings › About and TestFlight show) is
+the newest Trek release the checkout contains, as `x.y.z`: `scripts/app-version.sh` works it out
+and the target's "Trek release version" phase stamps it, as `testflight.sh` does for the Live
+Activity. Cargo.toml keeps the last stable version while `main` moves on, and a beta's tag
+(`v0.4.79-beta.2`) sits on a release commit of its own whose parent is `main`'s head; so a tag
+counts when it or its parent is in `HEAD`'s history, and a pre-release's suffix is dropped (App
+Store Connect takes numbers only). A build of a beta's tag, or of `main` after it, is `0.4.79`; of
+`main` after a stable `0.4.78` with no beta since, `0.4.78`; never older than Cargo.toml's. The
+build (`CFBundleVersion`) is the number of commits, or for `testflight.sh` the date and time.
+`zsh scripts/tests/app-version.sh` tests each case.
+
 ## Trek Driver
 
 `ios/TrekDriver` is a small XCUITest (generated with `xcodegen` from its `project.yml`) that the
