@@ -152,11 +152,15 @@ impl SettingsView {
             // Until the first check answers, say nothing rather than flash a card that may go.
             crate::icloud::Status::Unavailable | crate::icloud::Status::Unknown => None,
             crate::icloud::Status::NoAccount => Some((
-                format!("Sign in to iCloud on {this} to send them to Trek on your iPhone through your own iCloud."),
+                format!(
+                    "Sign in to iCloud on {this} to send them to Trek on your iPhone through your own iCloud."
+                ),
                 false,
             )),
             crate::icloud::Status::NoPhone => Some((
-                "Open Trek on your iPhone, signed in to the same Apple Account as this Mac, and allow its notifications.".to_string(),
+                format!(
+                    "Open Trek on your iPhone, signed in to the same Apple Account as {this}, and allow its notifications."
+                ),
                 false,
             )),
             crate::icloud::Status::Ready => Some((
