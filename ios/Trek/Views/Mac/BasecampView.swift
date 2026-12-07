@@ -78,7 +78,7 @@ struct BasecampView: View {
                             model.loadBasecamp(range, on: link)
                         }
                     }
-                    MachinePicker()
+                    MachinePicker(computersOnly: true)
                     UsageButton { path.append(.usage) }
                 }
             }

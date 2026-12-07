@@ -232,6 +232,86 @@ struct PhoneHostTests {
         #expect(texts == ["first", "Partial", "second", "Done"])
     }
 
+    @Test func queuedMessagesWaitForTheAnswerAndNeverRunTwoTurnsAtOnce() async throws {
+        /// Each answer waits until it's let go, so messages can arrive while it runs.
+        final class Gate: PhoneProvider, @unchecked Sendable {
+            var calls = 0
+            var open: [AsyncThrowingStream<PhoneEvent, Error>.Continuation] = []
+            func answer(model: String, effort: String?, system: String, messages: [PhoneMessage]) -> AsyncThrowingStream<PhoneEvent, Error> {
+                calls += 1
+                let n = calls
+                return AsyncThrowingStream { c in
+                    c.yield(.text("Answer \(n)"))
+                    self.open.append(c)
+                }
+            }
+            func release() {
+                let c = open.removeFirst()
+                c.yield(.done(raw: nil, input: 0, output: 0, refused: false))
+                c.finish()
+            }
+        }
+        let gate = Gate()
+        let h = Harness()
+        h.host.provider = { _ in gate }
+        h.host.send(.newThread(projectId: "", agent: agent.key, model: nil, text: "one", worktree: false,
+                               effort: nil, access: nil, plan: false, images: []), id: "new")
+        try await h.until("writing") { h.rows.contains { $0.activity == "Writing" } }
+        let tid = try #require(h.rows.last?.id)
+        h.host.send(.send(threadId: tid, text: "two", mode: .queue, images: []), id: "q1")
+        h.host.send(.send(threadId: tid, text: "three", mode: .queue, images: []), id: "q2")
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(gate.calls == 1, "nothing starts while the first answer runs")
+        gate.release()
+        try await h.until("second") { gate.calls == 2 }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(gate.calls == 2 && gate.open.count == 1, "one turn at a time")
+        gate.release()
+        try await h.until("third") { gate.calls == 3 }
+        gate.release()
+        try await h.until("idle") { h.rows.last { $0.id == tid }?.runState == .idle && gate.open.isEmpty }
+        let texts = try await h.transcript(tid).compactMap { item -> String? in
+            switch item.body {
+            case .user(let t, _, _), .assistant(let t, _): t
+            default: nil
+            }
+        }
+        #expect(texts == ["one", "Answer 1", "two", "Answer 2", "three", "Answer 3"], "the first answer wasn't cut off")
+    }
+
+    @Test func aNewThreadKeepsItsEffortAndOnlyTheAgentAskedFor() async throws {
+        let h = Harness()
+        h.host.send(.newThread(projectId: "", agent: agent.key, model: nil, text: "hi", worktree: false,
+                               effort: "low", access: nil, plan: false, images: []), id: "new")
+        try await h.until("row") { h.rows.contains { $0.effort == "low" } }
+        h.host.send(.newThread(projectId: "", agent: PhoneAgents.onDevice, model: nil, text: "hi", worktree: false,
+                               effort: nil, access: nil, plan: false, images: []), id: "gone")
+        try await h.until("refused") { h.heard.contains { if case .error("gone", .badRequest, _) = $0 { true } else { false } } }
+        #expect(h.provider.asked.count == 1, "another agent didn't get the words in its place")
+    }
+
+    @Test func theOnDeviceModelSaysItCantSeePictures() async throws {
+        let h = Harness()
+        h.host.agents = { [PhoneAgents.onDeviceAgent()] }
+        let png = ImageUpload(mime: "image/png", data: Data([1, 2, 3]).base64EncodedString())
+        h.host.send(.newThread(projectId: "", agent: PhoneAgents.onDevice, model: nil, text: "what's this", worktree: false,
+                               effort: nil, access: nil, plan: false, images: [png]), id: "new")
+        try await h.until("failed") { h.rows.contains { $0.runState == .failed } }
+        let tid = try #require(h.rows.last?.id)
+        let items = try await h.transcript(tid)
+        #expect(items.contains { if case .error(let e) = $0.body { e.contains("can't see pictures") } else { false } })
+        #expect(h.provider.asked.isEmpty)
+    }
+
+    @Test func aStoppedHostWritesNothingMore() async throws {
+        let h = Harness()
+        let tid = try await h.start("hi")
+        h.host.stop()
+        h.host.send(.threadAction(threadId: tid, action: .rename("Changed")), id: "r")
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(try await Harness(root: h.root).snapshot().first?.title == "Hi", "another host may own the store now")
+    }
+
     @Test func whatThePhoneCantDoIsntOffered() {
         // Its welcome lists only what it serves, so git, basecamp, uploads and the rest aren't drawn.
         #expect(PhoneHost.features == ["delete"])

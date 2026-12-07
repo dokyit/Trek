@@ -376,6 +376,8 @@ final class AppModel {
             let link = HostLink(paired: paired, backend: client)
             link.host = host
             self.attach(link)
+            // Paired from the demo: this phone's own machine comes back beside the new one.
+            self.attachPhone()
             self.mode = .live
             self.show("Paired with \(host.name)")
         }

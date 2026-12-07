@@ -39,14 +39,18 @@ nonisolated struct PhoneStore: Sendable {
         }
     }
 
-    func save(_ thread: PhoneThread) {
+    /// False when it couldn't be written (the reason is logged).
+    @discardableResult
+    func save(_ thread: PhoneThread) -> Bool {
         let dir = folder(thread.summary.id)
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let data = try JSONEncoder().encode(thread)
             try data.write(to: dir.appendingPathComponent("thread.json"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            return true
         } catch {
             protocolLog.error("phone thread not saved: \(error.localizedDescription, privacy: .public)")
+            return false
         }
     }
 
@@ -76,12 +80,16 @@ nonisolated struct PhoneStore: Sendable {
         return (try? JSONDecoder().decode([Note].self, from: data)) ?? []
     }
 
-    func saveNotes(_ notes: [Note]) {
+    /// False when they couldn't be written (the reason is logged).
+    @discardableResult
+    func saveNotes(_ notes: [Note]) -> Bool {
         do {
             try FileManager.default.createDirectory(at: notesFile.deletingLastPathComponent(), withIntermediateDirectories: true)
             try JSONEncoder().encode(notes).write(to: notesFile, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            return true
         } catch {
             protocolLog.error("phone notes not saved: \(error.localizedDescription, privacy: .public)")
+            return false
         }
     }
 

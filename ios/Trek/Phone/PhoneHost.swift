@@ -17,8 +17,12 @@ final class PhoneHost: Backend {
     private var threads: [String: PhoneThread] = [:]
     private var subscribed: Set<String> = []
     private var notes: [Note] = []
-    /// Each thread's turn under way.
+    /// Each thread's turn under way: at most one a thread.
     private var running: [String: Task<Void, Never>] = [:]
+    /// Messages waiting for a thread's turn to end, in order (queued, or steering one that's stopping).
+    private var pending: [String: [(text: String, images: [ImageUpload])]] = [:]
+    /// Stopped: turns still wind down, but nothing more is written (a new host may own the store).
+    private var retired = false
     private var keysObserver: NSObjectProtocol?
     /// Where the providers come from (tests give their own).
     var provider: (_ agent: String) -> PhoneProvider? = PhoneAgents.provider(for:)
@@ -55,8 +59,11 @@ final class PhoneHost: Backend {
         sendSnapshot()
     }
 
-    func wake() {}
+    /// Back in front: what's available may have changed meanwhile (Apple Intelligence turned on).
+    func wake() { sendSnapshot() }
     func stop() {
+        retired = true
+        pending = [:]
         for task in running.values { task.cancel() }
         if let keysObserver { NotificationCenter.default.removeObserver(keysObserver) }
         keysObserver = nil
@@ -102,21 +109,19 @@ final class PhoneHost: Backend {
             subscribed.remove(tid)
         case .markSeen(let tid):
             edit(tid) { $0.summary.unseen = false }
-        case .newThread(_, let agentKey, let model, let text, _, _, _, _, let images, _):
-            newThread(agent: agentKey, model: model, text: text, images: images, id: id)
-        case .send(let tid, let text, _, let images, _):
+        case .newThread(_, let agentKey, let model, let text, _, let effort, _, _, let images, _):
+            newThread(agent: agentKey, model: model, effort: effort, text: text, images: images, id: id)
+        case .send(let tid, let text, let mode, let images, _):
             guard threads[tid] != nil else { return refuse(id, .notFound, "That thread isn't on this \(ThisDevice.noun) any more.") }
             ack(id)
-            // Sent while it answers: the answer stops where it is, and the new message is answered
-            // with it in view (an answer has no tools to steer between).
-            if let turn = running[tid] {
-                turn.cancel()
-                after(turn) { [weak self] in self?.begin(tid, text: text, images: images) }
-            } else {
-                begin(tid, text: text, images: images)
-            }
+            guard let turn = running[tid] else { return begin(tid, text: text, images: images) }
+            // Sent while it answers: it waits for the answer to end. Steering stops the answer where
+            // it is, so the message is answered next with it in view (no tools to steer between).
+            pending[tid, default: []].append((text, images))
+            if mode != .queue { turn.cancel() }
         case .interrupt(let tid):
             ack(id)
+            pending[tid] = nil
             running[tid]?.cancel()
         case .setPrefs(let tid, let agentKey, let model, let effort, _, _):
             ack(id)
@@ -142,22 +147,25 @@ final class PhoneHost: Backend {
             if let n = notes.first(where: { $0.id == nid }) { deliver(.note(re: id, n)) } else { refuse(id, .notFound, "That note isn't on this \(ThisDevice.noun) any more.") }
         case .createNote(let body):
             let n = Note(id: "n-\(UUID().uuidString.prefix(8).lowercased())", title: DemoMac.title(of: body), body: body, modified: Self.nowMs)
+            guard store.saveNotes(notes + [n]) else { return refuse(id, .hostError, Self.notSaved) }
             notes.append(n)
-            store.saveNotes(notes)
             deliver(.note(re: id, n))
         case .saveNote(let nid, let body, let modified):
             guard let i = notes.firstIndex(where: { $0.id == nid }) else { return refuse(id, .notFound, "That note isn't on this \(ThisDevice.noun) any more.") }
             if let modified, modified != notes[i].modified {
                 return refuse(id, .conflict, "This note changed since you opened it. Open it again to see the change.")
             }
-            notes[i].body = body
-            notes[i].title = DemoMac.title(of: body)
-            notes[i].modified = Self.nowMs
-            store.saveNotes(notes)
+            var changed = notes
+            changed[i].body = body
+            changed[i].title = DemoMac.title(of: body)
+            changed[i].modified = Self.nowMs
+            guard store.saveNotes(changed) else { return refuse(id, .hostError, Self.notSaved) }
+            notes = changed
             deliver(.note(re: id, notes[i]))
         case .deleteNote(let nid):
-            notes.removeAll { $0.id == nid }
-            store.saveNotes(notes)
+            let kept = notes.filter { $0.id != nid }
+            guard store.saveNotes(kept) else { return refuse(id, .hostError, Self.notSaved) }
+            notes = kept
             ack(id)
         default:
             refuse(id, .notFound, "\(ThisDevice.name) doesn't serve that.")
@@ -173,6 +181,7 @@ final class PhoneHost: Backend {
             }
             running[tid]?.cancel()
             running[tid] = nil
+            pending[tid] = nil
             threads[tid] = nil
             subscribed.remove(tid)
             store.delete(tid)
@@ -216,7 +225,13 @@ final class PhoneHost: Backend {
             copy.summary.pinned = false
             copy.summary.unseen = false
             copy.summary.updatedAt = Self.nowMs
-            copy.items = Array(t.items.prefix(end))
+            // An answer still streaming in the original is finished as it stands in the copy.
+            copy.items = t.items.prefix(end).map { item in
+                guard case .assistant(let text, true) = item.body else { return item }
+                return TItem(id: item.id, seq: item.seq, at: item.at, body: .assistant(text: text, streaming: false))
+            }
+            copy.summary.activity = nil
+            copy.summary.workingSince = nil
             // Its pictures go with it, copied into its own folder.
             copy.pictures = [:]
             for item in copy.items {
@@ -274,20 +289,12 @@ final class PhoneHost: Backend {
         if subscribed.contains(tid) { deliver(.transcriptReset(tid)) }
     }
 
-    /// Runs `work` once `turn` has wound up.
-    private func after(_ turn: Task<Void, Never>, _ work: @escaping @MainActor () -> Void) {
-        Task { @MainActor in
-            await turn.value
-            work()
-        }
-    }
-
     // MARK: Turns
 
-    private func newThread(agent agentKey: String, model: String?, text: String, images: [ImageUpload], id: String?) {
-        let list = agents()
-        guard let agent = list.first(where: { $0.key == agentKey }) ?? list.first else {
-            return refuse(id, .badRequest, "Add a model in Settings › \(ThisDevice.name) to start a thread here.")
+    private func newThread(agent agentKey: String, model: String?, effort: String?, text: String, images: [ImageUpload], id: String?) {
+        // Only the agent asked for: another would get the words without its own consent.
+        guard let agent = agents().first(where: { $0.key == agentKey }) else {
+            return refuse(id, .badRequest, "That model isn't available on this \(ThisDevice.noun) right now. Pick another in the model menu.")
         }
         let modelId = model.flatMap { m in agent.models.contains { $0.id == m } ? m : nil } ?? agent.defaultModel ?? agent.models.first?.id
         let now = Self.nowMs
@@ -296,15 +303,23 @@ final class PhoneHost: Backend {
                                     modelLabel: agent.models.first { $0.id == modelId }?.label, runState: .idle, needs: nil,
                                     section: .inbox, unseen: false, pinned: false, branch: nil, worktree: false, activity: nil,
                                     workingSince: nil, updatedAt: now, additions: 0, deletions: 0,
-                                    effort: agent.models.first { $0.id == modelId }?.efforts == nil ? nil : "high")
+                                    effort: Self.effort(effort, of: agent.models.first { $0.id == modelId }))
         threads[tid] = PhoneThread(summary: summary)
-        save(tid)
+        guard save(tid) else {
+            threads[tid] = nil
+            return refuse(id, .hostError, "This \(ThisDevice.noun) couldn't save the thread. Is its storage full?")
+        }
         deliver(.ack(re: id, threadId: tid))
         deliver(.thread(summary))
         begin(tid, text: text, images: images)
     }
 
     private func begin(_ tid: String, text: String, images: [ImageUpload] = [], keeping kept: [String] = []) {
+        // One turn a thread: anything sent meanwhile waits its turn.
+        if running[tid] != nil {
+            pending[tid, default: []].append((text, images))
+            return
+        }
         var names = kept
         for image in images {
             if let data = Data(base64Encoded: image.data), let name = store.keepPicture(data, mime: image.mime, in: tid) { names.append(name) }
@@ -320,6 +335,11 @@ final class PhoneHost: Backend {
         }
         guard let t = threads[tid] else { return }
         let agentKey = t.summary.agent.key
+        if agentKey == PhoneAgents.onDevice, !names.isEmpty {
+            appendItem(tid, .error("Apple's on-device model can't see pictures. Switch this thread to Anthropic API to send them."))
+            settle(tid, failed: true)
+            return
+        }
         guard let provider = provider(agentKey) else {
             let words = agentKey == PhoneAgents.onDevice
                 ? "Apple Intelligence isn't available on this \(ThisDevice.noun) right now."
@@ -391,6 +411,12 @@ final class PhoneHost: Backend {
         }
         running[tid] = nil
         settle(tid, failed: failure != nil && failure != "Interrupted")
+        // What was sent while it answered, next.
+        if var waiting = pending[tid], !waiting.isEmpty, !retired {
+            let next = waiting.removeFirst()
+            pending[tid] = waiting.isEmpty ? nil : waiting
+            begin(tid, text: next.text, images: next.images)
+        }
     }
 
     /// The turn is over: the row rests, unread unless it's open.
@@ -479,8 +505,10 @@ final class PhoneHost: Backend {
         if push { deliver(.thread(t.summary)) }
     }
 
-    private func save(_ tid: String) {
-        if let t = threads[tid] { store.save(t) }
+    @discardableResult
+    private func save(_ tid: String) -> Bool {
+        guard !retired, let t = threads[tid] else { return false }
+        return store.save(t)
     }
 
     private func sendSnapshot() {
@@ -501,6 +529,15 @@ final class PhoneHost: Backend {
     }
 
     // MARK: Words
+
+    /// The effort asked for, where the model takes it; else high, where it takes efforts at all.
+    static func effort(_ asked: String?, of model: ModelOption?) -> String? {
+        guard let efforts = model?.efforts else { return nil }
+        if let asked, efforts.contains(asked) { return asked }
+        return "high"
+    }
+
+    static var notSaved: String { "This \(ThisDevice.noun) couldn't save the note. Is its storage full?" }
 
     static var nowMs: Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
 

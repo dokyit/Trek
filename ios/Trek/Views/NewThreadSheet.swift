@@ -135,6 +135,9 @@ struct NewThreadSheet: View {
         }
         .asksBeforeSharing()
         .onAppear {
+            // The machine it opened on stays its machine: a connection changing under it (a Mac
+            // dropping off, so the selection falls to this phone) mustn't move it.
+            if machine == nil { machine = model.selected }
             projectID = linkProjects.contains(where: { $0.id == projectID }) || isNoProject
                 ? projectID : linkProjects.first?.id ?? noProjectID
             startFromDefaults()

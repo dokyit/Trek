@@ -54,7 +54,7 @@ struct UsageView: View {
         .navigationTitle("Usage")
         .navigationSubtitle(asking && !providers.isEmpty ? "Asking your agents…" : "")
         .toolbar {
-            if host == nil { ToolbarItem(placement: .topBarTrailing) { MachinePicker() } }
+            if host == nil { ToolbarItem(placement: .topBarTrailing) { MachinePicker(computersOnly: true) } }
             if asking {
                 ToolbarItem(placement: .topBarTrailing) { ProgressView().controlSize(.small) }
             }

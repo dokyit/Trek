@@ -8,6 +8,7 @@ import FoundationModels
 struct PhoneModelsView: View {
     @State private var anthropicKey = ""
     @State private var anthropicSaved = PhoneKeys.has("anthropic")
+    @State private var saveFailed = false
     @FocusState private var editing: Bool
 
     var body: some View {
@@ -63,6 +64,11 @@ struct PhoneModelsView: View {
                         .onSubmit(saveAnthropic)
                     Button("Save key", action: saveAnthropic)
                         .disabled(anthropicKey.trimmingCharacters(in: .whitespaces).isEmpty)
+                    if saveFailed {
+                        Label("The Keychain didn't take the key. Try again.", systemImage: "exclamationmark.triangle.fill")
+                            .font(.ui(.footnote))
+                            .foregroundStyle(Trek.failed)
+                    }
                     Link("Get a key at console.anthropic.com", destination: URL(string: "https://console.anthropic.com/settings/keys")!)
                 }
             } header: {
@@ -81,6 +87,9 @@ struct PhoneModelsView: View {
     private func saveAnthropic() {
         guard !anthropicKey.trimmingCharacters(in: .whitespaces).isEmpty else { return }
         anthropicSaved = PhoneKeys.save(anthropicKey, for: "anthropic")
+        saveFailed = !anthropicSaved
+        // Kept in the field when it didn't save, so it needn't be fetched again.
+        guard anthropicSaved else { return }
         anthropicKey = ""
         editing = false
     }

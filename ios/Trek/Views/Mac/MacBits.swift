@@ -7,21 +7,27 @@ import SwiftUI
 /// paired, a menu of them all with more. Picking sets `selectedHostId`, and the screens bound
 /// to `model.selected` follow it.
 struct MachinePicker: View {
+    /// For what only a computer has (Basecamp, Usage): this phone isn't offered, and the one
+    /// shown is `model.computer`.
+    var computersOnly = false
     @Environment(AppModel.self) private var model
 
+    private var choices: [HostLink] { computersOnly ? model.links.filter { !$0.isPhone } : model.links }
+    private var current: HostLink? { computersOnly ? model.computer : model.selected }
+
     var body: some View {
-        if model.links.count > 1 {
+        if choices.count > 1 {
             Menu {
                 Picker("Machine", selection: Binding(
-                    get: { model.selected?.id },
+                    get: { current?.id },
                     set: { model.selectedHostId = $0 })) {
-                    ForEach(model.links) { link in
+                    ForEach(choices) { link in
                         Label(link.name, systemImage: link.connection == .connected ? "laptopcomputer" : "laptopcomputer.slash")
                             .tag(Optional(link.id))
                     }
                 }
             } label: {
-                Label(model.selected?.name ?? "Machine", systemImage: "laptopcomputer")
+                Label(current?.name ?? "Machine", systemImage: "laptopcomputer")
                     .font(.ui(.subheadline).weight(.medium))
                     .foregroundStyle(Trek.muted)
             }

@@ -56,7 +56,8 @@ struct SettingsView: View {
                 machines
                 threads
                 notifications
-                approvals
+                // About computers' approvals and connections: there with one paired (or the demo).
+                if model.mode == .demo || !computers.isEmpty { approvals }
                 thisIPhone
                 privacy
                 about(update)
@@ -229,12 +230,15 @@ struct SettingsView: View {
     /// Some machine lets this iPhone allow a request for the rest of a session (a Mac that
     /// doesn't say takes them, as the approval card has it).
     private var sessionAllowed: Bool {
-        model.links.isEmpty || model.links.contains { $0.macSettings?.sessionApprovals != false }
+        computers.isEmpty || computers.contains { $0.macSettings?.sessionApprovals != false }
     }
+
+    /// The paired computers (and the demo's), without this phone.
+    private var computers: [HostLink] { model.links.filter { !$0.isPhone } }
 
     @ViewBuilder
     private var connectionValue: some View {
-        let plain = model.links.count { !$0.transport.isEncrypted }
+        let plain = computers.count { !$0.transport.isEncrypted }
         if model.mode == .demo {
             Text("Demo, on this \(ThisDevice.noun)")
         } else if plain == 0 {
@@ -242,7 +246,7 @@ struct SettingsView: View {
                 .labelStyle(SettingsLineLabelStyle())
                 .foregroundStyle(Trek.done)
         } else {
-            Label(model.links.count == 1 ? "Unencrypted" : "\(plain) unencrypted", systemImage: "lock.open.fill")
+            Label(computers.count == 1 ? "Unencrypted" : "\(plain) unencrypted", systemImage: "lock.open.fill")
                 .labelStyle(SettingsLineLabelStyle())
                 .foregroundStyle(Trek.caution)
         }
@@ -317,7 +321,7 @@ struct SettingsView: View {
         } header: {
             Text("Privacy and feedback")
         } footer: {
-            Text("What you send goes to your paired computer and on to the agent you chose there, which may be a cloud AI service; Trek has no servers in between. Dictation becomes text on this \(ThisDevice.noun) when your language allows it, and at Apple when it doesn't. The iPhone app sends no usage data or crash reports. Feedback goes only when you send it.")
+            Text("What you send in a computer's thread goes to that computer and on to the agent you chose there, which may be a cloud AI service. In a thread on this \(ThisDevice.noun) it goes straight to the provider you chose, with your own key, or nowhere with Apple Intelligence. Trek has no servers in between. Dictation becomes text on this \(ThisDevice.noun) when your language allows it, and at Apple when it doesn't. The iPhone app sends no usage data or crash reports. Feedback goes only when you send it.")
                 .font(.ui(.footnote))
         }
     }
