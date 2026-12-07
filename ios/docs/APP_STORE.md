@@ -37,7 +37,8 @@ phone:
   Settings, Basecamp and Search to a centred column (`readableMargins`).
 - Compact width (an iPad app narrowed in Split View or Stage Manager) is the iPhone layout, picked
   by size class, so every window size works.
-- Live Activities are iPhone only (iPadOS has none); the app checks before it asks.
+- Live Activities: the app checks `ActivityAuthorizationInfo().areActivitiesEnabled` before it starts
+  one, on any device.
 
 ## App Review notes
 
@@ -122,11 +123,12 @@ On the web, as the Account Holder (support@trekdesktop.com):
    No tax or banking forms are needed for a free app.
 2. **Bundle ids** (developer.apple.com › Certificates, IDs & Profiles › Identifiers › +, App IDs,
    App): `dev.trek.TrekMobile` (description "Trek") and `dev.trek.TrekMobile.Activity` ("Trek Live
-   Activity"), both explicit, no capabilities. If the first is taken, use `com.trekdesktop.trek` and
-   run the script with `BUNDLE=com.trekdesktop.trek`.
+   Activity"), both explicit, no capabilities. If the first is taken, register
+   `com.trekdesktop.trek` and `com.trekdesktop.trek.Activity` instead, and run the script with
+   `BUNDLE=com.trekdesktop.trek`.
 3. **The app record** (App Store Connect › Apps › + › New App): platforms iOS; the name above;
-   primary language English (U.K.) or (U.S.); bundle id `dev.trek.TrekMobile`; SKU `trek-ios`;
-   user access Full Access.
+   primary language English (U.K.) or (U.S.); the bundle id from step 2 (`dev.trek.TrekMobile`, or
+   the fallback); SKU `trek-ios`; user access Full Access.
 4. **Availability**: under Pricing and Availability, turn off "Make this app available on Apple
    silicon Macs" (it would offer an iPad app on the Mac Trek itself runs on) and on Apple Vision
    Pro.

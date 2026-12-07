@@ -83,7 +83,8 @@ struct ThreadsView: View {
                 Group {
                     if let first = path.first {
                         ThreadView(threadID: first)
-                            .environment(\.leaveDetail) { path = [] }
+                            // Only while it's still the one open: a delete answered after another was picked.
+                            .environment(\.leaveDetail) { if path.first == first { path = [] } }
                     } else {
                         NoThreadPicked(needsYou: model.needsYouCount, working: model.workingCount) { showNew = true }
                     }

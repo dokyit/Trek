@@ -55,6 +55,10 @@ xcodebuild archive -project Trek.xcodeproj -scheme Trek -configuration Release \
   -destination 'generic/platform=iOS' -archivePath "$ARCHIVE" -allowProvisioningUpdates "$@" \
   -xcconfig AppStore.xcconfig PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE" $SIGNING -quiet
 APP="$ARCHIVE/Products/Applications/Trek.app"
+# What the archived app carries (its build phase may have set them): the extension must match.
+VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist")"
+BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist")"
+SIGNING="DEVELOPMENT_TEAM=$TEAM CODE_SIGN_STYLE=Automatic CURRENT_PROJECT_VERSION=$BUILD MARKETING_VERSION=$VERSION"
 
 if [ "${ACTIVITY:-1}" = 1 ]; then
   DD="$OUT/activity-dd"

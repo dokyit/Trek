@@ -1315,6 +1315,7 @@ final class AppModel {
             switch reply {
             case .note(_, let n):
                 link.openNotes[id] = n
+                if link.notesLeft[id] == body { link.notesLeft[id] = nil }
                 if let i = link.notes.firstIndex(where: { $0.id == id }) {
                     link.notes[i].title = n.title
                     link.notes[i].modified = n.modified
@@ -1327,6 +1328,7 @@ final class AppModel {
                     failed?()
                 }
                 // What its closed editor left would be refused the same way.
+                if code == .conflict { link.notesLeft[id] = nil }
                 if code == .conflict, link.notesToSave.removeValue(forKey: id) != nil {
                     self?.show("That note changed on \(link.name), so your last changes to it weren't saved.", error: true)
                 }
@@ -1341,8 +1343,9 @@ final class AppModel {
     /// Save what a note's editor had when it closed: now, after the save out for it, or when the
     /// connection comes back.
     func saveNoteLeft(_ id: String, body: String, on link: HostLink? = nil) {
-        guard let link = link ?? selected else { return }
+        guard let link = link ?? selected, !link.notesDeleted.contains(id) else { return }
         link.notesToSave[id] = body
+        link.notesLeft[id] = body
         saveLeftNote(id, on: link)
     }
 
@@ -1360,10 +1363,13 @@ final class AppModel {
         withAnimation(.snappy) { link.notes.removeAll { $0.id == id } }
         link.openNotes[id] = nil
         link.notesToSave[id] = nil
+        link.notesLeft[id] = nil
+        link.notesDeleted.insert(id)
         link.request(.deleteNote(id: id)) { [weak self, weak link] reply in
             if case .error(_, _, let text) = reply {
                 self?.show(text, error: true)
                 link?.notes = before
+                link?.notesDeleted.remove(id)
             }
         }
     }

@@ -356,7 +356,7 @@ struct MainView: View {
         // selection through Search on its way from Threads to Settings.
         // Regular width (an iPad) has the sidebar's compose button instead: the pill spans the
         // window there, over the open thread's composer.
-        .modifier(NewThreadAccessoryModifier(enabled: !inside && canStartThreads && sizeClass != .regular) {
+        .modifier(NewThreadAccessoryModifier(enabled: !inside && canStartThreads, regular: sizeClass == .regular) {
             NewThreadAccessory(working: model.workingCount, needsYou: model.needsYouCount) { showNew = true }
         })
         .sheet(isPresented: $showNew) {
@@ -429,11 +429,16 @@ extension MainView {
 /// Shows the accessory on the Threads list only (iOS 26.1+); on 26.0 it stays on everywhere.
 struct NewThreadAccessoryModifier<Accessory: View>: ViewModifier {
     var enabled: Bool
+    /// Regular width (an iPad): no pill at all. It would span the window, over the open thread's
+    /// composer; the sidebar's compose button starts threads there.
+    var regular = false
     @ViewBuilder var accessory: () -> Accessory
 
     func body(content: Content) -> some View {
         if #available(iOS 26.1, *) {
-            content.tabViewBottomAccessory(isEnabled: enabled, content: accessory)
+            content.tabViewBottomAccessory(isEnabled: enabled && !regular, content: accessory)
+        } else if regular {
+            content
         } else {
             content.tabViewBottomAccessory(content: accessory)
         }

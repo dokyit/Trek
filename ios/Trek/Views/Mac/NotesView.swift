@@ -28,16 +28,27 @@ struct NotesView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
+        layout
+            // The open note deleted (from its row, or an empty new one that went): its editor closes.
+            .onChange(of: link?.notesDeleted) { _, deleted in
+                guard let open = path.first, let link, let deleted,
+                      deleted.contains(where: { link.qualified($0) == open }) else { return }
+                path = []
+            }
+    }
+
+    @ViewBuilder
+    private var layout: some View {
         if sizeClass == .regular {
             NavigationSplitView {
                 notes(picking: true)
-                .navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 460)
+                    .navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 460)
             } detail: {
                 NavigationStack {
                     if let id = path.first {
                         NoteEditor(noteID: id, isNew: made.contains(id))
                             .id(id)
-                            .environment(\.leaveDetail) { path = [] }
+                            .environment(\.leaveDetail) { if path.first == id { path = [] } }
                     } else {
                         ContentUnavailableView {
                             Label("Pick a note", systemImage: "note.text")
@@ -310,6 +321,12 @@ struct NoteEditor: View {
 
     private func open() {
         if let note = link?.openNotes[bare] { load(note) }
+        // An editor of this note closed with changes not yet saved (an iPad window that changed
+        // layout made this one anew): carry on from them. The save they wait on still goes.
+        if let left = link?.notesLeft[bare], left != text {
+            if !loaded { loaded = true }
+            text = left
+        }
         model.openNote(bare, on: link) { note in
             // Only while nothing's been typed: the text on screen is the user's.
             if text == saved { load(note) }
