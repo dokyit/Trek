@@ -35,7 +35,9 @@ struct RulesView: View {
                             }
                     }
                 } else {
-                    MachineWaiting(link: link ?? model.selected, asking: "Asking your Mac…")
+                    MachineAsk(link: link ?? model.selected, asking: "Asking your Mac…", ask: .rules) {
+                        model.loadRules(on: link) { list = $0 }
+                    }
                 }
             } header: {
                 Text("Rules")

@@ -50,7 +50,7 @@ struct BasecampView: View {
                             }
                         }
                     } else {
-                        MachineWaiting(link: link, asking: "Reading the trail…")
+                        MachineAsk(link: link, asking: "Reading the trail…", ask: .basecamp) { model.loadBasecamp(range, on: link) }
                             .font(.ui(.subheadline))
                             .multilineTextAlignment(.center)
                             .frame(maxWidth: .infinity)

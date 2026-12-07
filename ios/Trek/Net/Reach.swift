@@ -457,6 +457,11 @@ nonisolated struct ReachFacts: Equatable {
 nonisolated enum ReachStatus {
     /// How long the local network gets before the phone says it may be keeping devices apart.
     static let isolationAfter: TimeInterval = 3
+    /// The longest one search shows a spinner ("Connecting…", "Found on Wi-Fi, connecting…"):
+    /// after it the words say the Mac didn't answer and the banner offers Try now, while the
+    /// phone goes on looking. A dial gives up after 8 s (`TrekClient.dialTimeout`), the Mac's
+    /// answer after 8 more, so a Mac that is there has connected well before.
+    static let answerDeadline: TimeInterval = 20
 
     struct Status: Equatable {
         var text: String
@@ -496,8 +501,19 @@ nonisolated enum ReachStatus {
 
     static func reconnecting(_ mac: String) -> String { "Reconnecting to \(mac)…" }
 
+    /// A search that has gone on past `answerDeadline`.
+    static func notAnswering(_ mac: String) -> String {
+        let text = "\(mac) didn't answer. Check that it's awake with Trek open; Trek keeps trying."
+        return text.prefix(1).uppercased() + text.dropFirst()
+    }
+
     static func searching(_ f: ReachFacts) -> Status {
         var s = words(f)
+        // Still "trying" after the deadline: no endless spinner. The search goes on; the words
+        // say so, and Try now starts a fresh one.
+        if s.trying, f.elapsed >= answerDeadline {
+            s = Status(text: notAnswering(f.mac), trying: false)
+        }
         // "your Mac isn't answering…": a sentence starts with a capital.
         s.text = s.text.prefix(1).uppercased() + s.text.dropFirst()
         return s

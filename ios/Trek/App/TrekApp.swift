@@ -29,6 +29,16 @@ struct TrekApp: App {
             RootView()
                 .environment(model)
                 .task {
+                    #if DEBUG
+                    // A Mac paired at an address that never answers (`-TrekSeedPaired
+                    // 10.255.255.1:7420`): proves the banner reaches Try now (docs/never-hangs.md).
+                    if let address = Launch.seedPaired {
+                        PairedMac.clear()
+                        PairedMac.save(PairedMac(address: address, token: "seeded", hostName: "Studio",
+                                                 hostId: "seeded-mac", transport: .plain))
+                        UserDefaults.standard.set(false, forKey: "demoMode")
+                    }
+                    #endif
                     model.boot(demo: Launch.demo)
                     Self.taps.attach { url in _ = model.openNotification(url) }
                     await setUpCloudPush()
@@ -137,6 +147,8 @@ enum Launch {
     static var expandAll: Bool { UserDefaults.standard.bool(forKey: "TrekExpand") }
     static var link: String? { UserDefaults.standard.string(forKey: "TrekLink") }
     static var pairNow: String? { UserDefaults.standard.string(forKey: "TrekPair") }
+    /// Debug builds: a Mac paired at this address, saved before boot (`-TrekSeedPaired host:port`).
+    static var seedPaired: String? { UserDefaults.standard.string(forKey: "TrekSeedPaired") }
     /// A demo machine shown as unreachable, with its banner (debug builds): its id or name.
     static var demoOffline: String? {
         #if DEBUG

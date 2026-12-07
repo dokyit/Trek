@@ -39,6 +39,16 @@ struct UsageView: View {
                         // Its own width: the empty list under it is narrower than the words.
                         Text(link.waitingWords).foregroundStyle(Trek.muted)
                             .fixedSize()
+                    } else if let link, !asking, let why = link.unanswered[.usage] {
+                        // Asked, and no answer came: why, and Try again, not a spinner for ever.
+                        ContentUnavailableView {
+                            Label("No answer", systemImage: "wifi.exclamationmark")
+                        } description: {
+                            Text(why)
+                        } actions: {
+                            Button("Try again") { model.loadUsage(on: link) }
+                                .buttonStyle(.glass)
+                        }
                     } else {
                         ProgressView("Asking your agents…").foregroundStyle(Trek.muted)
                     }

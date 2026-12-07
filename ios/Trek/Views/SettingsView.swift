@@ -54,6 +54,7 @@ struct SettingsView: View {
                 }
 
                 machines
+                integrations
                 threads
                 notifications
                 // About computers' approvals and connections: there with one paired (or the demo).
@@ -119,6 +120,25 @@ struct SettingsView: View {
         } footer: {
             if !model.links.isEmpty {
                 Text("Every machine stays connected at once; their threads share one list. Tap one for its agents, its connection and its own settings.")
+                    .font(.ui(.footnote))
+            }
+        }
+    }
+
+    // MARK: Bots and connections
+
+    @ViewBuilder
+    private var integrations: some View {
+        let serving = model.links.filter { $0.serves(.bots) || $0.serves(.connections) }
+        if !serving.isEmpty {
+            Section {
+                ForEach(serving) { link in
+                    IntegrationRows(link: link, onMachine: serving.count > 1)
+                }
+            } header: {
+                Text("Bots and connections")
+            } footer: {
+                Text("Bots that work for you from other apps, and the services your agents can use. They run on the machine; what you type for a key is kept only there.")
                     .font(.ui(.footnote))
             }
         }
@@ -493,6 +513,14 @@ struct MachineView: View {
             } footer: {
                 Text("New threads, the composer, the inbox, hand-holding, and the \(word)'s own alerts and theme. Each change goes to the \(word) at once.")
                     .font(.ui(.footnote))
+            }
+
+            if link.serves(.bots) || link.serves(.connections) {
+                Section {
+                    IntegrationRows(link: link)
+                } header: {
+                    Text("Bots and connections")
+                }
             }
 
             PhoneNotificationsSection(machine: link)

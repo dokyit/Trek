@@ -453,6 +453,8 @@ final class MockHost: Backend {
             takeSubAgent(message, id: id)
         case .holdSwitch, .switchPreview, .rules, .ruleAction, .ruleTest, .alwaysAllow, .setViewed:
             takeBars(message, id: id)
+        case .bots, .botAction, .botCheck, .botAdd, .botHire, .connections, .connectionCatalog, .connectionAction, .integrationIcon:
+            takeIntegrations(message, id: id)
         }
     }
 
