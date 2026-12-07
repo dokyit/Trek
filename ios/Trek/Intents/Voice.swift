@@ -16,7 +16,7 @@ struct Voice {
     /// How long an answer the Mac was sent may take before it's called lost.
     var replyPatience: Duration = .seconds(12)
     /// How long a machine's defaults (agent, model, effort) may take before its first agent is used.
-    var settingsPatience: Duration = .seconds(2)
+    var settingsPatience: Duration = .seconds(5)
 
     /// The app as it runs, set as it starts (TrekApp.init), before any intent is performed.
     static var app: AppModel?
@@ -221,16 +221,31 @@ struct Voice {
         return s
     }
 
-    /// What's spoken before allowing: who wants to do what.
-    static func askWords(_ t: ThreadSummary) -> String {
-        let what = t.needs.map { sentence($0.text) } ?? "Something."
-        return "\(t.agent.name) in “\(t.title)” asks: \(what) Allow it?"
+    /// The longest request read out in full before an Allow: past it, it's read in the app.
+    static let longestSpoken = 240
+
+    /// What's spoken before allowing: who wants to do what, all of it. The row's own words are a
+    /// summary (a command's first line); an Allow approves the whole request, so the whole of it
+    /// is read. Nil when it's too long to judge by ear.
+    static func askWords(_ t: ThreadSummary) -> String? {
+        let summary = t.needs.map { sentence($0.text) } ?? "Something."
+        let lines = (t.ask?.detail ?? "").split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        let full = lines.joined(separator: "; then ")
+        if full.count > longestSpoken || lines.count > 4 { return nil }
+        // The summary already says all of a one-line request.
+        let said = summary.lowercased().contains(full.lowercased()) || full.isEmpty
+        return "\(t.agent.name) in “\(t.title)” asks: \(summary)" + (said ? "" : " In full: \(sentence(full))") + " Allow it?"
     }
 
-    /// Sends the answer and waits for the machine to take it.
-    func answer(_ id: String, allow: Bool) async throws -> String {
+    /// Sends the answer to `requestId`, the request that was read out, and waits for the machine
+    /// to take it. A request the thread has moved on from since isn't answered.
+    func answer(_ id: String, requestId: String, allow: Bool) async throws -> String {
         guard let t = model.thread(id), let ask = t.ask else {
             throw VoiceError("That request was already answered.")
+        }
+        guard ask.requestId == requestId else {
+            throw VoiceError("“\(t.title)” is asking something else now. Ask again to hear it.")
         }
         if let link = model.link(for: id), link.connection != .connected {
             throw VoiceError(Self.excuse(missed: [link.name], refused: []) ?? Voice.lost)
@@ -263,6 +278,10 @@ struct Voice {
             let clock = ContinuousClock()
             let end = clock.now + settingsPatience
             while link.macSettings == nil, clock.now < end { try? await Task.sleep(for: .milliseconds(100)) }
+            // Never another agent than the one the machine starts with.
+            guard link.macSettings != nil else {
+                throw VoiceError("\(link.name) didn't say which agent it starts new threads with. Try again, or start it in Trek.")
+            }
         }
         let start = NewThreadStart.choice(agents: link.agents, settings: link.macSettings)
         guard let agent = link.agents.first(where: { $0.key == start.agent }) else {

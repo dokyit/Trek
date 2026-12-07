@@ -141,7 +141,7 @@ struct VoiceTests {
         model.threads = [thread("studio:a", "Fix login", state: .needsYou, needs: Needs(kind: .approval, text: "Run ./migrate"),
                                 ask: RowAsk(requestId: "r7"))]
         let voice = Voice(model: model)
-        let answering = Task { try await voice.answer("studio:a", allow: true) }
+        let answering = Task { try await voice.answer("studio:a", requestId: "r7", allow: true) }
         while backend.sent.isEmpty { await Task.yield() }
         guard case .answer(let tid, let rid, .approval(.allow)) = backend.sent[0].message else {
             Issue.record("sent \(backend.sent[0].message)")
@@ -160,7 +160,7 @@ struct VoiceTests {
         var voice = Voice(model: model)
         voice.replyPatience = .milliseconds(300)
         let started = ContinuousClock.now
-        await #expect(throws: VoiceError.self) { try await voice.answer("studio:a", allow: false) }
+        await #expect(throws: VoiceError.self) { try await voice.answer("studio:a", requestId: "r1", allow: false) }
         // Far short of the 12 s a real answer gets (generous: the whole suite shares the main actor).
         #expect(ContinuousClock.now - started < .seconds(10))
     }
@@ -225,7 +225,9 @@ struct VoiceTests {
         let link = studio(backend)
         link.agents = [AgentOption(key: "codex", name: "Codex", defaultModel: nil, models: []),
                        AgentOption(key: "claude-code", name: "Claude Code", defaultModel: "opus", models: [ModelOption(id: "opus", label: "Opus")])]
-        link.macSettings = nil
+        link.macSettings = DemoMac.settings()
+        link.macSettings?.defaultAgent = "claude-code"
+        link.macSettings?.defaultModel = "opus"
         let model = AppModel()
         model.allowSharing()
         model.links = [link]
@@ -239,10 +241,49 @@ struct VoiceTests {
             Issue.record("sent \(sent.message)")
             return
         }
-        // No settings came: the machine's first agent, as the sheet would.
-        #expect(pid == "p1" && agent == "codex" && text == "Add a dark mode toggle" && worktree)
+        // The machine's default, not its first agent.
+        #expect(pid == "p1" && agent == "claude-code" && text == "Add a dark mode toggle" && worktree)
         model.handle(.ack(re: try #require(sent.id), threadId: "t9"), from: link)
-        #expect(try await starting.value == "Started “Add a dark mode toggle” in trek with Codex.")
+        #expect(try await starting.value == "Started “Add a dark mode toggle” in trek with Claude Code.")
+    }
+
+    @Test func aMachineThatDoesntSayItsDefaultsStartsNothing() async {
+        let backend = RecordingBackend()
+        let link = studio(backend)
+        link.agents = [AgentOption(key: "codex", name: "Codex", defaultModel: nil, models: []),
+                       AgentOption(key: "claude-code", name: "Claude Code", defaultModel: nil, models: [])]
+        let model = AppModel()
+        model.allowSharing()
+        model.links = [link]
+        model.projects = [ProjectSummary(id: "studio:p1", name: "trek", hue: 24, monogram: "TR", branch: nil, isRepo: true)]
+        var voice = Voice(model: model)
+        voice.settingsPatience = .milliseconds(50)
+        await #expect(throws: VoiceError.self) { try await voice.startThread(project: "studio:p1", task: "Hi") }
+        #expect(!backend.sent.contains { if case .newThread = $0.message { true } else { false } },
+                "not the first agent in its place")
+    }
+
+    @Test func allowReadsTheWholeRequestNotItsSummary() {
+        var t = thread("s:a", "Clean", state: .needsYou, needs: Needs(kind: .approval, text: "Run cargo test -p auth?"),
+                       ask: RowAsk(requestId: "r1", detail: "cargo test -p auth\nrm -rf target"))
+        #expect(Voice.askWords(t) == "Claude Code in “Clean” asks: Run cargo test -p auth? In full: cargo test -p auth; then rm -rf target. Allow it?")
+        t.ask = RowAsk(requestId: "r1", detail: "./migrate")
+        t.needs = Needs(kind: .approval, text: "Run ./migrate")
+        #expect(Voice.askWords(t) == "Claude Code in “Clean” asks: Run ./migrate. Allow it?", "a one-line request isn't said twice")
+        t.ask = RowAsk(requestId: "r1", detail: String(repeating: "x", count: 300))
+        #expect(Voice.askWords(t) == nil, "too long to judge by ear: read in the app")
+    }
+
+    @Test func anAnswerGoesOnlyToTheRequestThatWasReadOut() async {
+        let backend = RecordingBackend()
+        let model = AppModel()
+        model.links = [studio(backend)]
+        // Read out r1; meanwhile the thread moved on to r2.
+        model.threads = [thread("studio:a", "Fix", state: .needsYou, needs: Needs(kind: .approval, text: "Run y"),
+                                ask: RowAsk(requestId: "r2"))]
+        let voice = Voice(model: model)
+        await #expect(throws: VoiceError.self) { try await voice.answer("studio:a", requestId: "r1", allow: true) }
+        #expect(backend.sent.isEmpty)
     }
 
     @Test func startingAThreadNeverSkipsTheSharingQuestion() async {

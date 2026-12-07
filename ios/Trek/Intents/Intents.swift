@@ -65,11 +65,15 @@ struct AllowRequestIntent: AppIntent {
         let t = try await RequestPick.pick(thread, voice: voice, verb: "allow") { options in
             try await $thread.requestDisambiguation(among: options, dialog: "Which one should be allowed?")
         }
-        // Said back before it goes: a spoken yes shouldn't run a command nobody heard.
+        // Said back in full before it goes: a spoken yes shouldn't run a command nobody heard.
+        guard let ask = t.ask, let asking = Voice.askWords(t) else {
+            throw VoiceError("“\(t.title)” asks for something too long to read out. Open Trek to read it before allowing it.")
+        }
         try await requestConfirmation(actionName: .custom(acceptLabel: "Allow", acceptAlternatives: ["Yes", "Approve"],
                                                           denyLabel: "Cancel", denyAlternatives: ["No"], destructive: false),
-                                      dialog: "\(Voice.askWords(t))")
-        let words = try await voice.answer(t.id, allow: true)
+                                      dialog: "\(asking)")
+        // The request that was read out, even if the thread has moved on since.
+        let words = try await voice.answer(t.id, requestId: ask.requestId, allow: true)
         return .result(dialog: "\(words)")
     }
 }
@@ -94,7 +98,8 @@ struct DenyRequestIntent: AppIntent {
         let t = try await RequestPick.pick(thread, voice: voice, verb: "deny") { options in
             try await $thread.requestDisambiguation(among: options, dialog: "Which one should be denied?")
         }
-        let words = try await voice.answer(t.id, allow: false)
+        guard let ask = t.ask else { throw VoiceError("That request was already answered.") }
+        let words = try await voice.answer(t.id, requestId: ask.requestId, allow: false)
         return .result(dialog: "\(words)")
     }
 }
