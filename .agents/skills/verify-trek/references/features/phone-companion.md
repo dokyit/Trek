@@ -30,6 +30,10 @@ cat "$(./.agents/skills/verify-trek/scripts/trek-dev status | jq -r .runtime_dir
 
 The server listens on the local network at that port under the name "Trek test (isolated)", with an id of its own, so the iPhone lists it as one more machine beside the owner's Trek and neither pairing touches the other. On the phone: Settings › Add a machine… › Enter address and code (the address, the code and the short fingerprint from the file). Its threads are the run's mock ones, so sending, approvals, background commands and sub-agents can be tried end to end from a real phone without touching a real thread. Unpair it on the phone afterwards (Settings › that machine › Unpair).
 
+### Notifications through iCloud
+
+Phone notifications go first through the user's own iCloud (`crates/trek-app/src/icloud.rs`, `ios/TrekCloud/CloudNotes.swift`), with ntfy beside them until the phone has acknowledged three. Only a build signed with Trek's Developer ID and its Mac profile can use iCloud; the isolated shots binary isn't, so `control icloud status unavailable` passes there and Settings › Phone & Machines shows no "Through iCloud" card. To see it working, wrap the shots binary in a bundle with bundle id `dev.trek.Trek`, sign it with `script/lib/sign.sh` and the Developer ID identity (`TREK_SIGN_IDENTITY`, the certificate in a keychain of its own, as `release.yml` does), and start it with the same environment `start` uses (throwaway `TREK_DATA_DIR` with `[mobile] push = true`, `TREK_SHOT_DIR`, `TREK_MOCK_AGENT=1`). Then `icloud status no-phone|ready` (signed in; whether Trek on iPhone on the same Apple Account has subscribed), `icloud send` (a note saved to the user's private database, its name kept in `mobile/icloud.json` until the phone acks it) and `icloud tidy` (settles acked or lapsed notes). Delivery itself needs a TestFlight build on a phone on that Apple Account (`ios/docs/APP_STORE.md`, "iCloud").
+
 ## Code
 
 `crates/trek-app/src/settings_view/mobile.rs`, `remote.rs`, `remote/`; protocol/client notes in `docs/MOBILE.md` and iOS sources in `ios/`.
