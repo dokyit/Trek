@@ -1,0 +1,248 @@
+name: README shots
+
+# The README's platform frames, captured on each platform's own runner: the website's scene
+# (media/windows/readme.cmds: two demo projects, an Inbox with a plan, a question, an approval and a
+# finished thread, one at work) in the isolated capture build, with the scripted agent in its demo
+# dress. No real agent, account or network is involved: a capture build runs the mock agent only.
+# Each job keeps its Night and Paper frames as an artifact (readme-shots-<platform>); copy the
+# keepers into docs/assets/screenshots/<platform>/ (docs/README.md says how they're sized).
+#
+#   gh workflow run readme-shots.yml
+#
+# It also runs on a push that changes this file or the manifest, so a branch can try a change.
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore: [main]
+    paths:
+      - .github/workflows/readme-shots.yml
+      - media/windows/readme.cmds
+      - script/site/run_manifest.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: readme-shots-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  RUSTFLAGS: -D warnings
+  SIZE: 1280x860
+
+jobs:
+  windows:
+    name: Windows
+    runs-on: windows-2022
+    timeout-minutes: 120
+    env:
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld.exe
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Long paths
+        run: git config --system core.longpaths true
+
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master, November 2026
+        with:
+          toolchain: '1.99.0'
+
+      # The live checks' cache (main saves it): the capture build is the same build.
+      - name: Cache key
+        id: key
+        run: python script/ci-cache.py key live
+
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: ${{ steps.key.outputs.key }}
+          restore-keys: ${{ steps.key.outputs.restore }}
+
+      - name: Cache freshness
+        run: python script/ci-cache.py restore
+
+      # The runner's 1024×768 screen can't hold the window (as in live.yml's step of the same name).
+      - name: Screen
+        continue-on-error: true
+        run: |
+          Add-Type @'
+          using System;
+          using System.Runtime.InteropServices;
+          public static class TrekScreen {
+              [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)]
+              public struct DEVMODE {
+                  [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName;
+                  public short dmSpecVersion, dmDriverVersion, dmSize, dmDriverExtra;
+                  public int dmFields, dmPositionX, dmPositionY, dmDisplayOrientation, dmDisplayFixedOutput;
+                  public short dmColor, dmDuplex, dmYResolution, dmTTOption, dmCollate;
+                  [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName;
+                  public short dmLogPixels;
+                  public int dmBitsPerPel, dmPelsWidth, dmPelsHeight, dmDisplayFlags, dmDisplayFrequency;
+                  public int dmICMMethod, dmICMIntent, dmMediaType, dmDitherType, dmReserved1, dmReserved2;
+                  public int dmPanningWidth, dmPanningHeight;
+              }
+              [DllImport("user32.dll", CharSet = CharSet.Ansi)]
+              static extern int EnumDisplaySettings(string device, int mode, ref DEVMODE dm);
+              [DllImport("user32.dll", CharSet = CharSet.Ansi)]
+              static extern int ChangeDisplaySettings(ref DEVMODE dm, int flags);
+              public static int Set(int width, int height) {
+                  var dm = new DEVMODE();
+                  dm.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE));
+                  if (EnumDisplaySettings(null, -1, ref dm) == 0) return -100;
+                  dm.dmPelsWidth = width;
+                  dm.dmPelsHeight = height;
+                  dm.dmFields = 0x80000 | 0x100000;
+                  return ChangeDisplaySettings(ref dm, 0);
+              }
+          }
+          '@
+          foreach ($mode in @(@(1920, 1080), @(1680, 1050), @(1600, 900), @(1440, 900), @(1280, 1024))) {
+              $result = [TrekScreen]::Set($mode[0], $mode[1])
+              "$($mode[0])x$($mode[1]): $result"
+              if ($result -eq 0) { break }
+          }
+
+      - name: Demo projects
+        run: |
+          $repo = "$env:RUNNER_TEMP\demo"
+          foreach ($name in 'atlas-web', 'mobile') { python script/site/make_repo.py "$repo\$name" $name }
+          "SHOT_REPO=$repo" >> $env:GITHUB_ENV
+
+      - name: Capture
+        run: pwsh -NoProfile -File script/capture.ps1 windows/readme
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: readme-shots-windows
+          path: dist/media/readme/
+          if-no-files-found: error
+          retention-days: 14
+
+  linux:
+    name: Linux
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: System packages
+        run: sudo sh script/linux/packages.sh --with-run-tools
+
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master, November 2026
+        with:
+          toolchain: '1.99.0'
+
+      - name: Cache key
+        id: key
+        run: python3 script/ci-cache.py key live
+
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: ${{ steps.key.outputs.key }}
+          restore-keys: ${{ steps.key.outputs.restore }}
+
+      - name: Cache freshness
+        run: python3 script/ci-cache.py restore
+
+      - name: Display
+        run: script/linux/headless.sh --size 1920x1200 --keep >> "$GITHUB_ENV"
+
+      - name: Demo projects
+        run: |
+          for name in atlas-web mobile; do python3 script/site/make_repo.py "$RUNNER_TEMP/demo/$name" "$name"; done
+
+      # Its output to a file: the app it starts would hold the step's own open otherwise.
+      - name: Capture
+        run: |
+          ./.agents/skills/verify-trek/scripts/trek-dev start --size "$SIZE" > start.json 2>&1 < /dev/null || { cat start.json; exit 1; }
+          shot=$(./.agents/skills/verify-trek/scripts/trek-dev status | python3 -c 'import json, sys; print(json.load(sys.stdin)["runtime_dir"])')/shot
+          python3 script/site/run_manifest.py "$shot" media/windows/readme.cmds "$RUNNER_TEMP/demo"
+          mkdir -p dist/media/readme && cp "$shot"/thread-*.png dist/media/readme/
+
+      - name: Stop
+        if: always()
+        run: ./.agents/skills/verify-trek/scripts/trek-dev stop > /dev/null 2>&1 || true
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: readme-shots-linux
+          path: |
+            dist/media/readme/
+            start.json
+          if-no-files-found: error
+          retention-days: 14
+
+  macos:
+    name: macOS
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master, November 2026
+        with:
+          toolchain: '1.99.0'
+
+      - name: Cache key
+        id: key
+        run: python3 script/ci-cache.py key live
+
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: ${{ steps.key.outputs.key }}
+          restore-keys: ${{ steps.key.outputs.restore }}
+
+      - name: Cache freshness
+        run: python3 script/ci-cache.py restore
+
+      - name: Metal toolchain
+        run: |
+          if ! xcrun -sdk macosx metal --version >/dev/null 2>&1; then
+            xcodebuild -downloadComponent MetalToolchain
+          fi
+
+      - name: Demo projects
+        run: |
+          for name in atlas-web mobile; do python3 script/site/make_repo.py "$RUNNER_TEMP/demo/$name" "$name"; done
+
+      - name: Capture
+        run: |
+          ./.agents/skills/verify-trek/scripts/trek-dev start --size "$SIZE" > start.json 2>&1 < /dev/null || { cat start.json; exit 1; }
+          shot=$(./.agents/skills/verify-trek/scripts/trek-dev status | python3 -c 'import json, sys; print(json.load(sys.stdin)["runtime_dir"])')/shot
+          python3 script/site/run_manifest.py "$shot" media/windows/readme.cmds "$RUNNER_TEMP/demo"
+          mkdir -p dist/media/readme && cp "$shot"/thread-*.png dist/media/readme/
+
+      - name: Stop
+        if: always()
+        run: ./.agents/skills/verify-trek/scripts/trek-dev stop > /dev/null 2>&1 || true
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: readme-shots-macos
+          path: |
+            dist/media/readme/
+            start.json
+          if-no-files-found: error
+          retention-days: 14
