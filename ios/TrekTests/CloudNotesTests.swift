@@ -96,6 +96,24 @@ struct CloudNotesTests {
         #expect(!here.recordID.recordName.hasPrefix("ack-"))
     }
 
+    /// Production takes only a subscription whose kind was saved in Development and deployed: the
+    /// program that saves it there must make the same one the phone saves.
+    @Test func theDevelopmentSaveMakesThePhonesSubscription() throws {
+        let dev = try String(contentsOf: Self.root.appending(path: "ios/cloudkit/save-in-development.swift"), encoding: .utf8)
+        let sub = CloudNotes.subscription()
+        let info = try #require(sub.notificationInfo)
+        for piece in ["recordType: \"\(sub.recordType ?? "")\"", "subscriptionID: \"\(sub.subscriptionID)\"",
+                      "zoneName: \"\(CloudNotes.zoneName)\"", "i.title = \"\(info.title ?? "")\"",
+                      "i.alertLocalizationKey = \"\(info.alertLocalizationKey ?? "")\"",
+                      "i.alertLocalizationArgs = [\"summary\"]", "i.soundName = \"\(info.soundName ?? "")\"",
+                      "i.shouldSendMutableContent = true", "i.category = \"\(info.category ?? "")\"",
+                      "i.desiredKeys = [\"thread\", \"host\", \"kind\"]", "i.collapseIDKey = \"\(info.collapseIDKey ?? "")\"",
+                      "options: [.firesOnRecordCreation]"] {
+            #expect(dev.contains(piece), "save-in-development.swift lacks \(piece)")
+        }
+        #expect(sub.querySubscriptionOptions == [.firesOnRecordCreation])
+    }
+
     @Test func aDevelopmentBuildLeavesICloudAlone() {
         // Tests run unsigned: TrekCloudPush isn't YES, so nothing may touch CloudKit.
         #expect(!CloudNotes.enabled)

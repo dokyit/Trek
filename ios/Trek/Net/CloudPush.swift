@@ -73,7 +73,8 @@ final class CloudPush {
             // Tell the Mac a phone listens: it can't see this app's subscription.
             let user = (try? await container.userRecordID().recordName) ?? "?"
             let about = "\(UIDevice.current.model) · iOS \(UIDevice.current.systemVersion) · user \(user) · \(Date.now.ISO8601Format())"
-            _ = try await TrekCloud.database.modifyRecords(saving: [CloudNotes.here(about)], deleting: [], savePolicy: .allKeys)
+            let here = try await TrekCloud.database.modifyRecords(saving: [CloudNotes.here(about)], deleting: [], savePolicy: .allKeys)
+            for (_, result) in here.saveResults { _ = try result.get() }
             state = .on
         } catch {
             state = .failed(error.localizedDescription)

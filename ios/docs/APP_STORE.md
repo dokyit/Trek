@@ -178,6 +178,13 @@ Notes from a Mac reach the phone through the user's own iCloud (`TrekCloud/Cloud
   into Development first (Console, or `xcrun cktool import-schema`), then Deploy Schema Changes.
   Production refuses a record of a type it doesn't have, so deploy before shipping a build that
   writes one.
+- **Subscriptions are schema too.** Production refuses a query subscription (`CKError` 12,
+  "attempting to create a subscription in a production container") until one of that shape has
+  been saved in **Development** and the schema deployed; the Console's deploy dialog lists no
+  change for it, but it carries it. The first TestFlight build hit this on 2026-12-07: the phone
+  said "On" while every `SubscriptionCreate` failed (Console › Logs, `BAD_REQUEST`). To add or
+  change a subscription: save it once in Development with `ios/cloudkit/save-in-development.swift`
+  (its header says how to sign it), then Deploy Schema Changes, then ship the build.
 - **Builds**: only one with `TrekCloudPush` = YES in its Info.plist touches CloudKit (CloudKit stops
   an app that asks for a container it isn't entitled to); `testflight.sh` sets it. Simulator and
   development builds leave it alone and Settings doesn't show the row.
