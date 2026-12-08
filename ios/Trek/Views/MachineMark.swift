@@ -100,7 +100,7 @@ struct MachineTag: View {
         .fixedSize()
     }
 
-    /// A machine's name for a row: without its owner ("Tobias's MacBook Pro" → "MacBook Pro"),
+    /// A machine's name for a row: without its owner ("Sam's MacBook Pro" → "MacBook Pro"),
     /// which every machine of one person shares.
     static func short(_ name: String) -> String {
         for mark in ["’s ", "'s "] {

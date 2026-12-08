@@ -220,10 +220,19 @@ struct ThreadsView: View {
             .listRowSeparator(.hidden)
         }
         if model.threads.isEmpty, model.connection == .connected {
-            ContentUnavailableView("No threads yet", systemImage: "bubble.left.and.text.bubble.right",
-                                   description: Text(model.links.contains { !$0.isPhone } ? "Start one here or on your Mac." : "Start one here: it runs on this \(ThisDevice.noun)."))
-                .listRowBackground(yieldedGround)
-                .listRowSeparator(.hidden)
+            if model.mode == .live, !model.links.contains(where: { !$0.isPhone }) {
+                // A first launch: only this device is a machine. Its threads, a Mac's and the demo
+                // are each one tap away, so someone without a Mac (an App Review included) isn't
+                // left at an empty list.
+                FirstLaunchEmpty()
+                    .listRowBackground(yieldedGround)
+                    .listRowSeparator(.hidden)
+            } else {
+                ContentUnavailableView("No threads yet", systemImage: "bubble.left.and.text.bubble.right",
+                                       description: Text("Start one here or on your Mac."))
+                    .listRowBackground(yieldedGround)
+                    .listRowSeparator(.hidden)
+            }
         }
     }
 
@@ -1481,5 +1490,59 @@ private struct ReportsListHead: ViewModifier {
 
     func body(content: Content) -> some View {
         if on { content.reportsListHead($head) } else { content }
+    }
+}
+
+/// The list with nothing in it and no computer paired: start a thread on this device (the "New
+/// thread" button), pair with Trek on a Mac, or look around the demo.
+private struct FirstLaunchEmpty: View {
+    @Environment(AppModel.self) private var model
+    @State private var scanning = false
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "bubble.left.and.text.bubble.right")
+                .font(.system(size: 44, weight: .regular))
+                .foregroundStyle(Trek.muted)
+                .padding(.bottom, 4)
+            Text("No threads yet")
+                .font(.ui(.title3).weight(.semibold))
+                .foregroundStyle(Trek.foreground)
+            Text("Start one here: it runs on this \(ThisDevice.noun). Or pair with Trek on your Mac to see its agents’ threads.")
+                .font(.ui(.subheadline))
+                .foregroundStyle(Trek.muted)
+                .multilineTextAlignment(.center)
+            // The pairing screen's two buttons, in its styles.
+            Button {
+                scanning = true
+            } label: {
+                Label("Pair with your Mac", systemImage: "qrcode.viewfinder")
+                    .font(.ui(.body).weight(.semibold))
+                    .foregroundStyle(Trek.background)
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.glassProminent)
+            .tint(Trek.foreground)
+            .controlSize(.extraLarge)
+            .padding(.top, 10)
+            Button {
+                model.startDemo()
+            } label: {
+                Text("Explore the demo").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.glass)
+            .controlSize(.extraLarge)
+        }
+        .frame(maxWidth: 420)
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 24)
+        .padding(.vertical, 48)
+        .sheet(isPresented: $scanning) {
+            ScannerSheet { link in
+                scanning = false
+                // Same confirmation as a deep link: name, address and fingerprint first.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { model.offer(link) }
+            }
+        }
     }
 }

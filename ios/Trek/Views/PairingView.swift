@@ -252,7 +252,7 @@ struct ManualPairForm: View {
     }
 }
 
-/// "Pair with Tobias's MacBook Pro?": a pairing link (deep link or QR code) never pairs on its
+/// "Pair with Sam's MacBook Pro?": a pairing link (deep link or QR code) never pairs on its
 /// own. The user sees which Mac, where, and its fingerprint (to compare with the Mac's screen)
 /// and confirms; a link without a fingerprint gets the "Unencrypted connection" warning instead.
 struct PairingConfirmSheet: View {

@@ -1,13 +1,18 @@
 #!/bin/sh
 # Capture the App Store screenshots from the demo: iPhone 6.9" (1320 x 2868) and iPad 13"
-# (2064 x 2752), into ios/screenshots/appstore/{iphone-6.9,ipad-13}/. The order is the order
-# they go up in App Store Connect (the first three are what a search result shows).
+# (2064 x 2752), into ios/screenshots/appstore/{iphone-6.9,ipad-13}/, each captioned by
+# appstore-captions.swift (the raw captures stay in $RAW, default /tmp/trek-appstore-raw). The order
+# is the order they go up in App Store Connect (the first three are what a search result shows).
 #   ios/scripts/appstore-screenshots.sh
 # Env: IPHONE, IPAD (simulator names; the newest iOS of each is used), BUILD=0 to skip building.
 # Boot the simulators first and wait for the load to settle (a fresh iOS boot spikes it for minutes).
 set -eu
 cd "$(dirname "$0")"
 ROOT="$(cd .. && pwd)/screenshots/appstore"
+RAW="${RAW:-/tmp/trek-appstore-raw}"
+CAPTION="$RAW/appstore-captions"
+mkdir -p "$RAW"
+swiftc -O appstore-captions.swift -o "$CAPTION"
 udid() {
   xcrun simctl list devices available -j | python3 -c '
 import json, sys
@@ -20,10 +25,14 @@ for runtime, devices in json.load(sys.stdin)["devices"].items():
             best = (version, d["udid"])
 print(best[1] if best else "")' "$1"
 }
-shoot() { # <device dir> <udid> <file> [launch args…]
-  dir="$1"; sim="$2"; file="$3"; shift 3
-  SIM="$sim" BUILD="$build" WAIT="${WAIT:-6}" ./shoot.sh "$ROOT/$dir/$file" "$@"
+shoot() { # <device dir> <udid> <file> <headline> <line> <dot 0|1> [launch args…]
+  dir="$1"; sim="$2"; file="$3"; headline="$4"; line="$5"; dot="$6"; shift 6
+  mkdir -p "$RAW/$dir"
+  SIM="$sim" BUILD="$build" WAIT="${WAIT:-6}" ./shoot.sh "$RAW/$dir/$file" "$@"
   build=0
+  case "$dir" in iphone-6.9) size="1320 2868" ;; *) size="2064 2752" ;; esac
+  # shellcheck disable=SC2086 # size is two arguments
+  "$CAPTION" "$RAW/$dir/$file" "$ROOT/$dir/$file" $size "$headline" "$line" "$dot" >/dev/null
 }
 check() { # <device dir> <width> <height>
   for f in "$ROOT/$1"/*.png; do
@@ -39,20 +48,20 @@ rm -rf "$ROOT/iphone-6.9" "$ROOT/ipad-13"; mkdir -p "$ROOT/iphone-6.9" "$ROOT/ip
 
 build="${BUILD:-1}"
 D=iphone-6.9
-shoot $D "$PHONE" 01-inbox.png -TrekAppearance light
-shoot $D "$PHONE" 02-approval.png -TrekAppearance light -TrekOpen t-flaky
-shoot $D "$PHONE" 03-plan.png -TrekAppearance dark -TrekOpen t-settings
-shoot $D "$PHONE" 04-sub-agents.png -TrekAppearance dark -TrekOpen t-inbox
-shoot $D "$PHONE" 05-question.png -TrekAppearance light -TrekOpen t-ratelimit
-shoot $D "$PHONE" 06-basecamp.png -TrekAppearance dark -TrekTab basecamp
+shoot $D "$PHONE" 01-inbox.png "Every agent, one inbox" "Threads from Trek on your Mac, with what needs you on top." 0 -TrekAppearance light
+shoot $D "$PHONE" 02-approval.png "Allow it, or don’t" "A command waits on you. Answer it from wherever you are." 1 -TrekAppearance light -TrekOpen t-flaky
+shoot $D "$PHONE" 03-question.png "Answer the question" "Your agent lays out its options. Pick one and it carries on." 1 -TrekAppearance light -TrekOpen t-ratelimit
+shoot $D "$PHONE" 04-plan.png "Approve the plan" "Read it first, then start it or send it back." 1 -TrekAppearance dark -TrekOpen t-settings
+shoot $D "$PHONE" 05-sub-agents.png "Watch it work" "Each step and sub-agent, live from your Mac." 0 -TrekAppearance dark -TrekOpen t-inbox
+shoot $D "$PHONE" 06-basecamp.png "Today, at a glance" "What needs you, what finished, and what it cost." 0 -TrekAppearance dark -TrekTab basecamp
 check $D 1320 2868
 
 # The same simulator build runs on the iPad: only the device changes.
 D=ipad-13
-shoot $D "$PAD" 01-inbox-approval.png -TrekAppearance light -TrekOpen t-flaky
-shoot $D "$PAD" 02-plan.png -TrekAppearance dark -TrekOpen t-settings
-shoot $D "$PAD" 03-sub-agents.png -TrekAppearance light -TrekOpen t-inbox
-shoot $D "$PAD" 04-question.png -TrekAppearance dark -TrekOpen t-ratelimit
-shoot $D "$PAD" 05-basecamp.png -TrekAppearance light -TrekTab basecamp
+shoot $D "$PAD" 01-inbox-approval.png "Every agent, one inbox" "Threads from Trek on your Mac beside the one you’re reading." 1 -TrekAppearance light -TrekOpen t-flaky
+shoot $D "$PAD" 02-plan.png "Approve the plan" "Read it first, then start it or send it back." 1 -TrekAppearance dark -TrekOpen t-settings
+shoot $D "$PAD" 03-sub-agents.png "Watch it work" "Each step and sub-agent, live from your Mac." 0 -TrekAppearance light -TrekOpen t-inbox
+shoot $D "$PAD" 04-question.png "Answer the question" "Your agent lays out its options. Pick one and it carries on." 1 -TrekAppearance dark -TrekOpen t-ratelimit
+shoot $D "$PAD" 05-basecamp.png "Today, at a glance" "What needs you, what finished, and what it cost." 0 -TrekAppearance light -TrekTab basecamp
 check $D 2064 2752
 echo "App Store screenshots in $ROOT"

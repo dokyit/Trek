@@ -26,7 +26,7 @@ struct TrekApp: App {
 
     /// Notes from a Mac through iCloud: asked for once a Mac is paired (it's what sends them).
     private func setUpCloudPush() async {
-        await model.cloudPush.start(ask: model.mode == .live && !model.links.isEmpty)
+        await model.cloudPush.start(ask: model.mode == .live && model.links.contains { !$0.isPhone })
     }
 
     var body: some Scene {

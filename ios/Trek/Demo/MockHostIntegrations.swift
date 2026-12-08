@@ -155,7 +155,7 @@ enum DemoIntegrations {
         BotPlatform(key: "trek", name: "Trek", blurb: "A bot of Trek's own, on the agents on this Mac."),
         BotPlatform(key: "telegram", name: "Telegram", blurb: "Message your agents from Telegram.", credential: "Bot token",
                     credentialPage: "https://t.me/BotFather"),
-        BotPlatform(key: "mausbot", name: "MausBot", blurb: "The MausBot app on this Mac.", credentialPage: "https://mausbot.app", signsIn: true),
+        BotPlatform(key: "mausbot", name: "MausBot", blurb: "The MausBot app on this Mac.", signsIn: true),
         BotPlatform(key: "manus", name: "Manus", blurb: "Your Manus agents.", credential: "API key", credentialPage: "https://manus.im"),
         BotPlatform(key: "api", name: "An API", blurb: "Any OpenAI-compatible API.", credential: "API key", credentialOptional: true,
                     endpoint: "Address", picksModel: true),
@@ -228,9 +228,18 @@ enum DemoIntegrations {
 
     private static func entry(_ id: String, _ name: String, _ about: String, _ category: String, _ access: CatalogAccess,
                               asks: [CatalogAsk]? = nil) -> CatalogEntry {
-        CatalogEntry(id: id, name: name, about: about, category: category, url: "https://example.com/\(id)",
-                     docs: "https://example.com/\(id)/docs", access: access, asks: asks)
+        let page = pages[id] ?? "https://github.com/modelcontextprotocol/servers"
+        return CatalogEntry(id: id, name: name, about: about, category: category, url: page, docs: page, access: access, asks: asks)
     }
+
+    /// Each entry's real page, so "About" in the demo opens something (App Review taps it).
+    private static let pages = [
+        "google-workspace": "https://workspace.google.com/", "microsoft-365": "https://www.microsoft.com/microsoft-365",
+        "slack": "https://slack.com/", "linear": "https://linear.app/", "github": "https://github.com/",
+        "sentry": "https://sentry.io/", "supabase": "https://supabase.com/", "brave-search": "https://brave.com/search/api/",
+        "fetch": "https://github.com/modelcontextprotocol/servers/tree/main/src/fetch", "notion": "https://www.notion.com/",
+        "obsidian": "https://obsidian.md/",
+    ]
 
     static let listed: [CatalogEntry] = [
         entry("google-workspace", "Google Workspace", "Gmail, Calendar, Drive and Docs", "work",

@@ -13,7 +13,7 @@ struct ThreadsHeaderLayoutTests {
     static let sizes: [DynamicTypeSize] = [.large, .xxxLarge]
 
     private let update = AppUpdate.Available(
-        mac: "Tobias’s MacBook Pro", version: "0.4.34",
+        mac: "Sam’s MacBook Pro", version: "0.4.34",
         note: "iPhone tool: taps over USB through Trek Driver while the iPhone is unlocked, and the real clock over iOS's 9:41",
         hostId: "demo-mac", canUpdate: true)
 
@@ -21,7 +21,7 @@ struct ThreadsHeaderLayoutTests {
     private func model() -> (AppModel, HostLink) {
         let model = AppModel()
         var mac = PairedMac.demo
-        mac.hostName = "Tobias’s MacBook Pro with a long name"
+        mac.hostName = "Sam’s MacBook Pro with a long name"
         let pc = HostLink(paired: .demoPC, backend: MockHost(name: "T-Book", id: "demo-pc", platform: "windows"))
         pc.connection = .offline("")
         pc.connectionDetail = "This Wi-Fi may not let devices see each other. Tailscale didn't answer either: is it on, on this iPhone and on the Mac?"

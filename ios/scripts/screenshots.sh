@@ -6,7 +6,7 @@ cd "$(dirname "$0")"
 OUT="$(cd .. && pwd)/screenshots"
 mkdir -p "$OUT"
 # Any well-formed link works for the confirmation sheet; nothing connects until "Pair" is tapped.
-LINK='trek://pair?host=192.168.1.20:7420&code=K7Q2-9XMV&name=Tobias%E2%80%99s%20MacBook%20Pro&hid=7f3c&fp=b138008777ff7ea5d27b6178a442a960f0b7ede92c61bf7d4d0d59ea94050dcb'
+LINK='trek://pair?host=192.168.1.20:7420&code=K7Q2-9XMV&name=Sam%E2%80%99s%20MacBook%20Pro&hid=7f3c&fp=b138008777ff7ea5d27b6178a442a960f0b7ede92c61bf7d4d0d59ea94050dcb'
 ./shoot.sh "$OUT/01-threads-light.png" -TrekAppearance light
 BUILD=0 ./shoot.sh "$OUT/02-threads-dark.png" -TrekAppearance dark
 BUILD=0 WAIT=4 ./shoot.sh "$OUT/03-approval-destructive-light.png" -TrekAppearance light -TrekOpen t-flaky

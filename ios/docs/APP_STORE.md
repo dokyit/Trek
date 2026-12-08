@@ -3,7 +3,7 @@
 What the store build needs, what App Review reads, and the steps only the account holder can take.
 The build itself: `ios/scripts/testflight.sh` (README, "For the App Store").
 
-## Readiness, checked 2026-12-07
+## Readiness, checked 2026-12-08
 
 | Requirement | State | Where |
 | --- | --- | --- |
@@ -19,7 +19,7 @@ The build itself: `ios/scripts/testflight.sh` (README, "For the App Store").
 | Mac-installed updates | Compiled out of a store build (`TREK_APP_STORE` from `AppStore.xcconfig`), and a build without `embedded.mobileprovision` counts as a store build anyway | `Model/AppSigning.swift` |
 | Trek Driver | Not in the archive (a project of its own) | |
 | Live Activity in the store build | `testflight.sh` builds the extension and puts it inside the archived app; its version and build match the app's | `scripts/testflight.sh` |
-| Usable without a Mac | **Explore the demo** on the first screen: a Mac with 13 threads, played inside the app | `Demo/MockHost.swift` |
+| Usable without a Mac | Threads on the device (Apple's on-device model, or the user's Anthropic key), and **Explore the demo** on the first, empty thread list: a Mac with 13 threads, played inside the app | `Phone/`, `Demo/MockHost.swift`, `Views/ThreadsView.swift` |
 | Says "iPad" on an iPad | Text that names the device says iPad there (`ThisDevice.noun`) | `Design/Readable.swift` |
 
 ## The iPad layout
@@ -44,36 +44,50 @@ phone:
 
 ## App Review notes
 
-Paste into App Store Connect › the version › App Review Information › Notes. No sign-in is
-needed, so leave the demo account empty.
+In App Store Connect (version 0.4.80, set through the API on 2026-12-08), App Review Information ›
+Notes. No sign-in is needed, so the demo account is empty. The contact is the one TestFlight's beta
+review uses.
 
-> Trek is the companion app for Trek, a free desktop app (trekdesktop.com) that runs coding agents on the user's own Mac. The phone app shows those agents' threads and lets the user answer their approvals, questions and plans while the work keeps running on the computer.
+> No sign-in is needed: leave the demo account empty.
 >
-> You can review the whole app without a Mac: on the first screen, tap "Explore the demo". It plays a Mac with 13 sample threads inside the app. Nothing leaves the device in the demo. Try these:
-> - "Migrate the schema" asks to run a command: tap Allow or Deny.
-> - "Set up the release pipeline" asks a question; "Migrate settings to the v2 schema" has a plan to approve.
-> - Send a message in any thread: the demo answers.
-> - The Basecamp, Notes, Settings and Search tabs all work in the demo.
-> - Settings › Pair with a Mac leaves the demo.
-> - Siri and Shortcuts work with the demo too: in the Shortcuts app, Library › Trek lists What Needs Me, Is My Agent Done, Allow Request, Deny Request and Start a Thread; or say "What needs me in Trek". Each asks to unlock a locked phone first, and Allow reads the request back before it allows it.
+> Trek is the companion app for Trek, a free desktop app (trekdesktop.com) that runs coding agents on the user's own Mac. This app shows those agents' threads and lets the user answer their approvals, questions and plans while the work keeps running on the computer. It can also run threads on the device itself.
 >
-> Pairing with a real Mac is optional for review. It needs Trek on a Mac (Settings › Phone & Machines › Let your phone connect), which shows a QR code; the phone connects straight to that Mac over the local network or the user's own Tailscale network. There are no Trek accounts and no Trek servers.
+> HOW TO REVIEW WITHOUT A MAC
+> The app opens on an empty thread list with two buttons: "Pair with your Mac" and "Explore the demo". Tap "Explore the demo" (it is also in Settings). It plays a Mac with sample threads inside the app. Then try:
+> 1. "Migrate the schema" (Needs you): it asks to run ./migrate. Tap Allow or Deny.
+> 2. "Rate limit the /login endpoint": the agent asks a question. Pick an answer.
+> 3. "Migrate settings to the v2 schema": a plan to approve or send back.
+> 4. Send a message in any thread: the demo agent answers.
+> 5. On iPhone, the Basecamp, Notes, Search and Settings tabs; on iPad the same places are at the top of the sidebar, with Settings at its foot.
+> 6. Siri and Shortcuts work with the demo too: in Shortcuts, Library > Trek lists What Needs Me, Is My Agent Done, Allow Request, Deny Request and Start a Thread; or say "What needs me in Trek". On a locked phone each asks to unlock first, and Allow reads the request back before allowing it.
+> To leave the demo: Settings > Pair with a Mac.
 >
-> Permissions are asked only when their feature is used: the camera to scan the pairing code, the local network to reach the Mac, the microphone and speech recognition for dictating a message, Face ID before "Allow for a session", and Photos (add only) for Save to Photos.
+> THREADS ON THE DEVICE (no Mac needed)
+> Outside the demo, New thread runs a thread on the device: with Apple Intelligence turned on, on Apple's on-device model (nothing leaves the device); or on Claude models with the user's own Anthropic API key (Settings > This iPhone > Models). The key stays in the device's Keychain. Messages then go straight from the device to Anthropic's API; the app explains this and asks before the first one (5.1.2).
 >
-> Before the first message to a real agent, the app explains that what the user sends goes to their computer and on to the AI service that agent uses, and asks first (guideline 5.1.2). The demo never asks, since nothing leaves the device.
+> PAIRING WITH A REAL MAC (optional for review)
+> It needs Trek on a Mac (Settings > Phone & Machines > Let your phone connect), which shows a QR code. The phone then connects straight to that Mac over the local network or the user's own Tailscale network. There are no Trek accounts and no Trek servers.
 >
-> The agent logos in the app (and in the screenshots) show which coding tool each thread runs, as the desktop app does.
+> CODE
+> The app doesn't download or run executable code. Agents run on the user's Mac (or answer from Anthropic's API); the app sends text and shows their results. Some answers include a small web page the user's own agent wrote (a chart or a table): it shows in a WKWebView limited by a Content-Security-Policy, with no native API beyond copying text and sending a message to the thread, and links open in Safari.
 >
-> Free, no in-app purchases, no ads, no tracking. Source: github.com/dokyit/Trek.
+> PERMISSIONS
+> Each is asked only when its feature is used: camera (scan the pairing code), local network (reach the Mac), microphone and speech recognition (dictate a message), Face ID (before "Allow for a session"), Photos add-only (Save to Photos), notifications (once a Mac is paired).
+>
+> PRIVACY
+> Before the first message to an agent off the device, the app says where it goes (the user's computer and the AI service that agent uses, or Anthropic) and asks first. The demo never asks, since its agents are inside the app. The only data the developer receives is the optional feedback form (Settings > Send feedback).
+>
+> The agent logos in the app show which coding tool each thread runs, as the desktop app does; the app isn't affiliated with those companies.
+>
+> Free, no in-app purchases, no ads, no tracking. Source code: github.com/dokyit/Trek.
 
-## Metadata (draft)
+## Metadata (live in App Store Connect)
 
 Copy rules (site/PRODUCT.md): few words, short plain sentences, claim only what the app does; the
 desktop app is the story; "Trek" with a capital T. No other companies' names in the name, subtitle
 or keywords (guideline 2.3.7); the description names the agents it works with, as facts.
 
-- **Name** (30): `Trek: Coding Agent Inbox`. If App Store Connect says it's taken: `Trek Desktop Companion`.
+- **Name** (30): `Trek: Coding Agent Inbox`
 - **Subtitle** (30): `Your Mac's agents, in reach`
 - **Promotional text** (170): `Trek runs your coding agents side by side on your Mac. This is its inbox: answer approvals, questions and plans while the agents keep working there.`
 - **Description**:
@@ -88,66 +102,63 @@ or keywords (guideline 2.3.7); the description names the agents it works with, a
   > - Start a thread in any project, with the agent and model you choose
   > - Basecamp: what needs you, what finished, and what it cost
   > - Notes, shared with Trek on your Mac
+  > - A Live Activity, and Siri: "What needs me in Trek"
+  > - Threads of its own on the device, with Apple's on-device model or your own Anthropic API key
   > - On iPad, the list and the thread side by side
   >
   > Trek works with the agents you already use, such as Claude Code, Codex, OpenCode, Cursor and GitHub Copilot, and with local models.
   >
   > Your phone connects straight to your Mac, on your Wi-Fi or your own Tailscale network. There are no Trek accounts and no Trek servers. What you send goes to your Mac and on to the agent you chose there.
   >
-  > Needs Trek on a Mac, free from trekdesktop.com. No Mac yet? Explore the demo on the first screen.
+  > Pair it with Trek on a Mac, free from trekdesktop.com. No Mac yet? Start a thread on the device, or explore the demo.
 
-- **Keywords** (100, no spaces after commas): `coding agent,ai agent,approval,remote,developer,inbox,worktree,pull request,code review,terminal`
-- **Support URL**: `https://trekdesktop.com` · **Marketing URL**: `https://trekdesktop.com`
-- **Privacy policy URL**: `https://trekdesktop.com/privacy` (its "The iPhone app" section covers the iPad too; say "iPhone and iPad" there with the next site change)
+- **Keywords** (100, no spaces after commas): `coding agent,ai agent,approval,remote control,developer,inbox,worktree,pull request,code review`
+- **Support URL**: `https://trekdesktop.com/support/` · **Marketing URL**: `https://trekdesktop.com/`
+- **Privacy policy URL**: `https://trekdesktop.com/privacy/` (its "The iPhone and iPad app" section)
 - **Category**: Developer Tools (secondary: Productivity)
-- **Copyright**: `2026 Toby Justice Dokyi`
-- **Screenshots**: `ios/screenshots/appstore/iphone-6.9/` (1320 x 2868) and `ios/screenshots/appstore/ipad-13/` (2064 x 2752), from `ios/scripts/appstore-screenshots.sh`. App Store Connect scales them down for the smaller sizes.
+- **Copyright**: `2026 Toby Justice Dokyi` (the seller name)
+- **Version**: the build's own (`0.4.80`): App Store Connect attaches only a build whose version matches.
+- **Release**: manual, so an approved version waits for the account holder to release it.
+- **Price**: free. **Availability**: every country or region except China mainland, which needs an ICP
+  filing and a generative-AI licence. Not on Apple silicon Macs or Apple Vision Pro (a Mac has the real
+  Trek). The 27 EU countries also need the Digital Services Act trader declaration (Business ›
+  Compliance), an account holder's step.
+- **Content rights**: doesn't use third-party content.
+- **Screenshots**: `ios/screenshots/appstore/iphone-6.9/` (1320 x 2868) and `ios/screenshots/appstore/ipad-13/`
+  (2064 x 2752): captures of the demo from `ios/scripts/appstore-screenshots.sh`, captioned by
+  `ios/scripts/appstore-captions.swift` (Spectral on Night navy; ember only as the "needs you" dot).
+  App Store Connect scales them down for the smaller sizes.
 
-## App Privacy answers
+## App Privacy answers (published 2026-12-08)
 
-App Store Connect › App Privacy, matching the manifest:
-
-- Data collected: yes.
-  - Contact Info › Email Address: app functionality; linked to the user; not tracking. (Only if given in the feedback form.)
-  - User Content › Customer Support: app functionality; linked; not tracking.
-  - Diagnostics › Other Diagnostic Data: app functionality; linked; not tracking. (App and iOS version and architecture in feedback, unless turned off.)
-- Messages, code and transcripts go from the device to the user's own computer, not to the developer, so they are not "collected".
+- Data collected: yes. Each for App Functionality, linked to the user, not used for tracking:
+  - Contact Info › Email Address (only if given in the feedback form).
+  - User Content › Customer Support (the feedback message).
+  - Diagnostics › Other Diagnostic Data (app and iOS version and architecture in feedback, unless turned off).
+- Messages, code and transcripts go from the device to the user's own computer, not to the developer,
+  so they are not "collected". Threads on the device with the user's own Anthropic key go straight to
+  Anthropic under the user's account; the developer has no access, so they aren't either (the privacy
+  page says so).
 - Notifications through iCloud live in the user's own private iCloud database (Apple's, which
   the developer can't read), so they are not "collected" either.
+- The app has no usage analytics and no crash reporter (Sentry and PostHog usage events are the
+  desktop app's). If one is ever added, these answers and the manifest change with it.
 
 ## Age rating answers
 
-All "None" / "No". Unrestricted web access: No (the app shows pages the user's own agents make,
-not a browser). Result: 4+.
+Every content question "None"; messaging and chat, user-generated content, advertising, parental
+controls, age assurance, health topics, gambling, loot boxes, social media and unrestricted web
+access: No (the app shows pages the user's own agents make and opens links in Safari; it isn't a
+browser). Result: 4+.
 
 ## One-time steps for the account holder
 
-On the web, as the Account Holder (support@trekdesktop.com):
+Done (2026-12-07/08): agreements, bundle ids, the app record, API key, signing, TestFlight, and
+everything on the version page above through the API and the web. Left for the account holder:
 
-1. **Agreements** (App Store Connect › Business): accept the Free Apps agreement if it's waiting.
-   No tax or banking forms are needed for a free app.
-2. **Bundle ids**: done. `dev.trek.TrekMobile` and `dev.trek.TrekMobile.Activity` are registered on
-   team JARVVQ2RK3 (by the API key, 2026-12-07), with no capabilities.
-3. **The app record** (App Store Connect › Apps › + › New App):
-   - Platforms: iOS only
-   - Name: Trek: Coding Agent Inbox (if refused as taken: Trek Desktop Companion)
-   - Primary language: English (U.K.), which matches the copy's spelling
-   - Bundle ID: `dev.trek.TrekMobile` (pick "XC dev trek TrekMobile" in the menu)
-   - SKU: `trek-ios`
-   - User access: Full Access
-4. **Availability**: under Pricing and Availability, turn off "Make this app available on Apple
-   silicon Macs" (it would offer an iPad app on the Mac Trek itself runs on) and on Apple Vision
-   Pro.
-5. **API key**: done. Team key `4XFA2MCMZM` (role App Manager, issuer
-   `faad455c-1d5f-4256-a109-d63a6acd023e`), file `~/.trek-signing/AuthKey_4XFA2MCMZM.p8`, mode 600.
-   CI has it as `APPLE_NOTARY_KEY`, `APPLE_NOTARY_KEY_ID` and `APPLE_NOTARY_ISSUER_ID`.
-6. **Upload**: `ios/scripts/testflight.sh` (the key, team and key path are its defaults).
-   `UPLOAD=0` signs `/tmp/trek-testflight/export/Trek.ipa` without uploading. That passed on
-   2026-12-07, before the app record existed.
-7. **TestFlight**: once the build has processed, add yourself as an internal tester and install
-   it from the TestFlight app on the iPhone and an iPad.
-8. **The version page**: paste the metadata, notes and answers above, upload the screenshots,
-   pick the build, then Add for Review. Submitting is the account holder's call.
+1. **Digital Services Act** (App Store Connect › Business, or the app's App Compliance page):
+   declare trader or non-trader status, or the app stays off the EU storefronts.
+2. **Submit**: the version page › Add for Review, then Submit for Review. Release is manual.
 
 ## Signing
 
@@ -204,8 +215,8 @@ When the certificate expires, make a new one (CSR to `POST /v1/certificates`, ty
 - **Other companies' logos**: the app shows agent and provider logos (Anthropic, OpenAI, Google,
   …) to say which tool a thread runs. The review notes say why. If App Review objects under 5.2,
   the fallback is the agent's name in text.
-- **Minimum functionality (4.2)**: a companion app is fine when it does real work; the demo shows
-  approvals, plans, questions, sending and Basecamp without a Mac.
-- **The mark**: the icon and the pairing screen show the signpost, the mark that was set aside on
-  2026-11-18 with no replacement approved yet. Whatever ships on the store is what people see
-  first: decide before submitting.
+- **Minimum functionality and companion apps (4.2, 4.2.3)**: the app works on its own (threads on
+  the device) and the demo shows approvals, plans, questions, sending and Basecamp without a Mac. The
+  empty first screen offers the demo; keep it there.
+- **The mark**: the icon is the signpost, kept for the phone on 2026-12-07 while the desktop's mark
+  is open. Whatever ships on the store is what people see first.
