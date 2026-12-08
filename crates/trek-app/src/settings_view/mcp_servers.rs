@@ -18,7 +18,7 @@ use trek_core::settings::McpServerConfig;
 
 /// What a server's row offers next, beside its usual controls.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum NextStep {
+pub(crate) enum NextStep {
     /// Sign in in the browser.
     SignIn,
     /// Paste a token from the user's account; `from` is the page that makes one.
@@ -51,7 +51,7 @@ fn signed_in_as(m: &McpServerConfig) -> Option<String> {
 /// what else is known. A sign-in under way (or why the last one failed) comes before what the
 /// last check found. A server the page hasn't checked yet is being checked: the page asks each
 /// one that's on as it shows.
-pub(super) fn server_status(
+pub(crate) fn server_status(
     m: &McpServerConfig,
     check: Option<&McpCheck>,
     sign_in: Option<&McpSignIn>,
@@ -132,7 +132,7 @@ pub(super) fn server_status(
 }
 
 /// What a server's row offers next.
-pub(super) fn next_step(
+pub(crate) fn next_step(
     m: &McpServerConfig,
     check: Option<&McpCheck>,
     sign_in: Option<&McpSignIn>,

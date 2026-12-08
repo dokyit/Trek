@@ -84,6 +84,22 @@ fn open_sign_in_page(url: &str, cx: &App) {
     cx.open_url(url);
 }
 
+/// Sign-ins a phone started (`crate::remote::integrations`): a code to enter is shown there, and
+/// the phone opens its page, so the Mac's browser isn't opened for one. A browser sign-in still
+/// opens here: its page comes back to this computer.
+static FROM_PHONE: std::sync::Mutex<Option<std::collections::HashSet<String>>> =
+    std::sync::Mutex::new(None);
+
+fn from_phone(name: &str, set: Option<bool>) -> bool {
+    let mut names = FROM_PHONE.lock().unwrap_or_else(|e| e.into_inner());
+    let names = names.get_or_insert_with(Default::default);
+    match set {
+        Some(true) => names.insert(name.to_string()),
+        Some(false) => names.remove(name),
+        None => names.contains(name),
+    }
+}
+
 /// How long an agent may wait on one call to a server Trek asks for it (Codex gives up after
 /// a minute unless told): a little over what Trek itself allows the server.
 const REMOTE_TOOL_TIMEOUT_SECS: u64 = mcp_remote::CALL_TIMEOUT.as_secs() + 30;
@@ -521,7 +537,9 @@ impl Workspace {
                             return false;
                         }
                         Step::Code { url, code } => {
-                            open_sign_in_page(&url, cx);
+                            if !from_phone(&name, None) {
+                                open_sign_in_page(&url, cx);
+                            }
                             this.mcp_sign_ins
                                 .insert(name.clone(), McpSignIn::Code { id, url, code });
                             return false;
@@ -554,6 +572,7 @@ impl Workspace {
                         }
                     }
                     this.mcp_sign_in_work.remove(&name);
+                    from_phone(&name, Some(false));
                     true
                 });
                 if !matches!(over, Ok(false)) {
@@ -564,9 +583,141 @@ impl Workspace {
         self.keep(task);
     }
 
+    /// Sign in to `name` from a phone: as [`Self::sign_in_mcp_server`], but a code to enter is
+    /// left for the phone to show and open (its page isn't opened in this computer's browser).
+    pub fn sign_in_mcp_server_from_phone(&mut self, name: &str, cx: &mut Context<Self>) {
+        if self.mcp_sign_ins.get(name).is_some_and(McpSignIn::busy) {
+            return;
+        }
+        // A failed one is put away first, as Sign in does on the page.
+        self.mcp_sign_ins.remove(name);
+        from_phone(name, Some(true));
+        self.sign_in_mcp_server(name, cx);
+        if !self.mcp_sign_ins.get(name).is_some_and(McpSignIn::busy) {
+            from_phone(name, Some(false));
+        }
+    }
+
+    /// Remove server `name`, its tokens with it.
+    pub fn remove_mcp_server(&mut self, name: &str, cx: &mut Context<Self>) {
+        let Some(i) = self
+            .settings
+            .tools
+            .mcp_servers
+            .iter()
+            .position(|s| s.name == name)
+        else {
+            return;
+        };
+        let gone = self.settings.tools.mcp_servers.remove(i);
+        // Its tokens go with it.
+        gone.forget_secrets(None);
+        self.mcp_checks.remove(&gone.name);
+        self.cancel_mcp_sign_in(&gone.name, cx);
+        mcp_remote::forget(&gone.name);
+        self.save_settings(cx);
+    }
+
+    /// Switch server `name` on or off for the sessions that start after; one switched on is
+    /// checked.
+    pub fn set_mcp_enabled(&mut self, name: &str, on: bool, cx: &mut Context<Self>) {
+        let Some(server) = self
+            .settings
+            .tools
+            .mcp_servers
+            .iter_mut()
+            .find(|s| s.name == name)
+        else {
+            return;
+        };
+        server.enabled = on;
+        self.save_settings(cx);
+        if on {
+            self.check_mcp_server(name, cx);
+        }
+    }
+
+    /// Fill in listed server `name`'s asks again (`Entry::asks`, in order; one left empty keeps
+    /// what it had), as the page's edit row does: its keys go to the Keychain, its sign-in and
+    /// its tools' switches stay, and it's checked.
+    pub fn set_listed_mcp_values(
+        &mut self,
+        name: &str,
+        values: Vec<String>,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<()> {
+        let Some(old) = self
+            .settings
+            .tools
+            .mcp_servers
+            .iter()
+            .find(|s| s.name == name)
+            .cloned()
+        else {
+            anyhow::bail!("{name} isn't there any more.");
+        };
+        let Some(entry) = trek_core::mcp_catalog::of(&old) else {
+            anyhow::bail!("{name} isn't one of the listed servers: change it on the Mac.");
+        };
+        let mut server = entry.server_with(&values);
+        // An argument or an address not typed again stays as it was too.
+        use trek_core::mcp_catalog::Goes;
+        let typed = |goes: fn(&Goes) -> bool| {
+            entry
+                .asks
+                .iter()
+                .zip(&values)
+                .any(|(a, v)| goes(&a.goes) && !v.trim().is_empty())
+        };
+        if !typed(|g| matches!(g, Goes::Arg(_))) {
+            server.args = old.args.clone();
+        }
+        if !typed(|g| matches!(g, Goes::Address)) {
+            server.url = old.url.clone();
+        }
+        server.name = old.name.clone();
+        server.enabled = old.enabled;
+        if server.url == old.url && server.command == old.command {
+            server.off_tools = old.off_tools.clone();
+            (server.signed_in, server.signed_in_as) = (old.signed_in, old.signed_in_as.clone());
+        }
+        // What wasn't typed again stays as it was (its token in the Keychain).
+        for h in &old.headers {
+            if !server
+                .headers
+                .iter()
+                .any(|n| n.name.eq_ignore_ascii_case(&h.name))
+            {
+                server.headers.push(h.clone());
+            }
+        }
+        for e in &old.env {
+            if !server.env.iter().any(|n| n.name == e.name) {
+                server.env.push(e.clone());
+            }
+        }
+        server.stash_secrets(Some(name))?;
+        old.forget_secrets(Some(&server));
+        self.mcp_checks.remove(name);
+        mcp_remote::forget(name);
+        if let Some(slot) = self
+            .settings
+            .tools
+            .mcp_servers
+            .iter_mut()
+            .find(|s| s.name == name)
+        {
+            *slot = server;
+        }
+        self.save_settings(cx);
+        self.check_mcp_server(name, cx);
+        Ok(())
+    }
+
     /// Give up the sign-in to `name` that's under way (the port for the browser closes), or
     /// put away why the last one failed.
     pub fn cancel_mcp_sign_in(&mut self, name: &str, cx: &mut Context<Self>) {
+        from_phone(name, Some(false));
         if let Some(work) = self.mcp_sign_in_work.remove(name) {
             work.abort();
         }

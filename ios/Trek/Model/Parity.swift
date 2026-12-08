@@ -461,8 +461,10 @@ final class IconStore {
     /// What's in memory already, to draw at once.
     func cached(_ hash: String) -> Icon? { images[hash] }
 
-    /// The icon `hash`: from memory, from disk, else from the Mac (for `agent` or `project`).
-    func icon(_ hash: String, agent: String? = nil, project: String? = nil) async -> Icon? {
+    /// The icon `hash`: from memory, from disk, else from the Mac (for `agent` or `project`, or
+    /// through `ask`, which asks for it some other way: a listed server's logo, a bot's picture).
+    func icon(_ hash: String, agent: String? = nil, project: String? = nil,
+              ask: ((@escaping (IconReply?) -> Void) -> Void)? = nil) async -> Icon? {
         if let icon = images[hash] { return icon }
         if let task = loading[hash] { return await task.value }
         let task = Task<Icon?, Never> { [weak self] in
@@ -470,8 +472,13 @@ final class IconStore {
             for (file, template) in [(files.0, false), (files.1, true)] {
                 if let data = try? Data(contentsOf: file), let image = UIImage(data: data) { return Icon(image: image, template: template) }
             }
-            guard let fetch = self?.fetch else { return nil }
-            let reply: IconReply? = await withCheckedContinuation { c in fetch(hash, agent, project) { c.resume(returning: $0) } }
+            let reply: IconReply?
+            if let ask {
+                reply = await withCheckedContinuation { c in ask { c.resume(returning: $0) } }
+            } else {
+                guard let fetch = self?.fetch else { return nil }
+                reply = await withCheckedContinuation { c in fetch(hash, agent, project) { c.resume(returning: $0) } }
+            }
             guard let reply, let data = Data(base64Encoded: reply.png), let image = UIImage(data: data, scale: 3) else { return nil }
             let template = reply.template ?? false
             try? data.write(to: template ? files.1 : files.0)

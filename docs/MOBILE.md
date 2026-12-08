@@ -1304,6 +1304,53 @@ file with no change there.
   → {"type":"git_status","re":"13","is_repo":true,"branch":"main","ahead":0,"behind":0,"has_upstream":false,"files":[{"path":"README.md","status":"modified","added":1,"removed":0},{"path":"new.txt","status":"untracked","added":2,"removed":0}],"can_switch":true,"viewed":["README.md"]}
 ```
 
+**`bots`**: the Mac's sidebar › Bots. `bots` lists each bot with how it stands (`state`
+`connected` · `working` · `needs_you` · `paused` · `needs_key` · `signed_out` · `error`, and the
+Mac's `words`), where it lives (`platform`), its picture (`avatar`, an `icon` hash), and what can be
+done to it; with the `platforms` Add offers, Trek's own `roles` with their character (`pal`, the
+`pals` hashes), and the `agents` a Trek bot can run on. `bot_action` pauses, resumes, takes over,
+removes, or `set_key`s a bot whose credential is missing. Add is two steps, so a key crosses the
+link once: `bot_check` sends the platform's credential, which the Mac checks with the platform and
+keeps in memory for ten minutes under a `check_id` (never in a file), answering with the account's
+bots to import; MausBot answers with a `code` while its Allow waits, and `bot_check` with the
+`check_id` alone asks how it stands. `bot_add` adds the picked `remote_ids` (or one named by hand)
+from that check; `bot_hire` makes one of Trek's own. All but `bot_check` answer with `bots`.
+
+**`connections`**: Settings › Connections, the MCP servers Trek's agents can use. `connections`
+lists each with its `state` (`connected` · `off` · `checking` · `signing_in` · `needs_sign_in` ·
+`needs_key` · `error`), the Mac's `words` and `detail`, what its row offers `next` (`sign_in`,
+`cancel`, `sign_out`, `add_key` with where the key comes `from`, or `none`), and while it signs in
+`sign_in`: the page and, for a device-code sign-in (Microsoft 365), the `code` to enter there, which
+the phone shows and opens itself (the Mac doesn't open its browser for a sign-in a phone started).
+A browser sign-in (Google, Slack…) redirects to the Mac's loopback, which a phone can't deliver, so
+it carries no code: the Mac's browser has the page and the phone says to finish there.
+`connection_catalog` is the catalog the Mac's Add sheet shows: `categories`, every `entry` with how
+it lets Trek in (`access.kind` `sign_in` · `open` · `token` · `own_client` · `device_code` · `cli`),
+what it `asks` for, whether it's `added`, and its `logo` (`icon` with `integration`). Search is the
+phone's own, over the same words as the Mac's. `connection_action` adds an entry with its values in
+order (secrets go to the Mac's Keychain, never settings.json), removes, turns on or off, signs in,
+cancels a sign-in, signs out, checks again, `set_values` a key again, or `set_client` keeps the
+user's own OAuth client for a vendor (Google) and adds the entry, its sign-in opened on the Mac;
+each answers with `connections`.
+
+Secrets the user types (`bot_check`, `set_key`, `add`, `set_values`, `set_client`) are sent only
+over an encrypted link, are never held to send later, and are stored on the Mac alone: the phone
+keeps none of it, and the Mac's logs print `Secret` values as `<secret>`.
+
+```json
+{"type":"bots","id":"1"}
+  → {"type":"bots","re":"1","bots":[{"id":"b1","name":"Lead","platform":"trek","detail":"Plans the week","state":"working","words":"Working","on":true,"can_pause":true,"busy":true}],"platforms":[...],"roles":[...],"agents":[{"key":"claude","name":"Claude Code"}],"pals":["…"]}
+{"type":"bot_check","id":"2","platform":"telegram","secret":"…"}
+  → {"type":"bot_check","re":"2","check_id":"c1","account":{"name":"@trek_bot","bots":[{"id":"7","name":"Trek bot","detail":"@trek_bot"}],"models":[]}}
+{"type":"bot_add","id":"3","check_id":"c1","remote_ids":["7"],"name":""}   → bots
+{"type":"connection_action","id":"4","action":"sign_in","name":"outlook"}
+  → {"type":"connections","re":"4","servers":[{"name":"outlook","entry":"microsoft-365","title":"Microsoft 365","summary":"Outlook, Teams","remote":true,"on":true,"state":"signing_in","words":"Enter the code","next":{"kind":"cancel"},"sign_in":{"url":"https://microsoft.com/devicelogin","code":"K7QF2XMB"}}]}
+{"type":"icon","id":"5","integration":"linear"}   → icon
+```
+
+`crates/trek-remote/src/protocol/integrations.rs` writes `ios/TrekTests/Fixtures/integrations-wire.jsonl`
+from its own types and the phone's tests decode that file, so the two can't drift.
+
 **Also**: a `user` item that isn't a prompt (a command Trek answered itself, a typed answer to a
 question) says `"aside":true`: the Mac refuses to rewind to it or fork from it, so the phone
 doesn't offer to. A thread's `cost` says how much of its prompts the prompt cache served, as the

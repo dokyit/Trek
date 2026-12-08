@@ -132,7 +132,7 @@
 				7A0000000000000000000007 /* Sources */,
 				7A0000000000000000000003 /* Frameworks */,
 				7A0000000000000000000008 /* Resources */,
-				7A0000000000000000000030 /* Version from Cargo.toml */,
+				7A0000000000000000000030 /* Trek release version */,
 			);
 			buildRules = (
 			);
@@ -298,7 +298,7 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
-		7A0000000000000000000030 /* Version from Cargo.toml */ = {
+		7A0000000000000000000030 /* Trek release version */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
 			buildActionMask = 2147483647;
@@ -310,14 +310,14 @@
 				"$(SRCROOT)/../Cargo.toml",
 				"$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)",
 			);
-			name = "Version from Cargo.toml";
+			name = "Trek release version";
 			outputFileListPaths = (
 			);
 			outputPaths = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "# The app's version is Trek's (the workspace's, in Cargo.toml) however it's built, and its build\n# the number of commits when none was given, so Settings tells one install from the next.\nV=$(sed -n '/^\\[workspace.package\\]/,/^\\[/s/^version = \"\\(.*\\)\"/\\1/p' \"$SRCROOT/../Cargo.toml\" | head -1)\nP=\"$TARGET_BUILD_DIR/$INFOPLIST_PATH\"\nif [ -n \"$V\" ]; then /usr/libexec/PlistBuddy -c \"Set :CFBundleShortVersionString $V\" \"$P\"; fi\nif [ \"$CURRENT_PROJECT_VERSION\" = 1 ]; then\n  B=$(git -C \"$SRCROOT\" rev-list --count HEAD 2>/dev/null)\n  if [ -n \"$B\" ]; then /usr/libexec/PlistBuddy -c \"Set :CFBundleVersion $B\" \"$P\"; fi\nfi\n";
+			shellScript = "# The app's version is the newest Trek release this checkout contains (a beta's too, as x.y.z;\n# never older than Cargo.toml's: ios/scripts/app-version.sh), and its build the number of commits\n# when none was given, so Settings tells one install from the next.\nV=$(sh \"$SRCROOT/scripts/app-version.sh\" \"$SRCROOT/..\" 2>/dev/null)\nP=\"$TARGET_BUILD_DIR/$INFOPLIST_PATH\"\nif [ -n \"$V\" ]; then /usr/libexec/PlistBuddy -c \"Set :CFBundleShortVersionString $V\" \"$P\"; fi\nif [ \"$CURRENT_PROJECT_VERSION\" = 1 ]; then\n  B=$(git -C \"$SRCROOT\" rev-list --count HEAD 2>/dev/null)\n  if [ -n \"$B\" ]; then /usr/libexec/PlistBuddy -c \"Set :CFBundleVersion $B\" \"$P\"; fi\nfi\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 

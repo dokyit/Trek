@@ -43,6 +43,7 @@ mod commands;
 pub mod firewall;
 mod git;
 mod icons;
+mod integrations;
 pub mod link;
 mod look;
 mod machines;
@@ -1402,6 +1403,29 @@ impl Workspace {
             }
             // A changed file marked viewed in review (`git.rs`).
             tr::HostRequest::SetViewed { req, reply } => self.remote_set_viewed(req, reply, cx),
+            // Bots and Settings › Connections (`integrations.rs`).
+            tr::HostRequest::Bots { reply } => {
+                let _ = reply.send(Ok(self.remote_bots(cx)));
+            }
+            tr::HostRequest::BotAction { req, reply } => {
+                let _ = reply.send(self.remote_bot_action(req, cx));
+            }
+            tr::HostRequest::BotCheck { req, reply } => self.remote_bot_check(req, reply, cx),
+            tr::HostRequest::BotAdd { req, reply } => {
+                let _ = reply.send(self.remote_bot_add(req, cx));
+            }
+            tr::HostRequest::BotHire { req, reply } => {
+                let _ = reply.send(self.remote_bot_hire(req, cx));
+            }
+            tr::HostRequest::Connections { reply } => {
+                let _ = reply.send(Ok(self.remote_connections(cx)));
+            }
+            tr::HostRequest::ConnectionCatalog { reply } => {
+                let _ = reply.send(Ok(self.remote_connection_catalog()));
+            }
+            tr::HostRequest::ConnectionAction { req, reply } => {
+                let _ = reply.send(self.remote_connection_action(req, cx));
+            }
         }
     }
 

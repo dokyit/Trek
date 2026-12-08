@@ -119,6 +119,8 @@ final class AppModel {
     var toast: Toast?
     var pairing = false
     var pairingError: String?
+    /// The last pairing asked for, for Try again after it failed (`retryPairing`).
+    private(set) var lastPairing: PairingAttempt?
     /// A machine whose pairing is dead (the Mac forgot this iPhone, or its certificate changed),
     /// being paired again: its scanner is up. The old pairing stays until the new one is made.
     var pairingAgain: HostLink?
@@ -351,6 +353,8 @@ final class AppModel {
     /// that keeps devices apart doesn't stop a phone plugged into the Mac from pairing.
     func pair(address: String, alternates: [String] = [], code: String, transport: Transport, hostId: String? = nil) {
         pendingLink = nil
+        pairingClient?.stop()
+        lastPairing = PairingAttempt(address: address, alternates: alternates, code: code, transport: transport, hostId: hostId)
         pairing = true
         pairingError = nil
         let client = TrekClient(address: address, routes: [address] + alternates,
@@ -404,6 +408,20 @@ final class AppModel {
         client.onMessage = { _ in }
         pairingClient = client
         client.start()
+    }
+
+    /// The user gave up waiting on "Pairing…": nothing is left dialling, and nothing is said.
+    func cancelPairing() {
+        pairingClient?.stop()
+        pairingClient = nil
+        pairing = false
+        pairingError = nil
+    }
+
+    /// Try again: the pairing that failed, as it was asked for (the Mac's code lasts 10 minutes).
+    func retryPairing() {
+        guard let p = lastPairing, !pairing else { return }
+        pair(address: p.address, alternates: p.alternates, code: p.code, transport: p.transport, hostId: p.hostId)
     }
 
     /// Pair with `link` again, from a new code: its scanner opens over what's showing, and the
@@ -705,7 +723,8 @@ final class AppModel {
              .searchResults(let re, _), .attachment(let re, _), .backgroundOutput(let re, _), .icon(let re, _),
              .noteAsset(let re, _), .noteImage(let re, _), .noteFileChunk(let re, _), .media(let re, _), .contextCard(let re, _),
              .turnPreview(let re, _), .uploadProgress(let re, _), .sideChat(let re, _), .subAgent(let re, _),
-             .switchPreview(let re, _), .rules(let re, _), .ruleTest(let re, _):
+             .switchPreview(let re, _), .rules(let re, _), .ruleTest(let re, _), .bots(let re, _), .botCheck(let re, _),
+             .connections(let re, _), .connectionCatalog(let re, _):
             link.reply(re, message)
         case .unlisted(let t):
             setUnlisted(qualify(t, on: link))
@@ -1593,6 +1612,15 @@ extension ThreadSummary {
 }
 
 // MARK: Pairing storage
+
+/// What a pairing was asked with, kept to try it again.
+struct PairingAttempt: Equatable {
+    var address: String
+    var alternates: [String]
+    var code: String
+    var transport: Transport
+    var hostId: String?
+}
 
 struct PairedMac: Codable {
     var address: String

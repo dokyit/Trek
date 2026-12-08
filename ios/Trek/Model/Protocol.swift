@@ -800,8 +800,11 @@ nonisolated enum ReplyTimeout {
             return nil
         case .subscribe, .transcriptBefore, .ping, .machineInfo, .usage, .basecamp, .notes, .note, .gitStatus, .gitDiff,
              .gitBranches, .commands, .settings, .backgroundOutput, .icon, .contextCard, .turnPreview, .subAgent,
-             .switchPreview, .rules, .ruleTest:
+             .switchPreview, .rules, .ruleTest, .bots, .connections, .connectionCatalog, .integrationIcon:
             return read
+        case .botCheck(let platform, _, _, _):
+            // Asking how a check stands only reads; checking a credential asks its platform.
+            return platform == nil ? read : action
         case .uploadPart, .media, .attachment, .noteAsset, .noteFile, .addNoteImage,
              .gitCommit, .gitPush, .gitSwitch, .worktreeMerge, .worktreeRemove, .turnAction, .newThread, .updatePhone:
             return slow
@@ -881,6 +884,14 @@ nonisolated enum ServerMessage {
     case rules(re: String?, RulesList)
     /// Which rule decides a call, and what happens at each level (`rule_test`).
     case ruleTest(re: String?, RuleTest)
+    /// The Mac's bots (`bots`, `bot_action`, `bot_add`, `bot_hire`).
+    case bots(re: String?, BotsList)
+    /// A bot's credential checked (`bot_check`).
+    case botCheck(re: String?, BotCheckReply)
+    /// The Mac's MCP servers (`connections`, `connection_action`).
+    case connections(re: String?, ConnectionsList)
+    /// Every listed server (`connection_catalog`).
+    case connectionCatalog(re: String?, ConnectionCatalog)
     case unknown(String)
 
     private struct Raw: Decodable {
@@ -982,6 +993,10 @@ nonisolated enum ServerMessage {
         case "switch_preview": return .switchPreview(re: r.re, try decoder.decode(SwitchPreview.self, from: data))
         case "rules": return .rules(re: r.re, try decoder.decode(RulesList.self, from: data))
         case "rule_test": return .ruleTest(re: r.re, try decoder.decode(RuleTest.self, from: data))
+        case "bots": return .bots(re: r.re, try decoder.decode(BotsList.self, from: data))
+        case "bot_check": return .botCheck(re: r.re, try decoder.decode(BotCheckReply.self, from: data))
+        case "connections": return .connections(re: r.re, try decoder.decode(ConnectionsList.self, from: data))
+        case "connection_catalog": return .connectionCatalog(re: r.re, try decoder.decode(ConnectionCatalog.self, from: data))
         default: return .unknown(r.type)
         }
     }
@@ -1131,6 +1146,22 @@ nonisolated enum ClientMessage {
     case alwaysAllow(threadId: String, requestId: String, pattern: String)
     /// Mark one of the folder's changed files viewed, or not.
     case setViewed(GitTarget, path: String, viewed: Bool)
+    // Bots and Connections (IntegrationsProtocol.swift).
+    /// Every bot, and what Add offers.
+    case bots
+    case botAction(BotAction)
+    /// Check a credential (or, with `checkId` alone, how a check that waits stands).
+    case botCheck(platform: String?, secret: String?, endpoint: String?, checkId: String?)
+    /// Add the bots a check found, or one made by hand.
+    case botAdd(checkId: String, remoteIds: [String], name: String, model: String?, remoteId: String?)
+    case botHire(BotHire)
+    /// The Mac's MCP servers.
+    case connections
+    /// Every listed server to add.
+    case connectionCatalog
+    case connectionAction(ConnectionAction)
+    /// A listed server's logo, a bot's picture, one of Trek's characters (`icon`).
+    case integrationIcon(integration: String?, bot: String?, pal: Int?)
 
     static let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0"
     /// The build (the number of commits it was built from, `install-device.sh`).
@@ -1252,6 +1283,9 @@ nonisolated enum ClientMessage {
             o = transcriptParityJSON
         case .holdSwitch, .switchPreview, .rules, .ruleAction, .ruleTest, .alwaysAllow, .setViewed:
             o = barsJSON
+        case .bots, .botAction, .botCheck, .botAdd, .botHire, .connections, .connectionCatalog, .connectionAction,
+             .integrationIcon:
+            o = integrationsJSON
         }
         if let id { o["id"] = id }
         return o

@@ -17,7 +17,7 @@ struct MacSettingsView: View {
             if let s = link?.macSettings {
                 MacSettingsForm(s: s, link: link)
             } else {
-                MachineWaiting(link: link, asking: "Asking your Mac…")
+                MachineAsk(link: link, asking: "Asking your Mac…", ask: .settings) { model.loadSettings(on: link) }
             }
         }
         .scrollContentBackground(.hidden)
@@ -250,7 +250,7 @@ struct PhoneNotificationsSection: View {
             sections(s.push)
         } else {
             Section {
-                MachineWaiting(link: link, asking: "Asking your Mac…")
+                MachineAsk(link: link, asking: "Asking your Mac…", ask: .settings) { model.loadSettings(on: link) }
             } header: {
                 Text("Notifications")
             }

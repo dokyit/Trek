@@ -4,13 +4,13 @@
 mod accounts;
 mod backgrounds;
 mod coming_from;
-mod connections;
+pub(crate) mod connections;
 mod keyboard;
 mod local_models;
 pub(crate) mod marketplace;
 #[cfg(any(test, feature = "test-support"))]
 pub use marketplace::MISSING_FOR_TESTS;
-mod mcp_servers;
+pub(crate) mod mcp_servers;
 pub(crate) mod mobile;
 mod pages;
 #[cfg(target_os = "macos")]

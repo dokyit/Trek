@@ -161,6 +161,7 @@ jobs:
           python3 script/tests/ci-plan.py
           python3 script/tests/ci-cache.py
           zsh ios/scripts/tests/phone-update.sh
+          zsh ios/scripts/tests/app-version.sh
           zsh script/capture.sh check
           node script/site/test/run.mjs
 
@@ -241,6 +242,7 @@ jobs:
           python3 script/tests/ci-plan.py
           python3 script/tests/ci-cache.py
           zsh ios/scripts/tests/phone-update.sh
+          zsh ios/scripts/tests/app-version.sh
           zsh script/capture.sh check
           node script/site/test/run.mjs
       - uses: ./.github/actions/rust-setup

@@ -29,7 +29,7 @@ use trek_core::settings::{FIGMA_DESKTOP_SERVER, FIGMA_DESKTOP_URL};
 
 /// How an integration stands, for the dot on its status line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Tone {
+pub(crate) enum Tone {
     /// Working: agents get it.
     Good,
     /// Not in use, or not known yet: off, not open, not installed, being checked.

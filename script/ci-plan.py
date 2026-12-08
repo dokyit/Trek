@@ -73,6 +73,7 @@ WALKER_FILES = {
     'crates/trek-app/src/winsys.rs': 'named',
     'crates/trek-brand/src/small_icon_tests.rs': 'named',
     'crates/trek-core/src/artifact.rs': 'named',
+    'crates/trek-remote/src/protocol/integrations.rs': 'named',
 }
 # Programs a crate starts without depending on them: a change to the key is a change to what the
 # crates listed run (trek-app finds the trek-mcp dev build beside it, workspace.rs trek_mcp_binary).
