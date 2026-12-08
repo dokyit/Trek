@@ -37,7 +37,8 @@ Literally the `shots.rs` command file (`crates/trek-app/src/shots.rs` documents 
 ## windows/`*.cmds`
 
 Windows-only suites (`pwsh script/capture.ps1 windows/hittest`; `capture.sh` doesn't know them).
-`readme.cmds` makes the README's Windows frames: the website's scene (`script/site/masters.sh`) with
+`readme.cmds` makes the README's Platforms frames (Windows here; Linux and macOS too in the
+`readme-shots.yml` workflow, through `script/site/run_manifest.py`): the website's scene (`script/site/masters.sh`) with
 the scripted agent in its demo dress (`dress Claude Code|Sonnet 5.5|Opus 5.5`, the names only), so
 nothing in them says "Mock"; the README captions them as an example. Its header says how to make
 the two demo projects it opens.

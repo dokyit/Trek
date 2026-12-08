@@ -50,6 +50,10 @@ README images live in [`assets/`](assets):
   then `oxipng -o 4 --strip safe` (lossless: a 256-colour palette merges Paper's near-white fills).
   `inbox-loop.gif` is `script/capture.sh mac/inbox-loop`, its first 12 s as a 960 px, 8 fps GIF.
 - `screenshots/iphone/`: the demo mode, shot with `ios/scripts/shoot.sh` and framed.
+- `screenshots/{mac,windows,linux}/platform-{night,paper}.png`, the Platforms table: the
+  [README shots](../.github/workflows/readme-shots.yml) workflow (`gh workflow run readme-shots.yml`)
+  runs `media/windows/readme.cmds` on each platform's own runner at 1280x860 and keeps the frames as
+  artifacts; they're scaled to 1000 px wide with ffmpeg's lanczos, then `oxipng -o 4 --strip safe`.
 - `icons/features/`: [Lucide](https://lucide.dev) icons (ISC, see the `LICENSE` there) in Trek's ember (`#EE5A24`).
 - `icons/tech/`, `icons/platforms/`: tiles drawn around [Simple Icons](https://simpleicons.org) glyphs (CC0).
 - `buttons/`, `trek-icon.png`: rendered from `assets/brand/` with Trek's own Inter.
