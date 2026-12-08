@@ -204,7 +204,7 @@ extension ClientMessage {
         switch self {
         case .send(let tid, _, _, _, _), .sendConsult(let tid, _, _, _, _, _):
             return .thread(tid)
-        case .newThread(let pid, let agent, _, _, _, _, _, _, _, _):
+        case .newThread(let pid, let agent, _, _, _, _, _, _, _, _, _):
             return .agent(key: agent, project: pid)
         case .sideChat(let tid, let text, let images):
             return text != nil || !images.isEmpty ? .thread(tid) : nil

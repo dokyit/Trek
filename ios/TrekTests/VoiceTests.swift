@@ -238,7 +238,7 @@ struct VoiceTests {
         let starting = Task { try await voice.startThread(project: "studio:p1", task: "  Add a dark mode toggle  ") }
         while !backend.sent.contains(where: { if case .newThread = $0.message { true } else { false } }) { await Task.yield() }
         let sent = try #require(backend.sent.last)
-        guard case .newThread(let pid, let agent, _, let text, let worktree, _, _, _, _, _) = sent.message else {
+        guard case .newThread(let pid, let agent, _, let text, let worktree, _, _, _, _, _, _) = sent.message else {
             Issue.record("sent \(sent.message)")
             return
         }

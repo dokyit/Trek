@@ -1981,6 +1981,81 @@ pub fn title(kind: Kind, topic: &str) -> String {
 mod tests {
     use super::*;
 
+    /// The phone's demo Mac answers a study session with the cards a Mac sends: answers as
+    /// `expand_cards` leaves them, each question a `trek-html` card page
+    /// (`ios/Trek/Demo/StudyDemo.swift`, written with `TREK_WRITE_FIXTURES=1`).
+    #[test]
+    fn the_phones_demo_study_cards_are_current() {
+        let first = expand_cards_done(
+            "Let's find where you are before we start. Answer on the card: pick one, say how sure you are.\n\n\
+             ```trek-study\n\
+             {\"kind\": \"question\", \"step\": \"Step 1 of 4 · Ratios\", \"prompt\": \"A recipe uses 3 cups of flour for every 2 cups of sugar. How much flour goes with 5 cups of sugar?\", \"options\": [\"6 cups\", \"7.5 cups\", \"9 cups\", \"10 cups\"], \"answer\": \"B\", \"explanation\": \"Flour is 3/2 of the sugar, so 5 × 1.5 = 7.5 cups.\"}\n\
+             ```\n",
+        )
+        .unwrap();
+        let second = expand_cards_done(
+            "That's it: the ratio stays the same, so you scale both sides by the same number.\n\n\
+             Now in your own words.\n\n\
+             ```trek-study\n\
+             {\"kind\": \"check\", \"step\": \"Step 2 of 4 · Scaling\", \"prompt\": \"Why does multiplying both quantities by the same number keep the recipe the same?\", \"type\": \"short\"}\n\
+             ```\n",
+        )
+        .unwrap();
+        let swift = format!(
+            "// Written by trek-core's `the_phones_demo_study_cards_are_current` test\n\
+             // (TREK_WRITE_FIXTURES=1 cargo test -p trek-core demo_study_cards). Don't edit by hand.\n\n\
+             /// A study session's answers as a Mac sends them: each question a `trek-html` card page.\n\
+             enum StudyDemo {{\n    static let first = ###\"\"\"\n{first}\n\"\"\"###\n\n    static let second = ###\"\"\"\n{second}\n\"\"\"###\n}}\n"
+        );
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../ios/Trek/Demo/StudyDemo.swift");
+        if std::env::var_os("TREK_WRITE_FIXTURES").is_some() {
+            std::fs::write(&path, &swift).unwrap();
+        }
+        let kept = std::fs::read_to_string(&path)
+            .unwrap_or_default()
+            .replace("\r\n", "\n");
+        // The card data's key order follows serde_json's `preserve_order`,
+        // which other crates in a workspace build turn on: compare the data
+        // itself, not its order.
+        fn sorted(value: serde_json::Value) -> serde_json::Value {
+            match value {
+                serde_json::Value::Object(map) => {
+                    let mut pairs: Vec<_> = map.into_iter().collect();
+                    pairs.sort_by(|a, b| a.0.cmp(&b.0));
+                    serde_json::Value::Object(
+                        pairs.into_iter().map(|(k, v)| (k, sorted(v))).collect(),
+                    )
+                }
+                serde_json::Value::Array(items) => {
+                    serde_json::Value::Array(items.into_iter().map(sorted).collect())
+                }
+                other => other,
+            }
+        }
+        fn canonical(text: &str) -> String {
+            text.lines()
+                .map(|line| {
+                    let data = line
+                        .trim_start()
+                        .strip_prefix("const DATA = ")
+                        .and_then(|rest| rest.strip_suffix(';'))
+                        .and_then(|json| serde_json::from_str(json).ok());
+                    match data {
+                        Some(value) => format!("const DATA = {};", sorted(value)),
+                        None => line.to_string(),
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        }
+        assert_eq!(
+            canonical(&kept),
+            canonical(&swift),
+            "the phone's demo cards are out of date: run with TREK_WRITE_FIXTURES=1"
+        );
+    }
+
     #[test]
     fn a_map_is_read_for_its_title_and_counts() {
         let map = "# Transformers\n\n## Claims\n- **c1** Rows are tokens.\n- **c2** Softmax rows sum to 1.\n\n\

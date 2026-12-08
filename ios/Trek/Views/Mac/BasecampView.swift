@@ -4,6 +4,8 @@ import SwiftUI
 enum BasecampRoute: Hashable {
     case thread(String)
     case usage
+    /// Bots or Connections: the computer's, as places of their own.
+    case integration(IntegrationKind)
 }
 
 /// Basecamp, the Mac's activity dashboard, for today, this week or all time: what needs the user
@@ -15,6 +17,7 @@ struct BasecampView: View {
     @Binding var path: [BasecampRoute]
     @Binding var showNew: Bool
     @AppStorage("basecampRange") private var range = BasecampRange.today
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     /// The machine shown (the picked one, else the first connected).
     /// A computer's: this phone keeps no Basecamp of its own.
@@ -25,6 +28,11 @@ struct BasecampView: View {
         NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    // On an iPhone the tab bar has no room for them: Bots and Connections open
+                    // from here, the computer's own page. An iPad has them in its sidebar.
+                    if sizeClass != .regular {
+                        IntegrationPlaceRows { path.append(.integration($0)) }
+                    }
                     Picker("Range", selection: $range.animation(.snappy)) {
                         ForEach(BasecampRange.allCases) { Text($0.label).tag($0) }
                     }
@@ -90,6 +98,7 @@ struct BasecampView: View {
                 switch route {
                 case .thread(let id): ThreadView(threadID: id)
                 case .usage: UsageView()
+                case .integration(let kind): IntegrationPlace(kind: kind)
                 }
             }
         }

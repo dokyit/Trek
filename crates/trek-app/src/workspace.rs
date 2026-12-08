@@ -36,7 +36,7 @@ pub mod relocate;
 pub mod resume;
 mod review;
 pub mod split;
-mod study;
+pub(crate) mod study;
 pub mod sub_agents;
 pub mod switching;
 mod turn_changes;

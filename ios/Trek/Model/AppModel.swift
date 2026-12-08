@@ -806,7 +806,7 @@ final class AppModel {
             }
         case .worktreeRemove(let tid, _, _):
             return t(tid)
-        case .newThread(let pid, _, _, _, _, _, _, _, _, _):
+        case .newThread(let pid, _, _, _, _, _, _, _, _, _, _):
             return t(pid)
         case .gitStatus(let g), .gitDiff(let g, _), .gitCommit(let g, _), .gitPush(let g),
              .gitBranches(let g), .gitSwitch(let g, _):
@@ -831,9 +831,10 @@ final class AppModel {
         case .unsubscribe(let tid): return .unsubscribe(threadId: b(tid))
         case .send(let tid, let text, let mode, let images, let files):
             return .send(threadId: b(tid), text: text, mode: mode, images: images, files: files)
-        case .newThread(let pid, let agent, let model, let text, let worktree, let effort, let access, let plan, let images, let files):
+        case .newThread(let pid, let agent, let model, let text, let worktree, let effort, let access, let plan, let images, let files,
+                        let study):
             return .newThread(projectId: b(pid), agent: agent, model: model, text: text, worktree: worktree,
-                              effort: effort, access: access, plan: plan, images: images, files: files)
+                              effort: effort, access: access, plan: plan, images: images, files: files, study: study)
         case .setPrefs(let tid, let a, let m2, let e, let ac, let p2):
             return .setPrefs(threadId: b(tid), agent: a, model: m2, effort: e, access: ac, plan: p2)
         case .threadAction(let tid, let action): return .threadAction(threadId: b(tid), action: action)
@@ -1211,9 +1212,11 @@ final class AppModel {
 
     func newThread(project: String, agent: String, model: String?, text: String, worktree: Bool,
                    effort: String? = nil, access: Access? = nil, plan: Bool = false, images: [ImageUpload] = [],
-                   files: [String] = [], failed: ((ErrorCode) -> Void)? = nil, opened: @escaping (String) -> Void) {
+                   files: [String] = [], study: StudyKind? = nil, failed: ((ErrorCode) -> Void)? = nil,
+                   opened: @escaping (String) -> Void) {
         let message = ClientMessage.newThread(projectId: project, agent: agent, model: model, text: text, worktree: worktree,
-                                              effort: effort, access: access, plan: plan, images: images, files: files)
+                                              effort: effort, access: access, plan: plan, images: images, files: files,
+                                              study: study?.rawValue)
         let link = route(message)
         request(message) { [weak self, weak link] reply in
             if case .error(_, let code, let text) = reply {

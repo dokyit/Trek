@@ -90,6 +90,56 @@ impl Workspace {
         if text.is_empty() && images.is_empty() && picked.is_empty() {
             return;
         }
+        let prefs = self.study_prefs();
+        if let Err(message) =
+            self.begin_study(kind, &text, map, images.clone(), picked, prefs, true, cx)
+        {
+            // What was typed goes back to the composer when the session can't start.
+            cx.emit(WorkspaceEvent::Toast {
+                message,
+                undo: None,
+            });
+            cx.emit(WorkspaceEvent::InsertIntoComposer(text));
+            for image in images {
+                cx.emit(WorkspaceEvent::AttachImage(image));
+            }
+        }
+    }
+
+    /// Start a study session of `kind` with `prefs` (its agent and model) and send its first
+    /// message: the Study screen's composer (`start_study_with`, which opens it: `open`) and a
+    /// phone's `new_thread.study` (which leaves the Mac's screen as it is) both start one here.
+    /// The new thread's id, or why it couldn't start, in words for the learner.
+    #[allow(clippy::too_many_arguments)]
+    pub fn begin_study(
+        &mut self,
+        kind: Kind,
+        text: &str,
+        map: Option<PathBuf>,
+        images: Vec<PathBuf>,
+        picked: Vec<PathBuf>,
+        prefs: super::Prefs,
+        open: bool,
+        cx: &mut Context<Self>,
+    ) -> Result<String, String> {
+        let text = text.trim().to_string();
+        if text.is_empty() && images.is_empty() && picked.is_empty() {
+            return Err("Say what you want to study.".to_string());
+        }
+        // The tutor asks in cards: with them off the learner would see their HTML and couldn't
+        // answer, so nothing starts, and what was typed stays.
+        if !self.settings.general.interactive_artifacts {
+            return Err("Study asks its questions in cards. Turn on Interactive artifacts in Settings › General to start a session.".to_string());
+        }
+        // A session reads the learner's files, which needs an agent that is signed in and works
+        // with a folder: without one it would open a thread that fails on its first turn, and be
+        // listed as a session that never ran.
+        if !self.study_agent_ready_for(&prefs.agent) {
+            return Err(
+                "Study needs an agent that can read files. Sign in to one in Settings › Agents."
+                    .to_string(),
+            );
+        }
         crate::privacy::count_action(match kind {
             Kind::Learn => "study-learn",
             Kind::Practice => "study-practice",
@@ -101,53 +151,10 @@ impl Workspace {
             Kind::Lesson => "study-lesson",
         });
         let dir = study::dir();
-        // What was typed goes back to the composer when the session can't start.
-        let back = |cx: &mut Context<Self>, text: &str, images: &[PathBuf], message: String| {
-            cx.emit(WorkspaceEvent::Toast {
-                message,
-                undo: None,
-            });
-            cx.emit(WorkspaceEvent::InsertIntoComposer(text.to_string()));
-            for image in images {
-                cx.emit(WorkspaceEvent::AttachImage(image.clone()));
-            }
-        };
-        // The tutor asks in cards: with them off the learner would see their HTML and couldn't
-        // answer, so nothing starts, and what was typed stays.
-        if !self.settings.general.interactive_artifacts {
-            return back(
-                cx,
-                &text,
-                &images,
-                "Study asks its questions in cards. Turn on Interactive artifacts in Settings › General to start a session.".to_string(),
-            );
-        }
-        // A session reads the learner's files, which needs an agent that is signed in and works
-        // with a folder: without one it would open a thread that fails on its first turn, and be
-        // listed as a session that never ran.
-        if !self.study_agent_ready() {
-            return back(
-                cx,
-                &text,
-                &images,
-                "Study needs an agent that can read files. Sign in to one in Settings › Agents."
-                    .to_string(),
-            );
-        }
         let guide = study::ensure(&dir)
             .map_err(anyhow::Error::from)
-            .and_then(|_| skills::shipped(skills::STUDY));
-        let guide = match guide {
-            Ok(g) => g,
-            Err(e) => {
-                return back(
-                    cx,
-                    &text,
-                    &images,
-                    format!("Couldn't set up the study folder: {e}"),
-                );
-            }
-        };
+            .and_then(|_| skills::shipped(skills::STUDY))
+            .map_err(|e| format!("Couldn't set up the study folder: {e}"))?;
         // The topic, for the title and the sources' folder: the text without the files, folders
         // and pages it names.
         let mentioned = trek_core::media::mentioned_files(&text, Some(&dir));
@@ -200,30 +207,27 @@ impl Workspace {
         let options = self.study.options.clone();
         let first = study::prompt(kind, &guide, &dir, &asked, map.as_deref(), &with, &options);
         let title = study::title(kind, &topic);
-        let prefs = self.study_prefs();
         let folder = dir.clone();
-        let made = self.make_thread(
-            None,
-            prefs,
-            &first,
-            false,
-            move |t| {
-                // A thread in no project is given a chat folder of its own: this one works in the
-                // study folder instead, so the empty one goes.
-                if let Some(chat) = t.cwd.take().filter(|c| {
-                    trek_core::paths::is_chat_dir(c) && *c != trek_core::paths::chats_dir()
-                }) {
-                    let _ = std::fs::remove_dir_all(chat);
-                }
-                t.cwd = Some(folder);
-                t.title = title;
-            },
-            cx,
-        );
-        let id = match made {
-            Ok(id) => id,
-            Err(e) => return back(cx, &text, &images, e.to_string()),
-        };
+        let id = self
+            .make_thread(
+                None,
+                prefs,
+                &first,
+                false,
+                move |t| {
+                    // A thread in no project is given a chat folder of its own: this one works in
+                    // the study folder instead, so the empty one goes.
+                    if let Some(chat) = t.cwd.take().filter(|c| {
+                        trek_core::paths::is_chat_dir(c) && *c != trek_core::paths::chats_dir()
+                    }) {
+                        let _ = std::fs::remove_dir_all(chat);
+                    }
+                    t.cwd = Some(folder);
+                    t.title = title;
+                },
+                cx,
+            )
+            .map_err(|e| e.to_string())?;
         let _ = study::record(
             &dir,
             study::Session {
@@ -233,9 +237,12 @@ impl Workspace {
                 started_at: now_ms(),
             },
         );
-        self.navigate(Route::Thread(id.clone()), cx);
+        if open {
+            self.navigate(Route::Thread(id.clone()), cx);
+        }
         let first = study::with_session(&first, &id);
         self.send_to(&id, first, images, cx);
+        Ok(id)
     }
 
     /// The study folder thread `id` works in, when it's a study session.
@@ -320,7 +327,12 @@ impl Workspace {
     /// Whether a session can start: the agent it would use is signed in and can work with files.
     /// With none (nothing signed in, or only providers that run no tools), Study says so instead.
     pub fn study_agent_ready(&self) -> bool {
-        let agent = self.study_prefs().agent;
+        self.study_agent_ready_for(&self.study_prefs().agent)
+    }
+
+    /// `study_agent_ready` for `agent`.
+    pub fn study_agent_ready_for(&self, agent: &AgentId) -> bool {
+        let agent = agent.clone();
         // `ready_agents` always offers Claude Code, signed in or not, so a CLI agent has to be
         // found ready by detection too.
         let detected = matches!(agent, AgentId::Direct(_))
@@ -333,7 +345,7 @@ impl Workspace {
     /// The draft's agent and model, if it can work with files (the session reads the learner's
     /// sources and keeps their maps); else the user's default agent, or the first that can. Never
     /// in a worktree or plan mode.
-    fn study_prefs(&self) -> super::Prefs {
+    pub(crate) fn study_prefs(&self) -> super::Prefs {
         let works = study_agent_works;
         let ready = self.ready_agents();
         let mut p = self.draft_prefs.clone();
@@ -360,7 +372,7 @@ pub fn is_study_folder(dir: &std::path::Path) -> bool {
 
 /// Whether `agent` can work with the learner's folder: a provider that runs no tools can't (the
 /// mock stands in for a real agent in tests).
-fn study_agent_works(agent: &AgentId) -> bool {
+pub(crate) fn study_agent_works(agent: &AgentId) -> bool {
     !matches!(agent, AgentId::Direct(p) if !trek_core::catalog::is_mock(p))
 }
 

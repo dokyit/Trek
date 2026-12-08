@@ -14,6 +14,8 @@ final class MockHost: Backend {
     private var subscribed: Set<String> = []
     /// Side chats, by their thread: the thread each is beside. No list holds them.
     private var sideOf: [String: String] = [:]
+    /// Study sessions started here: a card's answer gets the tutor's next card.
+    private var studyThreads: [String: Int] = [:]
     /// Each thread's item counter, for the Mac's ids: `i<n>`, `c<n>` for a turn's changes, `r<n>`
     /// for requests.
     private var counters: [String: Int] = [:]
@@ -304,7 +306,7 @@ final class MockHost: Backend {
             }
             append(tid, .user(text: text, images: images.count))
             update(tid) { $0.runState = .working; $0.needs = nil; $0.workingSince = Self.now; $0.activity = "Thinking"; $0.section = $0.pinned ? .pinned : .working }
-            if sideOf[tid] != nil { answerAside(tid) } else { respond(in: tid, to: text) }
+            if sideOf[tid] != nil { answerAside(tid) } else if studyThreads[tid] != nil { tutor(tid) } else { respond(in: tid, to: text) }
         case .setPrefs(let tid, let agentKey, let model, let effort, let access, let plan):
             ack(id)
             update(tid) { t in
@@ -334,7 +336,9 @@ final class MockHost: Backend {
                 default: break
                 }
             }
-        case .newThread(let pid, let agentKey, let model, let typed, let worktree, _, _, _, let images, let files):
+        case .newThread(_, let agentKey, let model, let typed, _, _, _, _, _, _, let study?):
+            startStudy(id: id, kind: study, text: typed, agentKey: agentKey, model: model)
+        case .newThread(let pid, let agentKey, let model, let typed, let worktree, _, _, _, let images, let files, _):
             let text = mentioning(typed, files)
             let tid = "t-new-\(Int(Date().timeIntervalSince1970))"
             let project = projects.first { $0.id == pid } ?? projects[0]
@@ -642,6 +646,41 @@ final class MockHost: Backend {
             }
         } else {
             respond(in: tid, to: allowed ? "" : "denied")
+        }
+    }
+
+    /// `new_thread.study`: a session in no project, titled as the Mac titles one ("Learn · Ratios"),
+    /// whose first answer asks the first card.
+    private func startStudy(id: String?, kind: String, text: String, agentKey: String, model: String?) {
+        let tid = "t-study-\(Int(Date().timeIntervalSince1970))"
+        let agent = agents.first { $0.key == agentKey } ?? agents[0]
+        let modelId = model ?? agent.defaultModel
+        let topic = text.split(separator: " ").prefix(5).joined(separator: " ")
+        let t = ThreadSummary(id: tid, title: "\(kind.prefix(1).uppercased() + kind.dropFirst()) · \(topic.isEmpty ? "Study" : topic)",
+                              project: nil, agent: AgentRef(key: agent.key, name: agent.name), model: modelId,
+                              modelLabel: agent.models.first { $0.id == modelId }?.label, runState: .working, needs: nil,
+                              section: .working, unseen: false, pinned: false, branch: nil, worktree: false, activity: "Thinking",
+                              workingSince: Self.now, updatedAt: Self.nowMs, additions: 0, deletions: 0)
+        threads.insert(t, at: 0)
+        items[tid] = []
+        studyThreads[tid] = 0
+        deliver(.ack(re: id, threadId: tid))
+        deliver(.thread(t))
+        append(tid, .user(text: text, images: 0))
+        tutor(tid)
+    }
+
+    /// The tutor's next turn in a study session: the first card, the second, then a wrap-up.
+    private func tutor(_ tid: String) {
+        let step = studyThreads[tid] ?? 0
+        studyThreads[tid] = step + 1
+        later(1.6) { [weak self] in
+            let reply = switch step {
+            case 0: StudyDemo.first
+            case 1: StudyDemo.second
+            default: "Good: that's the idea the next two steps build on. We'll pick up with unit rates next time."
+            }
+            self?.finish(tid, with: reply, took: 3)
         }
     }
 
@@ -1266,7 +1305,12 @@ final class MockHost: Backend {
 
 extension MockHost {
     /// What this Mac serves besides the first phones' requests: everything.
-    static let features = MacFeature.allCases.map(\.rawValue)
+    /// Every feature, less those `-TrekDemoWithout bots,connections,study` names: an older Mac's
+    /// list, for screenshots of what the phone says then.
+    static let features: [String] = {
+        let without = Set((UserDefaults.standard.string(forKey: "TrekDemoWithout") ?? "").split(separator: ",").map(String.init))
+        return MacFeature.allCases.map(\.rawValue).filter { !without.contains($0) }
+    }()
 
     /// Sub-agents with threads of their own (at work, waiting on an approval, done) and a snoozed
     /// thread.

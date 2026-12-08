@@ -138,17 +138,26 @@ struct SettingsView: View {
     @ViewBuilder
     private var integrations: some View {
         let serving = model.links.filter { $0.serves(.bots) || $0.serves(.connections) }
-        if !serving.isEmpty {
-            Section {
-                ForEach(serving) { link in
-                    IntegrationRows(link: link, onMachine: serving.count > 1)
+        Section {
+            if serving.isEmpty {
+                // No computer serves them (none paired, or its Trek is older): their pages say how
+                // to get them, rather than the rows not being there.
+                ForEach(IntegrationKind.allCases) { kind in
+                    NavigationLink {
+                        IntegrationPlace(kind: kind)
+                    } label: {
+                        SettingsLabel(title: kind.title, subtitle: kind.summary, symbol: kind.symbol)
+                    }
                 }
-            } header: {
-                Text("Bots and connections")
-            } footer: {
-                Text("Bots that work for you from other apps, and the services your agents can use. They run on the machine; what you type for a key is kept only there.")
-                    .font(.ui(.footnote))
             }
+            ForEach(serving) { link in
+                IntegrationRows(link: link, onMachine: serving.count > 1)
+            }
+        } header: {
+            Text("Bots and connections")
+        } footer: {
+            Text("Bots that work for you from other apps, and the services your agents can use. They run on the machine; what you type for a key is kept only there.")
+                .font(.ui(.footnote))
         }
     }
 

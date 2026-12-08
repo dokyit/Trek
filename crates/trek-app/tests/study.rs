@@ -1194,3 +1194,56 @@ fn a_quiz_says_how_it_is_set_up() {
         assert_eq!(title.as_deref(), Some("Quiz · thermodynamics"));
     });
 }
+
+/// A phone's composer with Study on (`new_thread.study`): a session of that kind starts as the
+/// Study screen starts one, in the study folder and in no project, without the Mac's screen
+/// moving to it. A kind the Mac doesn't know is refused, and starts nothing.
+#[test]
+fn a_phone_starts_a_study_session_without_taking_over_the_screen() {
+    use trek_remote as tr;
+    run(async |cx| {
+        let trek = open(cx);
+        let before = trek.read(cx, |ws, _| ws.route.clone());
+        let ask = |kind: &str, cx: &mut gpui_kit::TestAppContext| {
+            let req = tr::NewThreadRequest {
+                project_id: String::new(),
+                agent: String::new(),
+                model: None,
+                text: "ratios and scaling recipes".into(),
+                worktree: true,
+                effort: None,
+                access: None,
+                plan: true,
+                images: vec![],
+                files: vec![],
+                study: Some(kind.into()),
+            };
+            let (reply, mut rx) = tokio::sync::oneshot::channel();
+            trek.update(cx, |ws, cx| {
+                ws.remote_request(tr::HostRequest::NewThread { req, reply }, cx)
+            });
+            cx.run_until_parked();
+            rx.try_recv().expect("answered")
+        };
+        let id = ask("practice", cx).expect("a session started");
+        let t = trek
+            .read(cx, |ws, _| ws.thread(&id).cloned())
+            .expect("thread");
+        assert_eq!(t.title, "Practice · ratios and scaling recipes");
+        assert_eq!(t.cwd.as_deref(), Some(study::dir().as_path()));
+        assert!(t.project_id.is_none());
+        assert!(
+            study::sessions(&study::dir())
+                .iter()
+                .any(|s| s.thread == id && s.kind == study::Kind::Practice)
+        );
+        let (text, _) = first_message(&trek, cx, &id);
+        assert!(text.starts_with("Study session (practice)."), "{text}");
+        // The Mac stays where it was.
+        assert_eq!(trek.read(cx, |ws, _| ws.route.clone()), before);
+
+        let refused = ask("juggling", cx).expect_err("no such kind");
+        assert!(refused.message.contains("juggling"), "{}", refused.message);
+        assert_eq!(study::sessions(&study::dir()).len(), 1);
+    });
+}
