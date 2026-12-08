@@ -22,16 +22,23 @@ let grad = NSGradient(colors: [hex(0x172033), hex(0x0E1522), hex(0x0A101C)], atL
 grad.draw(in: NSRect(x: 0, y: 0, width: W, height: H), angle: -90)
 // Text block (AppKit y goes up).
 let side: CGFloat = pad ? 170 : 110
-let headSize: CGFloat = pad ? 128 : 112
+let headSize: CGFloat = pad ? 128 : 104
 let subSize: CGFloat = pad ? 54 : 50
 let para = NSMutableParagraphStyle(); para.alignment = .center; para.lineHeightMultiple = 0.95
 let headAttr: [NSAttributedString.Key: Any] = [.font: NSFont(name: "Spectral-SemiBold", size: headSize)!, .foregroundColor: hex(0xE3E8F2), .paragraphStyle: para, .kern: -1.5]
 let para2 = NSMutableParagraphStyle(); para2.alignment = .center; para2.lineHeightMultiple = 1.15
 let subAttr: [NSAttributedString.Key: Any] = [.font: NSFont(name: "Inter-Regular", size: subSize)!, .foregroundColor: hex(0x9AA6BD), .paragraphStyle: para2]
 let textW = W - side * 2
-let topY: CGFloat = pad ? 150 : 190
+// The screen starts at the same height on every image; the caption is centred above it.
+let screenTop: CGFloat = pad ? 470 : 600
 let hs = NSAttributedString(string: head, attributes: headAttr)
 let hb = hs.boundingRect(with: NSSize(width: textW, height: 1000), options: [.usesLineFragmentOrigin])
+let ss = NSAttributedString(string: sub, attributes: subAttr)
+let sb = ss.boundingRect(with: NSSize(width: textW, height: 1000), options: [.usesLineFragmentOrigin])
+let gapText: CGFloat = pad ? 36 : 34
+let block = hb.height + gapText + sb.height
+let band = screenTop - (pad ? 60 : 90)
+let topY = (pad ? 30 : 60) + (band - block) / 2
 var y = H - topY - hb.height
 hs.draw(with: NSRect(x: side, y: y, width: textW, height: hb.height), options: [.usesLineFragmentOrigin])
 if dot {
@@ -43,18 +50,16 @@ if dot {
     let cy = H - topY - headSize * 0.62
     hex(0xFF7A3D).setFill(); NSBezierPath(ovalIn: NSRect(x: cx - d / 2, y: cy - d / 2, width: d, height: d)).fill()
 }
-let ss = NSAttributedString(string: sub, attributes: subAttr)
-let sb = ss.boundingRect(with: NSSize(width: textW, height: 1000), options: [.usesLineFragmentOrigin])
-y -= (pad ? 40 : 36) + sb.height
+y -= gapText + sb.height
 ss.draw(with: NSRect(x: side, y: y, width: textW, height: sb.height), options: [.usesLineFragmentOrigin])
 // The screen, scaled, its top corners rounded, running off the bottom edge.
 let shot = NSImage(contentsOfFile: inp)!
 let srep = shot.representations[0]
 let sw = CGFloat(srep.pixelsWide), sh = CGFloat(srep.pixelsHigh)
-let dw: CGFloat = pad ? W * 0.84 : W * 0.83
-let dh = sh * dw / sw
-let gap: CGFloat = pad ? 110 : 100
-let top = y - gap
+// The whole screen shows, its foot clear of the edge.
+let dh = H - screenTop - (pad ? 70 : 80)
+let dw = sw * dh / sh
+let top = H - screenTop
 let rect = NSRect(x: (W - dw) / 2, y: top - dh, width: dw, height: dh)
 let r: CGFloat = pad ? 56 : 128 * dw / sw  // the screen's own corner, scaled
 let clip = NSBezierPath(roundedRect: rect, xRadius: r, yRadius: r)
