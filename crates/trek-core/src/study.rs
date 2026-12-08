@@ -2015,8 +2015,43 @@ mod tests {
         let kept = std::fs::read_to_string(&path)
             .unwrap_or_default()
             .replace("\r\n", "\n");
+        // The card data's key order follows serde_json's `preserve_order`,
+        // which other crates in a workspace build turn on: compare the data
+        // itself, not its order.
+        fn sorted(value: serde_json::Value) -> serde_json::Value {
+            match value {
+                serde_json::Value::Object(map) => {
+                    let mut pairs: Vec<_> = map.into_iter().collect();
+                    pairs.sort_by(|a, b| a.0.cmp(&b.0));
+                    serde_json::Value::Object(
+                        pairs.into_iter().map(|(k, v)| (k, sorted(v))).collect(),
+                    )
+                }
+                serde_json::Value::Array(items) => {
+                    serde_json::Value::Array(items.into_iter().map(sorted).collect())
+                }
+                other => other,
+            }
+        }
+        fn canonical(text: &str) -> String {
+            text.lines()
+                .map(|line| {
+                    let data = line
+                        .trim_start()
+                        .strip_prefix("const DATA = ")
+                        .and_then(|rest| rest.strip_suffix(';'))
+                        .and_then(|json| serde_json::from_str(json).ok());
+                    match data {
+                        Some(value) => format!("const DATA = {};", sorted(value)),
+                        None => line.to_string(),
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        }
         assert_eq!(
-            kept, swift,
+            canonical(&kept),
+            canonical(&swift),
             "the phone's demo cards are out of date: run with TREK_WRITE_FIXTURES=1"
         );
     }
