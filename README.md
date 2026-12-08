@@ -56,6 +56,26 @@ Claude Code, Codex, OpenCode, Cursor, Copilot, API and local models. On macOS, W
       <sub>AppImage or <code>.deb</code>, a tray icon where the desktop shows one, keys in your keyring.</sub>
     </td>
   </tr>
+  <tr>
+    <td width="33%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/mac/platform-night.png">
+        <img src="docs/assets/screenshots/mac/platform-paper.png" alt="Trek on macOS: a plan waiting for approval, an example thread">
+      </picture>
+    </td>
+    <td width="33%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/windows/platform-night.png">
+        <img src="docs/assets/screenshots/windows/platform-paper.png" alt="Trek on Windows: the same example thread, with Windows' caption buttons">
+      </picture>
+    </td>
+    <td width="33%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/linux/platform-night.png">
+        <img src="docs/assets/screenshots/linux/platform-paper.png" alt="Trek on Linux: the same example thread">
+      </picture>
+    </td>
+  </tr>
 </table>
 
 <sub>The same app on each: what differs is in <a href="#install">Install</a>, and every feature, platform by platform, in <a href="docs/PARITY.md">docs/PARITY.md</a>.</sub>
