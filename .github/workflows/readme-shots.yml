@@ -7,17 +7,9 @@ name: README shots
 # Each job keeps its Night and Paper frames as an artifact (readme-shots-<platform>); copy the
 # keepers into docs/assets/screenshots/<platform>/ (docs/README.md says how they're sized).
 #
-#   gh workflow run readme-shots.yml
-#
-# It also runs on a push that changes this file or the manifest, so a branch can try a change.
+#   gh workflow run readme-shots.yml                  (--ref <branch> to try a changed manifest)
 on:
   workflow_dispatch:
-  push:
-    branches-ignore: [main]
-    paths:
-      - .github/workflows/readme-shots.yml
-      - media/windows/readme.cmds
-      - script/site/run_manifest.py
 
 permissions:
   contents: read
