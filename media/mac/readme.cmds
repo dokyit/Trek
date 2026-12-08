@@ -1,7 +1,8 @@
 # media/mac/readme.cmds — the README's Mac frames (docs/assets/screenshots/mac/).
 # Run: SIZE=1280x800 script/capture.sh mac/readme
 # `@REPO@` is the repository's root, opened as a project (a clone in a folder named `trek` reads
-# best in the sidebar: SHOT_REPO=/path/to/trek).
+# best in the sidebar: SHOT_REPO=/path/to/trek, on a branch named main, since the composer shows it).
+# The Inbox loop at the top of Features is media/mac/inbox-loop.cmds.
 # Ordering rule of thumb: `wait idle` only passes once every open turn has ended — so turns that
 # stay open (a permission or plan card, a long build) come after the last `wait idle`.
 # The mock agent picks its script by a keyword anywhere in the prompt ("subagents", "tools",
@@ -54,14 +55,6 @@ shot hero-night
 theme paper
 wait 800
 shot hero-paper
-
-# An approval card.
-route title:Migrate the schema
-wait 800
-shot approval-paper
-theme night
-wait 800
-shot approval-night
 
 # Basecamp: today across every thread.
 route basecamp

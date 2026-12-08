@@ -1,4 +1,4 @@
-# media/windows/readme.cmds — the README's Windows frames (docs/assets/screenshots/windows/).
+# media/windows/readme.cmds — Windows frames of the README's scene, for docs or the site (the README itself shows no per-platform frames since 2026-12-08).
 # Run: $env:SIZE='1280x860'; $env:SHOT_REPO='<folder>'; pwsh script/capture.ps1 windows/readme
 # `@REPO@` is a folder holding two clean demo projects, `atlas-web` and `mobile`: what
 # script/site/make_repo.py makes, or with git, in each: README.md, src/cli.rs and src/main.rs, then

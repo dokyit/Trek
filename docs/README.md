@@ -46,13 +46,17 @@ Measurements and run logs, each as of the day it was made. They record what was 
 README images live in [`assets/`](assets):
 
 - `screenshots/mac/`: from `SIZE=1280x800 script/capture.sh mac/readme` (an isolated build with
-  only the mock agent), resized to 2048 or 1200 px wide.
+  only the mock agent), resized to 2048 or 1200 px wide with 20 px (at 2048) transparent corners,
+  then `oxipng -o 4 --strip safe` (lossless: a 256-colour palette merges Paper's near-white fills).
+  `inbox-loop.gif` is `script/capture.sh mac/inbox-loop`, its first 12 s as a 960 px, 8 fps GIF.
 - `screenshots/iphone/`: the demo mode, shot with `ios/scripts/shoot.sh` and framed.
-- `screenshots/windows/`: from `pwsh script/capture.ps1 windows/readme` (SIZE=1280x860, two demo
-  projects, the scripted agent in its demo dress), resized to 1200 px wide; captioned as an example.
 - `icons/features/`: [Lucide](https://lucide.dev) icons (ISC, see the `LICENSE` there) in Trek's ember (`#EE5A24`).
 - `icons/tech/`, `icons/platforms/`: tiles drawn around [Simple Icons](https://simpleicons.org) glyphs (CC0).
 - `buttons/`, `trek-icon.png`: rendered from `assets/brand/` with Trek's own Inter.
 
 Agent and provider logos in the README are the app's own, from
 [`crates/trek-assets/assets/logos`](../crates/trek-assets/assets/logos).
+
+The repository's social preview is [`.github/assets/social-preview.png`](../.github/assets/social-preview.png)
+(1280×640, the navy hero beside the mark and the tagline). GitHub takes it only through the web:
+Settings › General › Social preview.
