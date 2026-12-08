@@ -131,6 +131,17 @@ struct TurnActivityPickTests {
         #expect(pick([thread("b", .working, since: nowMs)])?.line == "Thinking")
     }
 
+    @Test func noProjectIsLeftOutAndIdsNeverShow() throws {
+        var t = thread("a", .working, since: nowMs, activity: "npx jev apply a759d68c2372397c 4c49e5e2d47f7cf8")
+        t.project = ProjectRef(id: "", name: "No project", hue: 272, monogram: "··")
+        let state = try #require(pick([t]))
+        #expect(state.project == nil)
+        #expect(state.line == "npx jev apply")
+        #expect(StepWords.tidy("Run ./x 3f2b1c9e-8a7d-4e6f-9b0a-1c2d3e4f5a6b?") == "Run ./x")
+        #expect(StepWords.tidy("python3 5e499f604d876b1a.py") == "python3")
+        #expect(StepWords.tidy("Editing deadbeef.rs") == "Editing deadbeef.rs", "a word, not an id")
+    }
+
     @Test func aFailedTurnEndsTheCardWithWhatBroke() throws {
         let working = try #require(pick([thread("a", .working, since: nowMs)]))
         let failed = thread("a", .failed, needs: Needs(kind: .failed, text: "error in /Users/me/proj/src/main.rs"))

@@ -77,8 +77,13 @@ fn plan_progress(detail: &str, output: &str) -> Option<tr::StepProgress> {
     })
 }
 
-/// One tool call as a step, in words. Files by name only; commands by what they do.
+/// One tool call as a step, in words. Files by name only; commands by what they do; never an
+/// id (a long hex string or a UUID) from its arguments.
 pub fn step(title: &str, detail: &str) -> String {
+    no_ids(&step_words(title, detail))
+}
+
+fn step_words(title: &str, detail: &str) -> String {
     let detail = detail.trim();
     match activity::tool_kind(title) {
         ToolKind::Edit | ToolKind::Read => {
@@ -115,7 +120,11 @@ pub fn step(title: &str, detail: &str) -> String {
 /// A shell command as what it does: the command that matters in a chain (not `cd`, not what
 /// its output is piped through), then a phrase for well-known tools, else "Running <program>".
 pub fn command(line: &str) -> String {
-    let words = main_command(line);
+    no_ids(&command_words(line))
+}
+
+fn command_words(line: &str) -> String {
+    let words = unwrap_runner(main_command(line));
     let Some(program) = words.first().map(|p| file_name(p).to_string()) else {
         return "Running a command".to_string();
     };
@@ -306,6 +315,72 @@ fn words(segment: &str) -> Vec<String> {
     all.into_iter().skip(i).collect()
 }
 
+/// A package runner's command as the tool it runs: `npx -y jev apply …` is `jev apply …`. So
+/// are `bunx`, `pnpx`, `uvx`, `pnpm dlx`/`exec`, `yarn dlx`/`exec`, `npm exec`, `bun x`,
+/// `pipx run` and `uv tool run`. The runner's own flags go (`-p`/`--package` with their value),
+/// and so does a version pin (`create-vite@latest`).
+fn unwrap_runner(words: Vec<String>) -> Vec<String> {
+    let program = words.first().map(|p| file_name(p)).unwrap_or_default();
+    let sub = words.get(1).map(String::as_str).unwrap_or_default();
+    let third = words.get(2).map(String::as_str).unwrap_or_default();
+    let skip = match (program, sub, third) {
+        ("npx" | "bunx" | "pnpx" | "uvx", _, _) => 1,
+        ("pnpm" | "yarn", "dlx" | "exec", _) | ("npm", "exec", _) | ("bun", "x", _) => 2,
+        ("pipx", "run", _) => 2,
+        ("uv", "tool", "run") => 3,
+        _ => return words,
+    };
+    let mut rest = words.into_iter().skip(skip).peekable();
+    while let Some(w) = rest.next_if(|w| w.starts_with('-')) {
+        // Flags that take the next word: the package to install first.
+        if matches!(
+            w.as_str(),
+            "-p" | "--package" | "--from" | "--spec" | "--with"
+        ) {
+            rest.next();
+        }
+        if w == "--" {
+            break;
+        }
+    }
+    let mut rest: Vec<String> = rest.collect();
+    if let Some(tool) = rest.first_mut() {
+        // `@scope/pkg@1.2` → `pkg`; `create-vite@latest` → `create-vite`.
+        let name = file_name(tool);
+        let name = match name.char_indices().skip(1).find(|(_, c)| *c == '@') {
+            Some((at, _)) => &name[..at],
+            None => name,
+        };
+        *tool = name.to_string();
+    }
+    rest
+}
+
+/// Without ids: a word that's a long hex string (a hash, a job id) or a UUID goes, whatever
+/// it's in. "Running jev apply" never reads "a759d68c2372397c".
+fn no_ids(text: &str) -> String {
+    let id = |w: &str| {
+        let w = w.trim_matches(|c: char| !c.is_ascii_alphanumeric());
+        let hex = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_hexdigit());
+        let uuid = w.split('-').map(str::len).collect::<Vec<_>>() == [8, 4, 4, 4, 12]
+            && w.split('-').all(hex);
+        let digits = w.chars().any(|c| c.is_ascii_digit());
+        let letters = w.chars().any(|c| c.is_ascii_alphabetic());
+        uuid || hex(w) && (w.len() >= 12 || w.len() >= 7 && digits && letters)
+    };
+    // `5e499f604d876b1a.py` is an id too: its stem is.
+    let id = |w: &str| id(w) || w.split_once('.').is_some_and(|(stem, _)| id(stem));
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let kept: Vec<&str> = words.iter().copied().filter(|w| !id(w)).collect();
+    match kept.as_slice() {
+        _ if kept.len() == words.len() => text.to_string(),
+        [] | ["Running"] => "Running a command".to_string(),
+        // "Reading <id>": what it read, without the id.
+        [verb] => format!("{verb} files"),
+        _ => kept.join(" "),
+    }
+}
+
 /// The last part of a path, never the folders it's in: `/Users/x/a/b.rs` → `b.rs`.
 fn file_name(path: &str) -> &str {
     let path = path.trim().trim_end_matches('/');
@@ -385,6 +460,59 @@ mod tests {
             "Running ffmpeg"
         );
         assert_eq!(command(""), "Running a command");
+    }
+
+    #[test]
+    fn package_runners_name_the_tool_they_run() {
+        assert_eq!(
+            command("npx jev apply a759d68c2372397c 4c49e5e2d47f7cf8 5e499f604d876b1a"),
+            "Running jev"
+        );
+        assert_eq!(command("npx -y jev apply x"), "Running jev");
+        assert_eq!(command("npx --yes -p @acme/jev jev list"), "Running jev");
+        assert_eq!(command("bunx prisma migrate dev"), "Running prisma");
+        assert_eq!(
+            command("pnpm dlx create-vite@latest app"),
+            "Running create-vite"
+        );
+        assert_eq!(command("pnpm exec eslint ."), "Checking the code");
+        assert_eq!(command("yarn dlx @scope/tool@1.2.3 run"), "Running tool");
+        assert_eq!(command("uvx ruff check ."), "Checking the code");
+        assert_eq!(command("pipx run cowsay hi"), "Running cowsay");
+        assert_eq!(
+            command("uv tool run --from httpie http GET x"),
+            "Calling the network"
+        );
+        assert_eq!(command("npx vitest run"), "Running tests");
+        assert_eq!(
+            command("cd /Users/me/x && npx tsc --noEmit"),
+            "Checking the code"
+        );
+    }
+
+    #[test]
+    fn never_an_id() {
+        for line in [
+            "jev apply a759d68c2372397c 4c49e5e2d47f7cf8",
+            "./tool 3f2b1c9e-8a7d-4e6f-9b0a-1c2d3e4f5a6b",
+            "python3 5e499f604d876b1a.py",
+        ] {
+            let said = command(line);
+            assert!(
+                !said.contains("a759d68c")
+                    && !said.contains("3f2b1c9e")
+                    && !said.contains("5e499f6"),
+                "{line} → {said}"
+            );
+        }
+        assert_eq!(step("Read", "/x/0123456789abcdef0123"), "Reading files");
+        assert_eq!(no_ids("Running jev a759d68c2372397c"), "Running jev");
+        assert_eq!(
+            no_ids("Editing deadbeef.rs"),
+            "Editing deadbeef.rs",
+            "a word, not an id"
+        );
+        assert_eq!(no_ids("Pushing the branch"), "Pushing the branch");
     }
 
     #[test]
