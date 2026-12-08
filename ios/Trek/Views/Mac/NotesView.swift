@@ -35,7 +35,9 @@ struct NotesView: View {
     var body: some View {
         layout
             // The open note deleted (from its row, or an empty new one that went): its editor closes.
-            .onChange(of: link?.notesDeleted) { _, deleted in
+            .onChange(of: link?.notesDeleted, initial: true) { _, deleted in
+                // Initially too: on an iPad, leaving Notes for another place takes this view away
+                // while an empty new note goes, and its id stayed in the path for the return.
                 guard let open = path.first, let link, let deleted,
                       deleted.contains(where: { link.qualified($0) == open }) else { return }
                 path = []
