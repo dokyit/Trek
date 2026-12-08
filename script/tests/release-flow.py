@@ -97,6 +97,9 @@ class Next(unittest.TestCase):
         refs = {'refs/tags/v0.4.99': 'a', 'refs/tags/v0.4.100': 'b', 'refs/tags/v0.4.101-beta.9': 'c',
                 'refs/tags/v0.4.101-beta.10': 'd'}
         self.assertEqual(flow.next_version('beta', refs), '0.4.101-beta.11')
+        # A beta past stable+1 (0.4.80-beta.1 while 0.4.78 is stable): nightlies follow the beta.
+        refs = {'refs/tags/v0.4.78': 'a', 'refs/tags/v0.4.80-beta.1': 'b'}
+        self.assertEqual(flow.next_version('nightly', refs, NOW), '0.4.80-nightly.20261204')
 
 
 class Nightly(unittest.TestCase):

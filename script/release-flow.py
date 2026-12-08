@@ -229,6 +229,11 @@ def next_version(channel, refs, today=None):
     if channel == 'beta':
         mine = betas(refs, core)
         return f'{core}-beta.{(mine[-1][1] if mine else 0) + 1}'
+    # A nightly must sort after every beta, or release.sh refuses it: when a beta of a later version
+    # than stable+1 is out (0.4.80-beta.1 with 0.4.78 stable), nightlies build that version.
+    cores = [tuple(int(x) for x in v[0].split('.')) for v in betas(refs)]
+    if cores and max(cores) > (a, b, c + 1):
+        core = '.'.join(map(str, max(cores)))
     today = today or datetime.datetime.now(datetime.timezone.utc)
     return f'{core}-nightly.{today:%Y%m%d}'
 
