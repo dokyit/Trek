@@ -4,6 +4,8 @@ import UserNotifications
 @main
 struct TrekApp: App {
     @State private var model: AppModel
+    /// Push registration's answer (CloudPush's details).
+    @UIApplicationDelegateAdaptor(TrekAppDelegate.self) private var appDelegate
     @Environment(\.scenePhase) private var phase
     /// Taps on notes from a Mac: the notification center's delegate from launch on.
     private static let taps = NotificationTaps()
@@ -17,6 +19,7 @@ struct TrekApp: App {
             await model?.answerFromActivity(thread: thread, request: request, allow: allow)
         }
         UNUserNotificationCenter.current().delegate = Self.taps
+        TrekAppDelegate.cloudPush = model.cloudPush
     }
 
     /// Notes from a Mac through iCloud: asked for once a Mac is paired (it's what sends them).

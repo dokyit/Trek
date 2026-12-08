@@ -27,6 +27,7 @@ enum SettingsRoute: Hashable {
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @State private var scanning = false
+    @State private var cloudDetails = false
     @State private var path: [SettingsRoute] = SettingsRoute.launched
     @State private var storage: PhoneStorage.Usage?
     @State private var icon = AppIconChoice.of(UIApplication.shared.alternateIconName)
@@ -173,14 +174,15 @@ struct SettingsView: View {
 
     private var notifications: some View {
         Section {
-            ForEach(model.links) { link in
+            // Only a computer sends notes: This iPhone has no push settings to ask for.
+            ForEach(computers) { link in
                 NavigationLink {
                     PushSettingsView(link: link)
                 } label: {
                     SettingsValueRow {
                         Text(link.macSettings.map { $0.push.enabled ? "On" : "Off" } ?? "")
                     } label: {
-                        SettingsLabel(title: model.links.count > 1 ? "From \(MachineTag.short(link.name))" : "Push notifications",
+                        SettingsLabel(title: computers.count > 1 ? "From \(MachineTag.short(link.name))" : "Push notifications",
                                       subtitle: link.macSettings?.push.summary ?? link.waitingWords,
                                       symbol: "bell.badge")
                     }
@@ -203,6 +205,11 @@ struct SettingsView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("cloud-push")
+                // Held down: what this phone knows of iCloud, to compare with the Mac's.
+                .contextMenu {
+                    Button("iCloud Details", systemImage: "info.circle") { cloudDetails = true }
+                }
+                .sheet(isPresented: $cloudDetails) { CloudPushDetails() }
             }
             if TurnActivities.installed {
                 Toggle(isOn: $liveActivity) {
@@ -747,6 +754,47 @@ private struct SecurityLabelStyle: LabelStyle {
         HStack(spacing: 5) {
             configuration.icon.font(.ui(.footnote).weight(.semibold))
             configuration.title.fontWeight(.medium)
+        }
+    }
+}
+
+/// Settings › Through iCloud, held down: the iCloud user, subscriptions, push registration and
+/// the last note, ack and banner this phone can see (`CloudPush.details`). The Mac's
+/// `icloud whoami` says the same of itself: the users must match for a note to arrive.
+struct CloudPushDetails: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var rows: [(String, String)]?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if let rows {
+                    ForEach(rows.indices, id: \.self) { i in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(rows[i].0).font(.ui(.footnote)).foregroundStyle(Trek.muted)
+                            Text(rows[i].1).font(.ui(.body)).textSelection(.enabled)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                } else {
+                    ProgressView("Asking iCloud…")
+                }
+            }
+            .navigationTitle("iCloud Details")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                if let rows {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Copy", systemImage: "doc.on.doc") {
+                            UIPasteboard.general.string = rows.map { "\($0.0): \($0.1)" }.joined(separator: "\n")
+                        }
+                    }
+                }
+            }
+            .task { rows = await model.cloudPush.details() }
+            .refreshable { rows = await model.cloudPush.details() }
         }
     }
 }

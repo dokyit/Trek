@@ -70,10 +70,89 @@ final class CloudPush {
         UIApplication.shared.registerForRemoteNotifications()
         do {
             try await TrekCloud.prepare(zone: CloudNotes.zoneName, subscriptions: [CloudNotes.subscription()])
+            // Tell the Mac a phone listens: it can't see this app's subscription.
+            let user = (try? await container.userRecordID().recordName) ?? "?"
+            let about = "\(UIDevice.current.model) · iOS \(UIDevice.current.systemVersion) · user \(user) · \(Date.now.ISO8601Format())"
+            _ = try await TrekCloud.database.modifyRecords(saving: [CloudNotes.here(about)], deleting: [], savePolicy: .allKeys)
             state = .on
         } catch {
             state = .failed(error.localizedDescription)
         }
+    }
+
+    // MARK: Details (Settings › Through iCloud, held down)
+
+    /// What came of asking iOS for push: set by the app delegate.
+    enum Registration: Equatable {
+        case unknown
+        case registered
+        case failed(String)
+    }
+    var registration: Registration = .unknown
+
+    /// What this phone knows of iCloud notifications, to compare with the Mac's
+    /// `icloud whoami`: the iCloud user (it must be the Mac's), the subscriptions iCloud keeps for
+    /// this app, push registration, and the last note, ack and banner it can see.
+    func details() async -> [(String, String)] {
+        guard CloudNotes.enabled else { return [("iCloud", "Not in this build")] }
+        let container = TrekCloud.container
+        let db = TrekCloud.database
+        var out: [(String, String)] = [("Container", "\(TrekCloud.containerID) (Production)")]
+        out.append(("State", summary))
+        let account = (try? await container.accountStatus()).map { "\($0.rawValue)" } ?? "?"
+        out.append(("Account status", account == "1" ? "Available" : account))
+        do {
+            out.append(("iCloud user", try await container.userRecordID().recordName))
+        } catch {
+            out.append(("iCloud user", "Unknown: \(error.localizedDescription)"))
+        }
+        do {
+            let subs = try await db.allSubscriptions()
+            out.append(("Subscriptions", subs.isEmpty ? "None" : subs.map(\.subscriptionID).joined(separator: ", ")))
+        } catch {
+            out.append(("Subscriptions", "Unknown: \(error.localizedDescription)"))
+        }
+        out.append(("Push registration", {
+            switch registration {
+            case .unknown: "Not answered yet"
+            case .registered: "Registered"
+            case .failed(let why): "Failed: \(why)"
+            }
+        }()))
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        out.append(("Notifications", "\(settings.authorizationStatus.rawValue == 2 ? "Allowed" : "Status \(settings.authorizationStatus.rawValue)"), alerts \(settings.alertSetting == .enabled ? "on" : "off")"))
+        do {
+            let changes = try await db.recordZoneChanges(inZoneWith: CloudNotes.zone, since: nil)
+            let records = changes.modificationResultsByID.values.compactMap { try? $0.get().record }
+            func latest(_ keep: (CKRecord) -> Bool) -> String {
+                guard let r = records.filter(keep).max(by: { ($0.creationDate ?? .distantPast) < ($1.creationDate ?? .distantPast) }) else { return "None" }
+                return "\(r.recordID.recordName) at \((r.creationDate ?? .distantPast).formatted(date: .abbreviated, time: .standard))"
+            }
+            out.append(("Last note in iCloud", latest { $0.recordType == CloudNotes.noteType }))
+            out.append(("Last ack in iCloud", latest { $0.recordType == CloudNotes.ackType && $0.recordID.recordName.hasPrefix("ack-") }))
+            out.append(("This phone, as the Mac sees it", latest { $0.recordID.recordName == CloudNotes.phoneRecord }))
+        } catch {
+            out.append(("Notes zone", "Unknown: \(error.localizedDescription)"))
+        }
+        let shown = await UNUserNotificationCenter.current().deliveredNotifications()
+            .filter { CloudNotes.pushed($0.request.content.userInfo) != nil }
+            .max { $0.date < $1.date }
+        out.append(("Last note shown", shown.map { "\($0.request.content.body) at \($0.date.formatted(date: .abbreviated, time: .standard))" } ?? "None in Notification Center"))
+        return out
+    }
+}
+
+/// Push registration's answer, for the iCloud details (the app has no other use for the token:
+/// CloudKit has iOS send it to Apple itself).
+final class TrekAppDelegate: NSObject, UIApplicationDelegate {
+    static weak var cloudPush: CloudPush?
+
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        Self.cloudPush?.registration = .registered
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        Self.cloudPush?.registration = .failed(error.localizedDescription)
     }
 }
 
@@ -104,10 +183,10 @@ final class NotificationTaps: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    /// In front, the app already shows what the Mac says: a note goes to Notification Center
-    /// only, without a banner or sound.
+    /// In front too: a note through iCloud comes whether or not this phone reaches the Mac, so
+    /// it's shown as it would be anywhere else.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        CloudNotes.pushed(notification.request.content.userInfo) == nil ? [.banner, .sound, .list] : [.list]
+        [.banner, .sound, .list]
     }
 }

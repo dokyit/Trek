@@ -4046,6 +4046,9 @@ fn run(ws: &Entity<Workspace>, verb: &str, arg: &str, cx: &mut App) -> anyhow::R
     // asked afresh (`crate::icloud`; a build with the iCloud entitlement, else `unavailable`).
     // `icloud send`: a test note saved straight to the user's iCloud, whether or not a phone
     // listens (the record, and the zone the first time); `icloud tidy`: settle the waiting notes.
+    // `icloud whoami`: this Mac's iCloud user, the phone's "here" record and whether its
+    // subscription can be seen, logged, to compare with the phone's own (its Through iCloud row,
+    // held down).
     if verb == "icloud" {
         let (sub, want) = arg.trim().split_once(' ').unwrap_or((arg.trim(), ""));
         let (tx, rx) = std::sync::mpsc::channel();
@@ -4066,7 +4069,10 @@ fn run(ws: &Entity<Workspace>, verb: &str, arg: &str, cx: &mut App) -> anyhow::R
                 crate::icloud::tidy().await;
                 let _ = tx.send(Ok("tidied".into()));
             }),
-            other => anyhow::bail!("icloud: status, send or tidy, not {other:?}"),
+            "whoami" => trek_core::runtime().spawn(async move {
+                let _ = tx.send(Ok(crate::icloud::whoami().await));
+            }),
+            other => anyhow::bail!("icloud: status, send, tidy or whoami, not {other:?}"),
         };
         let said = rx
             .recv_timeout(Duration::from_secs(60))

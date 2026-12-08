@@ -15,6 +15,10 @@ nonisolated enum CloudNotes {
     static let noteType = "TrekNote"
     static let ackType = "TrekAck"
     static let subscriptionID = "trek-notes"
+    /// The phone's "here" record (a `TrekAck`, so the deployed schema has it): what tells the Mac
+    /// a phone listens. CloudKit shows an app only the subscriptions that app saved, so the Mac
+    /// can't see the phone's subscription itself (icloud.rs, `PHONE_RECORD`).
+    static let phoneRecord = "phone"
     static let category = "TREK_NOTE"
 
     static var zone: CKRecordZone.ID { TrekCloud.zoneID(zoneName) }
@@ -68,6 +72,14 @@ nonisolated enum CloudNotes {
     static func fill(_ content: UNMutableNotificationContent, heading: String?, body: String?) {
         if let heading, !heading.isEmpty { content.title = heading }
         if let body, !body.isEmpty { content.body = body }
+    }
+
+    /// The "here" record: `about` is what the phone says of itself (shown by the Mac's
+    /// `icloud whoami`).
+    static func here(_ about: String) -> CKRecord {
+        let record = CKRecord(recordType: ackType, recordID: CKRecord.ID(recordName: phoneRecord, zoneID: zone))
+        record["note"] = about as NSString
+        return record
     }
 
     static func noteID(_ name: String) -> CKRecord.ID { CKRecord.ID(recordName: name, zoneID: zone) }
