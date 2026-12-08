@@ -973,6 +973,12 @@ final class MockHost: Backend {
             t("t-crash", "Trek crashed after using a reset", "p-trek", "codex", "gpt-6-astra", .failed,
               needs: Needs(kind: .failed, text: "Client error: Protocol error (invalid_argument)"), section: .settled,
               branch: "main", ago: 60 * 20),
+            // Study sessions, in no project, titled as the Mac titles them (the Study page's past
+            // sessions).
+            t("t-study-ratios", "Learn · Ratios and rates", "", "claude-code", "claude-opus-5-5", .idle, section: .settled,
+              branch: nil, ago: 60 * 5),
+            t("t-study-verbs", "Quiz · French irregular verbs", "", "codex", "gpt-6-astra", .idle, section: .settled,
+              branch: nil, ago: 60 * 24 * 2),
         ]
         for th in threads { seq[th.id] = 0; items[th.id] = [] }
 
@@ -997,6 +1003,15 @@ final class MockHost: Backend {
         }.joined(separator: "\n")
         add("t-crash", .user(text: "I tried using a reset and clicking to use it. Trek crashed and struggled to reopen.\n-------------------------------------\nTranslated Report\n\n" + report, images: 0), at: now - 21 * 60 * m)
         add("t-crash", .error("Client error: Protocol error (invalid_argument): the request was too large"))
+        add("t-study-ratios", .user(text: "Ratios and rates, for my maths exam on Friday", images: 0), at: now - 5 * 60 * m)
+        add("t-study-ratios", .assistant(text: StudyDemo.first, streaming: false))
+        add("t-study-ratios", .turnEnd(tookSecs: 6))
+        add("t-study-verbs", .user(text: "French irregular verbs: être, avoir, aller, faire", images: 0), at: now - 2 * 24 * 60 * m)
+        add("t-study-verbs", .assistant(text: "Ten questions on the four verbs, present and passé composé. Answer on each card.", streaming: false))
+        add("t-study-verbs", .turnEnd(tookSecs: 4))
+        // Answered as sessions: the tutor's next card, then its wrap-up.
+        studyThreads["t-study-ratios"] = 1
+        studyThreads["t-study-verbs"] = 2
 
         // Needs approval
         var id = "t-flaky"

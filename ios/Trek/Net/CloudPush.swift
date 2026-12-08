@@ -160,10 +160,15 @@ final class TrekAppDelegate: NSObject, UIApplicationDelegate {
 /// Taps on notes from a Mac (iCloud's or ntfy's links are the same `trek://open`): opens the
 /// thread. Set as the notification center's delegate before the app finishes launching, so a tap
 /// that launched it isn't lost.
+///
+/// The completion-handler forms, not `async`: a `nonisolated async` method runs off the main
+/// thread, so the handler iOS passes was called from there too, and UIKit's handler for a tap
+/// (it updates the app's snapshot) throws "Call must be made on main thread". That was every tap
+/// on 0.4.78–0.4.79. Here the tap is handled, and the handler called, on the main thread.
 final class NotificationTaps: NSObject, UNUserNotificationCenterDelegate {
     var open: ((URL) -> Void)?
     /// A tap that came before `open` was set.
-    private var waiting: URL?
+    private(set) var waiting: URL?
 
     func attach(_ open: @escaping (URL) -> Void) {
         self.open = open
@@ -173,21 +178,48 @@ final class NotificationTaps: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
-                                            didReceive response: UNNotificationResponse) async {
-        let info = response.notification.request.content.userInfo
-        let link = (info["trekOpen"] as? String).flatMap(URL.init(string:))
+    /// Where a tapped notification goes: the link the notification service extension (or ntfy)
+    /// put on it, else the thread its CloudKit push names (the extension didn't run).
+    nonisolated static func link(_ info: [AnyHashable: Any]) -> URL? {
+        (info["trekOpen"] as? String).flatMap(URL.init(string:))
             ?? CloudNotes.pushed(info).flatMap(CloudNotes.link)
-        guard let link else { return }
-        await MainActor.run {
-            if let open { open(link) } else { waiting = link }
+    }
+
+    /// A tap on a notification whose payload is `info`: opens its thread now, or once `attach`
+    /// has been called (a tap that launched the app). Main thread only.
+    func tapped(_ info: [AnyHashable: Any]) {
+        guard let link = Self.link(info) else { return }
+        if let open { open(link) } else { waiting = link }
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                            didReceive response: UNNotificationResponse,
+                                            withCompletionHandler completionHandler: @escaping () -> Void) {
+        nonisolated(unsafe) let info = response.notification.request.content.userInfo
+        nonisolated(unsafe) let done = completionHandler
+        Self.onMain {
+            self.tapped(info)
+            done()
         }
     }
 
     /// In front too: a note through iCloud comes whether or not this phone reaches the Mac, so
     /// it's shown as it would be anywhere else.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
-                                            willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        [.banner, .sound, .list]
+                                            willPresent notification: UNNotification,
+                                            withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        nonisolated(unsafe) let done = completionHandler
+        Self.onMain { done([.banner, .sound, .list]) }
+    }
+
+    /// Runs `work` on the main thread: at once when already there (iOS calls the delegate there),
+    /// else queued to it.
+    nonisolated static func onMain(_ work: @escaping @MainActor () -> Void) {
+        if Thread.isMainThread {
+            MainActor.assumeIsolated { work() }
+        } else {
+            nonisolated(unsafe) let work = work
+            DispatchQueue.main.async { work() }
+        }
     }
 }

@@ -45,3 +45,38 @@ nonisolated enum StudyKind: String, CaseIterable, Identifiable, Hashable {
         }
     }
 }
+
+/// Study sessions among the threads: a session is a thread in no project titled as the Mac titles
+/// one (`trek_core::study::title`: "Learn · Ratios"), for every kind the Mac has, not only the
+/// four started here. Rows don't say more (the Mac knows one by its study folder).
+nonisolated enum StudySessions {
+    static let title = "Study"
+    static let symbol = "graduationcap"
+    static let summary = "Learn, practise, take a quiz or solve a problem, with a tutor"
+    static let about = "A tutor teaches, quizzes and checks your working on cards you answer here."
+
+    /// The Mac's kinds' labels (`study::Kind::label`).
+    static let kinds = ["Learn", "Practice", "Quiz", "Solve", "Research", "Read", "Book", "Lesson"]
+
+    struct Session: Equatable {
+        var kind: String
+        var topic: String
+        /// The kind's symbol where the phone has it, else Study's own.
+        var symbol: String { StudyKind(rawValue: kind.lowercased())?.symbol ?? StudySessions.symbol }
+    }
+
+    /// The session `t` is, or nil for any other thread (one in a project, a sub-agent's).
+    static func session(_ t: ThreadSummary) -> Session? {
+        guard t.parentId == nil, t.project.map({ $0.id.isEmpty || $0.id.hasSuffix(":") }) ?? true else { return nil }
+        for kind in kinds where t.title.hasPrefix("\(kind) · ") {
+            let topic = String(t.title.dropFirst(kind.count + 3)).trimmingCharacters(in: .whitespaces)
+            return Session(kind: kind, topic: topic.isEmpty ? kind : topic)
+        }
+        return nil
+    }
+
+    /// The sessions among `threads`, the latest first.
+    static func of(_ threads: [ThreadSummary]) -> [ThreadSummary] {
+        threads.filter { session($0) != nil }.sorted { $0.updatedAt > $1.updatedAt }
+    }
+}
