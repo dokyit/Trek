@@ -36,6 +36,20 @@
 set -eu
 cd "$(dirname "$0")/.."
 
+# A build from a branch behind main would drop features main already has for everyone who
+# updates (0.4.79's 202612071501 lacked This iPhone). Upload only what contains origin/main.
+if [ "${TREK_ALLOW_BEHIND_MAIN:-0}" != 1 ]; then
+  git fetch -q origin main || { echo "testflight: couldn't fetch origin/main to check this build has it" >&2; exit 1; }
+  if ! git merge-base --is-ancestor origin/main HEAD; then
+    echo "testflight: this branch is behind origin/main ($(git rev-list --count HEAD..origin/main) commits); rebase on it first, so the build keeps every merged feature" >&2
+    exit 1
+  fi
+  if [ -n "$(git status --porcelain -- . ../crates 2>/dev/null)" ]; then
+    echo "testflight: uncommitted changes under ios/ or crates/; commit them so the build matches a commit" >&2
+    exit 1
+  fi
+fi
+
 # App Store processing rejects App Intent text that names an Apple product (ITMS-90626: a
 # description "cannot contain 'mac'"), and says so only by email after the upload. Catch it here.
 if grep -rn -E '(IntentDescription|LocalizedStringResource|static (let|var) title)[^"]*"[^"]*\b([Mm]ac|iPhone|iPad|Apple|Siri)\b' Trek TrekShared TrekActivity TrekCloud TrekNotify 2>/dev/null; then

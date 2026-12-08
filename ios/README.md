@@ -251,7 +251,9 @@ limitation in `docs/MOBILE.md`); scanning pins the whole thing. See `docs/MOBILE
 ## On your iPhone
 
 - **TestFlight, the way to install:** Trek goes to your iPhone and iPad through TestFlight
-  internal testing. `ios/scripts/testflight.sh` uploads a build. Once Apple has processed it
+  internal testing. `ios/scripts/testflight.sh` uploads a build, and only from a commit that contains
+  origin/main with nothing uncommitted (it refuses otherwise, so a newer build never drops a merged
+  feature; `TREK_ALLOW_BEHIND_MAIN=1` overrides). Once Apple has processed it
   (about 5 to 15 minutes), the TestFlight app installs it, updates it by itself, and nothing
   lapses after 7 days. Set up once in App Store Connect: in the app's TestFlight tab, make an
   internal group (for example "Trek team") with automatic distribution on and yourself in it, then
