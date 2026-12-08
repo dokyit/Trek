@@ -32,6 +32,7 @@ Open **Settings → Agents & Subscriptions**, **API Keys**, **Local Models**, **
 ./.agents/skills/verify-trek/scripts/trek-dev control secret-demo   # a secret's request card on the thread on screen
 ./.agents/skills/verify-trek/scripts/trek-dev control accounts-demo   # usage-demo, with a second account per agent
 ./.agents/skills/verify-trek/scripts/trek-dev control models-demo   # long model lists as real agents name them: an OpenCode-style "Abliteration" (Google/…, abliteration.ai/…), OpenRouter (Google: …), Ollama, Claude Code, Codex; the model panel groups them by provider and cuts long names in the middle
+./.agents/skills/verify-trek/scripts/trek-dev control google-agents-demo   # Antigravity CLI (4 models), the registry's Google Antigravity (added, 3) and Gemini CLI, signed in: Settings › Agents shows one Antigravity row; `google-agents-demo registry-only` drops the CLI, so the registry one is the row
 ./.agents/skills/verify-trek/scripts/trek-dev control media-demo install ffmpeg   # a real download into the run's data folder, with progress in Settings › Tools › Video (media-demo failed yt-dlp: the failed row)
 ./.agents/skills/verify-trek/scripts/trek-dev control sign-in-demo start   # Droid signed out; its login opened in the terminal dock (no program runs)
 ./.agents/skills/verify-trek/scripts/trek-dev control sign-in-demo done    # what Trek's next look at Droid would find: signed in. Within seconds: a toast, the dock strip, Settings' row

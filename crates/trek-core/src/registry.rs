@@ -335,8 +335,8 @@ pub fn built_in(registry_id: &str) -> Option<AgentId> {
 /// ACP too: the registry's "Google Antigravity" (`antigravity-acp`) is Google's separate ACP
 /// server, whose model list (Gemini 3.8 Flash alone, at its 1.3.0 and 1.5.0) is shorter than the
 /// one Antigravity CLI's own `agy acp` gives the same account (with Claude and GPT-OSS models).
-/// They share the sign-in in `~/.gemini`. Settings says so on the registry agent's row when the
-/// CLI is installed.
+/// They share the sign-in in `~/.gemini`. With the CLI installed, Settings and the model menu
+/// list the CLI alone (`Workspace::shadowed_by_cli`); the registry one is shown without it.
 pub fn same_maker_cli(registry_id: &str) -> Option<AgentId> {
     match registry_id {
         "antigravity-acp" => Some(AgentId::Acp("antigravity".into())),
