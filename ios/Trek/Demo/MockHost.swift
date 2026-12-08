@@ -1009,6 +1009,9 @@ final class MockHost: Backend {
         add("t-study-verbs", .user(text: "French irregular verbs: être, avoir, aller, faire", images: 0), at: now - 2 * 24 * 60 * m)
         add("t-study-verbs", .assistant(text: "Ten questions on the four verbs, present and passé composé. Answer on each card.", streaming: false))
         add("t-study-verbs", .turnEnd(tookSecs: 4))
+        // Answered as sessions: the tutor's next card, then its wrap-up.
+        studyThreads["t-study-ratios"] = 1
+        studyThreads["t-study-verbs"] = 2
 
         // Needs approval
         var id = "t-flaky"

@@ -481,6 +481,18 @@ struct MainView: View {
             openRequested()
         }
         .onChange(of: model.openRequest) { openRequested() }
+        // An iPad window narrowed to compact width has tabs, not the sidebar's places: Study and
+        // Bots move to Basecamp's pages (the Threads tab without a computer for Basecamp).
+        .onChange(of: sizeClass) {
+            guard sizeClass != .regular, tab == .study || tab == .bots else { return }
+            let route: BasecampRoute = tab == .study ? .study : .integration(.bots)
+            if model.links.contains(where: { !$0.isPhone }) {
+                tab = .basecamp
+                basecampPath = [route]
+            } else {
+                tab = .threads
+            }
+        }
     }
 
     /// An iPhone, or an iPad window narrowed to compact width: the tabs.
