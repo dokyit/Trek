@@ -70,7 +70,7 @@ final class CloudPush {
         UIApplication.shared.registerForRemoteNotifications()
         do {
             try await TrekCloud.prepare(zone: CloudNotes.zoneName, subscriptions: [CloudNotes.subscription()])
-            // Tell the Mac a phone listens: it can't see this app's subscription.
+            // Tell the Mac a phone listens, and what it is (its `icloud whoami` shows it).
             let user = (try? await container.userRecordID().recordName) ?? "?"
             let about = "\(UIDevice.current.model) · iOS \(UIDevice.current.systemVersion) · user \(user) · \(Date.now.ISO8601Format())"
             let here = try await TrekCloud.database.modifyRecords(saving: [CloudNotes.here(about)], deleting: [], savePolicy: .allKeys)
