@@ -249,7 +249,7 @@
         "The longest list of agents: 34 named",
         "SSH hosts and a cloud VM per workspace",
         "Bots in Slack, Linear and GitHub",
-        "Signed, notarized builds and an Android emulator"
+        "An Android emulator"
       ],
       "pick_trek": [
         "Commands that ask first by default",

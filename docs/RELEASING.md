@@ -23,7 +23,8 @@ the user picked, and installs a release only if its archive matches that key.
    import the same p12 there (`security import codesign.p12 -k login.keychain-db -P "$(cat
    codesign.p12.password)" -T /usr/bin/codesign`) instead of creating a new identity.
    With an Apple Developer ID, `TREK_SIGN_IDENTITY` names it and the release is notarized: see
-   "Gatekeeper and notarization" below. Without one (today), macOS asks once on first launch.
+   "Gatekeeper and notarization" below (the release workflow has done so since 0.4.79-beta.2).
+   Without one, macOS asks once on first launch.
 3. **Update signing key**: `~/.trek-signing/minisign.key` (mode 600), created with
    `minisign -G -p ~/.trek-signing/minisign.pub -s ~/.trek-signing/minisign.key`, which asks for a
    password. Only the public half is in the repository (`assets/update/minisign.pub`), compiled into
@@ -496,16 +497,22 @@ not that an Intel Mac's GPU draws it right. Only a real Intel Mac can show that.
 
 ## Gatekeeper and notarization
 
-**Today Trek isn't notarized, so macOS always asks once.** Releases are signed with "Trek Local
-Signing", a self-signed certificate; Gatekeeper trusts only Apple-issued Developer ID signatures that
-Apple has also notarized. A downloaded (quarantined) Trek is blocked on first launch whatever the
-packaging: "Trek" Not Opened → **Done**, then **System Settings › Privacy & Security**, scroll to
+**Releases are notarized** since 0.4.79-beta.2 (the first stable one is 0.4.80): the release
+workflow signs the app and the disk image with "Developer ID Application: TOBY JUSTICE DOKYI
+(JARVVQ2RK3)" and Apple notarizes both, so macOS opens a downloaded Trek without asking. Check a
+release's disk image with `spctl -a -vvv -t install <dmg>` ("source=Notarized Developer ID") and
+`xcrun stapler validate <dmg>`.
+
+Without the Developer ID and notary secrets (below), a release is signed with "Trek Local Signing",
+a self-signed certificate, and isn't notarized; Gatekeeper trusts only Apple-issued Developer ID
+signatures that Apple has also notarized. Such a downloaded (quarantined) Trek is blocked on first
+launch whatever the packaging: "Trek" Not Opened → **Done**, then **System Settings › Privacy & Security**, scroll to
 **Security**, **Open Anyway** beside "Trek was blocked to protect your Mac", **Open Anyway** again and
 the login password or Touch ID. Since macOS 15 the old right-click › Open shortcut no longer skips
 this. The disk image's background and the release body's install block both give that path. macOS
 asks only once per installed copy; updates Trek installs itself aren't quarantined and don't ask.
 
-**What it takes to remove the prompt:**
+**What it takes (all in place since 2026-12-07; the steps, for a new certificate or key):**
 
 1. **Apple Developer Program**: US$99 a year (individual; an organization also needs a D-U-N-S
    number). Enrollment takes a day or two to be approved.

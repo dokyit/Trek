@@ -53,8 +53,8 @@ the iPhone app.
   22.04, Debian 12, Fedora 36 or later; x86_64 and Arm). The iPhone app needs iOS 26.
 - The iPhone app is built from source for now; there is no App Store or TestFlight build. The site
   must not present it as something a visitor can install with a tap.
-- The Mac build is not notarized yet, so the first launch needs one extra step, which the install
-  section explains.
+- The Mac build is signed with a Developer ID and notarized by Apple: it opens the first time with
+  no extra step. The Windows build is unsigned, so SmartScreen asks once.
 - Free. Apache-2.0. Source at github.com/dokyit/Trek.
 - Words the product uses: Inbox, thread, project, approval, question, plan, Paper, Night, Basecamp,
   Notes.

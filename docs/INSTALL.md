@@ -31,8 +31,7 @@ digest GitHub keeps of each download) and installs it:
 
 - **macOS**: `Trek-<version>-darwin-<arch>.app.tar.gz` (Apple silicon or Intel, Rosetta shells
   included), unpacked to `/Applications/Trek.app`, or `~/Applications/Trek.app` when `/Applications`
-  isn't writable. A download through `curl` isn't quarantined, so macOS opens this copy without the
-  Open Anyway detour. It refuses while Trek is running from that place (a bundle replaced under a
+  isn't writable. It refuses while Trek is running from that place (a bundle replaced under a
   running Trek loses its Accessibility and Screen Recording permissions until it restarts).
 - **Linux**: the AppImage as `~/.local/bin/trek`, which updates itself, with an app menu entry
   (`~/.local/share/applications/dev.trek.Trek.desktop`) and its icon. Trek needs GTK 3, WebKitGTK 4.1
@@ -70,10 +69,8 @@ the release's `.dmg` for Apple silicon or Intel, macOS 13 or later. Naming it in
 repository and trusts that cask (Homebrew asks third-party taps to be trusted); `brew tap dokyit/trek
 && brew trust dokyit/trek` trusts the whole tap, after which `brew install --cask trek` works.
 
-Trek isn't notarized yet, so a copy Homebrew downloads is quarantined and macOS blocks its first
-launch: open it once, then **System Settings › Privacy & Security › Open Anyway**, or run
-`xattr -dr com.apple.quarantine /Applications/Trek.app` before opening it. (Homebrew no longer has
-`--no-quarantine`.) The cask's caveats say so.
+Trek is signed with a Developer ID and notarized, so the copy Homebrew installs opens the first time
+without a Gatekeeper prompt.
 
 The cask says `auto_updates true`, since Trek updates itself: `brew upgrade` leaves it alone unless
 `--greedy`. `brew uninstall --cask --zap trek` also removes Trek's settings, history, caches and logs.
