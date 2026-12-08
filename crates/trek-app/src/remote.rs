@@ -1581,6 +1581,9 @@ impl Workspace {
         req: tr::NewThreadRequest,
         cx: &mut Context<Self>,
     ) -> tr::HostResult<String> {
+        if let Some(kind) = req.study.clone() {
+            return self.remote_new_study(req, &kind, cx);
+        }
         let agent = AgentId::from_key(&req.agent);
         // Files sent up first, mentioned (or attached) as in `remote_send`.
         let (files, sent_images) = uploads::finished(&req.files)?;
@@ -1664,6 +1667,50 @@ impl Workspace {
         }
         cx.notify();
         started.ok_or_else(|| tr::HostError::other("The thread didn't start"))
+    }
+
+    /// `new_thread.study` (feature `study`): a study session of `kind`, started as the Study
+    /// screen's composer starts one (`Workspace::begin_study`), on the agent and model the phone
+    /// picked when that agent can work with the learner's folder, else on Study's own. It leaves
+    /// the Mac's screen as it is.
+    fn remote_new_study(
+        &mut self,
+        req: tr::NewThreadRequest,
+        kind: &str,
+        cx: &mut Context<Self>,
+    ) -> tr::HostResult<String> {
+        let kind = trek_core::study::Kind::from_key(kind)
+            .ok_or_else(|| tr::HostError::bad_request(format!("No study session called {kind}")))?;
+        let (files, sent_images) = uploads::finished(&req.files)?;
+        let text = uploads::mentioning(&req.text, &files);
+        let mut images = save_uploads(&req.images)?;
+        images.extend(sent_images);
+        let mut prefs = self.study_prefs();
+        let agent = AgentId::from_key(&req.agent);
+        if !req.agent.is_empty() && agent != prefs.agent {
+            if !(self.ready_agents().contains(&agent)
+                && crate::workspace::study::study_agent_works(&agent))
+            {
+                return Err(tr::HostError::bad_request(format!(
+                    "{} can't work with your study folder. Pick another agent for Study.",
+                    agent.display_name()
+                )));
+            }
+            prefs.agent = agent;
+            prefs.account = None;
+            prefs.model = req.model.clone();
+        } else if req.model.is_some() {
+            prefs.model = req.model.clone();
+        }
+        if let Some(e) = req.effort.as_deref() {
+            prefs.effort = trek_core::Effort::parse(e)
+                .ok_or_else(|| tr::HostError::bad_request(format!("No effort called {e}")))?;
+        }
+        let started = self
+            .begin_study(kind, &text, None, images, vec![], prefs, false, cx)
+            .map_err(tr::HostError::other);
+        cx.notify();
+        started
     }
 
     fn remote_answer(

@@ -80,6 +80,9 @@ nonisolated enum MacFeature: String, CaseIterable {
     case bots
     /// The Mac's MCP servers and the catalog to add from, with their sign-ins.
     case connections
+    /// `new_thread.study`: a study session started from the composer, as the Mac's Study screen
+    /// starts one; its question cards answer in the thread.
+    case study
 }
 
 /// The Mac's snooze menu.

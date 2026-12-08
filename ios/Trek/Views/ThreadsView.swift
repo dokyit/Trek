@@ -1422,6 +1422,12 @@ private struct PlaceRows: View {
             }
             row(.notes, "Notes", "note.text")
                 .keyboardShortcut("2", modifiers: .command)
+            // A computer's, as on the Mac's sidebar; with none serving them, their pages say how
+            // to get them (pair one, or update Trek on it).
+            row(.bots, IntegrationKind.bots.title, IntegrationKind.bots.symbol)
+                .keyboardShortcut("3", modifiers: .command)
+            row(.connections, IntegrationKind.connections.title, IntegrationKind.connections.symbol)
+                .keyboardShortcut("4", modifiers: .command)
             row(.search, "Search", "magnifyingglass")
                 .keyboardShortcut("f", modifiers: .command)
         }

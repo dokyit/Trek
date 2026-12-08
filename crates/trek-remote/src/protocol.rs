@@ -782,6 +782,10 @@ pub mod feature {
     /// `connections`, `connection_catalog` and `connection_action`, and `icon {integration}`:
     /// Settings › Connections and its catalog in the phone's Settings (`integrations.rs`).
     pub const CONNECTIONS: &str = "connections";
+    /// `new_thread.study`: a study session started from the phone's composer, as the Mac's Study
+    /// screen starts one. Its question cards come in answers as `trek-html` pages that send
+    /// their answer as the user's next message.
+    pub const STUDY: &str = "study";
 
     /// Every feature above, for a Mac that serves them all.
     pub const ALL: &[&str] = &[
@@ -821,6 +825,7 @@ pub mod feature {
         SECRET_ANSWER,
         BOTS,
         CONNECTIONS,
+        STUDY,
     ];
 }
 
@@ -1020,6 +1025,11 @@ pub struct NewThreadRequest {
     /// As in `send` (feature `uploads`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<String>,
+    /// A study session of this kind (`learn`, `practice`, `quiz`, `solve`…; feature `study`)
+    /// instead of an ordinary thread: started as the Mac's Study screen starts one, in the
+    /// learner's study folder, so `project_id`, `worktree`, `access` and `plan` don't apply.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub study: Option<String>,
 }
 
 /// `answer`: respond to a pending approval, question or plan.

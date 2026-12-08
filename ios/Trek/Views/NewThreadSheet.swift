@@ -40,6 +40,8 @@ struct NewThreadSheet: View {
     @State private var effort: String?
     @State private var access: Access?
     @State private var plan = false
+    /// A study session of this kind instead of a thread in a project (the Mac's Study screen).
+    @State private var study: StudyKind?
     @State private var photos: [PickedPhoto] = []
     /// Videos and files to start it with (`uploads`).
     @State private var files: [PickedFile] = []
@@ -90,10 +92,16 @@ struct NewThreadSheet: View {
                         .frame(width: 50, height: 50)
                         .shadow(color: Color(hex: 0xFF7A3D).opacity(0.45), radius: 18)
                         .accessibilityHidden(true)
-                    Text("What are we building?")
+                    Text(study == nil ? "What are we building?" : "What are we studying?")
                         .font(.ui(size: 28, weight: .semibold))
                         .tracking(-0.5)
-                    if let host = link.map({ $0.isPhone ? "this \(ThisDevice.noun)" : $0.name }) {
+                        .contentTransition(.opacity)
+                    if let study, let link {
+                        Text("\(study.blurb). The tutor asks on cards you answer here; it runs on \(link.name).")
+                            .font(.ui(.subheadline)).foregroundStyle(Trek.muted)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 24)
+                    } else if let host = link.map({ $0.isPhone ? "this \(ThisDevice.noun)" : $0.name }) {
                         Text("Runs on \(host)").font(.ui(.subheadline)).foregroundStyle(Trek.muted)
                             .multilineTextAlignment(.center)
                             .minimumScaleFactor(0.7)
@@ -109,7 +117,7 @@ struct NewThreadSheet: View {
                         .buttonStyle(.borderedProminent)
                         .tint(Trek.ember)
                     } else if let why = cantStart {
-                        Label(why, systemImage: "wifi.exclamationmark")
+                        Label(why, systemImage: study != nil && link?.serves(.study) == false ? "arrow.down.circle" : "wifi.exclamationmark")
                             .font(.ui(.footnote))
                             .foregroundStyle(Trek.caution)
                             .multilineTextAlignment(.center)
@@ -124,7 +132,7 @@ struct NewThreadSheet: View {
             .background(alignment: .top) {
                 RidgeBackdrop(height: 520, surface: .newThread)
             }
-            .navigationTitle("New thread")
+            .navigationTitle(study == nil ? "New thread" : "Study")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -163,7 +171,7 @@ struct NewThreadSheet: View {
     private var card: some View {
         VStack(alignment: .leading, spacing: 12) {
             if !photos.isEmpty || !files.isEmpty { AttachmentStrip(photos: $photos, files: $files, locked: uploading) }
-            TextField(typeSize.isAccessibilitySize ? "The task" : "Describe the task", text: $text, axis: .vertical)
+            TextField(study?.placeholder ?? (typeSize.isAccessibilitySize ? "The task" : "Describe the task"), text: $text, axis: .vertical)
                 .lineLimit(2...8)
                 .font(.ui(size: 17, relativeTo: .body))
                 .focused($focused)
@@ -179,7 +187,13 @@ struct NewThreadSheet: View {
                         if link?.isPhone == true {
                             // Threads on this phone have no folder, tools or plan mode of their own.
                             agentChip
+                        } else if study != nil {
+                            // A session works in the learner's study folder: no project, access,
+                            // plan or worktree to pick, as on the Mac's Study screen.
+                            studyChip
+                            agentChip
                         } else {
+                            studyChip
                             projectChip
                             agentChip
                             accessChip
@@ -239,6 +253,27 @@ struct NewThreadSheet: View {
         }
     }
 
+    /// Study: off (an ordinary thread), or the kind of session it starts.
+    private var studyChip: some View {
+        Menu {
+            Picker("Study", selection: Binding(get: { study }, set: { kind in
+                withAnimation(.snappy(duration: 0.2)) { study = kind }
+            })) {
+                Label("Off", systemImage: "hammer").tag(StudyKind?.none)
+                ForEach(StudyKind.allCases) { kind in
+                    Label(kind.label, systemImage: kind.symbol).tag(Optional(kind))
+                }
+            }
+        } label: {
+            chip(selected: study != nil) {
+                Image(systemName: study?.symbol ?? "graduationcap").font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(study != nil ? Trek.accent : Trek.muted)
+                Text(study?.label ?? "Study")
+            }
+        }
+        .accessibilityLabel(study.map { "Study: \($0.label)" } ?? "Study: off")
+    }
+
     private var planChip: some View {
         Button { withAnimation(.snappy(duration: 0.15)) { plan.toggle() } } label: {
             chip(selected: plan) {
@@ -258,6 +293,9 @@ struct NewThreadSheet: View {
         if needsModel { return "Set up a model first." }
         if link.connection != .connected { return "\(link.name) isn't connected. Start the thread once it is." }
         if link.agents.isEmpty { return "\(link.name) hasn't listed its agents yet." }
+        if study != nil, !link.serves(.study) {
+            return link.needsUpdateLine(for: "Study")
+        }
         return nil
     }
 
@@ -362,7 +400,8 @@ struct NewThreadSheet: View {
     }
 
     private func start() {
-        guard cantStart == nil, let pid = project?.id ?? (isNoProject ? noProjectID : nil), let agent else { return }
+        guard cantStart == nil, let pid = study != nil ? noProjectID : project?.id ?? (isNoProject ? noProjectID : nil), let agent
+        else { return }
         // Asked before anything goes (Sharing.swift); "Not now" leaves the sheet as it is.
         let recipient: SharingRecipient = link?.isPhone == true ? .onPhone(key: agent.key, name: agent.name) : .of(agent.ref)
         guard model.mayShare(with: recipient, on: link, then: { start() }) else { return }
@@ -374,8 +413,9 @@ struct NewThreadSheet: View {
                                 ? MessageFiles.caption(photos: images.count, videos: files.count { $0.kind == .video },
                                                        files: files.count { $0.kind == .file })
                                 : words,
-                            worktree: worktree && (project?.isRepo ?? false),
-                            effort: effort, access: access, plan: plan, images: images, files: ids, failed: failed) { tid in
+                            worktree: study == nil && worktree && (project?.isRepo ?? false),
+                            effort: effort, access: study == nil ? access : nil, plan: plan && study == nil, images: images,
+                            files: ids, study: study, failed: failed) { tid in
                 // The machine has it: what was typed is the thread's first message now.
                 model.drafts.clear(DraftBook.newThread)
                 for f in files { f.discard() }

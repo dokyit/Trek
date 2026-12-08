@@ -1061,7 +1061,7 @@ nonisolated enum ClientMessage {
     /// `files`: upload ids of what went up first (`uploadPart`, feature `uploads`).
     case send(threadId: String, text: String, mode: SendMode?, images: [ImageUpload], files: [String] = [])
     case newThread(projectId: String, agent: String, model: String?, text: String, worktree: Bool,
-                   effort: String?, access: Access?, plan: Bool, images: [ImageUpload], files: [String] = [])
+                   effort: String?, access: Access?, plan: Bool, images: [ImageUpload], files: [String] = [], study: String? = nil)
     case setPrefs(threadId: String, agent: String?, model: String?, effort: String?, access: Access?, plan: Bool?)
     case threadAction(threadId: String, action: ThreadAction)
     case answer(threadId: String, requestId: String, response: AnswerResponse)
@@ -1193,7 +1193,7 @@ nonisolated enum ClientMessage {
             if !images.isEmpty { o["images"] = images.map(\.json) }
             if !files.isEmpty { o["files"] = files }
         case .newThread(let projectId, let agent, let model, let text, let worktree, let effort, let access, let plan, let images,
-                        let files):
+                        let files, let study):
             o = ["type": "new_thread", "project_id": projectId, "agent": agent, "model": model ?? NSNull(),
                  "text": text, "worktree": worktree]
             if let effort { o["effort"] = effort }
@@ -1201,6 +1201,7 @@ nonisolated enum ClientMessage {
             if plan { o["plan"] = true }
             if !images.isEmpty { o["images"] = images.map(\.json) }
             if !files.isEmpty { o["files"] = files }
+            if let study { o["study"] = study }
         case .uploadPart(let uploadId, let name, let total, let offset, let data):
             o = ["type": "upload_part", "upload_id": uploadId, "name": name, "total": total, "offset": offset, "data": data]
         case .sideChat(let threadId, let text, let images):

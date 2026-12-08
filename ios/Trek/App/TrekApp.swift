@@ -245,6 +245,8 @@ struct DebugCanvas: ViewModifier {
 
 enum MainTab: Hashable {
     case threads, basecamp, notes, settings, search
+    /// The computer's Bots and Connections (`IntegrationPlace`).
+    case bots, connections
 }
 
 struct RootView: View {
@@ -416,7 +418,7 @@ struct MainView: View {
     var body: some View {
         Group {
             // An iPad (or a wide window of one): one sidebar, as the Mac has, holding the threads
-            // and the way to Basecamp, Notes, Search and Settings; what's picked fills the rest.
+            // and the way to Basecamp, Notes, Bots, Connections, Search and Settings; what's picked fills the rest.
             // No tab bar there: tabs and a sidebar of tabs beside the list's own sidebar made two
             // columns of navigation and four sidebar buttons.
             if sizeClass == .regular {
@@ -438,6 +440,10 @@ struct MainView: View {
                 tab = .basecamp
                 basecampPath = [.usage]
             case "notes": tab = .notes
+            case "bots": tab = sizeClass == .regular ? .bots : .basecamp
+                if sizeClass != .regular { basecampPath = [.integration(.bots)] }
+            case "connections": tab = sizeClass == .regular ? .connections : .basecamp
+                if sizeClass != .regular { basecampPath = [.integration(.connections)] }
             case "settings", "appearance", "feedback": tab = .settings
             case "search": tab = .search
             default: break
@@ -508,6 +514,8 @@ struct MainView: View {
         case .notes: NotesView(path: $notesPath, stacked: true)
         case .settings: SettingsView()
         case .search: SearchView(path: $searchPath)
+        case .bots: NavigationStack { IntegrationPlace(kind: .bots) }
+        case .connections: NavigationStack { IntegrationPlace(kind: .connections) }
         case .threads: EmptyView()
         }
     }
@@ -522,7 +530,7 @@ extension MainView {
         case .notes: !notesPath.isEmpty
         // A thread opened from a result: without this the pill stayed under its composer.
         case .search: !searchPath.isEmpty
-        case .settings: false
+        case .settings, .bots, .connections: false
         }
     }
 
