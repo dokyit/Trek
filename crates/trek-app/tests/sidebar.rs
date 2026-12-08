@@ -1393,3 +1393,60 @@ fn a_saved_width_is_what_a_new_window_opens_with_and_a_small_window_holds_it_bac
         );
     });
 }
+
+// ---------- the tools panel's width ----------
+
+fn panel_width(trek: &Trek, cx: &mut TestAppContext) -> f32 {
+    trek.bounds(cx, "tools-out")
+        .map(|b| b.size.width.as_f32())
+        .unwrap_or(0.)
+}
+
+/// Press the tools panel's edge and pull it to `x`, as the pointer would.
+fn pull_panel_edge(trek: &Trek, cx: &mut TestAppContext, x: f32) {
+    let at = trek.bounds(cx, "panel-resize").expect("edge").center();
+    trek.window(cx, |window, cx| window.drag(at, point(px(x), at.y), cx));
+    trek.render(cx);
+    cx.run_until_parked();
+    trek.render(cx);
+}
+
+#[test]
+fn the_tools_panels_edge_drags_both_ways_and_a_double_click_resets_it() {
+    use trek_app::panels::MIN_PANEL;
+    use trek_core::settings::DEFAULT_RIGHT_PANEL_WIDTH;
+    run(async |cx| {
+        let trek = open(cx);
+        cx.simulate_window_resize(trek.window, gpui_kit::size(px(1600.), px(900.)));
+        trek.press(cx, "secondary-j");
+        trek.render(cx);
+        cx.run_until_parked();
+        trek.render(cx);
+        let start = panel_width(&trek, cx);
+        assert_eq!(start, DEFAULT_RIGHT_PANEL_WIDTH);
+        let edge = trek.bounds(cx, "panel-resize").unwrap().center().x.as_f32();
+        // Pulled left: wider.
+        pull_panel_edge(&trek, cx, edge - 100.);
+        let wider = panel_width(&trek, cx);
+        assert!((wider - (start + 100.)).abs() < 2., "{wider}");
+        // Pushed right, over the panel itself: narrower (it did nothing before).
+        let edge = trek.bounds(cx, "panel-resize").unwrap().center().x.as_f32();
+        pull_panel_edge(&trek, cx, edge + 160.);
+        let narrower = panel_width(&trek, cx);
+        assert!((narrower - (wider - 160.)).abs() < 2., "{narrower}");
+        // All the way right: held at the minimum, and kept for the next launch.
+        pull_panel_edge(&trek, cx, 5000.);
+        assert_eq!(panel_width(&trek, cx), MIN_PANEL);
+        assert_eq!(
+            trek_core::settings::Settings::load()
+                .layout
+                .right_panel_width,
+            MIN_PANEL
+        );
+        assert!(trek.read(cx, |ws, _| !ws.overlay_open));
+        // Double-click: the default width again.
+        trek.window(cx, |window, cx| window.double_click("panel-resize", cx));
+        trek.render(cx);
+        assert_eq!(panel_width(&trek, cx), DEFAULT_RIGHT_PANEL_WIDTH);
+    });
+}

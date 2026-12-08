@@ -68,6 +68,8 @@ struct ThreadsView: View {
     /// Whether the sidebar shows: hidden only with something open beside it, so the list is never
     /// gone behind an empty pane.
     @State private var columns: NavigationSplitViewVisibility = Launch.sidebarHidden ? .detailOnly : .all
+    /// The sidebar's trailing edge in the window, for the hairline the backdrop draws there.
+    @State private var sidebarEdge: CGFloat = 0
 
     var body: some View {
         Group {
@@ -104,6 +106,8 @@ struct ThreadsView: View {
     private var split: some View {
         NavigationSplitView(columnVisibility: $columns) {
             list
+                // Inside the column's width, which the split view reads off the column's root.
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxX } action: { sidebarEdge = $0 }
                 .navigationSplitViewColumnWidth(min: 300, ideal: 340, max: 400)
         } detail: {
             if current == .threads {
@@ -127,6 +131,11 @@ struct ThreadsView: View {
         }
         // Side by side in portrait too: a sidebar that overlays leaves the list out of sight.
         .navigationSplitViewStyle(.balanced)
+        // One ground across both columns: the art runs on across the window, and a hairline, not
+        // the art starting again, marks the sidebar's edge.
+        .environment(\.sharedBackdrop, true)
+        .background { SplitBackdrop() }
+        .overlay { SidebarHairline(edge: columns == .detailOnly ? nil : sidebarEdge) }
         .onChange(of: nothingOpen) { _, empty in
             if empty, columns == .detailOnly { columns = .all }
         }
@@ -176,7 +185,7 @@ struct ThreadsView: View {
             PlaceRows(current: current, hasComputer: model.links.contains { !$0.isPhone },
                       waiting: model.computer?.basecamp[.today]?.review.count ?? 0) { open($0) }
                 .reportsListHead($head)
-                .listRowBackground(Color.clear)
+                .listRowBackground(yieldedGround)
                 .listRowSeparator(.hidden)
                 .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 6, trailing: 0))
         }
@@ -188,7 +197,7 @@ struct ThreadsView: View {
             ThreadsHeader(picked: $pickedMachine, titled: !inSidebar, chips: !inSidebar, update: model.offeredUpdate,
                           unreachable: unreachable)
                 .modifier(ReportsListHead(head: $head, on: !inSidebar))
-                .listRowBackground(Color.clear)
+                .listRowBackground(yieldedGround)
                 .listRowSeparator(.hidden)
                 .listRowInsets(EdgeInsets())
         }
@@ -207,13 +216,13 @@ struct ThreadsView: View {
                 Button("Show every thread") { projectFilter = nil; pickedMachine = nil }
                     .buttonStyle(.glass)
             }
-            .listRowBackground(Color.clear)
+            .listRowBackground(yieldedGround)
             .listRowSeparator(.hidden)
         }
         if model.threads.isEmpty, model.connection == .connected {
             ContentUnavailableView("No threads yet", systemImage: "bubble.left.and.text.bubble.right",
                                    description: Text(model.links.contains { !$0.isPhone } ? "Start one here or on your Mac." : "Start one here: it runs on this \(ThisDevice.noun)."))
-                .listRowBackground(Color.clear)
+                .listRowBackground(yieldedGround)
                 .listRowSeparator(.hidden)
         }
     }
@@ -228,7 +237,8 @@ struct ThreadsView: View {
             // list gives by default.
             .environment(\.defaultMinListRowHeight, 44)
             .scrollContentBackground(.hidden)
-            .background(RidgeBackdrop(height: 300))
+            .background(RidgeBackdrop(height: 300, yields: true))
+            .clearsColumn()
             // Rows fade out above the "New thread" pill and the tab bar, and the last row clears them.
             .fadesUnderBottomBars()
             // The bar turns solid as soon as the head goes under it, and says "Threads" once
@@ -391,7 +401,7 @@ struct ThreadsView: View {
         if !groups.isEmpty {
             // What the groups under it are; each project's header then stays put above its rows.
             SectionLabel(title: "Projects", count: groups.count)
-                .listRowBackground(Color.clear)
+                .listRowBackground(yieldedGround)
                 .listRowSeparator(.hidden)
                 .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 18))
             ForEach(groups) { group in
@@ -403,7 +413,7 @@ struct ThreadsView: View {
             // The Mac's words for an empty inbox.
             ContentUnavailableView("Inbox zero", systemImage: "checkmark.circle",
                                    description: Text("Running agents and anything that needs you will show up here."))
-                .listRowBackground(Color.clear)
+                .listRowBackground(yieldedGround)
                 .listRowSeparator(.hidden)
         }
         section("Snoozed", filtered(model.snoozed))
@@ -449,7 +459,7 @@ struct ThreadsView: View {
                         let all = showingAll.contains(key)
                         let shown = all ? g.active + g.quiet : Array((g.active + g.quiet).prefix(Self.settledShown))
                         SettledProjectLabel(group: g)
-                            .listRowBackground(Color.clear)
+                            .listRowBackground(yieldedGround)
                             .listRowSeparator(.hidden)
                             .listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 2, trailing: 18))
                         ForEach(shown) { t in row(t, showsProject: false) }
@@ -609,6 +619,10 @@ private struct RowGround: View {
 
     var body: some View {
         ZStack {
+            // Something to stand on, even when it's nothing: `.clear` (in a stack or not) left
+            // the row to the list's own, which in an iPad's sidebar is a translucent panel over
+            // the art.
+            yieldedGround
             if let wash { NeedsWash(part: wash) }
             PickedGround(picked: picked)
         }
@@ -630,7 +644,8 @@ struct NoThreadPicked: View {
             Button("New thread", systemImage: "plus", action: start)
                 .buttonStyle(.glass)
         }
-        .background(Trek.background)
+        .background(ColumnGround())
+        .clearsColumn()
     }
 
     private var summary: String {

@@ -72,7 +72,8 @@ struct BasecampView: View {
             }
             .fadesUnderBottomBars()
             .readableMargins()
-            .background(RidgeBackdrop(height: 300, surface: .pane))
+            .background(RidgeBackdrop(height: 300, surface: .pane, yields: true))
+            .clearsColumn()
             .navigationTitle("Basecamp")
             .navigationSubtitle(link?.serves(.basecampV2) == true ? "" : recap?.greeting ?? "")
             .refreshable { await reload() }

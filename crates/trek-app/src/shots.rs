@@ -46,6 +46,7 @@
 //! `count <element id>[*] <n>[+]` (fails unless n such elements are on screen, or n or more with `+`; `*` ends a prefix), `reveal <element id>` (Settings scrolled until it is on screen; `reveal-in <scrolling element id> <element id>` for another),
 //! `drag <element id> <x> [<y>]` (press on the element, pull to that point of the window in logical px and let go,
 //! as a pointer would: the sidebar's `sidebar-resize` edge, the tools panel's `panel-resize`),
+//! `dclick <element id>` (a double-click on it: either edge back to its default width),
 //! `sidebar width <px>` / `sidebar folded <0|1>` (checks: the sidebar as it was drawn is that wide, or
 //! folded away),
 //! `key <keystroke>…` (`secondary-k`: ⌘K on a Mac, Ctrl+K on Windows; `escape`, `shift-tab`,
@@ -3691,6 +3692,7 @@ fn run(ws: &Entity<Workspace>, verb: &str, arg: &str, cx: &mut App) -> anyhow::R
             | "count"
             | "within"
             | "drag"
+            | "dclick"
             | "sidebar"
     ) {
         let main = ws
@@ -3700,6 +3702,13 @@ fn run(ws: &Entity<Workspace>, verb: &str, arg: &str, cx: &mut App) -> anyhow::R
         main.update(cx, |root, window, cx| -> anyhow::Result<()> {
             match verb {
                 "click" | "rclick" | "hover" => pointer(window, verb, arg, cx),
+                // `dclick <element id>`: a double-click on it, as `click` finds it.
+                "dclick" => {
+                    use gpui_kit::test::TestWindowExt as _;
+                    pointer(window, "hover", arg, cx)?;
+                    window.double_click(element_id(arg), cx);
+                    Ok(())
+                }
                 "drag" => {
                     use gpui_kit::test::TestWindowExt as _;
                     let mut parts = arg.split_whitespace();
