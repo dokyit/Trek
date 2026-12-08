@@ -44,6 +44,9 @@ struct TrekApp: App {
                         UserDefaults.standard.set(false, forKey: "demoMode")
                     }
                     #endif
+                    #if DEBUG
+                    Launch.applyWindow()
+                    #endif
                     model.boot(demo: Launch.demo)
                     Self.taps.attach { url in _ = model.openNotification(url) }
                     await setUpCloudPush()
@@ -189,7 +192,56 @@ enum Launch {
         nil
         #endif
     }
+    /// An iPad's sidebar starts hidden (`-TrekSidebar hidden`), for screenshots.
+    static var sidebarHidden: Bool {
+        #if DEBUG
+        UserDefaults.standard.string(forKey: "TrekSidebar") == "hidden"
+        #else
+        false
+        #endif
+    }
+
+    #if DEBUG
+    /// Screenshots of a narrow iPad window (debug builds): `-TrekNarrow YES` gives the window
+    /// compact width, as a narrow Split View or Slide Over window has it.
+    static func applyWindow() {
+        guard UserDefaults.standard.bool(forKey: "TrekNarrow") else { return }
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            for window in scene.windows { window.traitOverrides.horizontalSizeClass = .compact }
+        }
+    }
+    #endif
 }
+
+#if DEBUG
+/// Screenshots of an iPad in landscape (debug builds), which a script can't turn the simulator
+/// to: `-TrekCanvas 1376x1032` lays the app out at that size (a 13-inch iPad on its side) and
+/// scales it to fit the screen's width.
+struct DebugCanvas: ViewModifier {
+    private static let size: CGSize? = {
+        let parts = (UserDefaults.standard.string(forKey: "TrekCanvas") ?? "").split(separator: "x").compactMap { Double($0) }
+        return parts.count == 2 ? CGSize(width: parts[0], height: parts[1]) : nil
+    }()
+
+    func body(content: Content) -> some View {
+        if let size = Self.size {
+            GeometryReader { geo in
+                let scale = min(1, geo.size.width / size.width)
+                content
+                    .frame(width: size.width, height: size.height)
+                    .scaleEffect(scale)
+                    .frame(width: size.width * scale, height: size.height * scale)
+                    .clipped()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            }
+            .ignoresSafeArea()
+            .background(Color.black)
+        } else {
+            content
+        }
+    }
+}
+#endif
 
 enum MainTab: Hashable {
     case threads, basecamp, notes, settings, search
@@ -216,6 +268,7 @@ struct RootView: View {
                     .transition(.opacity)
             } else {
                 MainView()
+                    .modifier(DebugCanvas())
                     .transition(.opacity)
             }
             #else
@@ -361,38 +414,17 @@ struct MainView: View {
     }
 
     var body: some View {
-        TabView(selection: $tab.timed("tab switch")) {
-            Tab("Threads", systemImage: "bubble.left.and.text.bubble.right", value: MainTab.threads) {
-                ThreadsView(path: $path, showNew: $showNew)
-            }
-            .badge(model.needsYouCount)
-            // A computer's dashboard: there with one paired (or the demo's).
-            if model.links.contains(where: { !$0.isPhone }) {
-                Tab("Basecamp", systemImage: "mountain.2", value: MainTab.basecamp) {
-                    BasecampView(path: $basecampPath, showNew: $showNew)
-                }
-            }
-            Tab("Notes", systemImage: "note.text", value: MainTab.notes) {
-                NotesView(path: $notesPath)
-            }
-            Tab("Settings", systemImage: "gearshape", value: MainTab.settings) {
-                SettingsView()
-            }
-            Tab(value: MainTab.search, role: .search) {
-                SearchView(path: $searchPath)
+        Group {
+            // An iPad (or a wide window of one): one sidebar, as the Mac has, holding the threads
+            // and the way to Basecamp, Notes, Search and Settings; what's picked fills the rest.
+            // No tab bar there: tabs and a sidebar of tabs beside the list's own sidebar made two
+            // columns of navigation and four sidebar buttons.
+            if sizeClass == .regular {
+                ThreadsView(path: $path, showNew: $showNew, place: $tab) { AnyView(placeView($0)) }
+            } else {
+                tabs
             }
         }
-        .tabBarMinimizeBehavior(.onScrollDown)
-        // An iPad: the tabs at the top, and a sidebar of them when the window is wide enough.
-        .tabViewStyle(.sidebarAdaptable)
-        // The accessory stays on every tab. Shown on Threads alone, it left the bar to shrink to
-        // its tabs on the others, and the bar resizing under the moving selection sent the
-        // selection through Search on its way from Threads to Settings.
-        // Regular width (an iPad) has the sidebar's compose button instead: the pill spans the
-        // window there, over the open thread's composer.
-        .modifier(NewThreadAccessoryModifier(enabled: !inside && canStartThreads, regular: sizeClass == .regular) {
-            NewThreadAccessory(working: model.workingCount, needsYou: model.needsYouCount) { showNew = true }
-        })
         .sheet(isPresented: $showNew) {
             NewThreadSheet { tid in
                 tab = .threads
@@ -435,6 +467,50 @@ struct MainView: View {
         }
         .onChange(of: model.openRequest) { openRequested() }
     }
+
+    /// An iPhone, or an iPad window narrowed to compact width: the tabs.
+    private var tabs: some View {
+        TabView(selection: $tab.timed("tab switch")) {
+            Tab("Threads", systemImage: "bubble.left.and.text.bubble.right", value: MainTab.threads) {
+                ThreadsView(path: $path, showNew: $showNew)
+            }
+            .badge(model.needsYouCount)
+            // A computer's dashboard: there with one paired (or the demo's).
+            if model.links.contains(where: { !$0.isPhone }) {
+                Tab("Basecamp", systemImage: "mountain.2", value: MainTab.basecamp) {
+                    BasecampView(path: $basecampPath, showNew: $showNew)
+                }
+            }
+            Tab("Notes", systemImage: "note.text", value: MainTab.notes) {
+                NotesView(path: $notesPath)
+            }
+            Tab("Settings", systemImage: "gearshape", value: MainTab.settings) {
+                SettingsView()
+            }
+            Tab(value: MainTab.search, role: .search) {
+                SearchView(path: $searchPath)
+            }
+        }
+        .tabBarMinimizeBehavior(.onScrollDown)
+        // The accessory stays on every tab. Shown on Threads alone, it left the bar to shrink to
+        // its tabs on the others, and the bar resizing under the moving selection sent the
+        // selection through Search on its way from Threads to Settings.
+        .modifier(NewThreadAccessoryModifier(enabled: !inside && canStartThreads) {
+            NewThreadAccessory(working: model.workingCount, needsYou: model.needsYouCount) { showNew = true }
+        })
+    }
+
+    /// What a place other than Threads shows beside an iPad's sidebar.
+    @ViewBuilder
+    private func placeView(_ place: MainTab) -> some View {
+        switch place {
+        case .basecamp: BasecampView(path: $basecampPath, showNew: $showNew)
+        case .notes: NotesView(path: $notesPath, stacked: true)
+        case .settings: SettingsView()
+        case .search: SearchView(path: $searchPath)
+        case .threads: EmptyView()
+        }
+    }
 }
 
 extension MainView {
@@ -461,18 +537,14 @@ extension MainView {
 }
 
 /// Shows the accessory on the Threads list only (iOS 26.1+); on 26.0 it stays on everywhere.
+/// Compact width only: regular width (an iPad) has no tab bar, and the sidebar's compose button.
 struct NewThreadAccessoryModifier<Accessory: View>: ViewModifier {
     var enabled: Bool
-    /// Regular width (an iPad): no pill at all. It would span the window, over the open thread's
-    /// composer; the sidebar's compose button starts threads there.
-    var regular = false
     @ViewBuilder var accessory: () -> Accessory
 
     func body(content: Content) -> some View {
         if #available(iOS 26.1, *) {
-            content.tabViewBottomAccessory(isEnabled: enabled && !regular, content: accessory)
-        } else if regular {
-            content
+            content.tabViewBottomAccessory(isEnabled: enabled, content: accessory)
         } else {
             content.tabViewBottomAccessory(content: accessory)
         }

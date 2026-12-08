@@ -36,6 +36,8 @@ struct SettingsView: View {
     @AppStorage(AppearanceKey.theme) private var theme = ThemeChoice.system.rawValue
     @AppStorage(AppearanceKey.textSize) private var textSize = TextSizeChoice.system.rawValue
     @AppStorage(TurnActivities.settingKey) private var liveActivity = true
+    /// Given, Settings is a sheet (an iPad's, over what's open) and says Done.
+    var done: (() -> Void)? = nil
 
     var body: some View {
         @Bindable var model = model
@@ -69,6 +71,11 @@ struct SettingsView: View {
             .readableMargins()
             .background(Trek.grouped)
             .navigationTitle("Settings")
+            .toolbar {
+                if let done {
+                    ToolbarItem(placement: .confirmationAction) { Button("Done", action: done) }
+                }
+            }
             .navigationDestination(for: SettingsRoute.self) { route in
                 switch route {
                 case .appearance: AppearanceView()
