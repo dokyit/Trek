@@ -359,7 +359,8 @@ Thread details, each optional and left out when there's nothing to say (older Ma
 - `step`: `activity` in plain words for a glance, as the iPhone's Live Activity shows it: "Running
   the trek-remote tests", "Editing PhoneHost.swift", "Waiting for CI". Commands are read for what
   they do (the last link of a chain that isn't `cd`, the first stage of a pipe), files go by name;
-  never a command line, a folder or a home path. Between tool calls, the agent's latest reasoning
+  never a command line, a folder, a home path or an id (a long hex string or a UUID). A package
+  runner (`npx`, `bunx`, `pnpm dlx`, `uvx`, `pipx run`…) goes by the tool it runs: "Running jev". Between tool calls, the agent's latest reasoning
   headline or "Thinking". `step_progress` (`{"done","total"}`): how far through its plan a working
   thread is, from its latest plan row this turn. Both left out when not working.
 - `ask` (`{"request_id","detail"}`): `needs` is an approval of this thread's own: the request, and

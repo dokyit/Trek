@@ -30,7 +30,7 @@ enum TurnActivityPick {
         guard let t = asks.first ?? working.first else { return nil }
         let (host, bare) = split(t.id)
         var state = State(kind: asks.first != nil ? .asking : t.runState == .working ? .working : .waiting,
-                          title: clip(t.title, longestTitle), project: t.project?.name, agent: t.agent.name, line: "",
+                          title: clip(t.title, longestTitle), project: t.project.flatMap { $0.id.isEmpty ? nil : $0.name }, agent: t.agent.name, line: "",
                           since: t.workingSince.map { Date(timeIntervalSince1970: Double($0) / 1000) },
                           threadID: t.id, hostID: host, bareID: bare,
                           waitingOnYou: awake.count(where: \.waitsOnYou), atWork: awake.count(where: \.atWork),
@@ -110,7 +110,25 @@ enum StepWords {
             let last = found.split(separator: "/").last.map(String.init) ?? found
             line.replaceSubrange(r, with: last)
         }
-        return line
+        return withoutIDs(line)
+    }
+
+    /// Without ids: a word that's a long hex string (a hash, a job id) or a UUID, or a file named
+    /// by one, goes. "npx jev apply a759d68c2372397c" never shows its id.
+    static func withoutIDs(_ line: String) -> String {
+        func hex(_ s: Substring) -> Bool { !s.isEmpty && s.allSatisfy(\.isHexDigit) }
+        func id(_ word: Substring) -> Bool {
+            let w = word.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)[...]
+            let parts = w.split(separator: "-", omittingEmptySubsequences: false)
+            if parts.map(\.count) == [8, 4, 4, 4, 12], parts.allSatisfy(hex) { return true }
+            let mixed = w.contains(where: \.isNumber) && w.contains(where: \.isLetter)
+            if hex(w), w.count >= 12 || (w.count >= 7 && mixed) { return true }
+            if let dot = w.firstIndex(of: "."), dot > w.startIndex { return id(w[..<dot]) }
+            return false
+        }
+        let words = line.split(separator: " ")
+        let kept = words.filter { !id($0) }
+        return kept.count == words.count ? line : kept.joined(separator: " ")
     }
 }
 

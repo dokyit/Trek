@@ -65,7 +65,7 @@ extension TurnActivityAttributes.ContentState {
 
     /// Project and agent: "Trek · Claude Code".
     var whose: String {
-        [project, agent].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        [project, agent].compactMap { $0 }.filter { !$0.isEmpty && $0 != "No project" }.joined(separator: " · ")
     }
 }
 
