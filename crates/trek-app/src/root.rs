@@ -156,6 +156,14 @@ pub fn sidebar_yields(
         && window_width - sidebar_width - 16. < MIN_CHAT + crate::panels::MIN_PANEL
 }
 
+/// The tools panel's width while its left edge is dragged: grabbed at `from` when it was `start`
+/// wide, the pointer now at `x`. Pulled left it widens, pushed right it narrows, within
+/// `MIN_PANEL` and `max` (and no wider than `max` when the window leaves less than `MIN_PANEL`).
+pub fn panel_drag_width(start: f32, from: f32, x: f32, max: f32) -> f32 {
+    let min = crate::panels::MIN_PANEL.min(max);
+    (start + (from - x)).clamp(min, max)
+}
+
 /// The most the sidebar may be in a window `window_width` wide: the chat keeps its width.
 pub fn sidebar_room(window_width: f32) -> f32 {
     window_width - MIN_CHAT - 16.
@@ -2566,6 +2574,49 @@ impl TrekWindow {
         });
     }
 
+    /// The pointer moved with a column's edge in hand: that column follows it. A move with the
+    /// button already up (let go before a frame was drawn to hear it) ends the drag instead.
+    fn edge_dragged(
+        &mut self,
+        e: &MouseMoveEvent,
+        panel_max: f32,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.terminal_dock.read(cx).dragging() {
+            let viewport = window.viewport_size().height.as_f32();
+            self.terminal_dock
+                .update(cx, |d, cx| d.drag_to(e.position.y, viewport, cx));
+            return;
+        }
+        if !e.dragging() {
+            self.edge_let_go(cx);
+            return;
+        }
+        if let Some((x0, w0)) = self.panel_drag {
+            let w = panel_drag_width(w0, x0.as_f32(), e.position.x.as_f32(), panel_max);
+            self.right_panel.update(cx, |p, cx| {
+                p.width = w;
+                cx.notify();
+            });
+            cx.notify();
+        } else if self.sidebar_drag.is_some() {
+            self.drag_sidebar(e.position.x, window.viewport_size().width.as_f32(), cx);
+        } else if self.split_drag.is_some() {
+            self.drag_split(e.position.x, cx);
+        }
+    }
+
+    /// The button came up with a column's edge in hand: the drag ends, its width kept.
+    fn edge_let_go(&mut self, cx: &mut Context<Self>) {
+        self.end_panel_drag(cx);
+        self.end_sidebar_drag(cx);
+        self.end_split_drag(cx);
+        if self.terminal_dock.read(cx).dragging() {
+            self.terminal_dock.update(cx, |d, cx| d.end_drag(cx));
+        }
+    }
+
     fn end_panel_drag(&mut self, cx: &mut Context<Self>) {
         if self.panel_drag.take().is_none() {
             return;
@@ -2823,77 +2874,55 @@ impl Render for TrekWindow {
                 cx,
             )
         };
+        // A column's edge in hand (the tools panel's, the sidebar's, a split's divider, the
+        // terminal dock's): a cover over the whole window shows the resize pointer and keeps it
+        // off what lies under it, and the drag hears every move and the release wherever the
+        // pointer is, over the window or past its edge, until the button comes up. Listeners on
+        // the window's root heard the pointer only while nothing that keeps it to itself lay over
+        // it: over the tools panel, or past the window's right edge, the panel's edge pulled
+        // right did nothing.
+        let drag_cover = (dragging || sidebar_held || split_dragging || dock_dragging).then(|| {
+            let this = cx.entity().downgrade();
+            div()
+                .id("drag-cover")
+                .test_support()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .occlude()
+                .cursor(if dock_dragging {
+                    CursorStyle::ResizeUpDown
+                } else {
+                    CursorStyle::ResizeLeftRight
+                })
+                .child(
+                    canvas(
+                        |_, _, _| (),
+                        move |_, _, window, _| {
+                            let moved = this.clone();
+                            window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
+                                if phase == DispatchPhase::Bubble {
+                                    let _ = moved.update(cx, |this, cx| {
+                                        this.edge_dragged(e, max_width, window, cx)
+                                    });
+                                }
+                            });
+                            let released = this.clone();
+                            window.on_mouse_event(move |e: &MouseUpEvent, phase, _, cx| {
+                                if phase == DispatchPhase::Bubble && e.button == MouseButton::Left {
+                                    let _ = released.update(cx, |this, cx| this.edge_let_go(cx));
+                                }
+                            });
+                        },
+                    )
+                    .absolute()
+                    .size_full(),
+                )
+        });
         v_flex()
             .id("trek-window")
             .key_context("TrekWindow")
-            // Panel resizing: follow the pointer anywhere in the window until the button is released.
-            .when(dragging, |el| {
-                el.cursor(CursorStyle::ResizeLeftRight)
-                    .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
-                        let Some((x0, w0)) = this.panel_drag else {
-                            return;
-                        };
-                        let w = (w0 + (x0 - e.position.x).as_f32())
-                            .clamp(crate::panels::MIN_PANEL, max_width);
-                        this.right_panel.update(cx, |p, cx| {
-                            p.width = w;
-                            cx.notify();
-                        });
-                        cx.notify();
-                    }))
-                    .on_mouse_up(
-                        MouseButton::Left,
-                        cx.listener(|this, _, _, cx| this.end_panel_drag(cx)),
-                    )
-                    .on_mouse_up_out(
-                        MouseButton::Left,
-                        cx.listener(|this, _, _, cx| this.end_panel_drag(cx)),
-                    )
-            })
-            // The sidebar's edge, likewise.
-            .when(sidebar_held, |el| {
-                el.cursor(CursorStyle::ResizeLeftRight)
-                    .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, window, cx| {
-                        // Let go before this frame was drawn to hear it.
-                        if e.dragging() {
-                            this.drag_sidebar(
-                                e.position.x,
-                                window.viewport_size().width.as_f32(),
-                                cx,
-                            )
-                        } else {
-                            this.end_sidebar_drag(cx)
-                        }
-                    }))
-                    .on_mouse_up(
-                        MouseButton::Left,
-                        cx.listener(|this, _, _, cx| this.end_sidebar_drag(cx)),
-                    )
-                    .on_mouse_up_out(
-                        MouseButton::Left,
-                        cx.listener(|this, _, _, cx| this.end_sidebar_drag(cx)),
-                    )
-            })
-            // The split's divider, likewise.
-            .when(split_dragging, |el| {
-                el.cursor(CursorStyle::ResizeLeftRight)
-                    .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
-                        // Let go before this frame was drawn to hear it.
-                        if e.dragging() {
-                            this.drag_split(e.position.x, cx)
-                        } else {
-                            this.end_split_drag(cx)
-                        }
-                    }))
-                    .on_mouse_up(
-                        MouseButton::Left,
-                        cx.listener(|this, _, _, cx| this.end_split_drag(cx)),
-                    )
-                    .on_mouse_up_out(
-                        MouseButton::Left,
-                        cx.listener(|this, _, _, cx| this.end_split_drag(cx)),
-                    )
-            })
             // Always there with a split showing: a quick click lets go before another frame.
             // Captured, so the focus has moved before the button let go over hears of its click.
             .when(split_live, |el| {
@@ -2906,27 +2935,6 @@ impl Render for TrekWindow {
                     MouseButton::Left,
                     cx.listener(|this, _, window, cx| this.pane_press_ended(window, cx)),
                 )
-            })
-            // The terminal dock's edge, likewise.
-            .when(dock_dragging, |el| {
-                el.cursor(CursorStyle::ResizeUpDown)
-                    .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, window, cx| {
-                        let viewport = window.viewport_size().height.as_f32();
-                        this.terminal_dock
-                            .update(cx, |d, cx| d.drag_to(e.position.y, viewport, cx));
-                    }))
-                    .on_mouse_up(
-                        MouseButton::Left,
-                        cx.listener(|this, _, _, cx| {
-                            this.terminal_dock.update(cx, |d, cx| d.end_drag(cx))
-                        }),
-                    )
-                    .on_mouse_up_out(
-                        MouseButton::Left,
-                        cx.listener(|this, _, _, cx| {
-                            this.terminal_dock.update(cx, |d, cx| d.end_drag(cx))
-                        }),
-                    )
             })
             .size_full()
             .bg(cx.theme().background)
@@ -3187,6 +3195,8 @@ impl Render for TrekWindow {
                     .then(|| crate::chrome::caption_over_overlays(window, cx))
                     .flatten(),
             )
+            // Over everything while an edge is in hand.
+            .children(drag_cover)
             .child(crate::artifact::layer_end())
             // TREK_PERF: painted last, it times the frame.
             .children(crate::perf::probe())
@@ -3668,7 +3678,8 @@ impl TrekWindow {
                             });
                             cx.notify();
                         }),
-                    );
+                    )
+                    .test_support();
                 let full = self.right_panel.read(cx).full;
                 let panel = div()
                     .relative()
@@ -3803,5 +3814,25 @@ mod tray_tests {
         assert!(!way_back.gone_too_long(false, start + TRAY_LOST + TRAY_LOST / 2));
         assert!(way_back.gone_too_long(false, start + TRAY_LOST * 2));
         assert!(way_back.gone_too_long(false, start + TRAY_LOST * 2 + Duration::from_secs(1)));
+    }
+}
+
+#[cfg(test)]
+mod panel_drag_tests {
+    use super::panel_drag_width;
+    use crate::panels::MIN_PANEL;
+
+    #[test]
+    fn the_panels_edge_follows_the_pointer_both_ways_within_its_range() {
+        // Grabbed at x=800 with the panel 440 wide, room for up to 900.
+        assert_eq!(panel_drag_width(440., 800., 700., 900.), 540.); // pulled left: wider
+        assert_eq!(panel_drag_width(440., 800., 880., 900.), 360.); // pushed right: narrower
+        assert_eq!(panel_drag_width(440., 800., 800., 900.), 440.); // not moved
+        // Held at both ends.
+        assert_eq!(panel_drag_width(440., 800., 5000., 900.), MIN_PANEL);
+        assert_eq!(panel_drag_width(440., 800., -5000., 900.), 900.);
+        // A window with less room than the minimum: no panic, the room is the most.
+        assert_eq!(panel_drag_width(440., 800., 900., 240.), 240.);
+        assert_eq!(panel_drag_width(440., 800., 100., 240.), 240.);
     }
 }
