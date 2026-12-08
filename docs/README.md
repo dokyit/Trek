@@ -53,8 +53,10 @@ README images live in [`assets/`](assets):
 - `icons/features/`: [Lucide](https://lucide.dev) icons (ISC, see the `LICENSE` there) in Trek's ember (`#EE5A24`).
 - `icons/tech/`, `icons/platforms/`: tiles drawn around [Simple Icons](https://simpleicons.org) glyphs (CC0).
 - `buttons/`, `trek-icon.png`: rendered from `assets/brand/` with Trek's own Inter.
-- `social-preview.png`: the repository's social preview (1280×640; GitHub takes it only through
-  Settings › General › Social preview), the navy hero beside the mark and the tagline.
 
 Agent and provider logos in the README are the app's own, from
 [`crates/trek-assets/assets/logos`](../crates/trek-assets/assets/logos).
+
+The repository's social preview is [`.github/assets/social-preview.png`](../.github/assets/social-preview.png)
+(1280×640, the navy hero beside the mark and the tagline). GitHub takes it only through the web:
+Settings › General › Social preview.
