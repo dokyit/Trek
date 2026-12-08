@@ -734,6 +734,7 @@ impl Basecamp {
                     let waiting = match t.run_state {
                         RunState::NeedsYou => Some(Waiting::of(ws.pending_request(&t.id))),
                         _ if sub_agents.contains(&t.id) => Some(Waiting::SubAgent),
+                        _ if ws.checks_failing(t) => Some(Waiting::Checks),
                         _ => None,
                     };
                     (t, waiting)
@@ -2471,6 +2472,12 @@ fn needs_row(
                 palette::red(cx),
                 Some("Failed".into()),
             ),
+            (_, Some(Waiting::Checks)) => (
+                "checks",
+                Waiting::Checks.icon(),
+                palette::red(cx),
+                Some(Waiting::Checks.label().into()),
+            ),
             // Stopped at a usage limit, to go on at its reset: not done, and no failure either.
             (RunState::Idle, _) if t.paused.is_some() => {
                 let until = match t.paused.as_ref() {
@@ -3537,6 +3544,8 @@ pub enum Waiting {
     Unknown,
     /// A sub-agent of the thread's waits on an approval: its row in the thread opens it.
     SubAgent,
+    /// A pull request it opened is failing (`Workspace::checks_failing`).
+    Checks,
 }
 
 impl Waiting {
@@ -3558,6 +3567,7 @@ impl Waiting {
             Waiting::Secret => "Secret",
             Waiting::Unknown => "Needs you",
             Waiting::SubAgent => "Sub-agent needs you",
+            Waiting::Checks => "CI failed",
         }
     }
 
@@ -3569,6 +3579,7 @@ impl Waiting {
             Waiting::Secret => Icon::new(crate::assets::Lucide::ShieldCheck),
             Waiting::Unknown => Icon::new(IconName::CircleAlert),
             Waiting::SubAgent => Icon::new(crate::assets::Lucide::ShieldCheck),
+            Waiting::Checks => Icon::new(IconName::CircleX),
         }
     }
 }

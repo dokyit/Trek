@@ -7,6 +7,13 @@ import Foundation
 ///
 /// Words spoken here never name a product of the phone's maker: the machine's own name is used
 /// ("Studio"), and the phone is `ThisDevice.noun`.
+/// The clock `Voice` waits by: the real one, or a test's run by hand.
+@MainActor
+struct VoiceTime {
+    var now: @MainActor () -> ContinuousClock.Instant = { .now }
+    var sleep: @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) }
+}
+
 @MainActor
 struct Voice {
     let model: AppModel
@@ -17,6 +24,9 @@ struct Voice {
     var replyPatience: Duration = .seconds(12)
     /// How long a machine's defaults (agent, model, effort) may take before its first agent is used.
     var settingsPatience: Duration = .seconds(5)
+    /// The clock every wait above runs on. A test runs it by hand: on the real one, a test's
+    /// wait also queues behind every other test on the main actor, so it measures the suite.
+    var time = VoiceTime()
 
     /// The app as it runs, set as it starts (TrekApp.init), before any intent is performed.
     static var app: AppModel?
@@ -47,10 +57,9 @@ struct Voice {
     /// phone, or run out of `patience`.
     func reach(patience: Duration? = nil) async -> Reach {
         for link in model.links where link.connection != .connected { link.backend.wake() }
-        let clock = ContinuousClock()
-        let end = clock.now + (patience ?? self.patience)
-        while clock.now < end, model.links.contains(where: { Self.waiting($0) }) {
-            try? await Task.sleep(for: .milliseconds(200))
+        let end = time.now() + (patience ?? self.patience)
+        while time.now() < end, model.links.contains(where: { Self.waiting($0) }) {
+            await time.sleep(.milliseconds(200))
         }
         var r = Reach()
         for link in model.links {
@@ -284,9 +293,8 @@ struct Voice {
         // The agent, model and effort the machine's own New thread would start with.
         if link.macSettings == nil, !link.isPhone {
             model.loadSettings(on: link)
-            let clock = ContinuousClock()
-            let end = clock.now + settingsPatience
-            while link.macSettings == nil, clock.now < end { try? await Task.sleep(for: .milliseconds(100)) }
+            let end = time.now() + settingsPatience
+            while link.macSettings == nil, time.now() < end { await time.sleep(.milliseconds(100)) }
             // Never another agent than the one the machine starts with.
             guard link.macSettings != nil else {
                 throw VoiceError("\(link.name) didn't say which agent it starts new threads with. Try again, or start it in Trek.")
@@ -331,7 +339,7 @@ struct Voice {
         }
         final class Once { var done = false }
         let once = Once()
-        let patience = replyPatience
+        let patience = replyPatience, time = time
         return await withCheckedContinuation { (c: CheckedContinuation<String?, Never>) in
             let finish = { (why: String?) in
                 guard !once.done else { return }
@@ -339,7 +347,7 @@ struct Voice {
                 c.resume(returning: why)
             }
             Task { @MainActor in
-                try? await Task.sleep(for: patience)
+                await time.sleep(patience)
                 finish(Voice.lost)
             }
             model.request(message) { reply in

@@ -8,6 +8,17 @@ import Testing
 struct VoiceTests {
     // MARK: Fixtures
 
+    /// A clock run by hand: each wait moves it on by what was asked, at once.
+    @MainActor
+    private final class HandClock {
+        private let start = ContinuousClock.now
+        private(set) var elapsed: Duration = .zero
+        var time: VoiceTime {
+            VoiceTime(now: { [unowned self] in start + elapsed },
+                      sleep: { [unowned self] d in elapsed += d; await Task.yield() })
+        }
+    }
+
     private static let claude = AgentRef(key: "claude-code", name: "Claude Code")
     private static let trek = ProjectRef(id: "studio:p1", name: "trek", hue: 24, monogram: "TR")
     private static let now = Date(timeIntervalSince1970: 1_800_000_600)
@@ -157,12 +168,19 @@ struct VoiceTests {
         model.links = [studio()]
         model.threads = [thread("studio:a", "Fix login", state: .needsYou, needs: Needs(kind: .approval, text: "Run x"),
                                 ask: RowAsk(requestId: "r1"))]
+        let clock = HandClock()
         var voice = Voice(model: model)
+        voice.time = clock.time
         voice.replyPatience = .milliseconds(300)
-        let started = ContinuousClock.now
-        await #expect(throws: VoiceError.self) { try await voice.answer("studio:a", requestId: "r1", allow: false) }
-        // Far short of the 12 s a real answer gets (generous: the whole suite shares the main actor).
-        #expect(ContinuousClock.now - started < .seconds(10))
+        do {
+            _ = try await voice.answer("studio:a", requestId: "r1", allow: false)
+            Issue.record("answered without the Mac taking it")
+        } catch let e as VoiceError {
+            #expect(e.text == Voice.lost)
+        }
+        // It gave up at its own patience, not the 12 s a real answer gets. Timed on its own clock:
+        // on the wall's, the wait also queues behind every other test on the main actor.
+        #expect(clock.elapsed == .milliseconds(300))
     }
 
     // MARK: Machines that don't answer
@@ -173,9 +191,10 @@ struct VoiceTests {
         link.listed = false
         let model = AppModel()
         model.links = [link]
+        let clock = HandClock()
         var voice = Voice(model: model)
+        voice.time = clock.time
         voice.patience = .milliseconds(400)
-        let started = ContinuousClock.now
         do {
             _ = try await voice.whatNeedsMe()
             Issue.record("answered without the machine")
@@ -184,7 +203,8 @@ struct VoiceTests {
         } catch {
             Issue.record("\(error)")
         }
-        #expect(ContinuousClock.now - started < .seconds(10))
+        // Named once its patience was up, and no later.
+        #expect(clock.elapsed >= .milliseconds(400) && clock.elapsed < .milliseconds(600))
     }
 
     @Test func aMachineThatRefusesThisPhoneEndsTheWaitAtOnce() async {
@@ -192,13 +212,14 @@ struct VoiceTests {
         link.connection = .unauthorized("no")
         let model = AppModel()
         model.links = [link]
+        let clock = HandClock()
         var voice = Voice(model: model)
+        voice.time = clock.time
         voice.patience = .seconds(30)
-        let started = ContinuousClock.now
         let reach = await voice.reach()
         #expect(reach.refused.map(\.name) == ["Studio"])
         #expect(reach.excuse?.contains("Studio no longer knows this") == true)
-        #expect(ContinuousClock.now - started < .seconds(15), "not the 30 s of patience")
+        #expect(clock.elapsed == .zero, "not the 30 s of patience")
     }
 
     @Test func oneMachineAnsweringIsEnoughAndTheOtherIsNamed() async throws {

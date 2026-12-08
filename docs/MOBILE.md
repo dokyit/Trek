@@ -728,7 +728,8 @@ shows over a hovered stretch. Tile kinds: `best_model` · `worked_most_on` · `t
 With `basecamp_v2`, the reply also carries Basecamp as the Mac draws it now, from the same
 `Summary` its screen computes (`basecamp::summary`): the totals row, the chart of turns, and the
 tables by project and by model, most tokens first (none of them when `empty`). Review rows say
-which are listed under **Needs you** (`needs_you`: a request, a failure, a sub-agent waiting); the
+which are listed under **Needs you** (`needs_you`: a request, a failure, a sub-agent waiting, a
+pull request whose checks fail, as the inbox counts them); the
 rest are **Needs review**, their `label` saying what holds a paused one ("Paused until 3 PM"). The
 older fields stay for phones from before it; a phone that knows `basecamp_v2` draws the new ones
 (the Mac's own Basecamp no longer shows the narrative, profile or tiles).

@@ -245,6 +245,8 @@ enum DemoMac {
             let (status, text): (ReviewStatus, String?) = switch (t.needs?.kind, t.runState) {
             case (.limit?, _): (.paused, "Paused at its limit")
             case (_, .failed): (.failed, "Failed")
+            // Idle with a failure on it: a pull request it opened is failing, in the row's words.
+            case (.failed?, _): (.failed, t.needs?.text)
             case (.question?, _): (.needsYou, "Question")
             case (.plan?, _): (.needsYou, "Plan to review")
             case (.approval?, _): (.needsYou, "Approval")

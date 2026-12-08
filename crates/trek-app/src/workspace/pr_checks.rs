@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use trek_core::RunState;
 use trek_core::settings::FollowUp;
-use trek_core::store::{Item, Store, ToolStatus, now_ms};
+use trek_core::store::{Item, Store, Thread, ToolStatus, now_ms};
 
 /// How many times a project that asked for it sends a PR's failures by itself.
 pub const AUTO_TRIES: u32 = 2;
@@ -780,6 +780,13 @@ impl Workspace {
     /// What `id`'s row and composer say, while it's listed.
     pub fn pr_checks_offer(&self, id: &str) -> Option<ChecksOffer> {
         self.pr_checks.offer(id)
+    }
+
+    /// A pull request `t` opened is failing and it's idle: it needs the user, in the sidebar's
+    /// Inbox, the Dock badge and Basecamp alike (`attention::why_needed`). Not while it's at work
+    /// or asking: it may be on it already, and what it's asking comes first.
+    pub fn checks_failing(&self, t: &Thread) -> bool {
+        t.run_state == RunState::Idle && self.pr_checks.offer(&t.id).is_some()
     }
 
     /// Whether `id`'s composer shows what's failing. Not while it's at work or asking: it may be on

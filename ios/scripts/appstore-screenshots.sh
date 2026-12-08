@@ -4,7 +4,8 @@
 # appstore-captions.swift (the raw captures stay in $RAW, default /tmp/trek-appstore-raw). The order
 # is the order they go up in App Store Connect (the first three are what a search result shows).
 #   ios/scripts/appstore-screenshots.sh
-# Env: IPHONE, IPAD (simulator names; the newest iOS of each is used), BUILD=0 to skip building.
+# Env: IPHONE, IPAD (simulator names; the newest iOS of each is used), BUILD=0 to skip building,
+#   ONLY (space-separated <device dir>/<file> to retake only those).
 # Boot the simulators first and wait for the load to settle (a fresh iOS boot spikes it for minutes).
 set -eu
 cd "$(dirname "$0")"
@@ -27,6 +28,10 @@ print(best[1] if best else "")' "$1"
 }
 shoot() { # <device dir> <udid> <file> <headline> <line> <dot 0|1> [launch args…]
   dir="$1"; sim="$2"; file="$3"; headline="$4"; line="$5"; dot="$6"; shift 6
+  # ONLY="iphone-6.9/06-basecamp.png ipad-13/05-basecamp.png" retakes just those.
+  if [ -n "${ONLY:-}" ]; then
+    case " $ONLY " in *" $dir/$file "*) ;; *) TAP= SWIPE=; return 0 ;; esac
+  fi
   mkdir -p "$RAW/$dir"
   SIM="$sim" BUILD="$build" TAP="${TAP:-}" SWIPE="${SWIPE:-}" WAIT="${WAIT:-6}" ./shoot.sh "$RAW/$dir/$file" "$@"
   build=0 TAP= SWIPE= # sh keeps a variable set before a function call, so clear it for the next shot
@@ -44,7 +49,9 @@ check() { # <device dir> <width> <height>
 PHONE="$(udid "${IPHONE:-iPhone 18 Pro Max}")"
 PAD="$(udid "${IPAD:-iPad Pro 13-inch (M5)}")"
 [ -n "$PHONE" ] && [ -n "$PAD" ] || { echo "No such simulator (IPHONE, IPAD)" >&2; exit 1; }
-rm -rf "$ROOT/iphone-6.9" "$ROOT/ipad-13"; mkdir -p "$ROOT/iphone-6.9" "$ROOT/ipad-13"
+# A full run starts clean (frames dropped from the list go); ONLY keeps the rest.
+[ -n "${ONLY:-}" ] || rm -rf "$ROOT/iphone-6.9" "$ROOT/ipad-13"
+mkdir -p "$ROOT/iphone-6.9" "$ROOT/ipad-13"
 
 build="${BUILD:-1}"
 # Light on the navy ground, tool groups open so a short thread fills its screen. The question
