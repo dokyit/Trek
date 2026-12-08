@@ -207,7 +207,10 @@ private struct ThreadScreen: View {
             .equatable()
             .environment(\.projectHue, t?.project?.hue)
             .environment(\.liveThreadID, threadID)
-            .background(RidgeBackdrop(surface: .thread))
+            // Beside an iPad's sidebar, the split view's one backdrop shows through (a side chat, in its
+            // sheet, keeps its own).
+            .background(RidgeBackdrop(surface: .thread, yields: side == nil))
+            .clearsColumn()
             .safeAreaBar(edge: .top, spacing: 0) {
                 let link = unreachable
                 if t != nil || link != nil {

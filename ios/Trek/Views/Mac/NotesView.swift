@@ -106,7 +106,8 @@ struct NotesView: View {
             .fadesUnderBottomBars()
             // Beside an iPad's sidebar, a column a page wide, not rows across the whole pane.
             .readableMargins()
-            .background(RidgeBackdrop(height: 300, surface: .pane))
+            .background(RidgeBackdrop(height: 300, surface: .pane, yields: true))
+            .clearsColumn()
             .overlay {
                 if shown.isEmpty {
                     if query.isEmpty, let link, !link.notesLoaded {

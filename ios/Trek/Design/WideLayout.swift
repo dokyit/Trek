@@ -19,6 +19,94 @@ extension EnvironmentValues {
     /// Set on the view a split view's detail column starts with (an iPad's thread or note beside
     /// its list): `dismiss` can't take that one away, so going (deleted, gone) clears the pick.
     @Entry var leaveDetail: (() -> Void)? = nil
+    /// Beside an iPad's sidebar: the columns' grounds (`RidgeBackdrop(yields:)`, `ColumnGround`)
+    /// are the window's one ground (`SharedGround`), laid out across the window, not the column.
+    @Entry var sharedBackdrop = false
+}
+
+extension View {
+    /// The root of a column beside an iPad's sidebar: the split view's own column grounds (the
+    /// sidebar's panel, the detail's solid colour) cleared, so the one backdrop behind both shows.
+    func clearsColumn() -> some View { modifier(ClearsColumn()) }
+}
+
+/// A ground that lets the shared backdrop through but still counts as one: given `.clear`,
+/// SwiftUI reads no ground, and the split view keeps its own (the sidebar's lighter panel).
+let yieldedGround = Color.black.opacity(0.001)
+
+private struct ClearsColumn: ViewModifier {
+    @Environment(\.sharedBackdrop) private var shared
+
+    func body(content: Content) -> some View {
+        if shared {
+            content
+                .containerBackground(yieldedGround, for: .navigation)
+                .containerBackground(yieldedGround, for: .navigationSplitView)
+        } else {
+            content
+        }
+    }
+}
+
+/// A screen's plain ground; beside an iPad's sidebar, the window's one ground (`SharedGround`).
+struct ColumnGround: View {
+    var color: Color = Trek.background
+    @Environment(\.sharedBackdrop) private var shared
+
+    var body: some View {
+        if shared { SharedGround() } else { color }
+    }
+}
+
+/// The ground of an iPad's split view, the same in each column: the theme's colour, and its art
+/// laid out across the window (not the column), so it runs on from the sidebar into the detail
+/// without starting again at their edge. Art that fills the chat fills both columns; art only the
+/// sidebar has (in the sidebar, or at the top of the list) stays under the sidebar, and the
+/// detail is the plain colour beside it. (Each column draws it rather than one view behind both:
+/// the split view puts a panel of its own under the sidebar wherever the list leaves it bare.)
+struct SharedGround: View {
+    /// Drawn in the sidebar.
+    var sidebar = false
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            Trek.background
+            ArtBackdrop(surface: .thread)
+            if sidebar, LookStore.shared.art.flatMap({ $0.shows(on: .thread) }) == nil {
+                ArtBackdrop(surface: .threadList, height: 300)
+            }
+        }
+        .ignoresSafeArea()
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
+    }
+}
+
+/// Behind the whole split view, for what no column covers (its bars' edges), and over it the line
+/// the Mac's sidebar has at its edge: the sidebar told apart by a hairline, not a new ground.
+struct SplitBackdrop: View {
+    var body: some View { SharedGround() }
+}
+
+struct SidebarHairline: View {
+    /// The sidebar's trailing edge in the window; nil while it's hidden.
+    var edge: CGFloat?
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.displayScale) private var scale
+
+    var body: some View {
+        GeometryReader { g in
+            if let edge, edge - g.frame(in: .global).minX > 0 {
+                Rectangle()
+                    .fill(Trek.foreground.opacity(scheme == .dark ? 0.14 : 0.12))
+                    .frame(width: 1 / scale)
+                    .offset(x: edge - g.frame(in: .global).minX - 1 / scale)
+            }
+        }
+        .ignoresSafeArea()
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
+    }
 }
 
 /// The ground of the row whose thread or note is open beside a sidebar (an iPad).

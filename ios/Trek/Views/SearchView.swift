@@ -72,7 +72,8 @@ struct SearchView: View {
             .scrollContentBackground(.hidden)
             .fadesUnderBottomBars()
             .readableMargins()
-            .background(Trek.background)
+            .background(ColumnGround())
+            .clearsColumn()
             .overlay {
                 if results.isEmpty, !searching {
                     ContentUnavailableView.search(text: query)
