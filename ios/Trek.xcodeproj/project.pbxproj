@@ -12,6 +12,10 @@
 		7A0000000000000000000040 /* TrekTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = TrekTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		7A00000000000000000000A0 /* TrekActivity.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = TrekActivity.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		7A00000000000000000000A1 /* TrekActivity-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "TrekActivity-Info.plist"; sourceTree = "<group>"; };
+		7A00000000000000000000B0 /* TrekNotify.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = TrekNotify.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		7A00000000000000000000B1 /* TrekNotify-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "TrekNotify-Info.plist"; sourceTree = "<group>"; };
+		7A00000000000000000000BC /* Trek.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Trek.entitlements; sourceTree = "<group>"; };
+		7A00000000000000000000BD /* TrekNotify.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = TrekNotify.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXContainerItemProxy section */
@@ -45,6 +49,16 @@
 			path = TrekShared;
 			sourceTree = "<group>";
 		};
+		7A00000000000000000000B2 /* TrekNotify */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = TrekNotify;
+			sourceTree = "<group>";
+		};
+		7A00000000000000000000B3 /* TrekCloud */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = TrekCloud;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -69,6 +83,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		7A00000000000000000000B4 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -79,8 +100,13 @@
 				7A0000000000000000000041 /* TrekTests */,
 				7A00000000000000000000A2 /* TrekActivity */,
 				7A00000000000000000000A3 /* TrekShared */,
+				7A00000000000000000000B3 /* TrekCloud */,
+				7A00000000000000000000B2 /* TrekNotify */,
 				7A0000000000000000000020 /* Trek-Info.plist */,
 				7A00000000000000000000A1 /* TrekActivity-Info.plist */,
+				7A00000000000000000000B1 /* TrekNotify-Info.plist */,
+				7A00000000000000000000BC /* Trek.entitlements */,
+				7A00000000000000000000BD /* TrekNotify.entitlements */,
 				7A0000000000000000000005 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -91,6 +117,7 @@
 				7A0000000000000000000001 /* Trek.app */,
 				7A0000000000000000000040 /* TrekTests.xctest */,
 				7A00000000000000000000A0 /* TrekActivity.appex */,
+				7A00000000000000000000B0 /* TrekNotify.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -114,6 +141,7 @@
 			fileSystemSynchronizedGroups = (
 				7A0000000000000000000002 /* Trek */,
 				7A00000000000000000000A3 /* TrekShared */,
+				7A00000000000000000000B3 /* TrekCloud */,
 			);
 			name = Trek;
 			packageProductDependencies = (
@@ -168,6 +196,29 @@
 			productReference = 7A00000000000000000000A0 /* TrekActivity.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		7A00000000000000000000B7 /* TrekNotify */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7A00000000000000000000B8 /* Build configuration list for PBXNativeTarget "TrekNotify" */;
+			buildPhases = (
+				7A00000000000000000000B5 /* Sources */,
+				7A00000000000000000000B4 /* Frameworks */,
+				7A00000000000000000000B6 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				7A00000000000000000000B2 /* TrekNotify */,
+				7A00000000000000000000B3 /* TrekCloud */,
+			);
+			name = TrekNotify;
+			packageProductDependencies = (
+			);
+			productName = TrekNotify;
+			productReference = 7A00000000000000000000B0 /* TrekNotify.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -186,6 +237,9 @@
 						TestTargetID = 7A0000000000000000000006;
 					};
 					7A00000000000000000000A7 = {
+						CreatedOnToolsVersion = 27.0;
+					};
+					7A00000000000000000000B7 = {
 						CreatedOnToolsVersion = 27.0;
 					};
 				};
@@ -207,6 +261,7 @@
 				7A0000000000000000000006 /* Trek */,
 				7A0000000000000000000045 /* TrekTests */,
 				7A00000000000000000000A7 /* TrekActivity */,
+				7A00000000000000000000B7 /* TrekNotify */,
 			);
 		};
 /* End PBXProject section */
@@ -227,6 +282,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		7A00000000000000000000A6 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7A00000000000000000000B6 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -275,6 +337,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		7A00000000000000000000A5 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7A00000000000000000000B5 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -492,6 +561,52 @@
 			};
 			name = Release;
 		};
+		7A00000000000000000000B9 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "TrekNotify-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Trek;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.trek.TrekMobile.Notify;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		7A00000000000000000000BA /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "TrekNotify-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Trek;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.trek.TrekMobile.Notify;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -527,6 +642,15 @@
 			buildConfigurations = (
 				7A00000000000000000000A9 /* Debug */,
 				7A00000000000000000000AA /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		7A00000000000000000000B8 /* Build configuration list for PBXNativeTarget "TrekNotify" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7A00000000000000000000B9 /* Debug */,
+				7A00000000000000000000BA /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

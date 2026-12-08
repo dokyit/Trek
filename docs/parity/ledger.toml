@@ -1801,6 +1801,18 @@ code = ["crates/trek-remote/src/webpush.rs", "crates/trek-app/src/push.rs"]
 tests = ["crates/trek-remote/tests/web.rs"]
 
 [[feature]]
+id = "phone-icloud-push"
+area = "Notifications"
+what = "Notifications to Trek on iPhone through the user's own iCloud (CloudKit private database), with ntfy beside it until iCloud has proven itself"
+macos = "yes"
+windows = "no"
+linux = "no"
+how = { macos = "CloudKit through objc2-cloud-kit, in a Developer-ID-signed Trek that carries the iCloud entitlements and its embedded provisioning profile (script/lib/icloud.entitlements); other builds aren't entitled and say nothing about iCloud.", windows = "Not there: no CloudKit for apps on Windows; ntfy and Web Push carry the notes." }
+note = "Windows and Linux: no CloudKit (Apple's iCloud for Windows has no CloudKit for apps), so the phone gets notes through ntfy or the web remote's Web Push, as before."
+live_skip = "Needs the Developer-ID-signed bundle (the isolated app isn't entitled) and a phone on the same Apple Account: the verify-trek feature map's Phone companion page, \"Notifications through iCloud\" (`icloud status|send|tidy`)."
+code = ["crates/trek-app/src/icloud.rs"]
+
+[[feature]]
 id = "agent-tool-families"
 area = "Agent tools"
 what = "Agents' Simulator, iPhone and Trek-update tools"

@@ -4042,6 +4042,47 @@ fn run(ws: &Entity<Workspace>, verb: &str, arg: &str, cx: &mut App) -> anyhow::R
         main.update(cx, |_, window, cx| crate::root::close_main(window, cx))?;
         return Ok(());
     }
+    // `icloud status <unknown|unavailable|no-account|no-phone|ready>`: iCloud as this run sees it,
+    // asked afresh (`crate::icloud`; a build with the iCloud entitlement, else `unavailable`).
+    // `icloud send`: a test note saved straight to the user's iCloud, whether or not a phone
+    // listens (the record, and the zone the first time); `icloud tidy`: settle the waiting notes.
+    if verb == "icloud" {
+        let (sub, want) = arg.trim().split_once(' ').unwrap_or((arg.trim(), ""));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let job = match sub {
+            "status" => trek_core::runtime().spawn(async move {
+                let _ = tx.send(Ok(format!("{:?}", crate::icloud::refresh().await)));
+            }),
+            "send" => trek_core::runtime().spawn(async move {
+                let host = crate::remote::host_info().id;
+                let mut note =
+                    crate::push::note_for("", "Finished: iCloud check", None, None, true, &host);
+                note.title = "Trek is connected".into();
+                note.kind = "test";
+                let cloud = crate::icloud::CloudNote::of(&note, None, &host, true);
+                let _ = tx.send(crate::icloud::send(cloud, 1).await.map(|()| "sent".into()));
+            }),
+            "tidy" => trek_core::runtime().spawn(async move {
+                crate::icloud::tidy().await;
+                let _ = tx.send(Ok("tidied".into()));
+            }),
+            other => anyhow::bail!("icloud: status, send or tidy, not {other:?}"),
+        };
+        let said = rx
+            .recv_timeout(Duration::from_secs(60))
+            .map_err(|_| anyhow::anyhow!("icloud {sub}: no answer in a minute"))?;
+        drop(job);
+        let said = said.map_err(|e| anyhow::anyhow!("icloud {sub}: {e}"))?;
+        tracing::info!("icloud {sub}: {said}");
+        if sub == "status" && !want.is_empty() {
+            let have = said.to_lowercase();
+            anyhow::ensure!(
+                have == want.replace('-', ""),
+                "icloud status: {said}, not {want}"
+            );
+        }
+        return Ok(());
+    }
     // `badge <n>[+]`: the count on the app's icon as last put up, the system having taken it
     // (`system::SHOWN_BADGE`): n, or n or more.
     if verb == "badge" {

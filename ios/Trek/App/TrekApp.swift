@@ -1,8 +1,12 @@
 import SwiftUI
+import UserNotifications
 
 @main
 struct TrekApp: App {
     @State private var model: AppModel
+    @Environment(\.scenePhase) private var phase
+    /// Taps on notes from a Mac: the notification center's delegate from launch on.
+    private static let taps = NotificationTaps()
 
     init() {
         TrekFont.styleBars()
@@ -12,6 +16,12 @@ struct TrekApp: App {
         TurnActivityAnswers.handler = { [weak model] thread, request, allow in
             await model?.answerFromActivity(thread: thread, request: request, allow: allow)
         }
+        UNUserNotificationCenter.current().delegate = Self.taps
+    }
+
+    /// Notes from a Mac through iCloud: asked for once a Mac is paired (it's what sends them).
+    private func setUpCloudPush() async {
+        await model.cloudPush.start(ask: model.mode == .live && !model.links.isEmpty)
     }
 
     var body: some Scene {
@@ -20,6 +30,8 @@ struct TrekApp: App {
                 .environment(model)
                 .task {
                     model.boot(demo: Launch.demo)
+                    Self.taps.attach { url in _ = model.openNotification(url) }
+                    await setUpCloudPush()
                     // Screenshots: show the confirmation for a link, as if it had been opened.
                     if let s = Launch.link, let link = PairingLink(s) { model.offer(link) }
                     // Screenshots of the question asked before the first message goes to an agent
@@ -77,6 +89,8 @@ struct TrekApp: App {
                     }
                     #endif
                 }
+                .onChange(of: model.links.count) { Task { await setUpCloudPush() } }
+                .onChange(of: phase) { if phase == .active { Task { await setUpCloudPush() } } }
                 .onOpenURL { url in
                     // A notification from a Mac: open its thread, on the machine it names.
                     if model.openNotification(url) { return }

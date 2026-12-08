@@ -1,7 +1,11 @@
 #!/usr/bin/env node
 // Make sure App Store Connect has what an App Store export of Trek signs with, and install it:
-// the bundle ids (the app's and its Live Activity's) and an App Store profile for each, made with
-// the team's Apple Distribution certificate. Run by testflight.sh; safe to run again (it reuses
+// the bundle ids (the app's, its Live Activity's and its notification extension's) and an App
+// Store profile for each, made with the team's Apple Distribution certificate. The app needs
+// iCloud and Push Notifications, the notification extension iCloud (notes from a Mac through
+// iCloud): turned on here for an App ID that lacks them, but the iCloud container
+// (iCloud.dev.trek.Trek) can only be assigned on developer.apple.com (ios/docs/APP_STORE.md,
+// "iCloud"). Turning a capability on invalidates the App ID's profiles; a new one is made. Run by testflight.sh; safe to run again (it reuses
 // what's there). Prints "bundle id=profile name" lines for the export's provisioningProfiles.
 //   node ios/scripts/asc-profiles.mjs dev.trek.TrekMobile dev.trek.TrekMobile.Activity
 // Reads TREK_ASC_KEY_ID, TREK_ASC_ISSUER_ID and TREK_ASC_KEY_PATH (testflight.sh sets them). The
@@ -31,6 +35,7 @@ async function api(method, url, body) {
     headers: { Authorization: `Bearer ${token()}`, 'Content-Type': 'application/json' },
     body: body && JSON.stringify({ data: body }),
   });
+  if (r.status === 204) return {};
   const j = await r.json();
   if (j.errors) throw new Error(`${method} ${url}: ${j.errors.map((e) => e.detail || e.title).join('; ')}`);
   return j;
@@ -47,6 +52,10 @@ const certs = (await api('GET', '/v1/certificates?filter[certificateType]=DISTRI
 });
 if (!certs.length) throw new Error('No Apple Distribution certificate in this keychain that App Store Connect knows (ios/docs/APP_STORE.md, "Signing")');
 
+// What each App ID needs beyond the defaults.
+const ICLOUD = ['ICLOUD', [{ key: 'ICLOUD_VERSION', options: [{ key: 'XCODE_6', enabled: true }] }]];
+const needs = (id) => id.endsWith('.Activity') ? [] : id.endsWith('.Notify') ? [ICLOUD] : [ICLOUD, ['PUSH_NOTIFICATIONS']];
+
 const dir = path.join(os.homedir(), 'Library/Developer/Xcode/UserData/Provisioning Profiles');
 fs.mkdirSync(dir, { recursive: true });
 for (const id of bundles) {
@@ -55,7 +64,29 @@ for (const id of bundles) {
     type: 'bundleIds',
     attributes: { identifier: id, name: `Trek ${id.split('.').pop()}`, platform: 'IOS' },
   })).data;
+  const caps = new Set((await api('GET', `/v1/bundleIds/${bundle.id}/bundleIdCapabilities`)).data.map((c) => c.attributes.capabilityType));
+  for (const [type, settings] of needs(id)) {
+    if (caps.has(type)) continue;
+    await api('POST', '/v1/bundleIdCapabilities', {
+      type: 'bundleIdCapabilities',
+      attributes: { capabilityType: type, ...(settings && { settings }) },
+      relationships: { bundleId: { data: { type: 'bundleIds', id: bundle.id } } },
+    });
+    console.error(`asc-profiles: turned on ${type} for ${id}${type === 'ICLOUD' ? '; assign iCloud.dev.trek.Trek to it on developer.apple.com' : ''}`);
+  }
   const name = `Trek App Store ${id}`;
+  // What the profile must grant (its plist is readable inside the signed blob). One made before a
+  // capability was turned on can still be listed as active without it.
+  const grants = (p) => {
+    const text = Buffer.from(p.attributes.profileContent, 'base64').toString('latin1');
+    return needs(id).every(([type]) => type === 'ICLOUD'
+      ? text.includes('com.apple.developer.icloud-container-identifiers') && text.includes('iCloud.dev.trek.Trek')
+      : text.includes('aps-environment'));
+  };
+  // A profile that's invalid or lacks a capability can't be used, and its name would clash.
+  for (const p of (await api('GET', `/v1/profiles?filter[name]=${encodeURIComponent(name)}&limit=10`)).data) {
+    if (p.attributes.profileState !== 'ACTIVE' || !grants(p)) await api('DELETE', `/v1/profiles/${p.id}`);
+  }
   const existing = (await api('GET', `/v1/profiles?filter[name]=${encodeURIComponent(name)}&filter[profileState]=ACTIVE&include=certificates&limit=10`));
   let profile = existing.data.find((p) => p.relationships.certificates.data.some((c) => certs.some((d) => d.id === c.id)));
   profile ??= (await api('POST', '/v1/profiles', {
@@ -66,6 +97,11 @@ for (const id of bundles) {
       certificates: { data: certs.map((c) => ({ type: 'certificates', id: c.id })) },
     },
   })).data;
+  // An older one of the same name left installed would compete with it in the export.
+  for (const f of fs.readdirSync(dir).filter((f) => f.endsWith('.mobileprovision') && f !== `${profile.attributes.uuid}.mobileprovision`)) {
+    const text = fs.readFileSync(path.join(dir, f)).toString('latin1');
+    if (text.includes(`<string>${name}</string>`)) fs.rmSync(path.join(dir, f));
+  }
   fs.writeFileSync(path.join(dir, `${profile.attributes.uuid}.mobileprovision`), Buffer.from(profile.attributes.profileContent, 'base64'));
   console.log(`${id}=${name}`);
 }

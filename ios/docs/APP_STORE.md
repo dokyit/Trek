@@ -109,6 +109,8 @@ App Store Connect › App Privacy, matching the manifest:
   - User Content › Customer Support: app functionality; linked; not tracking.
   - Diagnostics › Other Diagnostic Data: app functionality; linked; not tracking. (App and iOS version and architecture in feedback, unless turned off.)
 - Messages, code and transcripts go from the device to the user's own computer, not to the developer, so they are not "collected".
+- Notifications through iCloud live in the user's own private iCloud database (Apple's, which
+  the developer can't read), so they are not "collected" either.
 
 ## Age rating answers
 
@@ -153,11 +155,35 @@ export asks for, so the export signs by hand:
   2026-12-07 and valid until 2027-12-07. Its private key is in the login keychain and in
   `~/.trek-signing/appstore-dist.p12` (password beside it, both mode 600), ready to be a CI secret.
   A second Mac or CI imports that `.p12`; it doesn't make another certificate.
-- **Profiles:** `scripts/asc-profiles.mjs` makes or reuses "Trek App Store <bundle id>" for the app
-  and its Live Activity, and installs them. `testflight.sh` runs it before every export.
-- **Archive:** unsigned, because signing would need a development profile, and Apple makes those
-  only for a team with a registered device. Neither target has entitlements to lose. The export
-  signs both bundles.
+- **Profiles:** `scripts/asc-profiles.mjs` makes or reuses "Trek App Store <bundle id>" for the app,
+  its Live Activity and its notification extension, and installs them (replacing one a capability
+  change invalidated). `testflight.sh` runs it before every export.
+- **Archive:** built unsigned, because signing in Xcode would need a development profile, and
+  Apple makes those only for a team with a registered device. `testflight.sh` then signs it ad
+  hoc with `ios/Trek.entitlements` (the app) and `ios/TrekNotify.entitlements` (the extension) so
+  the export, which re-signs every bundle for distribution, keeps those entitlements.
+
+## iCloud
+
+Notes from a Mac reach the phone through the user's own iCloud (`TrekCloud/CloudNotes.swift`,
+`crates/trek-app/src/icloud.rs`, `docs/PRIVACY.md`). Set up on 2026-12-07:
+
+- **Container** `iCloud.dev.trek.Trek` (developer.apple.com › Identifiers › iCloud Containers),
+  assigned to the App IDs `dev.trek.TrekMobile`, `dev.trek.TrekMobile.Notify` and the Mac's
+  `dev.trek.Trek`. The API can turn iCloud on for an App ID but can't assign a container: that's
+  Identifiers › the App ID › iCloud › Configure, on the web.
+- **Capabilities**: iCloud (CloudKit) on all three, Push Notifications on `dev.trek.TrekMobile`
+  and `dev.trek.Trek`.
+- **Schema** (CloudKit Console, deployed to Production): `ios/cloudkit/schema.ckdb`. A change goes
+  into Development first (Console, or `xcrun cktool import-schema`), then Deploy Schema Changes.
+  Production refuses a record of a type it doesn't have, so deploy before shipping a build that
+  writes one.
+- **Builds**: only one with `TrekCloudPush` = YES in its Info.plist touches CloudKit (CloudKit stops
+  an app that asks for a container it isn't entitled to); `testflight.sh` sets it. Simulator and
+  development builds leave it alone and Settings doesn't show the row.
+- **The Mac**: a Developer ID build embeds `script/lib/trek-developer-id.provisionprofile` and
+  signs with `script/lib/icloud.entitlements` (`script/lib/sign.sh`); `script/mac-profile.mjs`
+  makes the profile again.
 
 When the certificate expires, make a new one (CSR to `POST /v1/certificates`, type
 `DISTRIBUTION`) and run the script: it makes new profiles for the new certificate.

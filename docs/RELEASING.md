@@ -532,6 +532,14 @@ of its own and sets `TREK_SIGN_IDENTITY` to it, and `release.sh` does the rest:
   timestamp and `script/lib/hardened-runtime.entitlements` (microphone for dictation, Apple events for
   computer use; the runtime refuses both without them). Only a Developer ID switches these on; Trek
   Local Signing builds are signed exactly as before.
+- The app itself (not its helpers) also gets iCloud, for phone notifications through the user's own
+  iCloud (`crates/trek-app/src/icloud.rs`): `sign.sh` copies `script/lib/trek-developer-id.provisionprofile`
+  into `Contents/embedded.provisionprofile` and signs with `script/lib/icloud.entitlements` instead,
+  but only when the identity's certificate is the profile's and the bundle id is `dev.trek.Trek`
+  (macOS refuses to start an app whose restricted entitlements no embedded profile grants).
+  The profile isn't secret and is committed; it expires with the Developer ID certificate (January
+  2028) and whenever the App ID's capabilities change: `node script/mac-profile.mjs` makes a new one
+  through the App Store Connect API key. `TREK_ICLOUD=0` signs without it.
 - `script/notarize.sh` sends the app (zipped) to Apple with `xcrun notarytool submit --wait`, staples
   the ticket to it with `xcrun stapler staple` before the archive is made (so the updater's archive
   carries it too), then does the same for the signed disk image. A rejection prints Apple's log

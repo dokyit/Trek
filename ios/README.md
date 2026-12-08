@@ -227,8 +227,10 @@ Trek/Views      Threads, Thread (transcript grouping, tool rows, request cards, 
 
 ## Not done yet
 
-QR scanning is wired (VisionKit) but only testable on a device. Push notifications, Live
-Activities, diff view and attachments are phase 2, as is enforcing the "Allow for session" step-up
+QR scanning is wired (VisionKit) but only testable on a device. Push notifications come from the
+Mac through the user's own iCloud in App Store builds (`TrekCloud/CloudNotes.swift`, the
+`TrekNotify` extension, `docs/APP_STORE.md` › "iCloud"), or through ntfy. Diff view and
+attachments are phase 2, as is enforcing the "Allow for session" step-up
 on the Mac (today the phone requires Face ID or the passcode before it sends it; the Mac takes the
 phone's word). Typed pairing pins only an 8-hex-character prefix of the fingerprint (see the
 limitation in `docs/MOBILE.md`); scanning pins the whole thing. See `docs/MOBILE.md`.
