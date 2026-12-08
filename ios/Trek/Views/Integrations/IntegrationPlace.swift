@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Bots and Connections as places of their own (an iPad's sidebar, Basecamp's rows on an
-/// iPhone), not only rows deep in Settings. Both run in Trek on a computer.
+/// Bots and Connections: Bots is a place of its own (an iPad's sidebar, Basecamp's row on an
+/// iPhone), and both are rows in Settings. Both run in Trek on a computer.
 enum IntegrationKind: String, CaseIterable, Identifiable, Hashable {
     case bots, connections
 
@@ -89,7 +89,9 @@ struct IntegrationPlace: View {
             .background(Trek.grouped)
             .navigationTitle(kind.title)
         } else {
-            IntegrationMissing(kind: kind, computers: computers)
+            PlaceMissing(title: kind.title, symbol: kind.symbol, about: kind.about, runs: "They run", computers: computers) {
+                link in link.needsUpdateLine(for: kind.title)
+            }
         }
     }
 
@@ -102,29 +104,36 @@ struct IntegrationPlace: View {
     }
 }
 
-/// No computer serves `kind`: why, in a sentence, and the one step that brings it.
-private struct IntegrationMissing: View {
-    var kind: IntegrationKind
+/// No computer serves a place (Bots, Connections, Study): why, in a sentence, and the one step
+/// that brings it.
+struct PlaceMissing: View {
+    var title: String
+    var symbol: String
+    var about: String
+    /// "They run" or "It runs", before "in Trek on your Mac or PC".
+    var runs: String
     var computers: [HostLink]
+    /// What a connected computer that doesn't serve it needs (an update, in words).
+    var needs: (HostLink) -> String
     @Environment(AppModel.self) private var model
     @State private var scanning = false
 
     var body: some View {
         ScrollView {
             VStack(spacing: 14) {
-                Image(systemName: kind.symbol)
+                Image(systemName: symbol)
                     .font(.system(size: 40, weight: .light))
                     .foregroundStyle(Trek.accent)
                     .padding(.top, 60)
                     .accessibilityHidden(true)
-                Text(kind.title)
+                Text(title)
                     .font(.ui(size: 24, weight: .semibold))
-                Text(kind.about)
+                Text(about)
                     .font(.ui(.subheadline))
                     .foregroundStyle(Trek.muted)
                     .multilineTextAlignment(.center)
                 if computers.isEmpty {
-                    Text("They run in Trek on your Mac or PC. Pair this \(ThisDevice.noun) with one to see and change them here.")
+                    Text("\(runs) in Trek on your Mac or PC. Pair this \(ThisDevice.noun) with one to use \(title) here.")
                         .font(.ui(.subheadline))
                         .multilineTextAlignment(.center)
                     Button {
@@ -147,7 +156,7 @@ private struct IntegrationMissing: View {
             .frame(maxWidth: .infinity)
         }
         .background(Trek.grouped)
-        .navigationTitle(kind.title)
+        .navigationTitle(title)
         .sheet(isPresented: $scanning) {
             ScannerSheet { link in
                 scanning = false
@@ -166,12 +175,12 @@ private struct IntegrationMissing: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(link.name).font(.ui(.subheadline).weight(.semibold))
                 if link.connection == .connected {
-                    Text(link.needsUpdateLine(for: kind.title))
+                    Text(needs(link))
                         .font(.ui(.footnote))
                         .foregroundStyle(Trek.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
-                    Text("Not connected. \(kind.title) show here once \(link.name) is back.")
+                    Text("Not connected. This fills in once \(link.name) is back.")
                         .font(.ui(.footnote))
                         .foregroundStyle(Trek.muted)
                         .fixedSize(horizontal: false, vertical: true)
@@ -185,21 +194,34 @@ private struct IntegrationMissing: View {
     }
 }
 
-/// Bots and Connections as rows that open their places: Basecamp's, on an iPhone, where the tab
-/// bar has no room for two more.
-struct IntegrationPlaceRows: View {
-    var open: (IntegrationKind) -> Void
-    @Environment(AppModel.self) private var model
+/// The places Basecamp opens on an iPhone, where the tab bar has no room for more: Bots and
+/// Study (Connections are in Settings).
+struct BasecampPlaceRows: View {
+    var open: (BasecampRoute) -> Void
+
+    private struct Place: Identifiable {
+        var title: String
+        var symbol: String
+        var hint: String
+        var route: BasecampRoute
+        var id: String { title }
+    }
+
+    private let places = [
+        Place(title: IntegrationKind.bots.title, symbol: IntegrationKind.bots.symbol, hint: IntegrationKind.bots.summary,
+              route: .integration(.bots)),
+        Place(title: StudySessions.title, symbol: StudySessions.symbol, hint: StudySessions.summary, route: .study),
+    ]
 
     var body: some View {
         HStack(spacing: 10) {
-            ForEach(IntegrationKind.allCases) { kind in
-                Button { open(kind) } label: {
+            ForEach(places) { place in
+                Button { open(place.route) } label: {
                     HStack(spacing: 8) {
-                        Image(systemName: kind.symbol)
+                        Image(systemName: place.symbol)
                             .font(.system(size: 14, weight: .medium))
                             .foregroundStyle(Trek.accent)
-                        Text(kind.title)
+                        Text(place.title)
                             .font(.ui(.subheadline).weight(.semibold))
                             .foregroundStyle(Trek.foreground)
                         Spacer(minLength: 0)
@@ -214,7 +236,7 @@ struct IntegrationPlaceRows: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.press)
-                .accessibilityHint(kind.summary)
+                .accessibilityHint(place.hint)
             }
         }
     }

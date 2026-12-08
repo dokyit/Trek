@@ -76,3 +76,37 @@ struct StudyTests {
         return nil
     }
 }
+
+/// The Study page's past sessions: threads in no project titled as the Mac titles a session.
+struct StudySessionTests {
+    private func thread(_ id: String, _ title: String, project: String? = nil, parent: String? = nil, at: Int64 = 0) -> ThreadSummary {
+        var t = ThreadSummary(id: id, title: title,
+                              project: project.map { ProjectRef(id: $0, name: $0.isEmpty || $0.hasSuffix(":") ? "No project" : "trek", hue: 0, monogram: "") },
+                              agent: AgentRef(key: "claude-code", name: "Claude Code"), model: nil, modelLabel: nil,
+                              runState: .idle, needs: nil, section: .settled, unseen: false, pinned: false, branch: nil, worktree: false,
+                              activity: nil, workingSince: nil, updatedAt: at, additions: 0, deletions: 0)
+        t.parentId = parent
+        return t
+    }
+
+    @Test func aSessionIsKnownByItsTitleInNoProject() {
+        #expect(StudySessions.session(thread("a", "Learn · Ratios and rates")) == .init(kind: "Learn", topic: "Ratios and rates"))
+        // "No project" as the Mac sends it: empty, qualified with the machine's prefix on the phone.
+        #expect(StudySessions.session(thread("b", "Quiz · Verbs", project: "mac-1:"))?.kind == "Quiz")
+        #expect(StudySessions.session(thread("c", "Research · Tides", project: ""))?.symbol == "graduationcap",
+                "a kind the phone can't start is still listed")
+        #expect(StudySessions.session(thread("d", "Solve · x² = 4"))?.symbol == StudyKind.solve.symbol)
+    }
+
+    @Test func otherThreadsAreNotSessions() {
+        #expect(StudySessions.session(thread("a", "Learn · Ratios", project: "mac-1:p-trek")) == nil, "a project's thread")
+        #expect(StudySessions.session(thread("b", "Learn · Ratios", parent: "a")) == nil, "a sub-agent's")
+        #expect(StudySessions.session(thread("c", "Learn the codebase")) == nil)
+        #expect(StudySessions.session(thread("d", "Migrate the schema")) == nil)
+    }
+
+    @Test func theLatestComesFirst() {
+        let list = StudySessions.of([thread("old", "Learn · A", at: 1), thread("x", "Fix it", at: 9), thread("new", "Quiz · B", at: 5)])
+        #expect(list.map(\.id) == ["new", "old"])
+    }
+}

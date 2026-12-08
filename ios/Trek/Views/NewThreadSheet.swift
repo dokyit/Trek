@@ -54,10 +54,12 @@ struct NewThreadSheet: View {
     @FocusState private var focused: Bool
 
     /// `project` and `prompt` start it filled in (`/new` sent from a thread: its project, and what
-    /// was typed after the command).
-    init(project: String? = nil, prompt: String = "", on machine: HostLink? = nil, opened: @escaping (String) -> Void) {
+    /// was typed after the command); `study` starts it as a session of that kind (the Study page).
+    init(project: String? = nil, prompt: String = "", on machine: HostLink? = nil, study: StudyKind? = nil,
+         opened: @escaping (String) -> Void) {
         self.opened = opened
         _machine = State(initialValue: machine)
+        _study = State(initialValue: study)
         _projectID = State(initialValue: project.flatMap { $0.isEmpty ? nil : $0 })
         _text = State(initialValue: prompt)
     }

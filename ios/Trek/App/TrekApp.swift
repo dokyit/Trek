@@ -46,6 +46,11 @@ struct TrekApp: App {
                     #endif
                     #if DEBUG
                     Launch.applyWindow()
+                    // Notification taps in the simulator (`-TrekAskNotifications YES`): a debug
+                    // build has no iCloud, so nothing else asks, and `simctl push` shows nothing.
+                    if UserDefaults.standard.bool(forKey: "TrekAskNotifications") {
+                        _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+                    }
                     #endif
                     model.boot(demo: Launch.demo)
                     Self.taps.attach { url in _ = model.openNotification(url) }
@@ -135,7 +140,8 @@ enum Launch {
     static var open: String? { UserDefaults.standard.string(forKey: "TrekOpen") }
     /// Seconds to wait before opening `open`, as if tapped once the app has settled (to measure).
     static var openDelay: Double { UserDefaults.standard.double(forKey: "TrekOpenDelay") }
-    /// `basecamp`, `usage`, `notes`, `settings`, `appearance`, `feedback` or `search`.
+    /// `basecamp`, `usage`, `notes`, `study`, `bots`, `connections` (Settings), `settings`,
+    /// `appearance`, `feedback` or `search`.
     static var tab: String? { UserDefaults.standard.string(forKey: "TrekTab") }
     /// A note to open on the Notes tab.
     static var note: String? { UserDefaults.standard.string(forKey: "TrekNote") }
@@ -245,8 +251,9 @@ struct DebugCanvas: ViewModifier {
 
 enum MainTab: Hashable {
     case threads, basecamp, notes, settings, search
-    /// The computer's Bots and Connections (`IntegrationPlace`).
-    case bots, connections
+    /// The computer's Bots (`IntegrationPlace`) and Study (`StudyPlace`); Connections are in
+    /// Settings.
+    case bots, study
 }
 
 struct RootView: View {
@@ -418,7 +425,7 @@ struct MainView: View {
     var body: some View {
         Group {
             // An iPad (or a wide window of one): one sidebar, as the Mac has, holding the threads
-            // and the way to Basecamp, Notes, Bots, Connections, Search and Settings; what's picked fills the rest.
+            // and the way to Basecamp, Notes, Study, Bots, Search and Settings; what's picked fills the rest.
             // No tab bar there: tabs and a sidebar of tabs beside the list's own sidebar made two
             // columns of navigation and four sidebar buttons.
             if sizeClass == .regular {
@@ -442,8 +449,10 @@ struct MainView: View {
             case "notes": tab = .notes
             case "bots": tab = sizeClass == .regular ? .bots : .basecamp
                 if sizeClass != .regular { basecampPath = [.integration(.bots)] }
-            case "connections": tab = sizeClass == .regular ? .connections : .basecamp
-                if sizeClass != .regular { basecampPath = [.integration(.connections)] }
+            case "study": tab = sizeClass == .regular ? .study : .basecamp
+                if sizeClass != .regular { basecampPath = [.study] }
+            // In Settings, under "Bots and connections".
+            case "connections": tab = .settings
             case "settings", "appearance", "feedback": tab = .settings
             case "search": tab = .search
             default: break
@@ -515,7 +524,12 @@ struct MainView: View {
         case .settings: SettingsView()
         case .search: SearchView(path: $searchPath)
         case .bots: NavigationStack { IntegrationPlace(kind: .bots) }
-        case .connections: NavigationStack { IntegrationPlace(kind: .connections) }
+        case .study: NavigationStack {
+            StudyPlace { tid in
+                tab = .threads
+                path = [tid]
+            }
+        }
         case .threads: EmptyView()
         }
     }
@@ -530,7 +544,7 @@ extension MainView {
         case .notes: !notesPath.isEmpty
         // A thread opened from a result: without this the pill stayed under its composer.
         case .search: !searchPath.isEmpty
-        case .settings, .bots, .connections: false
+        case .settings, .bots, .study: false
         }
     }
 

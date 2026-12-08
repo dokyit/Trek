@@ -1419,8 +1419,8 @@ private struct MachineFilterBar: View {
     }
 }
 
-/// The places above an iPad sidebar's threads, as the Mac's sidebar has them: Basecamp, Notes and
-/// Search, each opening beside the list. The one open wears the picked row's ground.
+/// The places above an iPad sidebar's threads, as the Mac's sidebar has them: Basecamp (⌘1), Notes
+/// (⌘2), Study (⌘3), Bots (⌘4) and Search (⌘F), each opening beside the list. The one open wears the picked row's ground.
 private struct PlaceRows: View {
     var current: MainTab
     /// Basecamp is a computer's: there with one paired.
@@ -1438,10 +1438,10 @@ private struct PlaceRows: View {
             row(.notes, "Notes", "note.text")
                 .keyboardShortcut("2", modifiers: .command)
             // A computer's, as on the Mac's sidebar; with none serving them, their pages say how
-            // to get them (pair one, or update Trek on it).
-            row(.bots, IntegrationKind.bots.title, IntegrationKind.bots.symbol)
+            // to get them (pair one, or update Trek on it). Connections are in Settings.
+            row(.study, StudySessions.title, StudySessions.symbol)
                 .keyboardShortcut("3", modifiers: .command)
-            row(.connections, IntegrationKind.connections.title, IntegrationKind.connections.symbol)
+            row(.bots, IntegrationKind.bots.title, IntegrationKind.bots.symbol)
                 .keyboardShortcut("4", modifiers: .command)
             row(.search, "Search", "magnifyingglass")
                 .keyboardShortcut("f", modifiers: .command)
