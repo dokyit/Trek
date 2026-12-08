@@ -85,7 +85,7 @@ struct CloudNotesTests {
         }
     }
 
-    /// The Mac can't see this app's subscription, so the phone says it's here with a record the
+    /// The phone says it's here, and what it is, with a record the
     /// Mac reads by name: an ack-type record (deployed schema), never taken for a note's ack.
     @Test func thePhoneSaysItsHereWithARecordTheMacReadsByName() {
         let here = CloudNotes.here("iPhone · iOS 27.2 · user _abc")

@@ -16,8 +16,8 @@ nonisolated enum CloudNotes {
     static let ackType = "TrekAck"
     static let subscriptionID = "trek-notes"
     /// The phone's "here" record (a `TrekAck`, so the deployed schema has it): what tells the Mac
-    /// a phone listens. CloudKit shows an app only the subscriptions that app saved, so the Mac
-    /// can't see the phone's subscription itself (icloud.rs, `PHONE_RECORD`).
+    /// a phone listens, with what the phone says of itself (icloud.rs, `PHONE_RECORD`), beside the
+    /// subscription, which the Mac can see as well.
     static let phoneRecord = "phone"
     static let category = "TREK_NOTE"
 

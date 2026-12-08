@@ -36,8 +36,9 @@ pub const ACK_TYPE: &str = "TrekAck";
 pub const SUBSCRIPTION: &str = "trek-notes";
 /// The phone's "here" record (a `TrekAck`, in the notes zone), written by Trek on iPhone each
 /// time it turns iCloud notifications on, with what it knows of itself in `note`. It's what tells
-/// the Mac a phone listens: CloudKit shows an app only the subscriptions that app saved, so the
-/// Mac (another app) never sees the phone's.
+/// the Mac a phone listens, beside the phone's subscription itself (which the Mac can see too).
+/// Neither existed on the first TestFlight build: Production refused the subscription, and the
+/// phone said "On" anyway (ios/docs/APP_STORE.md, "iCloud").
 pub const PHONE_RECORD: &str = "phone";
 /// APNs takes a collapse id of at most 64 bytes, and refuses a push with a longer one.
 const COLLAPSE_MAX: usize = 64;
@@ -526,7 +527,7 @@ mod ck {
             Ok(_) => return Status::NoAccount,
             Err(_) => return Status::Unknown,
         }
-        // The phone's "here" record; a phone's subscription only if this Mac can see it at all.
+        // The phone's "here" record, or else its subscription.
         let here = match fetch_note(super::PHONE_RECORD).await {
             Ok(n) => n.is_some(),
             Err(e) if e.signed_out() => return Status::NoAccount,
