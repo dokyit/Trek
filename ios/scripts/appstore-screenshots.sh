@@ -28,8 +28,8 @@ print(best[1] if best else "")' "$1"
 shoot() { # <device dir> <udid> <file> <headline> <line> <dot 0|1> [launch args…]
   dir="$1"; sim="$2"; file="$3"; headline="$4"; line="$5"; dot="$6"; shift 6
   mkdir -p "$RAW/$dir"
-  SIM="$sim" BUILD="$build" TAP="${TAP:-}" WAIT="${WAIT:-6}" ./shoot.sh "$RAW/$dir/$file" "$@"
-  build=0 TAP= # sh keeps a variable set before a function call, so clear it for the next shot
+  SIM="$sim" BUILD="$build" TAP="${TAP:-}" SWIPE="${SWIPE:-}" WAIT="${WAIT:-6}" ./shoot.sh "$RAW/$dir/$file" "$@"
+  build=0 TAP= SWIPE= # sh keeps a variable set before a function call, so clear it for the next shot
   case "$dir" in iphone-6.9) size="1320 2868" ;; *) size="2064 2752" ;; esac
   # shellcheck disable=SC2086 # size is two arguments
   "$CAPTION" "$RAW/$dir/$file" "$ROOT/$dir/$file" $size "$headline" "$line" "$dot" >/dev/null
@@ -53,7 +53,7 @@ D=iphone-6.9
 shoot $D "$PHONE" 01-inbox.png "Every agent, one inbox" "Threads from Trek on your Mac, with what needs you on top." 0 -TrekAppearance light
 shoot $D "$PHONE" 02-approval.png "Allow it, or don’t" "A command waits on you. Answer it from wherever you are." 1 -TrekAppearance light -TrekOpen t-flaky -TrekExpand YES
 TAP=Postgres shoot $D "$PHONE" 03-question.png "Answer the question" "Pick an option and the agent carries on." 1 -TrekAppearance light -TrekOpen t-ratelimit -TrekExpand YES
-shoot $D "$PHONE" 04-plan.png "Approve the plan" "Read it first, then start it or send it back." 1 -TrekAppearance light -TrekOpen t-settings -TrekExpand YES
+SWIPE="200 420 200 470" shoot $D "$PHONE" 04-plan.png "Approve the plan" "Read it first, then start it or send it back." 1 -TrekAppearance light -TrekOpen t-settings -TrekExpand YES
 shoot $D "$PHONE" 05-sub-agents.png "Watch it work" "Each step and sub-agent, live from your Mac." 0 -TrekAppearance light -TrekOpen t-inbox
 shoot $D "$PHONE" 06-basecamp.png "Today, at a glance" "What needs you, what’s done, what it cost." 0 -TrekAppearance light -TrekTab basecamp
 check $D 1320 2868
