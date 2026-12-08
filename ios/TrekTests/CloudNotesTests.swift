@@ -75,7 +75,7 @@ struct CloudNotesTests {
         let rust = try String(contentsOf: Self.root.appending(path: "crates/trek-app/src/icloud.rs"), encoding: .utf8)
         for (name, value) in [("CONTAINER", CloudNotes.container), ("ZONE", CloudNotes.zoneName),
                               ("NOTE_TYPE", CloudNotes.noteType), ("ACK_TYPE", CloudNotes.ackType),
-                              ("SUBSCRIPTION", CloudNotes.subscriptionID)] {
+                              ("SUBSCRIPTION", CloudNotes.subscriptionID), ("PHONE_RECORD", CloudNotes.phoneRecord)] {
             #expect(rust.contains("pub const \(name): &str = \"\(value)\";"), "\(name) differs from the Mac's")
         }
         #expect(rust.contains("format!(\"ack-{name}\")"))
@@ -83,6 +83,35 @@ struct CloudNotesTests {
         for field in ["\"kind\"", "\"summary\"", "\"thread\"", "\"host\"", "\"collapse\"", "\"heading\"", "\"body\""] {
             #expect(rust.contains(field), "\(field) isn't written by the Mac")
         }
+    }
+
+    /// The Mac can't see this app's subscription, so the phone says it's here with a record the
+    /// Mac reads by name: an ack-type record (deployed schema), never taken for a note's ack.
+    @Test func thePhoneSaysItsHereWithARecordTheMacReadsByName() {
+        let here = CloudNotes.here("iPhone · iOS 27.2 · user _abc")
+        #expect(here.recordType == CloudNotes.ackType)
+        #expect(here.recordID.recordName == "phone")
+        #expect(here.recordID.zoneID == CloudNotes.zone)
+        #expect(here["note"] as? String == "iPhone · iOS 27.2 · user _abc")
+        #expect(!here.recordID.recordName.hasPrefix("ack-"))
+    }
+
+    /// Production takes only a subscription whose kind was saved in Development and deployed: the
+    /// program that saves it there must make the same one the phone saves.
+    @Test func theDevelopmentSaveMakesThePhonesSubscription() throws {
+        let dev = try String(contentsOf: Self.root.appending(path: "ios/cloudkit/save-in-development.swift"), encoding: .utf8)
+        let sub = CloudNotes.subscription()
+        let info = try #require(sub.notificationInfo)
+        for piece in ["recordType: \"\(sub.recordType ?? "")\"", "subscriptionID: \"\(sub.subscriptionID)\"",
+                      "zoneName: \"\(CloudNotes.zoneName)\"", "i.title = \"\(info.title ?? "")\"",
+                      "i.alertLocalizationKey = \"\(info.alertLocalizationKey ?? "")\"",
+                      "i.alertLocalizationArgs = [\"summary\"]", "i.soundName = \"\(info.soundName ?? "")\"",
+                      "i.shouldSendMutableContent = true", "i.category = \"\(info.category ?? "")\"",
+                      "i.desiredKeys = [\"thread\", \"host\", \"kind\"]", "i.collapseIDKey = \"\(info.collapseIDKey ?? "")\"",
+                      "options: [.firesOnRecordCreation]"] {
+            #expect(dev.contains(piece), "save-in-development.swift lacks \(piece)")
+        }
+        #expect(sub.querySubscriptionOptions == [.firesOnRecordCreation])
     }
 
     @Test func aDevelopmentBuildLeavesICloudAlone() {

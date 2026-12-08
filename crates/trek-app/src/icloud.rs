@@ -32,8 +32,15 @@ pub const CONTAINER: &str = "iCloud.dev.trek.Trek";
 pub const ZONE: &str = "TrekNotes";
 pub const NOTE_TYPE: &str = "TrekNote";
 pub const ACK_TYPE: &str = "TrekAck";
-/// The phone's subscription: the Mac looks for it to know a phone listens.
+/// The phone's subscription on the zone.
 pub const SUBSCRIPTION: &str = "trek-notes";
+/// The phone's "here" record (a `TrekAck`, in the notes zone), written by Trek on iPhone each
+/// time it turns iCloud notifications on, with what it knows of itself in `note`. It's what tells
+/// the Mac a phone listens: CloudKit shows an app only the subscriptions that app saved, so the
+/// Mac (another app) never sees the phone's.
+pub const PHONE_RECORD: &str = "phone";
+/// APNs takes a collapse id of at most 64 bytes, and refuses a push with a longer one.
+const COLLAPSE_MAX: usize = 64;
 
 /// Deliveries the phone acknowledged in a row before ntfy stops getting every note too.
 pub const PROVEN_AFTER: u32 = 3;
@@ -118,14 +125,24 @@ impl CloudNote {
             summary: note.plain.clone(),
             thread: thread.map(str::to_string),
             host: host.to_string(),
-            collapse: match thread {
+            collapse: collapse_id(match thread {
                 Some(t) => format!("{host}:{t}"),
                 None => host.to_string(),
-            },
+            }),
             heading: names.then(|| note.title.clone()),
             body: names.then(|| note.message.clone()),
         }
     }
+}
+
+/// `id` as APNs takes it: as it is when short enough, else a hash of it (still one per thread).
+fn collapse_id(id: String) -> String {
+    if id.len() <= COLLAPSE_MAX {
+        return id;
+    }
+    use sha2::{Digest, Sha256};
+    let hash = Sha256::digest(id.as_bytes());
+    hash.iter().take(16).map(|b| format!("{b:02x}")).collect()
 }
 
 /// What the Mac remembers of the notes it sent through iCloud: how many acks in a row, and the
@@ -252,6 +269,33 @@ pub async fn refresh() -> Status {
     let s = ck::check().await;
     set_status(s);
     s
+}
+
+/// What iCloud says about this Mac and the phone, for comparing with the phone's own
+/// (Settings › Through iCloud, held down): this Mac's iCloud user, the phone's "here" record and
+/// whether the phone's subscription can be seen. Same user on both, or no note can arrive.
+pub async fn whoami() -> String {
+    let status = refresh().await;
+    let user = ck::user_record()
+        .await
+        .unwrap_or_else(|e| format!("unknown ({})", e.message));
+    let phone = match ck::fetch_note(PHONE_RECORD).await {
+        Ok(Some(n)) => n,
+        Ok(None) => "none".into(),
+        Err(e) => format!("unknown ({})", e.message),
+    };
+    let sub = match ck::subscription_seen().await {
+        Ok(b) => b.to_string(),
+        Err(e) => format!("unknown ({})", e.message),
+    };
+    let pending = ledger()
+        .lock()
+        .map(|l| (l.acked, l.pending.len()))
+        .unwrap_or_default();
+    format!(
+        "status {status:?}; user {user}; container {CONTAINER} (Production); phone {phone}; phone's subscription seen {sub}; acked {} in a row, {} waiting",
+        pending.0, pending.1
+    )
 }
 
 /// Settle every note waiting for an ack: the acknowledged ones count and go, with their acks;
@@ -482,16 +526,34 @@ mod ck {
             Ok(_) => return Status::NoAccount,
             Err(_) => return Status::Unknown,
         }
+        // The phone's "here" record; a phone's subscription only if this Mac can see it at all.
+        let here = match fetch_note(super::PHONE_RECORD).await {
+            Ok(n) => n.is_some(),
+            Err(e) if e.signed_out() => return Status::NoAccount,
+            Err(e) => {
+                tracing::info!("icloud: couldn't ask for the phone: {}", e.message);
+                return Status::Unknown;
+            }
+        };
+        if here || subscription_seen().await.unwrap_or(false) {
+            Status::Ready
+        } else {
+            Status::NoPhone
+        }
+    }
+
+    /// Whether the phone's subscription is to be seen from here.
+    pub async fn subscription_seen() -> Result<bool, Fail> {
+        if !entitled() {
+            return Ok(false);
+        }
         let rx = {
-            let (send, rx) = answer::<Result<(), Fail>>();
+            let (send, rx) = answer::<Result<bool, Fail>>();
             let block = RcBlock::new(move |s: *mut CKSubscription, e: *mut NSError| {
                 send(match unsafe { e.as_ref() } {
+                    Some(e) if e.code() == 11 || e.code() == 26 || e.code() == 28 => Ok(false),
                     Some(e) => Err(fail(e)),
-                    None if s.is_null() => Err(Fail {
-                        code: 11,
-                        message: String::new(),
-                    }),
-                    None => Ok(()),
+                    None => Ok(!s.is_null()),
                 })
             });
             unsafe {
@@ -502,18 +564,70 @@ mod ck {
             };
             rx
         };
-        match wait(rx).await {
-            Ok(()) => Status::Ready,
-            Err(e) if e.missing() => Status::NoPhone,
-            Err(e) if e.signed_out() => Status::NoAccount,
-            Err(e) => {
-                tracing::info!(
-                    "icloud: couldn't ask for the phone's subscription: {}",
-                    e.message
-                );
-                Status::Unknown
-            }
+        wait(rx).await
+    }
+
+    /// This Mac's iCloud user, as CloudKit names it in this container (`_` and 32 hex digits).
+    pub async fn user_record() -> Result<String, Fail> {
+        if !entitled() {
+            return Err(Fail {
+                code: -1,
+                message: "this build of Trek can't use iCloud".into(),
+            });
         }
+        let rx = {
+            let (send, rx) = answer::<Result<String, Fail>>();
+            let block = RcBlock::new(move |id: *mut CKRecordID, e: *mut NSError| {
+                send(match (unsafe { e.as_ref() }, unsafe { id.as_ref() }) {
+                    (Some(e), _) => Err(fail(e)),
+                    (None, Some(id)) => Ok(unsafe { id.recordName() }.to_string()),
+                    (None, None) => Err(Fail {
+                        code: -1,
+                        message: "no user".into(),
+                    }),
+                })
+            });
+            unsafe {
+                CKContainer::containerWithIdentifier(&NSString::from_str(CONTAINER))
+                    .fetchUserRecordIDWithCompletionHandler(&block)
+            };
+            rx
+        };
+        wait(rx).await
+    }
+
+    /// The `note` field of the record `name` in the zone (empty when it has none), or None when
+    /// there's no such record (or no zone yet).
+    pub async fn fetch_note(name: &str) -> Result<Option<String>, Fail> {
+        if !entitled() {
+            return Ok(None);
+        }
+        let rx = {
+            let (send, rx) = answer::<Result<Option<String>, Fail>>();
+            let block = RcBlock::new(move |r: *mut CKRecord, e: *mut NSError| {
+                send(match (unsafe { e.as_ref() }, unsafe { r.as_ref() }) {
+                    (Some(e), _) if e.code() == 11 || e.code() == 26 || e.code() == 28 => Ok(None),
+                    (Some(e), _) => Err(fail(e)),
+                    (None, None) => Ok(None),
+                    (None, Some(r)) => {
+                        let v = unsafe { r.objectForKey(&NSString::from_str("note")) };
+                        let text = v
+                            .as_deref()
+                            .and_then(|v| {
+                                let any: &objc2::runtime::AnyObject = v.as_ref();
+                                any.downcast_ref::<NSString>().map(|s| s.to_string())
+                            })
+                            .unwrap_or_default();
+                        Ok(Some(text))
+                    }
+                })
+            });
+            unsafe {
+                database().fetchRecordWithID_completionHandler(&record_id(ZONE, name), &block)
+            };
+            rx
+        };
+        wait(rx).await
     }
 
     fn set(record: &CKRecord, key: &str, value: &str) {
@@ -600,27 +714,7 @@ mod ck {
     }
 
     pub async fn ack_exists(name: &str) -> Result<bool, Fail> {
-        if !entitled() {
-            return Ok(false);
-        }
-        let rx = {
-            let (send, rx) = answer::<Result<bool, Fail>>();
-            let block = RcBlock::new(move |r: *mut CKRecord, e: *mut NSError| {
-                send(match unsafe { e.as_ref() } {
-                    Some(e) if e.code() == 11 || e.code() == 26 => Ok(false),
-                    Some(e) => Err(fail(e)),
-                    None => Ok(!r.is_null()),
-                })
-            });
-            unsafe {
-                database().fetchRecordWithID_completionHandler(
-                    &record_id(ZONE, &super::ack_name(name)),
-                    &block,
-                )
-            };
-            rx
-        };
-        wait(rx).await
+        Ok(fetch_note(&super::ack_name(name)).await?.is_some())
     }
 
     /// Delete a record of the zone; one that's gone already is fine.
@@ -666,6 +760,18 @@ mod ck {
         Ok(false)
     }
     pub async fn delete(_: &str) {}
+    pub async fn fetch_note(_: &str) -> Result<Option<String>, Fail> {
+        Ok(None)
+    }
+    pub async fn subscription_seen() -> Result<bool, Fail> {
+        Ok(false)
+    }
+    pub async fn user_record() -> Result<String, Fail> {
+        Err(Fail {
+            code: -1,
+            message: "iCloud is for Macs".into(),
+        })
+    }
 }
 
 #[cfg(test)]
@@ -703,6 +809,19 @@ mod tests {
         assert_eq!(
             n.body.as_deref(),
             Some("Needs your approval: Rotate the key")
+        );
+    }
+
+    #[test]
+    fn a_collapse_id_stays_within_apnss_64_bytes() {
+        assert_eq!(collapse_id("m1:t1".into()), "m1:t1");
+        let long = format!("{}:{}", "h".repeat(24), "t".repeat(60));
+        let id = collapse_id(long.clone());
+        assert!(id.len() <= COLLAPSE_MAX);
+        assert_eq!(
+            id,
+            collapse_id(long),
+            "the same thread collapses with itself"
         );
     }
 
