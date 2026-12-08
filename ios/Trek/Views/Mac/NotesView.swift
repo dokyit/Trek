@@ -7,6 +7,9 @@ import UIKit
 struct NotesView: View {
     @Environment(AppModel.self) private var model
     @Binding var path: [String]
+    /// In an iPad's detail column, beside the app's sidebar: the list pushes its note, as on an
+    /// iPhone, rather than a second sidebar of notes.
+    var stacked = false
     @State private var query = ""
     /// Notes made here this visit: left empty, they go again.
     @State private var made: Set<String> = []
@@ -24,13 +27,17 @@ struct NotesView: View {
     /// machine even if the picked machine changes meanwhile.
     private func qid(_ note: NoteSummary) -> String { link?.qualified(note.id) ?? note.id }
 
-    /// Regular width (an iPad): the notes in a sidebar and the open one beside them.
+    /// Regular width (an iPad): the notes in a sidebar and the open one beside them, unless
+    /// `stacked`.
     @Environment(\.horizontalSizeClass) private var sizeClass
+    private var splitting: Bool { sizeClass == .regular && !stacked }
 
     var body: some View {
         layout
             // The open note deleted (from its row, or an empty new one that went): its editor closes.
-            .onChange(of: link?.notesDeleted) { _, deleted in
+            .onChange(of: link?.notesDeleted, initial: true) { _, deleted in
+                // Initially too: on an iPad, leaving Notes for another place takes this view away
+                // while an empty new note goes, and its id stayed in the path for the return.
                 guard let open = path.first, let link, let deleted,
                       deleted.contains(where: { link.qualified($0) == open }) else { return }
                 path = []
@@ -39,7 +46,7 @@ struct NotesView: View {
 
     @ViewBuilder
     private var layout: some View {
-        if sizeClass == .regular {
+        if splitting {
             NavigationSplitView {
                 notes(picking: true)
                     .navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 460)
@@ -97,6 +104,8 @@ struct NotesView: View {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .fadesUnderBottomBars()
+            // Beside an iPad's sidebar, a column a page wide, not rows across the whole pane.
+            .readableMargins()
             .background(RidgeBackdrop(height: 300, surface: .pane))
             .overlay {
                 if shown.isEmpty {
@@ -147,7 +156,7 @@ struct NotesView: View {
         model.createNote("", on: link) { note in
             let qid = qid(NoteSummary(id: note.id, title: note.title, preview: "", modified: note.modified))
             made.insert(qid)
-            if sizeClass == .regular { path = [qid] } else { path.append(qid) }
+            if splitting { path = [qid] } else { path.append(qid) }
         }
     }
 }

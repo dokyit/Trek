@@ -5,9 +5,9 @@ approvals, questions and plans, steer or queue follow-ups, stop a turn and start
 the agents keep running on your Mac. Design and wire protocol: [`docs/MOBILE.md`](../docs/MOBILE.md).
 
 SwiftUI, iOS 26 (Liquid Glass), bundle id `dev.trek.TrekMobile`, no third-party dependencies.
-iPhone and iPad: in regular width (an iPad) Threads and Notes are a sidebar with the open thread or
-note beside it, and the tabs sit at the top; compact width (an iPhone, or a narrow iPad window) is
-the list and a pushed screen. App Store readiness, review notes and metadata:
+iPhone and iPad: in regular width (an iPad) one sidebar, as on the Mac, holds the threads with
+Basecamp, Notes, Search and Settings, and what's picked opens beside it; compact width (an iPhone,
+or a narrow iPad window) is the tabs, the list and a pushed screen. App Store readiness, review notes and metadata:
 [`docs/APP_STORE.md`](docs/APP_STORE.md).
 
 ## Build and run
@@ -119,6 +119,7 @@ its files, one ticked viewed; `t-limit`: Continue on Work; `t-worktree`: the Com
 approval's Always allow; `-TrekTab settings -TrekSheet rules`: the permission rules), `-TrekDemoRelease newer` (the update card),
 `-TrekDemoOffline demo-pc` (debug builds: that machine can't be reached, its banner over the threads),
 `-TrekDemoConnection identity|refused|connecting|local-network|offline` (debug builds: the demo Mac's own banner),
+`-TrekCanvas 1376x1032` (debug builds: an iPad laid out on its side, scaled to fit; the simulator can't be turned from a script), `-TrekNarrow YES` (debug builds: the window in compact width, as a narrow Split View), `-TrekSidebar hidden` (debug builds: an iPad's sidebar starts hidden),
 `-TrekDemoNoAnswer <thread id>` (debug builds, with `-TrekOpen` of the same thread: the demo Mac doesn't send that
 thread's transcript the first time it's asked, so after the 20 s a reply may take the thread says "Couldn't load
 this thread"; Try again gets it),

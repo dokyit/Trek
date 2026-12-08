@@ -27,12 +27,14 @@ The build itself: `ios/scripts/testflight.sh` (README, "For the App Store").
 Regular width (an iPad, full screen or a wide window) is laid out for the iPad, not a stretched
 phone:
 
-- The tabs sit at the top and turn into a sidebar in a wide enough window (`.sidebarAdaptable`).
-- Threads and Notes are a list in a sidebar with the open thread or note beside it
-  (`NavigationSplitView`). A thread that opens another (a sub-agent, the thread it was forked
-  from) is pushed over it in the same column. With nothing open, the column says what waits and
-  offers New thread. The sidebar has a compose button (⌘N) in place of the iPhone's "New thread"
-  pill.
+- One sidebar, as the Mac app has: no tab bar. At its top, Basecamp (⌘1), Notes (⌘2) and Search
+  (⌘F) open beside it, then the threads (Needs you, Pinned, Active, projects). Its bar holds the
+  one sidebar toggle, New thread (⌘N) and the filter menu (grouping, machine, project); its foot
+  holds Settings (⌘,, a sheet over what's open) and Usage (a popover), as the Mac's footer does.
+- What's picked fills the rest (`NavigationSplitView`, side by side in both orientations): a thread
+  (one it opens, a sub-agent or a fork, is pushed over it in the same column), Basecamp, Notes
+  (its list, pushing the note) or Search. At launch with nothing asked for, Basecamp; the sidebar
+  can't be hidden with nothing open beside it.
 - The transcript and composer keep to a readable width (`Trek.readableWidth`, 760 pt), and
   Settings, Basecamp and Search to a centred column (`readableMargins`).
 - Compact width (an iPad app narrowed in Split View or Stage Manager) is the iPhone layout, picked
