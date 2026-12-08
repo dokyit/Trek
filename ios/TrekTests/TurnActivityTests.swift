@@ -122,9 +122,9 @@ struct TurnActivityPickTests {
 
     @Test func anOlderMacsLineLosesItsFoldersAndCd() throws {
         let state = try #require(pick([thread("a", .working, since: nowMs,
-            activity: #"cd "/Users/tobias/Library/Application Support/dev.trek.Trek/worktrees/Trek/x" && cargo test"#)]))
+            activity: #"cd "/Users/me/Library/Application Support/dev.trek.Trek/worktrees/Trek/x" && cargo test"#)]))
         #expect(state.line == "cargo test")
-        #expect(StepWords.tidy("Edit /Users/tobias/Developer/Trek/ios/Trek/Phone/PhoneHost.swift") == "Edit PhoneHost.swift")
+        #expect(StepWords.tidy("Edit /Users/me/Developer/Trek/ios/Trek/Phone/PhoneHost.swift") == "Edit PhoneHost.swift")
         #expect(StepWords.tidy("Read ~/notes/today.md and src/a.rs") == "Read today.md and src/a.rs")
         #expect(StepWords.tidy("Fetch https://docs.rs/serde/latest") == "Fetch https://docs.rs/serde/latest", "a link stays whole")
         #expect(StepWords.tidy("Run cd /tmp && rm x?") == "Run rm x?")

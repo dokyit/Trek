@@ -97,10 +97,7 @@ pub fn step(title: &str, detail: &str) -> String {
             match files.as_slice() {
                 [] => format!("{verb} files"),
                 [one] => format!("{verb} {one}"),
-                [one, rest @ ..] => format!(
-                    "{verb} {one} and {} more",
-                    rest.len()
-                ),
+                [one, rest @ ..] => format!("{verb} {one} and {} more", rest.len()),
             }
         }
         ToolKind::Command => command(detail),
@@ -155,13 +152,19 @@ pub fn command(line: &str) -> String {
                 _ => String::new(),
             }
         }
-        "xcodebuild" if has("test") || has("test-without-building") => {
-            if ios() { "Running the iOS tests" } else { "Running the Xcode tests" }.to_string()
+        "xcodebuild" if has("test") || has("test-without-building") => if ios() {
+            "Running the iOS tests"
+        } else {
+            "Running the Xcode tests"
         }
+        .to_string(),
         "xcodebuild" if has("archive") => "Archiving the app".to_string(),
-        "xcodebuild" => {
-            if ios() { "Building the iOS app" } else { "Building in Xcode" }.to_string()
+        "xcodebuild" => if ios() {
+            "Building the iOS app"
+        } else {
+            "Building in Xcode"
         }
+        .to_string(),
         "swift" if sub == "test" => "Running the Swift tests".to_string(),
         "gh" => match (sub, third) {
             ("pr", "checks") if has("--watch") => "Waiting for CI".to_string(),
@@ -234,8 +237,19 @@ fn main_command(line: &str) -> Vec<String> {
     let noise = |w: &[String]| {
         matches!(
             w[0].as_str(),
-            "cd" | "export" | "source" | "." | "set" | "echo" | "printf" | "sleep" | "true"
-                | "unset" | "pushd" | "popd" | "mkdir" | "ulimit"
+            "cd" | "export"
+                | "source"
+                | "."
+                | "set"
+                | "echo"
+                | "printf"
+                | "sleep"
+                | "true"
+                | "unset"
+                | "pushd"
+                | "popd"
+                | "mkdir"
+                | "ulimit"
         )
     };
     links
@@ -250,7 +264,10 @@ fn main_command(line: &str) -> Vec<String> {
 fn words(segment: &str) -> Vec<String> {
     let all: Vec<String> = segment
         .split_whitespace()
-        .map(|w| w.trim_matches(|c| matches!(c, '"' | '\'' | '(' | ')')).to_string())
+        .map(|w| {
+            w.trim_matches(|c| matches!(c, '"' | '\'' | '(' | ')'))
+                .to_string()
+        })
         .filter(|w| !w.is_empty() && !w.starts_with("2>") && w != ">" && !w.starts_with(">"))
         .collect();
     let mut i = 0;
@@ -258,7 +275,10 @@ fn words(segment: &str) -> Vec<String> {
         let w = all[i].as_str();
         if w.contains('=') && !w.starts_with('-') {
             i += 1;
-        } else if matches!(w, "sudo" | "time" | "env" | "exec" | "command" | "nice" | "nohup" | "caffeinate") {
+        } else if matches!(
+            w,
+            "sudo" | "time" | "env" | "exec" | "command" | "nice" | "nohup" | "caffeinate"
+        ) {
             i += 1;
             while all.get(i).is_some_and(|w| w.starts_with('-')) {
                 i += 1;
@@ -309,41 +329,89 @@ mod tests {
 
     #[test]
     fn commands_read_as_what_they_do() {
-        let home = "cd \"/Users/tobias/Library/Application Support/dev.trek.Trek/worktrees/Trek/push-via-icloud-cloudkit\"";
-        assert_eq!(command(&format!("{home} && cargo test -p trek-remote 2>&1 | tail -30")), "Running the trek-remote tests");
+        let home = "cd \"/Users/me/Library/Application Support/dev.trek.Trek/worktrees/Trek/push-via-icloud-cloudkit\"";
+        assert_eq!(
+            command(&format!(
+                "{home} && cargo test -p trek-remote 2>&1 | tail -30"
+            )),
+            "Running the trek-remote tests"
+        );
         assert_eq!(command("cargo test --workspace"), "Running the Rust tests");
-        assert_eq!(command("CARGO_BUILD_JOBS=6 lockf -k -t 3000 /tmp/trek-cargo.lock cargo build -p trek-app"), "Building trek-app");
+        assert_eq!(
+            command(
+                "CARGO_BUILD_JOBS=6 lockf -k -t 3000 /tmp/trek-cargo.lock cargo build -p trek-app"
+            ),
+            "Building trek-app"
+        );
         assert_eq!(command("cargo clippy --all-targets"), "Checking");
         assert_eq!(
-            command("cd ios && xcodebuild test -scheme Trek -destination 'platform=iOS Simulator,name=iPhone 17'"),
+            command(
+                "cd ios && xcodebuild test -scheme Trek -destination 'platform=iOS Simulator,name=iPhone 17'"
+            ),
             "Running the iOS tests"
         );
-        assert_eq!(command("xcodebuild -scheme Trek -sdk iphoneos build"), "Building the iOS app");
-        assert_eq!(command("timeout 560 gh pr checks 201 --watch"), "Waiting for CI");
-        assert_eq!(command("gh pr create --title x --body y"), "Opening a pull request");
+        assert_eq!(
+            command("xcodebuild -scheme Trek -sdk iphoneos build"),
+            "Building the iOS app"
+        );
+        assert_eq!(
+            command("timeout 560 gh pr checks 201 --watch"),
+            "Waiting for CI"
+        );
+        assert_eq!(
+            command("gh pr create --title x --body y"),
+            "Opening a pull request"
+        );
         assert_eq!(command("git push -u origin trek/x"), "Pushing the branch");
-        assert_eq!(command("git status && git diff --stat"), "Reviewing changes");
+        assert_eq!(
+            command("git status && git diff --stat"),
+            "Reviewing changes"
+        );
         assert_eq!(command("npm test"), "Running tests");
-        assert_eq!(command("rg -n foo crates | head"), "Looking through the project");
-        assert_eq!(command("python3 /Users/tobias/scripts/stamp.py --dry"), "Running stamp.py");
-        assert_eq!(command("./bin/agent-cli status --json"), "Running agent-cli");
-        assert_eq!(command("/opt/homebrew/bin/ffmpeg -i a.mov b.mp4"), "Running ffmpeg");
+        assert_eq!(
+            command("rg -n foo crates | head"),
+            "Looking through the project"
+        );
+        assert_eq!(
+            command("python3 /Users/me/scripts/stamp.py --dry"),
+            "Running stamp.py"
+        );
+        assert_eq!(
+            command("./bin/agent-cli status --json"),
+            "Running agent-cli"
+        );
+        assert_eq!(
+            command("/opt/homebrew/bin/ffmpeg -i a.mov b.mp4"),
+            "Running ffmpeg"
+        );
         assert_eq!(command(""), "Running a command");
     }
 
     #[test]
     fn never_a_folder() {
         for line in [
-            "cd /Users/tobias/Developer/Trek && /Users/tobias/Developer/Trek/target/debug/trek --flag",
+            "cd /Users/me/Developer/Trek && /Users/me/Developer/Trek/target/debug/trek --flag",
             "cd ~/Library/x && ls",
-            "/Users/tobias/.cargo/bin/sccache --show-stats",
+            "/Users/me/.cargo/bin/sccache --show-stats",
         ] {
             let said = command(line);
-            assert!(!said.contains('/') && !said.contains('~'), "{line} → {said}");
+            assert!(
+                !said.contains('/') && !said.contains('~'),
+                "{line} → {said}"
+            );
         }
-        assert_eq!(step("Edit", "/Users/tobias/Developer/Trek/ios/Trek/Phone/PhoneHost.swift"), "Editing PhoneHost.swift");
+        assert_eq!(
+            step(
+                "Edit",
+                "/Users/me/Developer/Trek/ios/Trek/Phone/PhoneHost.swift"
+            ),
+            "Editing PhoneHost.swift"
+        );
         assert_eq!(step("Write", "/tmp/notes.md"), "Writing notes.md");
-        assert_eq!(step("Read", "src/a.rs, src/b.rs, src/c.rs"), "Reading a.rs and 2 more");
+        assert_eq!(
+            step("Read", "src/a.rs, src/b.rs, src/c.rs"),
+            "Reading a.rs and 2 more"
+        );
     }
 
     #[test]
@@ -376,7 +444,13 @@ mod tests {
             output: String::new(),
             status,
         };
-        assert_eq!(current(&[tool(ToolStatus::Running)]).as_deref(), Some("Building"));
-        assert_eq!(current(&[tool(ToolStatus::Done)]).as_deref(), Some("Thinking"));
+        assert_eq!(
+            current(&[tool(ToolStatus::Running)]).as_deref(),
+            Some("Building")
+        );
+        assert_eq!(
+            current(&[tool(ToolStatus::Done)]).as_deref(),
+            Some("Thinking")
+        );
     }
 }

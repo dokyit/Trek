@@ -69,7 +69,7 @@ enum TurnActivityPick {
             state.line = clip(StepWords.tidy(plain(thread.needs?.text ?? "The turn failed")), longestLine)
         } else {
             state.kind = .finished
-            state.line = "Done. Nothing else is at work."
+            state.line = "Nothing left at work"
         }
         state.stepsDone = nil
         state.steps = nil
@@ -304,7 +304,7 @@ final class TurnActivities {
         var s = TurnActivityPick.State(
             kind: .working, title: "Push via iCloud (CloudKit), notifications without a server", project: "Trek",
             agent: "Claude Code",
-            line: raw ? #"cd "/Users/tobias/Library/Application Support/dev.trek.Trek/worktrees/Trek/push-via-icloud-cloudkit" && xcodebuild test -scheme Trek -destination 'platform=iOS Simulator,name=iPhone 17'"#
+            line: raw ? #"cd "/Users/me/Library/Application Support/dev.trek.Trek/worktrees/Trek/push-via-icloud-cloudkit" && xcodebuild test -scheme Trek -destination 'platform=iOS Simulator,name=iPhone 17'"#
                 : "Running the iOS tests",
             since: now.addingTimeInterval(-(43 * 60 + 54)), threadID: "demo:t1", hostID: "demo", bareID: "t1",
             waitingOnYou: 0, atWork: 2, inBackground: 0, requestID: nil, warning: nil, heard: now)
@@ -317,7 +317,7 @@ final class TurnActivities {
             s.waitingOnYou = 1
         case "asking", "ask":
             s.kind = .asking
-            s.line = raw ? #"Run cd "/Users/tobias/Developer/Trek" && git push -u origin trek/push-via-icloud?"# : "Run git push -u origin trek/push-via-icloud?"
+            s.line = raw ? #"Run cd "/Users/me/Developer/Trek" && git push -u origin trek/push-via-icloud?"# : "Run git push -u origin trek/push-via-icloud?"
             s.requestID = name == "ask" ? nil : "r1"
             s.waitingOnYou = name == "ask" ? 2 : 1
             s.since = nil
@@ -330,7 +330,7 @@ final class TurnActivities {
         case "failed":
             let t = ThreadSummary(id: "demo:t1", title: s.title, project: nil, agent: AgentRef(key: "claude", name: "Claude Code"),
                                   model: nil, modelLabel: nil, runState: .failed,
-                                  needs: Needs(kind: .failed, text: "error: 3 tests failed in /Users/tobias/Developer/Trek/ios/TrekTests/TurnActivityTests.swift"),
+                                  needs: Needs(kind: .failed, text: "error: 3 tests failed in /Users/me/Developer/Trek/ios/TrekTests/TurnActivityTests.swift"),
                                   section: .inbox, unseen: false, pinned: false, branch: nil, worktree: false, activity: nil,
                                   workingSince: nil, updatedAt: 0, additions: 0, deletions: 0)
             s = TurnActivityPick.finished(s, thread: t, now: now)
