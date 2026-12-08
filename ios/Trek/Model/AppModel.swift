@@ -473,6 +473,7 @@ final class AppModel {
         guard !link.isPhone else { return }
         detach(link)
         PairedMac.remove(hostId: link.id)
+        VoiceCatalog.forget(host: link.id)
         // What was typed for its threads and never sent goes with the pairing.
         drafts.forget(host: link.id)
         pairingError = nil
@@ -647,6 +648,10 @@ final class AppModel {
                 projects = projects.filter { !link.owns($0.id) } + projs
             }
             link.projects = s.projects
+            // Known by name for voice and Shortcuts, even before this machine connects next time.
+            // This phone lists no projects: it becomes a place to start one once it has an agent.
+            let phoneReady = link.isPhone && link.agents.isEmpty && !s.agents.isEmpty
+            if VoiceCatalog.remember(s.projects, on: link) || phoneReady { TrekShortcuts.updateAppShortcutParameters() }
             link.agents = s.agents
             link.fullAccessAllowed = s.fullAccess ?? false
             link.release = s.release

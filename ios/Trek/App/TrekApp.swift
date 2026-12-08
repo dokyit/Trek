@@ -14,6 +14,8 @@ struct TrekApp: App {
         TrekFont.styleBars()
         let model = AppModel()
         _model = State(initialValue: model)
+        // Before any window too: a spoken or Shortcuts request may be why iOS started the app.
+        Voice.app = model
         // Before any window: iOS may start the app in the background just for this.
         TurnActivityAnswers.handler = { [weak model] thread, request, allow in
             await model?.answerFromActivity(thread: thread, request: request, allow: allow)

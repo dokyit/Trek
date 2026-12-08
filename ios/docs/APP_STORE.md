@@ -53,6 +53,7 @@ needed, so leave the demo account empty.
 > - Send a message in any thread: the demo answers.
 > - The Basecamp, Notes, Settings and Search tabs all work in the demo.
 > - Settings › Pair with a Mac leaves the demo.
+> - Siri and Shortcuts work with the demo too: in the Shortcuts app, Library › Trek lists What Needs Me, Is My Agent Done, Allow Request, Deny Request and Start a Thread; or say "What needs me in Trek". Each asks to unlock a locked phone first, and Allow reads the request back before it allows it.
 >
 > Pairing with a real Mac is optional for review. It needs Trek on a Mac (Settings › Phone & Machines › Let your phone connect), which shows a QR code; the phone connects straight to that Mac over the local network or the user's own Tailscale network. There are no Trek accounts and no Trek servers.
 >
