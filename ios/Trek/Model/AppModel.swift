@@ -258,6 +258,7 @@ final class AppModel {
         activities.read = { [weak self] now in self?.activityState(now: now) }
         activities.knowsAll = { [weak self] in self?.links.allSatisfy(\.listed) ?? true }
         activities.hears = { [weak self] qid in self?.link(for: qid)?.connection == .connected }
+        activities.thread = { [weak self] qid in self?.threads.first { $0.id == qid } }
         activities.adopt()
         // Copies of videos and files picked for a message that never went: no composer has them now.
         Task.detached(priority: .background) { PickedFile.clearCopies() }

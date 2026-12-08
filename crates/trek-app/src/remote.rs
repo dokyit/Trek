@@ -54,6 +54,7 @@ mod rules;
 pub mod search;
 mod settings;
 mod side_chat;
+pub mod step;
 mod sub_agent_view;
 mod sub_agents;
 mod thread_actions;
@@ -2083,6 +2084,10 @@ impl Workspace {
                     _ => None,
                 })
             });
+        // The same in words a glance can take, and how far through its plan (the Live Activity).
+        let working = live.filter(|_| t.run_state == RunState::Working);
+        let step = working.and_then(|l| step::current(&l.items));
+        let step_progress = working.and_then(|l| step::progress(&l.items));
         let working_since = live.and_then(|l| l.turn_started).map(instant_ms);
         // The composer's context ring and cost line, once the thread has been opened (here or on
         // the phone): what its session reported.
@@ -2152,6 +2157,8 @@ impl Workspace {
             }),
             worktree: t.worktree.is_some(),
             activity,
+            step,
+            step_progress,
             working_since,
             updated_at: t.updated_at,
             additions: t.additions.max(0) as u32,

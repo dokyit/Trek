@@ -17,14 +17,20 @@ nonisolated struct TurnActivityAttributes: ActivityAttributes {
             case asking
             /// Nothing is left at work: the words it ends on.
             case finished
+            /// Its turn failed, and nothing else is at work: what broke.
+            case failed
         }
 
         var kind: Kind
         var title: String
         var project: String?
         var agent: String
-        /// What it's doing, or what it's asking: "Running cargo test", "Run cargo test?".
+        /// What it's doing, or what it's asking, in plain words: "Running the iOS tests", "Run
+        /// cargo test?". Never a raw command or a folder.
         var line: String
+        /// How far through its plan, when its agent keeps one: steps done, of all of them.
+        var stepsDone: Int? = nil
+        var steps: Int? = nil
         /// When its turn started, to tick from.
         var since: Date?
         /// The thread as shared state knows it (`host:thread`), and the two parts of that, for
@@ -52,15 +58,35 @@ nonisolated struct TurnActivityAttributes: ActivityAttributes {
             return a == other
         }
 
-        /// What else is going on, in a line. Empty when this thread is all there is.
+        /// The other threads, each as what it is: waiting on the user, at work, or only running
+        /// something in the background. This one isn't among them.
+        var otherAsking: Int { max(0, waitingOnYou - (kind == .asking ? 1 : 0)) }
+        var otherWorking: Int { max(0, atWork - (kind == .working || kind == .waiting ? 1 : 0)) }
+        var otherBackground: Int { max(0, inBackground) }
+        var otherCount: Int { otherAsking + otherWorking + otherBackground }
+
+        /// What else is going on, in a few words: "+2 threads", "1 more needs you". Empty when
+        /// this thread is all there is. What waits on the user is named: it's the one to act on.
         var others: String {
-            var parts: [String] = []
-            let waiting = waitingOnYou - (kind == .asking ? 1 : 0)
-            if waiting > 0 { parts.append(kind == .asking ? "\(waiting) more waiting on you" : "\(waiting) waiting on you") }
-            let working = atWork - (kind == .working || kind == .waiting ? 1 : 0)
-            if working > 0 { parts.append(kind == .working || kind == .waiting ? "\(working) more at work" : "\(working) at work") }
-            if inBackground > 0 { parts.append("\(inBackground) in the background") }
-            return parts.joined(separator: " · ")
+            if otherAsking > 0 {
+                let rest = otherWorking + otherBackground
+                let asking = "\(otherAsking) more \(otherAsking == 1 ? "needs" : "need") you"
+                return rest > 0 ? "\(asking) · +\(rest)" : asking
+            }
+            let n = otherCount
+            return n == 0 ? "" : "+\(n) \(n == 1 ? "thread" : "threads")"
+        }
+
+        /// "Step 3 of 5", when the plan is known.
+        var stepsLine: String? {
+            guard let steps, steps > 1, let stepsDone else { return nil }
+            return stepsDone >= steps ? "All \(steps) steps done" : "Step \(min(stepsDone + 1, steps)) of \(steps)"
+        }
+
+        /// The plan's share done, 0…1.
+        var fraction: Double? {
+            guard let steps, steps > 0, let stepsDone else { return nil }
+            return min(1, Double(stepsDone) / Double(steps))
         }
 
         /// Opens its thread (`trek://open`, as a notification's link does).
