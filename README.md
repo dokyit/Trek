@@ -37,35 +37,35 @@ Claude Code, Codex, OpenCode, Cursor, Copilot, API and local models. On macOS, W
 
 <table>
   <tr>
-    <td width="50%" valign="top">
-      <img src="docs/assets/icons/platforms/macos.svg" width="24" height="24" align="top" alt="">&nbsp; <b>macOS</b> &nbsp;<sub>13+ · Apple silicon, Intel</sub>
+    <td width="33%" valign="top">
+      <img src="docs/assets/icons/platforms/macos.svg" width="24" height="24" align="top" alt="">&nbsp; <b>macOS</b>
+      <br><sub>13 or later · Apple silicon and Intel</sub>
       <br><br>
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/mac/approval-night.png">
-        <img src="docs/assets/screenshots/mac/approval-paper.png" alt="Trek on macOS: an approval card waiting for a decision">
-      </picture>
-      <br>
-      <sub>Menu bar icon, Dock badge, notifications, iOS Simulator.</sub>
+      <sub>Menu bar icon, Dock badge, notifications, the iOS Simulator beside a thread, computer use in the background.</sub>
     </td>
-    <td width="50%" valign="top">
-      <img src="docs/assets/icons/platforms/windows.svg" width="24" height="24" align="top" alt="">&nbsp; <b>Windows</b> &nbsp;<sub>11 · x64</sub>
+    <td width="33%" valign="top">
+      <img src="docs/assets/icons/platforms/windows.svg" width="24" height="24" align="top" alt="">&nbsp; <b>Windows</b>
+      <br><sub>11 · x64 (Arm through emulation)</sub>
       <br><br>
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/windows/thread-night.png">
-        <img src="docs/assets/screenshots/windows/thread-paper.png" alt="Trek on Windows, an example thread: the files an agent edited and its plan waiting for approval, with the threads that need you in the sidebar">
-      </picture>
-      <br>
-      <sub>Tray icon, taskbar badge, toasts. The thread pictured is an example.</sub>
+      <sub>Tray icon, taskbar badge, toasts, on-device dictation. Every command is in the palette (Ctrl+K).</sub>
+    </td>
+    <td width="33%" valign="top">
+      <img src="docs/assets/icons/platforms/linux.svg" width="24" height="24" align="top" alt="">&nbsp; <b>Linux</b> &nbsp;<sub>preview</sub>
+      <br><sub>Ubuntu 22.04+, Debian 12, Fedora 36+, Chromebooks · x86_64 and Arm</sub>
+      <br><br>
+      <sub>AppImage or <code>.deb</code>, a tray icon where the desktop shows one, keys in your keyring.</sub>
     </td>
   </tr>
 </table>
+
+<sub>The same app on each: what differs is in <a href="#install">Install</a>, and every feature, platform by platform, in <a href="docs/PARITY.md">docs/PARITY.md</a>.</sub>
 
 <table>
   <tr>
     <td colspan="3">
       <img src="docs/assets/icons/platforms/iphone.svg" width="24" height="24" align="top" alt="">&nbsp; <b>iPhone</b> &nbsp;<sub>iOS 26 · SwiftUI</sub>
       <br>
-      <sub>The agents keep running on your computer; the phone is the inbox and the remote. Every thread and its status, approvals, questions and plans, steering, new threads, Notes and voice input. A sub-agent opens to its own work, where you can stop it or message it. The four themes are there too, or it matches your Mac. Built from source for now (<a href="ios/README.md">ios/README.md</a>). No iPhone? An Android phone, or any phone’s browser, pairs from the same Settings page and gets the same remote at <a href="https://trekdesktop.com/remote/">trekdesktop.com/remote</a>, connected straight to your computer (<a href="docs/MOBILE.md#the-web-remote-siteremote">docs/MOBILE.md</a>).</sub>
+      <sub>The agents keep running on your computer; the phone is the inbox and the remote. Every thread and its status, approvals, questions and plans, steering, new threads, Notes and voice input, with a Live Activity on the Lock Screen while a thread works. A sub-agent opens to its own work, where you can stop it or message it. The four themes are there too, or it matches your Mac. Build it in Xcode from <a href="ios/README.md">ios/README.md</a>. No iPhone? An Android phone, or any phone’s browser, pairs from the same Settings page and gets the same remote at <a href="https://trekdesktop.com/remote/">trekdesktop.com/remote</a>, connected straight to your computer (<a href="docs/MOBILE.md#the-web-remote-siteremote">docs/MOBILE.md</a>).</sub>
     </td>
   </tr>
   <tr>
@@ -96,9 +96,9 @@ Claude Code, Codex, OpenCode, Cursor, Copilot, API and local models. On macOS, W
 ## Features
 
 <p align="center">
-  <img src="docs/assets/screenshots/mac/inbox-loop.gif" width="800" alt="A thread stops to ask for ./migrate, goes to the top of the Inbox, is allowed, and gets back to work while another finishes">
+  <img src="docs/assets/screenshots/mac/inbox-loop.gif" width="800" alt="A thread stops to ask to run ./scripts/migrate.sh, waits in the Inbox, is allowed and finishes, while two other threads finish beside it">
   <br>
-  <sub>One stops to ask, goes to the top, and gets back to work once you answer. Staged threads.</sub>
+  <sub>One stops to ask and waits in the Inbox; once you allow it, it gets back to work. Staged threads.</sub>
 </p>
 
 <table>
@@ -116,6 +116,12 @@ Claude Code, Codex, OpenCode, Cursor, Copilot, API and local models. On macOS, W
     <td valign="top"><img src="docs/assets/icons/features/undo-2.svg" width="22" height="22" alt=""><br><b>Undo any turn</b><br><sub>Edit, retry or fork. In git, files go back too</sub></td>
     <td valign="top"><img src="docs/assets/icons/features/download.svg" width="22" height="22" alt=""><br><b>Bring your history</b><br><sub>Imports Claude Code, Codex and OpenCode</sub></td>
   </tr>
+  <tr>
+    <td valign="top"><img src="docs/assets/icons/features/columns-2.svg" width="22" height="22" alt=""><br><b>Split view</b><br><sub>Two threads side by side, each with its own composer</sub></td>
+    <td valign="top"><img src="docs/assets/icons/features/message-square-text.svg" width="22" height="22" alt=""><br><b>Side chat</b><br><sub>A second conversation without leaving the thread</sub></td>
+    <td valign="top"><img src="docs/assets/icons/features/chart-column.svg" width="22" height="22" alt=""><br><b>Charts and live pages</b><br><sub>Answers draw charts, diagrams and sandboxed HTML</sub></td>
+    <td valign="top"><img src="docs/assets/icons/features/video.svg" width="22" height="22" alt=""><br><b>Agents watch video</b><br><sub>Frames and a transcript from a file or link</sub></td>
+  </tr>
   <tr><th colspan="4" align="left">Review and git</th></tr>
   <tr>
     <td valign="top"><img src="docs/assets/icons/features/file-diff.svg" width="22" height="22" alt=""><br><b>Changes per turn</b><br><sub>See, review or undo each turn's edits</sub></td>
@@ -128,12 +134,12 @@ Claude Code, Codex, OpenCode, Cursor, Copilot, API and local models. On macOS, W
     <td valign="top"><img src="docs/assets/icons/features/square-terminal.svg" width="22" height="22" alt=""><br><b>Terminal</b><br><sub>A real one, next to every thread</sub></td>
     <td valign="top"><img src="docs/assets/icons/features/globe.svg" width="22" height="22" alt=""><br><b>Browser</b><br><sub>Element picking, devtools, agent-driven</sub></td>
     <td valign="top"><img src="docs/assets/icons/features/tablet-smartphone.svg" width="22" height="22" alt=""><br><b>iOS Simulator</b><br><sub>A live mirror with touch (macOS)</sub></td>
-    <td valign="top"><img src="docs/assets/icons/features/mouse-pointer-click.svg" width="22" height="22" alt=""><br><b>Computer use and MCP</b><br><sub>Opt-in, in the background on a Mac; your own MCP servers</sub></td>
+    <td valign="top"><img src="docs/assets/icons/features/mouse-pointer-click.svg" width="22" height="22" alt=""><br><b>Computer use and connections</b><br><sub>Opt-in, in the background on a Mac; Figma, Paper and your own MCP servers</sub></td>
   </tr>
   <tr><th colspan="4" align="left">Phone and machines</th></tr>
   <tr>
     <td valign="top"><img src="docs/assets/icons/features/smartphone.svg" width="22" height="22" alt=""><br><b>Trek for iPhone</b><br><sub>Answer approvals away from your desk</sub></td>
-    <td valign="top"><img src="docs/assets/icons/features/bell-ring.svg" width="22" height="22" alt=""><br><b>Push through ntfy</b><br><sub>Know when an agent needs you</sub></td>
+    <td valign="top"><img src="docs/assets/icons/features/bell-ring.svg" width="22" height="22" alt=""><br><b>Phone notifications</b><br><sub>Through your own iCloud, when an agent needs you</sub></td>
     <td valign="top"><img src="docs/assets/icons/features/monitor-smartphone.svg" width="22" height="22" alt=""><br><b>Your other machines</b><br><sub>Start and follow threads on them</sub></td>
     <td valign="top"><img src="docs/assets/icons/features/lock.svg" width="22" height="22" alt=""><br><b>Pinned TLS pairing</b><br><sub>Over your LAN or Tailscale</sub></td>
   </tr>
@@ -144,12 +150,12 @@ Claude Code, Codex, OpenCode, Cursor, Copilot, API and local models. On macOS, W
     <td valign="top"><img src="docs/assets/icons/features/palette.svg" width="22" height="22" alt=""><br><b>Themes and backgrounds</b><br><sub>Four themes, Paper or Night, glass; painted and ASCII art</sub></td>
     <td valign="top"><img src="docs/assets/icons/features/feather.svg" width="22" height="22" alt=""><br><b>Light and fast</b><br><sub>Rust and GPUI, drawn on the GPU</sub></td>
   </tr>
-  <tr><th colspan="4" align="left">Learning and your own changes</th></tr>
+  <tr><th colspan="4" align="left">Bots, learning and your own changes</th></tr>
   <tr>
-    <td valign="top"><img src="docs/assets/icons/features/graduation-cap.svg" width="22" height="22" alt=""><br><b>Study</b><br><sub>Learn or practise with an agent</sub></td>
+    <td valign="top"><img src="docs/assets/icons/features/send.svg" width="22" height="22" alt=""><br><b>Bots</b><br><sub>Give a bot a task; reach it from Telegram</sub></td>
+    <td valign="top"><img src="docs/assets/icons/features/graduation-cap.svg" width="22" height="22" alt=""><br><b>Study</b><br><sub>Learn, practise or quiz with an agent as tutor</sub></td>
     <td valign="top"><img src="docs/assets/icons/features/puzzle.svg" width="22" height="22" alt=""><br><b>Plugins</b><br><sub>Themes, mods and pages; ask an agent for one</sub></td>
-    <td></td>
-    <td></td>
+    <td valign="top"><img src="docs/assets/icons/features/sigma.svg" width="22" height="22" alt=""><br><b>Math, typeset</b><br><sub>TeX in answers, while prices and shell stay as written</sub></td>
   </tr>
 </table>
 
@@ -165,7 +171,7 @@ Claude Code, Codex, OpenCode, Cursor, Copilot, API and local models. On macOS, W
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/mac/editor-night.png">
-        <img src="docs/assets/screenshots/mac/editor-paper.png" alt="The editor, with the agent's chat and plan beside the code">
+        <img src="docs/assets/screenshots/mac/editor-paper.png" alt="The editor, with an agent chat beside the code">
       </picture>
       <p align="center"><sub><b>Editor</b>: the agent beside your code</sub></p>
     </td>
@@ -239,6 +245,7 @@ Trek drives each vendor's own CLI, so your subscriptions work as they do in the 
 | macOS (Homebrew) | `brew install --cask dokyit/trek/trek` |
 | Windows (PowerShell) | `irm https://trekdesktop.com/install.ps1 \| iex` |
 | Windows (winget) | `winget install dokyit.Trek` (once [winget's review](https://github.com/microsoft/winget-pkgs/pull/493611) lists it) |
+| Chromebook (Linux turned on) | `curl -fsSL https://trekdesktop.com/install.sh \| sh -s -- --deb` |
 | Any, with Node | `npx trek-desktop` |
 
 Or download it yourself:
@@ -278,7 +285,8 @@ Or download it yourself:
 **Linux**, a preview (Ubuntu 22.04, Debian 12, Fedora 36 or later; x86_64 or Arm):
 
 1. Ubuntu or Debian: download `trek_<version>_amd64.deb` (`_arm64.deb` on Arm) and run `sudo apt install ./trek_<version>_amd64.deb`, which brings what Trek needs. Trek says in **Settings › Updates** when a new version is out; download its `.deb` to update.
-2. Anywhere else: download `Trek-<version>-linux-x86_64.AppImage` (`linux-aarch64` on Arm), `chmod +x` it and run it. It needs GTK 3 and WebKitGTK 4.1 from your package manager (it names them if they're missing), adds itself to your app menu, and updates itself from **Settings › Updates**.
+2. Chromebook: turn on Linux in **Settings › About ChromeOS › Developers**, then install the `.deb` as on Debian, in its terminal (or the `--deb` command above).
+3. Anywhere else: download `Trek-<version>-linux-x86_64.AppImage` (`linux-aarch64` on Arm), `chmod +x` it and run it. It needs GTK 3 and WebKitGTK 4.1 from your package manager (it names them if they're missing), adds itself to your app menu, and updates itself from **Settings › Updates**.
 
 <details>
 <summary>How Linux differs</summary>
