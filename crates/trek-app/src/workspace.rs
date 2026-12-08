@@ -4389,7 +4389,9 @@ impl Workspace {
     pub fn ready_for_review(&self) -> Vec<&Thread> {
         let now = now_ms();
         let sub_agents = self.waiting_on_sub_agents();
-        let needs = |t: &Thread| t.needs_you() || sub_agents.contains(&t.id);
+        // What the sidebar's Inbox counts as needing the user, so Basecamp's "Needs you" agrees.
+        let needs =
+            |t: &Thread| t.needs_you() || sub_agents.contains(&t.id) || self.checks_failing(t);
         // Still waiting on its own sub-agents, a thread isn't ready yet.
         let waiting = self.waiting_threads();
         let mut out: Vec<&Thread> = self
@@ -4400,7 +4402,7 @@ impl Workspace {
                 Some(Section::Inbox | Section::Pinned) => {
                     t.run_state != RunState::Working
                         && !waiting.contains(&t.id)
-                        && (t.needs_you() || t.is_unseen())
+                        && (t.needs_you() || t.is_unseen() || self.checks_failing(t))
                 }
                 _ => false,
             })

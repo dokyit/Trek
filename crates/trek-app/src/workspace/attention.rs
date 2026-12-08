@@ -243,7 +243,7 @@ impl Workspace {
             return Some(Why::Failed(self.last_error(&t.id)));
         }
         // A pull request it opened is failing, unless it's at work on that or something else now.
-        if t.run_state == RunState::Idle {
+        if self.checks_failing(t) {
             if let Some(offer) = self.pr_checks_offer(&t.id) {
                 return Some(Why::Checks(offer.row_words()));
             }

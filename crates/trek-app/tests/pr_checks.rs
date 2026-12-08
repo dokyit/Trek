@@ -9,6 +9,7 @@ use common::{Trek, open, run};
 use gpui_kit::TestAppContext;
 use std::path::{Path, PathBuf};
 use trek_app::pr_card;
+use trek_app::workspace::Route;
 use trek_app::workspace::attention::Why;
 use trek_core::RunState;
 use trek_core::store::Item;
@@ -583,5 +584,46 @@ fn an_archived_thread_isnt_looked_at() {
             cx.run_until_parked();
         }
         assert_eq!(gh.calls("pr view"), 0);
+    });
+}
+
+/// Basecamp's "Needs you" counts what the sidebar's Inbox counts: a thread whose pull request is
+/// failing is in both, read or not (the phone's Basecamp is built from the same list).
+#[test]
+fn basecamp_counts_a_failing_pull_request_as_needing_you_as_the_inbox_does() {
+    run(async |cx| {
+        let trek = open(cx);
+        let gh = FakeGh::new("show");
+        let id = thread_with_pr(&trek, &gh, cx);
+        look(&trek, &id, cx).await;
+        // Read: it's there for its failing check, not because it's unread.
+        trek.update(cx, |ws, cx| ws.mark_read(&[id.clone()], cx));
+
+        let inbox: Vec<String> = trek.read(cx, |ws, _| {
+            ws.needing_you()
+                .into_iter()
+                .filter(|(_, why)| why.calls_for_you())
+                .map(|(t, _)| t.id.clone())
+                .collect()
+        });
+        assert_eq!(inbox, [id.clone()], "the Inbox counts it");
+        let basecamp: Vec<String> = trek.read(cx, |ws, _| {
+            ws.ready_for_review()
+                .into_iter()
+                .filter(|t| t.needs_you() || ws.checks_failing(t))
+                .map(|t| t.id.clone())
+                .collect()
+        });
+        assert_eq!(
+            basecamp, inbox,
+            "Basecamp's Needs you counts the same threads"
+        );
+
+        trek.update(cx, |ws, cx| ws.navigate(Route::Basecamp, cx));
+        trek.render(cx);
+        assert!(
+            trek.visible(cx, format!("review-checks-{id}")),
+            "under Needs you, saying CI failed"
+        );
     });
 }
