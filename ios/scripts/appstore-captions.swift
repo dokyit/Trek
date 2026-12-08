@@ -29,14 +29,16 @@ let headAttr: [NSAttributedString.Key: Any] = [.font: NSFont(name: "Spectral-Sem
 let para2 = NSMutableParagraphStyle(); para2.alignment = .center; para2.lineHeightMultiple = 1.15
 let subAttr: [NSAttributedString.Key: Any] = [.font: NSFont(name: "Inter-Regular", size: subSize)!, .foregroundColor: hex(0x9AA6BD), .paragraphStyle: para2]
 let textW = W - side * 2
-// The screen starts at the same height on every image; the caption is centred above it.
+// The screen starts at the same height on every image, the caption above it.
 let screenTop: CGFloat = pad ? 470 : 600
 let hs = NSAttributedString(string: head, attributes: headAttr)
 let hb = hs.boundingRect(with: NSSize(width: textW, height: 1000), options: [.usesLineFragmentOrigin])
 let ss = NSAttributedString(string: sub, attributes: subAttr)
 let sb = ss.boundingRect(with: NSSize(width: textW, height: 1000), options: [.usesLineFragmentOrigin])
 let gapText: CGFloat = pad ? 36 : 34
-let block = hb.height + gapText + sb.height
+// Room for a two-line subline on every image, so the headline sits at one height across the set.
+let twoLines = NSAttributedString(string: "A\nB", attributes: subAttr).boundingRect(with: NSSize(width: textW, height: 1000), options: [.usesLineFragmentOrigin]).height
+let block = hb.height + gapText + max(sb.height, twoLines)
 let band = screenTop - (pad ? 60 : 90)
 let topY = (pad ? 30 : 60) + (band - block) / 2
 var y = H - topY - hb.height

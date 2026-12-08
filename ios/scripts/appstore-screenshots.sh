@@ -55,7 +55,7 @@ shoot $D "$PHONE" 02-approval.png "Allow it, or don’t" "A command waits on you
 TAP=Postgres shoot $D "$PHONE" 03-question.png "Answer the question" "Pick an option and the agent carries on." 1 -TrekAppearance light -TrekOpen t-ratelimit -TrekExpand YES
 shoot $D "$PHONE" 04-plan.png "Approve the plan" "Read it first, then start it or send it back." 1 -TrekAppearance light -TrekOpen t-settings -TrekExpand YES
 shoot $D "$PHONE" 05-sub-agents.png "Watch it work" "Each step and sub-agent, live from your Mac." 0 -TrekAppearance light -TrekOpen t-inbox
-shoot $D "$PHONE" 06-basecamp.png "Today, at a glance" "What needs you, what’s done, and what it cost." 0 -TrekAppearance light -TrekTab basecamp
+shoot $D "$PHONE" 06-basecamp.png "Today, at a glance" "What needs you, what’s done, what it cost." 0 -TrekAppearance light -TrekTab basecamp
 check $D 1320 2868
 
 # The same simulator build runs on the iPad: only the device changes.
@@ -63,8 +63,8 @@ check $D 1320 2868
 D=ipad-13
 shoot $D "$PAD" 01-inbox-approval.png "Every agent, one inbox" "Every thread from Trek on your Mac, next to the one you’re reading." 0 -TrekAppearance light -TrekOpen t-flaky -TrekExpand YES
 TAP=Postgres shoot $D "$PAD" 02-question.png "Answer the question" "Pick an option and the agent carries on." 1 -TrekAppearance light -TrekOpen t-ratelimit -TrekExpand YES -TrekSidebar hidden
-shoot $D "$PAD" 03-plan.png "Approve the plan" "Read it first, then start it or send it back." 1 -TrekAppearance light -TrekOpen t-settings -TrekExpand YES -TrekSidebar hidden
+TAP="Show the whole plan" shoot $D "$PAD" 03-plan.png "Approve the plan" "Read it first, then start it or send it back." 1 -TrekAppearance light -TrekOpen t-settings -TrekExpand YES -TrekSidebar hidden
 shoot $D "$PAD" 04-sub-agents.png "Watch it work" "Each step and sub-agent, live from your Mac." 0 -TrekAppearance light -TrekOpen t-inbox -TrekSidebar hidden
-shoot $D "$PAD" 05-basecamp.png "Today, at a glance" "What needs you, what’s done, and what it cost." 0 -TrekAppearance light -TrekTab basecamp -TrekSidebar hidden
+shoot $D "$PAD" 05-basecamp.png "Today, at a glance" "What needs you, what’s done, what it cost." 0 -TrekAppearance light -TrekTab basecamp -TrekSidebar hidden
 check $D 2064 2752
 echo "App Store screenshots in $ROOT"
