@@ -136,11 +136,16 @@ struct Voice {
     /// more than one to tell apart.
     func place(_ t: ThreadSummary) -> String {
         var s = t.project.map { " in \($0.name)" } ?? ""
-        if model.links.count(where: { !$0.isPhone }) > 1 || model.link(for: t.id)?.isPhone == true,
-           let host = model.hostName(of: t.id) {
-            s += " on \(host)"
+        if let link = model.link(for: t.id), Self.namesMachines(model.threads, links: model.links) {
+            s += link.isPhone ? " on this \(ThisDevice.noun)" : " on \(link.name)"
         }
         return s
+    }
+
+    /// Whether a thread's machine is worth saying: only when the threads live on more than one
+    /// (This iPhone alone, or one computer alone, goes unsaid).
+    static func namesMachines(_ threads: [ThreadSummary], links: [HostLink]) -> Bool {
+        Set(threads.compactMap { t in links.first { $0.owns(t.id) }?.id }).count > 1
     }
 
     // MARK: Is my agent done
@@ -269,7 +274,11 @@ struct Voice {
             throw VoiceError(Self.excuse(missed: r.missed.contains { $0 === link } ? [link.name] : [],
                                          refused: r.refused.contains { $0 === link } ? [link.name] : []) ?? Voice.lost)
         }
-        guard let project = model.project(id) else {
+        // `<machine>:` is no project, as the New thread sheet has it: how threads start on this
+        // phone, which lists no projects.
+        let projectless = id == link.qualified("")
+        let project = model.project(id)
+        guard projectless || project != nil else {
             throw VoiceError("\(link.name) doesn't list that project any more.")
         }
         // The agent, model and effort the machine's own New thread would start with.
@@ -293,17 +302,22 @@ struct Voice {
         guard model.sharingAllowed(recipient, on: link) else {
             throw VoiceError("Trek asks once before your words go to \(agent.name). Open Trek and start a thread there first.")
         }
-        let message = ClientMessage.newThread(projectId: project.id, agent: agent.key,
+        let message = ClientMessage.newThread(projectId: id, agent: agent.key,
                                               model: start.model ?? ModelNaming.defaultModel(agent)?.id, text: words,
-                                              worktree: project.isRepo, effort: start.effort, access: nil, plan: false,
+                                              worktree: project?.isRepo ?? false, effort: start.effort, access: nil, plan: false,
                                               images: [], files: [])
         if let failed = await send(message) { throw VoiceError(failed) }
-        var where_ = " in \(project.name)"
-        if model.links.count(where: { !$0.isPhone }) > 1 || link.isPhone { where_ += " on \(link.name)" }
+        var where_ = project.map { " in \($0.name)" } ?? ""
+        if link.isPhone { where_ += " on this \(ThisDevice.noun)" }
+        else if model.links.count(where: { !$0.isPhone }) > 1 || projectless { where_ += " on \(link.name)" }
         return "Started “\(Self.clip(words))”\(where_) with \(agent.name)."
     }
 
     // MARK: Sending
+
+    static var nowhereToStart: String {
+        "There's nowhere to start a thread yet. Open Trek to pair a computer or set up a model on this \(ThisDevice.noun)."
+    }
 
     static let lost = "Trek didn't hear back in time. Open Trek to check whether it went through."
 

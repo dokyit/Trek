@@ -1705,6 +1705,14 @@ Trek once instead. Project names are kept from each machine's last list (`VoiceC
 project can be named before its machine has connected, and voice relearns them when they change
 (`updateAppShortcutParameters`). No Siri entitlement is needed for App Intents.
 
+With no computer paired, This iPhone is the only machine and voice works with it alone: its
+threads are what needs you and what "my agent" means, no machine is named (one is named only when
+the threads live on more than one), and Start a Thread offers "This iPhone" as its place (no
+project, as the New thread sheet starts one there) once the phone has a model. The project is
+picked inside the intent rather than by the system: the only place there is, else a choice, else
+"There's nowhere to start a thread yet…", never a silent stop. Bots and Connections stay hidden:
+only a machine that lists `bots` or `connections` shows them, and This iPhone lists neither.
+
 App Intent text (titles, descriptions, prompts, phrases, short titles) never names a product of
 the phone's maker: App Store processing refuses it (ITMS-90626). `ios/scripts/intent-words.py`
 reads the text the build extracted (`Metadata.appintents`) and `testflight.sh` runs it on every

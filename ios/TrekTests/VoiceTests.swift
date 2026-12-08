@@ -214,7 +214,8 @@ struct VoiceTests {
         voice.patience = .milliseconds(300)
         let found = try await voice.whatNeedsMe()
         #expect(found.threads.map(\.title) == ["Fix login"])
-        #expect(found.words.hasPrefix("“Fix login” in trek on Studio asks: Which?"))
+        // Studio's are the only threads: its name goes unsaid.
+        #expect(found.words.hasPrefix("“Fix login” in trek asks: Which?"))
         #expect(found.words.contains("Couldn't reach T-Book in time."))
     }
 
@@ -325,6 +326,65 @@ struct VoiceTests {
         #expect(saved.map(\.name) == ["trek"] && saved.map(\.machine) == ["Studio"])
         VoiceCatalog.forget(host: "studio")
         #expect(!VoiceCatalog.projects().contains { $0.id == "studio:p1" })
+    }
+
+    // MARK: This iPhone alone (no computer paired)
+
+    private func thisPhone() -> HostLink {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let link = HostLink(paired: .phone, backend: PhoneHost(store: PhoneStore(root: root)))
+        link.connection = .connected
+        link.listed = true
+        return link
+    }
+
+    @Test func withOnlyThisPhoneItsThreadsAreWhatNeedsYou() async throws {
+        let phone = thisPhone()
+        let model = AppModel()
+        model.links = [phone]
+        var stuck = thread(phone.qualified("p-1"), "Plan the trip", state: .failed, project: nil)
+        stuck.needs = Needs(kind: .failed, text: "The key was refused")
+        model.threads = [stuck, thread(phone.qualified("p-2"), "Draft", state: .working, project: nil)]
+        var voice = Voice(model: model)
+        voice.patience = .milliseconds(200)
+        let found = try await voice.whatNeedsMe()
+        #expect(found.words == "“Plan the trip” stopped: The key was refused.", "no machine named, no computer asked for")
+        let status = try await voice.status(of: nil)
+        #expect(status.thread.title == "Plan the trip" || status.thread.title == "Draft")
+    }
+
+    @Test func thisPhonesThreadsAreNamedBesideAComputers() async throws {
+        let phone = thisPhone()
+        let model = AppModel()
+        model.links = [studio(), phone]
+        model.threads = [thread(phone.qualified("p-1"), "Local", state: .needsYou, needs: Needs(kind: .question, text: "Which?"), project: nil),
+                         thread("studio:a", "Remote", state: .working)]
+        let voice = Voice(model: model)
+        #expect(voice.place(model.threads[0]) == " on this \(ThisDevice.noun)")
+        #expect(voice.place(model.threads[1]) == " in trek on Studio")
+    }
+
+    @Test func thisPhoneIsAPlaceToStartAThread() async throws {
+        let phone = thisPhone()
+        // The on-device model: nothing leaves the phone, so no sharing question.
+        phone.agents = [AgentOption(key: PhoneAgents.onDevice, name: "On device", defaultModel: nil, models: [])]
+        #expect(VoiceCatalog.phone([phone]).map(\.id) == [phone.qualified("")])
+        #expect(VoiceCatalog.phone([thisPhone()]).isEmpty, "not before it has an agent")
+        let model = AppModel()
+        model.allowSharing()
+        model.links = [phone]
+        // What the app's `attach` does: the phone's replies reach the model.
+        phone.backend.onMessage = { [weak model, weak phone] m in if let phone { model?.handle(m, from: phone) } }
+        var voice = Voice(model: model)
+        voice.replyPatience = .seconds(5)
+        // No project, no settings to wait for: it goes straight to the phone, which starts it, or
+        // (a simulator without the on-device model) answers for itself that it can't.
+        do {
+            let words = try await voice.startThread(project: phone.qualified(""), task: "Plan the trip")
+            #expect(words == "Started “Plan the trip” on this \(ThisDevice.noun) with On device.")
+        } catch let e as VoiceError {
+            #expect(e.text.contains("isn't available on this \(ThisDevice.noun)"), "\(e.text)")
+        }
     }
 
     @Test func machinesAreListedForSpeech() {

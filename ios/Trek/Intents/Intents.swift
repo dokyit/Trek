@@ -128,11 +128,12 @@ enum RequestPick {
 
 struct StartThreadIntent: AppIntent {
     nonisolated static let title: LocalizedStringResource = "Start a Thread"
-    nonisolated static let description = IntentDescription("Start a thread in a project, with the agent and model the computer starts new threads with.")
+    nonisolated static let description = IntentDescription("Start a thread in a project, with the agent and model its machine starts new threads with.")
     nonisolated static var authenticationPolicy: IntentAuthenticationPolicy { .requiresAuthentication }
 
-    @Parameter(title: "Project", requestValueDialog: "Which project?")
-    var project: ProjectEntity
+    @Parameter(title: "Project", description: "Leave empty to be asked, or for the only place there is.",
+               requestValueDialog: "Which project?")
+    var project: ProjectEntity?
 
     @Parameter(title: "Task", inputOptions: String.IntentInputOptions(multiline: true), requestValueDialog: "What should the agent do?")
     var task: String
@@ -145,7 +146,20 @@ struct StartThreadIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let words = try await Voice.current().startThread(project: project.id, task: task)
+        let voice = try Voice.current()
+        var place = project
+        // Picked here rather than by the system, so "nowhere yet" is said, not a silent stop.
+        if place == nil {
+            _ = await voice.reach(patience: .seconds(5))
+            let places = VoiceCatalog.projects()
+            switch places.count {
+            case 0: throw VoiceError(Voice.nowhereToStart)
+            case 1: place = places[0]
+            default: place = try await $project.requestDisambiguation(among: places, dialog: "Which project?")
+            }
+        }
+        guard let place else { throw VoiceError(Voice.nowhereToStart) }
+        let words = try await voice.startThread(project: place.id, task: task)
         return .result(dialog: "\(words)")
     }
 }

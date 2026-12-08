@@ -23,16 +23,16 @@ nonisolated struct ProjectEntity: AppEntity {
 
 nonisolated struct ProjectQuery: EntityStringQuery {
     func entities(for identifiers: [String]) async throws -> [ProjectEntity] {
-        let known = await VoiceCatalog.projects()
+        let known = await VoiceCatalog.live()
         return identifiers.compactMap { id in known.first { $0.id == id } }
     }
 
     func entities(matching string: String) async throws -> [ProjectEntity] {
-        VoiceCatalog.matching(string, in: await VoiceCatalog.projects())
+        VoiceCatalog.matching(string, in: await VoiceCatalog.live())
     }
 
     func suggestedEntities() async throws -> [ProjectEntity] {
-        await VoiceCatalog.projects()
+        await VoiceCatalog.live()
     }
 }
 
@@ -72,6 +72,19 @@ enum VoiceCatalog {
         defaults.data(forKey: key).flatMap { try? JSONDecoder().decode([Kept].self, from: $0) } ?? []
     }
 
+    /// `projects()`, once this phone's own machine has said what it offers: iOS may have started
+    /// the app just to ask, and the phone answers at once (computers' projects are kept).
+    static func live() async -> [ProjectEntity] {
+        if let voice = try? Voice.current() {
+            let clock = ContinuousClock()
+            let end = clock.now + .seconds(2)
+            while clock.now < end, voice.model.links.contains(where: { $0.isPhone && !$0.listed }) {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+        }
+        return projects()
+    }
+
     /// What the app lists now, and before that what was kept; one machine's name each.
     static func projects() -> [ProjectEntity] {
         var seen = Set<String>()
@@ -81,11 +94,19 @@ enum VoiceCatalog {
                 guard let link = model.link(for: p.id), seen.insert(p.id).inserted else { continue }
                 out.append(ProjectEntity(id: p.id, name: p.name, machine: link.name))
             }
+            out += phone(model.links)
         }
         for k in load() where seen.insert(k.id).inserted {
             out.append(ProjectEntity(id: k.id, name: k.name, machine: k.machine))
         }
         return out
+    }
+
+    /// This phone as a place to start a thread: it lists no projects, and its threads start with
+    /// none (`<id>:`). Offered once it has an agent to start one with.
+    static func phone(_ links: [HostLink]) -> [ProjectEntity] {
+        guard let link = links.first(where: \.isPhone), !link.agents.isEmpty else { return [] }
+        return [ProjectEntity(id: link.qualified(""), name: link.name, machine: "No project, on this \(ThisDevice.noun)")]
     }
 
     /// Names said aloud rarely match exactly: equal first, then a name that starts with or holds

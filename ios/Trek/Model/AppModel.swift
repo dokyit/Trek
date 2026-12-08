@@ -649,7 +649,9 @@ final class AppModel {
             }
             link.projects = s.projects
             // Known by name for voice and Shortcuts, even before this machine connects next time.
-            if VoiceCatalog.remember(s.projects, on: link) { TrekShortcuts.updateAppShortcutParameters() }
+            // This phone lists no projects: it becomes a place to start one once it has an agent.
+            let phoneReady = link.isPhone && link.agents.isEmpty && !s.agents.isEmpty
+            if VoiceCatalog.remember(s.projects, on: link) || phoneReady { TrekShortcuts.updateAppShortcutParameters() }
             link.agents = s.agents
             link.fullAccessAllowed = s.fullAccess ?? false
             link.release = s.release
