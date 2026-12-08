@@ -5457,7 +5457,23 @@ impl Workspace {
                 out.push(a.agent.clone());
             }
         }
+        out.retain(|a| !self.shadowed_by_cli(a));
         out
+    }
+
+    /// A registry agent whose maker's own CLI is installed too (`registry::same_maker_cli`): the
+    /// registry's Google Antigravity beside Antigravity CLI, which offers the same account more
+    /// models. Settings and the model menu show the CLI alone; the registry one still runs a
+    /// thread already on it, and is the one shown when the CLI isn't installed.
+    pub fn shadowed_by_cli(&self, agent: &AgentId) -> bool {
+        let AgentId::Acp(id) = agent else {
+            return false;
+        };
+        trek_core::registry::same_maker_cli(id).is_some_and(|cli| {
+            self.agents
+                .iter()
+                .any(|a| a.agent == cli && a.availability != Availability::NotInstalled)
+        })
     }
 
     /// Whether the local model server `provider` (`ollama`, `lmstudio`, `llamacpp`) answered when
@@ -5490,7 +5506,10 @@ impl Workspace {
         });
         let mut out = Vec::new();
         for d in &self.agents {
-            if ready.contains(&d.agent) || self.settings.disabled_agents.contains(&d.agent.key()) {
+            if ready.contains(&d.agent)
+                || self.settings.disabled_agents.contains(&d.agent.key())
+                || self.shadowed_by_cli(&d.agent)
+            {
                 continue;
             }
             let why = match d.availability {

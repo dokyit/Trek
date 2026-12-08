@@ -1423,6 +1423,33 @@ impl SettingsView {
         .detach();
     }
 
+    /// An agent row's title: its logo, then its name and the lines under it (account, notes),
+    /// which wrap within the row's text column, left of its buttons and switch, at any width.
+    fn agent_title(
+        agent: &AgentId,
+        name: impl Into<SharedString>,
+        lines: impl IntoIterator<Item = AnyElement>,
+        cx: &App,
+    ) -> Div {
+        h_flex()
+            .w_full()
+            .min_w_0()
+            .gap(px(10.))
+            .child(div().flex_none().child(ui::agent_logo(agent, px(22.), cx)))
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .text_size(px(text::TITLE))
+                            .font_medium()
+                            .child(name.into()),
+                    )
+                    .children(lines),
+            )
+    }
+
     /// One row per agent: logo, account and plan, enable switch, and Sign in or Install.
     fn agents_page(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let added = self.workspace.read(cx).settings.added_agents.clone();
@@ -1452,6 +1479,8 @@ impl SettingsView {
             .agents
             .iter()
             .filter(|a| !matches!(a.agent, AgentId::Direct(_)))
+            // One row per agent: the registry's Google Antigravity goes under Antigravity CLI.
+            .filter(|a| !ws.shadowed_by_cli(&a.agent))
             .cloned()
             .collect();
         let (installed, missing): (Vec<_>, Vec<_>) = agents
@@ -1549,82 +1578,35 @@ impl SettingsView {
                 Some(true) => format!("{account} · It worked"),
                 None => account,
             };
-            // A registry agent whose maker's own CLI is here too, with more of the plan's models.
-            let same_cli = match &a.agent {
-                AgentId::Acp(id) if crate::workspace::is_added(&a.agent) => {
-                    trek_core::registry::same_maker_cli(id).and_then(|cli| {
-                        ws.agents
-                            .iter()
-                            .find(|o| o.agent == cli && o.availability != Availability::NotInstalled)
-                            .map(|o| {
-                                let n = ws
-                                    .acp_info
-                                    .get(&cli.key())
-                                    .and_then(|r| r.as_ref().ok())
-                                    .map(|i| i.models.len())
-                                    .filter(|n| *n > 0);
-                                match n {
-                                    Some(n) => format!(
-                                        "{} is installed too, with {n} models: Trek lists it on its own. This is Google's separate ACP server.",
-                                        o.name
-                                    ),
-                                    None => format!(
-                                        "{} is installed too: Trek lists it on its own, with the models of your plan. This is Google's separate ACP server.",
-                                        o.name
-                                    ),
-                                }
-                            })
-                    })
-                }
-                _ => None,
-            };
-            let title = h_flex()
-                .gap(px(10.))
-                .child(ui::agent_logo(&a.agent, px(22.), cx))
-                .child(
-                    v_flex()
-                        .child(
-                            div()
-                                .text_size(px(text::TITLE))
-                                .font_medium()
-                                .child(a.name.clone()),
-                        )
-                        .child(
-                            div()
-                                .id(SharedString::from(format!("account-{key}")))
-                                .test_support()
-                                .text_size(px(text::BODY))
-                                .text_color(if needs_login {
-                                    palette::caution(cx)
-                                } else if just_signed_in.is_some() {
-                                    palette::emerald(cx)
-                                } else {
-                                    muted
-                                })
-                                .child(account),
-                        )
-                        .when_some(same_cli, |el, said| {
-                            el.child(
-                                div()
-                                    .id(SharedString::from(format!("same-cli-{key}")))
-                                    .test_support()
-                                    .text_size(px(text::BODY))
-                                    .text_color(muted)
-                                    .child(said),
-                            )
-                        })
-                        // Gemini and Antigravity: who may drive them (`trek_core::google`).
-                        .when(trek_core::google::kind(&a.agent).is_some(), |el| {
-                            el.child(
-                                div()
-                                    .id(SharedString::from(format!("google-note-{key}")))
-                                    .test_support()
-                                    .text_size(px(text::BODY))
-                                    .text_color(muted)
-                                    .child(trek_core::google::NOTE),
-                            )
-                        }),
-                );
+            let account_line = div()
+                .id(SharedString::from(format!("account-{key}")))
+                .test_support()
+                .text_size(px(text::BODY))
+                .text_color(if needs_login {
+                    palette::caution(cx)
+                } else if just_signed_in.is_some() {
+                    palette::emerald(cx)
+                } else {
+                    muted
+                })
+                .child(account)
+                .into_any_element();
+            // Gemini and Antigravity: who may drive them (`trek_core::google`).
+            let google_note = trek_core::google::kind(&a.agent).is_some().then(|| {
+                div()
+                    .id(SharedString::from(format!("google-note-{key}")))
+                    .test_support()
+                    .text_size(px(text::BODY))
+                    .text_color(muted)
+                    .child(trek_core::google::NOTE)
+                    .into_any_element()
+            });
+            let title = Self::agent_title(
+                &a.agent,
+                a.name.clone(),
+                std::iter::once(account_line).chain(google_note),
+                cx,
+            );
             // A login that took stops being waited on once the agent is signed in.
             if !needs_login {
                 self.signing_in_agents.borrow_mut().remove(&key);
@@ -1690,16 +1672,34 @@ impl SettingsView {
             } else {
                 None
             };
+            // The registry's Google Antigravity, added beside Antigravity CLI: not a row of its
+            // own (`Workspace::shadowed_by_cli`), so the CLI's menu removes it.
+            let shadowed = self
+                .workspace
+                .read(cx)
+                .settings
+                .added_agents
+                .iter()
+                .find(|r| trek_core::registry::same_maker_cli(&r.id).as_ref() == Some(&a.agent))
+                .cloned();
             let more = setup.map(|s| {
                 let (login, url) = (s.login.to_string(), s.account_url);
                 let ws = self.workspace.clone();
+                let shadowed = shadowed.clone();
                 Button::new(SharedString::from(format!("more-{key}")))
                     .ghost()
                     .small()
                     .icon(Icon::new(IconName::Ellipsis).text_color(muted))
                     .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
                         let (login, ws) = (login.clone(), ws.clone());
-                        menu.min_w(px(180.))
+                        let remove = shadowed.clone().map(|r| {
+                            let ws = ws.clone();
+                            PopupMenuItem::new(format!("Remove {}…", r.name)).on_click(
+                                move |_, window, cx| confirm_remove(ws.clone(), &r, window, cx),
+                            )
+                        });
+                        let menu = menu
+                            .min_w(px(180.))
                             .item(PopupMenuItem::new("Switch account…").on_click(
                                 move |_, _, cx| {
                                     let cmd = login.clone();
@@ -1715,7 +1715,11 @@ impl SettingsView {
                                 PopupMenuItem::new("Manage plan")
                                     .icon(IconName::ExternalLink)
                                     .on_click(move |_, _, cx| cx.open_url(url)),
-                            )
+                            );
+                        match remove {
+                            Some(item) => menu.item(item),
+                            None => menu,
+                        }
                     })
             });
             // One the user added has its own menu (its update, Remove), even when Trek knows its
@@ -1816,15 +1820,7 @@ impl SettingsView {
                         .map(|s| s.install.to_string())
                         .or(a.install_hint.clone())
                         .unwrap_or_default();
-                    let title = h_flex()
-                        .gap(px(10.))
-                        .child(ui::agent_logo(&a.agent, px(22.), cx))
-                        .child(
-                            div()
-                                .text_size(px(text::TITLE))
-                                .font_medium()
-                                .child(a.name.clone()),
-                        );
+                    let title = Self::agent_title(&a.agent, a.name.clone(), [], cx);
                     // One the user added: what's missing, and its menu (update, remove).
                     if let Some(menu) = self.added_menu(&a.agent, cx) {
                         return Self::row(title, install, menu, cx);
