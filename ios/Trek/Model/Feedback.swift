@@ -175,7 +175,7 @@ enum FeedbackError: Error, Equatable {
 
     var message: String {
         switch self {
-        case .noKey: "This build has nowhere to send reports yet. Copy the report and email it, or report it on GitHub."
+        case .noKey: "This build can't send reports. Copy the report and email it to support@trekdesktop.com, or report it on GitHub."
         case .failed(let why): "Couldn't send it (\(why)). Try again, or copy the report."
         }
     }

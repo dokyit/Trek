@@ -77,11 +77,19 @@ BUILD="${BUILD:-$(date +%Y%m%d%H%M)}"
 VERSION="$(sh scripts/app-version.sh ..)"
 OUT="${OUT:-/tmp/trek-testflight}"
 ARCHIVE="$OUT/Trek.xcarchive"
+# Settings › Send feedback posts to PostHog with the project key the Mac's releases use (a public,
+# add-only key: docs/PRIVACY.md), the repository variable TREK_POSTHOG_KEY. A store build without it
+# could only copy the report, and the App Privacy answers say feedback is collected.
+TREK_POSTHOG_KEY="${TREK_POSTHOG_KEY:-$(gh variable get TREK_POSTHOG_KEY 2>/dev/null || true)}"
+case "$TREK_POSTHOG_KEY" in
+  phc_*) ;;
+  *) echo "testflight: no PostHog key (set TREK_POSTHOG_KEY, or sign in to gh to read the repository variable)" >&2; exit 1 ;;
+esac
 rm -rf "$OUT"; mkdir -p "$OUT"
 echo "Team $TEAM, bundle $BUNDLE, version $VERSION ($BUILD), $( [ $# -gt 0 ] && echo "API key $TREK_ASC_KEY_ID" || echo "Xcode's account")"
 
 # TREK_CLOUD_PUSH: this build is signed with iCloud, so the app and TrekNotify may use it.
-SIGNING="DEVELOPMENT_TEAM=$TEAM CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=$BUILD MARKETING_VERSION=$VERSION TREK_CLOUD_PUSH=YES"
+SIGNING="DEVELOPMENT_TEAM=$TEAM CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=$BUILD MARKETING_VERSION=$VERSION TREK_CLOUD_PUSH=YES TREK_POSTHOG_KEY=$TREK_POSTHOG_KEY"
 # shellcheck disable=SC2086 # SIGNING is a list of arguments
 xcodebuild archive -project Trek.xcodeproj -scheme Trek -configuration Release \
   -destination 'generic/platform=iOS' -archivePath "$ARCHIVE" \
@@ -96,7 +104,7 @@ python3 scripts/intent-words.py "$APP" || {
 # What the archived app carries (its build phase may have set them): the extension must match.
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist")"
 BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist")"
-SIGNING="DEVELOPMENT_TEAM=$TEAM CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=$BUILD MARKETING_VERSION=$VERSION TREK_CLOUD_PUSH=YES"
+SIGNING="DEVELOPMENT_TEAM=$TEAM CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=$BUILD MARKETING_VERSION=$VERSION TREK_CLOUD_PUSH=YES TREK_POSTHOG_KEY=$TREK_POSTHOG_KEY"
 
 if [ "${ACTIVITY:-1}" = 1 ]; then
   DD="$OUT/activity-dd"

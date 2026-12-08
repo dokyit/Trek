@@ -54,7 +54,7 @@ final class MockHost: Backend {
 
     /// The demo's Mac; `-TrekDemoPC` adds a Windows machine beside it (the same threads, on a
     /// machine of another name), for the machine tags and filter.
-    init(name: String = "Tobias’s MacBook Pro", id: String = "demo-mac", platform: String = "macos") {
+    init(name: String = "Sam’s MacBook Pro", id: String = "demo-mac", platform: String = "macos") {
         // `-TrekDemoHostVersion 9.9.9`: the demo Mac runs a newer Trek than the app (Settings says an update is coming).
         host = HostInfo(id: id, name: name, version: UserDefaults.standard.string(forKey: "TrekDemoHostVersion") ?? "0.3.2")
         self.platform = platform
@@ -970,7 +970,7 @@ final class MockHost: Backend {
             t("t-onboarding", "Onboarding copy pass", "p-field", "acp:cursor", "composer-2", .idle, section: .settled,
               branch: "main", ago: 60 * 24 * 4, add: 40, del: 37),
             // Failed, then settled: history, not something waiting on you.
-            t("t-crash", "Trek crashed after using a reset", "p-trek", "codex", "gpt-6-astra", .failed,
+            t("t-crash", "A crash report too long to send", "p-trek", "codex", "gpt-6-astra", .failed,
               needs: Needs(kind: .failed, text: "Client error: Protocol error (invalid_argument)"), section: .settled,
               branch: "main", ago: 60 * 20),
             // Study sessions, in no project, titled as the Mac titles them (the Study page's past
@@ -1022,7 +1022,7 @@ final class MockHost: Backend {
         add(id, tool(.search, "Search", "\"activity_log\" in src/"))
         add(id, .reasoning(text: "The activity log has one row per user per day."))
         add(id, tool(.command, "Run", "./migrate --status", out: "41 applied\n0 pending"))
-        add(id, .assistant(text: "The schema has no streak yet. The activity log keeps one row per user per day, so the count can be backfilled in the same migration that adds the column:\n\n```sql\nALTER TABLE users ADD COLUMN streak_days INTEGER NOT NULL DEFAULT 0;\n```\n\nI'll write migration 0042 with the backfill, then read the new column in the user model.", streaming: false))
+        add(id, .assistant(text: "The schema has no streak yet. The activity log keeps one row per user per day, so the count can be backfilled in the same migration that adds the column:\n\n```sql\nALTER TABLE users ADD streak_days INT;\n```\n\nI'll write migration 0042 with the backfill, then read the new column in the user model.", streaming: false))
         add(id, .reasoning(text: "Write the migration, then the model."))
         add(id, tool(.edit, "Write", "db/migrations/0042_add_streak_days.sql", add: 24, del: 0))
         add(id, tool(.edit, "Edit", "src/models/user.rs", add: 14, del: 2))
@@ -1038,6 +1038,7 @@ final class MockHost: Backend {
         add(id, .user(text: "Rate limit /login: 5 attempts per minute per IP and per account. Return 429 with Retry-After.", images: 0), at: now - 16 * m)
         add(id, tool(.read, "Read", "src/routes/login.rs"))
         add(id, tool(.read, "Read", "src/state.rs"))
+        add(id, .reasoning(text: "Nothing limits /login yet. See what state the replicas already share before picking a store."))
         add(id, tool(.search, "Search", "\"redis\" in Cargo.toml"))
         for row in DemoSubAgents.rows(in: id) { add(id, row) }
         add(id, .assistant(text: "The handler is easy to wrap with a middleware. One decision first: the service runs **3 replicas** behind the load balancer, so an in-memory counter would let an attacker get 15 tries a minute.", streaming: false))
@@ -1050,10 +1051,14 @@ final class MockHost: Backend {
 
         // Plan
         id = "t-settings"
+        add(id, .user(text: "What's wrong with the v1 settings format?", images: 0), at: now - 27 * m)
+        add(id, tool(.read, "Read", "src/settings/defaults.ts"))
+        add(id, .assistant(text: "Three things hold it back:\n\n- **It's flat.** 23 keys at one level, so `theme`, `accent` and `fontSize` sit beside `emailDigest` and `pushQuiet`.\n- **No version.** Nothing in the stored blob says which format it is, so every change so far has been a guess at load time.\n- **Defaults live in two places**, `defaults.ts` and the settings screen, and they already disagree on `fontSize`.\n\nGrouping them into `appearance` and `notifications` with a version field fixes all three.", streaming: false), at: now - 26 * m)
         add(id, .user(text: "Plan the migration of user settings to the v2 schema. Don't change anything yet.", images: 0), at: now - 20 * m)
         add(id, tool(.read, "Read", "src/settings/schema.ts"))
         add(id, tool(.read, "Read", "src/settings/migrate.ts"))
         add(id, tool(.search, "Search", "\"settings.v1\" in src/"))
+        add(id, .assistant(text: "`settings.v1` is read in 11 places, 9 of them only for the theme. The stored settings carry no version, so the migration tells the two shapes apart by their keys, and nothing is lost if it runs twice. Here is the plan; nothing changes until you approve it.", streaming: false))
         add(id, .plan(PlanRequest(requestId: "r-plan", markdown: "## Migrate settings to v2\n\n1. Add `SettingsV2` with the nested `appearance` and `notifications` groups\n2. Write `migrateV1toV2()` with defaults for the 4 new keys\n3. Run it on load, keep a `settings.v1.bak` copy for one release\n4. Update the 11 call sites that read `settings.theme` directly\n5. Tests: round-trip every v1 fixture through the migration", state: .pending)))
 
         // Failed

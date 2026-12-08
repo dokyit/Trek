@@ -5429,6 +5429,8 @@ Nothing is sent before you answer. Nothing is sent if the `DO_NOT_TRACK` environ
 
 Usage data, crash reports and feedback go to [PostHog](https://posthog.com), on its US cloud (`us.i.posthog.com`). The key built into Trek can only add events. It cannot read them.
 
+From the release after 0.4.78, the same yes also sends crash and error reports to [Sentry](https://sentry.io), on its US cloud. Error reports are scrubbed as described below, and your user name is taken out too. They carry no install id, user or computer name. A crash that stops Trek outright is sent as its stack traces only: what crashed, the addresses of the code each thread was running, and the names of the libraries that code is in. None of the app’s memory leaves your computer. Saying no stops these too.
+
 ## What is sent, exactly
 
 Every usage event carries the app version, the update channel (stable, beta or nightly), the operating system (with its version on macOS and Windows), and the architecture. These are all the events there are:
@@ -5485,15 +5487,17 @@ If Trek’s window stops answering for five seconds, Trek notes it in its log, a
 
 From version 0.4.64, Settings, General, Delete all Trek data deletes these and almost everything else Trek keeps on your computer, its keys in the system’s secret store included, then quits. It keeps worktrees, second sign-ins and your study folder. It lists what goes and what stays first. Your projects and their files stay.
 
-## The iPhone app
+## The iPhone and iPad app
 
-What you type, dictate or attach in the iPhone app goes to your paired computer, over your local network or your own Tailscale network. From there it goes to the agent you chose on that computer. Claude Code sends it to Anthropic and Codex sends it to OpenAI, for example, under the account you use there and that provider’s terms. A model server on your own computer keeps it there unless you set it up otherwise. Trek has no servers in between and keeps no copy on servers of its own. The iPhone keeps threads and files you opened on the phone itself, so they open quickly.
+Trek for iPhone and iPad has no account and no server of Trek’s. What you type, dictate or attach in a paired computer’s thread goes to that computer, over your local network or your own Tailscale network. From there it goes to the agent you chose on that computer. Claude Code sends it to Anthropic and Codex sends it to OpenAI, for example, under the account you use there and that provider’s terms. A model server on your own computer keeps it there unless you set it up otherwise. Trek has no servers in between and keeps no copy on servers of its own. The app keeps threads and files you opened on the device itself, so they open quickly.
 
-The app asks before your first message, and again before the first message to a provider it has not named yet. Not now sends nothing. You can withdraw the permission in Settings, Privacy and feedback. That stops further sending. It does not delete what your computer or the provider already has.
+A thread can also run on the iPhone or iPad itself, with no computer. With Apple’s on-device model, nothing you write leaves the device. With Claude models, the app sends the thread’s messages and pictures straight to Anthropic’s API under your own API key, and Anthropic’s terms apply. The key stays in the device’s Keychain: not synced, not backed up, and never sent to Trek or to a paired computer. Those threads are kept on the device; deleting one deletes it there.
 
-Dictation turns speech into text on the iPhone when your language allows it. Otherwise your speech goes to Apple to be turned into text.
+The app asks before your first message to an agent or provider that isn’t on the device, and again before the first message to a provider it has not named yet. Not now sends nothing. You can withdraw the permission in Settings, Privacy and feedback. That stops further sending. It does not delete what your computer or the provider already has.
 
-Trek for iPhone sends no usage data and no crash reports. It has the same feedback form. Feedback goes only when you press Send: your message, your email address if you give one, and, unless you turn it off, the app’s version, the iOS version and the architecture. It goes to PostHog under a new random id each time and is not used for tracking.
+Dictation turns speech into text on the device when your language allows it. Otherwise your speech goes to Apple to be turned into text.
+
+Trek for iPhone and iPad sends no usage data and no crash reports. It has the same feedback form. Feedback goes only when you press Send: your message, your email address if you give one, and, unless you turn it off, the app’s version, the iOS version and the architecture. It goes to PostHog under a new random id each time and is not used for tracking.
 
 ## Having your data deleted
 
@@ -5523,7 +5527,7 @@ Requests Trek makes itself name the app and its version, and nothing else about 
 
 - Images and formulas. An image in a note or a thread loads from the address it names, fetched by your computer or, on the iPhone, by the phone itself, so the site that hosts it sees your IP address. Study questions that show formulas draw them with a copy of KaTeX inside Trek (before version 0.4.64 they loaded it from `cdn.jsdelivr.net`). A page an agent makes may load from other hosts, and its card says which.
 
-- Your phone. The iPhone app connects straight to your computer over your Wi-Fi or Tailscale. No Trek server sits in between. Push notifications go through ntfy (`ntfy.sh`, unless you name your own server), only if you turn them on. A notification carries the kind of news and a link, and the thread’s and project’s names only if you turn names on in Settings; ntfy can read what is sent through it.
+- Your phone. The iPhone app connects straight to your computer over your Wi-Fi or Tailscale. No Trek server sits in between. Push notifications, only if you turn them on, go through your own iCloud when the Mac and the iPhone use the same Apple Account: your Mac writes a small record into your private iCloud database, and Apple’s push service shows it on your iPhone. The iPhone keeps one record there too, saying that it listens: its model, its iOS version, the account’s id in Trek’s iCloud container and when it last set up. That is Apple’s service, run for your account; Trek has no server in it and can’t read it. A notification carries the kind of news and a link; the thread’s and project’s names go only if you turn names on in Settings, and then end-to-end encrypted, so only your devices can read them. Notifications can also go through ntfy (`ntfy.sh`, unless you name your own server), for an iPhone on another Apple Account, or as a fallback; ntfy can read what is sent through it.
 
 - The phone remote. For an Android phone or another browser, [trekdesktop.com/remote](https://trekdesktop.com/remote/) loads from this site and then talks only to your computer. The computers you pair and their tokens stay in that browser’s storage on the phone. It may ask for the microphone, to dictate, which uses your browser’s own speech service (Google’s, in Chrome and on Android), and the camera, to send a photo. If you turn on its notifications, your computer sends them through the browser’s own push service.
 
@@ -5541,7 +5545,7 @@ Trek is made by one person, named in the footer of this page, who is responsible
 
 Trek isn’t affiliated with or endorsed by Anthropic, OpenAI, Google, Microsoft or any other maker of the agents it runs. Their names belong to their owners and are used only to say which agents Trek works with.
 
-Last updated 22 November 2026.
+Last updated 8 December 2026.
 
 ---
 
@@ -5572,6 +5576,10 @@ Trek runs agents made by other companies, with your own logins or API keys. Thei
 
 Trek has no price, no paid plan, no subscription and no in-app purchase, so there is nothing to renew or refund. It shows no advertising.
 
+## The iPhone and iPad app
+
+Trek for iPhone and iPad is free on the App Store. There, Apple’s standard licence for apps (the [Licensed Application End User License Agreement](https://www.apple.com/legal/internet-services/itunes/dev/stdeula/)) applies to it as well as the Apache License, which still covers its source. Apple isn’t responsible for the app or for supporting it: write to the address below.
+
 ## Your data
 
 What Trek and this site send, and where it goes, is on the [privacy page](https://trekdesktop.com/privacy/).
@@ -5584,4 +5592,65 @@ Code and other work you contribute to the repository is licensed under the Apach
 
 If these terms change, this page changes with them and shows the date. Write to [support@trekdesktop.com](mailto:support@trekdesktop.com) with any question.
 
-Last updated 21 November 2026.
+Last updated 8 December 2026.
+
+---
+
+URL: https://trekdesktop.com/support/
+Updated: 2026-12-08
+
+How do I get help with Trek?
+
+# Support
+
+Write to [support@trekdesktop.com](mailto:support@trekdesktop.com). A person reads every message. Bugs and ideas can also go on GitHub.
+
+## Contact
+
+- Email: [support@trekdesktop.com](mailto:support@trekdesktop.com).
+
+- Inside Trek: Send feedback, in the Help menu on a Mac, the command palette, and Settings on an iPhone or iPad. It shows what it will send before anything goes.
+
+- On GitHub: [open an issue](https://github.com/dokyit/Trek/issues). Issues are public, so leave out anything private.
+
+## Trek for iPhone and iPad
+
+The app is Trek’s inbox for when you’re away from the desk: the threads from Trek on your Mac, with their approvals, questions and plans, and threads of its own that run on the device. It’s free on the App Store and needs iOS or iPadOS 26.
+
+## Pair it with your Mac
+
+- On the Mac, open Trek, then Settings, Phone & Machines, and turn on Let your phone connect. Trek shows a QR code.
+
+- On the iPhone or iPad, tap Pair with your Mac (or Settings, Add a machine) and scan the code.
+
+- Check that the fingerprint matches the one beside the code on the Mac, then pair.
+
+The phone connects straight to the Mac, on the same Wi-Fi or over your own [Tailscale](https://tailscale.com) network. There is no Trek account and no Trek server in between. Trek for the Mac is free [from this site](https://trekdesktop.com/#install).
+
+## Without a Mac
+
+- Threads on the device. Tap New thread. They run on Apple’s on-device model (with Apple Intelligence turned on) or on Claude models with your own Anthropic API key, added in Settings, This iPhone (or This iPad), Models.
+
+- The demo. Tap Explore the demo on the empty thread list, or in Settings. It plays a Mac with sample threads inside the app, so you can try approvals, questions, plans and replies. Settings, Pair with a Mac leaves it.
+
+## If it can’t connect
+
+- Is Trek open on the Mac, with Let your phone connect on? A Mac that’s asleep can’t answer.
+
+- Are both on the same Wi-Fi, or both signed in to the same Tailscale network?
+
+- Does the app have the local network? On the iPhone, Settings, Apps, Trek, Local Network.
+
+- Was the phone unpaired on the Mac? Pair it again from the Mac’s QR code.
+
+## Notifications
+
+Once a Mac is paired, the app asks whether it may notify you. When the phone and the Mac use the same Apple Account, notes come through your own iCloud; otherwise through ntfy, if you set it up on the Mac. Settings, Notifications says which works.
+
+## Your data, and deleting it
+
+There’s no account to delete. Removing the app deletes the threads and files it kept on the device. Remove an API key before that in Settings, This iPhone (or This iPad), Models, Remove key: iOS can keep Keychain items after an app is gone. On the Mac, Settings, Phone & Machines lists paired phones, each with Unpair. What the app sends, and to whom, is on the [privacy page](https://trekdesktop.com/privacy/); feedback you sent can be deleted on request by email.
+
+## The desktop app
+
+Trek runs on macOS 13 or later, Windows 11 and Linux (a preview). [Download it here](https://trekdesktop.com/#install); every version and its notes are on [GitHub](https://github.com/dokyit/Trek/releases). The [terms](https://trekdesktop.com/terms/) are the Apache License, in plain words.

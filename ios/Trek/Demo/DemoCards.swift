@@ -62,7 +62,7 @@ extension DemoMac {
         rel.version = "0.4.28-nightly.20261030"
         rel.channel = "nightly"
         rel.head = "main"
-        rel.url = "https://github.com/dokyit/Trek/actions/runs/39780000001"
+        rel.url = "https://github.com/dokyit/Trek/actions/workflows/release.yml"
         rel.createdMs = now - 14 * m
         rel.phaseAtMs = now
 
@@ -158,7 +158,7 @@ extension DemoMac {
             rel.stages = [job("macOS app", .pass, took: 9 * m + 12 * s, started: rel.startedMs),
                           job("Windows build", .pass, took: 11 * m + 40 * s, started: rel.startedMs),
                           job("Publish", .pass, took: 1 * m + 31 * s, started: rel.startedMs + 11 * m + 40 * s)]
-            rel.notesUrl = "https://github.com/dokyit/Trek/releases/tag/v0.4.28-nightly.20261030"
+            rel.notesUrl = "https://github.com/dokyit/Trek/releases"
             return rel
         default: // "release-failed"
             rel.phase = .failed

@@ -434,6 +434,7 @@ def closing(who="© 2026 Trek. Apache-2.0."):
       <a class="text-link" href="/blog/">Blog</a>
       <a class="text-link" href="/privacy/">Privacy</a>
       <a class="text-link" href="/terms/">Terms</a>
+      <a class="text-link" href="/support/">Support</a>
       <!--email_off--><a class="text-link" href="mailto:support@trekdesktop.com">support@trekdesktop.com</a><!--/email_off-->
     </nav>
     <span class="who">{who}</span>
@@ -774,7 +775,7 @@ if __name__ == "__main__":
         write(SITE / "compare" / slug / "index.html", doc(HERE / "content" / f"compare-{slug}.md", slug, name, who))
     for rel, text in blog_pages().items():
         write(SITE / rel, text)
-    for slug in ("privacy", "terms"):
+    for slug in ("privacy", "terms", "support"):
         write(SITE / slug / "index.html", legal(slug))
     write(SITE / "404.html", lost())
     import pages  # guides, features, the hubs, sitemap.xml, llms.txt and llms-full.txt

@@ -388,7 +388,7 @@ def all_pages():
     blog = [p for p in b.posts() if not p.get("moved")]
     out.append(("/blog/", b.SITE / "blog/index.html", max(p.get("modified", p["date"]) for p in blog), "Blog", "Short posts about running coding agents."))
     out += [(f"/blog/{p['slug']}/", b.SITE / "blog" / p["slug"] / "index.html", p.get("modified", p["date"]), p["title"], p["description"]) for p in blog]
-    for slug in ("privacy", "terms"):
+    for slug in ("privacy", "terms", "support"):
         m = json.loads((CONTENT / f"{slug}.html").read_text().split("\n", 1)[0])
         out.append((m["slug"], b.SITE / slug / "index.html", m.get("modified", "2026-11-22"), m["h1"], m["description"]))
     return out
@@ -420,7 +420,7 @@ def llms(pages):
     top = {"/"} | {m["path"] for m in TOP}
     groups = [("Pages", lambda p: p in top), ("Features", lambda p: p.startswith("/features/")),
               ("Comparisons", lambda p: p.startswith("/compare/")), ("Guides", lambda p: p.startswith("/guides/")),
-              ("Blog", lambda p: p.startswith("/blog/")), ("About", lambda p: p in ("/privacy/", "/terms/"))]
+              ("Blog", lambda p: p.startswith("/blog/")), ("About", lambda p: p in ("/privacy/", "/terms/", "/support/"))]
     out = [LLMS_HEAD]
     for name, test in groups:
         out.append(f"## {name}\n")

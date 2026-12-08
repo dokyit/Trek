@@ -60,6 +60,7 @@ Trek is built in Rust on GPUI. Its site is trekdesktop.com and its source is git
 
 - [Privacy](https://trekdesktop.com/privacy/): What Trek sends and where. It asks before sharing usage data and never puts your prompts, code, paths or keys in what it sends. This site has no cookies.
 - [Terms](https://trekdesktop.com/terms/): Trek is free and open source under the Apache License 2.0. What that lets you do, and the plain terms for using Trek and this site.
+- [Support](https://trekdesktop.com/support/): How to reach Trek, pair Trek for iPhone and iPad with your Mac, use it without a Mac, and fix a phone that can’t connect.
 
 ## Optional
 

@@ -1,7 +1,7 @@
 # trekdesktop.com
 
-Trek's website: the home page, four compare pages, a blog, a privacy page, a short terms page and a
-not-found page. Plain HTML, CSS and a little JavaScript. There is no framework and nothing to build
+Trek's website: the home page, four compare pages, a blog, a privacy page, a short terms page, a
+support page and a not-found page. Plain HTML, CSS and a little JavaScript. There is no framework and nothing to build
 before serving; the folder is served as it is.
 
 ```
@@ -22,6 +22,7 @@ site/
   blog/                 the weekly posts (script/site/blog makes them)
   privacy/index.html    docs/PRIVACY.md in plain words, and what this site itself does
   terms/index.html      the licence and terms of use in plain words (what Apache-2.0 already says)
+  support/index.html    how to reach Trek, and help with Trek for iPhone and iPad (the App Store's support URL)
   remote/               the web remote: Trek's remote for a phone's browser (an Android phone first of
                         all), which pairs from Trek's QR code and talks to Trek on the user's computer
                         over WebTransport. A web app of its own; docs/MOBILE.md, "The web remote"

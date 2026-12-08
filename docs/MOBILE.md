@@ -72,7 +72,7 @@ pipe, not the messages. LAN/Tailscale is what power users already run.
 
 1. Settings › Mobile › **Pair iPhone** shows a QR code and the same details as text.
    ```
-   trek://pair?host=192.168.1.20:7420&code=K7Q2-9XMV&name=Tobias%E2%80%99s%20MacBook%20Pro&hid=7f3c…&fp=b1380087…
+   trek://pair?host=192.168.1.20:7420&code=K7Q2-9XMV&name=Sam%E2%80%99s%20MacBook%20Pro&hid=7f3c…&fp=b1380087…
    ```
    A Mac that answers at more than one address (its Wi-Fi and its tailnet) names the others in
    `alt`, comma-separated: `…&alt=100.101.1.2:7420&fp=…`. The phone dials `host` and each of them
@@ -88,9 +88,9 @@ pipe, not the messages. LAN/Tailscale is what power users already run.
    short fingerprint). A link never pairs by itself: the phone first shows **"Pair with
    <name>?"** with the address and the short fingerprint to compare against the Mac's screen.
    On confirmation it connects over pinned TLS and sends `pair` with the code, its device id (a
-   UUID kept in the Keychain) and its name ("Tobias's iPhone").
+   UUID kept in the Keychain) and its name ("Sam's iPhone").
 3. The Mac answers `paired` with a fresh **device token** (32 random bytes, base64url) and shows
-   "Tobias's iPhone paired" with an Undo. The Mac stores only `sha256(token)`, the device's id,
+   "Sam's iPhone paired" with an Undo. The Mac stores only `sha256(token)`, the device's id,
    name, pairing time and last-seen time (`devices.json` in Trek's support folder).
 4. Every later connection starts with `hello {device_id, token}`, pinned to the same
    certificate. Tokens are compared in constant time. Settings › Mobile lists devices with last
@@ -208,7 +208,7 @@ within v1.
 Phone → Mac, first message, either:
 
 ```json
-{"type":"pair","id":"1","protocol":1,"code":"K7Q2-9XMV","device_id":"6F1C…","device_name":"Tobias's iPhone","app_version":"0.1.0"}
+{"type":"pair","id":"1","protocol":1,"code":"K7Q2-9XMV","device_id":"6F1C…","device_name":"Sam's iPhone","app_version":"0.1.0"}
 {"type":"hello","id":"1","protocol":1,"device_id":"6F1C…","token":"q3t…","app_version":"0.1.0","platform":"ios"}
 ```
 
@@ -220,8 +220,8 @@ them to tell the iPhone's install apart and to wait while Trek is open on it.
 Mac → phone:
 
 ```json
-{"type":"paired","re":"1","protocol":1,"token":"q3t…","host":{"id":"7f3c…","name":"Tobias's MacBook Pro","version":"0.3.2"}}
-{"type":"welcome","re":"1","protocol":1,"host":{"id":"7f3c…","name":"Tobias's MacBook Pro","version":"0.3.2"}}
+{"type":"paired","re":"1","protocol":1,"token":"q3t…","host":{"id":"7f3c…","name":"Sam's MacBook Pro","version":"0.3.2"}}
+{"type":"welcome","re":"1","protocol":1,"host":{"id":"7f3c…","name":"Sam's MacBook Pro","version":"0.3.2"}}
 ```
 
 `paired` authenticates the connection too (no second `hello` needed). Right after `welcome` or
@@ -1141,11 +1141,11 @@ doesn't list `machine_files` (it says which Trek is needed); pictures alone go t
 `images`, as before.
 
 ```json
-{"type":"upload_part","id":"30","upload_id":"9b1c…","name":"724640981761510973.mov","total":2600000,"offset":0,"data":"AAAAFGZ0…","from":"Tobias's MacBook Pro"}
-  → {"type":"upload_progress","re":"30","upload_id":"9b1c…","received":2600000,"total":2600000,"done":true,"path":"/Users/t/Library/Application Support/dev.trek.Trek/uploads/Tobias's MacBook Pro 2026-11-20 at 10.15.30 724640981761510973.mov"}
-{"type":"upload_part","id":"31","upload_id":"4e0f…","name":"shot.png","total":48211,"offset":0,"data":"iVBORw0K…","from":"Tobias's MacBook Pro","image":true}
-  → {"type":"upload_progress","re":"31","upload_id":"4e0f…","received":48211,"total":48211,"done":true,"path":"…/uploads/Tobias's MacBook Pro 2026-11-20 at 10.15.31 shot.png"}
-{"type":"new_thread","id":"32","project_id":"p","agent":"claude-code","text":"what happens in this clip? @\"/Users/t/Library/Application Support/dev.trek.Trek/uploads/Tobias's MacBook Pro 2026-11-20 at 10.15.30 724640981761510973.mov\"","files":["4e0f…"]}   → ack
+{"type":"upload_part","id":"30","upload_id":"9b1c…","name":"724640981761510973.mov","total":2600000,"offset":0,"data":"AAAAFGZ0…","from":"Sam's MacBook Pro"}
+  → {"type":"upload_progress","re":"30","upload_id":"9b1c…","received":2600000,"total":2600000,"done":true,"path":"/Users/t/Library/Application Support/dev.trek.Trek/uploads/Sam's MacBook Pro 2026-11-20 at 10.15.30 724640981761510973.mov"}
+{"type":"upload_part","id":"31","upload_id":"4e0f…","name":"shot.png","total":48211,"offset":0,"data":"iVBORw0K…","from":"Sam's MacBook Pro","image":true}
+  → {"type":"upload_progress","re":"31","upload_id":"4e0f…","received":48211,"total":48211,"done":true,"path":"…/uploads/Sam's MacBook Pro 2026-11-20 at 10.15.31 shot.png"}
+{"type":"new_thread","id":"32","project_id":"p","agent":"claude-code","text":"what happens in this clip? @\"/Users/t/Library/Application Support/dev.trek.Trek/uploads/Sam's MacBook Pro 2026-11-20 at 10.15.30 724640981761510973.mov\"","files":["4e0f…"]}   → ack
 ```
 
 **`side_chat`**: the Mac's Side Chat from the phone, a quick question beside a thread in a session
