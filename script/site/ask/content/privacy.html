@@ -11,7 +11,8 @@
 
 <h2 id="where-it-goes">Where it goes</h2>
 <p>Usage data, crash reports and feedback go to <a href="https://posthog.com">PostHog</a>, on its US cloud (<code>us.i.posthog.com</code>). The key built into Trek can only add events. It cannot read them.</p>
-<p>From the release after 0.4.78, the same yes also sends crash and error reports to <a href="https://sentry.io">Sentry</a>, on its US cloud. Error reports are scrubbed as described below, and your user name is taken out too. They carry no install id, user or computer name. A crash that stops Trek outright is sent as its stack traces only: what crashed, the addresses of the code each thread was running, and the names of the libraries that code is in. None of the app’s memory leaves your computer. Saying no stops these too.</p>
+<p>From the release after 0.4.78, the same yes also sends crash and error reports to <a href="https://sentry.io">Sentry</a>, on its US cloud. Error reports are scrubbed as described below. They carry no install id, user or computer name, and no IP address. With each goes the app version, the operating system and its version, the computer’s model and its architecture. Sentry also hears, once a run, whether Trek quit normally or crashed, which says how often a version crashes. A crash that stops Trek outright is sent as its stack traces only: what crashed, the addresses of the code each thread was running, and the names of the libraries that code is in. None of the app’s memory leaves your computer. Saying no stops these too.</p>
+<p>A report reaches Sentry from your IP address, as any request does, and the address isn’t kept with it. Until version 0.4.81, Sentry looked up the city the address was in and kept that with the report. From 0.4.81, each report tells Sentry not to.</p>
 
 <h2 id="what-is-sent-exactly">What is sent, exactly</h2>
 <p>Every usage event carries the app version, the update channel (stable, beta or nightly), the operating system (with its version on macOS and Windows), and the architecture. These are all the events there are:</p>
@@ -25,7 +26,7 @@
 <tr><th scope="row">Feature used</th><td>The day after: one count for each agent you messaged and each tool panel you opened that day. The names are Trek’s own words, such as <code>claude-code</code> or <code>terminal</code>, never anything you typed. An agent you added with your own command is counted as "other". With usage totals, it also counts a few things done in Trek, such as starting a thread, a study session or a note, and turns that failed or were stopped.</td></tr>
 <tr><th scope="row">Tokens used</th><td>Only with usage totals. The day after: for each agent and model, the day’s input, output and cache token counts and what they would cost at the provider’s API prices. That cost is an estimate from public prices, not what you paid. A model you named yourself, or one running on your computer, is counted as "other". Nothing from before your yes is counted.</td></tr>
 <tr><th scope="row">Setup</th><td>Only with usage totals, at most once a day: how many projects, threads and agents you have, your theme, and whether glass and the phone server are on.</td></tr>
-<tr><th scope="row">Crash</th><td>The launch after a crash: the error message, where in Trek’s own source it happened, and a backtrace.</td></tr>
+<tr><th scope="row">Crash</th><td>The launch after a crash: the error message, where in Trek’s own source it happened, the name of the thread it happened on, a backtrace, and the version that crashed.</td></tr>
 <tr><th scope="row">Feedback</th><td>Only when you send feedback. See below.</td></tr>
 </tbody>
 </table>
@@ -41,6 +42,8 @@
 <li>Email addresses.</li>
 <li>Web addresses (from version 0.4.64), apart from the host of Trek’s own services and the model providers.</li>
 <li>Your project folders and any other path on your disk, apart from system locations such as <code>/usr</code> or <code>/Applications</code>. Your home folder becomes <code>~</code>.</li>
+<li>IP addresses (from version 0.4.81), apart from your computer’s own <code>127.0.0.1</code>. Each says only what kind it was: on your network, on your Tailscale network, or anywhere else. Before that they were left in, and Trek logs the address each paired phone and computer connects from.</li>
+<li>Your user name, and the names of the phones and computers you paired, such as “Toby’s iPhone” (from version 0.4.81). A name that is only a model’s, such as iPhone, stays.</li>
 <li>Text a crash message quoted (from version 0.4.64), which may be something you wrote. A name in it, such as a function’s, stays.</li>
 </ul>
 
@@ -61,9 +64,13 @@
 <p>Dictation turns speech into text on the device when your language allows it. Otherwise your speech goes to Apple to be turned into text.</p>
 <p>Trek for iPhone and iPad sends no usage data and no crash reports. It has the same feedback form. Feedback goes only when you press Send: your message, your email address if you give one, and, unless you turn it off, the app’s version, the iOS version and the architecture. It goes to PostHog under a new random id each time and is not used for tracking.</p>
 
+<h2 id="purchases">Buying Trek Plus</h2>
+<p>Trek Plus, coming to the iPhone app, is bought through Apple, in the App Store. Apple takes the payment under your Apple Account, and Apple’s own terms and privacy policy cover it. Trek gets no payment details: not your name, card or billing address. All Trek learns is whether Plus is active on your device, which the app asks Apple on the device itself. There is still no account to make and nothing to sign in to.</p>
+<p>Buying Plus changes nothing else on this page. The app still sends no usage data and no crash reports. Apple’s sales reports give Trek totals, such as how many people subscribed in each country, and nothing that names you. To cancel or ask for a refund, use your Apple Account’s subscriptions or Apple’s refund page. Trek can’t see or change either.</p>
+
 <h2 id="having-your-data-deleted">Having your data deleted</h2>
-<p>Saying no in Settings, Privacy stops everything from that moment and drops what was waiting to be sent. PostHog keeps what was sent for one year. Its project for Trek is set to discard the address each request came from, so none is stored.</p>
-<p>To have what was sent deleted sooner, open Settings, Privacy in Trek, copy your install id, and write to <!--email_off--><a href="mailto:support@trekdesktop.com">support@trekdesktop.com</a><!--/email_off--> with it. Trek’s usage data is tied to nothing but that id, so it is all that can be found and deleted. Feedback is found by the email address you gave, or by the install id if you had said yes to usage data when you sent it. Feedback sent with no email under a random id can’t be matched to anyone, so it can’t be looked up.</p>
+<p>Saying no in Settings, Privacy stops everything from that moment and drops what was waiting to be sent. PostHog keeps what was sent for one year. Its project for Trek is set to discard the address each request came from, so none is stored. Sentry keeps crash and error reports for at most 90 days.</p>
+<p>To have what was sent deleted sooner, open Settings, Privacy in Trek, copy your install id, and write to <!--email_off--><a href="mailto:support@trekdesktop.com">support@trekdesktop.com</a><!--/email_off--> with it. Trek’s usage data is tied to nothing but that id, so it is all that can be found and deleted. Feedback is found by the email address you gave, or by the install id if you had said yes to usage data when you sent it. Feedback sent with no email under a random id can’t be matched to anyone, so it can’t be looked up. Nor can a crash or error report in Sentry, which carries no install id.</p>
 
 <h2 id="children">Children</h2>
 <p>Trek is a tool for people who write software and isn’t made for children. It has no accounts, asks nobody’s age and can’t tell who is using it. If a child’s email address has reached us in feedback, write to the address above and it will be deleted.</p>
@@ -79,7 +86,7 @@
 <li>The built-in browser. Its start page asks Google for the icons of its six sites, and text you type in its address bar that isn’t an address is searched on Google. Pages you open load from their own sites, as in any browser.</li>
 <li>Images and formulas. An image in a note or a thread loads from the address it names, fetched by your computer or, on the iPhone, by the phone itself, so the site that hosts it sees your IP address. Study questions that show formulas draw them with a copy of KaTeX inside Trek (before version 0.4.64 they loaded it from <code>cdn.jsdelivr.net</code>). A page an agent makes may load from other hosts, and its card says which.</li>
 <li>Your phone. The iPhone app connects straight to your computer over your Wi-Fi or Tailscale. No Trek server sits in between. Push notifications, only if you turn them on, go through your own iCloud when the Mac and the iPhone use the same Apple Account: your Mac writes a small record into your private iCloud database, and Apple’s push service shows it on your iPhone. The iPhone keeps one record there too, saying that it listens: its model, its iOS version, the account’s id in Trek’s iCloud container and when it last set up. That is Apple’s service, run for your account; Trek has no server in it and can’t read it. A notification carries the kind of news and a link; the thread’s and project’s names go only if you turn names on in Settings, and then end-to-end encrypted, so only your devices can read them. Notifications can also go through ntfy (<code>ntfy.sh</code>, unless you name your own server), for an iPhone on another Apple Account, or as a fallback; ntfy can read what is sent through it.</li>
-<li>The phone remote. For an Android phone or another browser, <a href="/remote/">trekdesktop.com/remote</a> loads from this site and then talks only to your computer. The computers you pair and their tokens stay in that browser’s storage on the phone. It may ask for the microphone, to dictate, which uses your browser’s own speech service (Google’s, in Chrome and on Android), and the camera, to send a photo. If you turn on its notifications, your computer sends them through the browser’s own push service.</li>
+<li>The phone remote. For an Android phone, <a href="/remote/">trekdesktop.com/remote</a> loads from this site and then talks only to your computer. It is becoming Android-only: other browsers can still open it for now, and an iPhone or iPad has the app. The computers you pair and their tokens stay in that browser’s storage on the phone. It may ask for the microphone, to dictate, which uses your browser’s own speech service (Google’s, in Chrome and on Android), and the camera, to send a photo. If you turn on its notifications, your computer sends them through the browser’s own push service.</li>
 </ul>
 
 <h2 id="this-website">This website</h2>
@@ -91,4 +98,4 @@
 <h2 id="other-companies-names">Other companies’ names</h2>
 <p>Trek isn’t affiliated with or endorsed by Anthropic, OpenAI, Google, Microsoft or any other maker of the agents it runs. Their names belong to their owners and are used only to say which agents Trek works with.</p>
 
-<p class="updated">Last updated 8 December 2026.</p>
+<p class="updated">Last updated 9 December 2026.</p>

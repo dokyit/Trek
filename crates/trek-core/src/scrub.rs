@@ -1,8 +1,10 @@
 //! What's taken out of a log line, a panic message or a backtrace before it is persisted as a crash report or leaves: secrets
 //! agents were given (`crate::session_secrets`), anything shaped like a key or token, email
-//! addresses, web addresses, and paths. The home folder is `~`; a project's folder and what's in it, and any
-//! other path that could name the user's files, is `[path]`. Trek's own folders and the system's
-//! stay readable, as they name nothing of the user's.
+//! addresses, web addresses, IP addresses, paths, the login's name and the names of the user's
+//! devices. The home folder is `~`; a project's folder and what's in it, and any other path that
+//! could name the user's files, is `[path]`. Trek's own folders and the system's stay readable, as
+//! they name nothing of the user's. An IP address says only what kind it was (`[lan ip]`,
+//! `[tailnet ip]`, `[ip]`); this computer's own (`127.0.0.1`, `::1`) stays.
 
 use std::sync::LazyLock;
 
@@ -23,6 +25,9 @@ pub struct Scrubber {
     live_secrets: bool,
     /// What takes out keys and tokens by their shape (`redact_secrets`).
     shapes: fn(&str) -> String,
+    /// Names that are the user's, each with what it's written as: the login's (from the home
+    /// folder's own name) as `[user]`, and those of their devices (`with_names`) as `[name]`.
+    names: Vec<(String, &'static str)>,
 }
 
 impl Scrubber {
@@ -57,14 +62,47 @@ impl Scrubber {
             .filter(|(f, _)| f.len() > 1)
             .collect();
         trek_folders.sort_by_key(|(f, _)| std::cmp::Reverse(f.len()));
+        let home = home.filter(|h| h.len() > 1);
+        let login = home
+            .as_deref()
+            .and_then(|h| h.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next())
+            .filter(|n| usable_name(n) && !GENERIC_LOGINS.iter().any(|g| g.eq_ignore_ascii_case(n)))
+            .map(|n| (n.to_string(), "[user]"));
         Scrubber {
-            home: home.filter(|h| h.len() > 1),
+            home,
             trek_folders,
             projects,
             secrets,
             live_secrets: false,
             shapes,
+            names: login.into_iter().collect(),
         }
+    }
+
+    /// Also take out these names, which are the user's: their paired phones' and computers'
+    /// (`Toby's iPhone`, and `Toby` in it). A name only a model's (`iPhone`, `MacBook Air`), or
+    /// shorter than three letters, stays: it names no one, and is in too many lines.
+    pub fn with_names(mut self, names: impl IntoIterator<Item = String>) -> Scrubber {
+        for name in names {
+            let name = name.trim();
+            let owner = name
+                .split_once(['\'', '\u{2019}'])
+                .filter(|(_, rest)| rest.starts_with(['s', 'S']))
+                .map(|(owner, _)| owner.trim());
+            for n in [Some(name), owner].into_iter().flatten() {
+                if usable_name(n)
+                    && !GENERIC_DEVICES.iter().any(|g| g.eq_ignore_ascii_case(n))
+                    && n.parse::<std::net::IpAddr>().is_err()
+                    && !self.names.iter().any(|(k, _)| k.eq_ignore_ascii_case(n))
+                {
+                    self.names.push((n.to_string(), "[name]"));
+                }
+            }
+        }
+        // Longest first, so `Toby's iPhone` goes whole before `Toby` is looked for.
+        self.names
+            .sort_by_key(|(n, _)| std::cmp::Reverse(n.chars().count()));
+        self
     }
 
     /// Also take out every value `session_secrets` knows at the time a text is scrubbed: one
@@ -161,10 +199,15 @@ impl Scrubber {
             })
             .into_owned();
         // The home folder where no path was seen (`HOME=/Users/me`).
-        match home {
-            Some(h) => text.replace(h, "~"),
-            None => text,
+        if let Some(h) = home {
+            text = text.replace(h, "~");
         }
+        // Last, so a path or a web address with one in it went whole.
+        text = ip_addresses(&text);
+        for (name, with) in &self.names {
+            text = replace_word(&text, name, with);
+        }
+        text
     }
 
     /// Scrub with multiline context, then keep the caller's line-oriented representation.
@@ -406,6 +449,196 @@ fn separate_path_tail(path: &str) -> (&str, &str) {
     }
     (path, "")
 }
+
+/// A name long enough to take out wherever it is, as a word.
+fn usable_name(name: &str) -> bool {
+    name.chars().count() >= 3 && name.chars().any(char::is_alphabetic)
+}
+
+/// Logins that name no one (CI's, a shared account's), and are words in too many lines.
+const GENERIC_LOGINS: &[&str] = &[
+    "root",
+    "admin",
+    "administrator",
+    "user",
+    "users",
+    "guest",
+    "test",
+    "runner",
+    "default",
+    "public",
+    "shared",
+    "home",
+    "build",
+    "dev",
+    "ubuntu",
+    "vagrant",
+];
+
+/// A device's name when it's only its model's.
+const GENERIC_DEVICES: &[&str] = &[
+    "iPhone",
+    "iPad",
+    "iPod",
+    "Mac",
+    "iMac",
+    "MacBook",
+    "MacBook Air",
+    "MacBook Pro",
+    "Mac mini",
+    "Mac Studio",
+    "Mac Pro",
+    "Android",
+    "Pixel",
+    "Phone",
+    "Computer",
+    "Desktop",
+    "Laptop",
+    "Windows",
+    "Linux",
+    "Web",
+    "Browser",
+    "Chrome",
+    "Safari",
+    "Firefox",
+    "Trek",
+    "localhost",
+];
+
+/// `text` with each `needle` (ASCII letters in any case: Windows' paths) as `with`.
+pub fn replace_ignoring_case(text: &str, needle: &str, with: &str) -> String {
+    replace_where(text, needle, with, |_, _| true)
+}
+
+/// `text` with `name` (ASCII letters in any case) as `with` where it isn't part of a longer word.
+pub fn replace_word(text: &str, name: &str, with: &str) -> String {
+    replace_where(text, name, with, |before, after| {
+        let word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric());
+        !word(before) && !word(after)
+    })
+}
+
+fn replace_where(
+    text: &str,
+    needle: &str,
+    with: &str,
+    keep: impl Fn(Option<char>, Option<char>) -> bool,
+) -> String {
+    if needle.is_empty() || text.len() < needle.len() {
+        return text.to_string();
+    }
+    let lower = text.to_ascii_lowercase();
+    let lower_needle = needle.to_ascii_lowercase();
+    let mut out = String::with_capacity(text.len());
+    let mut at = 0;
+    while let Some(found) = lower[at..].find(&lower_needle) {
+        let start = at + found;
+        let end = start + needle.len();
+        let before = text[..start].chars().next_back();
+        let after = text[end..].chars().next();
+        out.push_str(&text[at..start]);
+        if keep(before, after) {
+            out.push_str(with);
+        } else {
+            out.push_str(&text[start..end]);
+        }
+        at = end;
+    }
+    out.push_str(&text[at..]);
+    out
+}
+
+/// `text` with each IP address written as the kind it is: `[lan ip]` (a private or link-local
+/// one), `[tailnet ip]` (Tailscale's), or `[ip]` (any other, which can say where someone is).
+/// This computer's own (`127.0.0.1`, `::1`, `0.0.0.0`) stays, as a known host does. A port after
+/// an IPv4 address stays (`[lan ip]:7000`); what only looks like one (a version, a time, a Rust
+/// path, a MAC address) doesn't parse as an address and stays as it is.
+pub fn ip_addresses(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut at = 0;
+    for m in IP_CANDIDATE.find_iter(text) {
+        let word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+        if word(text[..m.start()].chars().next_back()) || word(text[m.end()..].chars().next()) {
+            continue;
+        }
+        let Some((len, kind)) = ip_in(m.as_str()) else {
+            continue;
+        };
+        out.push_str(&text[at..m.start()]);
+        out.push_str(kind);
+        at = m.start() + len;
+    }
+    out.push_str(&text[at..]);
+    out
+}
+
+/// The address a candidate starts with (how long it is, and what it's written as), if it's one
+/// to take out.
+fn ip_in(candidate: &str) -> Option<(usize, &'static str)> {
+    let mut tries = vec![candidate];
+    // What ends a sentence after it.
+    let trimmed = candidate.trim_end_matches(['.', ':']);
+    if trimmed.len() < candidate.len() {
+        tries.push(trimmed);
+    }
+    // An IPv4 address and its port.
+    if let Some((host, port)) = trimmed.rsplit_once(':')
+        && !port.is_empty()
+        && port.chars().all(|c| c.is_ascii_digit())
+    {
+        tries.push(host);
+    }
+    for t in tries {
+        let ip = match t.parse::<std::net::IpAddr>() {
+            // A colon after an IPv6 address is part of it: only an IPv4 one has a port this way.
+            Ok(std::net::IpAddr::V6(_)) if t.len() < trimmed.len() => continue,
+            // `abc::def` is a path, not an address: a real one has a digit in it.
+            Ok(std::net::IpAddr::V6(_)) if !t.chars().any(|c| c.is_ascii_digit()) => continue,
+            Ok(ip) => ip,
+            Err(_) => continue,
+        };
+        return ip_kind(ip).map(|kind| (t.len(), kind));
+    }
+    None
+}
+
+fn ip_kind(ip: std::net::IpAddr) -> Option<&'static str> {
+    use std::net::IpAddr;
+    let v4 = |ip: std::net::Ipv4Addr| {
+        let [a, b, ..] = ip.octets();
+        if ip.is_loopback() || ip.is_unspecified() {
+            None
+        } else if a == 100 && (64..128).contains(&b) {
+            Some("[tailnet ip]")
+        } else if ip.is_private() || ip.is_link_local() {
+            Some("[lan ip]")
+        } else {
+            Some("[ip]")
+        }
+    };
+    match ip {
+        IpAddr::V4(ip) => v4(ip),
+        IpAddr::V6(ip) => {
+            if let Some(mapped) = ip.to_ipv4_mapped() {
+                return v4(mapped);
+            }
+            let s = ip.segments();
+            if ip.is_loopback() || ip.is_unspecified() {
+                None
+            } else if s[0] == 0xfd7a && s[1] == 0x115c && s[2] == 0xa1e0 {
+                Some("[tailnet ip]")
+            } else if s[0] & 0xffc0 == 0xfe80 || s[0] & 0xfe00 == 0xfc00 {
+                Some("[lan ip]")
+            } else {
+                Some("[ip]")
+            }
+        }
+    }
+}
+
+/// A run of what an IP address is made of, with a `.` or `:` in it: `ip_in` says if it is one.
+static IP_CANDIDATE: LazyLock<regex::Regex> =
+    LazyLock::new(|| regex::Regex::new(r"[0-9A-Fa-f]*[.:][0-9A-Fa-f.:]*").unwrap());
 
 /// A web address: a scheme, `://`, and up to a space, a quote or a bracket (a log line's own
 /// `({url})`). It takes in `file://` addresses too, which hold paths.
@@ -846,6 +1079,85 @@ mod tests {
         ] {
             assert_eq!(redact_secrets(prose), prose);
         }
+    }
+
+    /// An IP address says what kind it was and no more; what only looks like one stays.
+    #[test]
+    fn ip_addresses_say_only_their_kind() {
+        let s = scrubber();
+        for (input, expected) in [
+            (
+                "client connected peer=192.168.1.186:52344",
+                "client connected peer=[lan ip]:52344",
+            ),
+            ("phone at 10.0.0.7.", "phone at [lan ip]."),
+            ("via 100.101.102.103:7000", "via [tailnet ip]:7000"),
+            (
+                "routes [fd7a:115c:a1e0::1a2b]:7000",
+                "routes [[tailnet ip]]:7000",
+            ),
+            ("from 2600:4040:a1b2:3c00::5 failed", "from [ip] failed"),
+            ("link fe80::1c2d:3e4f%en0", "link [lan ip]%en0"),
+            ("dns 8.8.8.8, then 1.1.1.1", "dns [ip], then [ip]"),
+            ("mapped ::ffff:192.168.0.2", "mapped [lan ip]"),
+            ("self-assigned 169.254.10.20", "self-assigned [lan ip]"),
+        ] {
+            assert_eq!(s.scrub(input), expected, "{input}");
+        }
+        for kept in [
+            "listening on 127.0.0.1:7000 and [::1]:7000 and 0.0.0.0:7000",
+            "bound to [::]:7000",
+            "at 00:49:39.123 the version 0.4.81 of Chrome 120.0.6099.109 started",
+            "Vec::new and trek_app::workspace and Option::unwrap and std::io",
+            "abc::def is a path, cafe::bad too",
+            "mac aa:bb:cc:dd:ee:ff, time 12:34:56, v1.2.3.4, 1.2.3.4.5",
+            "~/[path]:12:5 in [Trek data]",
+        ] {
+            assert_eq!(s.scrub(kept), kept);
+        }
+    }
+
+    /// The login's name, and the user's devices', go wherever they are, as words.
+    #[test]
+    fn the_users_names_go_but_a_models_stays() {
+        let s = Scrubber::new(
+            Some("/Users/tobias".into()),
+            vec![],
+            &[],
+            vec![],
+            str::to_owned,
+        )
+        .with_names([
+            "Toby\u{2019}s iPhone".to_string(),
+            "T-Book".to_string(),
+            "iPhone".to_string(),
+            "MacBook Air".to_string(),
+            "Al".to_string(),
+            "192.168.1.5".to_string(),
+        ]);
+        assert_eq!(
+            s.scrub(
+                "paired Toby\u{2019}s iPhone; Toby's MacBook Air is T-book, tobias and Tobiasson"
+            ),
+            "paired [name]; [name]'s MacBook Air is [name], [user] and Tobiasson"
+        );
+        assert_eq!(
+            s.scrub("an iPhone, a MacBook Air and Al at 192.168.1.5"),
+            "an iPhone, a MacBook Air and Al at [lan ip]"
+        );
+        // A login that names no one, or too short a one, stays.
+        for home in ["/home/runner", "/Users/me", "C:\\Users\\admin"] {
+            let s = Scrubber::new(Some(home.into()), vec![], &[], vec![], str::to_owned);
+            assert_eq!(s.scrub("runner me admin"), "runner me admin");
+        }
+        let s = Scrubber::new(
+            Some("C:\\Users\\Tobias".into()),
+            vec![],
+            &[],
+            vec![],
+            str::to_owned,
+        );
+        assert_eq!(s.scrub("signed in as TOBIAS"), "signed in as [user]");
     }
 
     /// A file's name with brackets, a comma or a colon in it goes with its path, whole.

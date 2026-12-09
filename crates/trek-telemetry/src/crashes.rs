@@ -33,7 +33,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 use std::time::Duration;
-use trek_core::scrub::Scrubber;
+use trek_core::scrub::{Scrubber, replace_ignoring_case, replace_word};
 
 /// Where reports go: `trek-desktop` in the `toby-dok` organization. A DSN is a public client key:
 /// it can only send events, and every build carries it.
@@ -488,49 +488,6 @@ fn cut(text: String, most: usize) -> String {
     cut
 }
 
-/// `text` with each `needle` (ASCII letters in any case: Windows' paths) as `with`.
-fn replace_ignoring_case(text: &str, needle: &str, with: &str) -> String {
-    replace_where(text, needle, with, |_, _| true)
-}
-
-/// `text` with `name` as `with` where it isn't part of a longer word.
-fn replace_word(text: &str, name: &str, with: &str) -> String {
-    replace_where(text, name, with, |before, after| {
-        let word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric());
-        !word(before) && !word(after)
-    })
-}
-
-fn replace_where(
-    text: &str,
-    needle: &str,
-    with: &str,
-    keep: impl Fn(Option<char>, Option<char>) -> bool,
-) -> String {
-    if needle.is_empty() || text.len() < needle.len() {
-        return text.to_string();
-    }
-    let lower = text.to_ascii_lowercase();
-    let lower_needle = needle.to_ascii_lowercase();
-    let mut out = String::with_capacity(text.len());
-    let mut at = 0;
-    while let Some(found) = lower[at..].find(&lower_needle) {
-        let start = at + found;
-        let end = start + needle.len();
-        let before = text[..start].chars().next_back();
-        let after = text[end..].chars().next();
-        out.push_str(&text[at..start]);
-        if keep(before, after) {
-            out.push_str(with);
-        } else {
-            out.push_str(&text[start..end]);
-        }
-        at = end;
-    }
-    out.push_str(&text[at..]);
-    out
-}
-
 fn before_send(mut event: Event<'static>) -> Option<Event<'static>> {
     if !allowed() {
         return None;
@@ -541,7 +498,7 @@ fn before_send(mut event: Event<'static>) -> Option<Event<'static>> {
 
 fn scrub_event(s: &Scrub, event: &mut Event<'static>) {
     event.server_name = None;
-    event.user = None;
+    event.user = Some(no_place());
     event.request = None;
     event.modules.clear();
     event.message = event.message.as_deref().map(|m| s.text(m));
@@ -569,14 +526,24 @@ fn scrub_event(s: &Scrub, event: &mut Event<'static>) {
     for value in event.tags.values_mut() {
         *value = s.text(value);
     }
-    for context in event.contexts.values_mut() {
+    for (name, context) in event.contexts.iter_mut() {
         match context {
             // Often "<name>'s MacBook".
             Context::Device(device) => device.name = None,
-            Context::Other(fields) => fields.values_mut().for_each(|v| s.value(v)),
+            Context::Other(fields) => {
+                // A `tracing` error's own fields (`peer`, `name`, …) could hold anything: only
+                // where it was logged (`log.target`, `log.file`, …) goes, as with a warning.
+                if name == TRACING_FIELDS {
+                    fields.retain(|key, _| key.starts_with("log."));
+                }
+                fields.values_mut().for_each(|v| s.value(v));
+            }
             _ => {}
         }
     }
+    event.contexts.retain(|name, context| {
+        !(name == TRACING_FIELDS && matches!(context, Context::Other(f) if f.is_empty()))
+    });
     for image in event.debug_meta.to_mut().images.iter_mut() {
         match image {
             DebugImage::Apple(apple) => apple.name = s.path(&apple.name),
@@ -587,6 +554,20 @@ fn scrub_event(s: &Scrub, event: &mut Event<'static>) {
             _ => {}
         }
     }
+}
+
+/// Where `sentry_tracing` puts an error's fields.
+const TRACING_FIELDS: &str = "Rust Tracing Fields";
+
+/// The user an event says it's from: no one, and nowhere. Sentry looks up where the connection it
+/// came in on is (a city, from the IP address, which it doesn't keep) for an event without a
+/// place, even with `send_default_pii` off and no IP address in it; one that has a place, even
+/// an empty one, is left as it is.
+fn no_place() -> sentry::User {
+    let mut user = sentry::User::default();
+    user.other
+        .insert("geo".into(), Value::Object(Default::default()));
+    user
 }
 
 fn before_breadcrumb(mut crumb: Breadcrumb) -> Option<Breadcrumb> {
@@ -976,6 +957,48 @@ mod tests {
             image.name,
             "C:\\USERS\\[user]\\AppData\\Local\\Trek\\trek.exe"
         );
+    }
+
+    #[test]
+    fn an_event_says_no_place_and_keeps_only_where_an_error_was_logged() {
+        let s = scrubber("/Users/tobias");
+        let mut event = Event {
+            message: Some("phone at 192.168.1.186:7000 and 2600:4040:1234::5 failed".into()),
+            user: Some(sentry::User {
+                ip_address: Some(sentry::protocol::IpAddress::Auto),
+                username: Some("tobias".into()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let mut fields = std::collections::BTreeMap::new();
+        fields.insert("peer".to_string(), Value::String("100.101.102.103".into()));
+        fields.insert("name".to_string(), Value::String("Toby's iPhone".into()));
+        fields.insert(
+            "log.target".to_string(),
+            Value::String("trek_remote".into()),
+        );
+        event
+            .contexts
+            .insert(TRACING_FIELDS.into(), Context::Other(fields));
+        scrub_event(&s, &mut event);
+        let json = serde_json::to_value(&event).unwrap();
+        // An empty place, so Sentry looks none up; no address, no name.
+        assert_eq!(json["user"], serde_json::json!({"geo": {}}));
+        assert_eq!(json["message"], "phone at [lan ip]:7000 and [ip] failed");
+        assert_eq!(
+            json["contexts"][TRACING_FIELDS],
+            serde_json::json!({"type": "unknown", "log.target": "trek_remote"})
+        );
+        // Fields with nothing left say nothing at all.
+        let mut event = Event::default();
+        let mut fields = std::collections::BTreeMap::new();
+        fields.insert("peer".to_string(), Value::String("1.2.3.4".into()));
+        event
+            .contexts
+            .insert(TRACING_FIELDS.into(), Context::Other(fields));
+        scrub_event(&s, &mut event);
+        assert!(event.contexts.is_empty());
     }
 
     #[test]
