@@ -150,8 +150,9 @@ pub struct Mobile {
     /// The phone may write permission rules (add or remove one, or "Always allow…" from an
     /// approval card). A rule outlasts the request it came from, so off, only this Mac can.
     pub phone_rules: bool,
-    /// The web remote too (`trek_remote::web`): a phone without the iPhone app, an Android one,
-    /// pairs and connects from its browser, over UDP at the same port. On with the phone server.
+    /// The web remote too (`trek_remote::web`): an Android phone pairs and connects from its
+    /// browser, over UDP at the same port (an iPhone or iPad is pointed to the iPhone app: see
+    /// docs/MOBILE.md, "Who it's for"). On with the phone server.
     pub web: bool,
 }
 

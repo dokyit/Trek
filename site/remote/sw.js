@@ -11,7 +11,9 @@
 const CACHE = 'trek-remote-v2';
 const SHELL = [
   '/remote/',
+  '/remote/iphone/',
   '/remote/css/git.css',
+  '/remote/css/iphone.css',
   '/remote/css/mac.css',
   '/remote/css/media.css',
   '/remote/css/notes.css',
@@ -58,6 +60,7 @@ const SHELL = [
   '/remote/js/main.js',
   '/remote/js/markdown.js',
   '/remote/js/model.js',
+  '/remote/js/platform.js',
   '/remote/js/push.js',
   '/remote/js/routes.js',
   '/remote/js/screens.js',
