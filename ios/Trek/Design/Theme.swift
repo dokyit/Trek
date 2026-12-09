@@ -426,10 +426,7 @@ nonisolated enum HSL {
 nonisolated enum TrekSymbol {
     static let study = "lucide-graduation-cap"
     static let bots = "lucide-bot"
-    static let practice = "lucide-repeat"
-    static let quiz = "lucide-list-checks"
-    static let solve = "lucide-square-function"
-    static let all = [study, bots, practice, quiz, solve]
+    static let all = [study, bots]
 
     static func isOwn(_ name: String) -> Bool { name.hasPrefix("lucide-") }
 }

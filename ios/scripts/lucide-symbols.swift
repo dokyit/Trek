@@ -13,7 +13,7 @@
 import CoreGraphics
 import Foundation
 
-let icons = ["graduation-cap", "bot", "repeat", "list-checks", "square-function"]
+let icons = ["graduation-cap", "bot"]
 
 let weights = ["Ultralight", "Thin", "Light", "Regular", "Medium", "Semibold", "Bold", "Heavy", "Black"]
 /// SF Symbols' stroke at 100 pt for each weight, per scale (the thickness of `minus`).

@@ -94,7 +94,7 @@ struct StudySessionTests {
     /// app as a symbol, so it sizes and weighs with the text beside it.
     @Test func studyAndBotsDrawTheMacsIcons() {
         #expect(StudySessions.symbol == TrekSymbol.study && IntegrationKind.bots.symbol == TrekSymbol.bots)
-        #expect(StudyKind.allCases.map(\.symbol) == [TrekSymbol.study, TrekSymbol.practice, TrekSymbol.quiz, TrekSymbol.solve])
+        #expect(StudyKind.allCases.allSatisfy { $0.symbol == TrekSymbol.study })
         for name in TrekSymbol.all {
             let image = UIImage(named: name)
             #expect(image?.isSymbolImage == true, "\(name) is a symbol")

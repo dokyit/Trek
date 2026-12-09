@@ -17,12 +17,8 @@ nonisolated enum StudyKind: String, CaseIterable, Identifiable, Hashable {
     }
 
     var symbol: String {
-        switch self {
-        case .learn: TrekSymbol.study
-        case .practice: TrekSymbol.practice
-        case .quiz: TrekSymbol.quiz
-        case .solve: TrekSymbol.solve
-        }
+        // The Mac draws Study's cap for every kind.
+        TrekSymbol.study
     }
 
     /// What it does, in a line (the Mac's `Kind::blurb`).
