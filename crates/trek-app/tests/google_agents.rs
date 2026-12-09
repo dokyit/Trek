@@ -370,7 +370,7 @@ fn no_trek_bot_runs_on_a_personal_plan_google_agent() {
                     .map_or(0, |l| l.activity.iter().filter(|a| a.failed).count())
             })
         };
-        trek.update(cx, |ws, cx| {
+        trek.update(cx, |ws, _| {
             let b = ws.bots.bots.iter_mut().find(|b| b.id == bot).unwrap();
             b.created = 0;
             let t = b.trek.as_mut().unwrap();
