@@ -84,8 +84,11 @@ struct ThreadSettingsBar: View {
     private func row(words: Int) -> some View {
         HStack(spacing: 6) {
             modelChip(effort: words != 1)
-            accessChip(label: words >= 3 ? access.label : words >= 1 ? access.shortLabel : nil)
-            planChip(labelled: words >= 4)
+            // A thread on this phone has no tools to gate or plan with.
+            if model.link(for: thread.id)?.isPhone != true {
+                accessChip(label: words >= 3 ? access.label : words >= 1 ? access.shortLabel : nil)
+                planChip(labelled: words >= 4)
+            }
             if consult != nil, model.serves(.consult, on: thread.id) { consultChip }
             Spacer(minLength: 0)
         }

@@ -149,6 +149,15 @@ pub struct IconRequest {
     pub agent: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_id: Option<String>,
+    /// A listed MCP server's logo, by its catalog id (feature `connections`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub integration: Option<String>,
+    /// A bot's picture, by its id (feature `bots`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bot: Option<String>,
+    /// One of Trek's bot characters, 1 to 8 (feature `bots`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pal: Option<u8>,
 }
 
 /// The reply to `icon`: a square PNG, 96 px.

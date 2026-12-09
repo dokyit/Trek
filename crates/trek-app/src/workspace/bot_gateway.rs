@@ -1163,7 +1163,9 @@ impl Workspace {
             return self.gateway_say(&bot.id, &chat, Say::plain(words::limit(&name, None)), cx);
         }
         let (answer, error) = last_answer(&self.bot_transcript(thread));
-        let (text, files) = gateway::attachments(&without_memory(&answer));
+        // A chat app draws no study cards: one in the answer goes as its question in text.
+        let answer = trek_core::bots::partner::plain_cards(&without_memory(&answer));
+        let (text, files) = gateway::attachments(&answer);
         if text.is_empty() && files.is_empty() {
             if let Some(why) = error {
                 let why = trek_core::scrub::redact_secrets(&line(&why, 300));

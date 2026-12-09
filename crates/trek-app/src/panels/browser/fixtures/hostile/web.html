@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Web page</title></head>
+<body>
+<!-- A page from a web origin (parity-live serves it on the loopback). The check makes it try to
+     reach a file of this computer every way a page can: a link, location, a meta refresh and
+     window.open. With `?open=<address>&after=<ms>` it calls window.open(<address>) by itself
+     that long after it loads, from a tab behind another one. -->
+<p>A web page.</p>
+<script>
+  const q = new URLSearchParams(location.search);
+  if (q.get('open')) setTimeout(() => window.open(q.get('open')), Number(q.get('after')) || 0);
+</script>
+</body></html>

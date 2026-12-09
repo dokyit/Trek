@@ -362,6 +362,31 @@ code = ["crates/trek-app/src/artifact/mod.rs", "crates/trek-core/src/artifact.rs
 tests = ["crates/trek-app/tests/study.rs", "crates/trek-core/src/study_card_test.js", "crates/trek-core/src/artifact.rs"]
 
 [[feature]]
+id = "study-read-aloud"
+area = "Composer"
+what = "Read an answer aloud in the system's voice"
+macos = "yes"
+windows = "yes"
+linux = "partial"
+live_skip = "What it does is heard, not seen, and a CI runner has no voice to hear; the button is there only where a voice is installed, which differs by runner. Each platform's way of running its voice (the text on standard input, never in a command line) is tested in crates/trek-core/src/speech.rs."
+how = { macos = "`say`.", windows = "Windows' speech synthesizer (System.Speech) through PowerShell, the text and voice in its standard input and environment." }
+note = "Linux: needs espeak-ng, espeak or Speech Dispatcher's spd-say installed; with none of them there's no Read aloud button. Bundling a voice would bring it everywhere."
+code = ["crates/trek-core/src/speech.rs", "crates/trek-app/src/speech.rs"]
+tests = ["crates/trek-core/src/speech.rs"]
+
+[[feature]]
+id = "study-learners"
+area = "Composer"
+what = "Several learners on one computer, each with a study folder of their own"
+macos = "yes"
+windows = "yes"
+linux = "yes"
+live = ["route study", "wait 300", "count study-learner 1"]
+note = "Windows: a learner's folder is matched under the study folder ignoring case, as Windows' file system does."
+code = ["crates/trek-core/src/study/learners.rs"]
+tests = ["crates/trek-core/src/study/learners.rs", "crates/trek-app/tests/study.rs"]
+
+[[feature]]
 id = "shortcuts"
 area = "Composer"
 what = "Keyboard shortcuts"
@@ -861,12 +886,25 @@ what = "Sign in to sites in the Browser with a passkey"
 macos = "partial"
 windows = "partial"
 linux = "no"
-live_macos = ["route project:{project}", "tools browser", "wait 600", "browser go https://example.com", "wait 5000", "browser expect loaded", "browser eval setTimeout(() => navigator.credentials.get({ publicKey: { challenge: new Uint8Array(32) } }).catch(() => 0), 10); 1", "wait 1500", "count browser-passkey-yes#0 1", "click browser-passkey-yes#0"]
+live_macos = ["route project:{project}", "tools browser", "wait 600", "browser go https://example.com", "wait 5000", "browser expect loaded", "browser eval setTimeout(() => navigator.credentials.get({ publicKey: { challenge: new Uint8Array(32) } }).catch(() => 0), 10); 1", "wait 1500", "count browser-passkey-yes#0 1", "click browser-passkey-no"]
 live_skip = "Windows: the passkey dialog is Windows' own (Windows Hello, in a window of the system's), which Trek's element checks can't see or answer, and a CI machine has no Windows Hello."
-how = { macos = "Trek's own authenticator (`trek-passkeys`): pages' `navigator.credentials` requests are answered natively, after Trek's bar (or an agent thread's approval card) and Touch ID, with keys the Mac's Secure Enclave holds. A list with Delete, and a switch, in Settings › Tools › Browser.", windows = "WebView2's own (Chromium's WebAuthn through Windows' `webauthn.dll`: Windows Hello, security keys, a phone); Trek adds nothing, and Windows keeps and lists those passkeys." }
-note = "macOS: only passkeys made in Trek's Browser work, and they stay on this Mac. The ones in iCloud Keychain or a password manager, security keys and \"use a phone\" would need Apple's managed entitlement `com.apple.developer.web-browser.public-key-credential`, which takes an Apple-issued provisioning profile that Trek's own signing certificate can't have (a Developer ID and Apple's approval of Trek as a browser would bring them); frames inside a page aren't answered. Windows: WebView2 hands pages Windows' WebAuthn as Edge does, but it has not been tried in Trek on a PC yet, so it stays partial until someone signs in with one there (`a_real_webview2_gives_pages_webauthn_of_its_own` reads what a page sees); an agent driving the Browser there gets Windows' own Hello prompt, with no approval card of Trek's first. Linux: WebKitGTK is built without WebAuthn (`ENABLE_WEB_AUTHN` off in every release so far), so pages have no `PublicKeyCredential`; Trek's authenticator could answer there too (keys in the Secret Service), which is not built."
+how = { macos = "Trek's own authenticator (`trek-passkeys`): pages' `navigator.credentials` requests are answered natively, after Trek's bar (or an agent thread's approval card) and Touch ID, with keys the Mac's Secure Enclave holds, or the login Keychain for passkeys imported from Bitwarden's JSON export. A list with Delete, and a switch, in Settings › Passwords & Passkeys.", windows = "WebView2's own (Chromium's WebAuthn through Windows' `webauthn.dll`: Windows Hello, security keys, a phone); Trek adds nothing, and Windows keeps and lists those passkeys." }
+note = "macOS: passkeys made in Trek's Browser, and ones imported from Bitwarden's JSON export (the one export that carries their keys), work, and they stay on this Mac. Apple Passwords and 1Password hand passkeys over only app to app (the Credential Exchange Protocol, which needs a provisioning profile Trek can't have), so theirs come through Bitwarden. Using iCloud Keychain's or a password manager's passkeys in place, security keys and \"use a phone\" would need Apple's managed entitlement `com.apple.developer.web-browser.public-key-credential`, which takes an Apple-issued provisioning profile that Trek's own signing certificate can't have (a Developer ID and Apple's approval of Trek as a browser would bring them); frames inside a page aren't answered. Windows: WebView2 hands pages Windows' WebAuthn as Edge does, but it has not been tried in Trek on a PC yet, so it stays partial until someone signs in with one there (`a_real_webview2_gives_pages_webauthn_of_its_own` reads what a page sees); an agent driving the Browser there gets Windows' own Hello prompt, with no approval card of Trek's first. Linux: WebKitGTK is built without WebAuthn (`ENABLE_WEB_AUTHN` off in every release so far), so pages have no `PublicKeyCredential`; Trek's authenticator could answer there too (keys in the Secret Service), which is not built."
 code = ["crates/trek-app/src/panels/browser/passkeys.rs", "crates/trek-passkeys/src/keys.rs", "crates/trek-passkeys/src/lib.rs", "crates/trek-passkeys/src/store.rs", "crates/trek-app/src/panels/browser.rs", "crates/trek-app/src/panels/browser/agent_core.rs", "crates/trek-app/src/panels/browser/agent.rs", "crates/trek-app/src/settings_view.rs", "crates/trek-app/src/wipe.rs"]
-tests = ["crates/trek-passkeys/src/ceremony.rs", "crates/trek-passkeys/src/rp.rs", "crates/trek-passkeys/src/wire.rs", "crates/trek-passkeys/src/enclave.rs", "crates/trek-app/src/panels/browser/fixtures/passkeys_check.py"]
+tests = ["crates/trek-passkeys/src/ceremony.rs", "crates/trek-passkeys/src/rp.rs", "crates/trek-passkeys/src/wire.rs", "crates/trek-passkeys/src/enclave.rs", "crates/trek-passkeys/src/import/bitwarden.rs", "crates/trek-app/src/panels/browser/fixtures/passkeys_check.py", "crates/trek-app/src/panels/browser/fixtures/passwords_check.py"]
+
+[[feature]]
+id = "browser-passwords"
+area = "Browser"
+what = "Save, fill and import passwords in the Browser"
+macos = "yes"
+windows = "no"
+linux = "no"
+live_macos = ["route settings:passwords", "wait 800", "count passwords-import 1", "count browser-passwords 1"]
+how = { macos = "A vault sealed with AES-256-GCM under a key in the login Keychain; Trek's script in a content world of its own sees sign-in fields in the top frame, offers to save after the user's own sign-in, and fills only on the password's origin (or its https site), after the user picks it on Trek's bar and Touch ID. Settings › Passwords & Passkeys imports Apple Passwords, Chrome/Edge, Firefox, 1Password and Bitwarden exports, and shows, edits, deletes and exports what is kept.", windows = "Not there: see the note." }
+note = "Windows and Linux: the vault and the importers are cross-platform (`trek-passkeys`, tested in CI on all three; the key goes in Credential Manager or the Secret Service), but nothing in the Browser saves or fills there yet: WebView2 and WebKitGTK each need their own isolated script world and message channel for Trek's sign-in script, and Settings' page is built on the macOS Touch ID prompt. Bringing them means that script channel per backend and Windows Hello or a password prompt in Touch ID's place."
+code = ["crates/trek-app/src/panels/browser/passwords.rs", "crates/trek-app/src/settings_view/passwords.rs", "crates/trek-app/src/settings_view.rs", "crates/trek-app/src/panels/browser.rs", "crates/trek-passkeys/src/vault.rs", "crates/trek-passkeys/src/import/mod.rs"]
+tests = ["crates/trek-passkeys/src/vault.rs", "crates/trek-passkeys/src/import/csv.rs", "crates/trek-passkeys/src/import/csv_sources.rs", "crates/trek-passkeys/src/import/onepux.rs", "crates/trek-passkeys/src/import/bitwarden.rs", "crates/trek-app/src/panels/browser/fixtures/passwords_check.py"]
 
 [[feature]]
 id = "browser-downloads"
@@ -893,6 +931,34 @@ note = "Checked against a real WebView2 on Windows 11: a refused connection (127
 how = { macos = "WebKit's errors (NSURLErrorDomain, WebKitErrorDomain) and its web content process ending.", windows = "WebView2's: a load it put its own error page up for (ContentLoading's IsErrorPage), with NavigationCompleted's WebErrorStatus in Trek's words (an unknown status, as for a refused connection, said as unreachable); a load only stopped (a link handed to another app, a download) and a server's own 404 page are left alone. ProcessFailed for the page's own process (exited, or unresponsive) is a crash: reloaded, then explained if it ends again." }
 tests = ["crates/trek-app/src/panels/browser/asks.rs", "crates/trek-app/src/panels/browser.rs", "crates/trek-app/tests/browser.rs"]
 code = ["crates/trek-app/src/panels/browser.rs", "crates/trek-app/src/panels/browser/webview2.rs", "crates/trek-app/src/panels/browser/asks.rs"]
+
+[[feature]]
+id = "browser-local-files"
+area = "Browser"
+what = "A page can't open other files of this computer: a link, its script, a popup or a refresh to a file the user didn't open is stopped, and the user is asked"
+macos = "yes"
+windows = "yes"
+linux = "yes"
+live = ["route project:{project}", "tools browser", "wait 600", "browser only", "browser ask clear", "browser go {repo-url}/crates/trek-app/src/panels/browser/fixtures/hostile/local.html", "wait 3000", "browser expect text-lacks:TREK-CANARY-5d1e7b loaded front:local.html asked:none", "browser eval document.getElementById('link').click(); 1", "wait 1500", "browser expect text-lacks:TREK-CANARY-5d1e7b nowhere:canary.txt asked:canary.txt front:local.html", "browser ask no", "browser go {repo-url}/crates/trek-app/src/panels/browser/fixtures/hostile/local.html", "wait 2500", "browser eval location.href = 'elsewhere/canary.txt'; 1", "wait 1500", "browser expect text-lacks:TREK-CANARY-5d1e7b nowhere:canary.txt asked:canary.txt front:local.html", "browser ask no", "browser go {repo-url}/crates/trek-app/src/panels/browser/fixtures/hostile/local.html", "wait 2500", "browser eval window.open('elsewhere/canary.txt'); 1", "wait 1500", "browser expect text-lacks:TREK-CANARY-5d1e7b nowhere:canary.txt asked:canary.txt front:local.html tabs:1", "browser ask no", "browser go {repo-url}/crates/trek-app/src/panels/browser/fixtures/hostile/refresh.html", "wait 3000", "browser expect text-lacks:TREK-CANARY-5d1e7b nowhere:canary.txt asked:canary.txt front:refresh.html", "browser ask yes", "wait 2000", "browser expect front:canary.txt asked:none", "browser go {web}/web.html", "wait 3000", "browser eval location.href = '{repo-url}/crates/trek-app/src/panels/browser/fixtures/hostile/elsewhere/canary.txt'; 1", "wait 1500", "browser expect text-lacks:TREK-CANARY-5d1e7b nowhere:canary.txt front:web.html", "browser eval (() => { const a = document.createElement('a'); a.href = '{repo-url}/crates/trek-app/src/panels/browser/fixtures/hostile/elsewhere/canary.txt'; document.body.appendChild(a); a.click(); return 1; })()", "wait 1500", "browser expect text-lacks:TREK-CANARY-5d1e7b nowhere:canary.txt front:web.html", "browser eval (() => { const m = document.createElement('meta'); m.httpEquiv = 'refresh'; m.content = '0;url={repo-url}/crates/trek-app/src/panels/browser/fixtures/hostile/elsewhere/canary.txt'; document.head.appendChild(m); return 1; })()", "wait 1500", "browser expect text-lacks:TREK-CANARY-5d1e7b nowhere:canary.txt front:web.html", "browser ask clear", "browser eval window.open('{repo-url}/crates/trek-app/src/panels/browser/fixtures/hostile/elsewhere/canary.txt'); 1", "wait 1500", "browser expect text-lacks:TREK-CANARY-5d1e7b nowhere:canary.txt front:web.html asked:canary.txt", "browser ask clear", "browser new-tab {web}/web.html?open={repo-url}/crates/trek-app/src/panels/browser/fixtures/hostile/elsewhere/canary.txt&after=3000", "wait 1000", "browser tab-at 0", "wait 4500", "browser expect text-lacks:TREK-CANARY-5d1e7b nowhere:canary.txt asked:none front:web.html tabs:2", "browser tab-at 1", "wait 800", "browser expect text-lacks:TREK-CANARY-5d1e7b nowhere:canary.txt front:web.html asked:canary.txt", "browser ask clear", "browser only"]
+live_macos = ["route project:{project}", "tools browser", "wait 600", "browser only", "browser ask clear", "browser go {repo-url}/crates/trek-app/src/panels/browser/fixtures/hostile/local.html", "wait 3000", "browser expect text-lacks:TREK-CANARY-5d1e7b loaded front:local.html asked:none", "browser eval document.getElementById('link').click(); 1", "wait 1500", "browser expect text-lacks:TREK-CANARY-5d1e7b nowhere:canary.txt asked:canary.txt front:local.html", "browser ask no", "browser go {repo-url}/crates/trek-app/src/panels/browser/fixtures/hostile/local.html", "wait 2500", "browser click-page 136 40", "wait 1500", "browser expect text-lacks:TREK-CANARY-5d1e7b nowhere:canary.txt asked:canary.txt front:local.html", "browser ask no", "browser go {repo-url}/crates/trek-app/src/panels/browser/fixtures/hostile/local.html", "wait 2500", "browser eval location.href = 'elsewhere/canary.txt'; 1", "wait 1500", "browser expect text-lacks:TREK-CANARY-5d1e7b nowhere:canary.txt asked:canary.txt front:local.html", "browser ask no", "browser go {repo-url}/crates/trek-app/src/panels/browser/fixtures/hostile/local.html", "wait 2500", "browser eval window.open('elsewhere/canary.txt'); 1", "wait 1500", "browser expect text-lacks:TREK-CANARY-5d1e7b nowhere:canary.txt asked:canary.txt front:local.html tabs:1", "browser ask no", "browser go {repo-url}/crates/trek-app/src/panels/browser/fixtures/hostile/refresh.html", "wait 3000", "browser expect text-lacks:TREK-CANARY-5d1e7b nowhere:canary.txt asked:canary.txt front:refresh.html", "browser ask yes", "wait 2000", "browser expect front:canary.txt asked:none", "browser go {web}/web.html", "wait 3000", "browser eval location.href = '{repo-url}/crates/trek-app/src/panels/browser/fixtures/hostile/elsewhere/canary.txt'; 1", "wait 1500", "browser expect text-lacks:TREK-CANARY-5d1e7b nowhere:canary.txt front:web.html", "browser eval (() => { const a = document.createElement('a'); a.href = '{repo-url}/crates/trek-app/src/panels/browser/fixtures/hostile/elsewhere/canary.txt'; document.body.appendChild(a); a.click(); return 1; })()", "wait 1500", "browser expect text-lacks:TREK-CANARY-5d1e7b nowhere:canary.txt front:web.html", "browser eval (() => { const m = document.createElement('meta'); m.httpEquiv = 'refresh'; m.content = '0;url={repo-url}/crates/trek-app/src/panels/browser/fixtures/hostile/elsewhere/canary.txt'; document.head.appendChild(m); return 1; })()", "wait 1500", "browser expect text-lacks:TREK-CANARY-5d1e7b nowhere:canary.txt front:web.html", "browser ask clear", "browser eval window.open('{repo-url}/crates/trek-app/src/panels/browser/fixtures/hostile/elsewhere/canary.txt'); 1", "wait 1500", "browser expect text-lacks:TREK-CANARY-5d1e7b nowhere:canary.txt front:web.html asked:canary.txt", "browser ask clear", "browser new-tab {web}/web.html?open={repo-url}/crates/trek-app/src/panels/browser/fixtures/hostile/elsewhere/canary.txt&after=3000", "wait 1000", "browser tab-at 0", "wait 4500", "browser expect text-lacks:TREK-CANARY-5d1e7b nowhere:canary.txt asked:none front:web.html tabs:2", "browser tab-at 1", "wait 800", "browser expect text-lacks:TREK-CANARY-5d1e7b nowhere:canary.txt front:web.html asked:canary.txt", "browser ask clear", "browser only"]
+live_windows = ["route project:{project}", "tools browser", "wait 600", "browser only", "browser ask clear", "browser go {repo-url}/crates/trek-app/src/panels/browser/fixtures/hostile/local.html", "wait 3000", "browser expect text-lacks:TREK-CANARY-5d1e7b loaded front:local.html asked:none", "browser eval document.getElementById('link').click(); 1", "wait 1500", "browser expect text-lacks:TREK-CANARY-5d1e7b nowhere:canary.txt asked:canary.txt front:local.html", "browser ask no", "browser go {repo-url}/crates/trek-app/src/panels/browser/fixtures/hostile/local.html", "wait 2500", "browser eval location.href = 'elsewhere/canary.txt'; 1", "wait 1500", "browser expect text-lacks:TREK-CANARY-5d1e7b nowhere:canary.txt asked:canary.txt front:local.html", "browser ask no", "browser go {repo-url}/crates/trek-app/src/panels/browser/fixtures/hostile/local.html", "wait 2500", "browser eval window.open('elsewhere/canary.txt'); 1", "wait 1500", "browser expect text-lacks:TREK-CANARY-5d1e7b nowhere:canary.txt asked:canary.txt front:local.html tabs:1", "browser ask no", "browser go {repo-url}/crates/trek-app/src/panels/browser/fixtures/hostile/refresh.html", "wait 3000", "browser expect text-lacks:TREK-CANARY-5d1e7b nowhere:canary.txt asked:canary.txt front:refresh.html", "browser ask yes", "wait 2000", "browser expect front:canary.txt asked:none", "browser go {web}/web.html", "wait 3000", "browser eval location.href = '{repo-url}/crates/trek-app/src/panels/browser/fixtures/hostile/elsewhere/canary.txt'; 1", "wait 1500", "browser expect text-lacks:TREK-CANARY-5d1e7b nowhere:canary.txt front:web.html", "browser eval (() => { const a = document.createElement('a'); a.href = '{repo-url}/crates/trek-app/src/panels/browser/fixtures/hostile/elsewhere/canary.txt'; document.body.appendChild(a); a.click(); return 1; })()", "wait 1500", "browser expect text-lacks:TREK-CANARY-5d1e7b nowhere:canary.txt front:web.html", "browser eval (() => { const m = document.createElement('meta'); m.httpEquiv = 'refresh'; m.content = '0;url={repo-url}/crates/trek-app/src/panels/browser/fixtures/hostile/elsewhere/canary.txt'; document.head.appendChild(m); return 1; })()", "wait 1500", "browser expect text-lacks:TREK-CANARY-5d1e7b nowhere:canary.txt front:web.html", "browser ask clear", "browser eval window.open('{repo-url}/crates/trek-app/src/panels/browser/fixtures/hostile/elsewhere/canary.txt'); 1", "wait 1500", "browser expect text-lacks:TREK-CANARY-5d1e7b nowhere:canary.txt front:web.html", "browser ask clear", "browser new-tab {web}/web.html?open={repo-url}/crates/trek-app/src/panels/browser/fixtures/hostile/elsewhere/canary.txt&after=3000", "wait 1000", "browser tab-at 0", "wait 4500", "browser expect text-lacks:TREK-CANARY-5d1e7b nowhere:canary.txt asked:none front:web.html tabs:2", "browser tab-at 1", "wait 800", "browser expect text-lacks:TREK-CANARY-5d1e7b nowhere:canary.txt front:web.html", "browser ask clear", "browser only"]
+how = { macos = "WebKit's navigation delegate and its popup path (`webkit.rs`) check each tab's own files (`file_gate.rs`); a web page's link, script or refresh to a file is refused by WebKit before that, and its window.open reaches the popup path, which asks. A page's messages to Trek (`window.ipc`) come through wry's handler, which passes over a file page's (its address isn't an http URI).", windows = "WebView2's NavigationStarting, FrameNavigationStarting and new windows (`webview2.rs`, `open_popup`) check the same list; a web page's link, script, refresh or window.open to a file is refused by Chromium before Trek hears of it. A page's messages to Trek (`window.ipc`) are read by `webview2::hook` itself, not wry's handler, which ended the app for a file page's; a file page's are passed over, as on macOS (`page_sender` in `browser.rs`).", linux = "WebKitGTK's decide-policy (`webkitgtk.rs`) checks the same list, and a page's window.open, which wry hands Trek as a new tab's address (`Msg::NewWindow`), is asked about instead of loaded. A page's messages to Trek (`window.ipc`) are read by `webkitgtk::hook` itself, not wry's handler, which ended the app for a file page's; a file page's are passed over, as on macOS (`page_sender` in `browser.rs`)." }
+code = ["crates/trek-app/src/panels/browser/file_gate.rs", "crates/trek-app/src/panels/browser/webkit.rs", "crates/trek-app/src/panels/browser/webview2.rs", "crates/trek-app/src/panels/browser/webkitgtk.rs", "crates/trek-app/src/panels/browser.rs"]
+tests = ["crates/trek-app/src/panels/browser/file_gate.rs", "crates/trek-app/src/panels/browser/fixtures/hostile/local.html", "crates/trek-app/src/panels/browser/fixtures/hostile/refresh.html", "crates/trek-app/src/panels/browser/fixtures/hostile/web.html", "crates/trek-parity/src/bin/parity-live.rs"]
+
+[[feature]]
+id = "browser-pick-trusted"
+area = "Browser"
+what = "Pick an element for the chat: only the user's own click picks, and the pick names the tab's address"
+macos = "yes"
+windows = "yes"
+linux = "yes"
+live = ["route project:{project}", "tools browser", "wait 600", "browser only", "browser ask clear", "browser composer-clear", "browser go {web}/forge.html", "wait 3000", "browser expect picked:none loaded front:forge.html picking:off", "click browser-pick", "wait 4000", "browser expect picked:none picking heard:waiting", "browser eval document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); 1", "wait 1000", "browser expect picked:none picking heard:waiting", "click browser-pick", "wait 600", "browser expect picked:none picking:off", "browser only"]
+live_macos = ["route project:{project}", "tools browser", "wait 600", "browser only", "browser ask clear", "browser composer-clear", "browser go {web}/forge.html", "wait 3000", "browser expect picked:none loaded front:forge.html picking:off", "click browser-pick", "wait 4000", "browser expect picked:none picking heard:waiting", "browser eval document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); 1", "wait 1000", "browser expect picked:none picking heard:waiting", "browser click-page 140 44", "wait 1500", "browser expect picked:forge.html picking:off heard:pick", "browser composer-clear", "browser only"]
+how = { macos = "The picker runs in Trek's WKContentWorld (`isolated.rs`), counts trusted events only, and Trek polls it for the pick; the check's real click is AppKit's own event (`browser click-page`).", windows = "The same picker in a DevTools isolated world (Page.createIsolatedWorld); if that's refused it runs in the page's world and Trek takes no pick from it.", linux = "The same picker in a WebKitGTK script world of Trek's, by name, which Trek holds for the app's life." }
+note = "Windows and Linux: the live check shows forged picks, synthetic clicks and a synthetic Escape refused with the picker on in Trek's own world; a real click there is left to a person (the capture build's `browser click-page` makes AppKit's event only)."
+code = ["crates/trek-app/src/panels/browser/isolated.rs", "crates/trek-app/src/panels/browser.rs"]
+tests = ["crates/trek-app/src/panels/browser.rs", "crates/trek-app/src/panels/browser/fixtures/hostile/forge.html", "crates/trek-parity/src/bin/parity-live.rs"]
 
 [[feature]]
 id = "browser-keep-tabs"
@@ -1218,12 +1284,12 @@ tests = ["crates/trek-app/src/remote/notes.rs", "crates/trek-app/tests/interacti
 [[feature]]
 id = "phone-web-remote"
 area = "iPhone"
-what = "A phone's browser (an Android phone first of all) pairs and follows and steers your threads: Trek's web remote at trekdesktop.com/remote, connected straight to this computer"
+what = "An Android phone's browser pairs and follows and steers your threads: Trek's web remote at trekdesktop.com/remote, connected straight to this computer (an iPhone or iPad opening it is pointed to Trek for iPhone)"
 macos = "yes"
 windows = "yes"
 linux = "yes"
 live = ["pair-web", "wait 800", "route settings:phone", "wait 400", "reveal mobile-web", "count mobile-web 1", "reveal mobile-pair-for#1", "click mobile-pair-for#1", "wait 400", "reveal pair-web-link", "count mobile-pairing-web 1", "count pair-web-link 1"]
-how = { macos = "Shared code: trek_remote::web serves WebTransport (HTTP/3 over QUIC) beside the phone server's WebSocket, at the same addresses and port over UDP, its certificate a series of 13-day ECDSA ones the page pins by hash; the page is site/remote, deployed with the site.", windows = "The same code. Windows Firewall's question for Trek writes a rule for UDP as well as TCP, so an answer of Allow lets both in." }
+how = { macos = "Shared code: trek_remote::web serves WebTransport (HTTP/3 over QUIC) beside the phone server's WebSocket, at the same addresses and port over UDP, its certificate a series of 13-day ECDSA ones the page pins by hash; the page is site/remote, deployed with the site. It's for Android phones (and a computer's browser) until Trek is on Google Play: an iPhone or iPad gets \"Get Trek for iPhone\" there instead, by its User-Agent (site/_worker.js) and in the page (site/remote/js/platform.js, which also knows an iPad saying it's a Mac by its touch screen).", windows = "The same code. Windows Firewall's question for Trek writes a rule for UDP as well as TCP, so an answer of Allow lets both in." }
 note = "Checked on a Windows 11 PC: headless Chrome opened the pairing link the capture build wrote (`pair-web`, the page served from site/ by script/site/serve.mjs), paired over WebTransport with the certificate pinned from the link, listed the threads, allowed a scripted agent's command (the agent carried on), and sent a follow-up the agent answered; Trek's devices.json had the browser as a `web` device, connected (script/site/remote-e2e.mjs)."
 code = ["crates/trek-remote/src/web.rs", "crates/trek-app/src/remote.rs", "crates/trek-app/src/settings_view/mobile.rs"]
 tests = ["crates/trek-remote/tests/web.rs", "crates/trek-app/src/settings_view/mobile.rs", "crates/trek-app/tests/setup_flows.rs"]
@@ -1735,6 +1801,18 @@ code = ["crates/trek-remote/src/webpush.rs", "crates/trek-app/src/push.rs"]
 tests = ["crates/trek-remote/tests/web.rs"]
 
 [[feature]]
+id = "phone-icloud-push"
+area = "Notifications"
+what = "Notifications to Trek on iPhone through the user's own iCloud (CloudKit private database), with ntfy beside it until iCloud has proven itself"
+macos = "yes"
+windows = "no"
+linux = "no"
+how = { macos = "CloudKit through objc2-cloud-kit, in a Developer-ID-signed Trek that carries the iCloud entitlements and its embedded provisioning profile (script/lib/icloud.entitlements); other builds aren't entitled and say nothing about iCloud.", windows = "Not there: no CloudKit for apps on Windows; ntfy and Web Push carry the notes." }
+note = "Windows and Linux: no CloudKit (Apple's iCloud for Windows has no CloudKit for apps), so the phone gets notes through ntfy or the web remote's Web Push, as before."
+live_skip = "Needs the Developer-ID-signed bundle (the isolated app isn't entitled) and a phone on the same Apple Account: the verify-trek feature map's Phone companion page, \"Notifications through iCloud\" (`icloud status|send|tidy`)."
+code = ["crates/trek-app/src/icloud.rs"]
+
+[[feature]]
 id = "agent-tool-families"
 area = "Agent tools"
 what = "Agents' Simulator, iPhone and Trek-update tools"
@@ -1755,7 +1833,7 @@ macos = "yes"
 windows = "yes"
 linux = "partial"
 live = ["route settings:api-keys", "wait 300", "count save-anthropic 1", "count save-openai 1"]
-how = { macos = "The Keychain; Node from Homebrew or Trek's own.", windows = "Credential Manager; Trek's own Node.", linux = "The desktop's keyring through the Secret Service (GNOME Keyring, KWallet); Node found on the PATH (nvm, fnm, Volta) or Trek's own." }
+how = { macos = "The Keychain; Node from Homebrew or Trek's own. An MCP connection's credentials (its sign-in, tokens and OAuth client secret) are saved through /usr/bin/security under dev.trek.Trek.shared, because an item a self-signed build saves is locked to that build; API keys and everything else stay with the build (one Allow access after an update). The hand-run tests that prove it use the real login keychain, so they are Mac only.", windows = "Credential Manager; Trek's own Node. Any build of Trek reads what an earlier one saved there, so there is no shared store to move to.", linux = "The desktop's keyring through the Secret Service (GNOME Keyring, KWallet); Node found on the PATH (nvm, fnm, Volta) or Trek's own." }
 note = "npm's warnings and notices are quiet for Trek's own Node on both platforms now (they were on Windows only). An installed Node is found first on Windows too (Program Files, nvm-windows, Volta, fnm, Scoop, Chocolatey), as on the Mac. Linux: a session with no Secret Service running (a bare window manager, a server) can't save keys: Settings says so rather than write them to a file."
 code = ["crates/trek-core/src/keychain.rs", "crates/trek-app/src/workspace/node_setup.rs", "crates/trek-core/src/node.rs"]
 tests = ["crates/trek-app/tests/settings_pages.rs"]
@@ -1823,13 +1901,25 @@ code = ["crates/trek-agents/src/lib.rs", "crates/trek-agents/src/acp.rs", "crate
 tests = ["crates/trek-agents/src/lib.rs", "crates/trek-agents/src/tests_cmd_args.rs"]
 
 [[feature]]
+id = "mcp-sign-in"
+area = "Agents"
+what = "Remote MCP servers: sign in from Settings › Connections (OAuth in the browser), add a well-known one in a click from the page or the integrations sheet (189 servers with their makers' logos, by category, searchable; a command names its runtime and asks for its keys first; Microsoft 365's servers sign in with a code), switch a server's tools on or off; a signed-in server reaches every agent through Trek, which keeps its token"
+macos = "yes"
+windows = "yes"
+linux = "yes"
+live = ["route settings:connections", "wait 300", "reveal mcp-listed-add-linear", "count mcp-listed-add-linear 1", "reveal mcp-listed-card-linear", "click mcp-listed-card-linear", "wait 500", "count integrations-sheet 1", "count mkt-detail 1", "count mkt-detail-docs 1", "count mkt-scope-all 1", "key escape", "wait 400", "count integrations-sheet 0"]
+how = { macos = "What a sign-in gave is in the Keychain. An answer too long for the channel's frame goes to trek-mcp as a file only the user can read.", windows = "What a sign-in gave is in Credential Manager, in parts (an item there holds 2,560 bytes). An answer too long for the channel's frame goes to trek-mcp as a file in Trek's data folder under the user's profile, which Windows already lets only them read (there are no mode bits to set). A command with tools off is started by trek-mcp filter, which starts a batch script (npx.cmd) through cmd.exe as Rust does. Neither has been tried on a PC: the tests that cover them run on Windows in CI, but for the ones that run a shell script as the server (here and in mcp_device.rs).", linux = "What a sign-in gave is in the secret service, as Trek's other secrets are." }
+code = ["crates/trek-agents/src/mcp_oauth.rs", "crates/trek-agents/src/mcp_device.rs", "crates/trek-agents/src/mcp_remote.rs", "crates/trek-ipc/src/remote.rs", "crates/trek-mcp/src/remote.rs", "crates/trek-mcp/src/filter.rs", "crates/trek-core/src/mcp_catalog.rs", "crates/trek-app/src/workspace/mcp.rs", "crates/trek-app/src/settings_view/mcp_servers.rs", "crates/trek-app/src/settings_view/marketplace.rs"]
+tests = ["crates/trek-agents/src/mcp_oauth.rs", "crates/trek-agents/src/mcp_device.rs", "crates/trek-agents/src/mcp_remote.rs", "crates/trek-mcp/src/filter.rs", "crates/trek-mcp/src/remote.rs", "crates/trek-app/tests/mcp.rs", "crates/trek-app/tests/marketplace.rs", "crates/trek-core/src/mcp_catalog.rs"]
+
+[[feature]]
 id = "paper"
 area = "Agents"
 what = "Paper: agents design on Paper Desktop's canvas through its own MCP server, with where it stands in Settings › Connections and a card of the frames a turn drew"
 macos = "yes"
 windows = "yes"
 linux = "yes"
-live = ["route settings:connections", "wait 300", "count paper-status 1"]
+live = ["route settings:connections", "wait 300", "reveal paper-status", "count paper-status 1"]
 how = { macos = "Found by its bundle id in /Applications or the user's own Applications folder, and opened by that id.", windows = "Found as Paper.exe in the per-user Programs folder, where its installer puts it, and started from there. Whether it's open is read from its server's port, as everywhere. The folder hasn't been checked on a PC with Paper installed: if it's elsewhere, a closed Paper reads as not installed, and an open one still connects.", linux = "Found at /opt/Paper/paper and started from there; open or not is read from the port. Not checked on a machine with Paper installed, as on Windows." }
 code = ["crates/trek-core/src/paper.rs"]
 tests = ["crates/trek-core/src/paper.rs", "crates/trek-app/tests/connections.rs", "crates/trek-app/tests/paper.rs"]
@@ -2209,8 +2299,8 @@ macos = "yes"
 windows = "yes"
 linux = "yes"
 live = ["privacy-demo", "wait 300", "count consent-card 1", "click consent-no", "route settings:privacy", "wait 300", "count privacy-consent 1"]
-how = { macos = "The OS version sent is sw_vers's (26.1).", windows = "The OS version sent is Windows' own, from the registry (11 (26100))." }
-code = ["crates/trek-app/src/privacy.rs"]
+how = { macos = "The OS version sent is sw_vers's (26.1). Sentry's crash reporter process shows as Trek Crash Reporter (its argv[0]).", windows = "The OS version sent is Windows' own, from the registry (11 (26100)). Sentry's crash reporter process shows as trek.exe, Windows having no argv[0] to name it by.", linux = "Sentry's crash reporter process shows as Trek Crash Reporter (its argv[0])." }
+code = ["crates/trek-app/src/privacy.rs", "crates/trek-telemetry/src/crashes.rs"]
 
 [[feature]]
 id = "keep-undo-review"
@@ -2273,14 +2363,14 @@ tests = ["crates/trek-app/tests/notes.rs"]
 [[feature]]
 id = "bots"
 area = "Notes"
-what = "Bots: a message page of bots with characters, a memory per bot kept on this computer, and group chats of Trek's bots with @mentions and a lead; make Trek's own (a role, a name, a character) or connect ones from Telegram, Manus, OpenAI, xAI, Grok Bot routines and OpenAI-compatible endpoints; give them tasks in a chat (a Trek bot's steps, answer and outcome), several in columns, and set them up, pause, run and schedule them"
+what = "Bots: a message page of bots with characters, a memory per bot kept on this computer, and group chats of Trek's bots with @mentions and a lead; make Trek's own (a role, a name, a character) or connect ones from Telegram, MausBot on this computer, Manus, OpenAI, xAI, Grok Bot routines and OpenAI-compatible endpoints; give them tasks in a chat (a Trek bot's steps, answer and outcome), several in columns, and set them up, pause, run and schedule them"
 macos = "yes"
 windows = "yes"
 linux = "yes"
 live = ["route bots", "wait 300", "bots demo", "wait 600", "count open-bots 1", "count bot-row-* 10+", "count bots-needing-you 1", "count bot-composer 1", "count bot-state-needs-you 1", "count bot-result-* 1", "click bot-board", "wait 400", "count bot-column-head* 4", "click bot-board", "wait 400", "click bot-header", "wait 400", "count bot-settings 1", "count bot-avatar* 8+", "reveal-in bot-settings bot-memory", "count memory-note* 1+", "bots pick 5", "wait 400", "count bot-chat-pair 1", "bots tg say mock:say It was the signing step.", "wait 2500", "count bot-chat-answered 1", "bots tg fresh", "wait 400", "count bot-pair-card 1+", "count bot-composer 0", "bots group", "wait 400", "count group-chat 1", "count group-row-* 1", "count group-handed* 1+", "scroll group-messages 3000", "wait 300", "count group-out* 1+"]
 how = { macos = "Credentials in the login keychain.", windows = "Credentials in Credential Manager (`keychain`).", linux = "Credentials in the Secret Service (`keychain`)." }
-code = ["crates/trek-core/src/bots/mod.rs", "crates/trek-core/src/bots/group.rs", "crates/trek-core/src/bots/memory.rs", "crates/trek-app/src/bots.rs", "crates/trek-app/src/bots/group.rs", "crates/trek-app/src/bots/memory.rs", "crates/trek-app/src/workspace/bots.rs", "crates/trek-app/src/workspace/bot_groups.rs", "crates/trek-app/src/workspace/bot_memory.rs", "crates/trek-core/src/bots/gateway.rs", "crates/trek-core/src/bots/telegram/chat.rs", "crates/trek-app/src/workspace/bot_gateway.rs", "crates/trek-app/src/bots/chat_app.rs"]
-tests = ["crates/trek-core/src/bots/telegram.rs", "crates/trek-core/src/bots/manus.rs", "crates/trek-core/src/bots/responses.rs", "crates/trek-core/src/bots/custom.rs", "crates/trek-core/src/bots/grok_bot.rs", "crates/trek-core/src/bots/store.rs", "crates/trek-core/src/bots/group.rs", "crates/trek-core/src/bots/memory.rs", "crates/trek-app/src/bots.rs", "crates/trek-app/src/bots/group.rs", "crates/trek-app/src/workspace/bot_groups.rs", "crates/trek-core/src/bots/gateway.rs", "crates/trek-core/src/bots/telegram/chat.rs", "crates/trek-app/src/workspace/bot_gateway.rs", "crates/trek-app/tests/bot_gateway.rs"]
+code = ["crates/trek-core/src/bots/mod.rs", "crates/trek-core/src/bots/mausbot.rs", "crates/trek-core/src/bots/group.rs", "crates/trek-core/src/bots/memory.rs", "crates/trek-app/src/bots.rs", "crates/trek-app/src/bots/group.rs", "crates/trek-app/src/bots/memory.rs", "crates/trek-app/src/workspace/bots.rs", "crates/trek-app/src/workspace/bot_groups.rs", "crates/trek-app/src/workspace/bot_memory.rs", "crates/trek-core/src/bots/gateway.rs", "crates/trek-core/src/bots/telegram/chat.rs", "crates/trek-app/src/workspace/bot_gateway.rs", "crates/trek-app/src/bots/chat_app.rs"]
+tests = ["crates/trek-core/src/bots/telegram.rs", "crates/trek-core/src/bots/mausbot.rs", "crates/trek-core/src/bots/manus.rs", "crates/trek-core/src/bots/responses.rs", "crates/trek-core/src/bots/custom.rs", "crates/trek-core/src/bots/grok_bot.rs", "crates/trek-core/src/bots/store.rs", "crates/trek-core/src/bots/group.rs", "crates/trek-core/src/bots/memory.rs", "crates/trek-app/src/bots.rs", "crates/trek-app/src/bots/group.rs", "crates/trek-app/src/workspace/bot_groups.rs", "crates/trek-core/src/bots/gateway.rs", "crates/trek-core/src/bots/telegram/chat.rs", "crates/trek-app/src/workspace/bot_gateway.rs", "crates/trek-app/tests/bot_gateway.rs"]
 
 [[feature]]
 id = "no-runtime-to-install"

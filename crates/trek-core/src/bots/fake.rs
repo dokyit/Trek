@@ -37,6 +37,11 @@ pub fn xai_key() -> String {
     ["xai", &BODY.repeat(24)].join("-")
 }
 
+/// A MausBot session token: `omb_sess_` and 43 characters.
+pub fn mausbot_session() -> String {
+    ["omb", "sess", &BODY.repeat(43)].join("_")
+}
+
 /// The run of secret characters every one of them carries, to look for in what was said.
 pub fn secret_run() -> String {
     BODY.repeat(20)

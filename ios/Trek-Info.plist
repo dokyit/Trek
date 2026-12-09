@@ -52,7 +52,7 @@
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Trek listens while you hold a message to say, so you can speak a follow-up instead of typing it.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Trek turns what you say into the words of your message. That happens on this iPhone when your language allows it; otherwise your speech goes to Apple to be turned into text.</string>
+	<string>Trek turns what you say into the words of your message. That happens on this device when your language allows it; otherwise your speech goes to Apple to be turned into text.</string>
 	<!-- "Save to Photos" on a long-pressed picture (PictureKeeper). Add-only: Trek puts the picture
 	     there and never reads the library, so there is no NSPhotoLibraryUsageDescription. -->
 	<key>NSPhotoLibraryAddUsageDescription</key>
@@ -60,6 +60,11 @@
 	<!-- Export compliance: the only encryption is the system's (TLS through URLSession and
 	     Network.framework, the Keychain); CryptoKit is used for SHA-256 hashes alone (the pinned
 	     certificate's fingerprint, file names). Nothing of the app's own, so it's exempt. -->
+	<!-- YES only in a build signed with the iCloud entitlement (ios/scripts/testflight.sh): notes
+	     from a Mac through iCloud (TrekCloud/CloudNotes.swift). CloudKit stops an app that uses it
+	     without the entitlement, so other builds leave it alone. -->
+	<key>TrekCloudPush</key>
+	<string>$(TREK_CLOUD_PUSH)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>CFBundleURLTypes</key>

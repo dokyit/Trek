@@ -54,7 +54,7 @@ pub(super) fn project_icon(spec: Option<&str>) -> Option<String> {
 
 /// `spec` hashed with, for a file, its size and when it changed (looked at on disk once in a
 /// while: rows are built often).
-fn hash_of(spec: &str) -> String {
+pub(super) fn hash_of(spec: &str) -> String {
     static SEEN: Mutex<Option<HashMap<String, (Instant, String)>>> = Mutex::new(None);
     let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
     let seen = seen.get_or_insert_with(HashMap::new);
@@ -84,6 +84,34 @@ impl Workspace {
         reply: tr::Reply<tr::Icon>,
         cx: &mut Context<Self>,
     ) {
+        // A listed server's logo, a bot's character or picture (`integrations.rs`): pictures as
+        // they are, in their own colours.
+        if let Some(found) = self.remote_integration_icon(&req) {
+            let (spec, bytes, svg) = match found {
+                Ok(found) => found,
+                Err(e) => {
+                    let _ = reply.send(Err(e));
+                    return;
+                }
+            };
+            let hash = hash_of(&spec);
+            cx.background_executor()
+                .spawn(async move {
+                    let png = match svg {
+                        true => svg_png(&bytes),
+                        false => bytes_png(&bytes),
+                    };
+                    let _ = reply.send(png.map(|png| tr::Icon {
+                        agent: None,
+                        project_id: None,
+                        hash,
+                        png: tr::base64(&png),
+                        template: false,
+                    }));
+                })
+                .detach();
+            return;
+        }
         let found = match (&req.agent, &req.project_id) {
             (Some(key), _) => agent_icon_file(&AgentId::from_key(key)).map(|path| {
                 (
@@ -180,6 +208,14 @@ fn file_png(path: &Path) -> tr::HostResult<Vec<u8>> {
         .decode()
         .map_err(|e| tr::HostError::other(format!("The icon couldn't be read: {e}")))?;
     png(&image.resize_to_fill(SIDE, SIDE, image::imageops::FilterType::Triangle))
+}
+
+/// An image's bytes fitted into a square (not cropped: a logo or a character keeps its edges),
+/// as a PNG.
+fn bytes_png(bytes: &[u8]) -> tr::HostResult<Vec<u8>> {
+    let image = image::load_from_memory(bytes)
+        .map_err(|e| tr::HostError::other(format!("The picture couldn't be read: {e}")))?;
+    png(&image.resize(SIDE, SIDE, image::imageops::FilterType::Triangle))
 }
 
 fn png(image: &image::DynamicImage) -> tr::HostResult<Vec<u8>> {

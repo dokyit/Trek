@@ -883,6 +883,7 @@ fn a_thread_started_on_the_phone_runs_on_the_agents_own_login() {
                 plan: false,
                 images: vec![],
                 files: vec![],
+                study: None,
             },
             reply,
         })

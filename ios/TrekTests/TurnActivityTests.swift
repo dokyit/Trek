@@ -44,7 +44,7 @@ struct TurnActivityPickTests {
         #expect(state?.title == "asking")
         #expect(state?.line == "Which CI?")
         #expect(state?.requestID == nil, "a question is answered in the app")
-        #expect(state?.others == "1 at work")
+        #expect(state?.others == "+1 thread")
     }
 
     @Test func theTurnStartedLastIsShownWithoutItsBackticks() throws {
@@ -54,7 +54,7 @@ struct TurnActivityPickTests {
         #expect(state.title == "last")
         #expect(state.line == "Reading store.rs")
         #expect(state.since == Date(timeIntervalSince1970: Double(nowMs - 1000) / 1000))
-        #expect(state.others == "1 more at work")
+        #expect(state.others == "+1 thread")
         #expect(state.hostID == "h" && state.bareID == "last" && state.threadID == "h:last")
         #expect(state.link?.absoluteString == "trek://open?thread=last&host=h")
     }
@@ -90,7 +90,7 @@ struct TurnActivityPickTests {
                           server])
         #expect(state?.title == "a", "the newest request")
         #expect(state?.waitingOnYou == 2)
-        #expect(state?.others == "1 more waiting on you · 1 at work · 1 in the background")
+        #expect(state?.others == "1 more needs you · +2")
     }
 
     @Test func longWordsAreClippedToFitWhatTheCardMayCarry() {
@@ -107,6 +107,143 @@ struct TurnActivityPickTests {
         #expect(end.kind == .finished)
         #expect(end.requestID == nil && end.warning == nil)
         #expect(end.others.isEmpty)
+    }
+
+    @Test func theMacsPlainWordsAndPlanAreShown() throws {
+        var t = thread("a", .working, since: nowMs, activity: "cd /Users/me/x && cargo test")
+        t.step = "Running the Rust tests"
+        t.stepProgress = StepProgress(done: 2, total: 5)
+        let state = try #require(pick([t]))
+        #expect(state.line == "Running the Rust tests")
+        #expect(state.stepsLine == "Step 3 of 5")
+        #expect(state.fraction == 0.4)
+        #expect(state.others.isEmpty)
+    }
+
+    @Test func anOlderMacsLineLosesItsFoldersAndCd() throws {
+        let state = try #require(pick([thread("a", .working, since: nowMs,
+            activity: #"cd "/Users/me/Library/Application Support/dev.trek.Trek/worktrees/Trek/x" && cargo test"#)]))
+        #expect(state.line == "cargo test")
+        #expect(StepWords.tidy("Edit /Users/me/Developer/Trek/ios/Trek/Phone/PhoneHost.swift") == "Edit PhoneHost.swift")
+        #expect(StepWords.tidy("Read ~/notes/today.md and src/a.rs") == "Read today.md and src/a.rs")
+        #expect(StepWords.tidy("Fetch https://docs.rs/serde/latest") == "Fetch https://docs.rs/serde/latest", "a link stays whole")
+        #expect(StepWords.tidy("Run cd /tmp && rm x?") == "Run rm x?")
+        #expect(pick([thread("b", .working, since: nowMs)])?.line != "Thinking")
+    }
+
+    // MARK: A row per thread
+
+    @Test func oneThreadKeepsTheOneThreadCard() throws {
+        let state = try #require(pick([thread("a", .working, since: nowMs, activity: "Reading `store.rs`")]))
+        #expect(state.rows == nil && state.more == nil)
+        #expect(!state.isList)
+        #expect(state.threadCount == 1)
+    }
+
+    @Test func severalThreadsGetARowEachWithTheirOwnNameAgentAndClock() throws {
+        var a = thread("first", .working, since: nowMs - 600_000, activity: "Thinking")
+        a.agent = AgentRef(key: "claude", name: "Claude Code")
+        var b = thread("last", .working, since: nowMs - 5_000)
+        b.step = "Running the iOS tests"
+        let state = try #require(pick([a, b]))
+        #expect(state.isList)
+        let rows = state.shownRows
+        #expect(rows.map(\.title) == ["last", "first"], "the turn started last comes first, as the card's own thread")
+        #expect(rows[0].status == "Running the iOS tests")
+        #expect(rows[0].agent == "Codex" && rows[1].agent == "Claude Code")
+        #expect(rows[0].since == Date(timeIntervalSince1970: Double(nowMs - 5_000) / 1000))
+        #expect(rows[1].since == Date(timeIntervalSince1970: Double(nowMs - 600_000) / 1000))
+        #expect(rows[1].link?.absoluteString == "trek://open?thread=first&host=h")
+        #expect(state.more == 0 && state.threadCount == 2)
+    }
+
+    @Test func thinkingIsSaidInTheHikersWordsAsTheThreadsViewSaysThem() throws {
+        let t = thread("a", .working, since: nowMs - 125_000, activity: "Thinking…")
+        let state = try #require(pick([t, thread("b", .working, since: nowMs)]))
+        let row = try #require(state.shownRows.first { $0.title == "a" })
+        #expect(TrailWord.words.contains(String(row.status.dropLast())), "\(row.status)")
+        #expect(row.status.hasSuffix("…"))
+        // The same word for the same minute of the same turn, and it moves on only once a minute.
+        #expect(row.status == TurnActivityPick.working(t, now: now.addingTimeInterval(-4)))
+        #expect(TurnActivityPick.working(t, now: now) == TrailWord.word(t.id, 120) + "…")
+    }
+
+    @Test func whatNeedsYouIsTheTopRowInEmberThenThreeAndMore() throws {
+        var threads = (1...4).map { thread("w\($0)", .working, since: nowMs - Int64($0) * 1000) }
+        threads.append(thread("ask", .needsYou, needs: Needs(kind: .question, text: "Which `CI`?")))
+        let state = try #require(pick(threads))
+        let rows = state.shownRows
+        #expect(rows.count == 3)
+        #expect(rows[0].kind == .asking && rows[0].title == "ask" && rows[0].status == "Which CI?")
+        #expect(rows[0].since == nil, "nothing ticks while it waits on you")
+        #expect(rows[1...].map(\.title) == ["w1", "w2"])
+        #expect(state.more == 2 && state.threadCount == 5)
+        #expect(state.askingCount == 1)
+        #expect(state.tally == "5 threads · 1 needs you")
+    }
+
+    @Test func onlyWhatHoldsTheCardUpGetsARow() throws {
+        var server = thread("server")
+        server.background = ["npm run dev"]
+        var kid = thread("kid", .working, since: nowMs)
+        kid.parentId = "h:a"
+        let state = try #require(pick([thread("a", .working, since: nowMs), thread("b", .working, since: nowMs - 1),
+                                       server, kid, thread("put away", .working, section: .snoozed, since: nowMs),
+                                       thread("broke", .failed, needs: Needs(kind: .failed, text: "It broke"))]))
+        #expect(state.shownRows.map(\.title) == ["a", "b"])
+        #expect(state.more == 0)
+    }
+
+    @Test func theWorstCaseStillFitsWhatActivityKitCarries() throws {
+        // Four bytes a character, every field as long as it may be, ids as long as a Mac's.
+        let wide = String(repeating: "🏔", count: 400)
+        let threads = (0..<12).map { i -> ThreadSummary in
+            var t = thread(String(repeating: "x", count: 60) + "\(i)", .working, since: nowMs - Int64(i), activity: wide)
+            t.title = wide
+            t.step = wide
+            t.agent = AgentRef(key: "a", name: wide)
+            t.project = ProjectRef(id: "p", name: wide, hue: 1, monogram: "W")
+            return t
+        }
+        let state = try #require(pick(threads))
+        #expect(TurnActivityPick.bytes(state) <= TurnActivityPick.mostBytes, "\(TurnActivityPick.bytes(state)) bytes")
+        #expect(state.shownRows.count >= 2)
+        #expect(state.threadCount == 12, "rows let go are still counted")
+    }
+
+    @Test func endingLeavesTheOneThreadCardsWords() throws {
+        let state = try #require(pick([thread("a", .working, since: nowMs), thread("b", .working, since: nowMs - 1)]))
+        let end = TurnActivityPick.finished(state, now: now)
+        #expect(!end.isList && end.rows == nil)
+    }
+
+    @Test func aCardAnOlderBuildLeftStillDecodes() throws {
+        let state = try #require(pick([thread("a", .working, since: nowMs, activity: "Reading")]))
+        var json = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) as? [String: Any])
+        json.removeValue(forKey: "rows")
+        json.removeValue(forKey: "more")
+        let old = try JSONDecoder().decode(TurnActivityAttributes.ContentState.self, from: JSONSerialization.data(withJSONObject: json))
+        #expect(old.rows == nil && !old.isList && old.line == "Reading")
+    }
+
+    @Test func noProjectIsLeftOutAndIdsNeverShow() throws {
+        var t = thread("a", .working, since: nowMs, activity: "npx jev apply a759d68c2372397c 4c49e5e2d47f7cf8")
+        t.project = ProjectRef(id: "", name: "No project", hue: 272, monogram: "··")
+        let state = try #require(pick([t]))
+        #expect(state.project == nil)
+        #expect(state.line == "npx jev apply")
+        #expect(StepWords.tidy("Run ./x 3f2b1c9e-8a7d-4e6f-9b0a-1c2d3e4f5a6b?") == "Run ./x")
+        #expect(StepWords.tidy("python3 5e499f604d876b1a.py") == "python3")
+        #expect(StepWords.tidy("Editing deadbeef.rs") == "Editing deadbeef.rs", "a word, not an id")
+    }
+
+    @Test func aFailedTurnEndsTheCardWithWhatBroke() throws {
+        let working = try #require(pick([thread("a", .working, since: nowMs)]))
+        let failed = thread("a", .failed, needs: Needs(kind: .failed, text: "error in /Users/me/proj/src/main.rs"))
+        let end = TurnActivityPick.finished(working, thread: failed, now: now)
+        #expect(end.kind == .failed)
+        #expect(end.line == "error in main.rs")
+        #expect(TurnActivityPick.finished(working, thread: thread("a"), now: now).kind == .finished)
     }
 
     @Test func aStampAloneDoesntChangeHowItLooks() throws {

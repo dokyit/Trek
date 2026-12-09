@@ -123,8 +123,8 @@ case $os in
     if [ "$deb" = 1 ]; then
       debarch=amd64
       [ "$arch" = aarch64 ] && debarch=arm64
-      # Debian orders 0.4.1~beta.2 before 0.4.1 (script/bundle-linux.sh).
-      asset="trek_$(printf '%s' "$version" | tr '-' '~')_$debarch.deb"
+      # Named with the release version (script/bundle-linux.sh: GitHub renames a ~ in a name).
+      asset="trek_${version}_$debarch.deb"
     else
       asset="Trek-$version-linux-$arch.AppImage"
     fi
@@ -294,7 +294,7 @@ install_deb() {
     step "installing the .deb with sudo apt-get"
     sudo apt-get update -qq && sudo apt-get install -y "$tmp/$asset"
   fi
-  step "installed Trek $version with apt (apt updates it with the rest of the system)"
+  step "installed Trek $version with apt (Trek says when a new version is out; install the new .deb to update)"
   say "Run: trek"
 }
 

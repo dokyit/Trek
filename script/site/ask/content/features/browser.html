@@ -1,0 +1,56 @@
+{"slug": "browser", "order": 3, "date": "2026-12-04", "title": "A built-in browser your coding agents can use · Trek features", "h1": "A browser beside the chat that your agents can use", "link": "Built-in browser", "description": "Trek’s Browser sits beside the thread. Agents open your page, click, type and take screenshots as you watch. Below Full access, passwords and scripts ask first.", "lede": "Yes. Open the Browser from the right panel and you get a web view next to the chat. You can pick an element on the page and send it to the agent. The agent can open, read and use the same page through Trek’s browser tools, and you see each step.", "question": "Can my coding agent use a browser inside the app?", "keywords": ["coding agent browser", "Claude Code browser", "Codex browser", "agent test UI change", "built-in browser for AI agents"], "faq": [["Can a web page tamper with the agent’s browser tools?", "Trek runs its tools’ script in a script world of its own, which shares the page’s document and nothing else. The page can’t stand in for that script or change what it reports, and that report decides when you’re asked before a password or a form goes out. On Windows, if that world can’t be made, every click, typed value and key press in the tab asks you."], ["Whose sign-ins does it use?", "Its own. The Browser keeps its cookies and sign-ins apart from Safari, Chrome or Edge, and every tab shares them. An agent using the Browser is signed in wherever you signed in there. Clear cookies and site data, under More, signs you out of every site."], ["Does it work on Wayland?", "Yes. On a Wayland desktop Trek runs through Xwayland, where the Browser works. If you run Trek as a native Wayland app instead, the Browser can’t show pages."]], "sources": [["The browser tools (crates/trek-ipc/src/browser.rs)", "https://github.com/dokyit/Trek/blob/main/crates/trek-ipc/src/browser.rs"], ["What asks you first (crates/trek-app/src/panels/browser/agent_core.rs)", "https://github.com/dokyit/Trek/blob/main/crates/trek-app/src/panels/browser/agent_core.rs"], ["Model Context Protocol", "https://modelcontextprotocol.io/"], ["Trek’s own script world in a page (crates/trek-app/src/panels/browser/isolated.rs)", "https://github.com/dokyit/Trek/blob/main/crates/trek-app/src/panels/browser/isolated.rs"], ["Use Claude Code Desktop", "https://code.claude.com/docs/en/desktop"], ["Per-worktree browser, Orca docs", "https://orca.dev/docs/browser/overview"]], "related": ["/guides/agent-checks-its-change-in-a-browser/", "/features/computer-use/", "/features/inbox/", "/compare/orca/"], "modified": "2026-12-04"}
+<h2 id="open-it">Open it</h2>
+<p>Press ⌘J, or Ctrl+J, for the right panel and choose Browser. Its toolbar has, from left to right:</p>
+<ul>
+<li>Back, Forward and Reload, then the address field.</li>
+<li>Light, dark or automatic pages.</li>
+<li>Pick an element for the chat.</li>
+<li>Screenshot the page into the chat.</li>
+<li>Extension buttons, on a Mac and on Windows.</li>
+<li>More, with Zoom, Open in default browser, Developer tools and Clear cookies and site data.</li>
+</ul>
+<p>Tabs sit above the page. Point it at your dev server, such as <code>http://localhost:5173</code>, or at any site.</p>
+
+<h2 id="show-the-agent-what-you-mean">Show the agent what you mean</h2>
+<p>Pick an element for the chat, then click the button or heading that looks wrong. Trek adds it to your message, so you can write “this one” and the agent knows which. Screenshot the page into the chat does the same with the part of the page in view.</p>
+
+<h2 id="how-agents-drive-it">How agents drive it</h2>
+<p>Trek gives each agent session an MCP server called <code>trek-browser</code>, with 18 tools. The agent reads a page as an outline where each control has a reference, then clicks, types or selects by that reference. It drives the same page you see.</p>
+<ul>
+<li>Pages and tabs: <code>browser_open</code>, <code>browser_tabs</code>, <code>browser_switch</code>, <code>browser_close</code>, <code>browser_back</code>, <code>browser_forward</code>, <code>browser_reload</code>.</li>
+<li>Reading: <code>browser_snapshot</code>, <code>browser_text</code>, <code>browser_screenshot</code>, <code>browser_wait</code>.</li>
+<li>Acting: <code>browser_click</code>, <code>browser_type</code>, <code>browser_press</code>, <code>browser_select</code>, <code>browser_hover</code>, <code>browser_scroll</code>, <code>browser_eval</code>.</li>
+</ul>
+<p>With Show the browser live on, which is the default, the Browser opens beside the chat as soon as the agent in the thread you’re watching starts to use it.</p>
+<p>Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and other ACP agents, and API and local models get these tools. Turn them off in Settings › Tools &amp; MCP › Browser › Browser tools. A change applies to new sessions.</p>
+
+<h2 id="what-asks-you-first">What asks you first</h2>
+<p>Opening and reading pages never asks. These do, on the thread’s usual approval card, depending on its <a href="/features/inbox/#how-much-each-agent-asks">hand-holding level</a>:</p>
+<div class="table">
+<table>
+<thead><tr><th scope="col">Action</th><th scope="col">Supervised</th><th scope="col">Auto-accept edits</th><th scope="col">Auto</th><th scope="col">Full access</th></tr></thead>
+<tbody>
+<tr><th scope="row">Typing into a password field</th><td>Asks</td><td>Asks</td><td>Asks</td><td>Doesn’t ask</td></tr>
+<tr><th scope="row">Running a script in the page</th><td>Asks</td><td>Asks</td><td>Asks</td><td>Doesn’t ask</td></tr>
+<tr><th scope="row">Opening a file on this computer (a <code>file://</code> address)</th><td>Asks</td><td>Asks</td><td>Asks</td><td>Doesn’t ask</td></tr>
+<tr><th scope="row">Sending a form to another site</th><td>Asks</td><td>Asks</td><td>Doesn’t ask</td><td>Doesn’t ask</td></tr>
+<tr><th scope="row">Downloading a file</th><td>Asks</td><td>Asks</td><td>Doesn’t ask</td><td>Doesn’t ask</td></tr>
+<tr><th scope="row">Using or making a passkey Trek keeps (Mac)</th><td>Asks</td><td>Asks</td><td>Asks</td><td>Asks</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2 id="taking-it-back">Taking it back</h2>
+<p>While an agent works in the Browser, a strip above the page says Agent is using the browser, with the thread and its last action. Stop takes the browser back. The agent’s browser tools then fail for the rest of that turn, with a message telling it to wait for you. Hand back gives it the browser again.</p>
+
+<h2 id="platforms">Platforms</h2>
+<ul>
+<li>macOS: WebKit. Extensions on macOS 15.4 or later, ad and tracker blocking, and passkeys.</li>
+<li>Windows: WebView2. Extensions without toolbar buttons or popups, tracker blocking, and ad blocking with your own uBlock Origin.</li>
+<li>Linux: WebKitGTK in an X11 window. No extensions or blocking.</li>
+</ul>
+<p>Picking elements, screenshots, developer tools, tabs and the agent tools work on all three.</p>
+
+<h2 id="when-another-tool-fits">When another browser tool fits better</h2>
+<p>Trek’s Browser is one page that you and the agent share, in the system’s web view. For tests across several browser engines, a headless run, or Chrome’s own performance tools, Playwright MCP or Chrome DevTools MCP fits better. Add either in Settings › Tools &amp; MCP, under Your MCP servers, and Trek passes it to every new session. <a href="/guides/agent-checks-its-change-in-a-browser/">The browser guide</a> sets them side by side.</p>
+<p>If Claude Code is your one agent, the Claude desktop app’s <a href="https://code.claude.com/docs/en/desktop">Browser pane</a> starts your dev server and lets Claude check its own change there, with screenshots, clicks and form filling. <a href="https://orca.dev/docs/browser/overview">Orca gives every worktree its own browser</a>, a Chromium window with devtools, which agents drive through the Orca CLI.</p>

@@ -19,7 +19,8 @@ pub(super) const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS token_usage (
 CREATE INDEX IF NOT EXISTS token_usage_at ON token_usage(at);
 CREATE INDEX IF NOT EXISTS token_usage_thread ON token_usage(thread_id);
 CREATE TABLE IF NOT EXISTS turn_stops (
-  thread_id TEXT NOT NULL, at INTEGER NOT NULL, took_secs INTEGER NOT NULL, failed INTEGER NOT NULL
+  thread_id TEXT NOT NULL, at INTEGER NOT NULL, took_secs INTEGER NOT NULL, failed INTEGER NOT NULL,
+  reason TEXT
 );
 CREATE INDEX IF NOT EXISTS turn_stops_at ON turn_stops(at);
 CREATE INDEX IF NOT EXISTS turn_stops_thread ON turn_stops(thread_id);
@@ -35,8 +36,19 @@ const COLUMNS_ADDED: &[(&str, &str)] = &[
     ("cost_reported", "INTEGER NOT NULL DEFAULT 0"),
 ];
 
-pub(super) fn migrate(conn: &rusqlite::Connection) -> rusqlite::Result<()> {
+/// Make the tables, and add the columns they gained since. True when `turn_stops` has just
+/// gained `reason`: the stops recorded before it get theirs from their transcripts
+/// (`backfill_stop_reasons`), once the transcripts' table is current.
+pub(super) fn migrate(conn: &rusqlite::Connection) -> rusqlite::Result<bool> {
     conn.execute_batch(SCHEMA)?;
+    let stops: HashSet<String> = conn
+        .prepare("SELECT name FROM pragma_table_info('turn_stops')")?
+        .query_map([], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let reasons_added = !stops.contains("reason");
+    if reasons_added {
+        conn.execute("ALTER TABLE turn_stops ADD COLUMN reason TEXT", [])?;
+    }
     let have: HashSet<String> = conn
         .prepare("SELECT name FROM pragma_table_info('token_usage')")?
         .query_map([], |r| r.get(0))?
@@ -49,7 +61,41 @@ pub(super) fn migrate(conn: &rusqlite::Connection) -> rusqlite::Result<()> {
             )?;
         }
     }
+    Ok(reasons_added)
+}
+
+/// How far from a stop its transcript's error is looked for, either way (ms).
+const REASON_NEAR_MS: i64 = 10 * 60_000;
+
+/// Failed stops recorded before `turn_stops` kept a reason: the error (or notice) their
+/// transcript has nearest the stop, within ten minutes. Once, as the column is added.
+pub(super) fn backfill_stop_reasons(conn: &rusqlite::Connection) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE turn_stops SET reason = (
+           SELECT json_extract(i.data, '$.text') FROM items i
+           WHERE i.thread_id = turn_stops.thread_id
+             AND i.created_at BETWEEN turn_stops.at - ?1 AND turn_stops.at + ?1
+             AND json_extract(i.data, '$.kind') IN ('error', 'notice')
+           ORDER BY abs(i.created_at - turn_stops.at) LIMIT 1
+         ) WHERE failed = 1 AND reason IS NULL",
+        [REASON_NEAR_MS],
+    )?;
     Ok(())
+}
+
+/// Whether a stop recorded as failed really was: one the user stopped (as an old Trek could
+/// record it) wasn't.
+fn really_failed(failed: bool, reason: Option<&str>) -> bool {
+    failed
+        && reason.is_none_or(|r| crate::recover::classify(r) != crate::recover::Failure::UserStop)
+}
+
+/// A turn that failed, and why (`None`: no reason was recorded or found).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FailedTurn {
+    pub thread_id: String,
+    pub at: i64,
+    pub reason: Option<String>,
 }
 
 /// Tokens one model used in one turn of a thread.
@@ -399,6 +445,7 @@ impl Store {
                     let status = match json_field(&tail, "status").as_deref() {
                         Some("failed") => super::ToolStatus::Failed,
                         Some("denied") => super::ToolStatus::Denied,
+                        Some("interrupted") => super::ToolStatus::Interrupted,
                         Some("running") => super::ToolStatus::Running,
                         _ => super::ToolStatus::Done,
                     };
@@ -536,12 +583,61 @@ impl Store {
         took_secs: u32,
         failed: bool,
     ) -> Result<()> {
+        self.record_stop_why(thread_id, at, took_secs, failed, None)
+    }
+
+    /// `record_stop`, with what the turn ended on (its error, or "Interrupted"). A failure
+    /// that was the user stopping it is recorded as a stop.
+    pub fn record_stop_why(
+        &self,
+        thread_id: &str,
+        at: i64,
+        took_secs: u32,
+        failed: bool,
+        reason: Option<&str>,
+    ) -> Result<()> {
+        let failed = really_failed(failed, reason);
         self.with(|c| {
             c.prepare_cached(
-                "INSERT INTO turn_stops (thread_id, at, took_secs, failed) VALUES (?1, ?2, ?3, ?4)",
+                "INSERT INTO turn_stops (thread_id, at, took_secs, failed, reason) VALUES (?1, ?2, ?3, ?4, ?5)",
             )?
-            .execute(params![thread_id, at, took_secs, failed])?;
+            .execute(params![thread_id, at, took_secs, failed, reason])?;
             Ok(())
+        })
+    }
+
+    /// Recovery from a passing failure gave up on `thread_id`'s turn (`crate::recover`): its
+    /// latest stop, recorded as a stop while Trek tried again, failed after all.
+    pub fn fail_last_stop(&self, thread_id: &str, reason: &str) -> Result<()> {
+        self.with(|c| {
+            c.prepare_cached(
+                "UPDATE turn_stops SET failed = 1, reason = ?2 WHERE rowid = (
+                   SELECT rowid FROM turn_stops WHERE thread_id = ?1 ORDER BY at DESC LIMIT 1)",
+            )?
+            .execute(params![thread_id, reason])?;
+            Ok(())
+        })
+    }
+
+    /// Turns that failed in `[from, to)`, latest first, with why.
+    pub fn failed_turns(&self, from: i64, to: i64) -> Result<Vec<FailedTurn>> {
+        self.reading(|c| {
+            let mut st = c.prepare_cached(
+                "SELECT thread_id, at, reason FROM turn_stops
+                 WHERE failed = 1 AND at >= ?1 AND at < ?2 ORDER BY at DESC",
+            )?;
+            let rows = st.query_map(params![from, to], |r| {
+                Ok(FailedTurn {
+                    thread_id: r.get(0)?,
+                    at: r.get(1)?,
+                    reason: r.get(2)?,
+                })
+            })?;
+            let rows: Vec<FailedTurn> = rows.collect::<rusqlite::Result<_>>()?;
+            Ok(rows
+                .into_iter()
+                .filter(|f| really_failed(true, f.reason.as_deref()))
+                .collect())
         })
     }
 
@@ -609,7 +705,7 @@ impl Store {
             let mut st = c.prepare(&activity_sql("t.updated_at >= ?1"))?;
             let rows = st.query_map(activity_params(from, to), activity_row)?;
             let mut out: Vec<(String, Activity)> = rows.collect::<rusqlite::Result<_>>()?;
-            let mut st = c.prepare("SELECT thread_id, at, took_secs, failed FROM turn_stops WHERE at >= ?1 AND at < ?2 ORDER BY at")?;
+            let mut st = c.prepare("SELECT thread_id, at, took_secs, failed, reason FROM turn_stops WHERE at >= ?1 AND at < ?2 ORDER BY at")?;
             for stop in st.query_map(params![from, to], stop_row)? {
                 out.push(stop?);
             }
@@ -622,7 +718,7 @@ impl Store {
     pub fn activity_of(&self, threads: &[String]) -> Result<Vec<(String, Activity)>> {
         self.reading(|c| {
             let mut items = c.prepare_cached(&activity_sql("i.thread_id = ?6"))?;
-            let mut stops = c.prepare_cached("SELECT thread_id, at, took_secs, failed FROM turn_stops WHERE thread_id = ?1 ORDER BY at")?;
+            let mut stops = c.prepare_cached("SELECT thread_id, at, took_secs, failed, reason FROM turn_stops WHERE thread_id = ?1 ORDER BY at")?;
             let mut out = vec![];
             for id in threads {
                 let (a, b, c, d, e) = activity_params(i64::MIN, i64::MAX);
@@ -826,7 +922,7 @@ fn stop_row(r: &rusqlite::Row) -> rusqlite::Result<(String, Activity)> {
         Activity::TurnStopped {
             at: r.get(1)?,
             took_secs,
-            failed: r.get(3)?,
+            failed: really_failed(r.get(3)?, r.get::<_, Option<String>>(4)?.as_deref()),
         },
     ))
 }
@@ -1096,5 +1192,117 @@ mod tests {
         );
         assert_eq!(got.len(), 3);
         assert!(s.threads_since(t.updated_at + 1).unwrap().is_empty());
+    }
+
+    fn failures(s: &Store) -> usize {
+        s.activity_between(0, i64::MAX)
+            .unwrap()
+            .into_iter()
+            .filter(|(_, a)| matches!(a, Activity::TurnStopped { failed: true, .. }))
+            .count()
+    }
+
+    #[test]
+    fn a_recovered_turn_isnt_counted_as_failed_and_a_users_stop_never_is() {
+        let s = Store::in_memory().unwrap();
+        let t = s
+            .create_thread(
+                None,
+                AgentId::ClaudeCode,
+                None,
+                Effort::High,
+                HandHolding::Auto,
+            )
+            .unwrap();
+        // The network failed the turn and Trek took it up again: a stop, not a failure.
+        s.record_stop_why(
+            &t.id,
+            1_000,
+            20,
+            false,
+            Some("API Error: Can't reach the API server (ENOTFOUND)"),
+        )
+        .unwrap();
+        // Stopped by the user, though the agent put it as an error.
+        s.record_stop_why(&t.id, 2_000, 5, true, Some("Interrupted"))
+            .unwrap();
+        // Failed again, and Trek is still trying.
+        s.record_stop_why(&t.id, 3_000, 1, false, Some("ECONNREFUSED"))
+            .unwrap();
+        assert_eq!(failures(&s), 0);
+        assert!(s.failed_turns(0, i64::MAX).unwrap().is_empty());
+        // Recovery gave up: the turn's latest stop failed after all, and says why. It's one
+        // turn: nothing is added for it.
+        s.fail_last_stop(&t.id, "ECONNREFUSED. Trek tried again 5 times and gave up")
+            .unwrap();
+        assert_eq!(failures(&s), 1);
+        assert_eq!(s.activity_between(0, i64::MAX).unwrap().len(), 3);
+        assert_eq!(
+            s.failed_turns(0, i64::MAX).unwrap(),
+            vec![FailedTurn {
+                thread_id: t.id.clone(),
+                at: 3_000,
+                reason: Some("ECONNREFUSED. Trek tried again 5 times and gave up".into()),
+            }]
+        );
+        assert!(s.failed_turns(0, 3_000).unwrap().is_empty());
+    }
+
+    #[test]
+    fn stops_recorded_before_reasons_get_theirs_from_the_transcript() {
+        let s = Store::in_memory().unwrap();
+        let t = s
+            .create_thread(
+                None,
+                AgentId::ClaudeCode,
+                None,
+                Effort::High,
+                HandHolding::Auto,
+            )
+            .unwrap();
+        let items = vec![
+            user("go", 1_000, false),
+            Item::Error {
+                text: "Claude Code exited unexpectedly".into(),
+            },
+            user("again", 2_000, false),
+            Item::Notice {
+                text: "Interrupted".into(),
+            },
+        ];
+        let mut tr = crate::transcript::Transcript::unsaved(items);
+        s.save_transcript(&t.id, &mut tr).unwrap();
+        let at = 50_000_000;
+        s.with(|c| {
+            c.execute(
+                "UPDATE items SET created_at = CASE json_extract(data, '$.kind')
+                   WHEN 'error' THEN ?2 - 1000 WHEN 'notice' THEN ?2 + 300000 ELSE created_at END
+                 WHERE thread_id = ?1",
+                params![t.id, at],
+            )?;
+            // A crash, the user's stop, and one with nothing near it.
+            c.execute(
+                "INSERT INTO turn_stops (thread_id, at, took_secs, failed)
+                 VALUES (?1, ?2, 3, 1), (?1, ?2 + 300500, 3, 1), (?1, ?2 + 3600000, 3, 1)",
+                params![t.id, at],
+            )
+        })
+        .unwrap();
+        s.with(backfill_stop_reasons).unwrap();
+        let got: Vec<(i64, Option<String>)> = s
+            .failed_turns(0, i64::MAX)
+            .unwrap()
+            .into_iter()
+            .map(|f| (f.at - at, f.reason))
+            .collect();
+        // The stop nearest "Interrupted" was the user's: it never failed.
+        assert_eq!(
+            got,
+            vec![
+                (3_600_000, None),
+                (0, Some("Claude Code exited unexpectedly".into())),
+            ]
+        );
+        assert_eq!(failures(&s), 2);
     }
 }

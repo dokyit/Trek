@@ -57,7 +57,7 @@ struct LivePageCard: View {
     var html: String
     var size: CGFloat
 
-    @State private var running = false
+    @State private var running: Bool
     @State private var showingSource = false
     @State private var height: CGFloat
     @Environment(\.colorScheme) private var scheme
@@ -69,20 +69,31 @@ struct LivePageCard: View {
         self.title = title
         self.html = html
         self.size = size
-        _height = State(initialValue: LivePage.heights[html.hashValue] ?? LivePage.defaultHeight)
+        _height = State(initialValue: LivePage.heights[html.hashValue] ?? (LivePage.isBare(html) ? 220 : LivePage.defaultHeight))
+        _running = State(initialValue: LivePage.isBare(html))
+    }
+
+    /// A study card: no header or Run, it's part of the answer.
+    private var bare: Bool { LivePage.isBare(html) }
+
+    /// What a bare page in a thread reads: the replies after its answer, and what it kept.
+    private var extras: LivePageExtras {
+        guard bare, let threadID, let model else { return LivePageExtras() }
+        return LivePageExtras(replies: model.store(threadID).replies(after: html), inThread: true,
+                              kept: LivePage.kept[html.hashValue])
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            header
+            if !bare { header }
             if running {
-                Rectangle().fill(Trek.border).frame(height: 0.5)
-                LivePageView(html: html, theme: theme, onHeight: { h in
+                if !bare { Rectangle().fill(Trek.border).frame(height: 0.5) }
+                LivePageView(html: html, theme: theme, extras: extras, onHeight: { h in
                     LivePage.heights[html.hashValue] = h
                     height = h
                 }, onAction: perform)
                 .frame(height: height)
-                .background(Trek.background)
+                .background(bare ? Trek.surface : Trek.background)
                 .transition(.opacity)
             }
         }
@@ -192,6 +203,17 @@ enum LivePage {
     /// Pages' heights as they last said, so a card made again (scrolled back to, the thread shown
     /// again) takes its height at once and the transcript doesn't jump.
     static var heights: [Int: CGFloat] = [:]
+    /// What each page last handed `trek.keep`, by its HTML (`LivePageExtras.kept`): a card's
+    /// choice and working survive its view going (scrolled far off, another thread opened).
+    static var kept: [Int: String] = [:]
+
+    /// A page that asks to be drawn without the card's frame (`<meta name="trek-bare">` in its
+    /// head, as the Mac's `artifact::is_bare` reads it): a tutor's question card. It runs at once,
+    /// as a part of the answer, and answers in the thread.
+    static func isBare(_ html: String) -> Bool {
+        let head = html.range(of: "</head>", options: .caseInsensitive).map { html[..<$0.lowerBound] } ?? html.prefix(2048)
+        return head.contains("<meta name=\"trek-bare\"")
+    }
 
     /// "Uses cdn.jsdelivr.net" (where it loads from), or just what it is. Short: it shares a line
     /// with the Run button.
@@ -347,9 +369,48 @@ enum LivePage {
         try { Object.defineProperty(window, 'trek', { value: api, enumerable: true }); } catch (_) {}
       })
       );
-      helper(send, () => true);
+      helper(send, () => true, __MORE__);
     })();
     """#
+
+    /// `actions` with what the page reads besides (`trek.replies`, `trek.inThread`, `trek.kept`,
+    /// `trek.keep`), as the Mac's `artifact::bootstrap_with` hands them: a study card in a thread
+    /// sends its answer to the tutor and shows it again once drawn anew.
+    static func actions(_ extras: LivePageExtras) -> String {
+        actions.replacingOccurrences(of: "__MORE__", with: extras.script)
+    }
+}
+
+/// What a page in a thread reads besides `trek.send` and `trek.copy` (the Mac's
+/// `artifact::Extras`). Only a bare page (`<meta name="trek-bare">`, a study card) gets more than
+/// the empty set: an ordinary page's `trek.inThread` stays false, as before.
+struct LivePageExtras: Equatable {
+    /// What the user sent after the answer holding the page (`trek.replies`), oldest first.
+    var replies: [String] = []
+    var inThread = false
+    /// What the page last handed `trek.keep` (`trek.kept`).
+    var kept: String?
+
+    /// The most replies a page is handed, and the most it may keep (the Mac's `MAX_REPLIES` and
+    /// `MAX_KEPT_BYTES / 4`).
+    static let maxReplies = 20
+    static let maxKept = 4096
+
+    /// The object handed to the helper as `more`, in the page's own world: `trek.keep(text)`
+    /// posts on the actions channel, which takes it without a touch (it changes nothing outside
+    /// the page). No dictation here: `canDictate` is false, so a card offers no mic.
+    var script: String {
+        let list = replies.filter { $0.utf8.count <= LivePage.maxActionBytes }.prefix(Self.maxReplies)
+        let json = { (v: Any) -> String in
+            (try? JSONSerialization.data(withJSONObject: v, options: [.fragmentsAllowed]))
+                .flatMap { String(data: $0, encoding: .utf8) }?
+                .replacingOccurrences(of: "</", with: "<\\/") ?? "null"
+        }
+        let keptJS = kept.map { json($0) } ?? "null"
+        return "(() => { const replies = Object.freeze(\(json(Array(list)))); const kept = \(keptJS); "
+            + "const keep = (text) => { if (typeof text !== 'string' || text.length > \(Self.maxKept)) return false; send({ t: 'keep', text }); return true; }; "
+            + "return { replies, canDictate: false, inThread: \(inThread ? "true" : "false"), dictate: () => false, kept, keep }; })()"
+    }
 }
 
 /// What a page asked Trek to do with some text (`trek.send`, `trek.copy`).
@@ -410,6 +471,8 @@ struct LivePageTheme: Equatable {
 struct LivePageView: UIViewRepresentable {
     var html: String
     var theme: LivePageTheme
+    /// Fixed for the view's life: the page reads them as it loads.
+    var extras = LivePageExtras()
     var onHeight: (CGFloat) -> Void
     var onAction: (LivePageAction) -> Void = { _ in }
 
@@ -430,7 +493,7 @@ struct LivePageView: UIViewRepresentable {
         controller.add(WeakScriptHandler(coordinator), contentWorld: Coordinator.world, name: "trek")
         // `trek.send` and `trek.copy` live in the page's world, with a channel of their own that
         // carries nothing else.
-        controller.addUserScript(WKUserScript(source: LivePage.actions, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
+        controller.addUserScript(WKUserScript(source: LivePage.actions(extras), injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
         controller.add(WeakScriptHandler(coordinator), contentWorld: .page, name: Coordinator.actionChannel)
 
         let web = WKWebView(frame: .zero, configuration: config)
@@ -506,6 +569,12 @@ struct LivePageView: UIViewRepresentable {
 
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
             if message.name == Coordinator.actionChannel {
+                // `trek.keep(text)`: held for this page, no touch needed (it changes nothing outside it).
+                if let body = message.body as? [String: Any], body["t"] as? String == "keep" {
+                    guard let text = body["text"] as? String, text.count <= LivePageExtras.maxKept else { return }
+                    LivePage.kept[html.hashValue] = text.isEmpty ? nil : text
+                    return
+                }
                 act(message.body)
                 return
             }

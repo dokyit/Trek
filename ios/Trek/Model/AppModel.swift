@@ -119,6 +119,8 @@ final class AppModel {
     var toast: Toast?
     var pairing = false
     var pairingError: String?
+    /// The last pairing asked for, for Try again after it failed (`retryPairing`).
+    private(set) var lastPairing: PairingAttempt?
     /// A machine whose pairing is dead (the Mac forgot this iPhone, or its certificate changed),
     /// being paired again: its scanner is up. The old pairing stays until the new one is made.
     var pairingAgain: HostLink?
@@ -155,6 +157,8 @@ final class AppModel {
     @ObservationIgnored private var cacheSaves: Set<String> = []
     /// The Live Activity.
     @ObservationIgnored let activities = TurnActivities()
+    /// Notes from a Mac through iCloud (CloudPush): what Settings shows of it.
+    let cloudPush = CloudPush()
 
     /// What was typed and not sent, by thread, kept across launches (AppModel+Drafts.swift).
     @ObservationIgnored let drafts: DraftStore
@@ -192,7 +196,8 @@ final class AppModel {
     /// Where host-scoped requests with no id of their own go.
     var selected: HostLink? {
         if let l = links.first(where: { $0.id == selectedHostId }) { return l }
-        return links.first { $0.connection == .connected } ?? links.first
+        // A connected computer first; this phone (always connected) when none is.
+        return links.first { $0.connection == .connected && !$0.isPhone } ?? links.first { $0.isPhone } ?? links.first
     }
     /// The worst connection across the links, for chrome that asks about "the" connection.
     var connection: ConnectionState {
@@ -217,6 +222,9 @@ final class AppModel {
     /// `name` on every link's host, one per line (for toasts and errors that span hosts).
     var hostNames: String { links.map(\.name).joined(separator: ", ") }
 
+    /// The selected host when it's a computer, else the first computer: for what only a computer
+    /// has (Basecamp, plan usage).
+    var computer: HostLink? { selected.flatMap { $0.isPhone ? nil : $0 } ?? links.first { !$0.isPhone } }
     /// The selected host, where a caller still speaks of "the" machine.
     var host: HostInfo? { selected?.host }
     /// The selected host's features (what it doesn't list isn't offered). `serves(_:on:)` is the
@@ -252,6 +260,7 @@ final class AppModel {
         activities.read = { [weak self] now in self?.activityState(now: now) }
         activities.knowsAll = { [weak self] in self?.links.allSatisfy(\.listed) ?? true }
         activities.hears = { [weak self] qid in self?.link(for: qid)?.connection == .connected }
+        activities.thread = { [weak self] qid in self?.threads.first { $0.id == qid } }
         activities.adopt()
         // Copies of videos and files picked for a message that never went: no composer has them now.
         Task.detached(priority: .background) { PickedFile.clearCopies() }
@@ -268,7 +277,7 @@ final class AppModel {
             startDemo()
         } else {
             for paired in PairedMac.all() { startLive(paired) }
-            if links.isEmpty { mode = .unpaired }
+            attachPhone()
         }
         booted = true
     }
@@ -294,7 +303,15 @@ final class AppModel {
         UserDefaults.standard.set(false, forKey: "demoMode")
         leaveAll()
         for paired in PairedMac.all() { startLive(paired) }
-        if links.isEmpty { mode = .unpaired }
+        attachPhone()
+    }
+
+    /// This iPhone's own machine (`PhoneHost`): always there outside the demo, so the app opens
+    /// on threads, not on pairing.
+    func attachPhone() {
+        guard link(id: PhoneHost.hostId) == nil else { return }
+        attach(HostLink(paired: .phone, backend: PhoneHost()))
+        mode = .live
     }
 
     func startLive(_ paired: PairedMac) {
@@ -336,6 +353,8 @@ final class AppModel {
     /// that keeps devices apart doesn't stop a phone plugged into the Mac from pairing.
     func pair(address: String, alternates: [String] = [], code: String, transport: Transport, hostId: String? = nil) {
         pendingLink = nil
+        pairingClient?.stop()
+        lastPairing = PairingAttempt(address: address, alternates: alternates, code: code, transport: transport, hostId: hostId)
         pairing = true
         pairingError = nil
         let client = TrekClient(address: address, routes: [address] + alternates,
@@ -364,6 +383,8 @@ final class AppModel {
             let link = HostLink(paired: paired, backend: client)
             link.host = host
             self.attach(link)
+            // Paired from the demo: this phone's own machine comes back beside the new one.
+            self.attachPhone()
             self.mode = .live
             self.show("Paired with \(host.name)")
         }
@@ -387,6 +408,20 @@ final class AppModel {
         client.onMessage = { _ in }
         pairingClient = client
         client.start()
+    }
+
+    /// The user gave up waiting on "Pairing…": nothing is left dialling, and nothing is said.
+    func cancelPairing() {
+        pairingClient?.stop()
+        pairingClient = nil
+        pairing = false
+        pairingError = nil
+    }
+
+    /// Try again: the pairing that failed, as it was asked for (the Mac's code lasts 10 minutes).
+    func retryPairing() {
+        guard let p = lastPairing, !pairing else { return }
+        pair(address: p.address, alternates: p.alternates, code: p.code, transport: p.transport, hostId: p.hostId)
     }
 
     /// Pair with `link` again, from a new code: its scanner opens over what's showing, and the
@@ -434,16 +469,19 @@ final class AppModel {
     /// Forget one machine: its link closes, its rows leave the list, its pairing is dropped.
     /// Others keep running.
     func leave(_ link: HostLink) {
+        // This phone isn't a pairing: there's nothing to leave.
+        guard !link.isPhone else { return }
         detach(link)
         PairedMac.remove(hostId: link.id)
+        VoiceCatalog.forget(host: link.id)
         // What was typed for its threads and never sent goes with the pairing.
         drafts.forget(host: link.id)
         pairingError = nil
         if links.isEmpty {
             drafts.removeAll()
-            mode = .unpaired
-            // Nothing left to come back to: the next launch opens on pairing, not the demo.
+            // Nothing left to come back to: the next launch opens on this phone, not the demo.
             UserDefaults.standard.set(false, forKey: "demoMode")
+            attachPhone()
         }
     }
 
@@ -529,9 +567,9 @@ final class AppModel {
                 "That Mac's certificate doesn't match the pairing code. Nothing was sent to it. Show a new code on your Mac and try again."
             }
         case .offline(let why) where why == TrekClient.unreachable:
-            "Couldn't reach that Mac. Check the address, and that this iPhone is on the same network or tailnet."
+            "Couldn't reach that Mac. Check the address, and that this \(ThisDevice.noun) is on the same network or tailnet."
         case .offline(let why) where why == TrekClient.tailnetUnreachable:
-            "Couldn't reach that Mac over Tailscale. Install Tailscale on this iPhone, sign in with the account your Mac uses and turn it on, or pair on the Mac's Wi-Fi instead: Trek on your Mac then gives this iPhone its tailnet address too."
+            "Couldn't reach that Mac over Tailscale. Install Tailscale on this \(ThisDevice.noun), sign in with the account your Mac uses and turn it on, or pair on the Mac's Wi-Fi instead: Trek on your Mac then gives this \(ThisDevice.noun) its tailnet address too."
         case .offline(let why): why
         default: nil
         }
@@ -610,6 +648,10 @@ final class AppModel {
                 projects = projects.filter { !link.owns($0.id) } + projs
             }
             link.projects = s.projects
+            // Known by name for voice and Shortcuts, even before this machine connects next time.
+            // This phone lists no projects: it becomes a place to start one once it has an agent.
+            let phoneReady = link.isPhone && link.agents.isEmpty && !s.agents.isEmpty
+            if VoiceCatalog.remember(s.projects, on: link) || phoneReady { TrekShortcuts.updateAppShortcutParameters() }
             link.agents = s.agents
             link.fullAccessAllowed = s.fullAccess ?? false
             link.release = s.release
@@ -686,7 +728,8 @@ final class AppModel {
              .searchResults(let re, _), .attachment(let re, _), .backgroundOutput(let re, _), .icon(let re, _),
              .noteAsset(let re, _), .noteImage(let re, _), .noteFileChunk(let re, _), .media(let re, _), .contextCard(let re, _),
              .turnPreview(let re, _), .uploadProgress(let re, _), .sideChat(let re, _), .subAgent(let re, _),
-             .switchPreview(let re, _), .rules(let re, _), .ruleTest(let re, _):
+             .switchPreview(let re, _), .rules(let re, _), .ruleTest(let re, _), .bots(let re, _), .botCheck(let re, _),
+             .connections(let re, _), .connectionCatalog(let re, _):
             link.reply(re, message)
         case .unlisted(let t):
             setUnlisted(qualify(t, on: link))
@@ -763,7 +806,7 @@ final class AppModel {
             }
         case .worktreeRemove(let tid, _, _):
             return t(tid)
-        case .newThread(let pid, _, _, _, _, _, _, _, _, _):
+        case .newThread(let pid, _, _, _, _, _, _, _, _, _, _):
             return t(pid)
         case .gitStatus(let g), .gitDiff(let g, _), .gitCommit(let g, _), .gitPush(let g),
              .gitBranches(let g), .gitSwitch(let g, _):
@@ -788,9 +831,10 @@ final class AppModel {
         case .unsubscribe(let tid): return .unsubscribe(threadId: b(tid))
         case .send(let tid, let text, let mode, let images, let files):
             return .send(threadId: b(tid), text: text, mode: mode, images: images, files: files)
-        case .newThread(let pid, let agent, let model, let text, let worktree, let effort, let access, let plan, let images, let files):
+        case .newThread(let pid, let agent, let model, let text, let worktree, let effort, let access, let plan, let images, let files,
+                        let study):
             return .newThread(projectId: b(pid), agent: agent, model: model, text: text, worktree: worktree,
-                              effort: effort, access: access, plan: plan, images: images, files: files)
+                              effort: effort, access: access, plan: plan, images: images, files: files, study: study)
         case .setPrefs(let tid, let a, let m2, let e, let ac, let p2):
             return .setPrefs(threadId: b(tid), agent: a, model: m2, effort: e, access: ac, plan: p2)
         case .threadAction(let tid, let action): return .threadAction(threadId: b(tid), action: action)
@@ -1168,9 +1212,11 @@ final class AppModel {
 
     func newThread(project: String, agent: String, model: String?, text: String, worktree: Bool,
                    effort: String? = nil, access: Access? = nil, plan: Bool = false, images: [ImageUpload] = [],
-                   files: [String] = [], failed: ((ErrorCode) -> Void)? = nil, opened: @escaping (String) -> Void) {
+                   files: [String] = [], study: StudyKind? = nil, failed: ((ErrorCode) -> Void)? = nil,
+                   opened: @escaping (String) -> Void) {
         let message = ClientMessage.newThread(projectId: project, agent: agent, model: model, text: text, worktree: worktree,
-                                              effort: effort, access: access, plan: plan, images: images, files: files)
+                                              effort: effort, access: access, plan: plan, images: images, files: files,
+                                              study: study?.rawValue)
         let link = route(message)
         request(message) { [weak self, weak link] reply in
             if case .error(_, let code, let text) = reply {
@@ -1220,7 +1266,7 @@ final class AppModel {
     /// Ask for plan usage (`on`'s asks its agents, at most every 30 seconds). Quiet: in the
     /// background, for the Threads toolbar, so a failure isn't worth a toast.
     func loadUsage(quiet: Bool = false, on link: HostLink? = nil) {
-        guard let link = link ?? selected else { return }
+        guard let link = link ?? computer, !link.isPhone else { return }
         link.usageLoading = true
         link.request(.usage) { [weak self, weak link] reply in
             guard let self, let link else { return }
@@ -1315,6 +1361,7 @@ final class AppModel {
             switch reply {
             case .note(_, let n):
                 link.openNotes[id] = n
+                if link.notesLeft[id] == body { link.notesLeft[id] = nil }
                 if let i = link.notes.firstIndex(where: { $0.id == id }) {
                     link.notes[i].title = n.title
                     link.notes[i].modified = n.modified
@@ -1327,6 +1374,7 @@ final class AppModel {
                     failed?()
                 }
                 // What its closed editor left would be refused the same way.
+                if code == .conflict { link.notesLeft[id] = nil }
                 if code == .conflict, link.notesToSave.removeValue(forKey: id) != nil {
                     self?.show("That note changed on \(link.name), so your last changes to it weren't saved.", error: true)
                 }
@@ -1341,8 +1389,9 @@ final class AppModel {
     /// Save what a note's editor had when it closed: now, after the save out for it, or when the
     /// connection comes back.
     func saveNoteLeft(_ id: String, body: String, on link: HostLink? = nil) {
-        guard let link = link ?? selected else { return }
+        guard let link = link ?? selected, !link.notesDeleted.contains(id) else { return }
         link.notesToSave[id] = body
+        link.notesLeft[id] = body
         saveLeftNote(id, on: link)
     }
 
@@ -1360,10 +1409,13 @@ final class AppModel {
         withAnimation(.snappy) { link.notes.removeAll { $0.id == id } }
         link.openNotes[id] = nil
         link.notesToSave[id] = nil
+        link.notesLeft[id] = nil
+        link.notesDeleted.insert(id)
         link.request(.deleteNote(id: id)) { [weak self, weak link] reply in
             if case .error(_, _, let text) = reply {
                 self?.show(text, error: true)
                 link?.notes = before
+                link?.notesDeleted.remove(id)
             }
         }
     }
@@ -1569,6 +1621,15 @@ extension ThreadSummary {
 
 // MARK: Pairing storage
 
+/// What a pairing was asked with, kept to try it again.
+struct PairingAttempt: Equatable {
+    var address: String
+    var alternates: [String]
+    var code: String
+    var transport: Transport
+    var hostId: String?
+}
+
 struct PairedMac: Codable {
     var address: String
     var token: String
@@ -1617,6 +1678,12 @@ struct PairedMac: Codable {
     static var demo: PairedMac {
         var p = PairedMac(address: "", token: "", hostName: "Demo", hostId: "demo", transport: .plain)
         p.platform = "macos"
+        return p
+    }
+    /// This iPhone itself (`PhoneHost`): never saved, nothing to dial.
+    static var phone: PairedMac {
+        var p = PairedMac(address: "", token: "", hostName: ThisDevice.name, hostId: PhoneHost.hostId, transport: .plain)
+        p.platform = ThisDevice.isPad ? "ipados" : "ios"
         return p
     }
     /// The demo's Windows machine (`-TrekDemoPC`).

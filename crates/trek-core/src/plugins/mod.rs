@@ -73,9 +73,25 @@ pub fn data_dir(id: &str) -> PathBuf {
     crate::paths::data_dir().join(DATA_DIR_NAME).join(id)
 }
 
-/// Trek's version, which a plugin's `trek` requirement is checked against.
+/// Trek's version, as its About page shows it.
 pub fn trek_version() -> semver::Version {
     semver::Version::parse(env!("CARGO_PKG_VERSION")).unwrap_or(semver::Version::new(0, 0, 0))
+}
+
+/// The release this Trek is or leads to, which a plugin's `trek` requirement is checked against.
+pub fn trek_release() -> semver::Version {
+    release_of(&trek_version())
+}
+
+/// A beta or nightly counts as the release it leads to: semver never lets `>=0.4.55` match
+/// `0.4.76-beta.2`, so without this every plugin that names a version was off on betas.
+fn release_of(v: &semver::Version) -> semver::Version {
+    semver::Version::new(v.major, v.minor, v.patch)
+}
+
+/// Whether Trek `v` meets a plugin's `trek` requirement.
+fn meets(req: &semver::VersionReq, v: &semver::Version) -> bool {
+    req.matches(&release_of(v))
 }
 
 // ---------- permissions ----------
@@ -567,7 +583,7 @@ pub fn parse(text: &str, dir: &Path, folder_id: &str) -> Result<Manifest, String
         })
         .transpose()?;
     if let Some(req) = &trek
-        && !req.matches(&trek_version())
+        && !meets(req, &trek_version())
     {
         return Err(format!(
             "it needs Trek {req}, and this is Trek {}",
@@ -1404,6 +1420,24 @@ pub fn set_storage(id: &str, value: &serde_json::Map<String, Value>) -> Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A beta or nightly meets a requirement as the release it leads to, and no further.
+    #[test]
+    fn prereleases_meet_requirements_as_their_release() {
+        let v = |s: &str| semver::Version::parse(s).unwrap();
+        let req = |s: &str| semver::VersionReq::parse(s).unwrap();
+        assert!(
+            !req(">=0.4.55").matches(&v("0.4.76-beta.2")),
+            "semver alone refuses"
+        );
+        assert!(meets(&req(">=0.4.55"), &v("0.4.76-beta.2")));
+        assert!(meets(&req(">=0.4.76"), &v("0.4.76-beta.2")));
+        assert!(meets(&req(">=0.4.76"), &v("0.4.76-nightly.20261204")));
+        assert!(!meets(&req(">=0.4.77"), &v("0.4.76-beta.2")));
+        assert!(meets(&req("^0.4"), &v("0.4.76-beta.2")));
+        assert!(meets(&req(">=0.4.55"), &v("0.4.76")));
+        assert_eq!(trek_release().pre, semver::Prerelease::EMPTY);
+    }
 
     /// Trek and `trek plugin` change the choices at once (an agent enabling the plugin it just
     /// wrote while Trek notes it as added): every change lands, none written over by another's

@@ -37,9 +37,11 @@ use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::path::PathBuf;
 
+pub mod args;
 pub mod browser;
 pub mod instance;
 pub mod phone;
+pub mod remote;
 #[cfg(any(feature = "server", test))]
 pub mod server;
 pub mod simtest;

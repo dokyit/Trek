@@ -34,7 +34,7 @@ use std::rc::Rc;
 use trek_agents::UsageLimit;
 use trek_core::AgentId;
 use trek_core::settings::ProjectAction;
-use trek_core::store::{Item, Thread, ToolStatus};
+use trek_core::store::{Item, Thread};
 use trek_core::worktree::Worktree;
 
 /// The card's width.
@@ -584,7 +584,7 @@ fn sources(items: &[Item], cwd: Option<&Path>) -> Vec<Source> {
                 detail,
                 status,
                 ..
-            } if !matches!(status, ToolStatus::Failed | ToolStatus::Denied) => {
+            } if !status.fell_short() => {
                 use crate::activity::{ToolKind, tool_kind};
                 match tool_kind(title) {
                     kind @ (ToolKind::Read | ToolKind::Edit) => {

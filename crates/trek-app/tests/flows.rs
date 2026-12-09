@@ -304,7 +304,7 @@ fn permission_cards_allow_deny_and_always_allow() {
                 None
             }
         });
-        assert_eq!(last_tool, Some(ToolStatus::Failed));
+        assert_eq!(last_tool, Some(ToolStatus::Denied), "declined, not failed");
 
         trek.send(cx, "permission once more");
         trek.wait_needs_you(cx, &id).await;
@@ -403,7 +403,7 @@ fn permission_cards_answer_from_the_keyboard() {
         });
         assert_eq!(
             last_tool,
-            Some(ToolStatus::Failed),
+            Some(ToolStatus::Denied),
             "Deny, the safe one, is first"
         );
 
@@ -1104,10 +1104,11 @@ fn stopping_a_turn_returns_queued_follow_ups_to_the_composer() {
             matches!(items.last(), Some(Item::Notice { text }) if text == "Interrupted"),
             "{items:?}"
         );
+        // The call Stop cut off: interrupted, not failed.
         assert!(items.iter().any(|i| matches!(
             i,
             Item::Tool {
-                status: ToolStatus::Failed,
+                status: ToolStatus::Interrupted,
                 ..
             }
         )));
@@ -1476,5 +1477,39 @@ fn tests_run_none_of_the_users_agents_or_shells() {
         trek.render(cx);
         std::thread::sleep(std::time::Duration::from_millis(100));
         assert!(!trek.project.join("ran.txt").exists());
+    });
+}
+
+#[test]
+fn an_answer_is_read_aloud_from_its_footer_and_stopped_there() {
+    run(async |cx| {
+        let trek = open(cx);
+        // No voice in a test: what would be said is kept instead.
+        cx.update(trek_app::speech::stand_in);
+        let id = trek.send(cx, "explain the startup");
+        trek.wait_done(cx, &id, RunState::Idle).await;
+        let end = trek.items(cx, &id).len() - 1;
+        assert!(
+            trek.visible(cx, ("read-aloud", end)),
+            "the footer offers Read aloud beside Copy"
+        );
+        trek.click(cx, ("read-aloud", end));
+        assert_eq!(
+            cx.update(|cx| trek_app::speech::playing(cx)),
+            Some((id.clone(), end))
+        );
+        let said = cx.update(|cx| trek_app::speech::said(cx));
+        assert_eq!(said.len(), 1);
+        // The answer's heading reads as a sentence, without its marks.
+        assert!(said[0].starts_with("How the app starts."), "{said:?}");
+        assert!(
+            !said[0].contains('#') && !said[0].contains("**"),
+            "{said:?}"
+        );
+        // The same button stops it.
+        assert!(trek.visible(cx, ("read-aloud", end)));
+        trek.click(cx, ("read-aloud", end));
+        assert_eq!(cx.update(|cx| trek_app::speech::playing(cx)), None);
+        assert_eq!(cx.update(|cx| trek_app::speech::said(cx)).len(), 1);
     });
 }

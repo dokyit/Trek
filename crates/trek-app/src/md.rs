@@ -384,6 +384,14 @@ fn dress(
             // an agent writes can name anything, so a file that runs a program when it's opened,
             // or a link another app takes (ssh:, smb:, vscode:), asks first, showing where it
             // goes; javascript: and data: links open nowhere.
+            // A page of a PDF (`notes.pdf#page=12`, a tutor's citation) opens beside the
+            // thread at that page.
+            if let Some(page) = pdf_page(url, link_cwd.as_deref())
+                && cx.has_global::<crate::workspace::GlobalWorkspace>()
+            {
+                let ws = crate::workspace::workspace_global(cx);
+                return ws.update(cx, |_, cx| cx.emit(crate::workspace::WorkspaceEvent::OpenInBrowser(page)));
+            }
             match click(url, link_cwd.as_deref(), Path::exists) {
                 Click::Trek => crate::deep_link::open(url, cx),
                 Click::Preview(path) => crate::image_preview::open(vec![path], 0, window, cx),
@@ -630,6 +638,45 @@ fn runs_when_opened(path: &Path) -> bool {
 /// unwrapped, and relative links resolved against the answer's folder. Only real paths count.
 pub fn link_path(url: &str, cwd: Option<&Path>) -> Option<PathBuf> {
     link_path_by(url, cwd, |p| p.exists())
+}
+
+/// A link to a page of a PDF on disk (`book.pdf#page=12`, `p.12` style citations written as
+/// links), as the address the Browser opens it at; `None` for any other link.
+pub fn pdf_page(url: &str, cwd: Option<&Path>) -> Option<String> {
+    let (file, fragment) = url.split_once('#')?;
+    let page: u32 = fragment
+        .strip_prefix("page=")?
+        .split('&')
+        .next()?
+        .trim()
+        .parse()
+        .ok()?;
+    let path = link_path(file, cwd)?;
+    let pdf = path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("pdf"));
+    if !pdf || page == 0 {
+        return None;
+    }
+    Some(format!("{}#page={page}", file_url(&path)))
+}
+
+/// `path` as a `file://` address: forward slashes, a slash before a Windows drive, and every
+/// byte but the safe ones percent-encoded.
+fn file_url(path: &Path) -> String {
+    let text = path.to_string_lossy().replace('\\', "/");
+    let lead = if text.starts_with('/') { "" } else { "/" };
+    let encoded: String = text
+        .bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-_.~/:".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect();
+    format!("file://{lead}{encoded}")
 }
 
 /// [`link_path`], asking `exists` of the disk.

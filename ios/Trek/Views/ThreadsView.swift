@@ -10,6 +10,11 @@ struct ThreadsView: View {
     @Environment(AppModel.self) private var model
     @Binding var path: [String]
     @Binding var showNew: Bool
+    /// An iPad's sidebar: which place is open beside it (Threads, Basecamp, Notes, Search or
+    /// Settings) and what each other than Threads shows there. The sidebar is the app's one
+    /// navigation there, as the Mac's is: no tab bar beside it.
+    var place: Binding<MainTab>? = nil
+    var placeView: ((MainTab) -> AnyView)? = nil
     @AppStorage(ThreadGrouping.key) private var groupingRaw = ThreadGrouping.project.rawValue
     @State private var collapsed: Set<String> = Launch.folded
     /// Groups showing all their threads, not just the first few: a project's id, "settled:" and
@@ -29,6 +34,11 @@ struct ThreadsView: View {
     @State private var snoozeChoice: ThreadSummary?
     @State private var snoozePicking: ThreadSummary?
     @State private var showingUsage = false
+    /// An iPad's: Settings in a sheet over what's open, and Usage in a popover from the sidebar's foot.
+    @State private var showingSettings = false
+    @State private var usagePopover = false
+    /// An iPad's first look: Basecamp beside the list rather than an empty pane, once.
+    @State private var placedHome = false
     /// The status bar's height: the navigation bar's row starts below it.
     @State private var statusBar: CGFloat = 0
     /// Where the list's head (title, chips, cards) is: the bar turns solid once it goes under.
@@ -48,100 +58,268 @@ struct ThreadsView: View {
 
     private var grouping: ThreadGrouping { ThreadGrouping(rawValue: Launch.grouping ?? groupingRaw) ?? .project }
 
+    /// Regular width (an iPad, or a wide window of one): the list is a sidebar and the open thread
+    /// fills the rest, as Mail and Messages are there. Compact (an iPhone, or an iPad app narrowed
+    /// in Split View or Stage Manager): the list and a pushed thread, as ever.
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    private var splitting: Bool { sizeClass == .regular }
+    /// The place open beside the sidebar (Threads when this list isn't one).
+    private var current: MainTab { place?.wrappedValue ?? .threads }
+    /// Whether the sidebar shows: hidden only with something open beside it, so the list is never
+    /// gone behind an empty pane.
+    @State private var columns: NavigationSplitViewVisibility = Launch.sidebarHidden ? .detailOnly : .all
+    /// The sidebar's trailing edge in the window, for the hairline the backdrop draws there.
+    @State private var sidebarEdge: CGFloat = 0
+
     var body: some View {
-        NavigationStack(path: $path.onSet { if Perf.enabled { Perf.navigated = Perf.now } }) {
-            ScrollViewReader { proxy in
-                List {
-                    ThreadsHeader(picked: $pickedMachine, update: model.offeredUpdate,
-                                  unreachable: model.mode == .live || Launch.demoOffline != nil || Launch.demoConnection != nil
-                                      ? model.links.filter { $0.connection != .connected } : [])
-                        .reportsListHead($head)
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                        .listRowInsets(EdgeInsets())
-                    needsBlock
-                    switch grouping {
-                    case .project: byProject
-                    case .status: byStatus
-                    }
-                    if filtering, filtered(model.threads).isEmpty, !model.threads.isEmpty {
-                        // The filter, not the inbox, is why nothing shows.
-                        ContentUnavailableView {
-                            Label("No threads here", systemImage: "line.3.horizontal.decrease")
-                        } description: {
-                            Text("Nothing matches the project or machine you picked.")
-                        } actions: {
-                            Button("Show every thread") { projectFilter = nil; pickedMachine = nil }
-                                .buttonStyle(.glass)
-                        }
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                    }
-                    if model.threads.isEmpty, model.connection == .connected {
-                        ContentUnavailableView("No threads yet", systemImage: "bubble.left.and.text.bubble.right",
-                                               description: Text("Start one here or on your Mac."))
-                            .listRowBackground(Color.clear)
-                            .listRowSeparator(.hidden)
-                    }
-                }
-                .listStyle(.plain)
-                .listSectionSpacing(6)
-                .environment(\.defaultMinListHeaderHeight, 0)
-                // A quiet thread is one 44 pt line (the HIG's least), not the taller rows the
-                // list gives by default.
-                .environment(\.defaultMinListRowHeight, 44)
-                .scrollContentBackground(.hidden)
-                .background(RidgeBackdrop(height: 300))
-                // Rows fade out above the "New thread" pill and the tab bar, and the last row clears them.
-                .fadesUnderBottomBars()
-                // The bar turns solid as soon as the head goes under it, and says "Threads" once
-                // the list's own title has gone (drawn from where the head is: see `TopBarFade`).
-                .fadesUnderTopBar(title: "Threads", statusBar: statusBar, head: head, ground: RidgeBackdrop(height: 300))
-                .navigationTitle("Threads")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar(removing: .title)
-                .refreshable { await model.refresh() }
-                .toolbar { toolbar }
-                .navigationDestination(for: String.self) { tid in
-                    ThreadView(threadID: tid)
-                }
-                .confirmationDialog("Snooze", isPresented: Binding(get: { snoozeChoice != nil }, set: { if !$0 { snoozeChoice = nil } }),
-                                    titleVisibility: .visible, presenting: snoozeChoice) { t in
-                    ForEach(SnoozePreset.allCases) { preset in
-                        Button(preset.label) { model.snooze(t.id, preset) }
-                    }
-                    Button("Pick a time…") { snoozePicking = t }
-                } message: { t in
-                    Text(t.title)
-                }
-                .sheet(item: $snoozePicking) { SnoozePicker(thread: $0) }
-                .sheet(isPresented: $showingUsage) { UsageSheet() }
-                .task(id: model.connection == .connected || model.mode == .demo) {
-                    if model.connection == .connected || model.mode == .demo {
-                        for link in model.links { model.loadUsage(quiet: true, on: link) }
-                    }
-                }
-                .deleteConfirmation($deleteAsk, model: model)
-                .onChange(of: model.revealRequest) {
-                    // The hand on the "New thread" pill: bring the thread that waits into view.
-                    guard let id = model.revealRequest else { return }
-                    model.revealRequest = nil
-                    reveal(id, proxy: proxy)
-                }
-            }
+        Group {
+            if splitting { split } else { stack }
         }
         // The status bar's foot in the window: the stack's top edge (it keeps out of the status bar).
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { statusBar = $0 }
-        .environment(\.openThread, OpenThreadAction { path.append($0) })
+        .environment(\.openThread, OpenThreadAction { tid in
+            // From a place beside the sidebar (a Basecamp card, a note): the thread opens as if
+            // picked from the list.
+            if splitting, current != .threads { open(.threads); path = [tid] } else { path.append(tid) }
+        })
+    }
+
+    /// Open a place beside the sidebar.
+    private func open(_ p: MainTab) {
+        place?.wrappedValue = p
+    }
+
+    /// Nothing open beside the sidebar: it shows, whatever hid it.
+    private var nothingOpen: Bool { current == .threads && path.isEmpty }
+
+    private var stack: some View {
+        NavigationStack(path: $path.onSet { if Perf.enabled { Perf.navigated = Perf.now } }) {
+            list
+                .navigationDestination(for: String.self) { tid in
+                    ThreadView(threadID: tid)
+                }
+        }
+    }
+
+    /// The sidebar picks the thread (`path`'s first); what the thread opens from there (a
+    /// sub-agent, a fork) is pushed over it in the detail column, as on an iPhone.
+    private var split: some View {
+        NavigationSplitView(columnVisibility: $columns) {
+            list
+                // Inside the column's width, which the split view reads off the column's root.
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxX } action: { sidebarEdge = $0 }
+                .navigationSplitViewColumnWidth(min: 300, ideal: 340, max: 400)
+        } detail: {
+            if current == .threads {
+                NavigationStack(path: Binding(get: { Array(path.dropFirst()) }, set: { path = Array(path.prefix(1)) + $0 })) {
+                    Group {
+                        if let first = path.first {
+                            ThreadView(threadID: first)
+                                // Only while it's still the one open: a delete answered after another was picked.
+                                .environment(\.leaveDetail) { if path.first == first { path = [] } }
+                        } else {
+                            NoThreadPicked(needsYou: model.needsYouCount, working: model.workingCount) { showNew = true }
+                        }
+                    }
+                    .navigationDestination(for: String.self) { tid in
+                        ThreadView(threadID: tid)
+                    }
+                }
+            } else if let placeView {
+                placeView(current)
+            }
+        }
+        // Side by side in portrait too: a sidebar that overlays leaves the list out of sight.
+        .navigationSplitViewStyle(.balanced)
+        // One ground across both columns: the art runs on across the window, and a hairline, not
+        // the art starting again, marks the sidebar's edge.
+        .environment(\.sharedBackdrop, true)
+        .background { SplitBackdrop() }
+        .overlay { SidebarHairline(edge: columns == .detailOnly ? nil : sidebarEdge) }
+        .onChange(of: nothingOpen) { _, empty in
+            if empty, columns == .detailOnly { columns = .all }
+        }
+        // Settings is a sheet over what's open, not a place: the thread being read stays.
+        .onChange(of: current, initial: true) { old, new in
+            guard new == .settings else { return }
+            open(old == .settings ? .threads : old)
+            showingSettings = true
+        }
+        .onChange(of: model.links.contains { !$0.isPhone }, initial: true) { _, computer in
+            // Nothing asked for at launch: Basecamp, what needs you and what's ready, rather than
+            // an empty pane.
+            guard computer, !placedHome else { return }
+            placedHome = true
+            if nothingOpen, Launch.open == nil, Launch.tab == nil, Launch.note == nil, model.openRequest == nil {
+                open(.basecamp)
+            }
+        }
+        .sheet(isPresented: $showingSettings) {
+            SettingsView(done: { showingSettings = false })
+                .presentationSizing(.form)
+        }
+    }
+
+    /// The list of threads, in a stack or a sidebar alike.
+    private var list: some View {
+        ScrollViewReader { proxy in
+            dress(List { listRows }, proxy: proxy)
+        }
+    }
+
+    /// A row picked beside the list (an iPad): the thread it opens replaces the one open there.
+    private func pick(_ id: String) {
+        if current != .threads {
+            open(.threads)
+        } else {
+            guard id != path.first || path.count > 1 else { return }
+        }
+        if Perf.enabled { Perf.navigated = Perf.now }
+        path = [id]
+    }
+
+    @ViewBuilder
+    private var listRows: some View {
+        if splitting, place != nil {
+            // The Mac sidebar's places, above its threads: each opens beside the list.
+            PlaceRows(current: current, hasComputer: model.links.contains { !$0.isPhone },
+                      waiting: model.computer?.basecamp[.today]?.review.count ?? 0) { open($0) }
+                .reportsListHead($head)
+                .listRowBackground(yieldedGround)
+                .listRowSeparator(.hidden)
+                .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 6, trailing: 0))
+        }
+        let inSidebar = splitting && place != nil
+        let unreachable = model.mode == .live || Launch.demoOffline != nil || Launch.demoConnection != nil
+            ? model.links.filter { $0.connection != .connected } : []
+        // In an iPad's sidebar the head is only its cards: none to show, no empty row.
+        if !inSidebar || model.offeredUpdate != nil || !unreachable.isEmpty {
+            ThreadsHeader(picked: $pickedMachine, titled: !inSidebar, chips: !inSidebar, update: model.offeredUpdate,
+                          unreachable: unreachable)
+                .modifier(ReportsListHead(head: $head, on: !inSidebar))
+                .listRowBackground(yieldedGround)
+                .listRowSeparator(.hidden)
+                .listRowInsets(EdgeInsets())
+        }
+        needsBlock
+        switch grouping {
+        case .project: byProject
+        case .status: byStatus
+        }
+        if filtering, filtered(model.threads).isEmpty, !model.threads.isEmpty {
+            // The filter, not the inbox, is why nothing shows.
+            ContentUnavailableView {
+                Label("No threads here", systemImage: "line.3.horizontal.decrease")
+            } description: {
+                Text("Nothing matches the project or machine you picked.")
+            } actions: {
+                Button("Show every thread") { projectFilter = nil; pickedMachine = nil }
+                    .buttonStyle(.glass)
+            }
+            .listRowBackground(yieldedGround)
+            .listRowSeparator(.hidden)
+        }
+        if model.threads.isEmpty, model.connection == .connected {
+            if model.mode == .live, !model.links.contains(where: { !$0.isPhone }) {
+                // A first launch: only this device is a machine. Its threads, a Mac's and the demo
+                // are each one tap away, so someone without a Mac (an App Review included) isn't
+                // left at an empty list.
+                FirstLaunchEmpty()
+                    .listRowBackground(yieldedGround)
+                    .listRowSeparator(.hidden)
+            } else {
+                ContentUnavailableView("No threads yet", systemImage: "bubble.left.and.text.bubble.right",
+                                       description: Text("Start one here or on your Mac."))
+                    .listRowBackground(yieldedGround)
+                    .listRowSeparator(.hidden)
+            }
+        }
+    }
+
+    /// What the list wears, in a stack or a sidebar alike.
+    private func dress(_ list: some View, proxy: ScrollViewProxy) -> some View {
+        list
+            .listStyle(.plain)
+            .listSectionSpacing(6)
+            .environment(\.defaultMinListHeaderHeight, 0)
+            // A quiet thread is one 44 pt line (the HIG's least), not the taller rows the
+            // list gives by default.
+            .environment(\.defaultMinListRowHeight, 44)
+            .scrollContentBackground(.hidden)
+            .background(RidgeBackdrop(height: 300, yields: true))
+            .clearsColumn()
+            // Rows fade out above the "New thread" pill and the tab bar, and the last row clears them.
+            .fadesUnderBottomBars()
+            // The bar turns solid as soon as the head goes under it, and says "Threads" once
+            // the list's own title has gone (drawn from where the head is: see `TopBarFade`).
+            .fadesUnderTopBar(title: splitting && place != nil ? "" : "Threads", statusBar: statusBar, head: head, ground: RidgeBackdrop(height: 300))
+            .navigationTitle("Threads")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(removing: .title)
+            .refreshable { await model.refresh() }
+            .toolbar { toolbar }
+            .confirmationDialog("Snooze", isPresented: Binding(get: { snoozeChoice != nil }, set: { if !$0 { snoozeChoice = nil } }),
+                                titleVisibility: .visible, presenting: snoozeChoice) { t in
+                ForEach(SnoozePreset.allCases) { preset in
+                    Button(preset.label) { model.snooze(t.id, preset) }
+                }
+                Button("Pick a time…") { snoozePicking = t }
+            } message: { t in
+                Text(t.title)
+            }
+            .sheet(item: $snoozePicking) { SnoozePicker(thread: $0) }
+            .sheet(isPresented: $showingUsage) { UsageSheet() }
+            .task(id: model.connection == .connected || model.mode == .demo) {
+                if model.connection == .connected || model.mode == .demo {
+                    for link in model.links { model.loadUsage(quiet: true, on: link) }
+                }
+            }
+            .deleteConfirmation($deleteAsk, model: model)
+            .onChange(of: model.revealRequest) {
+                // The hand on the "New thread" pill: bring the thread that waits into view.
+                guard let id = model.revealRequest else { return }
+                model.revealRequest = nil
+                reveal(id, proxy: proxy)
+            }
     }
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         // Plan usage, always in reach, as the Usage button in the Mac's sidebar.
-        ToolbarItem(placement: .topBarTrailing) {
-            UsageButton { showingUsage = true }
+        // A computer's agents' plans: there with one paired (this phone's keys bill as they go).
+        // Beside the open thread (an iPad): Settings and Usage at the sidebar's foot, as the Mac's
+        // sidebar has them, and the top keeps to New thread and the list's menu.
+        if splitting, place != nil {
+            ToolbarItem(placement: .bottomBar) {
+                Button { showingSettings = true } label: {
+                    Label("Settings", systemImage: "gearshape").labelStyle(.titleAndIcon)
+                }
+                .keyboardShortcut(",", modifiers: .command)
+            }
+            ToolbarSpacer(.flexible, placement: .bottomBar)
+            if model.links.contains(where: { !$0.isPhone }) {
+                ToolbarItem(placement: .bottomBar) {
+                    UsageButton { usagePopover = true }
+                        .popover(isPresented: $usagePopover) {
+                            UsageSheet().frame(minWidth: 380, idealWidth: 420, minHeight: 520)
+                        }
+                }
+            }
+        } else if model.links.contains(where: { !$0.isPhone }) {
+            ToolbarItem(placement: .topBarTrailing) {
+                UsageButton { showingUsage = true }
+            }
+            ToolbarSpacer(.fixed, placement: .topBarTrailing)
         }
-        ToolbarSpacer(.fixed, placement: .topBarTrailing)
+        // Beside the list in a sidebar: the "New thread" pill under the tab bar would sit over the
+        // open thread's composer there, so the sidebar has the compose button Mail has instead.
+        if splitting {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("New thread", systemImage: "square.and.pencil") { showNew = true }
+                    .keyboardShortcut("n", modifiers: .command)
+            }
+            ToolbarSpacer(.fixed, placement: .topBarTrailing)
+        }
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
                 Section("Group by") {
@@ -176,7 +354,12 @@ struct ThreadsView: View {
                     Button("New thread", systemImage: "plus") { showNew = true }
                 }
             } label: {
-                Image(systemName: projectFilter == nil && machineFilter == nil ? "ellipsis" : "line.3.horizontal.decrease")
+                // In an iPad's sidebar, beside the open thread's own "…": the filter's glyph.
+                if splitting, place != nil {
+                    Image(systemName: filtering ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                } else {
+                    Image(systemName: projectFilter == nil && machineFilter == nil ? "ellipsis" : "line.3.horizontal.decrease")
+                }
             }
             // What it holds: grouping, the machine and project filters, Mark all read, New thread.
             .accessibilityLabel("Group and filter")
@@ -227,7 +410,7 @@ struct ThreadsView: View {
         if !groups.isEmpty {
             // What the groups under it are; each project's header then stays put above its rows.
             SectionLabel(title: "Projects", count: groups.count)
-                .listRowBackground(Color.clear)
+                .listRowBackground(yieldedGround)
                 .listRowSeparator(.hidden)
                 .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 18))
             ForEach(groups) { group in
@@ -239,7 +422,7 @@ struct ThreadsView: View {
             // The Mac's words for an empty inbox.
             ContentUnavailableView("Inbox zero", systemImage: "checkmark.circle",
                                    description: Text("Running agents and anything that needs you will show up here."))
-                .listRowBackground(Color.clear)
+                .listRowBackground(yieldedGround)
                 .listRowSeparator(.hidden)
         }
         section("Snoozed", filtered(model.snoozed))
@@ -285,7 +468,7 @@ struct ThreadsView: View {
                         let all = showingAll.contains(key)
                         let shown = all ? g.active + g.quiet : Array((g.active + g.quiet).prefix(Self.settledShown))
                         SettledProjectLabel(group: g)
-                            .listRowBackground(Color.clear)
+                            .listRowBackground(yieldedGround)
                             .listRowSeparator(.hidden)
                             .listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 2, trailing: 18))
                         ForEach(shown) { t in row(t, showsProject: false) }
@@ -369,12 +552,11 @@ struct ThreadsView: View {
     private func row(_ t: ThreadSummary, showsProject: Bool, wash: NeedsWash.Part? = nil) -> some View {
         // A quiet thread is one 44 pt line; one with something to say is two.
         let quiet = compact || !RowState.of(t).says
-        return NavigationLink(value: t.id) {
+        return PickOrPush(id: t.id, pick: splitting ? { pick($0) } : nil) {
             ThreadRow(thread: t, showsProject: showsProject, host: host(of: t), hostKind: model.machineKind(of: t.id))
         }
         .id(t.id)
-        .navigationLinkIndicatorVisibility(.hidden)
-        .listRowBackground(RowGround(wash: wash))
+        .listRowBackground(RowGround(wash: wash, picked: splitting && current == .threads && path.first == t.id))
         .listRowSeparator(.hidden)
         .listRowInsets(EdgeInsets(top: quiet ? (compact ? 7 : 10) : 8, leading: 20, bottom: quiet ? (compact ? 7 : 10) : 8, trailing: 18))
         .swipeActions(edge: .leading) {
@@ -441,9 +623,47 @@ struct ThreadsView: View {
 /// The ground behind a row: the list's own, or a slice of the Needs you block's wash.
 private struct RowGround: View {
     var wash: NeedsWash.Part?
+    /// The thread open beside the list, in a sidebar.
+    var picked = false
 
     var body: some View {
-        if let wash { NeedsWash(part: wash) } else { Color.clear }
+        ZStack {
+            // Something to stand on, even when it's nothing: `.clear` (in a stack or not) left
+            // the row to the list's own, which in an iPad's sidebar is a translucent panel over
+            // the art.
+            yieldedGround
+            if let wash { NeedsWash(part: wash) }
+            PickedGround(picked: picked)
+        }
+    }
+}
+
+/// The detail column before a thread is picked (an iPad): what waits, and a way to start one.
+struct NoThreadPicked: View {
+    var needsYou: Int
+    var working: Int
+    var start: () -> Void
+
+    var body: some View {
+        ContentUnavailableView {
+            Label("Pick a thread", systemImage: "bubble.left.and.text.bubble.right")
+        } description: {
+            Text(summary)
+        } actions: {
+            Button("New thread", systemImage: "plus", action: start)
+                .buttonStyle(.glass)
+        }
+        .background(ColumnGround())
+        .clearsColumn()
+    }
+
+    private var summary: String {
+        switch (needsYou, working) {
+        case (0, 0): "Its transcript opens here, beside the list."
+        case (let n, 0): "\(n) \(n == 1 ? "thread needs" : "threads need") you."
+        case (0, let w): "\(w) \(w == 1 ? "thread is" : "threads are") working."
+        case (let n, let w): "\(n) \(n == 1 ? "thread needs" : "threads need") you, \(w) \(w == 1 ? "is" : "are") working."
+        }
     }
 }
 
@@ -1071,7 +1291,7 @@ struct IdentityChangedCard: View {
             } icon: {
                 Image(systemName: "exclamationmark.shield.fill").foregroundStyle(Trek.failed)
             }
-            Text("\(host ?? "Your Mac") answered with a different certificate than the one this iPhone paired with. Trek may have been reinstalled on it, or something else on the network is posing as it. Trek won't connect until you pair again.")
+            Text("\(host ?? "Your Mac") answered with a different certificate than the one this \(ThisDevice.noun) paired with. Trek may have been reinstalled on it, or something else on the network is posing as it. Trek won't connect until you pair again.")
                 .font(.ui(.subheadline))
                 .foregroundStyle(Trek.foreground.opacity(0.85))
                 .fixedSize(horizontal: false, vertical: true)
@@ -1111,17 +1331,23 @@ private struct FingerprintLabelStyle: LabeledContentStyle {
 struct ThreadsHeader: View {
     @Environment(AppModel.self) private var model
     @Binding var picked: String?
+    /// The big "Threads": not in an iPad's sidebar, whose places come first (as the Mac's has).
+    var titled = true
+    /// The machine chips: not in an iPad's sidebar, where the filter menu picks the machine.
+    var chips = true
     var update: AppUpdate.Available?
     /// The machines to say can't be reached, each under its own name.
     var unreachable: [HostLink] = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ScreenTitle(title: "Threads")
-                .padding(.leading, 20)
-                .padding(.trailing, 16)
-                .padding(.bottom, 6)
-            if model.links.count > 1 {
+            if titled {
+                ScreenTitle(title: "Threads")
+                    .padding(.leading, 20)
+                    .padding(.trailing, 16)
+                    .padding(.bottom, 6)
+            }
+            if chips, model.links.count > 1 {
                 // Each chip's target reaches 6 pt above and below its capsule (44 pt, as the HIG
                 // asks); the bar's own room is that much less.
                 MachineFilterBar(picked: $picked)
@@ -1197,6 +1423,125 @@ private struct MachineFilterBar: View {
                 }
                 .buttonStyle(.borderless)
                 .accessibilityLabel("\(link.name)\(link.kind.word.map { ", \($0)" } ?? "")")
+            }
+        }
+    }
+}
+
+/// The places above an iPad sidebar's threads, as the Mac's sidebar has them: Basecamp (⌘1), Notes
+/// (⌘2), Study (⌘3), Bots (⌘4) and Search (⌘F), each opening beside the list. The one open wears the picked row's ground.
+private struct PlaceRows: View {
+    var current: MainTab
+    /// Basecamp is a computer's: there with one paired.
+    var hasComputer: Bool
+    /// Ready for review today, Basecamp's count.
+    var waiting: Int
+    var open: (MainTab) -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if hasComputer {
+                row(.basecamp, "Basecamp", "mountain.2", count: waiting)
+                    .keyboardShortcut("1", modifiers: .command)
+            }
+            row(.notes, "Notes", "note.text")
+                .keyboardShortcut("2", modifiers: .command)
+            // A computer's, as on the Mac's sidebar; with none serving them, their pages say how
+            // to get them (pair one, or update Trek on it). Connections are in Settings.
+            row(.study, StudySessions.title, StudySessions.symbol)
+                .keyboardShortcut("3", modifiers: .command)
+            row(.bots, IntegrationKind.bots.title, IntegrationKind.bots.symbol)
+                .keyboardShortcut("4", modifiers: .command)
+            row(.search, "Search", "magnifyingglass")
+                .keyboardShortcut("f", modifiers: .command)
+        }
+    }
+
+    private func row(_ p: MainTab, _ title: String, _ symbol: String, count: Int = 0) -> some View {
+        Button { open(p) } label: {
+            HStack(spacing: 12) {
+                Image(symbol: symbol)
+                    .font(.system(size: 16, weight: .regular))
+                    .foregroundStyle(current == p ? Trek.foreground : Trek.muted)
+                    .frame(width: 24)
+                Text(title)
+                    .font(.ui(.body).weight(current == p ? .semibold : .regular))
+                    .foregroundStyle(Trek.foreground)
+                Spacer(minLength: 8)
+                if count > 0 {
+                    Text("\(count)").font(.ui(.footnote).monospacedDigit()).foregroundStyle(Trek.muted)
+                }
+            }
+            .padding(.horizontal, 20)
+            .frame(minHeight: 44)
+            .background(PickedGround(picked: current == p))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(current == p ? .isSelected : [])
+    }
+}
+
+/// Reports the list's head where it is the first row (`reportsListHead`); an iPad's sidebar has
+/// its places above it, which report instead.
+private struct ReportsListHead: ViewModifier {
+    @Binding var head: ListHead
+    var on: Bool
+
+    func body(content: Content) -> some View {
+        if on { content.reportsListHead($head) } else { content }
+    }
+}
+
+/// The list with nothing in it and no computer paired: start a thread on this device (the "New
+/// thread" button), pair with Trek on a Mac, or look around the demo.
+private struct FirstLaunchEmpty: View {
+    @Environment(AppModel.self) private var model
+    @State private var scanning = false
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "bubble.left.and.text.bubble.right")
+                .font(.system(size: 44, weight: .regular))
+                .foregroundStyle(Trek.muted)
+                .padding(.bottom, 4)
+            Text("No threads yet")
+                .font(.ui(.title3).weight(.semibold))
+                .foregroundStyle(Trek.foreground)
+            Text("Start one here: it runs on this \(ThisDevice.noun). Or pair with Trek on your Mac to see its agents’ threads.")
+                .font(.ui(.subheadline))
+                .foregroundStyle(Trek.muted)
+                .multilineTextAlignment(.center)
+            // The pairing screen's two buttons, in its styles.
+            Button {
+                scanning = true
+            } label: {
+                Label("Pair with your Mac", systemImage: "qrcode.viewfinder")
+                    .font(.ui(.body).weight(.semibold))
+                    .foregroundStyle(Trek.background)
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.glassProminent)
+            .tint(Trek.foreground)
+            .controlSize(.extraLarge)
+            .padding(.top, 10)
+            Button {
+                model.startDemo()
+            } label: {
+                Text("Explore the demo").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.glass)
+            .controlSize(.extraLarge)
+        }
+        .frame(maxWidth: 420)
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 24)
+        .padding(.vertical, 48)
+        .sheet(isPresented: $scanning) {
+            ScannerSheet { link in
+                scanning = false
+                // Same confirmation as a deep link: name, address and fingerprint first.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { model.offer(link) }
             }
         }
     }

@@ -47,10 +47,7 @@ struct PairingView: View {
                         .controlSize(.extraLarge)
 
                         if let error = model.pairingError {
-                            Label(error, systemImage: "exclamationmark.circle.fill")
-                                .font(.ui(.footnote))
-                                .foregroundStyle(Trek.failed)
-                                .multilineTextAlignment(.leading)
+                            PairingFailure(error: error)
                         }
 
                         if manual {
@@ -77,12 +74,7 @@ struct PairingView: View {
             .scrollBounceBehavior(.basedOnSize)
             .background { RidgeBackdrop(height: 560, always: true) }
 
-            if model.pairing {
-                Color.black.opacity(0.2).ignoresSafeArea()
-                ProgressView("Pairing…")
-                    .padding(24)
-                    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20))
-            }
+            if model.pairing { PairingProgress() }
         }
         .sheet(isPresented: $scanning) {
             ScannerSheet { link in
@@ -121,8 +113,54 @@ struct PairingView: View {
     }
 }
 
+/// "Pairing…" over the screen while the Mac is asked, with Cancel: it never waits longer than
+/// `TrekClient.pairDeadline`, and the user needn't wait that long.
+struct PairingProgress: View {
+    /// Before the pairing is called off (the scanner sheet stays open on a cancel).
+    var cancelling: () -> Void = {}
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.2).ignoresSafeArea()
+            VStack(spacing: 14) {
+                ProgressView("Pairing…")
+                Button("Cancel") {
+                    cancelling()
+                    model.cancelPairing()
+                }
+                    .font(.ui(.subheadline).weight(.semibold))
+                    .buttonStyle(.glass)
+            }
+            .padding(24)
+            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20))
+        }
+    }
+}
+
+/// Why the last pairing failed, with Try again (the same Mac, address and code).
+struct PairingFailure: View {
+    var error: String
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label(error, systemImage: "exclamationmark.circle.fill")
+                .font(.ui(.footnote))
+                .foregroundStyle(Trek.failed)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if model.lastPairing != nil {
+                Button("Try again") { model.retryPairing() }
+                    .font(.ui(.subheadline).weight(.semibold))
+                    .buttonStyle(.glass)
+            }
+        }
+    }
+}
+
 extension PairingView {
-    static let plainWarning = "Without a fingerprint this iPhone can't check that it's really talking to your Mac, and everything you send and see, approvals included, crosses the network unencrypted. Only continue for an older Trek on a network you trust."
+    static let plainWarning = "Without a fingerprint this \(ThisDevice.noun) can't check that it's really talking to your Mac, and everything you send and see, approvals included, crosses the network unencrypted. Only continue for an older Trek on a network you trust."
 }
 
 /// The address, pairing code and fingerprint a Mac shows beside its QR code, for a phone that
@@ -139,10 +177,7 @@ struct ManualPairForm: View {
     var body: some View {
         VStack(spacing: 10) {
             if showsError, let error = model.pairingError {
-                Label(error, systemImage: "exclamationmark.circle.fill")
-                    .font(.ui(.footnote))
-                    .foregroundStyle(Trek.failed)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                PairingFailure(error: error)
                 Divider()
             }
             TextField("Mac address, e.g. 192.168.1.20:7420", text: $address)
@@ -217,7 +252,7 @@ struct ManualPairForm: View {
     }
 }
 
-/// "Pair with Tobias's MacBook Pro?": a pairing link (deep link or QR code) never pairs on its
+/// "Pair with Sam's MacBook Pro?": a pairing link (deep link or QR code) never pairs on its
 /// own. The user sees which Mac, where, and its fingerprint (to compare with the Mac's screen)
 /// and confirms; a link without a fingerprint gets the "Unencrypted connection" warning instead.
 struct PairingConfirmSheet: View {
@@ -328,6 +363,8 @@ struct ScannerSheet: View {
     /// A code that isn't Trek's was seen: said under the viewfinder for a few seconds.
     @State private var notTrek = false
     @State private var notTrekTask: Task<Void, Never>?
+    /// The pairing under way was called off: the sheet stays.
+    @State private var cancelled = false
 
     private var cameraAvailable: Bool { DataScannerViewController.isSupported && DataScannerViewController.isAvailable }
     /// The camera is there but this iPhone's owner has turned Trek's access off.
@@ -382,16 +419,13 @@ struct ScannerSheet: View {
             }
         }
         .overlay {
-            if model.pairing {
-                Color.black.opacity(0.2).ignoresSafeArea()
-                ProgressView("Pairing…")
-                    .padding(24)
-                    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20))
-            }
+            if model.pairing { PairingProgress { cancelled = true } }
         }
-        // A typed pairing that went through closes the sheet; one that failed keeps it, with why.
+        // A typed pairing that went through closes the sheet; one that failed, or was called
+        // off, keeps it (with why).
         .onChange(of: model.pairing) { was, now in
-            if was, !now, model.pairingError == nil { dismiss() }
+            if was, !now, model.pairingError == nil, !cancelled { dismiss() }
+            if now { cancelled = false }
         }
         .onDisappear { notTrekTask?.cancel() }
     }

@@ -61,12 +61,13 @@ the iPhone app.
 
 ## Brand Commitments
 
-- The name Trek, and the line "Every agent. One trail."
-- The home page is "One line": one ink line from the desk to the download, its ember dot the
-  thread that needs you, over a field of characters. The mark (the shipping one, in the bar and
-  footer only) is never scenery; nothing outdoors appears on the page. The lowercase "trek"
-  wordmark in Bricolage Grotesque.
-- The pixel-art hiker from the app may appear only in a story section, never in the first screen.
+- The name Trek, and the line "Every agent. One trail." It closes the home page.
+- The home page is "Ask": the page is a Trek thread. The visitor's question is the prompt, the
+  headline is the answer, and the download card is the one Inbox item waiting on the visitor. The
+  sidebar lists the questions the page answers, each answered with a real capture. Ember marks only
+  that waiting card and its button. The mark (the shipping one, in the sidebar and footer only) is
+  never scenery, and nothing outdoors appears on the page. The lowercase "trek" wordmark in Bricolage Grotesque; headlines in Spectral, the app's own reading serif, and text in the system's face (December 2026, the owner's call to confirm).
+- Desktop leads. The iPhone app is built from source, so the phone is not the pitch.
 - The owner's standing requirements for the site: it should look official and professional; clean,
   modern and a little minimal; nothing that reads as AI-made (default typefaces, italic or bold
   lead-ins); nobody should be able to say it copies a competitor's site; few product pictures, each a
@@ -83,8 +84,11 @@ the iPhone app.
   staged work). Staged content is said to be staged.
 - The mark: `site/assets/img/mark.svg`, the only copy of its shape on the site; the icons and
   the share picture are drawn from it by `script/site/make_icons.py`.
-- There are no testimonials, customer logos, usage numbers, benchmarks or press. None may be
-  invented, and the site should not be built to need them.
+- There are no testimonials, customer logos, usage numbers or press. None may be invented, and
+  the site should not be built to need them.
+- Measurements: Trek's own (docs/PERFORMANCE.md, pull request 109) and the December 2026 benchmark
+  of Trek beside other apps (branch bench/competitors-2026-11). The compare pages chart them, each
+  with its source and date. Keep that branch; the charts link to it.
 
 ## Product Principles
 

@@ -118,7 +118,7 @@ trek_add_linux_line "$out/release-notes.md" 0.2.0-beta.2 > "$WORK/with-linux.md"
 trek_add_linux_line "$WORK/with-linux.md" 0.2.0-beta.2 > "$WORK/with-linux-twice.md"
 ensure "Linux bullet: added once" [ "$(linux_count "$WORK/with-linux-twice.md")" -eq 1 ]
 ensure "Linux bullet: right after Windows'" sh -c "grep -A1 '^- \*\*Windows\*\*' '$WORK/with-linux.md' | grep -q '^- \*\*Linux\*\* (a preview'"
-ensure "Linux bullet: the .deb's Debian version" grep -q 'trek_0.2.0~beta.2_amd64.deb' "$WORK/with-linux.md"
+ensure "Linux bullet: the .deb named with the release version" grep -q 'trek_0.2.0-beta.2_amd64.deb' "$WORK/with-linux.md"
 ensure "Linux bullet: the rest of the body kept" sh -c "grep -v '^- \*\*Linux\*\*' '$WORK/with-linux.md' | diff -q - '$out/release-notes.md' > /dev/null"
 printf -- '- Only notes, no block' > "$WORK/bare.md"
 trek_add_linux_line "$WORK/bare.md" 0.2.0 > "$WORK/bare-linux.md"

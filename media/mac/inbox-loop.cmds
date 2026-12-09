@@ -1,0 +1,35 @@
+# media/mac/inbox-loop.cmds — the README's Inbox loop (docs/assets/screenshots/mac/inbox-loop.gif).
+# Run: SIZE=1280x800 SHOT_REPO=/path/to/a/clone/named/trek script/capture.sh mac/inbox-loop
+# A thread stops to ask, goes to the top of the Inbox, is allowed and gets back to work while
+# another finishes. The scripted agent wears its demo dress; the README captions it as staged.
+
+dress Claude Code|Sonnet 5.5|Opus 5.5
+pace 0
+glass off
+theme night
+
+project @REPO@
+send Review the API with two subagents 3s
+wait idle 30000
+title Review the API
+project @REPO@
+send Walk me through how the app starts
+wait idle 30000
+title Tour the startup code
+click hub
+
+route draft
+send Run the whole test suite on every platform mock:long 9s
+title Run the full test suite
+
+pace 1
+project @REPO@
+record inbox-loop 15000 10
+send Apply the schema migration once I give permission
+title Migrate the schema
+wait permission 20000
+wait 2500
+approve
+record wait
+
+quit

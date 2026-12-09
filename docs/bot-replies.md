@@ -146,5 +146,7 @@ Rules: never put reply_token in your answer, a file, a message or anywhere but t
 
 ## iPhone and iPad
 
-The iPhone and iPad apps don't show bots yet, so answers appear in the desktop app only. Trek's
-alert when an answer comes ("Lead answered") names the bot, never what it said.
+The iPhone and iPad list and manage the computer's bots (Bots), where a routine whose answer is
+awaited shows Working, as on the computer. They have no bot chat, so the answer itself is read in
+the computer's Bots. Trek's alert when an answer comes ("Lead answered") names the bot, never
+what it said.

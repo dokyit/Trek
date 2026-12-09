@@ -1,0 +1,222 @@
+# Trek on the App Store (iPhone and iPad)
+
+What the store build needs, what App Review reads, and the steps only the account holder can take.
+The build itself: `ios/scripts/testflight.sh` (README, "For the App Store").
+
+## Readiness, checked 2026-12-08
+
+| Requirement | State | Where |
+| --- | --- | --- |
+| Privacy manifest, app | No tracking. Collects only what the feedback form sends (support text, an email if given, diagnostics), linked, for app functionality. Required-reason APIs: UserDefaults `CA92.1`, file timestamps `C617.1` (own caches) and `3B52.1` (size of a file the user picked) | `Trek/PrivacyInfo.xcprivacy` |
+| Privacy manifest, Live Activity | Nothing collected, no required-reason API | `TrekActivity/PrivacyInfo.xcprivacy` |
+| Export compliance | `ITSAppUsesNonExemptEncryption` = NO: only the system's TLS and Keychain; CryptoKit for SHA-256 hashes alone | `Trek-Info.plist` |
+| Usage descriptions | Camera (scan the pairing code), local network, microphone, speech recognition, Face ID, add to Photos. Each is asked only when its feature is used | `Trek-Info.plist`, build settings |
+| App icon | One 1024 px universal icon with dark and tinted variants (iOS 18 and later make every size from it, iPad's included), and two alternates | `Trek/Assets.xcassets/AppIcon*.appiconset` |
+| Launch screen | Generated (`UILaunchScreen`), the app's background | build settings |
+| Minimum iOS | 26.0 | project |
+| Devices | iPhone and iPad (`TARGETED_DEVICE_FAMILY` 1,2). iPad: all four orientations, so Split View, Slide Over and Stage Manager windows are allowed; iPhone stays upright | project |
+| Private APIs | None found (no `NSClassFromString`, `dlopen`, underscore keys or `prefs:` URLs) | |
+| Mac-installed updates | Compiled out of a store build (`TREK_APP_STORE` from `AppStore.xcconfig`), and a build without `embedded.mobileprovision` counts as a store build anyway | `Model/AppSigning.swift` |
+| Trek Driver | Not in the archive (a project of its own) | |
+| Live Activity in the store build | `testflight.sh` builds the extension and puts it inside the archived app; its version and build match the app's | `scripts/testflight.sh` |
+| Usable without a Mac | Threads on the device (Apple's on-device model, or the user's Anthropic key), and **Explore the demo** on the first, empty thread list: a Mac with 13 threads, played inside the app | `Phone/`, `Demo/MockHost.swift`, `Views/ThreadsView.swift` |
+| Says "iPad" on an iPad | Text that names the device says iPad there (`ThisDevice.noun`) | `Design/Readable.swift` |
+
+## The iPad layout
+
+Regular width (an iPad, full screen or a wide window) is laid out for the iPad, not a stretched
+phone:
+
+- One sidebar, as the Mac app has: no tab bar. At its top, Basecamp (⌘1), Notes (⌘2) and Search
+  (⌘F) open beside it, then the threads (Needs you, Pinned, Active, projects). Its bar holds the
+  one sidebar toggle, New thread (⌘N) and the filter menu (grouping, machine, project); its foot
+  holds Settings (⌘,, a sheet over what's open) and Usage (a popover), as the Mac's footer does.
+- What's picked fills the rest (`NavigationSplitView`, side by side in both orientations): a thread
+  (one it opens, a sub-agent or a fork, is pushed over it in the same column), Basecamp, Notes
+  (its list, pushing the note) or Search. At launch with nothing asked for, Basecamp; the sidebar
+  can't be hidden with nothing open beside it.
+- The transcript and composer keep to a readable width (`Trek.readableWidth`, 760 pt), and
+  Settings, Basecamp and Search to a centred column (`readableMargins`).
+- Compact width (an iPad app narrowed in Split View or Stage Manager) is the iPhone layout, picked
+  by size class, so every window size works.
+- Live Activities: the app checks `ActivityAuthorizationInfo().areActivitiesEnabled` before it starts
+  one, on any device.
+
+## App Review notes
+
+In App Store Connect (version 0.4.80, set through the API on 2026-12-08), App Review Information ›
+Notes. No sign-in is needed, so the demo account is empty. The contact is the one TestFlight's beta
+review uses.
+
+> No sign-in is needed: leave the demo account empty.
+>
+> Trek is the companion app for Trek, a free desktop app (trekdesktop.com) that runs coding agents on the user's own Mac. This app shows those agents' threads and lets the user answer their approvals, questions and plans while the work keeps running on the computer. It can also run threads on the device itself.
+>
+> HOW TO REVIEW WITHOUT A MAC
+> The app opens on an empty thread list with two buttons: "Pair with your Mac" and "Explore the demo". Tap "Explore the demo" (it is also in Settings). It plays a Mac with sample threads inside the app. Then try:
+> 1. "Migrate the schema" (Needs you): it asks to run ./migrate. Tap Allow or Deny.
+> 2. "Rate limit the /login endpoint": the agent asks a question. Pick an answer.
+> 3. "Migrate settings to the v2 schema": a plan to approve or send back.
+> 4. Send a message in any thread: the demo agent answers.
+> 5. On iPhone, the Basecamp, Notes, Search and Settings tabs; on iPad the same places are at the top of the sidebar, with Settings at its foot.
+> 6. Siri and Shortcuts work with the demo too: in Shortcuts, Library > Trek lists What Needs Me, Is My Agent Done, Allow Request, Deny Request and Start a Thread; or say "What needs me in Trek". On a locked phone each asks to unlock first, and Allow reads the request back before allowing it.
+> To leave the demo: Settings > Pair with a Mac.
+>
+> THREADS ON THE DEVICE (no Mac needed)
+> Outside the demo, New thread runs a thread on the device: with Apple Intelligence turned on, on Apple's on-device model (nothing leaves the device); or on Claude models with the user's own Anthropic API key (Settings > This iPhone > Models). The key stays in the device's Keychain. Messages then go straight from the device to Anthropic's API; the app explains this and asks before the first one (5.1.2).
+>
+> PAIRING WITH A REAL MAC (optional for review)
+> It needs Trek on a Mac (Settings > Phone & Machines > Let your phone connect), which shows a QR code. The phone then connects straight to that Mac over the local network or the user's own Tailscale network. There are no Trek accounts and no Trek servers.
+>
+> CODE
+> The app doesn't download or run executable code. Agents run on the user's Mac (or answer from Anthropic's API); the app sends text and shows their results. Some answers include a small web page the user's own agent wrote (a chart or a table): it shows in a WKWebView limited by a Content-Security-Policy, with no native API beyond copying text and sending a message to the thread, and links open in Safari.
+>
+> PERMISSIONS
+> Each is asked only when its feature is used: camera (scan the pairing code), local network (reach the Mac), microphone and speech recognition (dictate a message), Face ID (before "Allow for a session"), Photos add-only (Save to Photos), notifications (once a Mac is paired).
+>
+> PRIVACY
+> Before the first message to an agent off the device, the app says where it goes (the user's computer and the AI service that agent uses, or Anthropic) and asks first. The demo never asks, since its agents are inside the app. The only data the developer receives is the optional feedback form (Settings > Send feedback).
+>
+> The agent logos in the app show which coding tool each thread runs, as the desktop app does; the app isn't affiliated with those companies.
+>
+> Free, no in-app purchases, no ads, no tracking. Source code: github.com/dokyit/Trek.
+
+## Metadata (live in App Store Connect)
+
+Copy rules (site/PRODUCT.md): few words, short plain sentences, claim only what the app does; the
+desktop app is the story; "Trek" with a capital T. No other companies' names in the name, subtitle
+or keywords (guideline 2.3.7); the description names the agents it works with, as facts.
+
+- **Name** (30): `Trek: Coding Agent Inbox`
+- **Subtitle** (30): `Your Mac's agents, in reach`
+- **Promotional text** (170): `Trek runs your coding agents side by side on your Mac. This is its inbox: answer approvals, questions and plans while the agents keep working there.`
+- **Description**:
+
+  > Trek is a free desktop app that runs your coding agents side by side. This app is its inbox and remote, for when you're away from the desk.
+  >
+  > The agents keep running on your Mac. When one needs you, its thread goes to the top with the reason in words: a command to approve, a question to answer, a plan to start.
+  >
+  > - Every thread from every agent, in one list
+  > - Allow or deny a command, answer a question, approve a plan
+  > - Read the transcript, steer a running turn or queue the next message
+  > - Start a thread in any project, with the agent and model you choose
+  > - Basecamp: what needs you, what finished, and what it cost
+  > - Notes, shared with Trek on your Mac
+  > - A Live Activity, and Siri: "What needs me in Trek"
+  > - Threads of its own on the device, with Apple's on-device model or your own Anthropic API key
+  > - On iPad, the list and the thread side by side
+  >
+  > Trek works with the agents you already use, such as Claude Code, Codex, OpenCode, Cursor and GitHub Copilot, and with local models.
+  >
+  > Your phone connects straight to your Mac, on your Wi-Fi or your own Tailscale network. There are no Trek accounts and no Trek servers. What you send goes to your Mac and on to the agent you chose there.
+  >
+  > Pair it with Trek on a Mac, free from trekdesktop.com. No Mac yet? Start a thread on the device, or explore the demo.
+
+- **Keywords** (100, no spaces after commas): `coding agent,ai agent,approval,remote control,developer,inbox,worktree,pull request,code review`
+- **Support URL**: `https://trekdesktop.com/support/` · **Marketing URL**: `https://trekdesktop.com/`
+- **Privacy policy URL**: `https://trekdesktop.com/privacy/` (its "The iPhone and iPad app" section)
+- **Category**: Developer Tools (secondary: Productivity)
+- **Copyright**: `2026 Toby Justice Dokyi` (the seller name)
+- **Version**: the build's own (`0.4.80`): App Store Connect attaches only a build whose version matches.
+- **Release**: manual, so an approved version waits for the account holder to release it.
+- **Price**: free. **Availability**: every country or region except China mainland, which needs an ICP
+  filing and a generative-AI licence. Not on Apple silicon Macs or Apple Vision Pro (a Mac has the real
+  Trek). The 27 EU countries also need the Digital Services Act trader declaration (Business ›
+  Compliance), an account holder's step.
+- **Content rights**: doesn't use third-party content.
+- **Screenshots**: `ios/screenshots/appstore/iphone-6.9/` (1320 x 2868) and `ios/screenshots/appstore/ipad-13/`
+  (2064 x 2752): captures of the demo from `ios/scripts/appstore-screenshots.sh`, captioned by
+  `ios/scripts/appstore-captions.swift` (Spectral on Night navy; ember only as the "needs you" dot).
+  App Store Connect scales them down for the smaller sizes.
+
+## App Privacy answers (published 2026-12-08)
+
+- Data collected: yes. Each for App Functionality, linked to the user, not used for tracking:
+  - Contact Info › Email Address (only if given in the feedback form).
+  - User Content › Customer Support (the feedback message).
+  - Diagnostics › Other Diagnostic Data (app and iOS version and architecture in feedback, unless turned off).
+- Messages, code and transcripts go from the device to the user's own computer, not to the developer,
+  so they are not "collected". Threads on the device with the user's own Anthropic key go straight to
+  Anthropic under the user's account; the developer has no access, so they aren't either (the privacy
+  page says so).
+- Notifications through iCloud live in the user's own private iCloud database (Apple's, which
+  the developer can't read), so they are not "collected" either.
+- The app has no usage analytics and no crash reporter (Sentry and PostHog usage events are the
+  desktop app's). If one is ever added, these answers and the manifest change with it.
+
+## Age rating answers
+
+Every content question "None"; messaging and chat, user-generated content, advertising, parental
+controls, age assurance, health topics, gambling, loot boxes, social media and unrestricted web
+access: No (the app shows pages the user's own agents make and opens links in Safari; it isn't a
+browser). Result: 4+.
+
+## One-time steps for the account holder
+
+Done (2026-12-07/08): agreements, bundle ids, the app record, API key, signing, TestFlight, and
+everything on the version page above through the API and the web. Left for the account holder:
+
+1. **Digital Services Act** (App Store Connect › Business, or the app's App Compliance page):
+   declare trader or non-trader status, or the app stays off the EU storefronts.
+2. **Submit**: the version page › Add for Review, then Submit for Review. Release is manual.
+
+## Signing
+
+App Manager keys can't use Apple's cloud-managed distribution certificates, which Xcode's automatic
+export asks for, so the export signs by hand:
+
+- **Certificate:** "Apple Distribution: TOBY JUSTICE DOKYI (JARVVQ2RK3)", made through the API on
+  2026-12-07 and valid until 2027-12-07. Its private key is in the login keychain and in
+  `~/.trek-signing/appstore-dist.p12` (password beside it, both mode 600), ready to be a CI secret.
+  A second Mac or CI imports that `.p12`; it doesn't make another certificate.
+- **Profiles:** `scripts/asc-profiles.mjs` makes or reuses "Trek App Store <bundle id>" for the app,
+  its Live Activity and its notification extension, and installs them (replacing one a capability
+  change invalidated). `testflight.sh` runs it before every export.
+- **Archive:** built unsigned, because signing in Xcode would need a development profile, and
+  Apple makes those only for a team with a registered device. `testflight.sh` then signs it ad
+  hoc with `ios/Trek.entitlements` (the app) and `ios/TrekNotify.entitlements` (the extension) so
+  the export, which re-signs every bundle for distribution, keeps those entitlements.
+
+## iCloud
+
+Notes from a Mac reach the phone through the user's own iCloud (`TrekCloud/CloudNotes.swift`,
+`crates/trek-app/src/icloud.rs`, `docs/PRIVACY.md`). Set up on 2026-12-07:
+
+- **Container** `iCloud.dev.trek.Trek` (developer.apple.com › Identifiers › iCloud Containers),
+  assigned to the App IDs `dev.trek.TrekMobile`, `dev.trek.TrekMobile.Notify` and the Mac's
+  `dev.trek.Trek`. The API can turn iCloud on for an App ID but can't assign a container: that's
+  Identifiers › the App ID › iCloud › Configure, on the web.
+- **Capabilities**: iCloud (CloudKit) on all three, Push Notifications on `dev.trek.TrekMobile`
+  and `dev.trek.Trek`.
+- **Schema** (CloudKit Console, deployed to Production): `ios/cloudkit/schema.ckdb`. A change goes
+  into Development first (Console, or `xcrun cktool import-schema`), then Deploy Schema Changes.
+  Production refuses a record of a type it doesn't have, so deploy before shipping a build that
+  writes one.
+- **Subscriptions are schema too.** Production refuses a query subscription (`CKError` 12,
+  "attempting to create a subscription in a production container") until one of that shape has
+  been saved in **Development** and the schema deployed; the Console's deploy dialog lists no
+  change for it, but it carries it. The first TestFlight build hit this on 2026-12-07: the phone
+  said "On" while every `SubscriptionCreate` failed (Console › Logs, `BAD_REQUEST`). To add or
+  change a subscription: save it once in Development with `ios/cloudkit/save-in-development.swift`
+  (its header says how to sign it), then Deploy Schema Changes, then ship the build.
+- **Builds**: only one with `TrekCloudPush` = YES in its Info.plist touches CloudKit (CloudKit stops
+  an app that asks for a container it isn't entitled to); `testflight.sh` sets it. Simulator and
+  development builds leave it alone and Settings doesn't show the row.
+- **The Mac**: a Developer ID build embeds `script/lib/trek-developer-id.provisionprofile` and
+  signs with `script/lib/icloud.entitlements` (`script/lib/sign.sh`); `script/mac-profile.mjs`
+  makes the profile again.
+
+When the certificate expires, make a new one (CSR to `POST /v1/certificates`, type
+`DISTRIBUTION`) and run the script: it makes new profiles for the new certificate.
+
+## Risks to know before submitting
+
+- **Name**: "Trek" alone is almost certainly taken on the App Store; the name above leads with it.
+- **Other companies' logos**: the app shows agent and provider logos (Anthropic, OpenAI, Google,
+  …) to say which tool a thread runs. The review notes say why. If App Review objects under 5.2,
+  the fallback is the agent's name in text.
+- **Minimum functionality and companion apps (4.2, 4.2.3)**: the app works on its own (threads on
+  the device) and the demo shows approvals, plans, questions, sending and Basecamp without a Mac. The
+  empty first screen offers the demo; keep it there.
+- **The mark**: the icon is the signpost, kept for the phone on 2026-12-07 while the desktop's mark
+  is open. Whatever ships on the store is what people see first.

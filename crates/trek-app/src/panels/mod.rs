@@ -359,7 +359,9 @@ impl RightPanel {
         let quiet = self
             .browser_followed
             .is_some_and(|t| t.elapsed() < SIM_FOLLOW_QUIET);
-        if call.follow && !showing && !quiet {
+        // A screenshot needs the page on screen: a page draws nothing off it.
+        let picture = call.method == "browser_screenshot";
+        if ((call.follow && !quiet) || picture) && !showing {
             self.browser_followed = Some(std::time::Instant::now());
             self.open_tool(PanelTool::Browser, window, cx);
         }

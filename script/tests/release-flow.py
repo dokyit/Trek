@@ -97,6 +97,9 @@ class Next(unittest.TestCase):
         refs = {'refs/tags/v0.4.99': 'a', 'refs/tags/v0.4.100': 'b', 'refs/tags/v0.4.101-beta.9': 'c',
                 'refs/tags/v0.4.101-beta.10': 'd'}
         self.assertEqual(flow.next_version('beta', refs), '0.4.101-beta.11')
+        # A beta past stable+1 (0.4.80-beta.1 while 0.4.78 is stable): nightlies follow the beta.
+        refs = {'refs/tags/v0.4.78': 'a', 'refs/tags/v0.4.80-beta.1': 'b'}
+        self.assertEqual(flow.next_version('nightly', refs, NOW), '0.4.80-nightly.20261204')
 
 
 class Nightly(unittest.TestCase):
@@ -274,6 +277,33 @@ class StableOk(unittest.TestCase):
         repo = Fake()
         repo.feeds['beta']['pub_date'] = '2026-12-04T08:00:00Z'
         self.assertEqual(failed(self.ok(repo, S)), ['soak'])
+
+
+class CiPassed(unittest.TestCase):
+    """The real Repo.ci_passed against ci-gate's judge, which returns (others, linux) booleans: a pass
+    once read as "never" because it was compared with the text 'yes', so no nightly went out and every
+    beta and gate said CI hadn't passed."""
+
+    def judged(self, verdict):
+        repo = flow.Repo.__new__(flow.Repo)
+        repo.ci, repo.cwd = None, ROOT
+        repo.have = lambda commit: None
+        real = flow.ci_gate.judge
+        flow.ci_gate.judge = lambda commit, api, cwd=None: verdict
+        try:
+            return repo.ci_passed('abc123')
+        finally:
+            flow.ci_gate.judge = real
+
+    def test_macos_and_windows_passed(self):
+        self.assertTrue(self.judged((True, True)))
+
+    def test_linux_alone_failing_still_counts(self):
+        self.assertTrue(self.judged((True, False)))
+
+    def test_macos_or_windows_failing_does_not(self):
+        self.assertFalse(self.judged((False, True)))
+        self.assertFalse(self.judged((False, False)))
 
 
 if __name__ == '__main__':

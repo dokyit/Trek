@@ -1480,7 +1480,12 @@ pub async fn run(
                     opened = Some((id.clone(), r));
                 }
                 Err(e) => {
-                    tracing::warn!("session/load failed, starting fresh: {}", rpc_message(&e));
+                    // The agent's own words stay in the local log: a warning can go to Sentry.
+                    tracing::info!("session/load failed: {}", rpc_message(&e));
+                    tracing::warn!(
+                        "session/load failed (code {}), starting fresh",
+                        e["code"].as_i64().unwrap_or(0)
+                    );
                     lost = true;
                 }
             }

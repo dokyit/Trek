@@ -167,6 +167,49 @@
         ],
         "createdAt": "2026-11-29T00:18:07.274Z",
         "reason": "the 3px rule is the markdown blockquote bar (.md blockquote) in the neutral --border colour, matching how the Mac app draws quotes; not a coloured card accent"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "- 3.4vw)/6.45),80px)/0.97 \"bricolage grotesque\", ui-sans-serif, system-ui, sans-serif",
+        "createdAt": "2026-12-04T00:35:20.328Z",
+        "reason": "Claude: false positive. Bricolage Grotesque is the site's documented display face; the detector reads the calc() size in the CSS font shorthand as part of the family name."
+      },
+      {
+        "rule": "design-system-font",
+        "value": "- 5vw)/5.3),112px)/0.96 \"bricolage grotesque\", ui-sans-serif, system-ui, sans-serif",
+        "createdAt": "2026-12-04T00:35:20.364Z",
+        "reason": "Claude: false positive. Bricolage Grotesque is the site's documented display face; the detector reads the calc() size in the CSS font shorthand as part of the family name."
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "site/**/*.html"
+        ],
+        "createdAt": "2026-12-04T02:06:18.336Z",
+        "reason": "false positive: the closing band (.close) insets its content with its own padding-inline (24px on a phone, up to the thread content edge past 1100px), measured in Chrome at 360 to 1920; the rule flags it even with a plain 40px padding"
+      },
+      {
+        "rule": "gradient-text",
+        "value": "*",
+        "files": [
+          "site/**/*.html",
+          "site/assets/ask/ask.css"
+        ],
+        "createdAt": "2026-12-04T02:40:58.083Z",
+        "reason": "sanctioned: the opening's working label (.op-work) is Trek's own shimmer, a highlight band swept across the trail word as in the app's working bar (crates/trek-app/src/working_bar.rs, shimmer); it shows for half a second, in the page's ink tokens, not a decorative gradient headline"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "- 5vw)/5.71),112px)/0.96 \"spectral\", georgia, serif",
+        "createdAt": "2026-12-08T01:34:31.305Z",
+        "reason": "Spectral is the site's heading serif and site/DESIGN.md declares it (fontFamily \"Spectral, Georgia, serif\"); the checker misses it inside a font shorthand whose size is a clamp() value"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "- 3.4vw)/7.24),80px)/0.97 \"spectral\", georgia, serif",
+        "createdAt": "2026-12-08T01:34:31.320Z",
+        "reason": "Spectral is the site's heading serif and site/DESIGN.md declares it (fontFamily \"Spectral, Georgia, serif\"); the checker misses it inside a font shorthand whose size is a clamp() value"
       }
     ]
   }

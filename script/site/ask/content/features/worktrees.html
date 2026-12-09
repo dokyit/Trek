@@ -1,0 +1,47 @@
+{"slug": "worktrees", "order": 2, "date": "2026-12-04", "title": "A git worktree for each thread · Trek features", "h1": "A git worktree for each thread", "link": "Worktrees", "description": "Trek can run each thread in its own git worktree, on a trek/ branch with .env and .env.local copied in if git ignores them, then commit, push, open a pull request or merge.", "lede": "Yes. Pick New worktree when you start a thread, and Trek makes a checkout of its own for it on a new branch. Threads in worktrees of their own don’t edit each other’s files. Everything after that, from review to merge, happens in the same thread.", "question": "Can each agent work in its own git worktree?", "keywords": ["git worktree per agent", "Claude Code worktree app", "Codex worktree", "parallel coding agents worktrees", "worktree .env"], "faq": [["Can any Git project use a worktree?", "It needs at least one commit, and the project folder must be on a branch. With no commits, or on a detached HEAD, Trek says so and makes no worktree."], ["Does the worktree get my uncommitted changes?", "No. It starts from the last commit on the branch your project folder is on. Only the ignored files on the copy list come across."], ["What if a branch with that name exists?", "Trek adds a number, such as <code>trek/fix-the-login-redirect-2</code>. The name takes up to six words of your first message, in at most 32 characters after <code>trek/</code>, then the number if one is needed."], ["Will removing a worktree delete my branch?", "Only if the branch has nothing its base branch doesn’t, or if you choose Remove with branch. Archiving or deleting a thread never deletes a branch with unmerged commits."]], "sources": [["Trek’s worktree code (crates/trek-core/src/worktree.rs)", "https://github.com/dokyit/Trek/blob/main/crates/trek-core/src/worktree.rs"], ["The pull request card (crates/trek-app/src/pr_card.rs)", "https://github.com/dokyit/Trek/blob/main/crates/trek-app/src/pr_card.rs"], ["Worktrees from other apps (crates/trek-core/src/import/worktree_apps.rs)", "https://github.com/dokyit/Trek/blob/main/crates/trek-core/src/import/worktree_apps.rs"], ["git worktree, Git documentation", "https://git-scm.com/docs/git-worktree"]], "related": ["/worktrees/", "/guides/parallel-coding-agents-git-worktrees/", "/features/inbox/", "/compare/conductor/", "/compare/orca/"], "modified": "2026-12-05"}
+<h2 id="start-a-thread-in-a-worktree">Start a thread in a worktree</h2>
+<p>On a new thread in a Git project, the composer has a chip that reads Local. Click it, and the menu New thread runs in offers two places.</p>
+<ul>
+<li>Local, the project folder.</li>
+<li>New worktree, a branch of its own.</li>
+</ul>
+<!--pic:worktree|Where a new thread runs.-->
+<p>Pick New worktree and send. Beside the chip, Trek shows which branch the worktree will start from. The choice is fixed once the thread starts.</p>
+<p>To make worktrees the default for a project, open Project Settings and set Runs in, under New threads, to New worktree. If another thread is already editing the folder you’re in, the composer says Another thread is also editing this folder, with Use a worktree next time. That opens a new thread set to New worktree.</p>
+
+<h2 id="where-it-goes">Where it goes, and its branch</h2>
+<p>Trek runs <code>git worktree add</code> for you and puts the folder in its own data folder, under <code>worktrees/&lt;repository&gt;/&lt;name&gt;</code>. On a Mac that is in <code>~/Library/Application Support/dev.trek.Trek</code>, on Windows in <code>%APPDATA%\trek\Trek\data</code>, and on Linux in <code>~/.local/share/trek</code>. Your repository gets no new folders.</p>
+<p>The branch is <code>trek/</code> plus the first words of your first message, such as <code>trek/fix-the-login-redirect</code>. It starts from the branch your project folder is on, not from the default branch. The thread’s row in the sidebar shows the branch name, without <code>trek/</code>.</p>
+<p>The thread runs there with whichever agent you picked. Claude Code in one thread and Codex in another each get their own folder. A thread you fork from it, and its sub-agents, work in the same worktree.</p>
+
+<h2 id="your-env-files-come-along">Your .env files come along</h2>
+<p>A fresh checkout has no ignored files, so Trek copies <code>.env</code> and <code>.env.local</code> into each new worktree. It copies a file only if it exists in the project folder and git ignores it.</p>
+<p>Change the list in Project Settings, under New threads, Copy into new worktrees. Separate entries with commas. A folder name works and is copied whole. Globs don’t.</p>
+<p>That is all Trek does when it makes a worktree. It doesn’t install dependencies and doesn’t assign ports. Orca, Emdash Classic and Conductor run a setup script for each new worktree, as <a href="/guides/best-apps-to-run-coding-agents/">the ranking</a> shows. In Trek, a project’s Actions, in the title bar’s Run menu, run in the worktree of the thread you’re in, so an install step or a dev server on another port can be an Action. <a href="/guides/parallel-coding-agents-git-worktrees/">The worktree guide</a> covers ports and the other things that break.</p>
+
+<h2 id="review-commit-and-merge">Review, commit and merge</h2>
+<p>Open the right panel and choose Git. In a worktree thread it shows everything the branch changed against its base: commits, staged, unstaged and untracked files. Under it, in this order:</p>
+<ul>
+<li>A commit message, with Write a message from the changes when Claude Code is installed.</li>
+<li>Commit all.</li>
+<li>Push, to <code>origin</code>.</li>
+<li>Create pull request, which pushes and runs the GitHub CLI. It needs <code>gh</code> signed in and a GitHub remote.</li>
+<li>Merge into main, or whatever your base branch is called. It merges on your computer, in the project folder. Trek refuses, with the reason, unless the project folder is on the base branch and clean and the worktree has nothing uncommitted. A merge with conflicts is stopped and the files are listed.</li>
+</ul>
+<p>When the agent in a thread runs <code>gh pr create</code>, <code>gh pr checks</code> or <code>gh pr merge</code>, Trek shows a card that follows that pull request: its merge state, checks and conflicts, refreshed from the GitHub CLI while the card is open. The card’s Merge merges the pull request on GitHub. Merge into main in the Git tool merges on your computer.</p>
+<!--pic:pr|A pull request card in a thread, with its checks and a Merge button.-->
+
+<h2 id="removing-a-worktree">Removing a worktree</h2>
+<p>Trek never removes a worktree by itself, not on merge and not when a pull request closes. You remove one in one of three ways, and each asks first.</p>
+<ul>
+<li>Remove worktree… in the Git tool. The dialog lists what would be lost: the number of uncommitted changes, and whether the branch has commits the base doesn’t. If it has none, the branch goes too. If it has some, you choose Remove, keep branch or Remove with branch.</li>
+<li>Archive thread… in the thread’s menu, with Archive, keep worktree or Archive and remove it.</li>
+<li>Delete… in the thread’s menu. The worktree goes with the thread, and a branch with unmerged commits is kept.</li>
+</ul>
+<p>If the agent wrote more changes after you said yes, Trek removes nothing and tells you the new count. A worktree folder you deleted by hand shows as Worktree missing, with Recreate from branch and Run in project folder.</p>
+
+<h2 id="worktrees-from-other-apps">Worktrees from other apps</h2>
+<p>If Conductor, T3 Code or Orca left worktrees on your computer, Settings › Import Threads shows a section for them. Review… lists what would come across, and Bring over adds them as projects and threads, with their Claude Code, Codex and OpenCode sessions. Trek leaves those worktrees where they are and never removes them.</p>
+
+<h2 id="platforms">Platforms</h2>
+<p>Worktrees work the same on macOS, Windows and Linux. They need <code>git</code>, and pull requests need the GitHub CLI. Trek sets no limit on worktrees per project.</p>

@@ -110,7 +110,7 @@ nonisolated struct Block: Identifiable, Equatable {
     }
 
     /// What the row for items this app doesn't know says.
-    static let unsupportedText = "Update Trek on this iPhone to see this"
+    static let unsupportedText = "Update Trek on this \(ThisDevice.noun) to see this"
 
     /// The row for a run of items of kinds this app doesn't know.
     static func unsupported(_ run: [TItem]) -> Block {
@@ -574,5 +574,25 @@ final class ThreadStore {
     static func order(_ id: String) -> Double? {
         guard let head = id.first, head == "i" || head == "c", let n = Int(id.dropFirst()) else { return nil }
         return Double(n) + (head == "c" ? 0.5 : 0)
+    }
+}
+
+
+extension ThreadStore {
+    /// What the user sent after the answer holding `html` (a study card's page), up to the next
+    /// answer with a page of its own, oldest first: the card's `trek.replies` (the Mac's
+    /// `artifact::Extras::replies`), so a card drawn again shows the answer it sent.
+    func replies(after html: String) -> [String] {
+        guard let at = items.lastIndex(where: { if case .assistant(let t, _) = $0.body { t.contains(html) } else { false } })
+        else { return [] }
+        var out: [String] = []
+        for item in items[(at + 1)...] {
+            switch item.body {
+            case .user(let text, _, _): out.append(text)
+            case .assistant(let text, _) where text.contains("```trek-html"): return out
+            default: continue
+            }
+        }
+        return out
     }
 }

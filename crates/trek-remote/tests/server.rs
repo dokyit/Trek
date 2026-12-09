@@ -2314,6 +2314,7 @@ async fn channel_host_round_trip() {
         plan: false,
         images: vec![],
         files: vec![],
+        study: None,
     };
     assert_eq!(host.new_thread(req).await.unwrap(), "c2");
     let answer = AnswerRequest {

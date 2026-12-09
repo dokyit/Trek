@@ -75,6 +75,14 @@ nonisolated enum MacFeature: String, CaseIterable {
     case switchPreview = "switch_preview"
     /// Files marked viewed in a diff review, as the Mac's Git panel keeps them.
     case diffViewed = "diff_viewed"
+    /// The Mac's bots: each with how it stands, on and off, adding one and removing one
+    /// (IntegrationsProtocol.swift).
+    case bots
+    /// The Mac's MCP servers and the catalog to add from, with their sign-ins.
+    case connections
+    /// `new_thread.study`: a study session started from the composer, as the Mac's Study screen
+    /// starts one; its question cards answer in the thread.
+    case study
 }
 
 /// The Mac's snooze menu.

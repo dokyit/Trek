@@ -36,6 +36,8 @@ pub fn start(ws: &Entity<Workspace>, cx: &mut App) {
         os_version,
         scrubber: scrubber(ws.read(cx)),
     });
+    // Sentry's reports, too, now the projects' folders are known.
+    trek_telemetry::crashes::set_scrubber(scrubber(ws.read(cx)));
     trek_telemetry::set_setup(setup(ws.read(cx)));
     if let Some(changes) = trek_telemetry::changes() {
         cx.spawn(async move |cx| {
@@ -80,6 +82,14 @@ pub fn scrubber(ws: &Workspace) -> trek_telemetry::Scrubber {
         crate::share::render::redact_secrets,
     )
     .with_live_secrets()
+    // The phone server logs who connects by name ("Toby's iPhone"), and the machines' names are
+    // often their owners'.
+    .with_names(
+        ws.paired_devices()
+            .into_iter()
+            .map(|d| d.name)
+            .chain(ws.machines.list.iter().map(|m| m.entry.name.clone())),
+    )
 }
 
 /// The setup's few numbers, for the day's `setup` event (with a yes to usage totals).

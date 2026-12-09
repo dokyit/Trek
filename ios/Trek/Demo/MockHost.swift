@@ -14,6 +14,8 @@ final class MockHost: Backend {
     private var subscribed: Set<String> = []
     /// Side chats, by their thread: the thread each is beside. No list holds them.
     private var sideOf: [String: String] = [:]
+    /// Study sessions started here: a card's answer gets the tutor's next card.
+    private var studyThreads: [String: Int] = [:]
     /// Each thread's item counter, for the Mac's ids: `i<n>`, `c<n>` for a turn's changes, `r<n>`
     /// for requests.
     private var counters: [String: Int] = [:]
@@ -52,7 +54,7 @@ final class MockHost: Backend {
 
     /// The demo's Mac; `-TrekDemoPC` adds a Windows machine beside it (the same threads, on a
     /// machine of another name), for the machine tags and filter.
-    init(name: String = "Tobias’s MacBook Pro", id: String = "demo-mac", platform: String = "macos") {
+    init(name: String = "Sam’s MacBook Pro", id: String = "demo-mac", platform: String = "macos") {
         // `-TrekDemoHostVersion 9.9.9`: the demo Mac runs a newer Trek than the app (Settings says an update is coming).
         host = HostInfo(id: id, name: name, version: UserDefaults.standard.string(forKey: "TrekDemoHostVersion") ?? "0.3.2")
         self.platform = platform
@@ -304,7 +306,7 @@ final class MockHost: Backend {
             }
             append(tid, .user(text: text, images: images.count))
             update(tid) { $0.runState = .working; $0.needs = nil; $0.workingSince = Self.now; $0.activity = "Thinking"; $0.section = $0.pinned ? .pinned : .working }
-            if sideOf[tid] != nil { answerAside(tid) } else { respond(in: tid, to: text) }
+            if sideOf[tid] != nil { answerAside(tid) } else if studyThreads[tid] != nil { tutor(tid) } else { respond(in: tid, to: text) }
         case .setPrefs(let tid, let agentKey, let model, let effort, let access, let plan):
             ack(id)
             update(tid) { t in
@@ -334,7 +336,9 @@ final class MockHost: Backend {
                 default: break
                 }
             }
-        case .newThread(let pid, let agentKey, let model, let typed, let worktree, _, _, _, let images, let files):
+        case .newThread(_, let agentKey, let model, let typed, _, _, _, _, _, _, let study?):
+            startStudy(id: id, kind: study, text: typed, agentKey: agentKey, model: model)
+        case .newThread(let pid, let agentKey, let model, let typed, let worktree, _, _, _, let images, let files, _):
             let text = mentioning(typed, files)
             let tid = "t-new-\(Int(Date().timeIntervalSince1970))"
             let project = projects.first { $0.id == pid } ?? projects[0]
@@ -453,6 +457,8 @@ final class MockHost: Backend {
             takeSubAgent(message, id: id)
         case .holdSwitch, .switchPreview, .rules, .ruleAction, .ruleTest, .alwaysAllow, .setViewed:
             takeBars(message, id: id)
+        case .bots, .botAction, .botCheck, .botAdd, .botHire, .connections, .connectionCatalog, .connectionAction, .integrationIcon:
+            takeIntegrations(message, id: id)
         }
     }
 
@@ -640,6 +646,41 @@ final class MockHost: Backend {
             }
         } else {
             respond(in: tid, to: allowed ? "" : "denied")
+        }
+    }
+
+    /// `new_thread.study`: a session in no project, titled as the Mac titles one ("Learn · Ratios"),
+    /// whose first answer asks the first card.
+    private func startStudy(id: String?, kind: String, text: String, agentKey: String, model: String?) {
+        let tid = "t-study-\(Int(Date().timeIntervalSince1970))"
+        let agent = agents.first { $0.key == agentKey } ?? agents[0]
+        let modelId = model ?? agent.defaultModel
+        let topic = text.split(separator: " ").prefix(5).joined(separator: " ")
+        let t = ThreadSummary(id: tid, title: "\(kind.prefix(1).uppercased() + kind.dropFirst()) · \(topic.isEmpty ? "Study" : topic)",
+                              project: nil, agent: AgentRef(key: agent.key, name: agent.name), model: modelId,
+                              modelLabel: agent.models.first { $0.id == modelId }?.label, runState: .working, needs: nil,
+                              section: .working, unseen: false, pinned: false, branch: nil, worktree: false, activity: "Thinking",
+                              workingSince: Self.now, updatedAt: Self.nowMs, additions: 0, deletions: 0)
+        threads.insert(t, at: 0)
+        items[tid] = []
+        studyThreads[tid] = 0
+        deliver(.ack(re: id, threadId: tid))
+        deliver(.thread(t))
+        append(tid, .user(text: text, images: 0))
+        tutor(tid)
+    }
+
+    /// The tutor's next turn in a study session: the first card, the second, then a wrap-up.
+    private func tutor(_ tid: String) {
+        let step = studyThreads[tid] ?? 0
+        studyThreads[tid] = step + 1
+        later(1.6) { [weak self] in
+            let reply = switch step {
+            case 0: StudyDemo.first
+            case 1: StudyDemo.second
+            default: "Good: that's the idea the next two steps build on. We'll pick up with unit rates next time."
+            }
+            self?.finish(tid, with: reply, took: 3)
         }
     }
 
@@ -929,9 +970,15 @@ final class MockHost: Backend {
             t("t-onboarding", "Onboarding copy pass", "p-field", "acp:cursor", "composer-2", .idle, section: .settled,
               branch: "main", ago: 60 * 24 * 4, add: 40, del: 37),
             // Failed, then settled: history, not something waiting on you.
-            t("t-crash", "Trek crashed after using a reset", "p-trek", "codex", "gpt-6-astra", .failed,
+            t("t-crash", "A crash report too long to send", "p-trek", "codex", "gpt-6-astra", .failed,
               needs: Needs(kind: .failed, text: "Client error: Protocol error (invalid_argument)"), section: .settled,
               branch: "main", ago: 60 * 20),
+            // Study sessions, in no project, titled as the Mac titles them (the Study page's past
+            // sessions).
+            t("t-study-ratios", "Learn · Ratios and rates", "", "claude-code", "claude-opus-5-5", .idle, section: .settled,
+              branch: nil, ago: 60 * 5),
+            t("t-study-verbs", "Quiz · French irregular verbs", "", "codex", "gpt-6-astra", .idle, section: .settled,
+              branch: nil, ago: 60 * 24 * 2),
         ]
         for th in threads { seq[th.id] = 0; items[th.id] = [] }
 
@@ -956,6 +1003,15 @@ final class MockHost: Backend {
         }.joined(separator: "\n")
         add("t-crash", .user(text: "I tried using a reset and clicking to use it. Trek crashed and struggled to reopen.\n-------------------------------------\nTranslated Report\n\n" + report, images: 0), at: now - 21 * 60 * m)
         add("t-crash", .error("Client error: Protocol error (invalid_argument): the request was too large"))
+        add("t-study-ratios", .user(text: "Ratios and rates, for my maths exam on Friday", images: 0), at: now - 5 * 60 * m)
+        add("t-study-ratios", .assistant(text: StudyDemo.first, streaming: false))
+        add("t-study-ratios", .turnEnd(tookSecs: 6))
+        add("t-study-verbs", .user(text: "French irregular verbs: être, avoir, aller, faire", images: 0), at: now - 2 * 24 * 60 * m)
+        add("t-study-verbs", .assistant(text: "Ten questions on the four verbs, present and passé composé. Answer on each card.", streaming: false))
+        add("t-study-verbs", .turnEnd(tookSecs: 4))
+        // Answered as sessions: the tutor's next card, then its wrap-up.
+        studyThreads["t-study-ratios"] = 1
+        studyThreads["t-study-verbs"] = 2
 
         // Needs approval
         var id = "t-flaky"
@@ -966,7 +1022,7 @@ final class MockHost: Backend {
         add(id, tool(.search, "Search", "\"activity_log\" in src/"))
         add(id, .reasoning(text: "The activity log has one row per user per day."))
         add(id, tool(.command, "Run", "./migrate --status", out: "41 applied\n0 pending"))
-        add(id, .assistant(text: "The schema has no streak yet. The activity log keeps one row per user per day, so the count can be backfilled in the same migration that adds the column:\n\n```sql\nALTER TABLE users ADD COLUMN streak_days INTEGER NOT NULL DEFAULT 0;\n```\n\nI'll write migration 0042 with the backfill, then read the new column in the user model.", streaming: false))
+        add(id, .assistant(text: "The schema has no streak yet. The activity log keeps one row per user per day, so the count can be backfilled in the same migration that adds the column:\n\n```sql\nALTER TABLE users ADD streak_days INT;\n```\n\nI'll write migration 0042 with the backfill, then read the new column in the user model.", streaming: false))
         add(id, .reasoning(text: "Write the migration, then the model."))
         add(id, tool(.edit, "Write", "db/migrations/0042_add_streak_days.sql", add: 24, del: 0))
         add(id, tool(.edit, "Edit", "src/models/user.rs", add: 14, del: 2))
@@ -982,6 +1038,7 @@ final class MockHost: Backend {
         add(id, .user(text: "Rate limit /login: 5 attempts per minute per IP and per account. Return 429 with Retry-After.", images: 0), at: now - 16 * m)
         add(id, tool(.read, "Read", "src/routes/login.rs"))
         add(id, tool(.read, "Read", "src/state.rs"))
+        add(id, .reasoning(text: "Nothing limits /login yet. See what state the replicas already share before picking a store."))
         add(id, tool(.search, "Search", "\"redis\" in Cargo.toml"))
         for row in DemoSubAgents.rows(in: id) { add(id, row) }
         add(id, .assistant(text: "The handler is easy to wrap with a middleware. One decision first: the service runs **3 replicas** behind the load balancer, so an in-memory counter would let an attacker get 15 tries a minute.", streaming: false))
@@ -994,10 +1051,14 @@ final class MockHost: Backend {
 
         // Plan
         id = "t-settings"
+        add(id, .user(text: "What's wrong with the v1 settings format?", images: 0), at: now - 27 * m)
+        add(id, tool(.read, "Read", "src/settings/defaults.ts"))
+        add(id, .assistant(text: "Three things hold it back:\n\n- **It's flat.** 23 keys at one level, so `theme`, `accent` and `fontSize` sit beside `emailDigest` and `pushQuiet`.\n- **No version.** Nothing in the stored blob says which format it is, so every change so far has been a guess at load time.\n- **Defaults live in two places**, `defaults.ts` and the settings screen, and they already disagree on `fontSize`.\n\nGrouping them into `appearance` and `notifications` with a version field fixes all three.", streaming: false), at: now - 26 * m)
         add(id, .user(text: "Plan the migration of user settings to the v2 schema. Don't change anything yet.", images: 0), at: now - 20 * m)
         add(id, tool(.read, "Read", "src/settings/schema.ts"))
         add(id, tool(.read, "Read", "src/settings/migrate.ts"))
         add(id, tool(.search, "Search", "\"settings.v1\" in src/"))
+        add(id, .assistant(text: "`settings.v1` is read in 11 places, 9 of them only for the theme. The stored settings carry no version, so the migration tells the two shapes apart by their keys, and nothing is lost if it runs twice. Here is the plan; nothing changes until you approve it.", streaming: false))
         add(id, .plan(PlanRequest(requestId: "r-plan", markdown: "## Migrate settings to v2\n\n1. Add `SettingsV2` with the nested `appearance` and `notifications` groups\n2. Write `migrateV1toV2()` with defaults for the 4 new keys\n3. Run it on load, keep a `settings.v1.bak` copy for one release\n4. Update the 11 call sites that read `settings.theme` directly\n5. Tests: round-trip every v1 fixture through the migration", state: .pending)))
 
         // Failed
@@ -1264,7 +1325,12 @@ final class MockHost: Backend {
 
 extension MockHost {
     /// What this Mac serves besides the first phones' requests: everything.
-    static let features = MacFeature.allCases.map(\.rawValue)
+    /// Every feature, less those `-TrekDemoWithout bots,connections,study` names: an older Mac's
+    /// list, for screenshots of what the phone says then.
+    static let features: [String] = {
+        let without = Set((UserDefaults.standard.string(forKey: "TrekDemoWithout") ?? "").split(separator: ",").map(String.init))
+        return MacFeature.allCases.map(\.rawValue).filter { !without.contains($0) }
+    }()
 
     /// Sub-agents with threads of their own (at work, waiting on an approval, done) and a snoozed
     /// thread.

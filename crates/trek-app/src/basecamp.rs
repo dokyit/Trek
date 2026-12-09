@@ -296,7 +296,16 @@ impl Basecamp {
                 cache
                     .with(&store, |g| {
                         let window = g.window(range, &now);
-                        insights::pick(&window, &now.timezone(), g.threads_in(&window), &pick)
+                        let mut picked =
+                            insights::pick(&window, &now.timezone(), g.threads_in(&window), &pick);
+                        // The failures list says why each thread's turns failed.
+                        if pick == Pick::Failed {
+                            match store.failed_turns(window.start, window.end) {
+                                Ok(failed) => insights::with_reasons(&mut picked, &failed),
+                                Err(e) => tracing::warn!("basecamp failed turns: {e:#}"),
+                            }
+                        }
+                        picked
                     })
                     .unwrap_or_else(|e| {
                         tracing::warn!("basecamp: {e:#}");
@@ -725,6 +734,7 @@ impl Basecamp {
                     let waiting = match t.run_state {
                         RunState::NeedsYou => Some(Waiting::of(ws.pending_request(&t.id))),
                         _ if sub_agents.contains(&t.id) => Some(Waiting::SubAgent),
+                        _ if ws.checks_failing(t) => Some(Waiting::Checks),
                         _ => None,
                     };
                     (t, waiting)
@@ -902,9 +912,12 @@ impl Basecamp {
     fn totals(&self, recap: &Recap, spend: &Spend, cx: &mut Context<Self>) -> AnyElement {
         // The tokens tile says what its figure counts (cache reads are in it) and how much of the
         // work it covers: a short line under it, all of it in the tooltip.
-        let tokens_line = tokens_note(recap, during(recap.window.range));
+        // What they cost is the API cost tile's, beside it: the line under the figure says
+        // something else, and the tooltip has it all.
+        let tokens_line = tokens_tile_note(recap);
         let tip = SharedString::from(format!(
-            "Input, output and cache tokens, as your agents reported them. {tokens_line}"
+            "Input, output and cache tokens, as your agents reported them. {}",
+            tokens_note(recap, during(recap.window.range))
         ));
         let when = during(recap.window.range);
         let tiles = vec![
@@ -952,7 +965,7 @@ impl Basecamp {
                 ("basecamp-total", 4usize),
                 "Failures",
                 recap.failed.to_string(),
-                None,
+                failure_rate(recap),
                 (recap.failed > 0).then(|| palette::red(cx)),
                 Some(Click::Pick(Pick::Failed, format!("Failed turns {when}"))),
                 None,
@@ -2093,7 +2106,37 @@ impl Basecamp {
                                             .collect::<Vec<_>>()
                                             .join(" · "),
                                         ),
-                                ),
+                                )
+                                // Why its turns failed, on the failures list.
+                                .children(t.reasons.iter().take(REASONS_SHOWN).enumerate().map(
+                                    |(i, (why, n))| {
+                                        let text = if *n > 1 {
+                                            format!("{n}× {why}")
+                                        } else {
+                                            why.clone()
+                                        };
+                                        div()
+                                            .id(("basecamp-picked-reason", i))
+                                            .test_support()
+                                            .tip(SharedString::from(why.clone()))
+                                            .pt(px(2.))
+                                            .text_size(px(text::LABEL))
+                                            .text_color(palette::red(cx).opacity(0.9))
+                                            .line_clamp(2)
+                                            .child(text)
+                                    },
+                                ))
+                                .when(t.reasons.len() > REASONS_SHOWN, |el| {
+                                    el.child(
+                                        div()
+                                            .text_size(px(text::LABEL))
+                                            .text_color(theme.muted_foreground)
+                                            .child(format!(
+                                                "and {} more",
+                                                t.reasons.len() - REASONS_SHOWN
+                                            )),
+                                    )
+                                }),
                         )
                         .child(
                             div()
@@ -2429,10 +2472,20 @@ fn needs_row(
                 palette::red(cx),
                 Some("Failed".into()),
             ),
+            (_, Some(Waiting::Checks)) => (
+                "checks",
+                Waiting::Checks.icon(),
+                palette::red(cx),
+                Some(Waiting::Checks.label().into()),
+            ),
             // Stopped at a usage limit, to go on at its reset: not done, and no failure either.
             (RunState::Idle, _) if t.paused.is_some() => {
-                let until = match t.paused.as_ref().and_then(|p| p.resets_at) {
-                    Some(at) => format!("Paused until {}", crate::time::reset_clock(at, now)),
+                let until = match t.paused.as_ref() {
+                    Some(p) if p.offline => "Offline · retrying when the connection is back".into(),
+                    Some(p) => match p.resets_at {
+                        Some(at) => format!("Paused until {}", crate::time::reset_clock(at, now)),
+                        None => "Paused at its limit".to_string(),
+                    },
                     None => "Paused at its limit".to_string(),
                 };
                 (
@@ -3491,6 +3544,8 @@ pub enum Waiting {
     Unknown,
     /// A sub-agent of the thread's waits on an approval: its row in the thread opens it.
     SubAgent,
+    /// A pull request it opened is failing (`Workspace::checks_failing`).
+    Checks,
 }
 
 impl Waiting {
@@ -3512,6 +3567,7 @@ impl Waiting {
             Waiting::Secret => "Secret",
             Waiting::Unknown => "Needs you",
             Waiting::SubAgent => "Sub-agent needs you",
+            Waiting::Checks => "CI failed",
         }
     }
 
@@ -3523,6 +3579,7 @@ impl Waiting {
             Waiting::Secret => Icon::new(crate::assets::Lucide::ShieldCheck),
             Waiting::Unknown => Icon::new(IconName::CircleAlert),
             Waiting::SubAgent => Icon::new(crate::assets::Lucide::ShieldCheck),
+            Waiting::Checks => Icon::new(IconName::CircleX),
         }
     }
 }
@@ -3690,6 +3747,41 @@ pub fn tokens_cell(tokens: u64) -> String {
 /// have a price, saying how many haven't), then where they came from. Kept short, as the tile is
 /// narrow and a caveat saying the total is incomplete has to stay in view: with one, the span
 /// goes (the header's range already names it).
+/// How many reasons a thread on the failures list shows.
+const REASONS_SHOWN: usize = 3;
+
+/// The line under the tokens tile, which sits beside the API cost tile: how much of the work
+/// the figure covers, or how much of it came from cache; never the cost again.
+pub fn tokens_tile_note(recap: &basecamp::Recap) -> String {
+    if recap.tokens_partial() {
+        return format!(
+            "From {} of {} threads",
+            recap.threads_with_tokens, recap.threads
+        );
+    }
+    if recap.tokens.cache_read > 0 {
+        return format!("{} from cache", fmt_tokens(recap.tokens.cache_read));
+    }
+    "As your agents reported them".to_string()
+}
+
+/// The line under the failures tile: what share of the turns failed ("1.7% of turns").
+pub fn failure_rate(recap: &basecamp::Recap) -> Option<String> {
+    if recap.turns == 0 {
+        return None;
+    }
+    let pct = recap.failed as f64 * 100. / recap.turns as f64;
+    Some(if recap.failed == 0 {
+        "0% of turns".to_string()
+    } else if pct < 0.1 {
+        "Under 0.1% of turns".to_string()
+    } else if pct >= 10. {
+        format!("{pct:.0}% of turns")
+    } else {
+        format!("{pct:.1}% of turns")
+    })
+}
+
 pub fn tokens_note(recap: &basecamp::Recap, when: &str) -> String {
     let partial = recap
         .tokens_partial()
@@ -3716,7 +3808,7 @@ pub fn tokens_note(recap: &basecamp::Recap, when: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{DAY, stretch_label, summit_label, ticks, tokens_note};
+    use super::{DAY, failure_rate, stretch_label, summit_label, ticks, tokens_note};
     use trek_core::basecamp::{Range, Recap, ThreadActivity};
     use trek_core::store::{Activity, Store, UsageRow};
     use trek_core::{AgentId, Effort, HandHolding, TokenUsage, UsageCost};
@@ -3781,6 +3873,12 @@ mod tests {
         )];
         let r = Recap::compute(window, at + 5_000, &[claude.clone(), codex]);
         assert_eq!(tokens_note(&r, "today"), "≈ $1.28 at API prices today");
+        // The tile's own line leaves the cost to the API cost tile beside it.
+        let line = super::tokens_tile_note(&r);
+        assert!(
+            line.ends_with(" from cache") && !line.contains('$'),
+            "{line}"
+        );
         assert_eq!(
             tokens_note(&r, super::during(Range::All)),
             "≈ $1.28 at API prices so far"
@@ -3921,5 +4019,21 @@ mod tests {
         assert_eq!(Waiting::of(Some(&secret)), Waiting::Secret);
         assert_eq!(Waiting::Secret.label(), "Secret");
         assert_eq!(Waiting::of(Some(&asked(None))), Waiting::Approval);
+    }
+
+    #[test]
+    fn the_failures_tile_says_what_share_of_turns_failed() {
+        let window = Range::Today.window(&chrono::Local::now());
+        let mut r = Recap::compute(window, window.start, &[]);
+        assert_eq!(failure_rate(&r), None);
+        let rate = |r: &mut Recap, failed, turns| {
+            r.failed = failed;
+            r.turns = turns;
+            failure_rate(r).unwrap()
+        };
+        assert_eq!(rate(&mut r, 88, 5_183), "1.7% of turns");
+        assert_eq!(rate(&mut r, 0, 40), "0% of turns");
+        assert_eq!(rate(&mut r, 1, 5_000), "Under 0.1% of turns");
+        assert_eq!(rate(&mut r, 3, 12), "25% of turns");
     }
 }

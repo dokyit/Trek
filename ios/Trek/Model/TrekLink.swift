@@ -27,7 +27,7 @@ extension AppModel {
         if let listed = listedThread(id) {
             openRequest = listed
         } else {
-            show("That thread isn't on this iPhone's list")
+            show("That thread isn't on this \(ThisDevice.noun)'s list")
         }
         return true
     }

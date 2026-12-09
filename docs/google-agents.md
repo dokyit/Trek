@@ -6,8 +6,8 @@ So when Gemini CLI or Antigravity is signed in with a **Google account**, it run
 **threads you drive yourself**. Trek refuses every other path. On a **Gemini API key** these
 limits don't apply.
 
-Picker and Settings line: *"Personal Google plans: use these yourself, in a thread. Google
-doesn't allow other agents, schedules or bots to drive them."*
+Picker and Settings line: *"Personal Google plans: for your own threads only, not bots or
+schedules."*
 
 Code: `crates/trek-core/src/google.rs` (`kind`, `sign_in`, `check`, `refusal`). Tests:
 `crates/trek-app/tests/google_agents.rs` and the tests in `google.rs`.

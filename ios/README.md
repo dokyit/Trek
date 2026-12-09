@@ -1,10 +1,14 @@
-# Trek for iPhone
+# Trek for iPhone and iPad
 
 The companion app for Trek on the Mac: see every thread and its status, read transcripts, answer
 approvals, questions and plans, steer or queue follow-ups, stop a turn and start new threads while
 the agents keep running on your Mac. Design and wire protocol: [`docs/MOBILE.md`](../docs/MOBILE.md).
 
 SwiftUI, iOS 26 (Liquid Glass), bundle id `dev.trek.TrekMobile`, no third-party dependencies.
+iPhone and iPad: in regular width (an iPad) one sidebar, as on the Mac, holds the threads with
+Basecamp, Notes, Search and Settings, and what's picked opens beside it; compact width (an iPhone,
+or a narrow iPad window) is the tabs, the list and a pushed screen. App Store readiness, review notes and metadata:
+[`docs/APP_STORE.md`](docs/APP_STORE.md).
 
 ## Build and run
 
@@ -29,6 +33,19 @@ The project uses a file-system-synchronized group: new files under `ios/Trek/` a
 target without touching `project.pbxproj` (and files under `ios/TrekTests/` are the unit tests':
 `xcodebuild … test` with the same destination). For a device build, set your team in Signing &
 Capabilities.
+
+### Version and build
+
+The app's version (`CFBundleShortVersionString`, what Settings › About and TestFlight show) is
+the newest Trek release the checkout contains, as `x.y.z`: `scripts/app-version.sh` works it out
+and the target's "Trek release version" phase stamps it, as `testflight.sh` does for the Live
+Activity. Cargo.toml keeps the last stable version while `main` moves on, and a beta's tag
+(`v0.4.79-beta.2`) sits on a release commit of its own whose parent is `main`'s head; so a tag
+counts when it or its parent is in `HEAD`'s history, and a pre-release's suffix is dropped (App
+Store Connect takes numbers only). A build of a beta's tag, or of `main` after it, is `0.4.79`; of
+`main` after a stable `0.4.78` with no beta since, `0.4.78`; never older than Cargo.toml's. The
+build (`CFBundleVersion`) is the number of commits, or for `testflight.sh` the date and time.
+`zsh scripts/tests/app-version.sh` tests each case.
 
 ## Trek Driver
 
@@ -55,6 +72,14 @@ xcodebuild test … -only-testing:TrekDriver/Drive` and reach it with curl, `car
 the Lock Screen and in the Dynamic Island, with Allow and Deny for an approval (`TurnActivities` keeps
 it up to date; `ios/TrekShared` is compiled into both). It has no push: while iOS has the app stopped
 the card can't change, and past its stale date it says when it last heard from the Mac.
+
+With several threads at work it's a row each, up to three (what needs you first, in ember), with
+its name, what it's at (the hiker's trail word where the Mac only says "Thinking"), its agent and
+its own clock, then "+N more". The compact island shows the count; the expanded one the rows under
+"5 threads · 1 needs you". The state stays under ActivityKit's 4 KB (`TurnActivityPick.fitted`).
+Debug builds: `-TrekActivitySample threads1|threads2|threads3|threads3ask|threads5` on the Lock
+Screen, and the same names for `-TrekActivityState` in the gallery (`-TrekGallery YES
+-TrekGalleryPage activity`).
 
 An extension needs an app id and a profile of its own, and a free Apple ID counts it as one of its
 three apps. So the `Trek` scheme doesn't depend on it: `scripts/embed-activity.sh` builds it and adds
@@ -102,6 +127,7 @@ its files, one ticked viewed; `t-limit`: Continue on Work; `t-worktree`: the Com
 approval's Always allow; `-TrekTab settings -TrekSheet rules`: the permission rules), `-TrekDemoRelease newer` (the update card),
 `-TrekDemoOffline demo-pc` (debug builds: that machine can't be reached, its banner over the threads),
 `-TrekDemoConnection identity|refused|connecting|local-network|offline` (debug builds: the demo Mac's own banner),
+`-TrekCanvas 1376x1032` (debug builds: an iPad laid out on its side, scaled to fit; the simulator can't be turned from a script), `-TrekNarrow YES` (debug builds: the window in compact width, as a narrow Split View), `-TrekSidebar hidden` (debug builds: an iPad's sidebar starts hidden),
 `-TrekDemoNoAnswer <thread id>` (debug builds, with `-TrekOpen` of the same thread: the demo Mac doesn't send that
 thread's transcript the first time it's asked, so after the 20 s a reply may take the thread says "Couldn't load
 this thread"; Try again gets it),
@@ -180,7 +206,9 @@ paths:
   keyboards. Collected data: the feedback form alone (message, optional email, versions), to
   PostHog. A new use of a required-reason API needs its reason there, checked against
   [Apple's list](https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api).
-  The TrekActivity extension uses none of those APIs and sends nothing, so it has no manifest.
+  The size of a file the user picked to send is read too (`3B52.1`). The TrekActivity extension
+  uses none of those APIs and sends nothing; its own manifest (`TrekActivity/PrivacyInfo.xcprivacy`)
+  says so, as App Store Connect expects of every bundle.
 - **Privacy policy:** Settings and the sheet link to <https://trekdesktop.com/privacy/>.
 - **Export compliance:** `ITSAppUsesNonExemptEncryption` is false in `Trek-Info.plist`: the app's
   only encryption is the system's (TLS, the Keychain); CryptoKit is used for SHA-256 hashes alone.
@@ -221,20 +249,36 @@ Trek/Views      Threads, Thread (transcript grouping, tool rows, request cards, 
 
 ## Not done yet
 
-QR scanning is wired (VisionKit) but only testable on a device. Push notifications, Live
-Activities, diff view and attachments are phase 2, as is enforcing the "Allow for session" step-up
+QR scanning is wired (VisionKit) but only testable on a device. Push notifications come from the
+Mac through the user's own iCloud in App Store builds (`TrekCloud/CloudNotes.swift`, the
+`TrekNotify` extension, `docs/APP_STORE.md` › "iCloud"), or through ntfy. Diff view and
+attachments are phase 2, as is enforcing the "Allow for session" step-up
 on the Mac (today the phone requires Face ID or the passcode before it sends it; the Mac takes the
 phone's word). Typed pairing pins only an 8-hex-character prefix of the fingerprint (see the
 limitation in `docs/MOBILE.md`); scanning pins the whole thing. See `docs/MOBILE.md`.
 
 ## On your iPhone
 
-- **Over USB, free Apple ID:** `ios/scripts/install-device.sh` builds with your Personal Team and
+- **TestFlight, the way to install:** Trek goes to your iPhone and iPad through TestFlight
+  internal testing. `ios/scripts/testflight.sh` uploads a build, and only from a commit that contains
+  origin/main with nothing uncommitted (it refuses otherwise, so a newer build never drops a merged
+  feature; `TREK_ALLOW_BEHIND_MAIN=1` overrides). Once Apple has processed it
+  (about 5 to 15 minutes), the TestFlight app installs it, updates it by itself, and nothing
+  lapses after 7 days. Set up once in App Store Connect: in the app's TestFlight tab, make an
+  internal group (for example "Trek team") with automatic distribution on and yourself in it, then
+  accept the invite in the TestFlight app. Internal builds need no Beta App Review and stay
+  installable for 90 days. Each new build arrives as TestFlight's own update.
+  A TestFlight build is a store build (`TREK_APP_STORE`, `Distribution.channel == .store`): it has
+  no "Trek <version> is available" prompt and doesn't ask the Mac to install it, and the Mac's
+  updater leaves it alone (below).
+- **Development builds, over USB or Wi-Fi:** for working on the app itself.
+  `ios/scripts/install-device.sh` builds with a Personal Team and
   installs on the plugged-in iPhone (or one on the same Wi-Fi, once Xcode has paired it). It runs
   for 7 days from when Xcode made its provisioning profile; installing again with the same profile
   doesn't extend that, so the script sets a profile with 2 days or less left aside first and Xcode
   makes a fresh one (`FRESH=1 ios/scripts/install-device.sh` does that whatever is left: the way
-  to renew the 7 days early; `LAUNCH=0` installs without opening Trek on the phone).
+  to renew the 7 days early; `LAUNCH=0` installs without opening Trek on the phone). It replaces a
+  TestFlight install. Reinstall from TestFlight to go back.
 - **Kept up to date by the Mac:** `ios/scripts/install-phone-update.sh` installs a LaunchAgent
   that runs `ios/scripts/phone-update.sh` every 30 minutes: when the iPhone is in reach and Trek on
   the Mac is newer than the app, or the signing has 2 days or less left, it builds the app at the
@@ -244,7 +288,11 @@ limitation in `docs/MOBILE.md`); scanning pins the whole thing. See `docs/MOBILE
   `install-phone-update.sh --uninstall`. The same run keeps the Mac's own Trek current while it's
   closed (`trek-mcp mac-update`, Trek's own updater: the release checked against the key Trek
   ships, then swapped into /Applications; while Trek is open it's left to Trek, which installs on
-  quit), so the iPhone follows a release even on a day Trek stayed closed.
+  quit), so the iPhone follows a release even on a day Trek stayed closed. When Trek on the iPhone
+  came from TestFlight or the App Store (devicectl reports `builtByDeveloper` false), it leaves the
+  iPhone alone: installing would put a 7-day development build over it. So with TestFlight, the
+  agent only keeps the Mac current. A file named `store` in its folder says the same for a phone
+  devicectl can't read.
 - **Update now:** when the Mac has a newer Trek (or has found a newer release), the iPhone shows
   "Trek <version> is available" with Update now and Later (Later hides it until the next launch or
   for a day). Update now asks the Mac to run the same build and install at once
@@ -258,11 +306,11 @@ limitation in `docs/MOBILE.md`); scanning pins the whole thing. See `docs/MOBILE
   usbmuxd as Finder's installs do, and `devicectl` is only the fallback (and still what reaches a
   phone paired over Wi-Fi only). `trek-mcp phone-device` also lists apps, copies files to and from
   the phone, and switches AssistiveTouch; Trek's iPhone tool uses the same path for agents.
-- **TestFlight (keeps a build 90 days, updates over the air):** needs the paid Apple Developer
-  Program on the Apple ID in Xcode. Once enrolled:
-  1. Xcode › Settings › Accounts: select your Apple ID so Xcode picks up the paid team.
-  2. App Store Connect › My Apps › + › New App: platform iOS, any free name (e.g. "Trek Agents"),
-     bundle id `dev.trek.TrekMobile` (register it when asked), SKU anything.
-  3. `ios/scripts/testflight.sh` archives, signs and uploads a build (numbered by date and time).
-  4. In App Store Connect › TestFlight, add yourself as an internal tester; install the TestFlight
-     app on the iPhone and accept the invite. Later builds arrive there.
+- **Uploading to TestFlight and the App Store:** `ios/scripts/testflight.sh`
+  archives the app with its Live Activity, signs it with the team's Apple Distribution certificate
+  and App Store profiles (`scripts/asc-profiles.mjs`), and uploads it with Trek's App Store Connect
+  API key (its defaults; `TEAM`, `TREK_ASC_KEY_ID`, `TREK_ASC_ISSUER_ID`, `TREK_ASC_KEY_PATH`
+  override them); `UPLOAD=0` signs an `.ipa` without uploading. The one-time steps on the web (agreements,
+  bundle ids, the app record, the key) are in [`docs/APP_STORE.md`](docs/APP_STORE.md).
+  `ios/scripts/appstore-screenshots.sh` captures the store screenshots (iPhone 6.9", iPad 13")
+  from the demo into `ios/screenshots/appstore/`.

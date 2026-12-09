@@ -2385,6 +2385,7 @@ impl Workspace {
             plan: prefs.plan,
             images: uploaded,
             files,
+            study: None,
         };
         if !left_out.is_empty() {
             cx.emit(WorkspaceEvent::Toast {

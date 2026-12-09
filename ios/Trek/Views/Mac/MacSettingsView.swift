@@ -17,7 +17,7 @@ struct MacSettingsView: View {
             if let s = link?.macSettings {
                 MacSettingsForm(s: s, link: link)
             } else {
-                MachineWaiting(link: link, asking: "Asking your Mac…")
+                MachineAsk(link: link, asking: "Asking your Mac…", ask: .settings) { model.loadSettings(on: link) }
             }
         }
         .scrollContentBackground(.hidden)
@@ -78,7 +78,7 @@ private struct MacSettingsForm: View {
         } header: {
             Text("Composer")
         } footer: {
-            Text("Steer slips your message in at the agent's next step. Queue holds it until the turn ends. For messages sent on the Mac; this iPhone has its own in Settings › Threads.")
+            Text("Steer slips your message in at the agent's next step. Queue holds it until the turn ends. For messages sent on the Mac; this \(ThisDevice.noun) has its own in Settings › Threads.")
                 .font(.ui(.footnote))
         }
 
@@ -183,7 +183,7 @@ private struct MacSettingsForm: View {
         } header: {
             Text("Appearance on the Mac")
         } footer: {
-            Text("This iPhone's own theme is under Appearance.")
+            Text("This \(ThisDevice.noun)'s own theme is under Appearance.")
                 .font(.ui(.footnote))
         }
     }
@@ -250,7 +250,7 @@ struct PhoneNotificationsSection: View {
             sections(s.push)
         } else {
             Section {
-                MachineWaiting(link: link, asking: "Asking your Mac…")
+                MachineAsk(link: link, asking: "Asking your Mac…", ask: .settings) { model.loadSettings(on: link) }
             } header: {
                 Text("Notifications")
             }
@@ -263,7 +263,7 @@ struct PhoneNotificationsSection: View {
             Toggle(isOn: Binding(get: { push.enabled }, set: { model.changeSettings(SettingsChange(push: $0), on: link) })) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Tell my phone when a thread needs me")
-                    Text("Also when one finishes or fails: on the Home Screen web remote once its Notifications are on, and through the ntfy app if you use it")
+                    Text("Also when one finishes or fails: here through your iCloud when your Mac uses the same Apple Account, on the Home Screen web remote once its Notifications are on, and through the ntfy app if you use it")
                         .font(.ui(.footnote))
                         .foregroundStyle(Trek.muted)
                 }

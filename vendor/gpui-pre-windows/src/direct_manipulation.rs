@@ -143,6 +143,8 @@ struct DirectManipulationEventHandler {
     last_y_offset: Cell<f32>,
     scroll_phase: Cell<TouchPhase>,
     pending_events: Rc<RefCell<Vec<PlatformInput>>>,
+    /// Trek: the cursor's position at the last read that worked.
+    last_position: Cell<Option<Point<Pixels>>>,
 }
 
 impl DirectManipulationEventHandler {
@@ -160,6 +162,7 @@ impl DirectManipulationEventHandler {
             last_y_offset: Cell::new(0.0),
             scroll_phase: Cell::new(TouchPhase::Started),
             pending_events,
+            last_position: Cell::new(None),
         }
     }
 
@@ -194,12 +197,16 @@ impl DirectManipulationEventHandler {
 
     fn mouse_position(&self) -> Point<Pixels> {
         let scale_factor = self.scale_factor.get();
-        unsafe {
-            let mut point: POINT = std::mem::zeroed();
-            let _ = GetCursorPos(&mut point);
-            let _ = ScreenToClient(self.window, &mut point);
-            logical_point(point.x as f32, point.y as f32, scale_factor)
-        }
+        // Trek: a failed read was the screen's top-left corner here; now it's the last position,
+        // and a failure other than another desktop having the input is logged.
+        let read = unsafe {
+            let mut point = POINT::default();
+            GetCursorPos(&mut point).map(|()| {
+                let _ = ScreenToClient(self.window, &mut point);
+                logical_point(point.x as f32, point.y as f32, scale_factor)
+            })
+        };
+        cursor_position_or_last(read, &self.last_position)
     }
 }
 

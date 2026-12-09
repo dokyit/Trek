@@ -82,7 +82,7 @@ struct AppearanceSection: View {
         }
 
         Section {
-            Toggle("Match iPhone", isOn: Binding(
+            Toggle("Match \(ThisDevice.noun)", isOn: Binding(
                 get: { size == .system },
                 set: { textSize = ($0 ? TextSizeChoice.system : .large).rawValue }))
                 .tint(Trek.done)

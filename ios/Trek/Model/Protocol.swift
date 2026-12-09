@@ -290,6 +290,11 @@ nonisolated struct ThreadSummary: Codable, Identifiable, Hashable {
     /// `needs` is an approval of its own: the request, to answer it from outside the thread (the
     /// Live Activity). Nil from older Macs, and for anything else it may need.
     var ask: RowAsk? = nil
+    /// `activity` in plain words for a glance ("Running the iOS tests"): never a command or a
+    /// folder. The Live Activity shows it. Nil from older Macs.
+    var step: String? = nil
+    /// How far through its plan a working thread is, when its agent keeps one.
+    var stepProgress: StepProgress? = nil
     /// Its last turn was cut off when Trek closed on the Mac, and that isn't dealt with yet
     /// (`resumeInterrupted`). Nil from older Macs.
     var cutShort: CutShort? = nil
@@ -302,6 +307,11 @@ nonisolated struct ThreadSummary: Codable, Identifiable, Hashable {
 }
 
 /// The approval behind a row's `needs`.
+nonisolated struct StepProgress: Codable, Hashable {
+    var done: Int
+    var total: Int
+}
+
 nonisolated struct RowAsk: Codable, Hashable {
     var requestId: String
     /// All of the command or file it asks about, so it can be judged before it's answered.
@@ -790,8 +800,11 @@ nonisolated enum ReplyTimeout {
             return nil
         case .subscribe, .transcriptBefore, .ping, .machineInfo, .usage, .basecamp, .notes, .note, .gitStatus, .gitDiff,
              .gitBranches, .commands, .settings, .backgroundOutput, .icon, .contextCard, .turnPreview, .subAgent,
-             .switchPreview, .rules, .ruleTest:
+             .switchPreview, .rules, .ruleTest, .bots, .connections, .connectionCatalog, .integrationIcon:
             return read
+        case .botCheck(let platform, _, _, _):
+            // Asking how a check stands only reads; checking a credential asks its platform.
+            return platform == nil ? read : action
         case .uploadPart, .media, .attachment, .noteAsset, .noteFile, .addNoteImage,
              .gitCommit, .gitPush, .gitSwitch, .worktreeMerge, .worktreeRemove, .turnAction, .newThread, .updatePhone:
             return slow
@@ -871,6 +884,14 @@ nonisolated enum ServerMessage {
     case rules(re: String?, RulesList)
     /// Which rule decides a call, and what happens at each level (`rule_test`).
     case ruleTest(re: String?, RuleTest)
+    /// The Mac's bots (`bots`, `bot_action`, `bot_add`, `bot_hire`).
+    case bots(re: String?, BotsList)
+    /// A bot's credential checked (`bot_check`).
+    case botCheck(re: String?, BotCheckReply)
+    /// The Mac's MCP servers (`connections`, `connection_action`).
+    case connections(re: String?, ConnectionsList)
+    /// Every listed server (`connection_catalog`).
+    case connectionCatalog(re: String?, ConnectionCatalog)
     case unknown(String)
 
     private struct Raw: Decodable {
@@ -972,6 +993,10 @@ nonisolated enum ServerMessage {
         case "switch_preview": return .switchPreview(re: r.re, try decoder.decode(SwitchPreview.self, from: data))
         case "rules": return .rules(re: r.re, try decoder.decode(RulesList.self, from: data))
         case "rule_test": return .ruleTest(re: r.re, try decoder.decode(RuleTest.self, from: data))
+        case "bots": return .bots(re: r.re, try decoder.decode(BotsList.self, from: data))
+        case "bot_check": return .botCheck(re: r.re, try decoder.decode(BotCheckReply.self, from: data))
+        case "connections": return .connections(re: r.re, try decoder.decode(ConnectionsList.self, from: data))
+        case "connection_catalog": return .connectionCatalog(re: r.re, try decoder.decode(ConnectionCatalog.self, from: data))
         default: return .unknown(r.type)
         }
     }
@@ -996,7 +1021,7 @@ nonisolated extension ServerMessage {
         nonisolated struct Head: Decodable { var re: String? }
         guard let re = (try? decoder.decode(Head.self, from: data))?.re else { return nil }
         return .error(re: re, code: .unreadable,
-                      message: "This iPhone couldn't read the answer. Update Trek on this iPhone and on your computer.")
+                      message: "This \(ThisDevice.noun) couldn't read the answer. Update Trek on this \(ThisDevice.noun) and on your computer.")
     }
 }
 
@@ -1036,7 +1061,7 @@ nonisolated enum ClientMessage {
     /// `files`: upload ids of what went up first (`uploadPart`, feature `uploads`).
     case send(threadId: String, text: String, mode: SendMode?, images: [ImageUpload], files: [String] = [])
     case newThread(projectId: String, agent: String, model: String?, text: String, worktree: Bool,
-                   effort: String?, access: Access?, plan: Bool, images: [ImageUpload], files: [String] = [])
+                   effort: String?, access: Access?, plan: Bool, images: [ImageUpload], files: [String] = [], study: String? = nil)
     case setPrefs(threadId: String, agent: String?, model: String?, effort: String?, access: Access?, plan: Bool?)
     case threadAction(threadId: String, action: ThreadAction)
     case answer(threadId: String, requestId: String, response: AnswerResponse)
@@ -1121,6 +1146,22 @@ nonisolated enum ClientMessage {
     case alwaysAllow(threadId: String, requestId: String, pattern: String)
     /// Mark one of the folder's changed files viewed, or not.
     case setViewed(GitTarget, path: String, viewed: Bool)
+    // Bots and Connections (IntegrationsProtocol.swift).
+    /// Every bot, and what Add offers.
+    case bots
+    case botAction(BotAction)
+    /// Check a credential (or, with `checkId` alone, how a check that waits stands).
+    case botCheck(platform: String?, secret: String?, endpoint: String?, checkId: String?)
+    /// Add the bots a check found, or one made by hand.
+    case botAdd(checkId: String, remoteIds: [String], name: String, model: String?, remoteId: String?)
+    case botHire(BotHire)
+    /// The Mac's MCP servers.
+    case connections
+    /// Every listed server to add.
+    case connectionCatalog
+    case connectionAction(ConnectionAction)
+    /// A listed server's logo, a bot's picture, one of Trek's characters (`icon`).
+    case integrationIcon(integration: String?, bot: String?, pal: Int?)
 
     static let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0"
     /// The build (the number of commits it was built from, `install-device.sh`).
@@ -1152,7 +1193,7 @@ nonisolated enum ClientMessage {
             if !images.isEmpty { o["images"] = images.map(\.json) }
             if !files.isEmpty { o["files"] = files }
         case .newThread(let projectId, let agent, let model, let text, let worktree, let effort, let access, let plan, let images,
-                        let files):
+                        let files, let study):
             o = ["type": "new_thread", "project_id": projectId, "agent": agent, "model": model ?? NSNull(),
                  "text": text, "worktree": worktree]
             if let effort { o["effort"] = effort }
@@ -1160,6 +1201,7 @@ nonisolated enum ClientMessage {
             if plan { o["plan"] = true }
             if !images.isEmpty { o["images"] = images.map(\.json) }
             if !files.isEmpty { o["files"] = files }
+            if let study { o["study"] = study }
         case .uploadPart(let uploadId, let name, let total, let offset, let data):
             o = ["type": "upload_part", "upload_id": uploadId, "name": name, "total": total, "offset": offset, "data": data]
         case .sideChat(let threadId, let text, let images):
@@ -1242,6 +1284,9 @@ nonisolated enum ClientMessage {
             o = transcriptParityJSON
         case .holdSwitch, .switchPreview, .rules, .ruleAction, .ruleTest, .alwaysAllow, .setViewed:
             o = barsJSON
+        case .bots, .botAction, .botCheck, .botAdd, .botHire, .connections, .connectionCatalog, .connectionAction,
+             .integrationIcon:
+            o = integrationsJSON
         }
         if let id { o["id"] = id }
         return o

@@ -1,6 +1,10 @@
 //! Notifications on your phone: when a thread needs you, finishes or fails (what the computer
-//! would alert for), Trek tells the phone, by two routes.
+//! would alert for), Trek tells the phone, by these routes.
 //!
+//! - **iCloud**, for Trek on iPhone on the same Apple Account (`crate::icloud`): a record in the
+//!   user's own private CloudKit database, which Apple's push service shows on the phone. No
+//!   server of Trek's, and the thread's names go end-to-end encrypted. ntfy, when it's set up,
+//!   gets each note too until iCloud has proven itself, then only what iCloud couldn't take.
 //! - **The web remote** (`site/remote`), added to the phone's home screen, asks its browser for
 //!   notifications, and the computer sends each one itself, through the browser's own push
 //!   service (Apple's, Google's, Mozilla's): standard Web Push, encrypted to the phone's key and
@@ -10,10 +14,9 @@
 //!   theirs, and tapping it opens the thread in Trek on iPhone (`trek://open?thread=…`). Anyone
 //!   who knows the topic can read what's sent to it, so the topic is a long random name.
 //!
-//! Apple's push service for the iPhone app itself needs a paid developer account and a server
-//! holding its key, so it isn't one of them. Either way a note says only the thread's title and
-//! what kind of news it is, and with names off not even that; what a thread asks for stays off
-//! the phone's notes: a command can hold a secret (`for_the_phone`).
+//! Either way a note says only the thread's title and what kind of news it is, and with names off
+//! not even that; what a thread asks for stays off the phone's notes: a command can hold a secret
+//! (`for_the_phone`).
 
 use crate::workspace::{Workspace, WorkspaceEvent};
 use gpui_kit::Context;
@@ -42,6 +45,13 @@ pub struct Note {
     pub tags: Vec<String>,
     /// 1–5; needs-you notes come in at 4 (high), the rest at 3.
     pub priority: u8,
+    /// What kind of news it is (`needs`, `approval`, `done`, `failed`, `paused`, `resumed`,
+    /// `handoff`, `test`), for iCloud's record.
+    #[serde(skip)]
+    pub kind: &'static str,
+    /// Its words with every name left out: what Apple's push service may read of an iCloud note.
+    #[serde(skip)]
+    pub plain: String,
 }
 
 /// The note's words for an alert the Mac raised: as the banner says it, unless the banner says what
@@ -54,21 +64,21 @@ fn for_the_phone(message: &str, title: &str) -> String {
     }
 }
 
-/// What a note says with names left out (`Mobile::push_names` off): which kind of news it is,
-/// and nothing of what the thread or its project is called or asked for.
-fn unnamed(message: &str, needs: bool, failed: bool) -> &'static str {
+/// Which kind of news a note is, and what it says with names left out (`Mobile::push_names`
+/// off): nothing of what the thread or its project is called or asked for.
+fn unnamed(message: &str, needs: bool, failed: bool) -> (&'static str, &'static str) {
     if message.starts_with("Needs your approval") {
-        "A thread needs your approval"
+        ("approval", "A thread needs your approval")
     } else if needs {
-        "A thread needs you"
+        ("needs", "A thread needs you")
     } else if failed {
-        "A thread failed"
+        ("failed", "A thread failed")
     } else if message.starts_with("Paused") || message.starts_with("Usage limit") {
-        "A thread is paused at its usage limit"
+        ("paused", "A thread is paused at its usage limit")
     } else if message.starts_with("Resumed") {
-        "A thread resumed"
+        ("resumed", "A thread resumed")
     } else {
-        "A thread finished"
+        ("done", "A thread finished")
     }
 }
 
@@ -87,6 +97,7 @@ pub fn note_for(
     // failed · …" when it fails.
     let needs = message.starts_with("Needs") || message.ends_with("waiting on your answer");
     let failed = message.starts_with("Failed") || message.starts_with("Thread failed");
+    let (kind, plain) = unnamed(message, needs, failed);
     let tags = if needs {
         vec!["raised_hand".into()]
     } else if failed {
@@ -103,11 +114,13 @@ pub fn note_for(
         message: if names {
             message.to_string()
         } else {
-            unnamed(message, needs, failed).to_string()
+            plain.to_string()
         },
         click: thread.map(|t| format!("trek://open?thread={t}&host={host}")),
         tags,
         priority: if needs { 4 } else { 3 },
+        kind,
+        plain: plain.to_string(),
     }
 }
 
@@ -131,6 +144,8 @@ pub fn phone_handoff_note(
         click: Some(format!("trek://open?thread={id}&host={}", host.id)),
         tags: vec!["iphone".into()],
         priority: 4,
+        kind: "handoff",
+        plain: "A thread is ready to pick up".into(),
     }
 }
 
@@ -363,6 +378,46 @@ pub fn send_web_push(
     })
 }
 
+/// Send `cloud` through iCloud, with ntfy beside it (`ntfy`, when it has a topic) until iCloud
+/// has proven itself, and after that ntfy only when iCloud couldn't take the note. Sent when
+/// either route took it.
+fn through_icloud(
+    cloud: crate::icloud::CloudNote,
+    mut ntfy: Option<(String, Note)>,
+    tries: usize,
+) -> tokio::task::JoinHandle<Result<(), String>> {
+    trek_core::runtime().spawn(async move {
+        let beside = if crate::icloud::proven() {
+            None
+        } else {
+            ntfy.take()
+                .map(|(server, note)| publish(&server, note, tries))
+        };
+        let mut result = match crate::icloud::send(cloud, tries).await {
+            Ok(()) => Ok(()),
+            Err(e) => match ntfy {
+                Some((server, note)) => {
+                    tracing::info!("phone notification: {e}; sent through ntfy instead");
+                    publish(&server, note, tries)
+                        .await
+                        .map_err(|j| j.to_string())
+                        .and_then(|r| r)
+                }
+                None => Err(e),
+            },
+        };
+        if let Some(job) = beside {
+            let other = job.await.map_err(|j| j.to_string()).and_then(|r| r);
+            if result.is_err() {
+                result = other;
+            } else if let Err(e) = other {
+                tracing::warn!("phone notification: {e}");
+            }
+        }
+        result
+    })
+}
+
 /// Which phones' browsers get a note: each device that asked for notifications (`web_push`).
 fn web_targets(remote: Option<&crate::remote::Remote>) -> Vec<(String, webpush::PushSubscription)> {
     remote.map_or_else(Vec::new, |r| r.handle.push_targets())
@@ -377,12 +432,15 @@ impl Workspace {
             .collect()
     }
 
-    /// Send `note` by every route there is: each phone's browser that asked, and ntfy when it has
-    /// a topic. One job per route, each with its result.
+    /// Send `note` by every route there is: each phone's browser that asked, iCloud when a phone
+    /// listens there, and ntfy when it has a topic (beside iCloud until iCloud has proven itself,
+    /// then only when iCloud couldn't take it). One job per route, each with its result.
+    /// `names`: iCloud's record may carry the thread's names, sealed.
     fn note_jobs(
         &self,
         note: Note,
         thread: Option<&str>,
+        names: bool,
         tries: usize,
     ) -> Vec<tokio::task::JoinHandle<Result<(), String>>> {
         let m = &self.settings.mobile;
@@ -401,8 +459,12 @@ impl Workspace {
                 ));
             }
         }
-        if !m.push_topic.is_empty() {
-            jobs.push(publish(&m.push_server, note, tries));
+        let ntfy = (!m.push_topic.is_empty()).then(|| (m.push_server.clone(), note.clone()));
+        if crate::icloud::ready() {
+            let cloud = crate::icloud::CloudNote::of(&note, thread, &host, names);
+            jobs.push(through_icloud(cloud, ntfy, tries));
+        } else if let Some((server, note)) = ntfy {
+            jobs.push(publish(&server, note, tries));
         }
         jobs
     }
@@ -441,9 +503,15 @@ impl Workspace {
         .detach();
     }
 
-    /// Whether any route reaches a phone: ntfy has a topic, or a phone's browser asked.
+    /// Whether any route reaches a phone: ntfy has a topic, a phone listens through iCloud, or a
+    /// phone's browser asked.
     fn has_phone_route(&self) -> bool {
-        !self.settings.mobile.push_topic.is_empty() || !self.web_push_devices().is_empty()
+        if self.settings.mobile.push {
+            crate::icloud::start();
+        }
+        !self.settings.mobile.push_topic.is_empty()
+            || crate::icloud::ready()
+            || !self.web_push_devices().is_empty()
     }
 
     /// An alert the computer raised: to the phone too, when phone notifications are on (and
@@ -478,7 +546,7 @@ impl Workspace {
             m.push_names,
             &crate::remote::host_info().id,
         );
-        for job in self.note_jobs(note, Some(thread), 1 + RETRIES.len()) {
+        for job in self.note_jobs(note, Some(thread), m.push_names, 1 + RETRIES.len()) {
             trek_core::runtime().spawn(async move {
                 if let Ok(Err(e)) = job.await {
                     tracing::warn!("phone notification: {e}");
@@ -528,7 +596,7 @@ impl Workspace {
             m.push_names,
             &crate::remote::host_info(),
         );
-        let jobs = self.note_jobs(note, Some(id), 1);
+        let jobs = self.note_jobs(note, Some(id), m.push_names, 1);
         Self::toast_when_sent(
             jobs,
             "Sent to your phone. Tap the notification to open the thread there.",
@@ -541,6 +609,9 @@ impl Workspace {
     /// and through ntfy once that's set up (`set_ntfy`).
     pub fn set_push(&mut self, on: bool, cx: &mut Context<Self>) {
         self.settings.mobile.push = on;
+        if on {
+            crate::icloud::start();
+        }
         self.save_settings(cx);
     }
 
@@ -565,16 +636,28 @@ impl Workspace {
             &crate::remote::host_info().id,
         );
         note.title = "Trek is connected".into();
+        note.kind = "test";
+        note.plain = "Trek is connected".into();
         // Plain: the status emoji (done, needs you) carry meaning; this one would only decorate.
         note.tags = vec![];
-        // Once: the user is waiting to hear how it went.
-        let jobs = self.note_jobs(note, None, 1);
-        Self::toast_when_sent(
-            jobs,
-            "Sent. It should be on your phone in a moment.",
-            "Couldn't send it",
-            cx,
-        );
+        // Ask iCloud first: a phone may have turned it on since the last look.
+        cx.spawn(async move |this, cx| {
+            if !cfg!(any(test, feature = "test-support")) {
+                let _ = trek_core::runtime().spawn(crate::icloud::refresh()).await;
+            }
+            let _ = this.update(cx, |ws, cx| {
+                // Once: the user is waiting to hear how it went.
+                let jobs = ws.note_jobs(note, None, true, 1);
+                Self::toast_when_sent(
+                    jobs,
+                    "Sent. It should be on your phone in a moment.",
+                    "Couldn't send it",
+                    cx,
+                );
+                cx.notify();
+            });
+        })
+        .detach();
     }
 }
 
@@ -800,6 +883,44 @@ mod tests {
                 .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'),
             "{a}"
         );
+    }
+
+    #[test]
+    fn each_note_knows_its_kind_and_its_unnamed_words_whatever_names_says() {
+        for (message, kind, plain) in [
+            (
+                "Needs your approval: Run it",
+                "approval",
+                "A thread needs your approval",
+            ),
+            ("Needs you: Pick one", "needs", "A thread needs you"),
+            ("Failed: Build", "failed", "A thread failed"),
+            (
+                "Paused until 2:10 AM: Build",
+                "paused",
+                "A thread is paused at its usage limit",
+            ),
+            ("Resumed: Build", "resumed", "A thread resumed"),
+            ("Finished: Build", "done", "A thread finished"),
+        ] {
+            for names in [true, false] {
+                let n = note_for("t", message, Some("t1"), Some("api"), names, "m1");
+                assert_eq!((n.kind, n.plain.as_str()), (kind, plain), "{message}");
+            }
+        }
+        let host = trek_remote::HostInfo {
+            id: "m1".into(),
+            name: "Studio".into(),
+            version: "0".into(),
+        };
+        let n = phone_handoff_note("t", "Fix it", "t1", true, &host);
+        assert_eq!(
+            (n.kind, n.plain.as_str()),
+            ("handoff", "A thread is ready to pick up")
+        );
+        // Neither goes to ntfy: its JSON is as before.
+        let json = serde_json::to_value(&n).unwrap();
+        assert!(json.get("kind").is_none() && json.get("plain").is_none());
     }
 
     #[test]

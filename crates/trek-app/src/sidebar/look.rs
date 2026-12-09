@@ -389,10 +389,7 @@ pub fn empty_note(id: &'static str, title: &str, body: &str, cx: &App) -> impl I
 /// A Study session's title without its kind ("Learn · Transformers" is "Transformers", Learn),
 /// when it starts with one; else the title as it is, and no kind.
 pub fn study_title(title: &str) -> (&str, Option<&'static str>) {
-    for kind in [
-        trek_core::study::Kind::Learn,
-        trek_core::study::Kind::Practice,
-    ] {
+    for kind in trek_core::study::Kind::ALL {
         let label = kind.label();
         if let Some(rest) = title
             .strip_prefix(label)
@@ -407,7 +404,8 @@ pub fn study_title(title: &str) -> (&str, Option<&'static str>) {
 
 /// Whether `t` is a Study session: it works in the study folder (`workspace::study`).
 pub fn is_study(t: &trek_core::store::Thread, study_dir: &std::path::Path) -> bool {
-    t.project_id.is_none() && t.cwd.as_deref() == Some(study_dir)
+    // Any learner's folder: the first learner's is the root, the others' are inside it.
+    t.project_id.is_none() && t.cwd.as_deref().is_some_and(|c| c.starts_with(study_dir))
 }
 
 /// What a paired phone's row says in the right-hand column: connected now, else how long ago it

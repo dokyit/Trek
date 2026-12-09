@@ -18,6 +18,8 @@ final class HostLink: Identifiable, Equatable {
     var name: String { host?.name ?? paired.hostName }
     /// What it runs on, as it said.
     var kind: MachineKind { MachineKind(platform: paired.platform) }
+    /// This iPhone itself (`PhoneHost`), not a paired machine.
+    var isPhone: Bool { backend is PhoneHost }
 
     var host: HostInfo?
     var connection: ConnectionState = .idle {
@@ -61,6 +63,11 @@ final class HostLink: Identifiable, Equatable {
     @ObservationIgnored var notesAsked = false
     @ObservationIgnored var notesSaving: Set<String> = []
     @ObservationIgnored var notesToSave: [String: String] = [:]
+    /// What an editor closed with, until a save of it is in: an editor opened again meanwhile (an
+    /// iPad window crossing between its layouts makes a new one) shows it, not the older body.
+    @ObservationIgnored var notesLeft: [String: String] = [:]
+    /// Notes deleted here: nothing saves them again, and an editor open on one closes.
+    var notesDeleted: Set<String> = []
     var macSettings: MacSettings?
 
     // MARK: Requests and replies (request ids are per connection)
@@ -95,10 +102,40 @@ final class HostLink: Identifiable, Equatable {
         return models.first { $0.id == id }?.efforts ?? []
     }
 
+    /// Why the last ask of each page-filling kind (`Ask`) failed, while it stands: the page shows
+    /// it with Try again in place of a spinner that would turn for ever. Cleared as it's asked again.
+    var unanswered: [Ask: String] = [:]
+
+    /// What a page waits for with a spinner until the machine answers.
+    enum Ask: Hashable {
+        case settings, rules, usage, basecamp, bots, connections, catalog
+
+        init?(_ message: ClientMessage) {
+            switch message {
+            case .settings: self = .settings
+            case .rules: self = .rules
+            case .bots: self = .bots
+            case .connections: self = .connections
+            case .connectionCatalog: self = .catalog
+            case .usage: self = .usage
+            case .basecamp: self = .basecamp
+            default: return nil
+            }
+        }
+    }
+
     @discardableResult
     func request(_ message: ClientMessage, then: ((ServerMessage) -> Void)? = nil) -> String {
         let id = "\(nextRequest)"
         nextRequest += 1
+        var then = then
+        if let ask = Ask(message), let inner = then {
+            if unanswered[ask] != nil { unanswered[ask] = nil }
+            then = { [weak self] reply in
+                if case .error(_, _, let text) = reply { self?.unanswered[ask] = text }
+                inner(reply)
+            }
+        }
         if let then { replies[id] = then }
         guard backend.send(message, id: id) else {
             // Not connected yet, though it's coming back (the app just came to the front, a
@@ -165,6 +202,8 @@ final class HostLink: Identifiable, Equatable {
         switch message {
         case .subscribe, .unsubscribe, .pair, .hello: false
         case .send, .sendConsult, .newThread, .sideChat: false
+        // What the user typed for a key isn't kept waiting: it goes now or not at all.
+        case let m where m.carriesSecret: false
         default: true
         }
     }

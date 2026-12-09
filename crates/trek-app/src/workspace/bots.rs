@@ -13,6 +13,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
+pub use trek_core::bots::mausbot::SignIn as MausBotSignIn;
 use trek_core::bots::{
     self, Account, Author, Avatar, Bot, Config, Control, Credential, Log, Message, Platform,
     Status, TrekBot, Turn, http::Http,
@@ -65,6 +66,8 @@ pub struct BotsState {
     pub errors: HashMap<String, String>,
     /// External bots their platform says are at work (a Manus agent running).
     pub working: HashSet<String>,
+    /// What a send that failed said, by bot: the page puts it back in the composer.
+    pub unsent: HashMap<String, String>,
     /// Conversations already alerted, by their newest message's time.
     pub(super) alerted: HashMap<(String, String), i64>,
     /// Waits to read each bot again after a rate limit, until ms.
@@ -86,6 +89,9 @@ pub struct BotsState {
     transcripts: std::cell::RefCell<HashMap<String, (i64, Arc<Vec<Item>>)>>,
     /// Chat apps as a way in to a Trek bot (`super::bot_gateway`).
     pub gateway: super::bot_gateway::GatewayState,
+    /// Bots whose credential wasn't in the keychain when they were read (or given since): they
+    /// need it again before Trek can reach them.
+    pub missing_keys: HashSet<String>,
 }
 
 impl BotsState {
@@ -106,6 +112,9 @@ pub struct NewTrekBot {
     pub schedule: Option<bots::Schedule>,
     pub routine: String,
     pub avatar: Option<Avatar>,
+    /// The folder it works in (none: a folder of its own for each conversation). The study
+    /// folder makes its conversations study sessions (a Study partner, `bots::partner`).
+    pub project: Option<PathBuf>,
 }
 
 impl Workspace {
@@ -127,9 +136,12 @@ impl Workspace {
                     .logs
                     .insert(b.id.clone(), bots::store::load_log(&b.id));
                 // Its credential joins what's scrubbed before it's ever used, and so does where
-                // it answers.
-                if b.platform != Platform::Trek {
-                    let _ = bots::read_secret(&b.id);
+                // it answers (below).
+                if b.platform != Platform::Trek
+                    && bots::read_secret(&b.id).is_none()
+                    && b.platform != Platform::Custom
+                {
+                    self.bots.missing_keys.insert(b.id.clone());
                 }
                 if b.replies.is_some() {
                     let _ = bots::read_reply_route(&b.id);
@@ -416,6 +428,33 @@ impl Workspace {
         cx.background_spawn(fut)
     }
 
+    /// Find MausBot on this computer and ask it to let Trek in (chat only): MausBot shows the
+    /// code this returns beside Allow.
+    pub fn mausbot_sign_in(&self, cx: &mut Context<Self>) -> Task<bots::Result<MausBotSignIn>> {
+        let t = self.bots_transport(Platform::MausBot);
+        cx.background_spawn(async move {
+            let base = bots::mausbot::find(t.clone()).await?;
+            bots::mausbot::sign_in(t, base, "Trek".into()).await
+        })
+    }
+
+    /// The session's token once the person pressed Allow in MausBot; `None` while it waits.
+    pub fn mausbot_signed_in(
+        &self,
+        sign_in: MausBotSignIn,
+        cx: &mut Context<Self>,
+    ) -> Task<bots::Result<Option<String>>> {
+        let t = self.bots_transport(Platform::MausBot);
+        let task = bots::mausbot::signed_in(t, sign_in);
+        cx.background_spawn(async move {
+            let token = task.await?;
+            if let Some(token) = &token {
+                trek_core::session_secrets::remember("BOT_CREDENTIAL", token);
+            }
+            Ok(token)
+        })
+    }
+
     /// Add a bot from `platform` with its credential (kept in the keychain only), as `remote`
     /// (one the account listed) or, where there's nothing to import, as a new one named `name`.
     pub fn bot_add(
@@ -436,6 +475,30 @@ impl Workspace {
             .unwrap_or_else(|| name.trim().to_string());
         if name.is_empty() {
             anyhow::bail!("Give the bot a name.");
+        }
+        // MausBot connected again (it ended Trek's sign-in): the bots already here take the new
+        // session, and keep their chats.
+        if platform == Platform::MausBot
+            && let Some(r) = &remote
+            && let Some(id) = self
+                .bots
+                .bots
+                .iter()
+                .find(|b| b.platform == platform && b.remote_id.as_deref() == Some(r.id.as_str()))
+                .map(|b| b.id.clone())
+        {
+            bots::save_secret(&id, secret.trim())?;
+            if let Some(b) = self.bot_mut(&id) {
+                b.endpoint = endpoint.clone();
+                b.conversation = r.conversation.clone().or(b.conversation.take());
+            }
+            self.bots_save();
+            self.bots.errors.remove(&id);
+            self.bot_note(&id, "Connected again", false);
+            self.bots.selected = Some(id.clone());
+            self.bot_poll(&id, cx);
+            cx.notify();
+            return Ok(id);
         }
         let mut bot = Bot::new(platform, &name);
         bot.endpoint = endpoint
@@ -508,7 +571,11 @@ impl Workspace {
         if new.name.trim().is_empty() {
             anyhow::bail!("Give the bot a name.");
         }
-        if let Some(why) = new.agent.as_ref().and_then(|a| Self::bot_refusal(a, None)) {
+        if let Some(why) = new
+            .agent
+            .as_ref()
+            .and_then(|a| Self::bot_refusal(a, new.project.as_deref()))
+        {
             anyhow::bail!(why);
         }
         let mut bot = Bot::new(Platform::Trek, &new.name);
@@ -521,6 +588,7 @@ impl Workspace {
             effort: new.effort.map(|e| e.as_str().to_string()),
             schedule: new.schedule,
             routine: new.routine.trim().to_string(),
+            project: new.project,
             ..Default::default()
         });
         bot.detail = bot
@@ -538,6 +606,34 @@ impl Workspace {
         Ok(id)
     }
 
+    /// Give bot `id` its credential again (kept in the keychain only), and read it.
+    pub fn bot_set_key(
+        &mut self,
+        id: &str,
+        secret: &str,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<()> {
+        let Some(bot) = self.bot(id) else {
+            anyhow::bail!("That bot isn't here any more.");
+        };
+        if bot.platform == Platform::Trek {
+            anyhow::bail!("Trek's own bots need no credential.");
+        }
+        if secret.trim().is_empty() && bot.platform != Platform::Custom {
+            anyhow::bail!("Paste its key first.");
+        }
+        let incoming = bot.platform.capabilities().incoming.yes();
+        bots::save_secret(id, secret.trim())?;
+        self.bots.missing_keys.remove(id);
+        self.bots.errors.remove(id);
+        self.bot_note(id, "Credential given again", false);
+        if incoming {
+            self.bot_poll(id, cx);
+        }
+        cx.notify();
+        Ok(())
+    }
+
     /// Forget a bot, its log and its credential. Trek bots' threads stay, as any thread.
     pub fn bot_remove(&mut self, id: &str, cx: &mut Context<Self>) {
         let _ = bots::store::remove(&mut self.bots.bots, id);
@@ -551,6 +647,7 @@ impl Workspace {
         self.bots.working.remove(id);
         self.bots.held.remove(id);
         self.bots.relay_read.remove(id);
+        self.bots.missing_keys.remove(id);
         if self.bots.selected.as_deref() == Some(id) {
             self.bots.selected = self.bots.bots.first().map(|b| b.id.clone());
         }
@@ -612,17 +709,22 @@ impl Workspace {
             cx.notify();
             return;
         }
+        // What's typed goes back in the composer if it doesn't go.
+        let said = text.clone();
         if bot.paused {
+            self.bots.unsent.insert(id.to_string(), said);
             self.bot_failed(id, "This bot is paused: resume it to send.".into(), cx);
             return;
         }
         let Some(credential) = self.credential(&bot) else {
-            self.bot_failed(
-                id,
+            self.bots.unsent.insert(id.to_string(), said);
+            let why = if bot.platform == Platform::MausBot {
+                // Connecting again keeps the bot and its chat.
+                "Trek's MausBot sign-in isn't in the keychain any more. Connect MausBot again (New bot › Connect)."
+            } else {
                 "Its credential isn't in the keychain any more: remove the bot and add it again."
-                    .into(),
-                cx,
-            );
+            };
+            self.bot_failed(id, why.into(), cx);
             return;
         };
         let Some(p) = self.provider(bot.platform) else {
@@ -664,7 +766,10 @@ impl Workspace {
                             ws.bot_poll(&id, cx);
                         }
                     }
-                    Err(e) => ws.bot_failed(&id, e.to_string(), cx),
+                    Err(e) => {
+                        ws.bots.unsent.insert(id.clone(), said);
+                        ws.bot_failed(&id, e.to_string(), cx)
+                    }
                 }
                 cx.notify();
             });
@@ -859,14 +964,23 @@ impl Workspace {
         };
         let first = trek.first_message_remembering(&bot.name, &memory, ask);
         let title = format!("{}: {}", bot.name, trek_core::import_title(ask));
-        let made = self.make_thread(
-            trek.project.clone(),
-            prefs,
-            &first,
-            false,
-            move |t| t.title = title,
-            cx,
-        );
+        // In the study folder (a Study partner), it's a study session: in no project, as
+        // Study's own are (`study_partner::start_thread`).
+        let study = trek
+            .project
+            .as_deref()
+            .is_some_and(crate::study_partner::is_study_folder);
+        let made = match study {
+            true => crate::study_partner::start_thread(self, prefs, &first, title, ask, cx),
+            false => self.make_thread(
+                trek.project.clone(),
+                prefs,
+                &first,
+                false,
+                move |t| t.title = title,
+                cx,
+            ),
+        };
         let thread = match made {
             Ok(t) => t,
             Err(e) => {
@@ -1225,12 +1339,16 @@ impl Workspace {
                         if bot.platform == Platform::GrokBot {
                             ws.bot_take_replies(&id, &mut poll);
                         }
-                        if bot.platform == Platform::Manus {
-                            match poll.cursor.as_deref() {
-                                Some("running") => ws.bots.working.insert(id.clone()),
-                                _ => ws.bots.working.remove(&id),
-                            };
-                        } else if poll.cursor != bot.cursor
+                        match poll.working {
+                            Some(true) => {
+                                ws.bots.working.insert(id.clone());
+                            }
+                            Some(false) => {
+                                ws.bots.working.remove(&id);
+                            }
+                            None => {}
+                        }
+                        if poll.cursor != bot.cursor
                             && let Some(b) = ws.bot_mut(&id)
                         {
                             b.cursor = poll.cursor.clone();
@@ -1243,6 +1361,18 @@ impl Workspace {
                             if bot.platform == Platform::GrokBot {
                                 ws.bot_alert_answered(&id, cx);
                             }
+                        }
+                        // At work on a platform that's cheap to ask (MausBot, on this computer):
+                        // read again soon, so its answer shows as it lands.
+                        if let Some(ms) = poll.again_in {
+                            let id = id.clone();
+                            cx.spawn(async move |this, cx| {
+                                cx.background_executor()
+                                    .timer(Duration::from_millis(ms))
+                                    .await;
+                                let _ = this.update(cx, |ws, cx| ws.bot_poll(&id, cx));
+                            })
+                            .detach();
                         }
                     }
                     Err(bots::Error::Limited(s)) => {

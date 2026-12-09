@@ -193,7 +193,7 @@ pub fn strip(workspace: &Entity<Workspace>, glass: bool, cx: &App) -> Option<Any
     let theme = cx.theme().clone();
     let needs = ws.waiting_on_sub_agents();
     let sub_needs: Vec<bool> = tabs.iter().map(|t| needs.contains(&t.id)).collect();
-    let study = trek_core::study::dir();
+    let study = trek_core::study::root();
     let items: Vec<(String, SharedString, Kind, RunState, bool, bool)> = tabs
         .iter()
         .zip(sub_needs)

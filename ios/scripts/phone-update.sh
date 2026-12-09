@@ -192,6 +192,25 @@ if [[ -z "$PHONE" ]]; then
 fi
 PHONE_VERSION=${PHONE%% *}
 PHONE_BUILD=${PHONE##* }
+
+# Trek from TestFlight or the App Store updates itself there and never lapses: installing a build
+# from here would put a 7-day development build over it. devicectl says which kind it is
+# (`builtByDeveloper` is false for TestFlight's and the App Store's); the file "store" in the
+# updater's folder says so too, for a phone devicectl can't read.
+[[ -f "$TMP/apps.json" ]] || xcrun devicectl device info apps --device "$UDID" --bundle-id "$BUNDLE" \
+  --json-output "$TMP/apps.json" >/dev/null 2>&1
+BUILT_HERE=$(/usr/bin/python3 -I -c 'import json,sys
+try:
+    a = json.load(open(sys.argv[1]))["result"]["apps"]
+    print("no" if a and a[0].get("builtByDeveloper") is False else "")
+except Exception:
+    print("")' "$TMP/apps.json" 2>/dev/null)
+if [[ "$BUILT_HERE" == no || -f "$STATE/store" ]]; then
+  (( ASKED )) && fail "Trek on your iPhone comes from TestFlight: update it in the TestFlight app" \
+    "asked, but $PHONE_NAME has Trek $PHONE_VERSION ($PHONE_BUILD) from TestFlight or the App Store"
+  log "$PHONE_NAME has Trek $PHONE_VERSION ($PHONE_BUILD) from TestFlight or the App Store: it updates itself"
+  exit 0
+fi
 MAC_VERSION=$(defaults read "$MAC_APP/Contents/Info.plist" CFBundleShortVersionString 2>/dev/null)
 [[ -z "$MAC_VERSION" ]] && MAC_VERSION=$PHONE_VERSION
 
