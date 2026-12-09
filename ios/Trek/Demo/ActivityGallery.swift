@@ -6,7 +6,8 @@ import SwiftUI
 /// Dynamic Island's compact, minimal and expanded shapes, for screenshots and design review. A
 /// simulator doesn't draw a Live Activity in its island, and a screenshot leaves the island out.
 struct ActivityGallery: View {
-    static let names = ["working", "steps", "asking", "ask", "background", "done", "failed", "stale"]
+    static let names = ["working", "steps", "asking", "ask", "background", "done", "failed", "stale",
+                        "threads1", "threads2", "threads3", "threads3ask", "threads5"]
 
     var body: some View {
         let only = UserDefaults.standard.string(forKey: "TrekActivityState")
@@ -63,10 +64,14 @@ struct ActivityGallery: View {
     /// The expanded island: leading, center and trailing at the top, the bottom under them.
     private func expanded(_ s: TurnState, stale: Bool) -> some View {
         VStack(spacing: 4) {
-            HStack(alignment: .top, spacing: 8) {
-                ActivityRing(state: s, stale: stale, size: 40).padding(.leading, 4).padding(.top, 4)
-                ActivityQuietLine(state: s, stale: stale).padding(.top, 6)
-                ActivityElapsed(state: s, stale: stale).font(.caption.weight(.medium)).padding(.trailing, 4).padding(.top, 6)
+            if s.isList {
+                ActivityTally(state: s, stale: stale).padding(.bottom, 6)
+            } else {
+                HStack(alignment: .top, spacing: 8) {
+                    ActivityRing(state: s, stale: stale, size: 40).padding(.leading, 4).padding(.top, 4)
+                    ActivityQuietLine(state: s, stale: stale).padding(.top, 6)
+                    ActivityElapsed(state: s, stale: stale).font(.caption.weight(.medium)).padding(.trailing, 4).padding(.top, 6)
+                }
             }
             ActivityExpandedBottom(state: s, stale: stale)
         }

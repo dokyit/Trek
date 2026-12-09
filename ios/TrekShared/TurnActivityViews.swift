@@ -69,12 +69,176 @@ extension TurnActivityAttributes.ContentState {
     }
 }
 
+extension TurnActivityAttributes.ContentState.Row {
+    /// Ember for what needs you, blue for what works (fainter in the background), grey once stale.
+    func tint(stale: Bool) -> Color {
+        if stale { return ActivityInk.muted }
+        switch kind {
+        case .asking: return ActivityInk.ember
+        case .waiting: return ActivityInk.working.opacity(0.7)
+        default: return ActivityInk.working
+        }
+    }
+
+    /// Its state in a word or two, for VoiceOver.
+    var word: String {
+        switch kind {
+        case .asking: return "Needs you"
+        case .waiting: return "In the background"
+        default: return "Working"
+        }
+    }
+}
+
+extension TurnActivityAttributes.ContentState {
+    /// How many wait on the user among the rows and the rest.
+    var askingCount: Int { max(waitingOnYou, shownRows.count { $0.kind == .asking }) }
+
+    /// "3 threads · 1 needs you": the whole of it, for the island and VoiceOver.
+    var tally: String {
+        let n = threadCount
+        let threads = "\(n) \(n == 1 ? "thread" : "threads")"
+        let asking = askingCount
+        return asking > 0 ? "\(threads) · \(asking) \(asking == 1 ? "needs" : "need") you" : threads
+    }
+}
+
+/// Several threads at once: a row each, what needs you first in ember, then "+N more". Allow and
+/// Deny for the first when it can be answered here, which takes the room of one row.
+struct ActivityList: View {
+    var state: TurnState
+    var stale: Bool
+    var mostRows: Int
+    var links = false
+    /// "+N more" under the rows: the island says how many beside its camera instead.
+    var footer = true
+
+    var body: some View {
+        let answerable = !stale && state.kind == .asking && state.warning == nil && state.requestID != nil
+        let rows = Array(state.shownRows.prefix(answerable ? mostRows - 1 : mostRows))
+        let more = state.threadCount - rows.count
+        VStack(alignment: .leading, spacing: 9) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { i, row in
+                if links, let link = row.link {
+                    Link(destination: link) { ActivityRow(row: row, stale: stale) }
+                } else {
+                    ActivityRow(row: row, stale: stale)
+                }
+                if i == 0, answerable { ActivityAnswer(state: state) }
+            }
+            if footer, more > 0 || stale {
+                HStack(spacing: 6) {
+                    if stale {
+                        Text("Last heard \(state.heard.formatted(date: .omitted, time: .shortened)). Open Trek for the latest.")
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                    if more > 0 { Text("+\(more) more").fontWeight(.medium) }
+                }
+                .font(.caption)
+                .foregroundStyle(ActivityInk.muted)
+                .padding(.leading, 30)
+            }
+        }
+    }
+}
+
+/// One thread of several: its ring, its name and how long it's run, then what it's at (in its
+/// state's colour) and its agent.
+struct ActivityRow: View {
+    var row: TurnState.Row
+    var stale: Bool
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            ActivityRing(row: row, stale: stale, size: 20)
+                .padding(.top, 1)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(row.title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(ActivityInk.text)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if row.kind == .asking, !stale {
+                        Text("Needs you").font(.caption.weight(.semibold)).foregroundStyle(ActivityInk.ember)
+                    } else if !stale, let since = row.since {
+                        Text(timerInterval: since...Date.distantFuture, countsDown: false)
+                            .font(.caption.weight(.medium))
+                            .monospacedDigit()
+                            .multilineTextAlignment(.trailing)
+                            .foregroundStyle(ActivityInk.muted)
+                            .frame(maxWidth: 60, alignment: .trailing)
+                    }
+                }
+                // What it's at gives way before whose it is: the agent is always read whole.
+                HStack(spacing: 0) {
+                    Text(row.status)
+                        .fontWeight(.medium)
+                        .foregroundStyle(row.tint(stale: stale))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    if !row.agent.isEmpty {
+                        Text("  ·  \(row.agent)")
+                            .foregroundStyle(ActivityInk.muted)
+                            .lineLimit(1)
+                            .fixedSize()
+                    }
+                    Spacer(minLength: 0)
+                }
+                .font(.caption)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The expanded island's top with several threads, beside the camera: "5 threads · 1 needs you",
+/// or when it was last heard.
+struct ActivityTally: View {
+    var state: TurnState
+    var stale: Bool
+
+    var body: some View {
+        Text(stale ? "Last heard \(state.heard.formatted(date: .omitted, time: .shortened))" : state.tally)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(stale ? ActivityInk.muted : state.askingCount > 0 ? ActivityInk.ember : ActivityInk.working)
+            .lineLimit(1)
+            .frame(maxWidth: .infinity)
+    }
+}
+
+/// Beside the camera with several threads: how many, in ember when any of them needs you.
+struct ActivityCompactCount: View {
+    var state: TurnState
+    var stale: Bool
+
+    var body: some View {
+        Text("\(state.threadCount)")
+            .font(.caption.weight(.semibold))
+            .monospacedDigit()
+            .foregroundStyle(stale ? ActivityInk.muted : state.askingCount > 0 ? ActivityInk.ember : ActivityInk.text)
+            .accessibilityLabel(state.tally)
+    }
+}
+
 /// The Lock Screen's: the ring, what it's doing in words, the thread, and the rest quietly.
 struct ActivityCard: View {
     var state: TurnState
     var stale: Bool
 
     var body: some View {
+        if state.isList {
+            ActivityList(state: state, stale: stale, mostRows: TurnState.mostRows)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+        } else {
+            single
+        }
+    }
+
+    private var single: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 14) {
                 ActivityRing(state: state, stale: stale, size: 36)
@@ -249,15 +413,35 @@ struct ActivityAnswer: View {
 /// you: an ember disc with a raised hand. Done: closed in emerald with a tick. Failed: closed in
 /// red with a bang. Grey once stale.
 struct ActivityRing: View {
-    var state: TurnState
+    var kind: TurnState.Kind
+    var tint: Color
+    var fraction: Double?
+    var label: String
     var stale: Bool
     var size: CGFloat
 
+    init(state: TurnState, stale: Bool, size: CGFloat) {
+        kind = state.kind
+        tint = state.tint(stale: stale)
+        fraction = state.fraction
+        label = state.word(stale: stale)
+        self.stale = stale
+        self.size = size
+    }
+
+    init(row: TurnState.Row, stale: Bool, size: CGFloat) {
+        kind = row.kind
+        tint = row.tint(stale: stale)
+        fraction = nil
+        label = row.word
+        self.stale = stale
+        self.size = size
+    }
+
     var body: some View {
-        let tint = state.tint(stale: stale)
         let line = max(2, size * 0.11)
         ZStack {
-            switch state.kind {
+            switch kind {
             case .asking where !stale:
                 Circle().fill(tint)
                 Image(systemName: "hand.raised.fill")
@@ -267,7 +451,7 @@ struct ActivityRing: View {
                     .foregroundStyle(ActivityInk.onEmber)
             case .finished, .failed:
                 Circle().strokeBorder(tint, lineWidth: line)
-                Image(systemName: state.kind == .finished ? "checkmark" : "exclamationmark")
+                Image(systemName: kind == .finished ? "checkmark" : "exclamationmark")
                     .resizable()
                     .scaledToFit()
                     .fontWeight(.bold)
@@ -281,14 +465,14 @@ struct ActivityRing: View {
                 Circle().inset(by: line / 2).stroke(ActivityInk.track, lineWidth: line)
                 Circle()
                     .inset(by: line / 2)
-                    .trim(from: 0, to: stale ? 1 : max(0.06, state.fraction ?? 0.28))
+                    .trim(from: 0, to: stale ? 1 : max(0.06, fraction ?? 0.28))
                     .stroke(tint, style: StrokeStyle(lineWidth: line, lineCap: .round))
                     .rotationEffect(.degrees(-90))
             }
         }
         .frame(width: size, height: size)
         .accessibilityElement()
-        .accessibilityLabel(state.word(stale: stale))
+        .accessibilityLabel(label)
     }
 }
 
@@ -316,7 +500,9 @@ struct ActivityCompactTrailing: View {
     var stale: Bool
 
     var body: some View {
-        if stale {
+        if state.isList {
+            ActivityCompactCount(state: state, stale: stale)
+        } else if stale {
             Image(systemName: "clock").foregroundStyle(ActivityInk.muted).accessibilityLabel("Last heard a while ago")
         } else {
             switch state.kind {
@@ -358,6 +544,15 @@ struct ActivityExpandedBottom: View {
     var stale: Bool
 
     var body: some View {
+        if state.isList {
+            ActivityList(state: state, stale: stale, mostRows: TurnState.mostRows, links: true, footer: false)
+                .padding(.horizontal, 4)
+        } else {
+            single
+        }
+    }
+
+    private var single: some View {
         VStack(alignment: .leading, spacing: 8) {
             ActivityStepAndTitle(state: state, stepFont: .headline)
             ActivityFooter(state: state, stale: stale)

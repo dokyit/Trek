@@ -6,6 +6,8 @@ import Foundation
 // draws it) both know it. This folder is compiled into both.
 
 /// One activity for the whole phone: the thread most worth a glance, and how many others there are.
+/// With several at it, a row each for the first three (what waits on the user first), and how
+/// many more past those.
 nonisolated struct TurnActivityAttributes: ActivityAttributes {
     nonisolated struct ContentState: Codable, Hashable, Sendable {
         nonisolated enum Kind: String, Codable, Sendable {
@@ -50,6 +52,40 @@ nonisolated struct TurnActivityAttributes: ActivityAttributes {
         var warning: String?
         /// When the app last had this from the Mac: past `staleDate` the card says so.
         var heard: Date
+        /// Every thread at work or waiting on the user, a row each, up to `ContentState.mostRows`:
+        /// what asks first, then the turn started last, so the first is this thread. Nil (or one)
+        /// draws the one-thread card. Optional so a card an older build left still decodes.
+        var rows: [Row]? = nil
+        /// Threads at work or waiting on the user past those rows.
+        var more: Int? = nil
+
+        /// At most this many rows: three fit the Lock Screen's 160 points.
+        static let mostRows = 3
+
+        /// A thread as a row of the card, when several are at it.
+        nonisolated struct Row: Codable, Hashable, Sendable {
+            /// Asking, working or waiting: nothing else is ever a row.
+            var kind: Kind
+            var title: String
+            var agent: String
+            /// What it's at, in a few words: the question it asks, the Mac's words for its step,
+            /// or the hiker's trail word ("Breaking trail…") where all it says is "Thinking".
+            var status: String
+            /// When its turn started, to tick from.
+            var since: Date?
+            var hostID: String
+            var bareID: String
+
+            /// Opens its thread.
+            var link: URL? { TurnActivityAttributes.link(host: hostID, bare: bareID) }
+        }
+
+        /// The rows to draw: empty when it's one thread's card.
+        var shownRows: [Row] { (rows?.count ?? 0) > 1 ? rows ?? [] : [] }
+        /// Several threads, a row each.
+        var isList: Bool { !shownRows.isEmpty }
+        /// All the threads at work or waiting on the user: its rows and the rest.
+        var threadCount: Int { max(1, rows?.count ?? 1) + (more ?? 0) }
 
         /// The same to look at (`heard` moves on by itself).
         func looksLike(_ other: ContentState) -> Bool {
@@ -90,13 +126,16 @@ nonisolated struct TurnActivityAttributes: ActivityAttributes {
         }
 
         /// Opens its thread (`trek://open`, as a notification's link does).
-        var link: URL? {
-            var c = URLComponents()
-            c.scheme = "trek"
-            c.host = "open"
-            c.queryItems = [URLQueryItem(name: "thread", value: bareID), URLQueryItem(name: "host", value: hostID)]
-            return c.url
-        }
+        var link: URL? { TurnActivityAttributes.link(host: hostID, bare: bareID) }
+    }
+
+    /// `trek://open?thread=…&host=…`.
+    static func link(host: String, bare: String) -> URL? {
+        var c = URLComponents()
+        c.scheme = "trek"
+        c.host = "open"
+        c.queryItems = [URLQueryItem(name: "thread", value: bare), URLQueryItem(name: "host", value: host)]
+        return c.url
     }
 }
 
