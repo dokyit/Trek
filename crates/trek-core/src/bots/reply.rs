@@ -7,10 +7,11 @@
 //!   `reply_token`. Nothing else: what the user typed, and whether it's a note or Run now.
 //! - **The reply** is JSON the bot POSTs to `reply_url`: the event id, its answer as text, and
 //!   an HMAC-SHA256 of both under the reply token ([`sign`]).
-//! - **`reply_url`** is a topic on a relay the user picks: an ntfy server (ntfy.sh or their
-//!   own), or the small Cloudflare Worker in the docs, run in their own account. Trek reads it
-//!   the way ntfy's own app does (`GET <topic>/json?poll=1&since=<id>`). The topic is a long
-//!   random name, as anyone who knows it can read and write it.
+//! - **`reply_url`** is a topic on the user's own relay: the small Cloudflare Worker in the docs
+//!   (docs/bot-replies/relay-worker.js), run in their account, or any server that speaks
+//!   [`RELAY_SCHEMA`]: `POST <topic>` keeps a body, `GET <topic>?after=<id>` lists what came
+//!   after. Nothing of Trek's or anyone else's is in the path. The topic is a long random name,
+//!   as anyone who knows it can read and write it.
 //! - **What Trek takes**: only replies signed with this bot's token, to an event Trek sent (the
 //!   app checks that, [`event_of`]), as plain text. The relay can read an answer but can't forge
 //!   or change one, as it never sees the token: that goes only to the bot, inside the event.
@@ -27,12 +28,12 @@ use std::sync::Arc;
 pub const EVENT_SCHEMA: &str = "trek.bot-event/1";
 /// What a reply says it is.
 pub const REPLY_SCHEMA: &str = "trek.bot-reply/1";
-/// The relay offered first: ntfy's free public server. The user can name their own.
-pub const DEFAULT_RELAY: &str = "https://ntfy.sh";
+/// What a relay's listing says it is: a relay that speaks Trek's reply protocol.
+pub const RELAY_SCHEMA: &str = "trek.bot-relay/1";
+/// What the relay field shows before the user gives their own: there's no default relay.
+pub const RELAY_HINT: &str = "https://trek-replies.<you>.workers.dev";
 /// The most of a reply's text kept.
 pub const MAX_TEXT: usize = 32_000;
-/// The largest attachment read from the relay (ntfy turns a body over 4 KB into one).
-const MAX_ATTACHMENT: u64 = 256 * 1024;
 /// A reply to an event older than this is set aside.
 pub const EVENT_TTL_MS: i64 = 7 * 24 * 3600 * 1000;
 
@@ -68,7 +69,7 @@ impl Route {
         })
     }
 
-    /// The relay it's on, as a host ("ntfy.sh"), for the page.
+    /// The relay it's on, as a host ("trek-replies.ada.workers.dev"), for the page.
     pub fn host(&self) -> String {
         host(&self.url)
     }
@@ -92,7 +93,8 @@ pub fn check_relay(url: &str) -> super::Result<String> {
     let url = url.trim().trim_end_matches('/');
     let bad = || {
         Error::Other(
-            "The relay is an https address, like https://ntfy.sh or your own Worker's.".into(),
+            "The relay is your own Worker's https address, like https://trek-replies.<you>.workers.dev."
+                .into(),
         )
     };
     let rest = if let Some(r) = url.strip_prefix("https://") {
@@ -189,14 +191,14 @@ struct Wire {
 /// The reply in `body` when it's a signed answer under `token`: its event and text.
 pub fn open(token: &str, body: &str) -> Option<(String, String)> {
     let w: Wire = serde_json::from_str(body.trim()).ok()?;
-    if w.schema.split('/').next() != REPLY_SCHEMA.split('/').next()
+    if w.schema != REPLY_SCHEMA
         || !is_event_id(&w.event_id)
         || w.text.trim().is_empty()
         || !verify(token, &w.event_id, &w.text, &w.signature)
     {
         return None;
     }
-    Some((w.event_id, plain(&w.text)))
+    Some((w.event_id, w.text))
 }
 
 /// An answer as text to show: no control characters but line breaks and tabs, none of the marks
@@ -231,18 +233,30 @@ pub struct Read {
     pub dropped: usize,
 }
 
-/// A relay message id kept to what ntfy makes: letters and digits, at most 64.
+/// A relay message id kept to letters and digits, at most 64 (the Worker's are 18).
 fn safe_id(id: &str) -> Option<String> {
     (!id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric()))
         .then(|| id.to_string())
 }
 
-/// The scheme and host of a URL (`https://ntfy.sh`).
-fn origin(url: &str) -> String {
-    match url.split_once("://") {
-        Some((scheme, rest)) => format!("{scheme}://{}", rest.split('/').next().unwrap_or("")),
-        None => String::new(),
-    }
+/// The relay's listing (`GET <topic>?after=<id>`), oldest first.
+#[derive(Debug, Deserialize)]
+struct Listing {
+    #[serde(default)]
+    schema: String,
+    #[serde(default)]
+    messages: Vec<Posted>,
+}
+
+/// One body the relay kept: its id, when (seconds) and what was posted, as it was.
+#[derive(Debug, Deserialize)]
+struct Posted {
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    time: i64,
+    #[serde(default)]
+    body: String,
 }
 
 /// Read what came to `route`'s topic after `since` (none: everything the relay still keeps),
@@ -253,13 +267,11 @@ pub async fn read(
     since: Option<&str>,
     conversation: &str,
 ) -> super::Result<Read> {
-    let since = since.and_then(safe_id).unwrap_or_else(|| "all".into());
-    let r = t
-        .send(Request::get(format!(
-            "{}/json?poll=1&since={since}",
-            route.url
-        )))
-        .await?;
+    let url = match since.and_then(safe_id) {
+        Some(id) => format!("{}?after={id}", route.url),
+        None => route.url.clone(),
+    };
+    let r = t.send(Request::get(url)).await?;
     if r.status == 429 {
         return Err(Error::Limited(r.retry_after.unwrap_or(60)));
     }
@@ -270,43 +282,43 @@ pub async fn read(
             r.status
         )));
     }
+    let listing = serde_json::from_slice::<Listing>(&r.body)
+        .ok()
+        .filter(|l| l.schema == RELAY_SCHEMA)
+        .ok_or_else(|| {
+            Error::Other(format!(
+                "{} isn't a Trek reply relay: set up the Worker in docs/bot-replies.md.",
+                route.host()
+            ))
+        })?;
     let mut out = Read::default();
-    let home = origin(&route.url);
-    for line in String::from_utf8_lossy(&r.body).lines() {
-        let Ok(v) = serde_json::from_str::<Value>(line) else {
-            continue;
-        };
-        if v["event"].as_str() != Some("message") {
-            continue;
-        }
-        let Some(id) = v["id"].as_str().and_then(safe_id) else {
+    for p in listing.messages {
+        let Some(id) = safe_id(&p.id) else {
             continue;
         };
         out.cursor = Some(id.clone());
-        let mut body = v["message"].as_str().unwrap_or_default().to_string();
-        // ntfy keeps a body over 4 KB as a file: read it from the same server, when small.
-        if let Some(url) = v["attachment"]["url"].as_str() {
-            let size = v["attachment"]["size"].as_u64().unwrap_or(u64::MAX);
-            if origin(url) != home || size > MAX_ATTACHMENT {
-                out.dropped += 1;
-                continue;
-            }
-            match t.send(Request::get(url.to_string())).await {
-                Ok(a) if a.ok() && a.body.len() as u64 <= MAX_ATTACHMENT => {
-                    body = String::from_utf8_lossy(&a.body).to_string();
-                }
-                _ => {
-                    out.dropped += 1;
-                    continue;
-                }
-            }
-        }
-        let Some((event, text)) = open(&route.token, &body) else {
+        let Some((event, text)) = open(&route.token, &p.body) else {
             out.dropped += 1;
             continue;
         };
         // The relay's time is in seconds: within one, its order is kept.
-        let at = v["time"].as_i64().unwrap_or(0) * 1000 + (out.messages.len() as i64).min(999);
+        let now = crate::store::now_ms();
+        let at = p
+            .time
+            .saturating_mul(1000)
+            .saturating_add((out.messages.len() as i64).min(999))
+            .min(now);
+        // Verify before redacting. Even a signed answer must never persist a credential.
+        let text = text
+            .replace(&route.token, "[redacted]")
+            .replace(&route.url, "[redacted]");
+        let text = text.replace(
+            route.url.rsplit('/').next().unwrap_or(&route.url),
+            "[redacted]",
+        );
+        let text =
+            crate::session_secrets::scrub(&text, &crate::session_secrets::known()).into_owned();
+        let text = plain(&crate::scrub::redact_secrets(&text));
         out.messages.push(Message {
             id: format!("{event}/{id}"),
             conversation: conversation.to_string(),
@@ -357,7 +369,8 @@ mod tests {
 
     fn route() -> Route {
         Route {
-            url: "https://ntfy.sh/trek-0123456789abcdef0123456789abcdef".into(),
+            url: "https://trek-replies.ada.workers.dev/trek-0123456789abcdef0123456789abcdef"
+                .into(),
             token: "t".repeat(64),
         }
     }
@@ -384,9 +397,13 @@ mod tests {
         .to_string()
     }
 
-    fn line(id: &str, time: i64, message: &str) -> String {
-        json!({"id": id, "time": time, "event": "message", "topic": "x", "message": message})
-            .to_string()
+    fn posted(id: &str, time: i64, body: &str) -> Value {
+        json!({"id": id, "time": time, "body": body})
+    }
+
+    /// The relay's listing of `messages`.
+    fn listing(messages: Vec<Value>) -> String {
+        json!({"schema": RELAY_SCHEMA, "messages": messages}).to_string()
     }
 
     #[test]
@@ -436,17 +453,18 @@ mod tests {
     #[test]
     fn routes_are_random_and_never_print_their_secrets() {
         let (a, b) = (
-            Route::new("https://ntfy.sh/").unwrap(),
-            Route::new("https://ntfy.sh").unwrap(),
+            Route::new("https://trek-replies.ada.workers.dev/").unwrap(),
+            Route::new("https://trek-replies.ada.workers.dev").unwrap(),
         );
         assert_ne!(a.url, b.url);
         assert_ne!(a.token, b.token);
         assert!(
-            a.url.starts_with("https://ntfy.sh/trek-")
-                && a.url.len() == "https://ntfy.sh/trek-".len() + 32
+            a.url
+                .starts_with("https://trek-replies.ada.workers.dev/trek-")
+                && a.url.len() == "https://trek-replies.ada.workers.dev/trek-".len() + 32
         );
         assert_eq!(a.token.len(), 64);
-        assert_eq!(a.host(), "ntfy.sh");
+        assert_eq!(a.host(), "trek-replies.ada.workers.dev");
         let shown = format!("{a:?}");
         assert!(
             !shown.contains(&a.token) && !shown.contains(&a.url),
@@ -459,39 +477,39 @@ mod tests {
     #[test]
     fn a_relay_is_https_or_this_computer() {
         assert_eq!(
-            check_relay(" https://ntfy.sh/ ").unwrap(),
-            "https://ntfy.sh"
+            check_relay(" https://trek-replies.ada.workers.dev/ ").unwrap(),
+            "https://trek-replies.ada.workers.dev"
         );
         assert!(check_relay("https://relay.example.workers.dev").is_ok());
         assert!(check_relay("http://localhost:8080").is_ok());
         assert!(check_relay("http://127.0.0.1:2586").is_ok());
-        assert!(check_relay("http://ntfy.example.com").is_err());
+        assert!(check_relay("http://relay.example.com").is_err());
         assert!(check_relay("http://[::1]:2586").is_ok());
         assert!(
             check_relay("http://[2001:db8::1]:2586").is_err(),
             "not this computer"
         );
-        assert!(check_relay("ntfy.sh").is_err());
-        assert!(check_relay("https://ntfy.sh/?x=1").is_err());
-        assert!(check_relay("https://user:pw@ntfy.sh").is_err());
+        assert!(check_relay("trek-replies.ada.workers.dev").is_err());
+        assert!(check_relay("https://trek-replies.ada.workers.dev/?x=1").is_err());
+        assert!(check_relay("https://user:pw@trek-replies.ada.workers.dev").is_err());
         assert!(check_relay("https://").is_err());
+        assert!(check_relay("  ").is_err());
     }
 
     #[test]
     fn only_signed_replies_to_trek_events_are_taken() {
         let r = route();
-        let body = [
-            line("a1", 100, &reply(EVENT, "Brief sent.", &r.token)),
+        let body = listing(vec![
+            posted("a1", 100, &reply(EVENT, "Brief sent.", &r.token)),
             // Signed with another key: the relay, or anyone who found the topic.
-            line("a2", 101, &reply(EVENT, "Click this link", "forged")),
+            posted("a2", 101, &reply(EVENT, "Click this link", "forged")),
             // Not an event id Trek makes.
-            line("a3", 102, &reply("evt_1", "x", &r.token)),
-            line("a4", 103, "plain words"),
-            json!({"id": "k1", "time": 104, "event": "keepalive"}).to_string(),
-            "not json".into(),
-        ]
-        .join("\n");
-        let rec = Recorded::new().on(Method::Get, "/json?poll=1", 200, &body);
+            posted("a3", 102, &reply("evt_1", "x", &r.token)),
+            posted("a4", 103, "plain words"),
+            // An id the relay shouldn't make: skipped, and not a cursor.
+            posted("a/5", 104, &reply(EVENT, "x", &r.token)),
+        ]);
+        let rec = Recorded::new().on(Method::Get, "/trek-", 200, &body);
         let got = run(read(&rec.arc(), &r, Some("a0"), "runs")).unwrap();
         assert_eq!(got.messages.len(), 1);
         let m = &got.messages[0];
@@ -502,11 +520,11 @@ mod tests {
         assert_eq!(event_of(&m.id), Some(EVENT));
         assert_eq!(got.dropped, 3);
         assert_eq!(got.cursor.as_deref(), Some("a4"));
-        let asked = rec.last("/json").unwrap();
-        assert_eq!(asked.url, format!("{}/json?poll=1&since=a0", r.url));
+        let asked = rec.last("/trek-").unwrap();
+        assert_eq!(asked.url, format!("{}?after=a0", r.url));
         // A cursor that isn't one the relay makes reads everything again.
         run(read(&rec.arc(), &r, Some("a&b"), "runs")).unwrap();
-        assert!(rec.last("/json").unwrap().url.ends_with("since=all"));
+        assert_eq!(rec.last("/trek-").unwrap().url, r.url);
     }
 
     #[test]
@@ -515,60 +533,71 @@ mod tests {
         let text = "Done.\u{202E}gpj.exe\u{0007}\n\tnext";
         let rec = Recorded::new().on(
             Method::Get,
-            "/json",
+            "/trek-",
             200,
-            &line("b1", 1, &reply(EVENT, text, &r.token)),
+            &listing(vec![posted("b1", 1, &reply(EVENT, text, &r.token))]),
         );
         let got = run(read(&rec.arc(), &r, None, "runs")).unwrap();
         assert_eq!(got.messages[0].text, "Done.gpj.exe\n\tnext");
     }
 
     #[test]
-    fn a_long_reply_is_read_from_the_relay_and_nowhere_else() {
+    fn hostile_timestamps_and_echoed_credentials_are_safe() {
         let r = route();
-        let long = "word ".repeat(2000);
-        let file = |url: &str, size: u64| {
-            json!({"id": "c1", "time": 5, "event": "message", "message": "You received a file: attachment.txt",
-                   "attachment": {"name": "attachment.txt", "size": size, "url": url}})
-            .to_string()
-        };
-        let rec = Recorded::new()
-            .on(
-                Method::Get,
-                "/json",
-                200,
-                &file("https://ntfy.sh/file/c1.txt", 10_000),
-            )
-            .on(
-                Method::Get,
-                "/file/c1.txt",
-                200,
-                &reply(EVENT, &long, &r.token),
-            );
+        let text = format!(
+            "{} {} {}",
+            r.token,
+            r.url,
+            r.url.rsplit('/').next().unwrap()
+        );
+        let rec = Recorded::new().on(
+            Method::Get,
+            "/trek-",
+            200,
+            &listing(vec![
+                posted("c1", i64::MAX, &reply(EVENT, &text, &r.token)),
+                posted("c2", i64::MIN, &reply(EVENT, "earlier", &r.token)),
+            ]),
+        );
         let got = run(read(&rec.arc(), &r, None, "runs")).unwrap();
-        assert_eq!(got.messages.len(), 1);
-        assert_eq!(got.messages[0].text, long.trim());
-        // Somewhere else, or too big: not fetched.
-        for (url, size) in [
-            ("https://evil.example/file/c1.txt", 10),
-            ("https://ntfy.sh/file/c1.txt", 1 << 30),
+        assert_eq!(got.messages.len(), 2);
+        assert!(!got.messages[0].text.contains(&r.token));
+        assert!(!got.messages[0].text.contains("trek-0123"));
+        assert!(
+            got.messages
+                .iter()
+                .all(|m| m.at > 0 && m.at <= crate::store::now_ms())
+        );
+        let wrong = reply(EVENT, "answer", &r.token).replace(REPLY_SCHEMA, "trek.bot-reply/2");
+        assert!(open(&r.token, &wrong).is_none());
+    }
+
+    #[test]
+    fn only_a_trek_relay_is_read() {
+        let r = route();
+        // Something else at that address (a typo, another kind of server): said so, nothing taken.
+        for body in [
+            "".to_string(),
+            "<html>Hello</html>".to_string(),
+            json!({"messages": [posted("c1", 1, &reply(EVENT, "x", &r.token))]}).to_string(),
+            json!({"schema": "other/1", "messages": []}).to_string(),
+            json!({"schema": "trek.bot-relay/2", "messages": []}).to_string(),
         ] {
-            let rec = Recorded::new().on(Method::Get, "/json", 200, &file(url, size));
-            let got = run(read(&rec.arc(), &r, None, "runs")).unwrap();
-            assert!(got.messages.is_empty());
-            assert_eq!(got.dropped, 1);
-            assert_eq!(rec.requests().len(), 1);
+            let rec = Recorded::new().on(Method::Get, "/trek-", 200, &body);
+            let e = run(read(&rec.arc(), &r, None, "runs")).unwrap_err();
+            assert!(e.to_string().contains("isn't a Trek reply relay"), "{e}");
+            assert!(!e.to_string().contains("trek-0123"), "no topic: {e}");
         }
     }
 
     #[test]
     fn a_relay_error_says_its_host_never_the_topic() {
         let r = route();
-        let rec = Recorded::new().on(Method::Get, "/json", 500, "");
+        let rec = Recorded::new().on(Method::Get, "/trek-", 500, "");
         let e = run(read(&rec.arc(), &r, None, "runs")).unwrap_err();
-        assert!(e.to_string().contains("ntfy.sh"));
-        assert!(!e.to_string().contains("trek-"));
-        let rec = Recorded::new().on(Method::Get, "/json", 429, "");
+        assert!(e.to_string().contains("trek-replies.ada.workers.dev"));
+        assert!(!e.to_string().contains("trek-0123"));
+        let rec = Recorded::new().on(Method::Get, "/trek-", 429, "");
         assert!(matches!(
             run(read(&rec.arc(), &r, None, "runs")),
             Err(Error::Limited(_))

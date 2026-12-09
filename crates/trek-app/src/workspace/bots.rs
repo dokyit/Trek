@@ -27,7 +27,7 @@ const TICK: Duration = Duration::from_secs(20);
 
 /// How long a Grok Bot run's answer is awaited: it shows Working, and its relay is read each tick.
 const REPLY_WAIT_MS: i64 = 60 * 60 * 1000;
-/// How long after a run its relay is still read, for a late answer (ntfy.sh keeps 12 hours).
+/// How long after a run its relay is still read, for a late answer (the Worker keeps a week).
 const REPLY_LISTEN_MS: i64 = 24 * 60 * 60 * 1000;
 /// How often the relay is read after the wait, or once the answer came.
 const REPLY_SLOW_MS: i64 = 2 * 60 * 1000;
@@ -388,13 +388,15 @@ impl Workspace {
         if secret.is_empty() && bot.platform != Platform::Custom {
             return None;
         }
+        let reply = if bot.replies.is_some() {
+            Some(bots::read_reply_route(&bot.id)?)
+        } else {
+            None
+        };
         Some(Credential {
             secret,
             endpoint: bot.endpoint.clone(),
-            reply: bot
-                .replies
-                .as_ref()
-                .and_then(|_| bots::read_reply_route(&bot.id)),
+            reply,
         })
     }
 
@@ -718,7 +720,9 @@ impl Workspace {
         }
         let Some(credential) = self.credential(&bot) else {
             self.bots.unsent.insert(id.to_string(), said);
-            let why = if bot.platform == Platform::MausBot {
+            let why = if bot.replies.is_some() && bots::read_reply_route(id).is_none() {
+                "Its reply token isn't available in the keychain. Unlock it, or turn Replies off and on again in settings."
+            } else if bot.platform == Platform::MausBot {
                 // Connecting again keeps the bot and its chat.
                 "Trek's MausBot sign-in isn't in the keychain any more. Connect MausBot again (New bot › Connect)."
             } else {
@@ -1326,12 +1330,25 @@ impl Workspace {
         if bot.platform == Platform::GrokBot {
             self.bots.relay_read.insert(id.to_string(), now_ms());
         }
+        let reply_route = credential.reply.clone();
         let fut = p.poll(credential, bot.clone(), bot.cursor.clone());
         let id = id.to_string();
         cx.spawn(async move |this, cx| {
             let result = fut.await;
             let _ = this.update(cx, |ws, cx| {
                 ws.bots.polling.remove(&id);
+                // A response belongs to the permission and route under which it was requested.
+                // Off, rotation, pause or removal while awaiting I/O revokes that response.
+                let Some(current) = ws.bot(&id) else {
+                    return;
+                };
+                if current.paused
+                    || (bot.platform == Platform::GrokBot
+                        && (current.replies.is_none()
+                            || bots::read_reply_route(&id) != reply_route))
+                {
+                    return;
+                }
                 match result {
                     Ok(mut poll) => {
                         ws.bots.errors.remove(&id);
@@ -1875,7 +1892,7 @@ impl Workspace {
     }
 
     /// The demo's Grok Bot routine on a routine and relay in memory (`bots grok …` in the shot
-    /// driver plays the bot): replies on, through ntfy.sh's address, which is never reached.
+    /// driver plays the bot): replies on, through a Worker's address that is never reached.
     #[cfg(feature = "shots")]
     pub fn grok_demo(&mut self, cx: &mut Context<Self>) -> Option<bots::fake::GrokBot> {
         let id = self
@@ -1889,7 +1906,7 @@ impl Workspace {
         self.bots_stand_in(Platform::GrokBot, fake.arc());
         // The isolated app's keychain is its own memory: nothing of the user's is touched.
         let _ = bots::save_secret(&id, "demo-routine-key");
-        self.bot_replies_on(&id, bots::reply::DEFAULT_RELAY, cx)
+        self.bot_replies_on(&id, "https://trek-replies.ada.workers.dev", cx)
             .ok()?;
         Some(fake)
     }

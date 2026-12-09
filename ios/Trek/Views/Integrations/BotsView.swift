@@ -169,6 +169,14 @@ struct BotDetailView: View {
                     Text("Status")
                 }
 
+                if let answer = bot.answer, !answer.isEmpty {
+                    Section("Latest answer") {
+                        Text(verbatim: answer)
+                            .textSelection(.enabled)
+                            .accessibilityIdentifier("bot-latest-answer")
+                    }
+                }
+
                 if bot.state == .needsKey, let platform {
                     Section {
                         SecretField(label: platform.credential ?? "Key", text: $key)
@@ -212,6 +220,13 @@ struct BotDetailView: View {
             Button("Remove", role: .destructive) {
                 guard let bot else { return }
                 act(.remove(bot.id)) { dismiss() }
+            }
+        }
+        .task {
+            // Keep answers arriving while this details page is open, including a late reply.
+            while !Task.isCancelled {
+                model.loadBots(on: link) { list = $0 }
+                try? await Task.sleep(for: .seconds(5))
             }
         }
         .onDisappear { key = "" }

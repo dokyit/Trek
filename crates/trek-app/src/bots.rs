@@ -238,7 +238,7 @@ impl BotsView {
             })),
             endpoint: line("https://…", window, cx),
             remote: line("Optional", window, cx),
-            relay: line(trek_core::bots::reply::DEFAULT_RELAY, window, cx),
+            relay: line(trek_core::bots::reply::RELAY_HINT, window, cx),
             message: cx.new(|cx| {
                 TextareaState::new(window, cx)
                     .auto_grow(1, 8)
@@ -459,13 +459,8 @@ impl BotsView {
             cx,
         );
         f.routine.set(&t.routine, window, cx);
-        f.relay.set(
-            bot.replies
-                .as_deref()
-                .unwrap_or(trek_core::bots::reply::DEFAULT_RELAY),
-            window,
-            cx,
-        );
+        f.relay
+            .set(bot.replies.as_deref().unwrap_or_default(), window, cx);
         self.note = None;
         self.replies_error = None;
     }
@@ -2192,12 +2187,12 @@ impl BotsView {
             ),
             None => {
                 out.push(caption(
-                    "Grok Bot has no way for Trek to read a run's answer, so the bot sends it back: to a relay you pick, which Trek reads. Trek runs no server of its own.",
+                    "Grok Bot has no way for Trek to read a run's answer, so the bot sends it back to a relay of your own, which Trek reads. Trek runs no server of its own.",
                     cx,
                 ));
                 out.push(field_row("Relay", self.fields.relay.view("Relay"), cx));
                 out.push(caption(
-                    "ntfy.sh is free and public: it can read the answers that pass through it, but can't fake one. Your own ntfy server or Cloudflare Worker keeps them yours.",
+                    "The relay is a small Cloudflare Worker in your own account (docs/bot-replies.md): its address goes here. It keeps answers for Trek to read, and can't fake one.",
                     cx,
                 ));
                 out.push(

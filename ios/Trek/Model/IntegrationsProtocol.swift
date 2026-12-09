@@ -31,6 +31,8 @@ nonisolated struct BotRow: Decodable, Hashable, Identifiable {
     var canTakeOver: Bool?
     var busy: Bool?
     var avatar: String?
+    /// Verified on the computer; rendered verbatim, never as Markdown or a link.
+    var answer: String?
 }
 
 nonisolated struct BotPlatform: Decodable, Hashable, Identifiable {

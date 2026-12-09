@@ -400,7 +400,11 @@ fn bots_grok(ws: &mut Workspace, what: &str, cx: &mut Context<Workspace>) -> any
             let mut out: Vec<String> = grok.events().iter().map(|e| e.to_string()).collect();
             out.push(String::new());
             out.extend(grok.relayed().into_iter().map(|(_, b)| b));
-            std::fs::write(rest, out.join("\n") + "\n")?;
+            let dump = out.join("\n") + "\n";
+            let dump =
+                trek_core::session_secrets::scrub(&dump, &trek_core::session_secrets::known())
+                    .into_owned();
+            std::fs::write(rest, dump)?;
             return Ok(());
         }
         other => anyhow::bail!("bots grok {other}: answer|forge|down|up|dump"),

@@ -749,7 +749,7 @@ mod tests {
         let c = Credential {
             secret: fake::telegram_token(),
             endpoint: None,
-            reply: Some(reply::Route::new(reply::DEFAULT_RELAY).unwrap()),
+            reply: Some(reply::Route::new("https://trek-replies.ada.workers.dev").unwrap()),
         };
         let route = c.reply.clone().unwrap();
         assert!(!format!("{c:?}").contains(&route.token));

@@ -785,9 +785,11 @@ impl Transport for Telegram {
     }
 }
 
-/// A Grok Bot routine and the ntfy relay it answers through, in memory: its webhook (any URL
-/// but a relay topic's) starts "a run" and keeps the event it was sent; a post to a topic
-/// (`…/trek-<hex>`, as `super::reply::Route` makes them) is a message on it, read back the way ntfy's poll reads it. A test (or the isolated
+/// A Grok Bot routine and the user's reply relay it answers through, in memory: its webhook
+/// (any URL but a relay topic's) starts "a run" and keeps the event it was sent; a post to a
+/// topic (`…/trek-<hex>`, as `super::reply::Route` makes them) is kept, and listed back as the
+/// Worker in docs/bot-replies/relay-worker.js lists it (`GET <topic>?after=<id>`,
+/// [`super::reply::RELAY_SCHEMA`]). A test (or the isolated
 /// app's driver) plays the bot: [`GrokBot::answer`] signs an answer to the newest run as the
 /// docs tell a bot to, and [`GrokBot::forge`] is someone else posting to the topic.
 #[derive(Clone, Default)]
@@ -918,31 +920,27 @@ impl GrokBot {
                     .map(|(_, b)| String::from_utf8_lossy(b).to_string())
                     .unwrap_or_default();
                 self.post(&request.url, &body);
-                ok("{}".into())
+                let id = self.lock().relay.last().map(|m| m.0.clone());
+                ok(json!({ "id": id }).to_string())
             }
-            Method::Get => {
-                let Some((topic, query)) = request.url.split_once("/json?") else {
-                    return ok(String::new());
-                };
+            Method::Get if request.url.contains("/trek-") => {
+                let (topic, query) = request
+                    .url
+                    .split_once('?')
+                    .unwrap_or((request.url.as_str(), ""));
                 let since = query
                     .split('&')
-                    .find_map(|kv| kv.strip_prefix("since="))
-                    .unwrap_or("all");
-                let mut after = since == "all";
-                let mut lines = vec![];
-                for (id, time, t, body) in &s.relay {
-                    if t == topic && after {
-                        lines.push(
-                            json!({"id": id, "time": time, "event": "message", "message": body})
-                                .to_string(),
-                        );
-                    }
-                    if id == since {
-                        after = true;
-                    }
-                }
-                ok(lines.join("\n"))
+                    .find_map(|kv| kv.strip_prefix("after="))
+                    .unwrap_or("");
+                let messages: Vec<Value> = s
+                    .relay
+                    .iter()
+                    .filter(|(id, _, t, _)| t == topic && id.as_str() > since)
+                    .map(|(id, time, _, body)| json!({"id": id, "time": time, "body": body}))
+                    .collect();
+                ok(json!({"schema": super::reply::RELAY_SCHEMA, "messages": messages}).to_string())
             }
+            Method::Get => ok(String::new()),
             Method::Delete => ok(String::new()),
         }
     }

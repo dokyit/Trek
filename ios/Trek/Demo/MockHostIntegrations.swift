@@ -136,6 +136,8 @@ enum DemoIntegrations {
     static var checkingSince: [String: Date] = [:]
 
     static var bots: [BotRow] = [
+        BotRow(id: "bot-routine", name: "Morning brief", platform: "grok-bot", state: .connected,
+               words: "Finished", on: true, answer: "Three things today. **This is plain text**, including <script> and https://example.com."),
         BotRow(id: "bot-lead", name: "Lead", platform: "trek", detail: "Plans the week", state: .connected,
                words: "Next run: weekdays 08:30", on: true, canPause: true),
         BotRow(id: "bot-tg", name: "Trek on Telegram", platform: "telegram", detail: "@trek_home_bot", state: .needsYou,
@@ -152,6 +154,7 @@ enum DemoIntegrations {
     }
 
     static let platforms: [BotPlatform] = [
+        BotPlatform(key: "grok-bot", name: "Grok Bot", blurb: "A routine with replies on."),
         BotPlatform(key: "trek", name: "Trek", blurb: "A bot of Trek's own, on the agents on this Mac."),
         BotPlatform(key: "telegram", name: "Telegram", blurb: "Message your agents from Telegram.", credential: "Bot token",
                     credentialPage: "https://t.me/BotFather"),

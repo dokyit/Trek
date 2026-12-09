@@ -1,5 +1,5 @@
 //! A Grok Bot routine answering in Trek, end to end (`trek_core::bots::reply`): a routine and
-//! its ntfy relay in memory (`trek_core::bots::fake::GrokBot`) on one side, Trek's sending,
+//! its reply relay (the user's Worker) in memory (`trek_core::bots::fake::GrokBot`) on one side, Trek's sending,
 //! reading and checking on the other. Nothing leaves the process.
 
 mod common;
@@ -94,12 +94,17 @@ fn a_routines_answer_comes_back_only_when_signed_with_its_token() {
             ws.bot_replies_on(&id, "http://example.com", cx)
         })
         .expect_err("a relay elsewhere needs https");
-        trek.update(cx, |ws, cx| ws.bot_replies_on(&id, "https://ntfy.sh/", cx))
-            .expect("replies on");
+        trek.update(cx, |ws, cx| ws.bot_replies_on(&id, "  ", cx))
+            .expect_err("no default relay");
+        assert!(bots::read_reply_route(&id).is_none());
+        trek.update(cx, |ws, cx| {
+            ws.bot_replies_on(&id, "https://trek-replies.ada.workers.dev/", cx)
+        })
+        .expect("replies on");
         let route = bots::read_reply_route(&id).expect("the route is in the keychain");
         assert_eq!(
             trek.read(cx, |ws, _| ws.bot(&id).unwrap().replies.clone()),
-            Some("https://ntfy.sh".into())
+            Some("https://trek-replies.ada.workers.dev".into())
         );
         let saved = std::fs::read_to_string(bots::store::dir().join("bots.json")).unwrap();
         assert!(!saved.contains(&route.token) && !saved.contains(&route.url));
@@ -196,8 +201,10 @@ fn a_routines_answer_comes_back_only_when_signed_with_its_token() {
         assert_eq!(answers(&trek, cx, &id).len(), 1);
 
         // Removing the bot takes its reply route with it.
-        trek.update(cx, |ws, cx| ws.bot_replies_on(&id, "https://ntfy.sh", cx))
-            .unwrap();
+        trek.update(cx, |ws, cx| {
+            ws.bot_replies_on(&id, "https://trek-replies.ada.workers.dev", cx)
+        })
+        .unwrap();
         assert!(bots::read_reply_route(&id).is_some());
         trek.update(cx, |ws, cx| ws.bot_remove(&id, cx));
         assert!(bots::read_reply_route(&id).is_none());
@@ -209,8 +216,10 @@ fn a_reply_token_is_scrubbed_from_what_leaves_trek() {
     run(async |cx| {
         let trek = open(cx);
         let (_grok, id) = setup(&trek, cx);
-        trek.update(cx, |ws, cx| ws.bot_replies_on(&id, "https://ntfy.sh", cx))
-            .unwrap();
+        trek.update(cx, |ws, cx| {
+            ws.bot_replies_on(&id, "https://trek-replies.ada.workers.dev", cx)
+        })
+        .unwrap();
         let route = bots::read_reply_route(&id).unwrap();
         let said = format!("posting to {} with {}", route.url, route.token);
         let scrubbed =
@@ -220,6 +229,103 @@ fn a_reply_token_is_scrubbed_from_what_leaves_trek() {
         assert!(
             !scrubbed.contains(route.url.rsplit('/').next().unwrap()),
             "{scrubbed}"
+        );
+    });
+}
+
+#[test]
+fn replies_in_flight_are_revoked_by_off_rotation_pause_and_removal() {
+    run(async |cx| {
+        let trek = open(cx);
+        for change in ["off", "rotate", "pause", "remove"] {
+            let (grok, id) = setup(&trek, cx);
+            trek.update(cx, |ws, cx| {
+                ws.bot_replies_on(&id, "https://relay.example", cx)
+            })
+            .unwrap();
+            send(&trek, cx, &grok, &id, "test revocation").await;
+            assert!(grok.answer("Must not arrive"));
+            // The fake snapshots the response when poll starts; apply the change before its
+            // future is consumed on the next app turn.
+            trek.update(cx, |ws, cx| {
+                ws.bot_poll(&id, cx);
+                match change {
+                    "off" => ws.bot_replies_off(&id, cx),
+                    "rotate" => {
+                        ws.bot_replies_on(&id, "https://relay.example", cx).unwrap();
+                    }
+                    "pause" => {
+                        ws.bots.bots.iter_mut().find(|b| b.id == id).unwrap().paused = true;
+                    }
+                    "remove" => ws.bot_remove(&id, cx),
+                    _ => unreachable!(),
+                }
+            });
+            cx.run_until_parked();
+            assert!(answers(&trek, cx, &id).is_empty(), "{change}");
+            assert!(
+                bots::store::load_log(&id)
+                    .messages
+                    .iter()
+                    .all(|m| m.text != "Must not arrive")
+            );
+        }
+    });
+}
+
+#[test]
+fn an_echoed_reply_token_never_reaches_the_saved_chat() {
+    run(async |cx| {
+        let trek = open(cx);
+        let (grok, id) = setup(&trek, cx);
+        trek.update(cx, |ws, cx| {
+            ws.bot_replies_on(&id, "https://relay.example", cx)
+        })
+        .unwrap();
+        send(&trek, cx, &grok, &id, "test echo").await;
+        let route = bots::read_reply_route(&id).unwrap();
+        assert!(grok.answer(&format!("{} {}", route.token, route.url)));
+        read(&trek, cx, &id).await;
+        assert_eq!(answers(&trek, cx, &id).len(), 1);
+        let saved = serde_json::to_string(&bots::store::load_log(&id)).unwrap();
+        assert!(!saved.contains(&route.token) && !saved.contains(&route.url));
+        let (reply, mut rx) = tokio::sync::oneshot::channel();
+        trek.update(cx, |ws, cx| {
+            ws.remote_request(trek_remote::HostRequest::Bots { reply }, cx)
+        });
+        cx.run_until_parked();
+        let phone = rx.try_recv().unwrap().unwrap();
+        let answer = phone
+            .bots
+            .iter()
+            .find(|b| b.id == id)
+            .unwrap()
+            .answer
+            .as_ref()
+            .unwrap();
+        assert_eq!(answer, &answers(&trek, cx, &id)[0]);
+        assert!(!answer.contains(&route.token) && !answer.contains(&route.url));
+    });
+}
+
+#[test]
+fn a_missing_reply_key_never_silently_sends_a_one_way_run() {
+    run(async |cx| {
+        let trek = open(cx);
+        let (grok, id) = setup(&trek, cx);
+        trek.update(cx, |ws, cx| {
+            ws.bot_replies_on(&id, "https://relay.example", cx)
+        })
+        .unwrap();
+        bots::delete_reply_route(&id);
+        trek.update(cx, |ws, cx| {
+            ws.bot_send(&id, None, "keep my note".into(), vec![], cx)
+        });
+        cx.run_until_parked();
+        assert!(grok.events().is_empty());
+        assert_eq!(
+            trek.read(cx, |ws, _| ws.bots.unsent.get(&id).cloned()),
+            Some("keep my note".into())
         );
     });
 }

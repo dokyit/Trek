@@ -318,7 +318,8 @@ mod tests {
         let b = run(GrokBot::new(rec.arc()).send(cred(), bot(), turn("again"))).unwrap();
         assert_ne!(a.messages[0].id, b.messages[0].id);
         // Replies on: where to answer and the token to sign with.
-        let route = super::super::reply::Route::new("https://ntfy.sh").unwrap();
+        let route =
+            super::super::reply::Route::new("https://trek-replies.ada.workers.dev").unwrap();
         let mut c = cred();
         c.reply = Some(route.clone());
         run(GrokBot::new(rec.arc()).control(c, bot(), super::super::Control::RunNow)).unwrap();
@@ -337,7 +338,7 @@ mod tests {
         let p = run(GrokBot::new(rec.arc()).poll(cred(), bot(), None)).unwrap();
         assert!(p.messages.is_empty());
         assert!(rec.requests().is_empty());
-        let route = reply::Route::new("https://ntfy.sh").unwrap();
+        let route = reply::Route::new("https://trek-replies.ada.workers.dev").unwrap();
         let event = reply::event_id();
         let body = serde_json::json!({
             "schema": reply::REPLY_SCHEMA,
@@ -345,8 +346,11 @@ mod tests {
             "text": "The brief is in your inbox.",
             "signature": reply::sign(&route.token, &event, "The brief is in your inbox."),
         });
-        let line = serde_json::json!({"id": "m1", "time": 1, "event": "message", "message": body.to_string()});
-        let rec = Recorded::new().on(Method::Get, "/json?poll=1", 200, &line.to_string());
+        let listing = serde_json::json!({
+            "schema": reply::RELAY_SCHEMA,
+            "messages": [{"id": "m1", "time": 1, "body": body.to_string()}],
+        });
+        let rec = Recorded::new().on(Method::Get, "?after=m0", 200, &listing.to_string());
         let mut c = cred();
         c.reply = Some(route);
         let p = run(GrokBot::new(rec.arc()).poll(c, bot(), Some("m0".into()))).unwrap();

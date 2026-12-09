@@ -105,7 +105,7 @@ The evidence for each verdict is in `docs/bots-research.md`.
 - **OpenAI** and **xAI (Grok API)**: a model with instructions on the user's key, through the Responses API (`store`, `previous_response_id`). Pictures can be attached.
 - **Grok Bot**: one routine per entry.
   - **Run now** starts the routine by its webhook. What you type in the chat starts a run with that as a note for the bot. The chat says when each run started.
-  - **Replies** (settings, `bot-replies-on` / `bot-replies-off`): with replies on, each run carries an event id, a `reply_url` on a relay the user picks (ntfy.sh, their own ntfy or Cloudflare Worker) and the bot's reply token; the routine posts its signed answer there and Trek reads it into the chat (docs/bot-replies.md). The paste-in instructions are `bot-replies-instructions` (**Copy**, `bot-replies-copy`). Without replies, the answer stays in Grok Bot (**Open in Grok Bot**).
+  - **Replies** (settings, `bot-replies-on` / `bot-replies-off`): with replies on, each run carries an event id, a `reply_url` on the user's own relay (their Cloudflare Worker, `docs/bot-replies/relay-worker.js`; there's no default) and the bot's reply token; the routine posts its signed answer there and Trek reads it into the chat (docs/bot-replies.md). The paste-in instructions are `bot-replies-instructions` (**Copy**, `bot-replies-copy`). Without replies, the answer stays in Grok Bot (**Open in Grok Bot**).
   - Trek takes only answers signed with the bot's token to a run it sent, shown as plain text; anything else on the topic is set aside with a note in the Activity. The topic and token live in the keychain (`bot-reply:<id>`).
   - Adding a routine doesn't test it, because a test would start a run.
 - **Custom**: any OpenAI-compatible endpoint, such as OpenClaw's gateway, Meta's Model API or a local server.
@@ -188,7 +188,7 @@ The others are Trek Helper (Telegram), Cue (Manus, working), Relay (OpenAI), "Le
 
 Trek Helper lives on a Telegram kept in memory (`trek_core::bots::fake::Telegram`), with a token that was never a real one: Quill answers it, Toby is paired, and Ana Lima wrote without pairing. `bots tg …` is the people on that Telegram: `say <text>` and `press <label>` are Toby, `file <path> [caption]` sends his file, `stranger <text>` is someone unpaired, `pair <name>` is someone opening the pairing link, `fresh` empties it back to the pairing card, `down` / `up` take the network away and back, `other` is another program reading the bot (`other off` stops it), and `dump <path>` writes what Toby's chat shows. What Toby writes goes the whole way round: Trek reads it, Quill's thread runs on the mock agent, and the answer is sent back.
 
-Lead (the Grok Bot routine) runs on a Grok Bot and relay kept in memory (`trek_core::bots::fake::GrokBot`), with replies on through ntfy.sh's name but nothing sent there. `bots grok …` is that routine: `answer <text>` answers its newest run as the docs say, `forge <text>` posts an unsigned answer to the topic, `down` / `up` take the relay away and back, and `dump <path>` writes the events it was sent and the relay's messages.
+Lead (the Grok Bot routine) runs on a Grok Bot and relay kept in memory (`trek_core::bots::fake::GrokBot`), with replies on through a made-up Worker address that's never reached. `bots grok …` is that routine: `answer <text>` answers its newest run as the docs say, `forge <text>` posts an unsigned answer to the topic, `down` / `up` take the relay away and back, and `dump <path>` writes the events it was sent and the relay's messages.
 
 To check against a real platform, use only an account the owner provides, and enter its token in Add bot's masked field in the isolated app. Never paste a token into a command line or a log.
 
@@ -258,6 +258,6 @@ Then in the isolated app: `control click hire-connect // click add-platform-maus
   - `cargo test -p trek-app --lib bots` tests how a thread reads as tasks.
 - Check both themes (`control theme paper`, `control theme night`).
 
-The iPhone app doesn't show bots yet; a bot's phone alert opens no thread there. This is a follow-up.
+iPhone/iPad list and manage the computer's bots. A Grok Bot routine's details show its latest verified answer as plain text, refreshed while open; its full chat and reply setup are on the computer.
 
 **Google's agents.** A Trek bot never runs on Gemini CLI or Antigravity on a personal Google plan: Google doesn't allow bots to drive them (docs/google-agents.md). The agent menus leave them out (`Workspace::bot_agents`), making or changing a bot to use one is refused, and a bot whose default agent is one doesn't start its conversation and shows why. Covered by `crates/trek-app/tests/google_agents.rs::no_trek_bot_runs_on_a_personal_plan_google_agent`.

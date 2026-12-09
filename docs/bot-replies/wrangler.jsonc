@@ -1,0 +1,10 @@
+{
+  "name": "trek-replies",
+  "main": "relay-worker.js",
+  "compatibility_date": "2026-12-01",
+  "observability": { "enabled": false },
+  "durable_objects": {
+    "bindings": [{ "name": "REPLIES", "class_name": "ReplyTopic" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ReplyTopic"] }]
+}

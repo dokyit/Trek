@@ -96,6 +96,9 @@ pub struct BotRow {
     /// Its picture's hash, for `icon {bot}`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub avatar: Option<String>,
+    /// A Grok Bot routine's latest verified answer, plain text, for the paired phone's details.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer: Option<String>,
 }
 
 /// A platform Add offers (Trek's own first).
@@ -609,6 +612,7 @@ mod tests {
                     can_take_over: false,
                     busy: true,
                     avatar: Some("a1b2".into()),
+                    answer: None,
                 },
                 BotRow {
                     id: "b2".into(),
@@ -622,6 +626,7 @@ mod tests {
                     can_take_over: true,
                     busy: false,
                     avatar: None,
+                    answer: None,
                 },
             ],
             platforms: vec![

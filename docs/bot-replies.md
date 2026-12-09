@@ -16,14 +16,17 @@ Trek runs no server of its own and collects nothing, so the answer can't come to
 Of the ways back:
 
 - **The bot service's own API** would be simplest, but Grok Bot's webhook only starts a run;
-  there's nothing to read its result with.
+  there's nothing to read its result with. (A platform that has one, as Manus does, is read
+  through it, with no relay.)
 - **Trek's remote endpoint** (Tailscale) is reachable only from the user's own devices, not from
-  Grok Bot's servers, and would open a door into Trek for a cloud service.
-- **A relay the user picks** is what Trek does: a topic on an [ntfy](https://ntfy.sh) server
-  (ntfy.sh, or their own) or the small Cloudflare Worker in
-  [`bot-replies/relay-worker.js`](bot-replies/relay-worker.js), run in their own account. The bot
-  posts its answer to the topic; Trek reads the topic, the way ntfy's own app does
-  (`GET <topic>/json?poll=1&since=<id>`). Nothing listens on the user's computer.
+  Grok Bot's servers; making it public (Funnel) would open a door into Trek for a cloud service.
+- **The user's iCloud** (as phone notifications use) can't be written by a bot: CloudKit's private
+  database takes only the user's own signed-in devices.
+- **A relay of the user's own** is what Trek does: the small Cloudflare Worker in
+  [`bot-replies/relay-worker.js`](bot-replies/relay-worker.js), run in their own account (or any
+  server of theirs that speaks the same protocol, below). The bot posts its answer to a topic
+  there; Trek reads the topic. Nothing listens on the user's computer, and there's no default
+  relay: Trek offers none of anyone else's.
 
 What holds:
 
@@ -34,9 +37,8 @@ What holds:
   `bot-reply:<bot id>`, never in `bots.json`. They're registered with the session scrubber, so
   they're cut out of logs, transcripts and anything else that leaves Trek, and a `Route` prints
   only its relay's host.
-- **The relay can't forge an answer.** It sees the answers that pass through it (ntfy.sh is
-  public, so pick your own server or Worker to keep them private), but never the token: that goes
-  only to the bot, inside the event, over HTTPS. Trek takes an answer only when it's signed with
+- **The relay can't forge an answer.** It's the user's own and keeps the answers for Trek to
+  read, but it never sees the token: that goes only to the bot, inside the event, over HTTPS. Trek takes an answer only when it's signed with
   the bot's token (HMAC-SHA256) and answers an event Trek sent that bot within the last week. Anything else on the topic is set aside, and the bot's Activity says how much.
 - **The event carries only what the user sent**, plus the minimum to answer: no name, path,
   thread or anything of another conversation.
@@ -49,8 +51,8 @@ What holds:
 
 ## Turning it on
 
-In **Bots**, open the Grok Bot routine's settings. Under **Replies**, keep `https://ntfy.sh` or
-give your own relay's address, and click **Turn on replies**. Then copy the instructions shown
+Set up your relay first (below). Then in **Bots**, open the Grok Bot routine's settings. Under
+**Replies**, give your relay's address, and click **Turn on replies**. Then copy the instructions shown
 there (**Copy**) into the routine's instruction: in Grok Bot, ask it to edit the routine. They
 hold no secret; the address and token come with each run.
 
@@ -60,11 +62,32 @@ been run.
 
 ### Your own relay on Cloudflare
 
-1. Create a KV namespace and a Worker with [`bot-replies/relay-worker.js`](bot-replies/relay-worker.js).
-2. Bind the namespace to the Worker as `REPLIES`, and deploy.
+1. Copy the `docs/bot-replies/` folder and choose a Worker name in `wrangler.jsonc`.
+2. In your own Cloudflare account, deploy with `npx wrangler deploy` from that folder. The config creates a SQLite-backed Durable Object binding named `REPLIES`; no KV namespace is needed.
 3. Give Trek the Worker's address (`https://<name>.<account>.workers.dev`) as the relay.
 
-It keeps answers seven days, answers only on `trek-` topics, and knows no token.
+It keeps answers seven days, answers only on `trek-` topics, and knows no token. Its topic is a secret read/write address: anyone who learns it can read answers. The relay
+operator (your Cloudflare account) can read them too. Keep Worker request logging off (the
+supplied config disables observability). This is not end-to-end encryption.
+
+A Durable Object serializes each topic's writes with persistent sequence numbers; advancing a
+cursor cannot skip a concurrent or same-millisecond reply. KV's eventual consistency is unsuitable
+for that guarantee. Replies expire after seven days and an alarm deletes them; Cloudflare's own
+storage recovery policy may retain recoverable history. No Worker is deployed by Trek.
+
+Run the relay's local protocol tests with `node --test docs/bot-replies/relay-worker.test.mjs`
+(Node 22+ with `node:sqlite`).
+
+### The relay protocol, `trek.bot-relay/1`
+
+What any relay of the user's must do, so Trek can read it:
+
+- `POST <relay>/<topic>`: keep the body as it is (up to 64 KB), and answer `{"id": "<id>"}`.
+  Ids are letters and digits (at most 64) and strictly increase as writes commit. Reads must be strongly consistent; a later id must never become visible before an earlier committed body. The supplied Worker uses padded sequence numbers.
+- `GET <relay>/<topic>?after=<id>` (no `after`: everything kept): answer
+  `{"schema": "trek.bot-relay/1", "messages": [{"id": "…", "time": <seconds>, "body": "…"}]}`,
+  oldest first, in bounded pages (the Worker returns at most 32). Trek reads nothing from an address that doesn't answer with that schema, and
+  says so.
 
 ## The event (Trek → bot), `trek.bot-event/1`
 
@@ -77,7 +100,7 @@ Trek POSTs this JSON to the routine's webhook, with the routine's bearer key:
   "kind": "note",
   "event_id": "evt_6f1c0e5a9b2d4c7e8f0a1b2c3d4e5f60",
   "note": "What the user wrote",
-  "reply_url": "https://ntfy.sh/trek-<32 hex>",
+  "reply_url": "https://trek-replies.<you>.workers.dev/trek-<32 hex>",
   "reply_token": "<64 hex>",
   "reply_schema": "trek.bot-reply/1",
   "reply_how": "To answer in Trek, POST JSON …"
@@ -146,7 +169,8 @@ Rules: never put reply_token in your answer, a file, a message or anywhere but t
 
 ## iPhone and iPad
 
-The iPhone and iPad list and manage the computer's bots (Bots), where a routine whose answer is
-awaited shows Working, as on the computer. They have no bot chat, so the answer itself is read in
-the computer's Bots. Trek's alert when an answer comes ("Lead answered") names the bot, never
-what it said.
+The iPhone and iPad list and manage the computer's bots. A routine awaiting an answer shows
+Working, as on the computer; its details show **Latest answer**, refreshed while the page is open.
+That answer travels only over the existing paired connection, after the computer verified and
+redacted it, and is rendered verbatim without links or Markdown. The full chat and reply setup
+remain on the computer. Trek's alert ("Lead answered") names the bot, never what it said.

@@ -181,6 +181,20 @@ impl Workspace {
                     can_take_over: conflict.is_some(),
                     busy: self.bots.busy.contains(&b.id),
                     avatar: Some(avatar_hash(&b.avatar())),
+                    answer: (b.platform == Platform::GrokBot)
+                        .then(|| {
+                            self.bots.log(&b.id).and_then(|log| {
+                                log.messages
+                                    .iter()
+                                    .rev()
+                                    .find(|m| {
+                                        m.author == bots::Author::Bot
+                                            && bots::reply::event_of(&m.id).is_some()
+                                    })
+                                    .map(|m| m.text.clone())
+                            })
+                        })
+                        .flatten(),
                 }
             })
             .collect();

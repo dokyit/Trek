@@ -1,62 +1,69 @@
-// A reply relay for Trek's bots, to run in your own Cloudflare account (docs/bot-replies.md).
-//
-// It speaks the part of ntfy's protocol Trek uses, so Trek reads it as it reads ntfy:
-//   POST /<topic>                         a bot posts its signed answer (the body, as it is)
-//   GET  /<topic>/json?poll=1&since=<id>  Trek reads what came after <id> ("all": everything)
-// A topic is `trek-` and 32 hex characters, made by Trek for each bot. Messages are kept 7 days.
-//
-// Setup: create a KV namespace, bind it to this Worker as REPLIES, deploy, and give Trek the
-// Worker's https address as the bot's relay. Nothing here knows a reply token: Trek checks each
-// answer's signature itself, so this relay can't forge one either.
-
-const TOPIC = /^trek-[0-9a-f]{32}$/;
+// Run in your own Cloudflare account; see ../bot-replies.md and wrangler.jsonc.
+// Topic URLs are bearer capabilities: keep them private. No reply token reaches this relay.
+const SCHEMA = "trek.bot-relay/1";
+const TOPIC = /^\/trek-[0-9a-f]{32}$/;
+const ID = /^[0-9]{16}$/;
 const MAX_BODY = 64 * 1024;
-const KEEP_SECONDS = 7 * 24 * 3600;
+const KEEP_MS = 7 * 24 * 3600 * 1000;
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    const parts = url.pathname.split("/").filter(Boolean);
-    const topic = parts[0];
-    if (!topic || !TOPIC.test(topic)) {
-      return new Response("not found\n", { status: 404 });
-    }
-    if (request.method === "POST" && parts.length === 1) {
-      const body = await request.text();
-      if (new TextEncoder().encode(body).length > MAX_BODY) {
-        return new Response("too large\n", { status: 413 });
-      }
-      const time = Math.floor(Date.now() / 1000);
-      // Ordered by time (fixed width), then random: `since` compares them as text.
-      const id =
-        Date.now().toString(36).padStart(10, "0") +
-        crypto.randomUUID().replace(/-/g, "").slice(0, 8);
-      await env.REPLIES.put(`${topic}/${id}`, body, {
-        expirationTtl: KEEP_SECONDS,
-        metadata: { time },
-      });
-      return Response.json({ id, time, event: "message", topic });
-    }
-    if (request.method === "GET" && parts.length === 2 && parts[1] === "json") {
-      const since = url.searchParams.get("since") || "all";
-      const lines = [];
-      let cursor;
-      do {
-        const page = await env.REPLIES.list({ prefix: `${topic}/`, cursor });
-        for (const key of page.keys) {
-          const id = key.name.slice(topic.length + 1);
-          if (since !== "all" && id <= since) continue;
-          const message = await env.REPLIES.get(key.name);
-          if (message === null) continue;
-          const time = (key.metadata && key.metadata.time) || 0;
-          lines.push(JSON.stringify({ id, time, event: "message", topic, message }));
-        }
-        cursor = page.list_complete ? undefined : page.cursor;
-      } while (cursor);
-      return new Response(lines.map((l) => l + "\n").join(""), {
-        headers: { "content-type": "application/x-ndjson" },
-      });
-    }
-    return new Response("not found\n", { status: 404 });
+    if (!TOPIC.test(url.pathname)) return new Response("not found\n", { status: 404 });
+    return env.REPLIES.get(env.REPLIES.idFromName(url.pathname)).fetch(request);
   },
 };
+
+// One strongly consistent, ordered mailbox per topic. Sequence numbers, rather than clocks or
+// random suffixes, ensure same-millisecond/concurrent posts cannot be skipped by an `after` read.
+export class ReplyTopic {
+  constructor(ctx) {
+    this.storage = ctx.storage;
+    this.sql = ctx.storage.sql;
+    this.sql.exec("CREATE TABLE IF NOT EXISTS replies (seq INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, body TEXT NOT NULL)");
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+    if (request.method === "POST") {
+      const reader = request.body?.getReader();
+      const chunks = [];
+      let size = 0;
+      if (reader) {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          size += value.byteLength;
+          if (size > MAX_BODY) {
+            await reader.cancel();
+            return new Response("too large\n", { status: 413 });
+          }
+          chunks.push(value);
+        }
+      }
+      const bytes = new Uint8Array(size);
+      let offset = 0;
+      for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+      const body = new TextDecoder().decode(bytes);
+      const at = Date.now();
+      // Schedule cleanup before writing; an existing earlier alarm is left alone.
+      if (await this.storage.getAlarm() === null) await this.storage.setAlarm(at + KEEP_MS);
+      const row = this.sql.exec("INSERT INTO replies (at, body) VALUES (?, ?) RETURNING seq", at, body).one();
+      return Response.json({ id: String(row.seq).padStart(16, "0") }, { headers: { "cache-control": "no-store" } });
+    }
+    if (request.method === "GET") {
+      const after = url.searchParams.get("after") || "";
+      if (after && !ID.test(after)) return new Response("bad after\n", { status: 400 });
+      const rows = this.sql.exec("SELECT seq, at, body FROM replies WHERE seq > ? AND at > ? ORDER BY seq LIMIT 32", Number(after || 0), Date.now() - KEEP_MS).toArray();
+      const messages = rows.map(row => ({ id: String(row.seq).padStart(16, "0"), time: Math.floor(row.at / 1000), body: row.body }));
+      return Response.json({ schema: SCHEMA, messages }, { headers: { "cache-control": "no-store" } });
+    }
+    return new Response("not allowed\n", { status: 405 });
+  }
+
+  async alarm() {
+    this.sql.exec("DELETE FROM replies WHERE at <= ?", Date.now() - KEEP_MS);
+    const next = this.sql.exec("SELECT MIN(at) AS at FROM replies").one().at;
+    if (next !== null) await this.storage.setAlarm(next + KEEP_MS);
+  }
+}
