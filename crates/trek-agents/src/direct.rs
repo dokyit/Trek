@@ -8085,16 +8085,16 @@ mod tests {
         s.finish().await;
     }
 
-    /// An Anthropic answer that thinks (a signed block), then runs `command`. No usage: the
+    /// An Anthropic answer that thinks (a signed block), then reads `path`. No usage: the
     /// context is counted from the history.
-    fn anthropic_thinking_bash(n: usize, command: &str) -> (u16, String) {
+    fn anthropic_thinking_read(n: usize, path: &str) -> (u16, String) {
         let events = [
             json!({ "type": "message_start", "message": { "id": format!("msg_{n}") } }),
             json!({ "type": "content_block_start", "index": 0, "content_block": { "type": "thinking", "thinking": "", "signature": "" } }),
             json!({ "type": "content_block_delta", "index": 0, "delta": { "type": "thinking_delta", "thinking": format!("step {n}") } }),
             json!({ "type": "content_block_delta", "index": 0, "delta": { "type": "signature_delta", "signature": format!("sig_{n}") } }),
-            json!({ "type": "content_block_start", "index": 1, "content_block": { "type": "tool_use", "id": format!("toolu_{n}"), "name": "bash", "input": {} } }),
-            json!({ "type": "content_block_delta", "index": 1, "delta": { "type": "input_json_delta", "partial_json": json!({ "command": command }).to_string() } }),
+            json!({ "type": "content_block_start", "index": 1, "content_block": { "type": "tool_use", "id": format!("toolu_{n}"), "name": "read_file", "input": {} } }),
+            json!({ "type": "content_block_delta", "index": 1, "delta": { "type": "input_json_delta", "partial_json": json!({ "path": path }).to_string() } }),
             json!({ "type": "message_delta", "delta": { "stop_reason": "tool_use" } }),
             json!({ "type": "message_stop" }),
         ];
@@ -8123,20 +8123,17 @@ mod tests {
     /// output is cut down, the cut changed messages that signed thinking came after, and
     /// Anthropic refused the next request ("bound to a different conversation"). Each request
     /// must carry the one before it as it was sent.
-    #[cfg(unix)]
     #[tokio::test]
     async fn a_long_answer_with_thinking_sends_its_history_back_as_it_was() {
         const WINDOW: u64 = 35_000;
-        // Words, as output mostly is: one long run without spaces counts as a little.
-        let big = |c: char| format!("yes '{c} {c}' | head -c 29000");
         let s = TestSession::start_with(
             "anthropic",
             HandHolding::FullAccess,
             vec![
-                anthropic_thinking_bash(1, &big('x')),
-                anthropic_thinking_bash(2, &big('y')),
-                anthropic_thinking_bash(3, &big('z')),
-                anthropic_thinking_bash(4, "echo four"),
+                anthropic_thinking_read(1, "x.txt"),
+                anthropic_thinking_read(2, "y.txt"),
+                anthropic_thinking_read(3, "z.txt"),
+                anthropic_thinking_read(4, "four.txt"),
                 (200, ANTHROPIC_TEXT.into()),
             ],
             DirectOptions {
@@ -8146,6 +8143,16 @@ mod tests {
             false,
         )
         .await;
+        // Words, as output mostly is: one long run without spaces counts as a little.
+        for c in ['x', 'y', 'z'] {
+            let line = format!("{c} ").repeat(140);
+            std::fs::write(
+                s.cwd.join(format!("{c}.txt")),
+                format!("{line}\n").repeat(100),
+            )
+            .unwrap();
+        }
+        std::fs::write(s.cwd.join("four.txt"), "four").unwrap();
         s.prompt("go").await;
         assert_eq!(s.turn_complete().await, None);
         let bodies = s.bodies.lock().unwrap().clone();
