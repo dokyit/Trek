@@ -11,9 +11,10 @@ extension AppModel {
                                         recipients: ["anthropic", "openai", SharingRecipient.otherID, SharingRecipient.localID], at: Date())
     }
 
-    /// A model that has never been asked, whatever the simulator's own settings hold.
+    /// A model that has never been asked, whatever the simulator's own settings hold. It has Trek
+    /// Plus, which starting a thread from the phone takes.
     static func neverAsked() -> AppModel {
-        let model = AppModel()
+        let model = AppModel(plus: PlusStore(override: Entitlements(source: .lifetime)))
         model.sharingDefaults = UserDefaults(suiteName: "trek-tests-\(UUID().uuidString)")!
         model.sharingConsent = nil
         return model

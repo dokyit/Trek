@@ -56,6 +56,7 @@ struct SettingsView: View {
                     }
                 }
 
+                plusSection
                 machines
                 integrations
                 threads
@@ -84,6 +85,8 @@ struct SettingsView: View {
                 case .rules: RulesView(link: model.selected)
                 }
             }
+            // On an iPad Settings is a sheet: the paywall comes up over it.
+            .showsPaywall()
             .sheet(isPresented: $scanning) {
                 ScannerSheet { link in
                     scanning = false
@@ -111,10 +114,22 @@ struct SettingsView: View {
                     MachineLabel(link: link)
                 }
             }
+            // Paired, but waiting for Trek Plus: free Trek connects one computer.
+            ForEach(model.pausedComputers, id: \.hostId) { paused in
+                Menu {
+                    Button("Get Trek Plus", systemImage: "sparkle") { model.askForPlus(.moreComputers) }
+                    Button("Connect This One Instead", systemImage: "arrow.left.arrow.right") { model.preferComputer(paused.hostId) }
+                    Button("Forget \(paused.hostName)", systemImage: "trash", role: .destructive) { model.forgetPaused(paused.hostId) }
+                } label: {
+                    SettingsLabel(title: paused.hostName, subtitle: "Paused: free Trek connects one computer", symbol: "pause.circle")
+                }
+                .accessibilityIdentifier("paused-\(paused.hostId)")
+            }
             Button {
-                scanning = true
+                if model.mayPair(hostId: nil) { scanning = true } else { model.askForPlus(.moreComputers) }
             } label: {
-                SettingsLabel(title: "Add a machine…", symbol: "plus")
+                SettingsLabel(title: "Add a machine…", subtitle: model.mayPair(hostId: nil) ? nil : "A second computer comes with Trek Plus",
+                              symbol: "plus")
             }
             if model.mode != .demo, !model.links.contains(where: { !$0.isPhone }) {
                 Button {
@@ -130,6 +145,26 @@ struct SettingsView: View {
                 Text("Every machine stays connected at once; their threads share one list. Tap one for its agents, its connection and its own settings.")
                     .font(.ui(.footnote))
             }
+        }
+    }
+
+    // MARK: Trek Plus
+
+    private var plusSection: some View {
+        let e = model.plus.entitlements
+        return Section {
+            Button {
+                model.askForPlus(nil)
+            } label: {
+                SettingsValueRow {
+                    Image(systemName: "chevron.right").font(.ui(.footnote).weight(.semibold)).foregroundStyle(Trek.muted)
+                } label: {
+                    SettingsLabel(title: "Trek Plus",
+                                  subtitle: e.plus ? e.summary() : "More computers, new threads, voice and themes",
+                                  symbol: e.plus ? "checkmark.seal.fill" : "sparkle")
+                }
+            }
+            .accessibilityIdentifier("settings-plus")
         }
     }
 

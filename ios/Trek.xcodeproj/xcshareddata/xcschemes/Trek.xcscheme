@@ -66,6 +66,9 @@
             isEnabled = "NO">
          </CommandLineArgument>
       </CommandLineArguments>
+      <StoreKitConfigurationFileReference
+         identifier = "../TrekPlus.storekit">
+      </StoreKitConfigurationFileReference>
    </LaunchAction>
    <ArchiveAction
       buildConfiguration = "Release"

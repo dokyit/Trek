@@ -160,6 +160,63 @@ everything on the version page above through the API and the web. Left for the a
    declare trader or non-trader status, or the app stays off the EU storefronts.
 2. **Submit**: the version page › Add for Review, then Submit for Review. Release is manual.
 
+## Trek Plus (in-app purchases)
+
+The app's code is `Trek/Plus/` (`Entitlements.swift` is the free/Plus split, `PlusStore.swift`
+StoreKit 2, `PaywallView.swift` the paywall); `ios/TrekPlus.storekit` is the same products for
+Xcode and the unit tests (`TrekTests/PlusTests.swift`). Nothing about a purchase leaves the device:
+no account, no server, no app account token, no analytics. Plus is an active subscription or
+Lifetime, read from `Transaction.currentEntitlements` and `Transaction.updates`; a refund or
+revocation takes it away. Users whose verified `AppTransaction.originalAppVersion` (in production)
+is build 202612081712 (0.4.80 on the store) or earlier have it free.
+
+**Not created yet**: App Store Connect can't sell anything until the account holder signs the Paid
+Apps Agreement. Once it is signed, in this order:
+
+1. **Business › Agreements**: sign the Paid Apps Agreement; add the bank account and the tax forms
+   (U.S. W-9, and any others it asks for). Products stay "Missing Metadata" or unavailable until it's
+   active.
+2. **Trek › Monetization › Subscriptions › Subscription Groups › +**: reference name `Trek Plus`.
+   Group localization (English (U.S.)): display name `Trek Plus`; app name `Trek` (use App Name).
+3. In the group, **Create** a subscription:
+   - Reference name `Trek Plus Monthly`, product id `dev.trek.plus.monthly`.
+   - Duration 1 month. Level 1.
+   - Price: United States $4.99; let it set the other storefronts.
+   - Family Sharing: **off** (it can't be turned off again once on).
+   - Localization (English (U.S.)): display name `Trek Plus Monthly`, description
+     `Everything in Trek Plus, billed monthly.`
+   - Review information: a screenshot of the paywall (`ios/docs/plus-paywall.png`) and the note
+     below.
+   - Introductory offer: **Free trial**, 1 week, every storefront, starting now, no end date.
+   - Availability: all storefronts the app is on.
+4. Again: reference name `Trek Plus Annual`, product id `dev.trek.plus.annual`, duration 1 year,
+   level 1, United States $29.99, Family Sharing off, display name `Trek Plus Yearly`, description
+   `Everything in Trek Plus, billed yearly.`, the same screenshot and note, introductory offer Free
+   trial 1 week. (Both in level 1: a change between them is a crossgrade. Apple allows one
+   introductory offer per Apple Account per group, so the free week is had once, whichever plan.)
+5. **Trek › Monetization › In-App Purchases › +**: type **Non-Consumable**, reference name
+   `Trek Plus Lifetime`, product id `dev.trek.plus.lifetime`. Price United States $79.99. Family
+   Sharing off. Display name `Trek Plus Lifetime`, description `Everything in Trek Plus, bought
+   once.` The same screenshot and note. No offer.
+6. **App Store › the next version › In-App Purchases and Subscriptions**: add all three, so they're
+   reviewed with that build (a first purchase must go with a new version).
+7. **App Privacy**: no change. Purchases go to Apple; the app sends nothing about them, so "Purchases"
+   isn't collected by the developer.
+8. **App Information › License Agreement**: leave Apple's standard EULA (the paywall's Terms of Use
+   link is it). The App Store description should end with the same links: Terms of Use (Apple's
+   standard EULA) and the privacy policy.
+9. Before the build that sells Plus is released: change the site's terms page (`script/site/ask/content/terms.html`,
+   "Nothing is sold" and "free on the App Store") and the privacy page's iPhone section to say Trek
+   Plus is sold through Apple, then rebuild the site.
+
+Review note for the products: "Trek Plus unlocks more than one paired computer, starting threads
+and voice from the phone, and themes. Settings › Trek Plus opens the paywall; so does Add a
+machine… with one computer paired. Explore the demo has every feature without a purchase."
+
+To try them: run the Trek scheme from Xcode (it uses `TrekPlus.storekit`; Debug › StoreKit ›
+Manage Transactions refunds or expires one), or a Debug build with `-TrekPlus free|annual|lifetime|grandfathered`
+for the paywall's states without buying.
+
 ## Signing
 
 App Manager keys can't use Apple's cloud-managed distribution certificates, which Xcode's automatic
