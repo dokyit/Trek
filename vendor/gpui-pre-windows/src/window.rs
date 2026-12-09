@@ -60,6 +60,8 @@ pub struct WindowsWindowState {
     pub last_reported_modifiers: Cell<Option<Modifiers>>,
     pub last_reported_capslock: Cell<Option<Capslock>>,
     pub hovered: Cell<bool>,
+    /// Trek: the cursor's position at the last read that worked, for when a read fails.
+    pub last_mouse_position: Cell<Option<Point<Pixels>>>,
     pub last_visibility: Cell<Option<WindowVisibility>>,
     pub direct_manipulation: DirectManipulationHandler,
 
@@ -174,6 +176,7 @@ impl WindowsWindowState {
             last_reported_modifiers: Cell::new(last_reported_modifiers),
             last_reported_capslock: Cell::new(last_reported_capslock),
             hovered: Cell::new(hovered),
+            last_mouse_position: Cell::new(None),
             last_visibility: Cell::new(None),
             renderer: RefCell::new(renderer),
             force_render_pending: Cell::new(false),
@@ -688,15 +691,16 @@ impl PlatformWindow for WindowsWindow {
 
     fn mouse_position(&self) -> Point<Pixels> {
         let scale_factor = self.scale_factor();
-        let point = unsafe {
-            let mut point: POINT = std::mem::zeroed();
-            GetCursorPos(&mut point)
-                .context("unable to get cursor position")
-                .log_err();
-            ScreenToClient(self.0.hwnd, &mut point).ok().log_err();
-            point
+        // Trek: no read while another desktop has the input (the lock screen, a UAC prompt), so
+        // the last position stands; see `cursor_position_or_last`.
+        let read = unsafe {
+            let mut point = POINT::default();
+            GetCursorPos(&mut point).map(|()| {
+                ScreenToClient(self.0.hwnd, &mut point).ok().log_err();
+                logical_point(point.x as f32, point.y as f32, scale_factor)
+            })
         };
-        logical_point(point.x as f32, point.y as f32, scale_factor)
+        cursor_position_or_last(read, &self.state.last_mouse_position)
     }
 
     fn modifiers(&self) -> Modifiers {
