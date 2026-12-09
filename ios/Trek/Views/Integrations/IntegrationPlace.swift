@@ -16,7 +16,7 @@ enum IntegrationKind: String, CaseIterable, Identifiable, Hashable {
 
     var symbol: String {
         switch self {
-        case .bots: "person.2.wave.2"
+        case .bots: TrekSymbol.bots
         case .connections: "point.3.connected.trianglepath.dotted"
         }
     }
@@ -121,7 +121,7 @@ struct PlaceMissing: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 14) {
-                Image(systemName: symbol)
+                Image(symbol: symbol)
                     .font(.system(size: 40, weight: .light))
                     .foregroundStyle(Trek.accent)
                     .padding(.top, 60)
@@ -218,7 +218,7 @@ struct BasecampPlaceRows: View {
             ForEach(places) { place in
                 Button { open(place.route) } label: {
                     HStack(spacing: 8) {
-                        Image(systemName: place.symbol)
+                        Image(symbol: place.symbol)
                             .font(.system(size: 14, weight: .medium))
                             .foregroundStyle(Trek.accent)
                         Text(place.title)

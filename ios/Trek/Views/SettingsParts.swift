@@ -13,7 +13,7 @@ struct SettingsTile: View {
     @ScaledMetric(relativeTo: .body) private var side: CGFloat = 30
 
     var body: some View {
-        Image(systemName: symbol)
+        Image(symbol: symbol)
             .font(.system(size: side * 0.5, weight: .medium))
             .foregroundStyle(tint)
             .frame(width: side, height: side)

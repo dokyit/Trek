@@ -418,6 +418,36 @@ nonisolated enum HSL {
     }
 }
 
+// MARK: Symbols
+
+/// Trek's own symbols: the Mac's Lucide icons as custom symbols (`Assets.xcassets/Lucide`, made
+/// by `ios/scripts/lucide-symbols.swift`), so Study and Bots look as they do on the Mac. They
+/// size, align, weigh and tint as SF Symbols do; a name of one goes wherever an SF Symbol's does.
+nonisolated enum TrekSymbol {
+    static let study = "lucide-graduation-cap"
+    static let bots = "lucide-bot"
+    static let practice = "lucide-repeat"
+    static let quiz = "lucide-list-checks"
+    static let solve = "lucide-square-function"
+    static let all = [study, bots, practice, quiz, solve]
+
+    static func isOwn(_ name: String) -> Bool { name.hasPrefix("lucide-") }
+}
+
+extension Image {
+    /// An SF Symbol, or one of Trek's own (`TrekSymbol`).
+    init(symbol name: String) {
+        if TrekSymbol.isOwn(name) { self.init(name) } else { self.init(systemName: name) }
+    }
+}
+
+extension Label where Title == Text, Icon == Image {
+    /// `Label(_:systemImage:)` that takes one of Trek's own symbols too.
+    init(_ title: String, symbol: String) {
+        self.init { Text(title) } icon: { Image(symbol: symbol) }
+    }
+}
+
 // MARK: Agents
 
 enum AgentLogo {

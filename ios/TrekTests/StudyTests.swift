@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import UIKit
 @testable import Trek
 
 /// Study from the phone (`study`): the request as the Mac reads it (`crates/trek-remote`), the
@@ -89,11 +90,22 @@ struct StudySessionTests {
         return t
     }
 
+    /// Study, its kinds and Bots show the Mac's icons (Lucide, as custom symbols): each is in the
+    /// app as a symbol, so it sizes and weighs with the text beside it.
+    @Test func studyAndBotsDrawTheMacsIcons() {
+        #expect(StudySessions.symbol == TrekSymbol.study && IntegrationKind.bots.symbol == TrekSymbol.bots)
+        #expect(StudyKind.allCases.map(\.symbol) == [TrekSymbol.study, TrekSymbol.practice, TrekSymbol.quiz, TrekSymbol.solve])
+        for name in TrekSymbol.all {
+            let image = UIImage(named: name)
+            #expect(image?.isSymbolImage == true, "\(name) is a symbol")
+        }
+    }
+
     @Test func aSessionIsKnownByItsTitleInNoProject() {
         #expect(StudySessions.session(thread("a", "Learn · Ratios and rates")) == .init(kind: "Learn", topic: "Ratios and rates"))
         // "No project" as the Mac sends it: empty, qualified with the machine's prefix on the phone.
         #expect(StudySessions.session(thread("b", "Quiz · Verbs", project: "mac-1:"))?.kind == "Quiz")
-        #expect(StudySessions.session(thread("c", "Research · Tides", project: ""))?.symbol == "graduationcap",
+        #expect(StudySessions.session(thread("c", "Research · Tides", project: ""))?.symbol == TrekSymbol.study,
                 "a kind the phone can't start is still listed")
         #expect(StudySessions.session(thread("d", "Solve · x² = 4"))?.symbol == StudyKind.solve.symbol)
     }

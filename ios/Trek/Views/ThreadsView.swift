@@ -1460,7 +1460,7 @@ private struct PlaceRows: View {
     private func row(_ p: MainTab, _ title: String, _ symbol: String, count: Int = 0) -> some View {
         Button { open(p) } label: {
             HStack(spacing: 12) {
-                Image(systemName: symbol)
+                Image(symbol: symbol)
                     .font(.system(size: 16, weight: .regular))
                     .foregroundStyle(current == p ? Trek.foreground : Trek.muted)
                     .frame(width: 24)
