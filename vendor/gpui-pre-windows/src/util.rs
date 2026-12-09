@@ -231,8 +231,11 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    // Not `super::*`: that brings in `gpui::test`, which `#[test]` would then name.
+    use super::{CURSOR_OFF_WINDOW, cursor_position_or_last, is_access_denied};
+    use gpui::{point, px};
     use std::cell::Cell;
+    use windows::Win32::Foundation::{E_ACCESSDENIED, E_FAIL, ERROR_ACCESS_DENIED};
 
     #[test]
     fn cursor_position_keeps_the_last_one_while_another_desktop_has_the_input() {
