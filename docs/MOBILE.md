@@ -1,7 +1,7 @@
 # Trek Mobile — Design
 
 > Status: phase 1 in progress (2026-10). Mac side: `crates/trek-remote`. iPhone app: `ios/`. Web remote
-> (a phone's browser, Android first): `site/remote`, see [The web remote](#the-web-remote-siteremote).
+> (an Android phone's browser): `site/remote`, see [The web remote](#the-web-remote-siteremote).
 
 ## Goal
 
@@ -1411,10 +1411,13 @@ integration checklist.
 
 ## The web remote: `site/remote`
 
-Trek's remote for a phone without the iPhone app, an Android phone first of all: a web app at
-`https://trekdesktop.com/remote/` that pairs with Trek from a QR code and then talks to it directly,
-as the iPhone app does. It speaks the same protocol (everything above), so it offers what the
-iPhone app offers, as far as a browser can. It can be added to the home screen, where it opens full
+Trek's remote for an Android phone: a web app at `https://trekdesktop.com/remote/` that pairs
+with Trek from a QR code and then talks to it directly, as the iPhone app does. It's for Android
+until Trek is on Google Play; an iPhone or iPad opening it gets "Get Trek for iPhone" instead
+([Who it's for](#who-its-for)).
+
+It speaks the same protocol (everything above), so it offers what the iPhone app offers, as far
+as a browser can. It can be added to the home screen, where it opens full
 screen like an app.
 
 ### How a page reaches Trek
@@ -1476,6 +1479,34 @@ at most. So (`trek_remote::web`):
   - A user who doesn't use the web remote turns it off ("Let a phone's browser connect") and keeps
     the iPhone's.
 
+### Who it's for
+
+Android phones, and a computer's browser. An iPhone or iPad has Trek's own app, so it's sent
+there: opening the remote, it gets "Get Trek for iPhone" (`site/remote/iphone/`), whose one button
+is the App Store's page for Trek. A nudge, not a lock: a browser may say it's anything.
+
+- **At the site.** `site/_worker.js` (Cloudflare Pages' "advanced mode", one file, no build) runs
+  for `/remote/` and `/remote/index.html` alone (`site/_routes.json`); every other address is a
+  plain file as before. A User-Agent naming an iPhone, iPad or iPod (and not Android) gets the
+  iPhone page at the remote's address. Both answers carry the remote's headers, set by the worker
+  since Pages doesn't add `_headers` to a worker's answer, and `Vary: User-Agent`.
+- **In the page.** `site/remote/js/platform.js` (`appleMobile`) asks again before `main.js`
+  reads anything, and sends an iPhone or iPad on to `/remote/iphone/` (a pairing link's code is
+  left behind). It also catches what the worker can't see: an iPad's Safari asks for desktop sites
+  by default and says it's a Mac, so a Mac User-Agent with more than one touch point
+  (`navigator.maxTouchPoints`) is an iPad. No Mac has a touch screen. Android's Firefox, asking
+  for desktop sites, says it's a Mac with a touch screen too, so a Gecko browser isn't taken for
+  one. The service worker keeps the iPhone page with the remote, so a Home Screen copy from before
+  shows it offline too.
+- **A computer's browser keeps the remote.** Nothing in it is for phones alone: it names a
+  computer's browser when it pairs (`store.js` `deviceName`: "Chrome on Windows"), Chrome and Edge
+  on a computer are supported (below), and the live check (`remote-e2e.mjs`) drives it in a
+  computer's headless Chrome.
+- `script/site/serve.mjs` runs the worker as Pages does, so a copy served here behaves the same.
+  `script/site/test/iphone.test.mjs` checks both sides, and in headless Chrome as an iPhone, an
+  iPad (a Mac with a touch screen), an Android phone and a computer.
+- The iOS parts of the page (the Home Screen notes below) stay, for when an iPhone may use it again.
+
 ### The page
 
 - **How it's built.**
@@ -1505,7 +1536,7 @@ at most. So (`trek_remote::web`):
     let only it in.
 - **Tests.**
   - `node script/site/test/run.mjs`, in both CIs, tests the page's plain code: the framing, the
-    pairing link and the headers.
+    pairing link, the headers, and who it's for (`iphone.test.mjs`).
   - `cargo test -p trek-remote --test web` drives the server with a WebTransport client that does
     what the page does.
   - `node script/site/remote-e2e.mjs` runs it end to end on one machine. A capture build makes
@@ -1514,8 +1545,9 @@ at most. So (`trek_remote::web`):
   - **Supported:** Chrome, Edge and Samsung Internet on Android (and on a computer).
   - **Not supported:** a browser without WebTransport, or without `serverCertificateHashes`.
     Firefox's support varies. The page says so instead of failing.
-  - **Safari on iPhone:** WebTransport shipped in Safari 26.4, and `serverCertificateHashes` is
-    listed as supported from the same release. It hasn't been tried on a real iPhone yet.
+  - **iPhone and iPad:** sent to Trek for iPhone for now ([Who it's for](#who-its-for)). For the
+    record, WebTransport shipped in Safari 26.4, with `serverCertificateHashes` listed as
+    supported from the same release; it was never tried on a real iPhone.
 
 ### Notifications (Web Push)
 
@@ -1556,8 +1588,8 @@ service. There is no account, no key from anyone and no server of Trek's (`trek_
   - Tapping a notification brings an open remote to the front and goes to the thread (a
     `postMessage`).
   - When no remote is open, it opens `/remote/#t=<thread>&h=<host>`.
-- **iPhone and iPad.** Only a Home Screen web app gets push (iOS 16.4+). Its storage is its own,
-  apart from Safari's.
+- **iPhone and iPad** (sent to Trek for iPhone for now, so these aren't reached). Only a Home
+  Screen web app gets push (iOS 16.4+). Its storage is its own, apart from Safari's.
   - So in Safari the section says to add Trek to the Home Screen first.
   - The pairing screen there offers Copy link, and the first screen takes a pasted pairing link.
 - **One computer per browser.** A browser keeps one subscription, made with one key. Turning

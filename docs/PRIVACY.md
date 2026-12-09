@@ -182,7 +182,7 @@ Apart from PostHog, and apart from the agents' and model providers' own servers 
 | `ntfy.sh` or the user's own server | Phone notifications, off by default. With iCloud working, ntfy gets each note too until the phone has acknowledged three iCloud notes in a row, then only those iCloud couldn't take; when the Mac and the phone are on different Apple Accounts, ntfy gets every note. A note says the kind of news and carries a `trek://` link; it names the thread and project only when the `push_names` setting is on (off by default). ntfy reads whatever is sent through it. |
 | The browser's push service (`fcm.googleapis.com`, `web.push.apple.com`, `updates.push.services.mozilla.com`) | Web Push to the web remote, when the user turns its notifications on. Encrypted. |
 
-The web remote (`site/remote`) loads nothing from another host. Its dictation uses the browser's own `SpeechRecognition`, which in Chrome and on Android is the browser maker's cloud service.
+The web remote (`site/remote`) loads nothing from another host. Its dictation uses the browser's own `SpeechRecognition`, which in Chrome and on Android is the browser maker's cloud service. The site picks the page it sends at `/remote/` by the browser's User-Agent (an iPhone or iPad gets "Get Trek for iPhone" instead, `site/_worker.js`) and keeps nothing of it.
 
 ## Known gaps
 

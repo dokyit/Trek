@@ -73,6 +73,14 @@ the Lock Screen and in the Dynamic Island, with Allow and Deny for an approval (
 it up to date; `ios/TrekShared` is compiled into both). It has no push: while iOS has the app stopped
 the card can't change, and past its stale date it says when it last heard from the Mac.
 
+With several threads at work it's a row each, up to three (what needs you first, in ember), with
+its name, what it's at (the hiker's trail word where the Mac only says "Thinking"), its agent and
+its own clock, then "+N more". The compact island shows the count; the expanded one the rows under
+"5 threads · 1 needs you". The state stays under ActivityKit's 4 KB (`TurnActivityPick.fitted`).
+Debug builds: `-TrekActivitySample threads1|threads2|threads3|threads3ask|threads5` on the Lock
+Screen, and the same names for `-TrekActivityState` in the gallery (`-TrekGallery YES
+-TrekGalleryPage activity`).
+
 An extension needs an app id and a profile of its own, and a free Apple ID counts it as one of its
 three apps. So the `Trek` scheme doesn't depend on it: `scripts/embed-activity.sh` builds it and adds
 it to a built `Trek.app`, and `install-device.sh` and `phone-update.sh` install without it if it won't

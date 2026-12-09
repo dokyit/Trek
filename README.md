@@ -7,7 +7,7 @@
 <p><b>Every agent. One trail.</b></p>
 
 <p>A free, open-source native desktop app that runs your coding agents from one inbox.<br>
-Claude Code, Codex, OpenCode, Cursor, Copilot, API and local models. On macOS, Windows and Linux (a preview), with an iPhone companion and a remote for any phone’s browser.</p>
+Claude Code, Codex, OpenCode, Cursor, Copilot, API and local models. On macOS, Windows and Linux (a preview), with an iPhone companion and a remote for an Android phone’s browser.</p>
 
 <p>
   <a href="https://github.com/dokyit/Trek/releases/latest"><img src="https://img.shields.io/github/v/release/dokyit/Trek?label=release&color=EE5A24" alt="Latest release"></a>
@@ -85,7 +85,7 @@ Claude Code, Codex, OpenCode, Cursor, Copilot, API and local models. On macOS, W
     <td colspan="3">
       <img src="docs/assets/icons/platforms/iphone.svg" width="24" height="24" align="top" alt="">&nbsp; <b>iPhone</b> &nbsp;<sub>iOS 26 · SwiftUI</sub>
       <br>
-      <sub>The agents keep running on your computer; the phone is the inbox and the remote. Every thread and its status, approvals, questions and plans, steering, new threads, Notes and voice input, with a Live Activity on the Lock Screen while a thread works. A sub-agent opens to its own work, where you can stop it or message it. The four themes are there too, or it matches your Mac. Build it in Xcode from <a href="ios/README.md">ios/README.md</a>. No iPhone? An Android phone, or any phone’s browser, pairs from the same Settings page and gets the same remote at <a href="https://trekdesktop.com/remote/">trekdesktop.com/remote</a>, connected straight to your computer (<a href="docs/MOBILE.md#the-web-remote-siteremote">docs/MOBILE.md</a>).</sub>
+      <sub>The agents keep running on your computer; the phone is the inbox and the remote. Every thread and its status, approvals, questions and plans, steering, new threads, Notes and voice input, with a Live Activity on the Lock Screen while a thread works. A sub-agent opens to its own work, where you can stop it or message it. The four themes are there too, or it matches your Mac. Build it in Xcode from <a href="ios/README.md">ios/README.md</a>. On Android, the phone’s browser pairs from the same Settings page and gets the same remote at <a href="https://trekdesktop.com/remote/">trekdesktop.com/remote</a>, connected straight to your computer (<a href="docs/MOBILE.md#the-web-remote-siteremote">docs/MOBILE.md</a>). The web remote is for Android until Trek is on Google Play: an iPhone or iPad opening it is pointed to Trek for iPhone.</sub>
     </td>
   </tr>
   <tr>

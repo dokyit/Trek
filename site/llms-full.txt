@@ -5390,9 +5390,9 @@ To answer from your phone, open Settings › Phone & Machines in Trek. Turn on L
 
 Now pair a phone.
 
-- Any phone’s browser, at [trekdesktop.com/remote](https://trekdesktop.com/remote/). On Android it works in Chrome, Edge and Samsung Internet. On an iPhone it needs iOS 26.4 or later. Add it to the Home Screen, then tap Turn on notifications in its Settings.
+- An Android phone’s browser, at [trekdesktop.com/remote](https://trekdesktop.com/remote/). It works in Chrome, Edge and Samsung Internet. (On an iPhone, that address points to Trek for iPhone instead.) Add it to the home screen, then tap Turn on notifications in its Settings.
 
-- Trek for iPhone. It is built from source in Xcode for now. Its notifications come through the ntfy app. Turn on Also through the ntfy app in Trek and subscribe to the topic it shows. The ntfy server can read what is sent.
+- Trek for iPhone, free on the [App Store](https://apps.apple.com/app/trek-coding-agent-inbox/id6844135022). Its notifications come through the ntfy app. Turn on Also through the ntfy app in Trek and subscribe to the topic it shows. The ntfy server can read what is sent.
 
 A notification says only that a thread needs you. Turn on Name the thread and its project to see which one.
 
@@ -5541,7 +5541,7 @@ Requests Trek makes itself name the app and its version, and nothing else about 
 
 - Your phone. The iPhone app connects straight to your computer over your Wi-Fi or Tailscale. No Trek server sits in between. Push notifications, only if you turn them on, go through your own iCloud when the Mac and the iPhone use the same Apple Account: your Mac writes a small record into your private iCloud database, and Apple’s push service shows it on your iPhone. The iPhone keeps one record there too, saying that it listens: its model, its iOS version, the account’s id in Trek’s iCloud container and when it last set up. That is Apple’s service, run for your account; Trek has no server in it and can’t read it. A notification carries the kind of news and a link; the thread’s and project’s names go only if you turn names on in Settings, and then end-to-end encrypted, so only your devices can read them. Notifications can also go through ntfy (`ntfy.sh`, unless you name your own server), for an iPhone on another Apple Account, or as a fallback; ntfy can read what is sent through it.
 
-- The phone remote. For an Android phone, [trekdesktop.com/remote](https://trekdesktop.com/remote/) loads from this site and then talks only to your computer. It is becoming Android-only: other browsers can still open it for now, and an iPhone or iPad has the app. The computers you pair and their tokens stay in that browser’s storage on the phone. It may ask for the microphone, to dictate, which uses your browser’s own speech service (Google’s, in Chrome and on Android), and the camera, to send a photo. If you turn on its notifications, your computer sends them through the browser’s own push service.
+- The phone remote. For an Android phone (or a computer’s browser), [trekdesktop.com/remote](https://trekdesktop.com/remote/) loads from this site and then talks only to your computer. An iPhone or iPad gets a page pointing to Trek for iPhone there instead: the site tells them apart by the name the browser sends with every request (its User-Agent), and keeps nothing. The computers you pair and their tokens stay in that browser’s storage on the phone. It may ask for the microphone, to dictate, which uses your browser’s own speech service (Google’s, in Chrome and on Android), and the camera, to send a photo. If you turn on its notifications, your computer sends them through the browser’s own push service.
 
 ## This website
 

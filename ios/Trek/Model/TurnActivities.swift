@@ -28,9 +28,12 @@ enum TurnActivityPick {
         let working = awake.filter { $0.atWork && !$0.waitsOnYou }
             .sorted { ($0.workingSince ?? 0, $0.id) > ($1.workingSince ?? 0, $1.id) }
         guard let t = asks.first ?? working.first else { return nil }
+        let asking = Set(asks.map(\.id))
+        var listed: [ThreadSummary] = []
+        for row in asks + working where !listed.contains(where: { $0.id == row.id }) { listed.append(row) }
         let (host, bare) = split(t.id)
         var state = State(kind: asks.first != nil ? .asking : t.runState == .working ? .working : .waiting,
-                          title: clip(t.title, longestTitle), project: t.project.flatMap { $0.id.isEmpty ? nil : $0.name }, agent: t.agent.name, line: "",
+                          title: clip(t.title, longestTitle), project: t.project.flatMap { $0.id.isEmpty ? nil : clip($0.name, 40) }, agent: clip(t.agent.name, 24), line: "",
                           since: t.workingSince.map { Date(timeIntervalSince1970: Double($0) / 1000) },
                           threadID: t.id, hostID: host, bareID: bare,
                           waitingOnYou: awake.count(where: \.waitsOnYou), atWork: awake.count(where: \.atWork),
@@ -48,14 +51,70 @@ enum TurnActivityPick {
                 }
             }
         case .working:
-            // The Mac's words for a glance; from an older Mac, its row's line tidied.
-            state.line = clip(t.step ?? t.activity.map { StepWords.tidy(plain($0)) } ?? "Thinking", longestLine)
+            state.line = clip(Self.working(t, now: now), longestLine)
             state.stepsDone = t.stepProgress?.done
             state.steps = t.stepProgress?.total
         case .waiting:
             state.line = "Waiting on what it started"
         case .finished, .failed:
             break
+        }
+        if listed.count > 1 {
+            state.rows = listed.prefix(State.mostRows).map { row($0, asking: asking.contains($0.id), now: now, split: split) }
+            state.more = max(0, listed.count - State.mostRows)
+        }
+        return fitted(state)
+    }
+
+    /// Row titles and words are shorter than the one-thread card's: three share its height.
+    private static let longestRowTitle = 60
+    private static let longestRowStatus = 72
+    /// ActivityKit refuses a state of more than 4 KB; this leaves room for its own wrapping.
+    static let mostBytes = 3584
+
+    /// What a working thread is at: the Mac's words for a glance (from an older Mac, its row's
+    /// line tidied), or where that's only "Thinking", the hiker's trail word as the thread's own
+    /// view says it. It moves on once a minute here rather than every six seconds: the card is
+    /// redrawn only when the app sends it, and each word would be another update.
+    static func working(_ t: ThreadSummary, now: Date) -> String {
+        let said = t.step ?? t.activity.map { StepWords.tidy(plain($0)) }
+        if let said, !said.isEmpty, !onlyThinking(said) { return said }
+        let secs = t.workingSince.map { UInt64(max(0, now.timeIntervalSince1970 - Double($0) / 1000)) } ?? 0
+        return TrailWord.word(t.id, secs / 60 * 60) + "…"
+    }
+
+    /// "Thinking", "Thinking…": the generic word the hiker's stands in for.
+    private static func onlyThinking(_ said: String) -> Bool {
+        said.trimmingCharacters(in: CharacterSet(charactersIn: ".… ")).caseInsensitiveCompare("Thinking") == .orderedSame
+    }
+
+    private static func row(_ t: ThreadSummary, asking: Bool, now: Date, split: (String) -> (host: String, bare: String)) -> State.Row {
+        let (host, bare) = split(t.id)
+        let kind: State.Kind = asking ? .asking : t.runState == .working ? .working : .waiting
+        let status = switch kind {
+        case .asking: StepWords.tidy(plain(t.needs?.text ?? "Needs you"))
+        case .working: working(t, now: now)
+        default: "In the background"
+        }
+        return State.Row(kind: kind, title: clip(t.title, longestRowTitle), agent: clip(t.agent.name, 24), status: clip(status, longestRowStatus),
+                         since: kind == .asking ? nil : t.workingSince.map { Date(timeIntervalSince1970: Double($0) / 1000) },
+                         hostID: host, bareID: bare)
+    }
+
+    /// The state in bytes, as ActivityKit would carry it.
+    static func bytes(_ state: State) -> Int { (try? JSONEncoder().encode(state).count) ?? Int.max }
+
+    /// Within what ActivityKit carries: the last rows go into "+N more" first (two are kept), then
+    /// the card's own line is cut short.
+    static func fitted(_ state: State) -> State {
+        var state = state
+        while bytes(state) > mostBytes, var rows = state.rows, rows.count > 2 {
+            rows.removeLast()
+            state.rows = rows
+            state.more = (state.more ?? 0) + 1
+        }
+        while bytes(state) > mostBytes, state.line.count > 24 {
+            state.line = clip(state.line, state.line.count / 2)
         }
         return state
     }
@@ -79,6 +138,8 @@ enum TurnActivityPick {
         state.since = nil
         state.waitingOnYou = 0
         state.atWork = 0
+        state.rows = nil
+        state.more = nil
         state.heard = now
         return state
     }
@@ -228,6 +289,10 @@ final class TurnActivities {
         guard var state = shown else { return }
         answered = state.requestID ?? answered
         state.line = line
+        if var rows = state.rows, rows.first?.bareID == state.bareID, rows.first?.hostID == state.hostID {
+            rows[0].status = line
+            state.rows = rows
+        }
         state.requestID = nil
         state.warning = nil
         state.heard = .now
@@ -318,6 +383,7 @@ final class TurnActivities {
     static func sample(_ now: Date) -> TurnActivityPick.State? {
         #if DEBUG
         guard let name = UserDefaults.standard.string(forKey: "TrekActivitySample") else { return nil }
+        if name.hasPrefix("threads") { return sampleThreads(name, now) }
         let raw = UserDefaults.standard.bool(forKey: "TrekActivityRaw")
         var s = TurnActivityPick.State(
             kind: .working, title: "Push via iCloud (CloudKit), notifications without a server", project: "Trek",
@@ -364,6 +430,45 @@ final class TurnActivities {
     }
 
     #if DEBUG
+    /// `threads1`, `threads2`, `threads3`, `threads5`: that many threads at work, through the same pick as
+    /// the real ones. `threads3ask`: one of three asks to run something, answerable from the card.
+    /// `threads5` has a question waiting at the top.
+    private static func sampleThreads(_ name: String, _ now: Date) -> TurnActivityPick.State? {
+        let ms = Int64(now.timeIntervalSince1970 * 1000)
+        func thread(_ id: String, _ title: String, _ agent: (String, String), ago: Int64, step: String?) -> ThreadSummary {
+            var t = ThreadSummary(id: "demo:\(id)", title: title, project: ProjectRef(id: "p", name: "Trek", hue: 24, monogram: "TR"),
+                                  agent: AgentRef(key: agent.0, name: agent.1), model: nil, modelLabel: nil, runState: .working,
+                                  needs: nil, section: .working, unseen: false, pinned: false, branch: nil, worktree: false,
+                                  activity: "Thinking", workingSince: ms - ago * 1000, updatedAt: ms, additions: 0, deletions: 0)
+            t.step = step
+            return t
+        }
+        var threads = [
+            thread("t1", "Live Activity: a row per working thread", ("claude", "Claude Code"), ago: 43 * 60 + 54, step: "Running the iOS tests"),
+            thread("t2", "Finding past job application thread", ("codex", "Codex"), ago: 3 * 60 + 12, step: nil),
+            thread("t3", "Windows port: tray icon and jump list", ("droid", "Droid"), ago: 12 * 60 + 5, step: "Editing tray.rs"),
+            thread("t4", "Blog: this week's post", ("claude", "Claude Code"), ago: 95, step: nil),
+            thread("t5", "Fix the flaky sync test", ("opencode", "OpenCode"), ago: 20 * 60, step: "Running cargo test"),
+        ]
+        switch name {
+        case "threads1": threads = Array(threads.prefix(1))
+        case "threads2": threads = Array(threads.prefix(2))
+        case "threads3": threads = Array(threads.prefix(3))
+        case "threads3ask":
+            threads = Array(threads.prefix(3))
+            threads[2].runState = .needsYou
+            threads[2].needs = Needs(kind: .approval, text: "Run `git push -u origin trek/windows-tray`?")
+            threads[2].ask = RowAsk(requestId: "r1", detail: "git push -u origin trek/windows-tray")
+        default:
+            threads[3].runState = .needsYou
+            threads[3].needs = Needs(kind: .question, text: "Publish today, or keep it for Thursday?")
+        }
+        return TurnActivityPick.state(threads: threads, now: now) { qid in
+            let parts = qid.split(separator: ":", maxSplits: 1).map(String.init)
+            return (parts.first ?? "", parts.last ?? qid)
+        }
+    }
+
     /// A sample's content: a stale one's stale date has already gone by.
     private static func sampleContent(_ state: TurnActivityPick.State) -> ActivityContent<TurnActivityPick.State> {
         let stale = UserDefaults.standard.string(forKey: "TrekActivitySample") == "stale"
