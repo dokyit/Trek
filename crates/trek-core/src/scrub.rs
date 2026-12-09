@@ -465,6 +465,7 @@ const GENERIC_LOGINS: &[&str] = &[
     "guest",
     "test",
     "runner",
+    "runneradmin",
     "default",
     "public",
     "shared",
