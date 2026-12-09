@@ -182,6 +182,18 @@ struct TurnActivityPickTests {
         #expect(state.tally == "5 threads · 1 needs you")
     }
 
+    @Test func withoutPlusSeveralThreadsKeepTheOneThreadCardWithTheRestCounted() throws {
+        var threads = (1...4).map { thread("w\($0)", .working, since: nowMs - Int64($0) * 1000) }
+        threads.append(thread("ask", .needsYou, needs: Needs(kind: .question, text: "Which CI?")))
+        let free = try #require(TurnActivityPick.state(threads: threads, now: now, rows: false) { ("h", String($0.dropFirst(2))) })
+        #expect(!free.isList && free.rows == nil && free.more == nil, "free Trek: no row per thread")
+        #expect(free.title == "ask", "what needs you is still the card's thread")
+        #expect(free.others == "+4 threads")
+        let plus = try #require(pick(threads))
+        #expect(plus.isList, "Plus: a row each")
+        #expect(plus.title == free.title && plus.kind == free.kind)
+    }
+
     @Test func onlyWhatHoldsTheCardUpGetsARow() throws {
         var server = thread("server")
         server.background = ["npm run dev"]

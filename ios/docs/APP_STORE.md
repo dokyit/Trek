@@ -170,12 +170,10 @@ Lifetime, read from `Transaction.currentEntitlements` and `Transaction.updates`;
 revocation takes it away. Users whose verified `AppTransaction.originalAppVersion` (in production)
 is build 202612081712 (0.4.80 on the store) or earlier have it free.
 
-**Not created yet**: App Store Connect can't sell anything until the account holder signs the Paid
-Apps Agreement. Once it is signed, in this order:
+The Paid Apps Agreement, the W-9 and the bank account are active (2026-12-09). The products, in
+this order (App Store Connect's web pages, or its API with the key `testflight.sh` uses):
 
-1. **Business › Agreements**: sign the Paid Apps Agreement; add the bank account and the tax forms
-   (U.S. W-9, and any others it asks for). Products stay "Missing Metadata" or unavailable until it's
-   active.
+1. **Business › Agreements**: the Paid Apps Agreement, bank account and tax forms are active. Done.
 2. **Trek › Monetization › Subscriptions › Subscription Groups › +**: reference name `Trek Plus`.
    Group localization (English (U.S.)): display name `Trek Plus`; app name `Trek` (use App Name).
 3. In the group, **Create** a subscription:
@@ -187,7 +185,8 @@ Apps Agreement. Once it is signed, in this order:
      `Everything in Trek Plus, billed monthly.`
    - Review information: a screenshot of the paywall (`ios/docs/plus-paywall.png`) and the note
      below.
-   - Introductory offer: **Free trial**, 1 week, every storefront, starting now, no end date.
+   - Introductory offer: **Free trial**, 1 week, every storefront, starting now, no end date. No
+     app-side trial: the free week is only Apple's.
    - Availability: all storefronts the app is on.
 4. Again: reference name `Trek Plus Annual`, product id `dev.trek.plus.annual`, duration 1 year,
    level 1, United States $29.99, Family Sharing off, display name `Trek Plus Yearly`, description
@@ -209,9 +208,43 @@ Apps Agreement. Once it is signed, in this order:
    "Nothing is sold" and "free on the App Store") and the privacy page's iPhone section to say Trek
    Plus is sold through Apple, then rebuild the site.
 
-Review note for the products: "Trek Plus unlocks more than one paired computer, starting threads
-and voice from the phone, and themes. Settings › Trek Plus opens the paywall; so does Add a
-machine… with one computer paired. Explore the demo has every feature without a purchase."
+Review note for the products: "Trek Plus unlocks more than one paired computer, a row for each
+working thread in the Live Activity, starting threads and voice from the phone, and themes.
+Settings › Trek Plus opens the paywall; so does Add a machine… with one computer paired. Explore
+the demo has every feature without a purchase."
+
+The App Review notes above end "Free, no in-app purchases": with the version that first sells Plus,
+that line becomes "Free to use with one computer; Trek Plus (in-app subscription or one-time
+purchase) adds the rest. Explore the demo shows every feature without a purchase."
+
+### Offer codes
+
+The paywall (under Restore Purchases) and Settings › Trek Plus have **Redeem Code**, which opens
+Apple's own sheet (`offerCodeRedemption`); a redeemed code arrives as a transaction like a purchase,
+so Plus comes on through `Transaction.updates`. Codes can also be redeemed in the App Store
+(one-time codes) or from a redemption URL. In-app redemption needs iOS 16.3 or later (Trek needs 26).
+
+- **Where**: a subscription's offers are on the subscription (Subscriptions › Trek Plus › Monthly
+  or Annual › Subscription Prices › + › Create Offer Codes); Lifetime's on the In-App Purchase
+  (In-App Purchases › Trek Plus Lifetime › Offer Codes › Create Offer). Lifetime supports offer
+  codes too: a Free Offer gives it for nothing, a Paid Offer at a lower price.
+- **The offer** (made once, never edited): a reference name; who may redeem (subscriptions: new,
+  existing or expired subscribers of the group; Lifetime: never bought in the app, bought in the
+  last 30 days, or earlier; all of them for everyone); countries; and for a subscription Free, Pay
+  as you go or Pay up front, with its duration (and whether it renews at the full price after;
+  "don't renew" allows only Free), and whether the free week comes first.
+- **One-time codes**: random codes, each redeemed once. 500 to 25,000 a batch, more batches as
+  needed; an expiry is required, at most 6 months. Download them as a CSV to hand out.
+- **Custom codes**: a name of your own (`TREKFRIENDS`, up to 64 letters and digits), redeemed by
+  many people up to a limit you set (up to 25,000 a batch; add a batch with the same code for
+  more). Expiry optional, at most 6 months if set, or No End Date; it can't be edited later.
+  Redeemed in the app or by URL, not typed in the App Store.
+- **Limits**: 10 active offers per app, 1 million codes per app per quarter across all products,
+  one redemption per customer per offer. Codes can take an hour to work. Deactivate ends unredeemed
+  codes at once; those who redeemed keep what they got.
+- **Before release**: one-time and custom codes need the app Ready for Distribution and the product
+  approved. **Sandbox codes** (10 to 10,000, any app status) test it now: redeem them in Redeem Code
+  with a sandbox account (Settings › Developer › Sandbox Apple Account on the phone).
 
 To try them: run the Trek scheme from Xcode (it uses `TrekPlus.storekit`; Debug › StoreKit ›
 Manage Transactions refunds or expires one), or a Debug build with `-TrekPlus free|annual|lifetime|grandfathered`

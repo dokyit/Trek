@@ -62,6 +62,15 @@ nonisolated struct Entitlements: Equatable, Sendable, Codable {
 
     var plus: Bool { source != nil }
 
+    /// An offer code can still add something: free, or subscribed (a code for Lifetime). Not with
+    /// Lifetime or grandfathered, which have everything for good.
+    var mayRedeem: Bool {
+        switch source {
+        case nil, .subscription: true
+        case .lifetime, .grandfathered: false
+        }
+    }
+
     /// The features only Plus has. Take one out of this set and it's free for everybody.
     static let plusOnly: Set<PlusFeature> = Set(PlusFeature.allCases)
 

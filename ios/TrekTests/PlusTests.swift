@@ -33,6 +33,13 @@ struct PlusEntitlementTests {
         }
     }
 
+    @Test func aCodeIsOfferedWhileItCanStillAddSomething() {
+        #expect(Entitlements.free.mayRedeem)
+        #expect(Entitlements(source: .subscription(product: annual, periodEnds: later, autoRenews: true)).mayRedeem, "a code for Lifetime")
+        #expect(!Entitlements(source: .lifetime).mayRedeem)
+        #expect(!Entitlements(source: .grandfathered).mayRedeem)
+    }
+
     @Test func freeKeepsTheOldestPairingConnected() {
         let (connected, paused) = Entitlements.free.split(["mac", "pc", "laptop"])
         #expect(connected == ["mac"])

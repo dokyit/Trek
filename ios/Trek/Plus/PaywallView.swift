@@ -16,6 +16,7 @@ struct PaywallView: View {
     @Environment(\.openURL) private var openURL
     @State private var picked: PlusProduct = .annual
     @State private var managing = false
+    @State private var redeeming = false
 
     /// Apple's standard licence (the EULA App Store Connect applies when an app names none of its
     /// own), which covers the app's purchases; the site's terms page says so for the app.
@@ -64,6 +65,7 @@ struct PaywallView: View {
         }
         .onChange(of: offered) { if !offered.contains(picked), let first = offered.first { picked = first } }
         .manageSubscriptionsSheet(isPresented: $managing)
+        .redeemsOfferCode(isPresented: $redeeming, store: store)
     }
 
     // MARK: Parts
@@ -269,6 +271,13 @@ struct PaywallView: View {
             .buttonStyle(.glass)
             .font(.ui(.footnote).weight(.semibold))
             .disabled(store.busy)
+            if entitlements.mayRedeem {
+                Button("Redeem Code") { redeeming = true }
+                    .font(.ui(.footnote).weight(.semibold))
+                    .tint(Trek.link)
+                    .disabled(store.busy)
+                    .accessibilityIdentifier("plus-redeem")
+            }
             HStack(spacing: 18) {
                 Link("Terms of Use", destination: Self.terms)
                 Text("·").foregroundStyle(Trek.muted).accessibilityHidden(true)
@@ -458,4 +467,15 @@ private struct PaywallPresenter: ViewModifier {
 extension View {
     /// This view can show the paywall the model asks for.
     func showsPaywall() -> some View { modifier(PaywallPresenter()) }
+
+    /// Apple's sheet for an offer code (App Store Connect's one-time or custom codes): Plus comes
+    /// on through `Transaction.updates` as a purchase would, and is read again when it closes.
+    func redeemsOfferCode(isPresented: Binding<Bool>, store: PlusStore) -> some View {
+        offerCodeRedemption(isPresented: isPresented) { result in
+            if case .failure(let error) = result {
+                store.note = "Couldn't redeem that code: \(error.localizedDescription)"
+            }
+            Task { await store.refresh() }
+        }
+    }
 }

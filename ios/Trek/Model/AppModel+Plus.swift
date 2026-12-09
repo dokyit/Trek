@@ -54,6 +54,8 @@ extension AppModel {
     /// aren't. The oldest pairing is the one that stays.
     func applyPlus() {
         guard booted, mode == .live else { return }
+        // The Live Activity's rows come and go with it.
+        activities.threadsChanged()
         let (connected, paused) = computerSplit
         var closed: [String] = []
         for p in paused {

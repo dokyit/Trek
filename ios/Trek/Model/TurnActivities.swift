@@ -19,7 +19,9 @@ enum TurnActivityPick {
     private static let longestTitle = 80
     private static let longestLine = 140
 
-    static func state(threads: [ThreadSummary], now: Date, split: (String) -> (host: String, bare: String)) -> State? {
+    /// `rows`: a row for each thread when several are at it (Trek Plus, `PlusFeature.liveActivityRows`).
+    /// Without, the card is the one thread's, with "+N threads" under it for the rest.
+    static func state(threads: [ThreadSummary], now: Date, rows: Bool = true, split: (String) -> (host: String, bare: String)) -> State? {
         let awake = threads.filter { $0.section != .snoozed && $0.parentId == nil }
         let asks = awake.filter { t in
             guard let kind = t.needs?.kind, kind == .approval || kind == .question || kind == .plan else { return false }
@@ -59,7 +61,7 @@ enum TurnActivityPick {
         case .finished, .failed:
             break
         }
-        if listed.count > 1 {
+        if rows, listed.count > 1 {
             state.rows = listed.prefix(State.mostRows).map { row($0, asking: asking.contains($0.id), now: now, split: split) }
             state.more = max(0, listed.count - State.mostRows)
         }
@@ -463,7 +465,8 @@ final class TurnActivities {
             threads[3].runState = .needsYou
             threads[3].needs = Needs(kind: .question, text: "Publish today, or keep it for Thursday?")
         }
-        return TurnActivityPick.state(threads: threads, now: now) { qid in
+        let rows = PlusStore.launchOverride?.allows(.liveActivityRows) ?? true
+        return TurnActivityPick.state(threads: threads, now: now, rows: rows) { qid in
             let parts = qid.split(separator: ":", maxSplits: 1).map(String.init)
             return (parts.first ?? "", parts.last ?? qid)
         }
@@ -506,7 +509,7 @@ extension AppModel {
 
     /// What `TurnActivities` reads.
     func activityState(now: Date) -> TurnActivityPick.State? {
-        TurnActivityPick.state(threads: threads, now: now) { qid in
+        TurnActivityPick.state(threads: threads, now: now, rows: allows(.liveActivityRows)) { qid in
             let link = link(for: qid)
             return (link?.id ?? "", link?.bare(qid) ?? qid)
         }

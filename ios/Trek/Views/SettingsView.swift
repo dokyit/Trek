@@ -28,6 +28,7 @@ struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @State private var scanning = false
     @State private var cloudDetails = false
+    @State private var redeeming = false
     @State private var path: [SettingsRoute] = SettingsRoute.launched
     @State private var storage: PhoneStorage.Usage?
     @State private var icon = AppIconChoice.of(UIApplication.shared.alternateIconName)
@@ -87,6 +88,7 @@ struct SettingsView: View {
             }
             // On an iPad Settings is a sheet: the paywall comes up over it.
             .showsPaywall()
+            .redeemsOfferCode(isPresented: $redeeming, store: model.plus)
             .sheet(isPresented: $scanning) {
                 ScannerSheet { link in
                     scanning = false
@@ -165,6 +167,15 @@ struct SettingsView: View {
                 }
             }
             .accessibilityIdentifier("settings-plus")
+            // An offer code from App Store Connect (one-time or custom), for a subscription or Lifetime.
+            if e.mayRedeem {
+                Button {
+                    redeeming = true
+                } label: {
+                    SettingsLabel(title: "Redeem Code", symbol: "giftcard")
+                }
+                .accessibilityIdentifier("settings-redeem")
+            }
         }
     }
 
