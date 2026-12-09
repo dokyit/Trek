@@ -39,7 +39,9 @@ extension AppModel {
 
     /// Whether this phone may pair with `hostId` now (nil: not known until it pairs).
     func mayPair(hostId: String?) -> Bool {
-        if pairingAgain != nil { return true }
+        // A manual re-pair doesn't know its host until the handshake; once known it must
+        // still be an existing computer, rather than a way to add a second free computer.
+        if pairingAgain != nil, hostId == nil { return true }
         let paired = PairedMac.all().map(\.hostId)
         if let hostId, paired.contains(hostId) { return true }
         return paired.count < computerAllowance

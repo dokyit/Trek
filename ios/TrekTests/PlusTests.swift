@@ -379,6 +379,22 @@ struct PlusStoreKitTests {
         #expect(store.entitlements == .free)
     }
 
+    @Test func theFirstFreeAnswerAppliesTheComputerLimit() async throws {
+        let session = try session()
+        defer { session.clearTransactions() }
+        let store = try store()
+        let model = AppModel(plus: store)
+        #expect(model.computerAllowance == .max)
+        var applied: [Int] = []
+        store.changed = { _ in applied.append(model.computerAllowance) }
+
+        await store.refresh()
+        #expect(store.known)
+        #expect(applied == [1])
+        await store.refresh()
+        #expect(applied == [1], "an unchanged answer doesn't reconnect machines")
+    }
+
     @Test func aSubscriptionThatLapsesEndsPlus() async throws {
         let session = try session()
         defer { session.clearTransactions() }

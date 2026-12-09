@@ -204,9 +204,8 @@ this order (App Store Connect's web pages, or its API with the key `testflight.s
 8. **App Information › License Agreement**: leave Apple's standard EULA (the paywall's Terms of Use
    link is it). The App Store description should end with the same links: Terms of Use (Apple's
    standard EULA) and the privacy policy.
-9. Before the build that sells Plus is released: change the site's terms page (`script/site/ask/content/terms.html`,
-   "Nothing is sold" and "free on the App Store") and the privacy page's iPhone section to say Trek
-   Plus is sold through Apple, then rebuild the site.
+9. The site’s terms and privacy pages describe optional Trek Plus purchases through Apple. Keep
+   those pages aligned with the app when the paid features change.
 
 Review note for the products: "Trek Plus unlocks more than one paired computer, a row for each
 working thread in the Live Activity, starting threads and voice from the phone, and themes.

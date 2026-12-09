@@ -13,6 +13,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const kid = process.env.TREK_ASC_KEY_ID || '4XFA2MCMZM';
 const iss = process.env.TREK_ASC_ISSUER_ID || 'faad455c-1d5f-4256-a109-d63a6acd023e';
@@ -20,7 +21,7 @@ const keyPath = process.env.TREK_ASC_KEY_PATH || path.join(os.homedir(), `.trek-
 const args = process.argv.slice(2);
 const check = args.includes('--check');
 const shotArg = args.indexOf('--screenshot');
-const screenshot = shotArg >= 0 ? args[shotArg + 1] : path.join(path.dirname(new URL(import.meta.url).pathname), '../docs/plus-paywall.png');
+const screenshot = shotArg >= 0 ? args[shotArg + 1] : path.join(path.dirname(fileURLToPath(import.meta.url)), '../docs/plus-paywall.png');
 const BUNDLE = 'dev.trek.TrekMobile';
 
 const REVIEW_NOTE = 'Trek Plus unlocks more than one paired computer, a row for each working thread in the Live Activity, '

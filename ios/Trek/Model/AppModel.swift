@@ -415,6 +415,9 @@ final class AppModel {
             self.attachPhone()
             self.mode = .live
             self.show("Paired with \(host.name)")
+            // A saved pairing may be paused after Plus ended. Re-pairing refreshes its
+            // credentials, but must still respect the one-connected-computer allowance.
+            self.applyPlus()
         }
         client.onState = { [weak self, weak client] state in
             guard let self, let client else { return }

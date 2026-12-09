@@ -97,10 +97,12 @@ final class PlusStore {
 
     private func set(_ new: Entitlements) {
         let was = entitlements
+        let wasKnown = known
         entitlements = new
         known = true
         if override == nil, let data = try? JSONEncoder().encode(new) { defaults.set(data, forKey: Self.cacheKey) }
-        if new != was {
+        // The first Free answer ends the temporary allowance for existing computers too.
+        if new != was || !wasKnown {
             plusLog.info("Trek Plus: \(new.plus ? "on" : "off", privacy: .public)")
             changed?(new)
         }

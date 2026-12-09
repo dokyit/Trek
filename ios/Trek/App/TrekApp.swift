@@ -307,6 +307,9 @@ struct RootView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 model.foregrounded()
+                if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+                    Task { await model.plus.refresh() }
+                }
                 // An icon picked in an earlier version that this one no longer ships.
                 AppIconChoice.dropRetired()
             }
