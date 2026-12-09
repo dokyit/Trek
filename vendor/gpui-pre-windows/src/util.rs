@@ -155,6 +155,45 @@ pub(crate) fn logical_point(x: f32, y: f32, scale_factor: f32) -> Point<Pixels> 
     }
 }
 
+/// Trek: where the cursor is as a window last saw it, given a fresh read of it, which may have
+/// failed.
+///
+/// `GetCursorPos` fails with "Access is denied" whenever the input belongs to another desktop: the
+/// secure desktop (the lock screen, a UAC prompt, Ctrl+Alt+Del) or a disconnected remote session.
+/// That's how Windows works, not a fault: no window of ours can be hovered then, so the last
+/// position read stands in (and a point off the window when there is none yet), and nothing is
+/// logged; it went to Sentry as an error every time a window asked (TREK-DESKTOP-7). Any other
+/// failure is still logged, and gets the same stand-in rather than the screen's top-left corner.
+pub(crate) fn cursor_position_or_last(
+    read: windows::core::Result<Point<Pixels>>,
+    last: &std::cell::Cell<Option<Point<Pixels>>>,
+) -> Point<Pixels> {
+    match read {
+        Ok(position) => {
+            last.set(Some(position));
+            position
+        }
+        Err(error) => {
+            if !is_access_denied(&error) {
+                log::error!("unable to get cursor position: {error}");
+            }
+            last.get().unwrap_or(CURSOR_OFF_WINDOW)
+        }
+    }
+}
+
+/// A position no window's content is under, for a cursor never seen.
+pub(crate) const CURSOR_OFF_WINDOW: Point<Pixels> = Point {
+    x: px(-1.0),
+    y: px(-1.0),
+};
+
+/// Whether a call failed because the input belongs to another desktop (see
+/// [`cursor_position_or_last`]).
+fn is_access_denied(error: &windows::core::Error) -> bool {
+    error.code() == E_ACCESSDENIED
+}
+
 // https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/apply-windows-themes
 #[inline]
 pub(crate) fn system_appearance() -> Result<WindowAppearance> {
@@ -188,4 +227,43 @@ where
             .log_err();
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    #[test]
+    fn cursor_position_keeps_the_last_one_while_another_desktop_has_the_input() {
+        let last = Cell::new(None);
+        // Nothing seen yet: a point off the window, so nothing is hovered.
+        let denied = || Err(windows::core::Error::from(E_ACCESSDENIED));
+        assert_eq!(cursor_position_or_last(denied(), &last), CURSOR_OFF_WINDOW);
+        assert_eq!(last.get(), None);
+
+        let seen = point(px(40.0), px(12.5));
+        assert_eq!(cursor_position_or_last(Ok(seen), &last), seen);
+        assert_eq!(last.get(), Some(seen));
+
+        // The lock screen, a UAC prompt, Ctrl+Alt+Del: the last position stands.
+        assert_eq!(cursor_position_or_last(denied(), &last), seen);
+        // Another failure (logged) gets the same stand-in, not the screen's corner.
+        let failed = Err(windows::core::Error::from(E_FAIL));
+        assert_eq!(cursor_position_or_last(failed, &last), seen);
+
+        let moved = point(px(41.0), px(13.0));
+        assert_eq!(cursor_position_or_last(Ok(moved), &last), moved);
+        assert_eq!(last.get(), Some(moved));
+    }
+
+    #[test]
+    fn access_denied_is_what_get_cursor_pos_reports_on_the_secure_desktop() {
+        // GetCursorPos fails with Win32 ERROR_ACCESS_DENIED (5), which the windows crate reports as
+        // its HRESULT: 0x80070005, the code in the Sentry event.
+        let from_win32 = windows::core::Error::from(ERROR_ACCESS_DENIED.to_hresult());
+        assert_eq!(from_win32.code().0 as u32, 0x8007_0005);
+        assert!(is_access_denied(&from_win32));
+        assert!(!is_access_denied(&windows::core::Error::from(E_FAIL)));
+    }
 }

@@ -358,6 +358,13 @@ jobs:
         env:
           TREK_QUIET_SPAWNS_CONTROL: "1"
 
+      # The vendored GPUI Windows platform isn't a workspace member, so the suite above leaves its
+      # tests out; a full run (any change under vendor/ is one) runs Trek's own ones there, which
+      # need no window or desktop: the cursor's stand-in position, the double click.
+      - name: Test (vendored GPUI Windows platform)
+        if: needs.plan.outputs.full == 'true'
+        run: cargo test --config $env:CI_PROFILE --locked -p gpui-pre-windows --lib -- util::tests window::tests
+
   test-windows-app:
     name: Test (Windows, trek-app ${{ matrix.shard }}/9)
     needs: plan
