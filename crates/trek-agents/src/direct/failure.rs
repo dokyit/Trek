@@ -212,6 +212,15 @@ pub fn classify_stream_error(error: &serde_json::Value) -> RequestFailure {
     RequestFailure::transient(message)
 }
 
+/// Whether an Anthropic 400 says a thinking block in the history failed its prefix check: something
+/// before it changed since the model wrote it. The error has no `error_code`, and Anthropic's docs
+/// say to match this phrase alone, as the rest of the message can change.
+pub fn thinking_unbound(message: &str) -> bool {
+    message
+        .to_lowercase()
+        .contains("bound to a different conversation")
+}
+
 /// Whether a refusal blames something already in the conversation: a tool call, a picture, a
 /// model's reasoning. Then every later request fails on it too, and a fresh context is the way out.
 pub fn blames_history(message: &str) -> bool {
