@@ -209,6 +209,7 @@ impl Provider for Manus {
                 cursor: working(&v)
                     .map(|w| if w { "running".into() } else { "idle".into() })
                     .or(cursor),
+                ..Default::default()
             })
         })
     }
@@ -284,6 +285,7 @@ mod tests {
         Credential {
             secret: "manus-key-test".into(),
             endpoint: None,
+            reply: None,
         }
     }
 

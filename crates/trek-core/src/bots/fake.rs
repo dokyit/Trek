@@ -780,6 +780,176 @@ impl Transport for Telegram {
     }
 }
 
+/// A Grok Bot routine and the ntfy relay it answers through, in memory: its webhook (any URL
+/// but a relay topic's) starts "a run" and keeps the event it was sent; a post to a topic
+/// (`…/trek-<hex>`, as `super::reply::Route` makes them) is a message on it, read back the way ntfy's poll reads it. A test (or the isolated
+/// app's driver) plays the bot: [`GrokBot::answer`] signs an answer to the newest run as the
+/// docs tell a bot to, and [`GrokBot::forge`] is someone else posting to the topic.
+#[derive(Clone, Default)]
+pub struct GrokBot {
+    state: Arc<Mutex<GrokState>>,
+}
+
+#[derive(Default)]
+struct GrokState {
+    /// The bodies the webhook was sent, oldest first.
+    events: Vec<Value>,
+    /// The relay's messages: id, time (s), topic URL, body.
+    relay: Vec<(String, i64, String, String)>,
+    down: bool,
+}
+
+impl GrokBot {
+    pub fn new() -> GrokBot {
+        GrokBot::default()
+    }
+
+    pub fn arc(&self) -> Arc<dyn Transport> {
+        Arc::new(self.clone())
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, GrokState> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// What the webhook was sent, oldest first.
+    pub fn events(&self) -> Vec<Value> {
+        self.lock().events.clone()
+    }
+
+    /// The relay's messages so far, as (topic URL, body).
+    pub fn relayed(&self) -> Vec<(String, String)> {
+        self.lock()
+            .relay
+            .iter()
+            .map(|(_, _, t, b)| (t.clone(), b.clone()))
+            .collect()
+    }
+
+    pub fn set_down(&self, down: bool) {
+        self.lock().down = down;
+    }
+
+    fn post(&self, topic: &str, body: &str) {
+        let mut s = self.lock();
+        let id = format!("m{:04}", s.relay.len() + 1);
+        let time = crate::store::now_ms() / 1000;
+        s.relay
+            .push((id, time, topic.to_string(), body.to_string()));
+    }
+
+    /// The bot answers its newest run that said where to: `false` when no run did.
+    pub fn answer(&self, text: &str) -> bool {
+        let Some(e) = self
+            .events()
+            .into_iter()
+            .rev()
+            .find(|e| e["reply_url"].is_string())
+        else {
+            return false;
+        };
+        let (url, token, event) = (
+            e["reply_url"].as_str().unwrap_or_default(),
+            e["reply_token"].as_str().unwrap_or_default(),
+            e["event_id"].as_str().unwrap_or_default(),
+        );
+        let body = json!({
+            "schema": super::reply::REPLY_SCHEMA,
+            "event_id": event,
+            "text": text,
+            "signature": super::reply::sign(token, event, text),
+        });
+        self.post(url, &body.to_string());
+        true
+    }
+
+    /// Someone who found the topic posts `text` as if the bot answered the newest run, without
+    /// its token.
+    pub fn forge(&self, text: &str) -> bool {
+        let Some(e) = self
+            .events()
+            .into_iter()
+            .rev()
+            .find(|e| e["reply_url"].is_string())
+        else {
+            return false;
+        };
+        let event = e["event_id"].as_str().unwrap_or_default();
+        let body = json!({
+            "schema": super::reply::REPLY_SCHEMA,
+            "event_id": event,
+            "text": text,
+            "signature": super::reply::sign("not-the-token", event, text),
+        });
+        self.post(
+            e["reply_url"].as_str().unwrap_or_default(),
+            &body.to_string(),
+        );
+        true
+    }
+
+    fn respond(&self, request: &Request) -> Result<Response, Unreachable> {
+        let mut s = self.lock();
+        if s.down {
+            return Err(Unreachable("couldn't connect (check the network)".into()));
+        }
+        let ok = |body: String| {
+            Ok(Response {
+                status: 200,
+                body: body.into_bytes(),
+                retry_after: None,
+            })
+        };
+        match request.method {
+            Method::Post if !request.url.contains("/trek-") => {
+                s.events.push(request.json().unwrap_or(Value::Null));
+                ok(String::new())
+            }
+            Method::Post => {
+                drop(s);
+                let body = request
+                    .body
+                    .as_ref()
+                    .map(|(_, b)| String::from_utf8_lossy(b).to_string())
+                    .unwrap_or_default();
+                self.post(&request.url, &body);
+                ok("{}".into())
+            }
+            Method::Get => {
+                let Some((topic, query)) = request.url.split_once("/json?") else {
+                    return ok(String::new());
+                };
+                let since = query
+                    .split('&')
+                    .find_map(|kv| kv.strip_prefix("since="))
+                    .unwrap_or("all");
+                let mut after = since == "all";
+                let mut lines = vec![];
+                for (id, time, t, body) in &s.relay {
+                    if t == topic && after {
+                        lines.push(
+                            json!({"id": id, "time": time, "event": "message", "message": body})
+                                .to_string(),
+                        );
+                    }
+                    if id == since {
+                        after = true;
+                    }
+                }
+                ok(lines.join("\n"))
+            }
+            Method::Delete => ok(String::new()),
+        }
+    }
+}
+
+impl Transport for GrokBot {
+    fn send(&self, request: Request) -> BoxFuture<'static, Result<Response, Unreachable>> {
+        let answer = self.respond(&request);
+        Box::pin(async move { answer })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1758,21 +1758,6 @@ impl Workspace {
             });
             b.link = Some(link);
         }
-        // Its Grok Bot routine's webhook answers too, so Run starts "a run".
-        if let Some(routine) = self
-            .bots
-            .bots
-            .iter()
-            .find(|b| b.platform == Platform::GrokBot)
-            .map(|b| b.id.clone())
-        {
-            use trek_core::bots::http::{Method, Recorded};
-            self.bots_stand_in(
-                Platform::GrokBot,
-                Recorded::new().on(Method::Post, "/hooks/", 200, "").arc(),
-            );
-            let _ = bots::save_secret(&routine, "demo-routine-key");
-        }
         self.bots_save();
         self.gateway_ensure_watch(cx);
         self.bot_poll(&helper.id, cx);

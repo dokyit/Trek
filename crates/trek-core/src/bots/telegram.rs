@@ -468,6 +468,7 @@ mod tests {
         Credential {
             secret: fake::telegram_token(),
             endpoint: None,
+            reply: None,
         }
     }
 
@@ -528,6 +529,7 @@ mod tests {
         let e = run(Telegram::new(rec.arc()).validate(Credential {
             secret: "nope".into(),
             endpoint: None,
+            reply: None,
         }))
         .unwrap_err();
         assert!(matches!(e, Error::Credential(_)));

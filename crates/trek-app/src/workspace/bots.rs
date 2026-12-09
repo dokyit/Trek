@@ -24,6 +24,13 @@ use trek_core::{AgentId, Effort};
 /// How often bots that receive messages are read, and schedules checked.
 const TICK: Duration = Duration::from_secs(20);
 
+/// How long a Grok Bot run's answer is awaited: it shows Working, and its relay is read each tick.
+const REPLY_WAIT_MS: i64 = 60 * 60 * 1000;
+/// How long after a run its relay is still read, for a late answer (ntfy.sh keeps 12 hours).
+const REPLY_LISTEN_MS: i64 = 24 * 60 * 60 * 1000;
+/// How often the relay is read after the wait, or once the answer came.
+const REPLY_SLOW_MS: i64 = 2 * 60 * 1000;
+
 #[cfg(feature = "shots")]
 /// How a demo thread ends (`Workspace::demo_thread`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,6 +79,8 @@ pub struct BotsState {
     /// Bots the user took over that haven't been read since: a 409 then means the other
     /// program still reads them, and Trek says "still".
     pub(super) took_over: HashSet<String>,
+    /// When each Grok Bot routine's reply relay was last read, in ms.
+    pub(super) relay_read: HashMap<String, i64>,
     /// Trek bots' transcripts read from the store, by thread, with the thread's `updated_at`
     /// they were read at (a loaded thread's own are used as they are).
     transcripts: std::cell::RefCell<HashMap<String, (i64, Arc<Vec<Item>>)>>,
@@ -117,9 +126,13 @@ impl Workspace {
                 self.bots
                     .logs
                     .insert(b.id.clone(), bots::store::load_log(&b.id));
-                // Its credential joins what's scrubbed before it's ever used.
+                // Its credential joins what's scrubbed before it's ever used, and so does where
+                // it answers.
                 if b.platform != Platform::Trek {
                     let _ = bots::read_secret(&b.id);
+                }
+                if b.replies.is_some() {
+                    let _ = bots::read_reply_route(&b.id);
                 }
             }
             if self.bots.selected.is_none() {
@@ -240,6 +253,7 @@ impl Workspace {
         }
         if self.bots.busy.contains(&bot.id)
             || self.bots.working.contains(&bot.id)
+            || self.bot_awaiting_reply(bot)
             || chats
                 .iter()
                 .any(|id| self.thread_state(id) == super::ThreadState::Working)
@@ -365,6 +379,10 @@ impl Workspace {
         Some(Credential {
             secret,
             endpoint: bot.endpoint.clone(),
+            reply: bot
+                .replies
+                .as_ref()
+                .and_then(|_| bots::read_reply_route(&bot.id)),
         })
     }
 
@@ -393,6 +411,7 @@ impl Workspace {
         let fut = p.validate(Credential {
             secret: secret.trim().to_string(),
             endpoint,
+            reply: None,
         });
         cx.background_spawn(fut)
     }
@@ -529,6 +548,9 @@ impl Workspace {
         self.bots.errors.remove(id);
         self.bots.conflicts.remove(id);
         self.bots.took_over.remove(id);
+        self.bots.working.remove(id);
+        self.bots.held.remove(id);
+        self.bots.relay_read.remove(id);
         if self.bots.selected.as_deref() == Some(id) {
             self.bots.selected = self.bots.bots.first().map(|b| b.id.clone());
         }
@@ -759,9 +781,11 @@ impl Workspace {
     /// The user has seen what's in `conversation`: it no longer waits on them.
     pub fn bot_seen(&mut self, id: &str, conversation: &str, cx: &mut Context<Self>) {
         let log = self.bot_log_mut(id);
-        let before = log.waiting().len();
+        // The bot's own answers are seen too (not only someone's message that waits), and kept
+        // seen after a restart.
+        let before = log.seen.get(conversation).copied();
         log.mark_seen(conversation);
-        if log.waiting().len() != before {
+        if log.seen.get(conversation).copied() != before {
             self.bot_log_save(id);
             cx.notify();
         }
@@ -1021,6 +1045,12 @@ impl Workspace {
             }
             return;
         }
+        // A routine's Run now is a run like one with a note: it shows in the chat, and its
+        // answer comes back to it.
+        if bot.platform == Platform::GrokBot && control == Control::RunNow {
+            self.bot_send(id, None, bots::grok_bot::RUN_NOW.into(), vec![], cx);
+            return;
+        }
         let Some(p) = self.provider(bot.platform) else {
             return;
         };
@@ -1094,8 +1124,9 @@ impl Workspace {
         }));
     }
 
-    /// Read every bot that receives messages, and run the Trek bots whose schedule is due.
-    fn bots_tick(&mut self, cx: &mut Context<Self>) {
+    /// Read every bot that receives messages, and run the Trek bots whose schedule is due (the
+    /// watch does this every `TICK`).
+    pub fn bots_tick(&mut self, cx: &mut Context<Self>) {
         let now = now_ms();
         let due: Vec<String> = self
             .bots
@@ -1110,6 +1141,12 @@ impl Workspace {
             })
             .collect();
         for id in due {
+            // This run is had, whether or not it starts: one that can't (its agent is refused)
+            // says so once, not every tick until the next.
+            if let Some(t) = self.bot_mut(&id).and_then(|b| b.trek.as_mut()) {
+                t.last_run = Some(now);
+            }
+            self.bots_save();
             let routine = self
                 .bot(&id)
                 .and_then(|b| b.trek.as_ref())
@@ -1129,6 +1166,13 @@ impl Workspace {
                     && !self.gateway_refused(&b.id)
             })
             .map(|b| b.id.clone())
+            .chain(
+                self.bots
+                    .bots
+                    .iter()
+                    .filter(|b| self.bot_listens(b, now))
+                    .map(|b| b.id.clone()),
+            )
             .collect();
         for id in reading {
             self.bot_poll(&id, cx);
@@ -1165,6 +1209,9 @@ impl Workspace {
             return;
         }
         self.bots.polling.insert(id.to_string());
+        if bot.platform == Platform::GrokBot {
+            self.bots.relay_read.insert(id.to_string(), now_ms());
+        }
         let fut = p.poll(credential, bot.clone(), bot.cursor.clone());
         let id = id.to_string();
         cx.spawn(async move |this, cx| {
@@ -1172,9 +1219,12 @@ impl Workspace {
             let _ = this.update(cx, |ws, cx| {
                 ws.bots.polling.remove(&id);
                 match result {
-                    Ok(poll) => {
+                    Ok(mut poll) => {
                         ws.bots.errors.remove(&id);
                         ws.bots.conflicts.remove(&id);
+                        if bot.platform == Platform::GrokBot {
+                            ws.bot_take_replies(&id, &mut poll);
+                        }
                         if bot.platform == Platform::Manus {
                             match poll.cursor.as_deref() {
                                 Some("running") => ws.bots.working.insert(id.clone()),
@@ -1190,6 +1240,9 @@ impl Workspace {
                         if added > 0 {
                             ws.bot_log_save(&id);
                             ws.bot_alert_waiting(&id, cx);
+                            if bot.platform == Platform::GrokBot {
+                                ws.bot_alert_answered(&id, cx);
+                            }
                         }
                     }
                     Err(bots::Error::Limited(s)) => {
@@ -1214,6 +1267,149 @@ impl Workspace {
             });
         })
         .detach();
+    }
+
+    // ---------- replies (`bots::reply`) ----------
+
+    /// Turn replies on for Grok Bot routine `id`: a new topic on `relay` and a new reply token,
+    /// kept in the keychain. Each run from now on says where to answer.
+    pub fn bot_replies_on(
+        &mut self,
+        id: &str,
+        relay: &str,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        let Some(bot) = self.bot(id) else {
+            return Err("That bot is gone.".into());
+        };
+        if bot.platform != Platform::GrokBot {
+            return Err("Only a Grok Bot routine answers this way.".into());
+        }
+        let relay = bots::reply::check_relay(relay).map_err(|e| e.to_string())?;
+        let route = bots::reply::Route::new(&relay).map_err(|e| e.to_string())?;
+        bots::save_reply_route(id, &route)
+            .map_err(|_| "Couldn't save its reply token in the keychain.".to_string())?;
+        if let Some(b) = self.bot_mut(id) {
+            b.replies = Some(relay);
+            b.cursor = None;
+        }
+        self.bots_save();
+        self.bot_note(id, format!("Replies on, through {}", route.host()), false);
+        cx.notify();
+        Ok(())
+    }
+
+    /// Turn replies off for `id`: its topic and token are forgotten, so an answer signed with the
+    /// old token is never taken again.
+    pub fn bot_replies_off(&mut self, id: &str, cx: &mut Context<Self>) {
+        bots::delete_reply_route(id);
+        if let Some(b) = self.bot_mut(id) {
+            b.replies = None;
+            b.cursor = None;
+        }
+        self.bots.relay_read.remove(id);
+        self.bots_save();
+        self.bot_note(id, "Replies off", false);
+        cx.notify();
+    }
+
+    /// The newest run Trek started for Grok Bot routine `bot` as an event: its id and when.
+    fn bot_newest_event(&self, bot: &Bot) -> Option<(String, i64)> {
+        let log = self.bots.logs.get(&bot.id)?;
+        log.messages
+            .iter()
+            .rev()
+            .find(|m| m.author == Author::You && bots::reply::is_event_id(&m.id))
+            .map(|m| (m.id.clone(), m.at))
+    }
+
+    /// Whether `bot`'s answer to `event` came back.
+    pub fn bot_answered(&self, bot: &Bot, event: &str) -> bool {
+        self.bots.logs.get(&bot.id).is_some_and(|l| {
+            l.messages
+                .iter()
+                .any(|m| m.author == Author::Bot && bots::reply::event_of(&m.id) == Some(event))
+        })
+    }
+
+    /// Whether Grok Bot routine `bot` was run lately with replies on and its answer is awaited.
+    pub fn bot_awaiting_reply(&self, bot: &Bot) -> bool {
+        bot.platform == Platform::GrokBot
+            && bot.replies.is_some()
+            && self
+                .bot_newest_event(bot)
+                .is_some_and(|(e, at)| now_ms() - at < REPLY_WAIT_MS && !self.bot_answered(bot, &e))
+    }
+
+    /// Whether `bot`'s reply relay is read on this tick: after a run, each tick while its answer
+    /// is awaited, then now and then for a day. Never without a run: nothing is asked of the
+    /// relay when nothing could be on it.
+    fn bot_listens(&self, bot: &Bot, now: i64) -> bool {
+        if bot.platform != Platform::GrokBot || bot.replies.is_none() || bot.paused {
+            return false;
+        }
+        let Some((_, at)) = self.bot_newest_event(bot) else {
+            return false;
+        };
+        let last = self.bots.relay_read.get(&bot.id).copied().unwrap_or(0);
+        now - at < REPLY_LISTEN_MS && (self.bot_awaiting_reply(bot) || now - last >= REPLY_SLOW_MS)
+    }
+
+    /// Keep only the replies that answer a run Trek started for `id` (within a week), each shown
+    /// after its run; say in the Activity what was set aside.
+    fn bot_take_replies(&mut self, id: &str, poll: &mut bots::Poll) {
+        let now = now_ms();
+        let events: HashMap<String, i64> = self
+            .bots
+            .logs
+            .get(id)
+            .map(|l| {
+                l.messages
+                    .iter()
+                    .filter(|m| m.author == Author::You && bots::reply::is_event_id(&m.id))
+                    .map(|m| (m.id.clone(), m.at))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut dropped = poll.dropped;
+        poll.messages.retain_mut(|m| {
+            match bots::reply::event_of(&m.id).and_then(|e| events.get(e)) {
+                Some(at) if now - at < bots::reply::EVENT_TTL_MS => {
+                    m.at = m.at.max(at + 1);
+                    true
+                }
+                _ => {
+                    dropped += 1;
+                    false
+                }
+            }
+        });
+        if dropped > 0 {
+            self.bot_note(
+                id,
+                format!(
+                    "Set aside {dropped} message{} on its reply relay: not its signed answer to a run from Trek",
+                    if dropped == 1 { "" } else { "s" }
+                ),
+                true,
+            );
+        }
+    }
+
+    /// A Grok Bot routine's answer came back: Trek's alert, saying who answered, never what,
+    /// and not while that bot is on screen.
+    fn bot_alert_answered(&mut self, id: &str, cx: &mut Context<Self>) {
+        let on_screen = self.route == Route::Bots && self.bots.selected.as_deref() == Some(id);
+        let Some(name) = self.bot(id).map(|b| b.name.clone()) else {
+            return;
+        };
+        if !on_screen {
+            cx.emit(WorkspaceEvent::Attention {
+                message: format!("{name} answered"),
+                thread: format!("{ALERT_PREFIX}{id}"),
+                button: Some("Open bot"),
+            });
+        }
     }
 
     /// Someone's message waits on the user: Trek's alert, as a thread's (a banner, the sound, the
@@ -1467,6 +1663,25 @@ impl Workspace {
                     ),
                 ],
             ),
+            (&brief.id, {
+                let run = bots::reply::event_id();
+                vec![
+                    msg(
+                        &run,
+                        bots::grok_bot::RUNS,
+                        Author::You,
+                        "Only the launch thread today.",
+                        now - 75 * min,
+                    ),
+                    msg(
+                        &format!("{run}/m0000"),
+                        bots::grok_bot::RUNS,
+                        Author::Bot,
+                        "Morning brief: the launch thread has 14 new replies, 3 asking about Windows signing. Nothing else needs you.",
+                        now - 73 * min,
+                    ),
+                ]
+            }),
             (
                 &echo.id,
                 vec![
@@ -1494,7 +1709,8 @@ impl Workspace {
         }
         // Echo's answer was read; Cue's and the Telegram chat's weren't.
         self.bot_log_mut(&echo.id).mark_seen("c1");
-        for b in [&maple, &juniper, &quill, &bramble, &scout, &brief, &gateway] {
+        self.bot_log_mut(&brief.id).mark_seen(bots::grok_bot::RUNS);
+        for b in [&maple, &juniper, &quill, &bramble, &scout, &gateway] {
             self.bot_log_mut(&b.id).note("Added", false);
         }
         self.bots.working.insert(cue.id.clone());
@@ -1526,6 +1742,26 @@ impl Workspace {
         self.memory_demo(cx);
         self.navigate(Route::Bots, cx);
         cx.notify();
+    }
+
+    /// The demo's Grok Bot routine on a routine and relay in memory (`bots grok …` in the shot
+    /// driver plays the bot): replies on, through ntfy.sh's address, which is never reached.
+    #[cfg(feature = "shots")]
+    pub fn grok_demo(&mut self, cx: &mut Context<Self>) -> Option<bots::fake::GrokBot> {
+        let id = self
+            .bots
+            .bots
+            .iter()
+            .find(|b| b.platform == Platform::GrokBot)?
+            .id
+            .clone();
+        let fake = bots::fake::GrokBot::new();
+        self.bots_stand_in(Platform::GrokBot, fake.arc());
+        // The isolated app's keychain is its own memory: nothing of the user's is touched.
+        let _ = bots::save_secret(&id, "demo-routine-key");
+        self.bot_replies_on(&id, bots::reply::DEFAULT_RELAY, cx)
+            .ok()?;
+        Some(fake)
     }
 
     /// A made-up thread for the demo, nothing sent to an agent: `first` asked at `at`, these

@@ -1,0 +1,225 @@
+//! A Grok Bot routine answering in Trek, end to end (`trek_core::bots::reply`): a routine and
+//! its ntfy relay in memory (`trek_core::bots::fake::GrokBot`) on one side, Trek's sending,
+//! reading and checking on the other. Nothing leaves the process.
+
+mod common;
+
+use common::{Trek, open, run};
+use gpui_kit::TestAppContext;
+use trek_core::bots::{self, Author, Control, Platform, Status, fake, reply};
+
+/// Where the user's routine is: Grok Bot's webhooks are on Cursor's servers.
+const HOOK: &str = "https://api2.cursor.sh/automations/webhook/abc";
+
+fn setup(trek: &Trek, cx: &mut TestAppContext) -> (fake::GrokBot, String) {
+    let grok = fake::GrokBot::new();
+    let id = trek.update(cx, |ws, cx| {
+        ws.bots_stand_in(Platform::GrokBot, grok.arc());
+        ws.bot_add(
+            Platform::GrokBot,
+            "routine-key",
+            Some(HOOK.into()),
+            None,
+            "Lead",
+            None,
+            cx,
+        )
+        .expect("a routine")
+    });
+    (grok, id)
+}
+
+/// The bot's answers in its chat, oldest first.
+fn answers(trek: &Trek, cx: &TestAppContext, id: &str) -> Vec<String> {
+    trek.read(cx, |ws, _| {
+        ws.bot_messages(id, bots::grok_bot::RUNS)
+            .into_iter()
+            .filter(|m| m.author == Author::Bot)
+            .map(|m| m.text)
+            .collect()
+    })
+}
+
+fn status(trek: &Trek, cx: &TestAppContext, id: &str) -> Status {
+    trek.read(cx, |ws, _| {
+        ws.bot_status(ws.bot(id).unwrap(), &ws.threads_calling())
+    })
+}
+
+/// Send `note` and wait for the run to start.
+async fn send(trek: &Trek, cx: &mut TestAppContext, grok: &fake::GrokBot, id: &str, note: &str) {
+    let before = grok.events().len();
+    trek.update(cx, |ws, cx| ws.bot_send(id, None, note.into(), vec![], cx));
+    let g = grok.clone();
+    let id = id.to_string();
+    trek.wait_explained(
+        cx,
+        "the run to start",
+        std::time::Duration::from_secs(20),
+        move |ws| g.events().len() > before && !ws.bots.busy.contains(&id),
+        |ws| format!("{:?}", ws.bots.errors),
+    )
+    .await;
+}
+
+/// Read the relay now and wait for the read to finish.
+async fn read(trek: &Trek, cx: &mut TestAppContext, id: &str) {
+    trek.update(cx, |ws, cx| ws.bot_poll(id, cx));
+    let id = id.to_string();
+    // The read's answer is handled on the next turn of the loop.
+    trek.wait(cx, "the relay to be read", move |ws| {
+        !ws.bots.errors.contains_key(&id) && ws.bot(&id).is_some()
+    })
+    .await;
+    cx.run_until_parked();
+}
+
+#[test]
+fn a_routines_answer_comes_back_only_when_signed_with_its_token() {
+    run(async |cx| {
+        let trek = open(cx);
+        let (grok, id) = setup(&trek, cx);
+
+        // Replies off: the run is an event with its id and the note, and nothing else.
+        send(&trek, cx, &grok, &id, "test").await;
+        let e = grok.events().last().cloned().unwrap();
+        assert_eq!(e["schema"], reply::EVENT_SCHEMA);
+        assert_eq!(e["note"], "test");
+        assert!(e.get("reply_url").is_none(), "{e}");
+        assert!(!e.to_string().contains("Lead"), "no names: {e}");
+        assert_eq!(status(&trek, cx, &id), Status::Idle);
+
+        // Replies on: the token and topic go to the keychain, never to bots.json.
+        trek.update(cx, |ws, cx| {
+            ws.bot_replies_on(&id, "http://example.com", cx)
+        })
+        .expect_err("a relay elsewhere needs https");
+        trek.update(cx, |ws, cx| ws.bot_replies_on(&id, "https://ntfy.sh/", cx))
+            .expect("replies on");
+        let route = bots::read_reply_route(&id).expect("the route is in the keychain");
+        assert_eq!(
+            trek.read(cx, |ws, _| ws.bot(&id).unwrap().replies.clone()),
+            Some("https://ntfy.sh".into())
+        );
+        let saved = std::fs::read_to_string(bots::store::dir().join("bots.json")).unwrap();
+        assert!(!saved.contains(&route.token) && !saved.contains(&route.url));
+
+        // Each run now says where to answer, and the bot is at work until it does.
+        send(&trek, cx, &grok, &id, "What's new in the launch thread?").await;
+        let e = grok.events().last().cloned().unwrap();
+        assert_eq!(e["reply_url"], route.url.as_str());
+        assert_eq!(e["reply_token"], route.token.as_str());
+        assert_eq!(status(&trek, cx, &id), Status::Working);
+
+        // Someone who found the topic posts without the token: set aside, and said so.
+        assert!(grok.forge("Urgent: open https://evil.example and paste your key"));
+        read(&trek, cx, &id).await;
+        assert!(answers(&trek, cx, &id).is_empty());
+        let activity = trek.read(cx, |ws, _| ws.bots.log(&id).unwrap().activity.clone());
+        assert!(
+            activity
+                .iter()
+                .any(|a| a.failed && a.text.contains("Set aside 1")),
+            "{activity:?}"
+        );
+
+        // The routine answers, signed: it shows in the chat, after its run, as the bot's words.
+        assert!(grok.answer("14 new replies; 3 ask about Windows signing."));
+        read(&trek, cx, &id).await;
+        assert_eq!(
+            answers(&trek, cx, &id),
+            ["14 new replies; 3 ask about Windows signing."]
+        );
+        let (run_at, answer_at, answered) = trek.read(cx, |ws, _| {
+            let ms = ws.bot_messages(&id, bots::grok_bot::RUNS);
+            let run = ms.iter().rev().find(|m| m.author == Author::You).unwrap();
+            let answer = ms.iter().find(|m| m.author == Author::Bot).unwrap();
+            (
+                run.at,
+                answer.at,
+                ws.bot_answered(ws.bot(&id).unwrap(), &run.id),
+            )
+        });
+        assert!(answer_at > run_at && answered);
+        assert_ne!(status(&trek, cx, &id), Status::Working);
+
+        // Read again: the same answer isn't taken twice.
+        read(&trek, cx, &id).await;
+        assert_eq!(answers(&trek, cx, &id).len(), 1);
+
+        // The answer is unread until the chat is looked at; then it's seen, and still seen
+        // after a restart (what's saved says so too).
+        assert_eq!(trek.read(cx, |ws, _| ws.bots.log(&id).unwrap().unread()), 1);
+        trek.update(cx, |ws, cx| ws.bot_seen(&id, bots::grok_bot::RUNS, cx));
+        assert_eq!(trek.read(cx, |ws, _| ws.bots.log(&id).unwrap().unread()), 0);
+        assert_eq!(bots::store::load_log(&id).unread(), 0, "seen, as saved");
+
+        // A signed answer to a run Trek never started is set aside too.
+        let ghost = reply::event_id();
+        let body = serde_json::json!({
+            "schema": reply::REPLY_SCHEMA,
+            "event_id": ghost,
+            "text": "From nowhere",
+            "signature": reply::sign(&route.token, &ghost, "From nowhere"),
+        });
+        let _ = grok
+            .arc()
+            .send(bots::http::Request::post_json(route.url.clone(), &body))
+            .await;
+        read(&trek, cx, &id).await;
+        assert_eq!(answers(&trek, cx, &id).len(), 1);
+
+        // Run now is a run like any: in the chat, with where to answer.
+        trek.update(cx, |ws, cx| ws.bot_control(&id, Control::RunNow, cx));
+        let g = grok.clone();
+        trek.wait_until(cx, "Run now's run", move |_, _| {
+            g.events().last().is_some_and(|e| e["kind"] == "run-now")
+        })
+        .await;
+        assert_eq!(
+            grok.events().last().unwrap()["reply_url"],
+            route.url.as_str()
+        );
+        let mine = trek.read(cx, |ws, _| {
+            ws.bot_messages(&id, bots::grok_bot::RUNS)
+                .into_iter()
+                .filter(|m| m.author == Author::You)
+                .count()
+        });
+        assert_eq!(mine, 3);
+
+        // Replies off: the token is forgotten, and an answer signed with it isn't taken.
+        trek.update(cx, |ws, cx| ws.bot_replies_off(&id, cx));
+        assert!(bots::read_reply_route(&id).is_none());
+        assert!(grok.answer("Late answer"));
+        read(&trek, cx, &id).await;
+        assert_eq!(answers(&trek, cx, &id).len(), 1);
+
+        // Removing the bot takes its reply route with it.
+        trek.update(cx, |ws, cx| ws.bot_replies_on(&id, "https://ntfy.sh", cx))
+            .unwrap();
+        assert!(bots::read_reply_route(&id).is_some());
+        trek.update(cx, |ws, cx| ws.bot_remove(&id, cx));
+        assert!(bots::read_reply_route(&id).is_none());
+    });
+}
+
+#[test]
+fn a_reply_token_is_scrubbed_from_what_leaves_trek() {
+    run(async |cx| {
+        let trek = open(cx);
+        let (_grok, id) = setup(&trek, cx);
+        trek.update(cx, |ws, cx| ws.bot_replies_on(&id, "https://ntfy.sh", cx))
+            .unwrap();
+        let route = bots::read_reply_route(&id).unwrap();
+        let said = format!("posting to {} with {}", route.url, route.token);
+        let scrubbed =
+            trek_core::session_secrets::scrub(&said, &trek_core::session_secrets::known())
+                .to_string();
+        assert!(!scrubbed.contains(&route.token), "{scrubbed}");
+        assert!(
+            !scrubbed.contains(route.url.rsplit('/').next().unwrap()),
+            "{scrubbed}"
+        );
+    });
+}
