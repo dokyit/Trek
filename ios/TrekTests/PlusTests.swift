@@ -395,6 +395,18 @@ struct PlusStoreKitTests {
         #expect(applied == [1], "an unchanged answer doesn't reconnect machines")
     }
 
+    @Test func restoreFindsLifetimeWithNoLocalCache() async throws {
+        let session = try session()
+        defer { session.clearTransactions() }
+        _ = try await session.buyProduct(identifier: PlusProduct.lifetime.rawValue)
+        let store = try store()
+        #expect(!store.known)
+        await store.restore()
+        #expect(store.entitlements.source == .lifetime)
+        #expect(store.note == nil)
+        #expect(!store.busy)
+    }
+
     @Test func aSubscriptionThatLapsesEndsPlus() async throws {
         let session = try session()
         defer { session.clearTransactions() }

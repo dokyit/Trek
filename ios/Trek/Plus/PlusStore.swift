@@ -113,6 +113,7 @@ final class PlusStore {
     func loadProducts() async {
         guard !loadingProducts else { return }
         loadingProducts = true
+        trialEligible = false
         defer { loadingProducts = false }
         do {
             let found = try await Product.products(for: PlusProduct.allCases.map(\.rawValue))

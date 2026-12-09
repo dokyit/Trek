@@ -60,7 +60,9 @@ struct PaywallView: View {
             }
         }
         .task {
-            if !offered.isEmpty, store.products.isEmpty { await store.loadProducts() }
+            // Eligibility may have changed since this sheet last opened (for example after
+            // using the trial on another device). Ask Apple again with the current products.
+            if !offered.isEmpty { await store.loadProducts() }
             if !offered.contains(picked), let first = offered.first { picked = first }
         }
         .onChange(of: offered) { if !offered.contains(picked), let first = offered.first { picked = first } }
