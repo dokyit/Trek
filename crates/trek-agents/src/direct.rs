@@ -1154,6 +1154,7 @@ async fn session(
                                 let (sink, _keep) = async_channel::unbounded();
                                 let mut own_thread = Thread {
                                     off: true,
+                                    drop_unbound: thread.drop_unbound,
                                     ..Thread::default()
                                 };
                                 let mut partial = String::new();
@@ -1260,6 +1261,8 @@ async fn session(
                                 .then(|| history.pop())
                                 .flatten();
                             history.clear();
+                            // No thinking from before is left to drop.
+                            thread.drop_unbound = false;
                             if !compacting {
                                 history.push(carried.unwrap_or_else(
                                     || json!({ "role": "user", "content": CONTINUE_MESSAGE }),
@@ -1918,6 +1921,7 @@ async fn session(
                         let sent = Instant::now();
                         let mut own_thread = Thread {
                             off: true,
+                            drop_unbound: thread.drop_unbound,
                             ..Thread::default()
                         };
                         let mut partial = String::new();
@@ -2321,9 +2325,11 @@ fn usable_images(images: Vec<mcp::ToolImage>) -> (Vec<mcp::ToolImage>, usize) {
 }
 
 /// Pictures from earlier tool calls, gone from the conversation: only the latest screen matters,
-/// each costs as much as a page of text, and providers cap how many one request may hold.
+/// each costs as much as a page of text, and providers cap how many one request may hold. Those
+/// that signed thinking follows stay (`editable_from`).
 fn forget_old_tool_images(history: &mut [Value]) {
-    for message in history.iter_mut() {
+    let first = editable_from(history);
+    for message in history[first..].iter_mut() {
         let from_tools = message["content"]
             .as_array()
             .and_then(|parts| parts.first())
@@ -2413,9 +2419,30 @@ impl LoopGuard {
     }
 }
 
+/// Whether `message` holds a thinking block the model signed: Anthropic's models with preserved
+/// thinking record in its signature everything before it (system prompt, tools, every earlier
+/// message), and refuse it ("bound to a different conversation") once any of that has changed.
+fn signed_thinking(message: &Value) -> bool {
+    message["content"].as_array().is_some_and(|blocks| {
+        blocks
+            .iter()
+            .any(|b| b["type"] == "thinking" || b["type"] == "redacted_thinking")
+    })
+}
+
+/// Where `history` may be changed after it was sent: past the last message holding signed thinking.
+/// Anything before that goes back byte for byte as it was, or the thinking after it is refused.
+fn editable_from(history: &[Value]) -> usize {
+    history
+        .iter()
+        .rposition(signed_thinking)
+        .map_or(0, |i| i + 1)
+}
+
 /// Old tool output cut down to its first lines, and old reasoning dropped, when that frees enough
 /// to be worth changing what the provider has cached (a tenth of the window): the latest outputs
-/// stay whole. Whether anything changed.
+/// stay whole, and so does what signed thinking follows (`editable_from`); a context that can't be
+/// cut down goes on fresh instead. Whether anything changed.
 fn elide_old_outputs(history: &mut [Value], window: u64, model: &str) -> bool {
     const STUB_ABOVE: usize = 1_000;
     const STUB_KEEPS: usize = 300;
@@ -2443,8 +2470,9 @@ fn elide_old_outputs(history: &mut [Value], window: u64, model: &str) -> bool {
             .map(|b| b["content"].as_str().map_or(0, str::len))
             .collect()
     };
+    let first = editable_from(history).min(cutoff);
     let mut freeable = 0usize;
-    for message in &history[..cutoff] {
+    for message in &history[first..cutoff] {
         freeable += output_of(message)
             .iter()
             .filter(|n| **n > STUB_ABOVE)
@@ -2477,7 +2505,7 @@ fn elide_old_outputs(history: &mut [Value], window: u64, model: &str) -> bool {
             text.len().saturating_sub(STUB_KEEPS)
         )
     };
-    for message in &mut history[..cutoff] {
+    for message in &mut history[first..cutoff] {
         if message["role"] == "tool" {
             let text = message["content"].as_str().unwrap_or_default();
             if text.len() > STUB_ABOVE {
@@ -4619,12 +4647,19 @@ struct Thread {
     /// No threads this session: another endpoint than Anthropic's, the kill switch, or the API
     /// refused them.
     off: bool,
+    /// The API refused a thinking block bound to an earlier form of this conversation: until the
+    /// conversation goes on fresh, requests ask it to drop such blocks instead
+    /// (`thinking.block_binding`), as the history still holds whatever changed. Part of `fixed`,
+    /// like the rest of `thinking`.
+    drop_unbound: bool,
 }
 
 /// A thread expires 5 minutes after its last request; a little under, so a request sent right
 /// at the end isn't a wasted round trip.
 const THREAD_KEEPS: Duration = Duration::from_secs(4 * 60 + 40);
 const THREADS_BETA: &str = "message-threads-2026-08-12";
+/// Lets a request say what to do with a thinking block that fails its prefix check.
+const BINDING_BETA: &str = "thinking-binding-controls-2026-08-01";
 const FALLBACK_BETA: &str = "server-side-fallback-2026-07-01";
 /// The error codes of a continue request the server can't honour: the conversation is replayed
 /// in a new thread.
@@ -4695,11 +4730,18 @@ fn hash_messages<'a>(messages: impl Iterator<Item = &'a Value>) -> u64 {
 }
 
 /// The request fields a thread fixes at its creation, as one hash.
-fn fixed_fields(model: &str, effort: Effort, system: &str, tools: &[Value]) -> u64 {
+fn fixed_fields(
+    model: &str,
+    effort: Effort,
+    system: &str,
+    tools: &[Value],
+    drop_unbound: bool,
+) -> u64 {
     use std::hash::{Hash as _, Hasher as _};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     model.hash(&mut hasher);
     effort.as_str().hash(&mut hasher);
+    drop_unbound.hash(&mut hasher);
     system.hash(&mut hasher);
     // The same text as `Value::Array(tools.to_vec()).to_string()`, without copying the tools.
     serde_json::to_string(tools)
@@ -4729,18 +4771,20 @@ fn anthropic_body(
         ThreadRequest::Continue { held, .. } => history[(*held).min(history.len())..].to_vec(),
         _ => history.to_vec(),
     };
-    if *thread == ThreadRequest::None {
-        if let Some(last) = messages.last_mut() {
-            if let Some(text) = last["content"].as_str() {
-                last["content"] = json!([{ "type": "text", "text": text }]);
-            }
-            if let Some(block) = last["content"]
-                .as_array_mut()
-                .and_then(|blocks| blocks.last_mut())
-            {
-                block["cache_control"] = json!({ "type": "ephemeral" });
-            }
+    // Each message goes out in one form wherever it sits, its text as a block: the last one needs
+    // a block for its breakpoint, and the same message sent as a string once it's no longer last
+    // would be a change to what the model's later thinking was signed against.
+    for message in &mut messages {
+        if let Some(text) = message["content"].as_str().filter(|t| !t.is_empty()) {
+            message["content"] = json!([{ "type": "text", "text": text }]);
         }
+    }
+    let last_block = messages
+        .last_mut()
+        .and_then(|last| last["content"].as_array_mut())
+        .and_then(|blocks| blocks.last_mut());
+    if let (ThreadRequest::None, Some(block)) = (thread, last_block) {
+        block["cache_control"] = json!({ "type": "ephemeral" });
     }
     let mut body = json!({
         "model": model,
@@ -4799,7 +4843,8 @@ async fn anthropic_turn(
 ) -> Result<TurnResponse> {
     let (model, effort, system, history, tools) =
         (req.model, req.effort, req.system, req.history, req.tools);
-    let fixed = fixed_fields(model, effort, system, tools);
+    let fixed_now = |drop_unbound| fixed_fields(model, effort, system, tools, drop_unbound);
+    let mut fixed = fixed_now(thread.drop_unbound);
     let mut request = thread.request(fixed, history, Instant::now());
     // Once: a thread the server lost is replayed as a new one; a thread it refuses, left out.
     let mut retried = false;
@@ -4811,12 +4856,18 @@ async fn anthropic_turn(
         if let Some(limit) = req.max_output {
             body["max_tokens"] = json!(limit);
         }
+        // Only adaptive thinking takes `block_binding`; the budgeted kind runs no prefix check.
+        let adaptive = body["thinking"]["type"] == "adaptive";
         let mut betas = Vec::new();
         if body.get("fallbacks").is_some() {
             betas.push(FALLBACK_BETA);
         }
         if request != ThreadRequest::None {
             betas.push(THREADS_BETA);
+        }
+        if thread.drop_unbound && adaptive {
+            body["thinking"]["block_binding"] = json!({ "prefix_mismatch_behavior": "drop_block" });
+            betas.push(BINDING_BETA);
         }
         let mut post = anthropic_auth(
             req.client.post(req.url),
@@ -4860,6 +4911,24 @@ async fn anthropic_turn(
             .as_ref()
             .and_then(|v| v["error"]["message"].as_str().map(String::from))
             .unwrap_or(text);
+        // A thinking block signed against an earlier form of the conversation: sent again once,
+        // the API asked to drop such blocks, here and on the conversation's later requests (the
+        // history still holds whatever changed). `thinking` is a thread's fixed field, so a new
+        // thread starts. The same refusal again means the setting didn't reach the API.
+        if status == reqwest::StatusCode::BAD_REQUEST
+            && adaptive
+            && !thread.drop_unbound
+            && failure::thinking_unbound(&msg)
+        {
+            tracing::warn!(
+                "thinking bound to an earlier conversation, sending again with drop_block: {msg}"
+            );
+            thread.drop_unbound = true;
+            thread.forget();
+            fixed = fixed_now(true);
+            request = thread.request(fixed, history, Instant::now());
+            continue;
+        }
         return Err(request_error(
             status,
             &headers,
@@ -7262,7 +7331,8 @@ mod tests {
             &ThreadRequest::None,
         );
         assert_eq!(
-            body["messages"][0]["content"], "hi",
+            body["messages"][0]["content"],
+            json!([{ "type": "text", "text": "hi" }]),
             "only the last message"
         );
         assert_eq!(
@@ -7342,15 +7412,21 @@ mod tests {
     }
 
     /// A server that answers request n with `responses[n]` (status, SSE body), one connection
-    /// each, and keeps every request body it was sent.
+    /// each, and keeps every request body it was sent, and each one's head, lowercased.
     async fn script_server(
         responses: Vec<(u16, String)>,
-    ) -> (String, std::sync::Arc<std::sync::Mutex<Vec<Value>>>) {
+    ) -> (
+        String,
+        std::sync::Arc<std::sync::Mutex<Vec<Value>>>,
+        std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    ) {
         use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let bodies = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let seen = bodies.clone();
+        let heads = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen_heads = heads.clone();
         tokio::spawn(async move {
             for (status, body) in responses {
                 let (mut socket, _) = listener.accept().await.unwrap();
@@ -7377,6 +7453,7 @@ mod tests {
                 seen.lock().unwrap().push(
                     serde_json::from_slice(&request[body_start..body_start + length]).unwrap(),
                 );
+                seen_heads.lock().unwrap().push(head);
                 let response = format!(
                     "HTTP/1.1 {status} X\r\nContent-Type: text/event-stream\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
                     body.len()
@@ -7385,7 +7462,7 @@ mod tests {
                 let _ = socket.shutdown().await;
             }
         });
-        (url, bodies)
+        (url, bodies, heads)
     }
 
     fn openai_text(text: &str) -> (u16, String) {
@@ -7413,6 +7490,7 @@ mod tests {
         commands: async_channel::Sender<Command>,
         events: async_channel::Receiver<AgentEvent>,
         bodies: std::sync::Arc<std::sync::Mutex<Vec<Value>>>,
+        heads: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
         cwd: PathBuf,
         task: tokio::task::JoinHandle<Result<()>>,
     }
@@ -7454,7 +7532,7 @@ mod tests {
             options: DirectOptions,
             tweak: impl FnOnce(&mut SessionConfig),
         ) -> TestSession {
-            let (url, bodies) = script_server(responses).await;
+            let (url, bodies, heads) = script_server(responses).await;
             let cwd = std::env::temp_dir().join(format!("trek_test_direct_session_{}", next_id()));
             std::fs::create_dir_all(&cwd).unwrap();
             let mut config = SessionConfig {
@@ -7498,6 +7576,7 @@ mod tests {
                 commands,
                 events,
                 bodies,
+                heads,
                 cwd,
                 task,
             }
@@ -7568,6 +7647,15 @@ mod tests {
 
         fn body(&self, n: usize) -> Value {
             self.bodies.lock().unwrap()[n].clone()
+        }
+
+        /// The betas request `n` named in `anthropic-beta`.
+        fn betas(&self, n: usize) -> Vec<String> {
+            self.heads.lock().unwrap()[n]
+                .lines()
+                .find_map(|l| l.strip_prefix("anthropic-beta:"))
+                .map(|v| v.split(',').map(|b| b.trim().to_string()).collect())
+                .unwrap_or_default()
         }
 
         async fn finish(self) {
@@ -7997,6 +8085,204 @@ mod tests {
         s.finish().await;
     }
 
+    /// An Anthropic answer that thinks (a signed block), then reads `path`. No usage: the
+    /// context is counted from the history.
+    fn anthropic_thinking_read(n: usize, path: &str) -> (u16, String) {
+        let events = [
+            json!({ "type": "message_start", "message": { "id": format!("msg_{n}") } }),
+            json!({ "type": "content_block_start", "index": 0, "content_block": { "type": "thinking", "thinking": "", "signature": "" } }),
+            json!({ "type": "content_block_delta", "index": 0, "delta": { "type": "thinking_delta", "thinking": format!("step {n}") } }),
+            json!({ "type": "content_block_delta", "index": 0, "delta": { "type": "signature_delta", "signature": format!("sig_{n}") } }),
+            json!({ "type": "content_block_start", "index": 1, "content_block": { "type": "tool_use", "id": format!("toolu_{n}"), "name": "read_file", "input": {} } }),
+            json!({ "type": "content_block_delta", "index": 1, "delta": { "type": "input_json_delta", "partial_json": json!({ "path": path }).to_string() } }),
+            json!({ "type": "message_delta", "delta": { "stop_reason": "tool_use" } }),
+            json!({ "type": "message_stop" }),
+        ];
+        (
+            200,
+            events.iter().map(|e| format!("data: {e}\n\n")).collect(),
+        )
+    }
+
+    /// `v` without its `cache_control` breakpoints, which only say where to cache.
+    fn without_breakpoints(v: &Value) -> Value {
+        match v {
+            Value::Object(fields) => Value::Object(
+                fields
+                    .iter()
+                    .filter(|(k, _)| *k != "cache_control")
+                    .map(|(k, v)| (k.clone(), without_breakpoints(v)))
+                    .collect(),
+            ),
+            Value::Array(items) => Value::Array(items.iter().map(without_breakpoints).collect()),
+            other => other.clone(),
+        }
+    }
+
+    /// Thread 01a2595f: a long answer with thinking passed the share of the window where old
+    /// output is cut down, the cut changed messages that signed thinking came after, and
+    /// Anthropic refused the next request ("bound to a different conversation"). Each request
+    /// must carry the one before it as it was sent.
+    #[tokio::test]
+    async fn a_long_answer_with_thinking_sends_its_history_back_as_it_was() {
+        const WINDOW: u64 = 35_000;
+        let s = TestSession::start_with(
+            "anthropic",
+            HandHolding::FullAccess,
+            vec![
+                anthropic_thinking_read(1, "x.txt"),
+                anthropic_thinking_read(2, "y.txt"),
+                anthropic_thinking_read(3, "z.txt"),
+                anthropic_thinking_read(4, "four.txt"),
+                (200, ANTHROPIC_TEXT.into()),
+            ],
+            DirectOptions {
+                context_window: Some(WINDOW),
+                ..Default::default()
+            },
+            false,
+        )
+        .await;
+        // Words, as output mostly is: one long run without spaces counts as a little.
+        for c in ['x', 'y', 'z'] {
+            let line = format!("{c} ").repeat(140);
+            std::fs::write(
+                s.cwd.join(format!("{c}.txt")),
+                format!("{line}\n").repeat(100),
+            )
+            .unwrap();
+        }
+        std::fs::write(s.cwd.join("four.txt"), "four").unwrap();
+        s.prompt("go").await;
+        assert_eq!(s.turn_complete().await, None);
+        let bodies = s.bodies.lock().unwrap().clone();
+        assert_eq!(bodies.len(), 5);
+        for (n, pair) in bodies.windows(2).enumerate() {
+            let before = without_breakpoints(&pair[0]["messages"]);
+            let after = without_breakpoints(&pair[1]["messages"]);
+            let (before, after) = (before.as_array().unwrap(), after.as_array().unwrap());
+            assert!(
+                after.len() > before.len(),
+                "request {} went on fresh",
+                n + 1
+            );
+            assert_eq!(
+                &after[..before.len()],
+                &before[..],
+                "request {} changed what request {n} sent",
+                n + 1
+            );
+            assert_eq!(pair[1]["system"], pair[0]["system"]);
+            assert_eq!(pair[1]["tools"], pair[0]["tools"]);
+        }
+        // Without the thinking, the same history would have been cut down: the case is the one
+        // that failed.
+        let last = bodies[4]["messages"].as_array().unwrap();
+        let sent_tokens = estimate_tokens_of(
+            bodies[4]["system"][0]["text"].as_str().unwrap(),
+            &[bodies[4]["tools"].clone(), Value::Array(last.clone())],
+        );
+        assert!(
+            sent_tokens as f64 > ELIDE_AT * WINDOW as f64
+                && (sent_tokens as f64) < CONTINUE_AT * WINDOW as f64,
+            "{sent_tokens}"
+        );
+        let mut unsigned: Vec<Value> = last
+            .iter()
+            .map(|m| {
+                let mut m = m.clone();
+                if m["content"][0]["type"] == "text" {
+                    m["content"] = m["content"][0]["text"].clone();
+                }
+                m
+            })
+            .collect();
+        strip_reasoning(&mut unsigned);
+        assert!(elide_old_outputs(&mut unsigned, WINDOW, "m"));
+        s.finish().await;
+    }
+
+    fn unbound_thinking() -> (u16, String) {
+        (
+            400,
+            json!({ "type": "error", "error": { "type": "invalid_request_error", "message": "messages.3.content.0: Invalid `signature` in `thinking` block. The block is bound to a different conversation. Remove the block, or set `thinking.block_binding.prefix_mismatch_behavior` to \"drop_block\". That setting requires the `thinking-binding-controls-2026-08-01` value in the `anthropic-beta` header." } })
+                .to_string(),
+        )
+    }
+
+    #[tokio::test]
+    async fn thinking_bound_to_another_conversation_is_dropped_from_then_on() {
+        let s = TestSession::start_with(
+            "anthropic",
+            HandHolding::FullAccess,
+            vec![
+                anthropic_stream("msg_1", ANTHROPIC_TOOL_USE),
+                unbound_thinking(),
+                anthropic_stream("msg_2", ANTHROPIC_TEXT),
+                anthropic_stream("msg_3", ANTHROPIC_TEXT),
+            ],
+            threaded(),
+            false,
+        )
+        .await;
+        std::fs::write(s.cwd.join("notes.txt"), "hello from notes").unwrap();
+        s.prompt("read it").await;
+        s.tool_finished().await;
+        assert_eq!(s.turn_complete().await, None);
+        let binding = json!({ "prefix_mismatch_behavior": "drop_block" });
+        let first = s.body(0);
+        assert!(first["thinking"].get("block_binding").is_none(), "{first}");
+        assert!(!s.betas(0).iter().any(|b| b == BINDING_BETA));
+        assert_eq!(s.body(1)["thread"]["type"], "continue");
+        // Sent again once, asking for such blocks to be dropped: `thinking` is fixed for a
+        // thread, so the whole conversation goes in a new one.
+        let again = s.body(2);
+        assert_eq!(again["thread"], json!({ "type": "create" }));
+        assert_eq!(again["thinking"]["block_binding"], binding);
+        assert_eq!(again["thinking"]["type"], "adaptive");
+        let betas = s.betas(2);
+        assert!(
+            betas.iter().any(|b| b == BINDING_BETA) && betas.iter().any(|b| b == THREADS_BETA),
+            "{betas:?}"
+        );
+        assert_eq!(again["messages"].as_array().map(Vec::len), Some(3));
+        // The history still holds what changed: later requests keep asking, in the new thread.
+        s.prompt("more").await;
+        assert_eq!(s.turn_complete().await, None);
+        let next = s.body(3);
+        assert_eq!(
+            next["thread"],
+            json!({ "type": "continue", "previous_message_id": "msg_2" })
+        );
+        assert_eq!(next["thinking"], again["thinking"]);
+        assert!(s.betas(3).iter().any(|b| b == BINDING_BETA));
+        s.finish().await;
+    }
+
+    #[tokio::test]
+    async fn unbound_thinking_refused_again_is_reported_not_retried() {
+        let s = TestSession::start(
+            "anthropic",
+            HandHolding::FullAccess,
+            vec![unbound_thinking(), unbound_thinking()],
+        )
+        .await;
+        s.prompt("hi").await;
+        let error = s.turn_complete().await.unwrap_or_default();
+        assert!(
+            error.contains("bound to a different conversation"),
+            "{error}"
+        );
+        assert_eq!(s.bodies.lock().unwrap().len(), 2);
+        assert!(s.body(0)["thinking"].get("block_binding").is_none());
+        assert_eq!(
+            s.body(1)["thinking"]["block_binding"]["prefix_mismatch_behavior"],
+            "drop_block"
+        );
+        assert_eq!(s.betas(1), vec![FALLBACK_BETA, BINDING_BETA]);
+        s.finish().await;
+    }
+
     #[test]
     fn a_thread_goes_on_only_while_the_server_holds_the_same_conversation() {
         let history = vec![
@@ -8048,7 +8334,8 @@ mod tests {
         assert_eq!(create["cache_control"], json!({ "type": "ephemeral" }));
         assert_eq!(create["messages"].as_array().map(|m| m.len()), Some(3));
         assert_eq!(
-            create["messages"][2]["content"], "more",
+            create["messages"][2]["content"],
+            json!([{ "type": "text", "text": "more" }]),
             "no breakpoint of its own"
         );
         assert_eq!(create["system"][0]["cache_control"]["type"], "ephemeral");
@@ -8071,7 +8358,7 @@ mod tests {
         );
         assert_eq!(
             go_on["messages"],
-            json!([{ "role": "user", "content": "more" }])
+            json!([{ "role": "user", "content": [{ "type": "text", "text": "more" }] }])
         );
         assert!(go_on.get("system").is_none() && go_on.get("tools").is_none());
         assert_eq!(go_on["cache_control"], json!({ "type": "ephemeral" }));
@@ -12005,6 +12292,112 @@ print(`line 2: ${text}; lines: ${stdout.trim()}; exit ${exit_code}`);
         let mut history = with_reasoning();
         elide_old_outputs(&mut history, 20_000, "deepseek/deepseek-v4-flash");
         assert!(history[1].get("reasoning_details").is_some());
+    }
+
+    #[test]
+    fn what_signed_thinking_follows_is_never_cut_down() {
+        let long = "a ".repeat(20_000);
+        let result = |id: &str, text: &str| json!({ "role": "user", "content": [{ "type": "tool_result", "tool_use_id": id, "content": text }] });
+        let call = |id: &str, thinking: Option<&str>| {
+            let mut blocks =
+                vec![json!({ "type": "tool_use", "id": id, "name": "bash", "input": {} })];
+            match thinking {
+                Some("redacted_thinking") => {
+                    blocks.insert(0, json!({ "type": "redacted_thinking", "data": "d" }))
+                }
+                Some(_) => blocks.insert(
+                    0,
+                    json!({ "type": "thinking", "thinking": "t", "signature": "s" }),
+                ),
+                None => {}
+            }
+            json!({ "role": "assistant", "content": blocks })
+        };
+        for kind in ["thinking", "redacted_thinking"] {
+            let mut history = vec![
+                json!({ "role": "user", "content": "go" }),
+                call("1", Some(kind)),
+                result("1", &long),
+                call("2", Some(kind)),
+                result("2", &long),
+                call("3", Some(kind)),
+                result("3", &"c ".repeat(10_000)),
+            ];
+            let sent = history.clone();
+            assert!(!elide_old_outputs(&mut history, 20_000, "claude-opus-5-5"));
+            assert_eq!(history, sent, "{kind}");
+        }
+        // After the last of it, old output is still cut down.
+        let mut history = vec![
+            json!({ "role": "user", "content": "go" }),
+            call("1", Some("thinking")),
+            result("1", &long),
+            call("2", None),
+            result("2", &long),
+            call("3", None),
+            result("3", &"c ".repeat(10_000)),
+        ];
+        let signed = history[..2].to_vec();
+        assert!(elide_old_outputs(&mut history, 20_000, "m"));
+        assert_eq!(history[..2], signed[..]);
+        for at in [2, 4] {
+            let cut = history[at]["content"][0]["content"].as_str().unwrap();
+            assert!(cut.contains("removed to save context"), "{cut}");
+        }
+        // So with pictures: those from before signed thinking stay.
+        let pictures = || {
+            tool_images_message(
+                Wire::Anthropic,
+                vec![("image/png".into(), "aGk=".into())],
+                0,
+            )
+        };
+        let mut history = vec![
+            pictures(),
+            call("1", Some("thinking")),
+            result("1", "ok"),
+            pictures(),
+        ];
+        forget_old_tool_images(&mut history);
+        assert_eq!(history[0], pictures());
+        assert!(history[3]["content"].as_str().unwrap().contains("removed"));
+    }
+
+    #[test]
+    fn a_message_goes_out_in_the_same_form_wherever_it_sits() {
+        let history = [
+            json!({ "role": "user", "content": "hi" }),
+            json!({ "role": "assistant", "content": [{ "type": "thinking", "thinking": "t", "signature": "s" }, { "type": "text", "text": "yes" }] }),
+            json!({ "role": "user", "content": "more" }),
+        ];
+        let tools = direct_tools();
+        let body = |n: usize| {
+            anthropic_body(
+                "claude-opus-5-5",
+                Effort::High,
+                "sys",
+                &history[..n],
+                &tools,
+                &ThreadRequest::None,
+            )
+        };
+        let (short, long) = (body(1), body(3));
+        assert_eq!(
+            without_breakpoints(&short["messages"][0]),
+            without_breakpoints(&long["messages"][0])
+        );
+        assert_eq!(
+            long["messages"][0]["content"],
+            json!([{ "type": "text", "text": "hi" }])
+        );
+        assert_eq!(
+            long["messages"][2]["content"][0]["cache_control"]["type"],
+            "ephemeral"
+        );
+        assert_eq!(
+            long["messages"][1], history[1],
+            "an answer goes back as it came"
+        );
     }
 
     #[test]
