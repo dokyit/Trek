@@ -5429,7 +5429,9 @@ Nothing is sent before you answer. Nothing is sent if the `DO_NOT_TRACK` environ
 
 Usage data, crash reports and feedback go to [PostHog](https://posthog.com), on its US cloud (`us.i.posthog.com`). The key built into Trek can only add events. It cannot read them.
 
-From the release after 0.4.78, the same yes also sends crash and error reports to [Sentry](https://sentry.io), on its US cloud. Error reports are scrubbed as described below, and your user name is taken out too. They carry no install id, user or computer name. A crash that stops Trek outright is sent as its stack traces only: what crashed, the addresses of the code each thread was running, and the names of the libraries that code is in. None of the app’s memory leaves your computer. Saying no stops these too.
+From the release after 0.4.78, the same yes also sends crash and error reports to [Sentry](https://sentry.io), on its US cloud. Error reports are scrubbed as described below. They carry no install id, user or computer name, and no IP address. With each goes the app version, the operating system and its version, the computer’s model and its architecture. Sentry also hears, once a run, whether Trek quit normally or crashed, which says how often a version crashes. A crash that stops Trek outright is sent as its stack traces only: what crashed, the addresses of the code each thread was running, and the names of the libraries that code is in. None of the app’s memory leaves your computer. Saying no stops these too.
+
+A report reaches Sentry from your IP address, as any request does, and the address isn’t kept with it. Until version 0.4.81, Sentry looked up the city the address was in and kept that with the report. From 0.4.81, each report tells Sentry not to.
 
 ## What is sent, exactly
 
@@ -5449,7 +5451,7 @@ Tokens used | Only with usage totals. The day after: for each agent and model, t
 
 Setup | Only with usage totals, at most once a day: how many projects, threads and agents you have, your theme, and whether glass and the phone server are on.
 
-Crash | The launch after a crash: the error message, where in Trek’s own source it happened, and a backtrace.
+Crash | The launch after a crash: the error message, where in Trek’s own source it happened, the name of the thread it happened on, a backtrace, and the version that crashed.
 
 Feedback | Only when you send feedback. See below.
 
@@ -5468,6 +5470,10 @@ A random install id, made the first time you say yes. Nothing else about you or 
 - Web addresses (from version 0.4.64), apart from the host of Trek’s own services and the model providers.
 
 - Your project folders and any other path on your disk, apart from system locations such as `/usr` or `/Applications`. Your home folder becomes `~`.
+
+- IP addresses (from version 0.4.81), apart from your computer’s own `127.0.0.1`. Each says only what kind it was: on your network, on your Tailscale network, or anywhere else. Before that they were left in, and Trek logs the address each paired phone and computer connects from.
+
+- Your user name, and the names of the phones and computers you paired, such as “Toby’s iPhone” (from version 0.4.81). A name that is only a model’s, such as iPhone, stays.
 
 - Text a crash message quoted (from version 0.4.64), which may be something you wrote. A name in it, such as a function’s, stays.
 
@@ -5499,11 +5505,17 @@ Dictation turns speech into text on the device when your language allows it. Oth
 
 Trek for iPhone and iPad sends no usage data and no crash reports. It has the same feedback form. Feedback goes only when you press Send: your message, your email address if you give one, and, unless you turn it off, the app’s version, the iOS version and the architecture. It goes to PostHog under a new random id each time and is not used for tracking.
 
+## Buying Trek Plus
+
+Trek Plus, coming to the iPhone app, is bought through Apple, in the App Store. Apple takes the payment under your Apple Account, and Apple’s own terms and privacy policy cover it. Trek gets no payment details: not your name, card or billing address. All Trek learns is whether Plus is active on your device, which the app asks Apple on the device itself. There is still no account to make and nothing to sign in to.
+
+Buying Plus changes nothing else on this page. The app still sends no usage data and no crash reports. Apple’s sales reports give Trek totals, such as how many people subscribed in each country, and nothing that names you. To cancel or ask for a refund, use your Apple Account’s subscriptions or Apple’s refund page. Trek can’t see or change either.
+
 ## Having your data deleted
 
-Saying no in Settings, Privacy stops everything from that moment and drops what was waiting to be sent. PostHog keeps what was sent for one year. Its project for Trek is set to discard the address each request came from, so none is stored.
+Saying no in Settings, Privacy stops everything from that moment and drops what was waiting to be sent. PostHog keeps what was sent for one year. Its project for Trek is set to discard the address each request came from, so none is stored. Sentry keeps crash and error reports for at most 90 days.
 
-To have what was sent deleted sooner, open Settings, Privacy in Trek, copy your install id, and write to [support@trekdesktop.com](mailto:support@trekdesktop.com) with it. Trek’s usage data is tied to nothing but that id, so it is all that can be found and deleted. Feedback is found by the email address you gave, or by the install id if you had said yes to usage data when you sent it. Feedback sent with no email under a random id can’t be matched to anyone, so it can’t be looked up.
+To have what was sent deleted sooner, open Settings, Privacy in Trek, copy your install id, and write to [support@trekdesktop.com](mailto:support@trekdesktop.com) with it. Trek’s usage data is tied to nothing but that id, so it is all that can be found and deleted. Feedback is found by the email address you gave, or by the install id if you had said yes to usage data when you sent it. Feedback sent with no email under a random id can’t be matched to anyone, so it can’t be looked up. Nor can a crash or error report in Sentry, which carries no install id.
 
 ## Children
 
@@ -5545,7 +5557,7 @@ Trek is made by one person, named in the footer of this page, who is responsible
 
 Trek isn’t affiliated with or endorsed by Anthropic, OpenAI, Google, Microsoft or any other maker of the agents it runs. Their names belong to their owners and are used only to say which agents Trek works with.
 
-Last updated 8 December 2026.
+Last updated 9 December 2026.
 
 ---
 
