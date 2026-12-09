@@ -26,7 +26,8 @@ function walk(dir) {
   });
 }
 
-/** The addresses the list should hold, sorted, the page itself first. */
+/** The addresses the list should hold, sorted, the pages first (the remote, and what an iPhone or
+ * iPad gets instead: `js/platform.js`). */
 export function shell() {
   const files = walk(REMOTE)
     .map((p) => `/remote/${relative(REMOTE, p).split(sep).join('/')}`)
@@ -34,7 +35,7 @@ export function shell() {
     .filter((url) => url !== '/remote/sw.js')
     .filter((url) => !url.includes('/fonts/'))
     .sort();
-  return ['/remote/', ...files, ...ALSO];
+  return ['/remote/', '/remote/iphone/', ...files, ...ALSO];
 }
 
 const START = 'const SHELL = [';

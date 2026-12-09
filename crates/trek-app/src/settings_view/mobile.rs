@@ -17,8 +17,8 @@ use gpui_kit::*;
 use trek_core::settings::{Reach, Settings};
 
 /// What the page says of Trek's iPhone app before the phone server runs: it isn't on the App Store
-/// yet, and any phone's browser does the same meanwhile.
-const PHONE_APP_NOTE: &str = "Trek on iPhone shows every thread and what it needs from you, and lets you answer approvals and questions, review plans, send follow-ups and start threads, while the agents keep running here. It isn't on the App Store yet. Meanwhile any phone, iPhone or Android, can do the same in its browser: turn this on and pair a phone's browser.";
+/// yet, and an Android phone's browser does the same meanwhile (the web remote is for Android).
+const PHONE_APP_NOTE: &str = "Trek on iPhone shows every thread and what it needs from you, and lets you answer approvals and questions, review plans, send follow-ups and start threads, while the agents keep running here. It isn't on the App Store yet. Meanwhile an Android phone can do the same in its browser: turn this on and pair a phone's browser.";
 
 /// The paired devices as the page lists them: the iPhone app's pairings (one from before devices
 /// said what they are is a phone's, as the sidebar has it), then the machines that paired with
@@ -168,7 +168,7 @@ impl SettingsView {
                         .id("push-web-none")
                         .test_support()
                         .text_color(muted)
-                        .child("No phone gets them yet. Pair Trek's web remote with Show pairing code › A phone's browser, add it to the phone's Home Screen, and in its Settings tap Turn on notifications. On an iPhone, open it from the Home Screen first (iOS 26.4 or later).")
+                        .child("No phone gets them yet. Pair Trek's web remote on an Android phone with Show pairing code › A phone's browser, add it to the phone's home screen, and in its Settings tap Turn on notifications.")
                         .into_any_element()
                 } else {
                     div()
@@ -323,14 +323,14 @@ impl SettingsView {
         });
         let mut rows = vec![Self::row(
             "Let your phone connect",
-            "Trek listens for phones you've paired, on your network or tailnet: Trek on iPhone, or any phone's browser. Off, nothing listens.",
+            "Trek listens for phones you've paired, on your network or tailnet: Trek on iPhone, or an Android phone's browser. Off, nothing listens.",
             self.switch("mobile-on", enabled, |s, v| s.mobile.enabled = v),
             cx,
         )];
         if enabled {
             rows.push(Self::row(
                 "Let a phone's browser connect",
-                format!("An Android phone, or any phone without Trek's app, pairs with its camera and uses Trek's web remote in its browser. It connects straight to {this}, over UDP on the same port. Off, only Trek on iPhone can."),
+                format!("An Android phone pairs with its camera and uses Trek's web remote in its browser (an iPhone or iPad is pointed to Trek on iPhone). It connects straight to {this}, over UDP on the same port. Off, only Trek on iPhone can."),
                 self.switch("mobile-web", s.mobile.web, |s, v| s.mobile.web = v),
                 cx,
             ));
@@ -656,7 +656,7 @@ impl SettingsView {
                 .flex_1()
                 .min_w_0()
                 .child(div().text_size(px(text::TITLE)).font_semibold().child("Scan this with your phone's camera"))
-                .child(div().text_size(px(text::BODY)).text_color(theme.muted_foreground).child(format!("It opens Trek's web remote in the phone's browser, which pairs with {this} and connects straight to it. When the browser asks to look for devices on your network, allow it. Then add the page to the home screen to open it like an app.")))
+                .child(div().text_size(px(text::BODY)).text_color(theme.muted_foreground).child(format!("It opens Trek's web remote in an Android phone's browser, which pairs with {this} and connects straight to it. When the browser asks to look for devices on your network, allow it. Then add the page to the home screen to open it like an app.")))
                 .child(div().text_size(to_rems(text::META)).text_color(theme.muted_foreground).child(format!("Address {advertise} · works once, for about {left} min")))
                 .child({
                     let url = web_url.clone();

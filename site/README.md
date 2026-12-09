@@ -12,9 +12,11 @@ site/
                         selector and a compact return to it
   privacy/index.html    docs/PRIVACY.md in plain words, and what this site itself does
   terms/index.html      the licence and terms of use in plain words (what Apache-2.0 already says)
-  remote/               the web remote: Trek's remote for a phone's browser (an Android phone first of
-                        all), which pairs from Trek's QR code and talks to Trek on the user's computer
-                        over WebTransport. A web app of its own; docs/MOBILE.md, "The web remote"
+  remote/               the web remote: Trek's remote for an Android phone's browser, which pairs from
+                        Trek's QR code and talks to Trek on the user's computer over WebTransport. A
+                        web app of its own; docs/MOBILE.md, "The web remote"
+  remote/iphone/        "Get Trek for iPhone": what an iPhone or iPad gets instead of the remote, its
+                        one button the App Store's page for Trek (docs/MOBILE.md, "Who it's for")
   404.html
   assets/home/          the home page's own files: home.css (its styles), home.js (the line, the
                         dot, the phones coming together), field.js (the character field and its
@@ -28,6 +30,8 @@ site/
                         (the page's paper), features/ (the iPhone app's captures), icons, the
                         share image
   _headers  _redirects  Cloudflare Pages: security headers, caching, short addresses
+  _worker.js  _routes.json  Cloudflare Pages: the one piece of code the site runs, for the web
+                        remote's page alone (an iPhone or iPad gets remote/iphone/ there)
   robots.txt  sitemap.xml  site.webmanifest  favicon.ico  favicon.svg  apple-touch-icon.png
   DESIGN.md             the design record: colours, type, layout, components, the rules, and
                         where each thing comes from
@@ -45,7 +49,9 @@ python3 -m http.server 8731 --bind 127.0.0.1
 ```
 
 Or `node script/site/serve.mjs 8731`, which also sends each page the headers `_headers` gives it, as
-Cloudflare does: the web remote (`/remote/`) needs its own security policy to connect to Trek.
+Cloudflare does: the web remote (`/remote/`) needs its own security policy to connect to Trek. It
+runs `_worker.js` for the addresses `_routes.json` names, too, so an iPhone's User-Agent gets "Get
+Trek for iPhone" at `/remote/` here as on the site.
 
 Any static server will do for the rest. Addresses in the pages start at `/`, so serve the `site` folder as the
 root; opening `index.html` from the disk won't find its styles. `_headers` and `_redirects` only
@@ -75,7 +81,18 @@ Cloudflare Pages serves the `site` folder of this repository's `main` branch.
 - Build output directory: `site`.
 - Production branch: `main`. Custom domain: `trekdesktop.com`.
 
-Every push to `main` that changes `site/` is live a minute or so later. `www` to the bare domain,
+Every push to `main` that changes `site/` is live a minute or so later.
+
+The site is static but for one file: `_worker.js`, Pages' "advanced mode", which Pages takes as it
+is (one file, importing nothing; no build). `_routes.json` runs it for `/remote/` and
+`/remote/index.html` alone, so every other address is served as a plain file, with `_headers` and
+`_redirects`, and costs no Functions request. It looks at the User-Agent and sends an iPhone or
+iPad "Get Trek for iPhone" (`remote/iphone/`) in place of the web remote, which is for Android
+until Trek is on Google Play. Pages doesn't add `_headers` to a worker's answer, so it sets the
+remote's own headers itself; `script/site/test/iphone.test.mjs` fails when the two differ. The
+page checks again in the browser (`remote/js/platform.js`), as the worker can't tell an iPad's
+Safari from a Mac. When Trek is on Google Play, or iPhones may use the remote again, change both
+and this paragraph. `www` to the bare domain,
 and HTTP to HTTPS, are Cloudflare settings (a redirect rule and "Always Use HTTPS"), not files here.
 
 Before a push, run `python3 script/site/stamp.py site`. It writes `?v=<hash of the file>` on every
