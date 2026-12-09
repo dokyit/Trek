@@ -1392,7 +1392,7 @@ impl Onboarding {
             (true, None) => Some(note("Starting the phone server…", cx)),
             (true, Some((Some(offer), _))) => {
                 let ws = ws_entity.clone();
-                // A phone's browser (Android, or an iPhone without the app) takes the web remote's
+                // A phone's browser (an Android phone's: the web remote is for Android) takes the web remote's
                 // link; Trek on iPhone takes the code.
                 let browser = self.pair_in_browser && offer.web_url.is_some();
                 let chooser = offer.web_url.is_some().then(|| {
@@ -1414,7 +1414,7 @@ impl Onboarding {
                     (
                         "Scan this with your phone's camera",
                         format!(
-                            "It opens Trek's web remote in the phone's browser, which pairs with {this}. When the browser asks to look for devices on your network, allow it. No camera? Open this link on the phone (it holds the code, so send it only to yourself):"
+                            "It opens Trek's web remote in an Android phone's browser, which pairs with {this}. When the browser asks to look for devices on your network, allow it. No camera? Open this link on the phone (it holds the code, so send it only to yourself):"
                         ),
                         offer.web_url.clone().unwrap_or_default(),
                     )
@@ -1547,7 +1547,7 @@ impl Onboarding {
                 cx,
             ))
             .child(card(rows, cx))
-            .child(note("Trek on iPhone isn't on the App Store yet; any phone's browser works meanwhile. All of this is in Settings › Phone & Machines.", cx))
+            .child(note("Trek on iPhone isn't on the App Store yet; an Android phone's browser works meanwhile. All of this is in Settings › Phone & Machines.", cx))
             .into_any_element()
     }
 

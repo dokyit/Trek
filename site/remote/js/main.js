@@ -11,6 +11,7 @@ import { apply } from './look.js';
 import { ThreadScreen } from './thread.js';
 import { MachinesScreen, NewThreadScreen, PairScreen, SettingsScreen, ThreadsScreen, WelcomeScreen } from './screens.js';
 import { screens } from './routes.js';
+import { IPHONE_PAGE, isAppleMobile } from './platform.js';
 import './features/index.js';
 
 apply();
@@ -49,6 +50,12 @@ function App() {
 }
 
 async function start() {
+  // An iPhone or iPad gets Trek for iPhone instead (`platform.js`); a pairing link's code is left
+  // behind with the address.
+  if (isAppleMobile()) {
+    location.replace(IPHONE_PAGE);
+    return;
+  }
   const hash = location.hash;
   const pairing = parsePairing(hash);
   if (pairing) {

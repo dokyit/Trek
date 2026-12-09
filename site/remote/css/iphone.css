@@ -1,0 +1,10 @@
+/* "Get Trek for iPhone" (remote/iphone/), what an iPhone or iPad gets instead of the web remote.
+   The welcome screen's hero and steps from remote.css; the App Store button is its one ember. */
+
+.get-iphone .btn.primary {
+  margin: 10px 0 8px;
+}
+
+.get-iphone .note {
+  font-size: 13px;
+}

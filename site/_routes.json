@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "description": "_worker.js runs for the web remote's page alone; every other address is a plain file.",
+  "include": ["/remote/", "/remote/index.html"],
+  "exclude": []
+}

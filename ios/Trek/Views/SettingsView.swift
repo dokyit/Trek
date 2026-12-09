@@ -260,8 +260,8 @@ struct SettingsView: View {
             Text("Notifications")
         } footer: {
             Text(TurnActivities.installed
-                 ? "Your Mac can tell this \(ThisDevice.noun) when a thread needs you, through your iCloud when both use the same Apple Account, and through the ntfy app if you use it; the web remote on the Home Screen has notifications of its own. iOS soon stops Trek once you leave it, so the Live Activity says when it last heard from your Mac."
-                 : "Your Mac can tell this \(ThisDevice.noun) when a thread needs you, through your iCloud when both use the same Apple Account, and through the ntfy app if you use it. The web remote on the Home Screen has notifications of its own.")
+                 ? "Your Mac can tell this \(ThisDevice.noun) when a thread needs you, through your iCloud when both use the same Apple Account, and through the ntfy app if you use it. iOS soon stops Trek once you leave it, so the Live Activity says when it last heard from your Mac."
+                 : "Your Mac can tell this \(ThisDevice.noun) when a thread needs you, through your iCloud when both use the same Apple Account, and through the ntfy app if you use it.")
                 .font(.ui(.footnote))
         }
     }
