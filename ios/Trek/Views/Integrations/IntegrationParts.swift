@@ -160,7 +160,7 @@ struct IntegrationRows: View {
                 BotsView(link: link)
             } label: {
                 SettingsLabel(title: onMachine ? "Bots on \(MachineTag.short(link.name))" : "Bots",
-                              subtitle: "Telegram, MausBot, Manus and Trek's own", symbol: "person.2.wave.2")
+                              subtitle: IntegrationKind.bots.summary, symbol: IntegrationKind.bots.symbol)
             }
         }
         if link.serves(.connections) {

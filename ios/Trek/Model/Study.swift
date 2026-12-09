@@ -17,12 +17,8 @@ nonisolated enum StudyKind: String, CaseIterable, Identifiable, Hashable {
     }
 
     var symbol: String {
-        switch self {
-        case .learn: "graduationcap"
-        case .practice: "pencil.and.list.clipboard"
-        case .quiz: "checklist.checked"
-        case .solve: "function"
-        }
+        // The Mac draws Study's cap for every kind.
+        TrekSymbol.study
     }
 
     /// What it does, in a line (the Mac's `Kind::blurb`).
@@ -51,7 +47,7 @@ nonisolated enum StudyKind: String, CaseIterable, Identifiable, Hashable {
 /// four started here. Rows don't say more (the Mac knows one by its study folder).
 nonisolated enum StudySessions {
     static let title = "Study"
-    static let symbol = "graduationcap"
+    static let symbol = TrekSymbol.study
     static let summary = "Learn, practise, take a quiz or solve a problem, with a tutor"
     static let about = "A tutor teaches, quizzes and checks your working on cards you answer here."
 

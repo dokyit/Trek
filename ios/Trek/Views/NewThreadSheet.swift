@@ -263,12 +263,12 @@ struct NewThreadSheet: View {
             })) {
                 Label("Off", systemImage: "hammer").tag(StudyKind?.none)
                 ForEach(StudyKind.allCases) { kind in
-                    Label(kind.label, systemImage: kind.symbol).tag(Optional(kind))
+                    Label(kind.label, symbol: kind.symbol).tag(Optional(kind))
                 }
             }
         } label: {
             chip(selected: study != nil) {
-                Image(systemName: study?.symbol ?? "graduationcap").font(.system(size: 13, weight: .medium))
+                Image(symbol: study?.symbol ?? StudySessions.symbol).font(.system(size: 13, weight: .medium))
                     .foregroundStyle(study != nil ? Trek.accent : Trek.muted)
                 Text(study?.label ?? "Study")
             }
