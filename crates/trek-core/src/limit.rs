@@ -150,6 +150,11 @@ pub struct Pause {
     /// being cut off at it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub wrapped: bool,
+    /// Not a usage limit: the network failed the turn (`crate::recover`). `resets_at` is when
+    /// the connection is looked at next, `since` when it first failed, and `tries` the resends
+    /// that failed again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub offline: bool,
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -173,14 +178,23 @@ impl Pause {
             queued: vec![],
             tries: 0,
             wrapped: false,
+            offline: false,
+        }
+    }
+
+    /// A thread whose turn the network failed at `since`, to be looked at again at `next`.
+    pub fn offline(message: String, since: i64, next: i64, tries: u32) -> Pause {
+        Pause {
+            tries,
+            offline: true,
+            ..Pause::new(message, Some(next), LimitScope::Other, since, true)
         }
     }
 
     /// When the resume goes out: shortly after the reset. `None` without a reset time or a resume.
     pub fn resume_at(&self) -> Option<i64> {
-        self.resets_at
-            .filter(|_| self.resume)
-            .map(|r| r + RESUME_GRACE_MS)
+        let grace = if self.offline { 0 } else { RESUME_GRACE_MS };
+        self.resets_at.filter(|_| self.resume).map(|r| r + grace)
     }
 
     /// When the pause is over: at its resume, or (nothing scheduled) once the limit has reset.
@@ -375,6 +389,13 @@ mod tests {
             (None, LimitScope::Other, false, 0)
         );
         assert!(!minimal.wrapped && !json.contains("wrapped"));
+        assert!(!minimal.offline && !json.contains("offline"));
+        let offline = Pause::offline("ENOTFOUND".into(), 5, 10, 2);
+        let json = serde_json::to_string(&offline).unwrap();
+        assert_eq!(serde_json::from_str::<Pause>(&json).unwrap(), offline);
+        // Looked at again on time: no grace as at a limit's reset.
+        assert_eq!((offline.resume_at(), offline.tries), (Some(10), 2));
+        assert!(offline.is_over(10) && !offline.is_over(9));
         assert_eq!(LimitScope::Model("Opus".into()).label(), "Opus limit");
     }
 }

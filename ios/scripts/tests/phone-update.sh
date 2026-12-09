@@ -26,8 +26,14 @@ exit 0
 EOF
 cat > "$WORK/bin/xcrun" <<'EOF'
 #!/bin/sh
-# devicectl: no devices, and no answer about apps.
+# devicectl: no devices, and no answer about apps, unless STUB_BUILT says how Trek got on the
+# phone ("true": from Xcode; "false": from TestFlight or the App Store).
 [ "$1 $2 $3" = "devicectl list devices" ] && exit 0
+if [ "$1 $2 $3 $4" = "devicectl device info apps" ] && [ -n "${STUB_BUILT:-}" ]; then
+  for last; do :; done
+  printf '{"result":{"apps":[{"bundleIdentifier":"dev.trek.TrekMobile","version":"0.4.26","bundleVersion":"202612071015","builtByDeveloper":%s}]}}' "$STUB_BUILT" > "$last"
+  exit 0
+fi
 exit 1
 EOF
 printf '#!/bin/sh\nexit 1\n' > "$WORK/bin/pgrep"   # no build running, Trek not open
@@ -72,6 +78,20 @@ out=$(STUB_LIST="$LIST" STUB_APPS="dev.trek.TrekMobile  Trek  0.4.26 (855)" run 
 check "an older app on the iPhone is due" "$out" \
   "Mac: Trek 0.4.27 is up to date
 would update: Trek 0.4.27 on this Mac, 0.4.26 on the iPhone (the iPhone (Test iPhone) has 0.4.26 (855), this Mac 0.4.27, signing good until $UNTIL)"
+
+out=$(STUB_LIST="$LIST" STUB_APPS="dev.trek.TrekMobile  Trek  0.4.26 (202612071015)" STUB_BUILT=false run --status | tail -1)
+check "an app from TestFlight is left to TestFlight, though older" "$out" \
+  "the iPhone (Test iPhone) has Trek 0.4.26 (202612071015) from TestFlight or the App Store: it updates itself"
+
+out=$(HOME="$WORK/home" TREK_REPO="$ROOT" TREK_MAC_APP="$APP" TREK_MCP="$APP/Contents/MacOS/trek-mcp" \
+  PHONE_UPDATE_PATH="$WORK/bin:/usr/bin:/bin:/usr/sbin:/sbin" TREK_PHONE_UPDATE_EVENTS=1 \
+  STUB_LIST="$LIST" STUB_APPS="dev.trek.TrekMobile  Trek  0.4.26 (202612071015)" STUB_BUILT=false \
+  zsh "$SCRIPT" --asked | tail -1)
+check "asked to update an app from TestFlight: says where it updates" "$out" \
+  "@failed Trek on your iPhone comes from TestFlight: update it in the TestFlight app"
+
+out=$(STUB_LIST="$LIST" STUB_APPS="dev.trek.TrekMobile  Trek  0.4.26 (855)" STUB_BUILT=true run --status | tail -1)
+check "an app Xcode installed is still kept current" "${out%% \(*}" "would update: Trek 0.4.27 on this Mac, 0.4.26 on the iPhone"
 
 out=$(STUB_LIST="$LIST" STUB_APPS="dev.trek.TrekMobile  Trek  0.4.27 (860)" run --status | tail -1)
 check "the same version is up to date" "$out" \

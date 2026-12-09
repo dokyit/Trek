@@ -30,7 +30,7 @@ enum ThemeChoice: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .system: "Match iPhone"
+        case .system: "Match \(ThisDevice.noun)"
         case .dark: "Night"
         case .light: "Paper"
         }
@@ -51,7 +51,7 @@ enum TextSizeChoice: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .system: "Match iPhone"
+        case .system: "Match \(ThisDevice.noun)"
         case .small: "Small"
         case .medium: "Medium"
         case .large: "Default"

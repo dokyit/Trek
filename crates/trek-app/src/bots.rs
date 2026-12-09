@@ -21,7 +21,7 @@ mod memory;
 
 use crate::scale::{radius, text, to_rems};
 use crate::ui;
-use crate::workspace::bots::NewTrekBot;
+use crate::workspace::bots::{MausBotSignIn, NewTrekBot};
 use crate::workspace::{Route, ThreadState, Workspace};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
@@ -58,6 +58,11 @@ struct Adding {
     error: Option<String>,
     /// Which of the account's bots to import.
     picked: Vec<bool>,
+    /// MausBot: the sign-in waiting for Allow there, with the code it shows.
+    signing: Option<MausBotSignIn>,
+    /// MausBot: where it answers and the session it gave Trek, once allowed (the credential the
+    /// bots picked are added with).
+    session: Option<(String, String)>,
 }
 
 /// Hire a bot, under way.
@@ -68,6 +73,8 @@ struct Hiring {
     error: Option<String>,
     /// The schedule fields are open.
     schedule: bool,
+    /// The folder it works in (a Study partner's study folder; none: its own).
+    folder: Option<std::path::PathBuf>,
 }
 
 /// New group (or a group's settings), under way.
@@ -178,6 +185,8 @@ pub struct BotsView {
     picks: u64,
     /// The bot whose Remove was pressed once (the second press removes it).
     confirm_remove: Option<String>,
+    /// The character in the empty page's lineup under the pointer (it bounces, excited).
+    pal_hover: Option<u8>,
     /// Trek bots' answers as markdown, by their text (theirs come from Trek's own agents, as any
     /// thread's do; other platforms' bots stay plain text).
     answers: std::cell::RefCell<HashMap<String, Entity<TextViewState>>>,
@@ -278,6 +287,7 @@ impl BotsView {
             note: None,
             picks: 0,
             confirm_remove: None,
+            pal_hover: None,
             answers: Default::default(),
             _subs: subs,
         }
@@ -322,6 +332,7 @@ impl BotsView {
             agent: None,
             error: None,
             schedule: false,
+            folder: None,
         });
         cx.notify();
     }
@@ -339,6 +350,8 @@ impl BotsView {
             account: None,
             error: None,
             picked: vec![],
+            signing: None,
+            session: None,
         });
         cx.notify();
     }
@@ -367,10 +380,38 @@ impl BotsView {
         f.role
             .set(if role.key == "own" { "" } else { role.title }, window, cx);
         f.instructions.set(role.instructions, window, cx);
+        // A Study partner starts from its guide and the study folder, with its daily review
+        // nudge on the schedule (shown, so it can be changed or cleared); another role picked
+        // after it starts without them.
+        let is_partner = |r: &Job| r.key == trek_core::bots::partner::KEY;
+        if self
+            .hiring
+            .as_ref()
+            .and_then(|h| h.role)
+            .is_some_and(is_partner)
+        {
+            f.schedule.set("", window, cx);
+            f.routine.set("", window, cx);
+        }
+        let partner = is_partner(role).then(crate::study_partner::template);
+        let error = match &partner {
+            Some(Ok(t)) => {
+                f.instructions.set(&t.instructions, window, cx);
+                f.schedule.set(&t.schedule, window, cx);
+                f.routine.set(&t.routine, window, cx);
+                None
+            }
+            Some(Err(e)) => Some(format!("Couldn't set up the study folder: {e}")),
+            None => None,
+        };
         if let Some(h) = self.hiring.as_mut() {
             h.role = Some(role);
             h.avatar = Avatar::Pal(role.pal);
-            h.error = None;
+            h.error = error;
+            h.folder = partner.and_then(Result::ok).map(|t| t.folder);
+            if h.folder.is_some() {
+                h.schedule = true;
+            }
         }
         cx.notify();
     }
@@ -558,6 +599,10 @@ impl BotsView {
         let Some(platform) = self.adding.as_ref().and_then(|a| a.platform) else {
             return;
         };
+        if platform == Platform::MausBot {
+            self.mausbot_connect(cx);
+            return;
+        }
         let secret = self.fields.secret.value(cx);
         let endpoint = Some(self.fields.endpoint.value(cx)).filter(|e| !e.trim().is_empty());
         if secret.trim().is_empty() && platform != Platform::Custom {
@@ -598,6 +643,109 @@ impl BotsView {
         .detach();
     }
 
+    /// Connect MausBot: find it on this computer, ask it to let Trek in, and wait while the
+    /// person checks the code and presses Allow there. Then list its bots, as Check does.
+    fn mausbot_connect(&mut self, cx: &mut Context<Self>) {
+        let task = self.workspace.update(cx, |ws, cx| ws.mausbot_sign_in(cx));
+        if let Some(a) = self.adding.as_mut() {
+            a.checking = true;
+            a.error = None;
+            a.account = None;
+            a.signing = None;
+            a.session = None;
+        }
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let sign_in = match task.await {
+                Ok(s) => s,
+                Err(e) => {
+                    let _ = this.update(cx, |this, cx| this.mausbot_failed(e.to_string(), cx));
+                    return;
+                }
+            };
+            let id = sign_in.id.clone();
+            let _ = this.update(cx, |this, cx| {
+                if let Some(a) = this.adding.as_mut() {
+                    a.signing = Some(sign_in.clone());
+                }
+                cx.notify();
+            });
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(1))
+                    .await;
+                // Left Connect, or started again: this sign-in is no longer asked about.
+                let Ok(Some(task)) = this.update(cx, |this, cx| {
+                    let waiting = this
+                        .adding
+                        .as_ref()
+                        .and_then(|a| a.signing.as_ref())
+                        .is_some_and(|s| s.id == id);
+                    waiting.then(|| {
+                        this.workspace
+                            .update(cx, |ws, cx| ws.mausbot_signed_in(sign_in.clone(), cx))
+                    })
+                }) else {
+                    return;
+                };
+                match task.await {
+                    Ok(None) => continue,
+                    Ok(Some(token)) => {
+                        let base = sign_in.base.clone();
+                        let _ = this.update(cx, |this, cx| this.mausbot_allowed(base, token, cx));
+                        return;
+                    }
+                    Err(e) => {
+                        let _ = this.update(cx, |this, cx| this.mausbot_failed(e.to_string(), cx));
+                        return;
+                    }
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn mausbot_failed(&mut self, error: String, cx: &mut Context<Self>) {
+        if let Some(a) = self.adding.as_mut() {
+            a.checking = false;
+            a.signing = None;
+            a.error = Some(error);
+        }
+        cx.notify();
+    }
+
+    /// MausBot let Trek in: list its bots with the session it gave.
+    fn mausbot_allowed(&mut self, base: String, token: String, cx: &mut Context<Self>) {
+        let task = self.workspace.update(cx, |ws, cx| {
+            ws.bot_validate(Platform::MausBot, token.clone(), Some(base.clone()), cx)
+        });
+        if let Some(a) = self.adding.as_mut() {
+            a.signing = None;
+            a.session = Some((base, token));
+        }
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(a) = this.adding.as_mut() {
+                    a.checking = false;
+                    match result {
+                        Ok(account) => {
+                            a.picked = vec![true; account.bots.len()];
+                            a.account = Some(account);
+                        }
+                        Err(e) => {
+                            a.session = None;
+                            a.error = Some(e.to_string());
+                        }
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     /// Import what Connect checked: the account's bots picked, or one named by hand.
     fn import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(adding) = self.adding.as_ref() else {
@@ -606,8 +754,13 @@ impl BotsView {
         let Some(platform) = adding.platform else {
             return;
         };
-        let secret = self.fields.secret.value(cx);
-        let endpoint = Some(self.fields.endpoint.value(cx)).filter(|e| !e.trim().is_empty());
+        let (secret, endpoint) = match &adding.session {
+            Some((base, token)) => (token.clone(), Some(base.clone())),
+            None => (
+                self.fields.secret.value(cx),
+                Some(self.fields.endpoint.value(cx)).filter(|e| !e.trim().is_empty()),
+            ),
+        };
         let name = self.fields.name.value(cx);
         let model = Some(self.fields.model.value(cx)).filter(|m| !m.trim().is_empty());
         let remotes: Vec<_> = adding
@@ -703,6 +856,7 @@ impl BotsView {
             schedule,
             routine: self.fields.routine.value(cx),
             avatar: None,
+            project: hiring.folder.clone(),
         };
         let avatar = hiring.avatar.clone();
         let made = self.workspace.update(cx, |ws, cx| ws.bot_add_trek(new, cx));
@@ -1463,6 +1617,10 @@ impl BotsView {
                 "Send to run {}'s routine in Grok Bot. What you type goes with the run as a note.",
                 bot.name
             ),
+            Platform::MausBot => format!(
+                "Ask {} something. It works in MausBot on this computer, and its answer shows here.",
+                bot.name
+            ),
             _ => format!("Nothing with {} yet.", bot.name),
         };
         v_flex()
@@ -2059,7 +2217,10 @@ impl BotsView {
         ]
         .iter()
         .any(|c| c.yes());
-        let remote = matches!(bot.platform, Platform::Telegram | Platform::Manus);
+        let remote = matches!(
+            bot.platform,
+            Platform::Telegram | Platform::Manus | Platform::MausBot
+        );
         let rid = bot.id.clone();
         body.push(
             h_flex()
@@ -2416,6 +2577,7 @@ impl BotsView {
         let now = hiring.avatar.clone();
         let agent = hiring.agent.clone();
         let schedule = hiring.schedule;
+        let folder = hiring.folder.clone();
         let error = hiring.error.clone();
         let mut body: Vec<AnyElement> = vec![];
         body.push(
@@ -2495,6 +2657,27 @@ impl BotsView {
                 self.fields.instructions.view("Standing instructions"),
                 cx,
             ));
+            if let Some(folder) = &folder {
+                body.push(field_row(
+                    "Works in",
+                    div()
+                        .id("hire-folder")
+                        .test_support()
+                        .text_size(px(text::BODY))
+                        .child(format!(
+                            "{} (your study folder: its conversations are study sessions)",
+                            folder
+                                .strip_prefix(trek_core::paths::home())
+                                .map_or_else(
+                                    |_| folder.clone(),
+                                    |r| std::path::Path::new("~").join(r)
+                                )
+                                .display()
+                        ))
+                        .into_any_element(),
+                    cx,
+                ));
+            }
             let (ready, label) = {
                 let ws = self.workspace.read(cx);
                 (
@@ -2603,7 +2786,7 @@ impl BotsView {
                     Button::new("hire-connect")
                         .xsmall()
                         .ghost()
-                        .label("Connect one from Telegram, Manus, OpenAI, xAI, Grok Bot or your own endpoint")
+                        .label("Connect one from Telegram, MausBot, Manus, OpenAI, xAI, Grok Bot or your own endpoint")
                         .on_click(
                             cx.listener(|this, _, window, cx| this.start_connecting(window, cx)),
                         ),
@@ -2626,6 +2809,78 @@ impl BotsView {
                     .py(px(26.))
                     .gap(px(12.))
                     .children(body),
+            )
+            .into_any_element()
+    }
+
+    /// Connect › MausBot before its bots are listed: Connect, then the code MausBot shows beside
+    /// Allow while Trek waits for it.
+    fn mausbot_sign_in_view(&self, adding: &Adding, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        if adding.session.is_some() {
+            return div().into_any_element();
+        }
+        let Some(sign_in) = &adding.signing else {
+            let mut note = h_flex().gap(px(10.)).child(caption(
+                "Chat only. Kept in your system keychain, never in a file or a log.",
+                cx,
+            ));
+            if let Some(url) = Platform::MausBot.credential_page() {
+                note = note.child(ui::web_link(
+                    "add-credential-page",
+                    "Get MausBot",
+                    url.to_string(),
+                    cx,
+                ));
+            }
+            return v_flex()
+                .gap(px(12.))
+                .child(note)
+                .child(
+                    h_flex().child(
+                        Button::new("add-check")
+                            .small()
+                            .outline()
+                            .label("Connect to MausBot")
+                            .loading(adding.checking)
+                            .on_click(cx.listener(|this, _, _, cx| this.check(cx))),
+                    ),
+                )
+                .into_any_element();
+        };
+        v_flex()
+            .id("add-mausbot-allow")
+            .test_support()
+            .gap(px(7.))
+            .p(px(16.))
+            .rounded(px(radius::CARD))
+            .border_1()
+            .border_color(theme.foreground.opacity(0.09))
+            .child(
+                div()
+                    .text_size(px(text::BODY))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Press Allow in MausBot"),
+            )
+            .child(caption(
+                "MausBot shows a card asking to let Trek in, with this code. Check it matches, then press Allow.",
+                cx,
+            ))
+            .child(
+                div()
+                    .id("add-mausbot-code")
+                    .test_support()
+                    .pt(px(2.))
+                    .font_family(theme.mono_font_family.clone())
+                    .text_size(px(text::HEADING))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(sign_in.code.clone()),
+            )
+            .child(
+                h_flex()
+                    .gap(px(8.))
+                    .child(Spinner::new().xsmall().color(crate::palette::working(cx)))
+                    .child(caption("Waiting for Allow", cx)),
             )
             .into_any_element()
     }
@@ -2726,6 +2981,9 @@ impl BotsView {
                                     a.platform = None;
                                     a.account = None;
                                     a.error = None;
+                                    a.checking = false;
+                                    a.signing = None;
+                                    a.session = None;
                                 }
                                 cx.notify();
                             })),
@@ -2739,39 +2997,43 @@ impl BotsView {
                         .into_any_element(),
                 );
                 body.push(caption(p.blurb(), cx));
-                if let Some(e) = p.endpoint() {
-                    body.push(field_row(e, self.fields.endpoint.view(e), cx));
-                }
-                let label = p.credential().unwrap_or("Credential");
-                body.push(field_row(label, self.fields.secret.view(label), cx));
-                let mut note = h_flex().gap(px(10.)).child(caption(
-                    "Kept in your system keychain only. Never in a file or a log.",
-                    cx,
-                ));
-                if let Some(url) = p.credential_page() {
-                    note = note.child(ui::web_link(
-                        "add-credential-page",
-                        "Where to get it",
-                        url.to_string(),
+                if p == Platform::MausBot {
+                    body.push(self.mausbot_sign_in_view(adding, cx));
+                } else {
+                    if let Some(e) = p.endpoint() {
+                        body.push(field_row(e, self.fields.endpoint.view(e), cx));
+                    }
+                    let label = p.credential().unwrap_or("Credential");
+                    body.push(field_row(label, self.fields.secret.view(label), cx));
+                    let mut note = h_flex().gap(px(10.)).child(caption(
+                        "Kept in your system keychain only. Never in a file or a log.",
                         cx,
                     ));
+                    if let Some(url) = p.credential_page() {
+                        note = note.child(ui::web_link(
+                            "add-credential-page",
+                            "Where to get it",
+                            url.to_string(),
+                            cx,
+                        ));
+                    }
+                    body.push(note.into_any_element());
+                    body.push(
+                        h_flex()
+                            .child(
+                                Button::new("add-check")
+                                    .small()
+                                    .outline()
+                                    .label(match p {
+                                        Platform::GrokBot | Platform::Telegram => "Check",
+                                        _ => "Check and list bots",
+                                    })
+                                    .loading(adding.checking)
+                                    .on_click(cx.listener(|this, _, _, cx| this.check(cx))),
+                            )
+                            .into_any_element(),
+                    );
                 }
-                body.push(note.into_any_element());
-                body.push(
-                    h_flex()
-                        .child(
-                            Button::new("add-check")
-                                .small()
-                                .outline()
-                                .label(match p {
-                                    Platform::GrokBot | Platform::Telegram => "Check",
-                                    _ => "Check and list bots",
-                                })
-                                .loading(adding.checking)
-                                .on_click(cx.listener(|this, _, _, cx| this.check(cx))),
-                        )
-                        .into_any_element(),
-                );
                 if let Some(account) = &adding.account {
                     body.push(
                         div()
@@ -2793,6 +3055,7 @@ impl BotsView {
                                 false,
                                 cx,
                             )
+                            .test_support()
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if let Some(p) =
                                     this.adding.as_mut().and_then(|a| a.picked.get_mut(i))
@@ -2804,7 +3067,9 @@ impl BotsView {
                             .into_any_element(),
                         );
                     }
-                    if account.bots.is_empty() {
+                    // A MausBot bot is made in MausBot: with none, there's nothing to add.
+                    let named = account.bots.is_empty() && p != Platform::MausBot;
+                    if named {
                         body.push(field_row("Name", self.fields.name.view("Name"), cx));
                         if p.capabilities().edit_model.yes() {
                             body.push(field_row("Model", self.fields.model.view("Model"), cx));
@@ -2824,26 +3089,28 @@ impl BotsView {
                         }
                     }
                     let count = adding.picked.iter().filter(|p| **p).count();
-                    body.push(
-                        h_flex()
-                            .child(
-                                Button::new("add-import")
-                                    .small()
-                                    .primary()
-                                    .label(if account.bots.is_empty() {
-                                        "Add bot".to_string()
-                                    } else if count == 1 {
-                                        "Add 1 bot".into()
-                                    } else {
-                                        format!("Add {count} bots")
-                                    })
-                                    .disabled(!account.bots.is_empty() && count == 0)
-                                    .on_click(
-                                        cx.listener(|this, _, window, cx| this.import(window, cx)),
-                                    ),
-                            )
-                            .into_any_element(),
-                    );
+                    if named || !account.bots.is_empty() {
+                        body.push(
+                            h_flex()
+                                .child(
+                                    Button::new("add-import")
+                                        .small()
+                                        .primary()
+                                        .label(if account.bots.is_empty() {
+                                            "Add bot".to_string()
+                                        } else if count == 1 {
+                                            "Add 1 bot".into()
+                                        } else {
+                                            format!("Add {count} bots")
+                                        })
+                                        .disabled(!account.bots.is_empty() && count == 0)
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.import(window, cx)
+                                        })),
+                                )
+                                .into_any_element(),
+                        );
+                    }
                 }
                 if let Some(e) = &adding.error {
                     body.push(
@@ -2899,28 +3166,89 @@ impl BotsView {
             .items_end()
             .gap(px(10.))
             .pb(px(14.))
-            .children(row.map(|(n, size)| {
-                // The shadow first, so the figure stands on it.
+            .children(row.into_iter().enumerate().map(|(i, (n, size))| {
+                let excited = self.pal_hover == Some(n);
+                let dance = Dance::of(i, excited);
+                // The shadow first, so the figure stands on it; it shrinks as the figure leaves
+                // the floor.
+                let shadow = div()
+                    .absolute()
+                    .bottom(px(size * 0.03))
+                    .h(px(4.))
+                    .rounded_full()
+                    .shadow(vec![BoxShadow {
+                        color: floor,
+                        offset: point(px(0.), px(1.)),
+                        blur_radius: px(7.),
+                        spread_radius: px(1.),
+                        inset: false,
+                    }]);
+                let shadow_at = move |el: Div, pose: Pose| {
+                    let w = size * 0.58 * (1. - 0.45 * pose.air);
+                    el.left(px((size - w) / 2.))
+                        .w(px(w))
+                        .opacity(1. - 0.5 * pose.air)
+                };
+                // The figure stands on its feet: squashing and stretching keep its bottom edge
+                // on the floor and its middle where it was.
+                let figure = div().absolute().child(
+                    img(SharedString::from(format!("bots/pal-{n}-256.png")))
+                        .size_full()
+                        .object_fit(ObjectFit::Fill),
+                );
+                let figure_at = move |el: Div, pose: Pose| {
+                    let (w, h) = (size * pose.sx, size * pose.sy);
+                    el.left(px((size - w) / 2.))
+                        .bottom(px(pose.lift * size))
+                        .w(px(w))
+                        .h(px(h))
+                };
+                let key = |part: &str| {
+                    SharedString::from(format!(
+                        "pal-{n}-{part}-{}",
+                        if excited { "hop" } else { "idle" }
+                    ))
+                };
+                let (shadow, figure) = if crate::motion::enabled(cx) {
+                    let period = dance.period;
+                    (
+                        shadow
+                            .with_animation(
+                                key("shadow"),
+                                crate::motion::looping(period),
+                                move |el, t| shadow_at(el, dance.pose(t)),
+                            )
+                            .into_any_element(),
+                        figure
+                            .with_animation(
+                                key("figure"),
+                                crate::motion::looping(period),
+                                move |el, t| figure_at(el, dance.pose(t)),
+                            )
+                            .into_any_element(),
+                    )
+                } else {
+                    (
+                        shadow_at(shadow, Pose::REST).into_any_element(),
+                        figure_at(figure, Pose::REST).into_any_element(),
+                    )
+                };
                 div()
+                    .id(SharedString::from(format!("pal-{n}")))
+                    .test_support()
                     .relative()
                     .size(px(size))
-                    .child(
-                        div()
-                            .absolute()
-                            .bottom(px(size * 0.03))
-                            .left(px(size * 0.21))
-                            .w(px(size * 0.58))
-                            .h(px(4.))
-                            .rounded_full()
-                            .shadow(vec![BoxShadow {
-                                color: floor,
-                                offset: point(px(0.), px(1.)),
-                                blur_radius: px(7.),
-                                spread_radius: px(1.),
-                                inset: false,
-                            }]),
-                    )
-                    .child(pal_image(n, size))
+                    .child(shadow)
+                    .child(figure)
+                    .on_hover(cx.listener(move |this, on: &bool, _, cx| {
+                        // Leaving one clears only its own excitement: the pointer may already
+                        // be over its neighbour.
+                        let now = on.then_some(n);
+                        if (*on || this.pal_hover == Some(n)) && this.pal_hover != now {
+                            this.pal_hover = now;
+                            cx.notify();
+                        }
+                    }))
             }));
         v_flex()
             .id("bots-empty")
@@ -2996,6 +3324,16 @@ impl Render for BotsView {
                 self.fields
                     .message
                     .update(cx, |s, cx| s.set_placeholder(name, window, cx));
+            }
+            // A message that didn't go comes back, to send again.
+            if self.fields.message.read(cx).value().is_empty()
+                && let Some(text) = self
+                    .workspace
+                    .update(cx, |ws, _| ws.bots.unsent.remove(&b.id))
+            {
+                self.fields
+                    .message
+                    .update(cx, |s, cx| s.set_value(text, window, cx));
             }
             // Looking at a chat is seeing it.
             if !self.board {
@@ -3219,6 +3557,129 @@ fn avatar_of(a: &Avatar, size: f32) -> AnyElement {
             .object_fit(ObjectFit::Cover)
             .into_any_element(),
     }
+}
+
+/// Where a character in the empty page's lineup is in its little dance: how high it is off the
+/// floor (a share of its size), how squashed or stretched (its width and height as shares), and
+/// how far through a hop it is (1 at the top, for its shadow).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Pose {
+    lift: f32,
+    sx: f32,
+    sy: f32,
+    air: f32,
+}
+
+impl Pose {
+    const REST: Pose = Pose {
+        lift: 0.,
+        sx: 1.,
+        sy: 1.,
+        air: 0.,
+    };
+}
+
+/// One character's loop: its length, and the hops in it (where each starts in the loop, how
+/// much of it it takes, and how high it goes as a share of the character's size). Between hops
+/// it breathes. Each character's loop differs, so they never hop all at once; the one under the
+/// pointer bounces quick and high instead.
+#[derive(Clone, Copy, Debug)]
+struct Dance {
+    period: std::time::Duration,
+    hops: [(f32, f32, f32); 2],
+    breaths: f32,
+}
+
+impl Dance {
+    fn of(i: usize, excited: bool) -> Self {
+        use std::time::Duration;
+        if excited {
+            return Dance {
+                period: Duration::from_millis(1100),
+                hops: [(0., 0.5, 0.32), (0.5, 0.5, 0.22)],
+                breaths: 0.,
+            };
+        }
+        // Lengths that share no small beat, so the row keeps finding new moments.
+        const LOOPS: [(u64, (f32, f32, f32), (f32, f32, f32)); 7] = [
+            (3700, (0.10, 0.16, 0.20), (0.27, 0.16, 0.12)),
+            (4300, (0.55, 0.15, 0.18), (0., 0., 0.)),
+            (3100, (0.30, 0.18, 0.22), (0., 0., 0.)),
+            (5300, (0.05, 0.12, 0.26), (0.62, 0.12, 0.18)),
+            (3900, (0.70, 0.17, 0.20), (0., 0., 0.)),
+            (4700, (0.38, 0.14, 0.16), (0.53, 0.14, 0.10)),
+            (3400, (0.18, 0.20, 0.24), (0., 0., 0.)),
+        ];
+        let (ms, a, b) = LOOPS[i % LOOPS.len()];
+        Dance {
+            period: Duration::from_millis(ms),
+            hops: [a, b],
+            breaths: 2.,
+        }
+    }
+
+    /// Where it is `t` of the way through its loop. At 0 and 1 it stands at rest, so the loop
+    /// joins up and a held-still loop (Reduce motion) shows it standing.
+    fn pose(&self, t: f32) -> Pose {
+        use std::f32::consts::PI;
+        for (start, len, height) in self.hops {
+            if len > 0. && (start..start + len).contains(&t) {
+                return hop((t - start) / len, height);
+            }
+        }
+        // Breathing: a slow, slight swell, taller as it breathes in.
+        let b = (2. * PI * self.breaths * t).sin().powi(2) * 0.025;
+        Pose {
+            lift: 0.,
+            sx: 1. - b * 0.5,
+            sy: 1. + b,
+            air: 0.,
+        }
+    }
+}
+
+/// One hop, `u` of the way through it: a crouch, a leap that stretches it, and a landing that
+/// squashes it and wobbles out. It starts and ends at rest.
+fn hop(u: f32, height: f32) -> Pose {
+    use std::f32::consts::PI;
+    const CROUCH: f32 = 0.18;
+    const AIR: f32 = 0.5;
+    let squash = |k: f32| Pose {
+        lift: 0.,
+        sx: 1. + 0.7 * k,
+        sy: 1. - k,
+        air: 0.,
+    };
+    if u < CROUCH {
+        // Down into a squash, then springing out of it into the leap's stretch.
+        let c = u / CROUCH;
+        if c < 0.6 {
+            return squash(0.14 * (PI * 0.5 * c / 0.6).sin());
+        }
+        let e = (c - 0.6) / 0.4;
+        let down = squash(0.14);
+        return Pose {
+            lift: 0.,
+            sx: down.sx + (0.94 - down.sx) * e,
+            sy: down.sy + (1.10 - down.sy) * e,
+            air: 0.,
+        };
+    }
+    if u < CROUCH + AIR {
+        let a = (u - CROUCH) / AIR;
+        let up = 4. * a * (1. - a);
+        // Stretched as it leaves the floor and as it comes down, round at the top.
+        let s = 0.10 * (1. - up);
+        return Pose {
+            lift: height * up,
+            sx: 1. - 0.6 * s,
+            sy: 1. + s,
+            air: up,
+        };
+    }
+    // The landing squashes it, and it wobbles out to standing.
+    let b = (u - CROUCH - AIR) / (1. - CROUCH - AIR);
+    squash(0.16 * (1. - b) * (-2. * b).exp() * (3. * PI * b).cos())
 }
 
 /// One of Trek's characters, from the file nearest the size it's drawn at (twice, for a Retina
@@ -3468,10 +3929,12 @@ fn steps(steps: &[(String, ToolStatus)], compact: bool, cx: &App) -> AnyElement 
                     .size(px(10.))
                     .text_color(crate::palette::failed(cx))
                     .into_any_element(),
-                ToolStatus::Denied => Icon::new(crate::assets::Lucide::CircleSlash)
-                    .size(px(10.))
-                    .text_color(theme.muted_foreground)
-                    .into_any_element(),
+                ToolStatus::Denied | ToolStatus::Interrupted => {
+                    Icon::new(crate::assets::Lucide::CircleSlash)
+                        .size(px(10.))
+                        .text_color(theme.muted_foreground)
+                        .into_any_element()
+                }
             };
             h_flex()
                 .gap(px(7.))
@@ -3966,5 +4429,35 @@ mod tests {
         assert_eq!(took_words(42), "42s");
         assert_eq!(took_words(74), "1m 14s");
         assert_eq!(took_words(3720), "1h 2m");
+    }
+
+    #[test]
+    fn the_lineups_characters_hop_and_come_back_to_standing() {
+        for excited in [false, true] {
+            for i in 0..7 {
+                let dance = super::Dance::of(i, excited);
+                for t in [0., 1.] {
+                    let p = dance.pose(t);
+                    assert!(
+                        (p.lift).abs() < 1e-3
+                            && (p.sx - 1.).abs() < 0.01
+                            && (p.sy - 1.).abs() < 0.01,
+                        "{i} at {t}: {p:?}"
+                    );
+                }
+                let high = (0..=1000)
+                    .map(|k| dance.pose(k as f32 / 1000.).lift)
+                    .fold(0f32, f32::max);
+                assert!(high > 0.08, "{i} never leaves the floor");
+                // Never squashed or stretched out of shape.
+                for k in 0..=1000 {
+                    let p = dance.pose(k as f32 / 1000.);
+                    assert!(
+                        (0.8..1.2).contains(&p.sx) && (0.8..1.2).contains(&p.sy),
+                        "{i}: {p:?}"
+                    );
+                }
+            }
+        }
     }
 }

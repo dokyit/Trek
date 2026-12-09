@@ -57,10 +57,10 @@ Third-party materials bundled in this repository:
   DOMPurify (Cure53 and contributors), Apache-2.0 or MPL-2.0; and KaTeX (Khan Academy and other
   contributors), MIT, with its fonts under the SIL Open Font License 1.1. Each licence is beside
   it in that folder.
-* site/assets/fonts — the website's type: Bricolage Grotesque (The Bricolage Grotesque Project
-  Authors) and Hanken Grotesk (The Hanken Grotesk Project Authors), both SIL Open Font License 1.1,
-  as the @fontsource-variable packages publish them, and a Latin subset of JetBrains Mono (see
-  above). Each licence is beside its font as OFL-*.txt.
+* site/assets/fonts — the website's type: Spectral (The Spectral Project Authors), as the
+  @fontsource/spectral package publishes its Latin files, and Bricolage Grotesque (The Bricolage
+  Grotesque Project Authors), as @fontsource-variable publishes it, both SIL Open Font License 1.1,
+  and a Latin subset of JetBrains Mono (see above). Each licence is beside its font as OFL-*.txt.
 * ios/Trek/Assets.xcassets/Glyphs — one-colour agent marks from Lobe Icons
   (@lobehub/icons-static-svg 1.95.1), MIT, with each path's arc flags written out; the marks
   themselves belong to their owners, as the logos above do.

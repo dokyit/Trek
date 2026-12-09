@@ -68,10 +68,10 @@ struct UpdateCard: View {
     private var detail: String {
         if let progress { return progress.text }
         if update.canUpdate {
-            return update.note ?? "\(update.mac) builds it and installs it on this iPhone. Trek closes while it installs."
+            return update.note ?? "\(update.mac) builds it and installs it on this \(ThisDevice.noun). Trek closes while it installs."
         }
         let note = update.note.map { "\($0) " } ?? ""
-        return "\(note)Update available — your Mac will install it over Wi-Fi. Keep the iPhone on the same Wi-Fi as \(update.mac), or plugged in."
+        return "\(note)Update available — your Mac will install it over Wi-Fi. Keep the \(ThisDevice.noun) on the same Wi-Fi as \(update.mac), or plugged in."
     }
 
     /// Above the threads, closing puts the offer off too (as "Later"): it was just tried.

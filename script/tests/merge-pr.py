@@ -60,6 +60,15 @@ class AppCode(unittest.TestCase):
         self.assertTrue(self.app('assets/brand/mark.svg'))
         self.assertFalse(self.app('ios/scripts/other.sh'))
 
+    def test_a_root_file_is_app_code_only_where_a_crate_reaches_it_by_a_path(self):
+        with open(os.path.join(self.root, 'crates', 'trek-app', 'src', 'demo.rs'), 'w') as f:
+            f.write('let files = vec![file("README.md", Modified)]; let n = "NOTICE";\n'
+                    'let map = skill.join("references/features/README.md"); let l = "fonts/../NOTICE";\n')
+        self.assertFalse(self.app('README.md'))
+        with open(os.path.join(self.root, 'crates', 'trek-app', 'src', 'about.rs'), 'w') as f:
+            f.write('const NOTICE: &str = include_str!("../../../NOTICE");\n')
+        self.assertTrue(self.app('NOTICE'))
+
     def test_a_workflow_is_not_app_code_even_where_a_crate_names_it(self):
         with open(os.path.join(self.root, 'crates', 'trek-app', 'src', 'kinds.rs'), 'w') as f:
             f.write('assert_eq!(kind(".github/workflows/ci.yml"), Kind::Yaml);\n')

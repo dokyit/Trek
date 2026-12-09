@@ -23,7 +23,7 @@ use std::sync::Arc;
 use trek_core::changes::{Counted, End, FileChange, FileStatus, TurnChanges, turn_bounds};
 use trek_core::checkpoint::Repo;
 use trek_core::rewind::{ends_turn, turn_start};
-use trek_core::store::{Item, Store, ToolStatus};
+use trek_core::store::{Item, Store};
 
 /// The two snapshots a turn's changes were counted between, for its diff in the Git tool.
 #[derive(Debug, Clone, PartialEq)]
@@ -568,9 +568,7 @@ pub fn edited_paths(items: &[Item]) -> Vec<String> {
         else {
             continue;
         };
-        if matches!(status, ToolStatus::Failed | ToolStatus::Denied)
-            || (tool_kind(title) != ToolKind::Edit && title != "Delete")
-        {
+        if status.fell_short() || (tool_kind(title) != ToolKind::Edit && title != "Delete") {
             continue;
         }
         for p in detail.split(", ").map(str::trim).filter(|p| !p.is_empty()) {
@@ -690,9 +688,7 @@ fn from_tools(
             continue;
         };
         let deleted = title == "Delete";
-        if matches!(status, ToolStatus::Failed | ToolStatus::Denied)
-            || (tool_kind(title) != ToolKind::Edit && !deleted)
-        {
+        if status.fell_short() || (tool_kind(title) != ToolKind::Edit && !deleted) {
             continue;
         }
         let paths: Vec<&str> = detail
@@ -739,6 +735,7 @@ fn from_tools(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use trek_core::store::ToolStatus;
 
     fn tool(id: &str, title: &str, detail: &str, status: ToolStatus) -> Item {
         Item::Tool {

@@ -37,6 +37,26 @@ pub fn hook(built: &wry::WebView, tab: u64, tx: async_channel::Sender<Msg>) {
         use webkit2gtk::SettingsExt as _;
         settings.set_javascript_can_open_windows_automatically(true);
     }
+    // The page's messages (`window.ipc.postMessage`, wry's "ipc" handler), as wry's own handler
+    // would hand them over but without ending the app (`page_sender`). The view is held weakly:
+    // its own content manager keeps this.
+    if let Some(manager) = view.user_content_manager() {
+        use gtk::glib::prelude::ObjectExt as _;
+        use webkit2gtk::UserContentManagerExt as _;
+        let (messages, page) = (tx.clone(), view.downgrade());
+        manager.connect_script_message_received(Some("ipc"), move |_, message| {
+            let (Some(view), Some(body)) = (page.upgrade(), message.js_value()) else {
+                return;
+            };
+            if let Some(origin) = view.uri().and_then(|u| super::page_sender(&u)) {
+                let _ = messages.try_send(Msg::Ipc {
+                    tab,
+                    origin,
+                    body: body.to_string(),
+                });
+            }
+        });
+    }
     let dialogs = tx.clone();
     view.connect_script_dialog(move |view, dialog| {
         let message = dialog.message().map(|m| m.to_string()).unwrap_or_default();

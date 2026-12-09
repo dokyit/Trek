@@ -43,6 +43,7 @@ mod commands;
 pub mod firewall;
 mod git;
 mod icons;
+mod integrations;
 pub mod link;
 mod look;
 mod machines;
@@ -54,6 +55,7 @@ mod rules;
 pub mod search;
 mod settings;
 mod side_chat;
+pub mod step;
 mod sub_agent_view;
 mod sub_agents;
 mod thread_actions;
@@ -1401,6 +1403,29 @@ impl Workspace {
             }
             // A changed file marked viewed in review (`git.rs`).
             tr::HostRequest::SetViewed { req, reply } => self.remote_set_viewed(req, reply, cx),
+            // Bots and Settings › Connections (`integrations.rs`).
+            tr::HostRequest::Bots { reply } => {
+                let _ = reply.send(Ok(self.remote_bots(cx)));
+            }
+            tr::HostRequest::BotAction { req, reply } => {
+                let _ = reply.send(self.remote_bot_action(req, cx));
+            }
+            tr::HostRequest::BotCheck { req, reply } => self.remote_bot_check(req, reply, cx),
+            tr::HostRequest::BotAdd { req, reply } => {
+                let _ = reply.send(self.remote_bot_add(req, cx));
+            }
+            tr::HostRequest::BotHire { req, reply } => {
+                let _ = reply.send(self.remote_bot_hire(req, cx));
+            }
+            tr::HostRequest::Connections { reply } => {
+                let _ = reply.send(Ok(self.remote_connections(cx)));
+            }
+            tr::HostRequest::ConnectionCatalog { reply } => {
+                let _ = reply.send(Ok(self.remote_connection_catalog()));
+            }
+            tr::HostRequest::ConnectionAction { req, reply } => {
+                let _ = reply.send(self.remote_connection_action(req, cx));
+            }
         }
     }
 
@@ -1556,6 +1581,9 @@ impl Workspace {
         req: tr::NewThreadRequest,
         cx: &mut Context<Self>,
     ) -> tr::HostResult<String> {
+        if let Some(kind) = req.study.clone() {
+            return self.remote_new_study(req, &kind, cx);
+        }
         let agent = AgentId::from_key(&req.agent);
         // Files sent up first, mentioned (or attached) as in `remote_send`.
         let (files, sent_images) = uploads::finished(&req.files)?;
@@ -1639,6 +1667,50 @@ impl Workspace {
         }
         cx.notify();
         started.ok_or_else(|| tr::HostError::other("The thread didn't start"))
+    }
+
+    /// `new_thread.study` (feature `study`): a study session of `kind`, started as the Study
+    /// screen's composer starts one (`Workspace::begin_study`), on the agent and model the phone
+    /// picked when that agent can work with the learner's folder, else on Study's own. It leaves
+    /// the Mac's screen as it is.
+    fn remote_new_study(
+        &mut self,
+        req: tr::NewThreadRequest,
+        kind: &str,
+        cx: &mut Context<Self>,
+    ) -> tr::HostResult<String> {
+        let kind = trek_core::study::Kind::from_key(kind)
+            .ok_or_else(|| tr::HostError::bad_request(format!("No study session called {kind}")))?;
+        let (files, sent_images) = uploads::finished(&req.files)?;
+        let text = uploads::mentioning(&req.text, &files);
+        let mut images = save_uploads(&req.images)?;
+        images.extend(sent_images);
+        let mut prefs = self.study_prefs();
+        let agent = AgentId::from_key(&req.agent);
+        if !req.agent.is_empty() && agent != prefs.agent {
+            if !(self.ready_agents().contains(&agent)
+                && crate::workspace::study::study_agent_works(&agent))
+            {
+                return Err(tr::HostError::bad_request(format!(
+                    "{} can't work with your study folder. Pick another agent for Study.",
+                    agent.display_name()
+                )));
+            }
+            prefs.agent = agent;
+            prefs.account = None;
+            prefs.model = req.model.clone();
+        } else if req.model.is_some() {
+            prefs.model = req.model.clone();
+        }
+        if let Some(e) = req.effort.as_deref() {
+            prefs.effort = trek_core::Effort::parse(e)
+                .ok_or_else(|| tr::HostError::bad_request(format!("No effort called {e}")))?;
+        }
+        let started = self
+            .begin_study(kind, &text, None, images, vec![], prefs, false, cx)
+            .map_err(tr::HostError::other);
+        cx.notify();
+        started
     }
 
     fn remote_answer(
@@ -2083,6 +2155,10 @@ impl Workspace {
                     _ => None,
                 })
             });
+        // The same in words a glance can take, and how far through its plan (the Live Activity).
+        let working = live.filter(|_| t.run_state == RunState::Working);
+        let step = working.and_then(|l| step::current(&l.items));
+        let step_progress = working.and_then(|l| step::progress(&l.items));
         let working_since = live.and_then(|l| l.turn_started).map(instant_ms);
         // The composer's context ring and cost line, once the thread has been opened (here or on
         // the phone): what its session reported.
@@ -2152,6 +2228,8 @@ impl Workspace {
             }),
             worktree: t.worktree.is_some(),
             activity,
+            step,
+            step_progress,
             working_since,
             updated_at: t.updated_at,
             additions: t.additions.max(0) as u32,
@@ -2183,13 +2261,19 @@ impl Workspace {
             // The composer's "Another thread is also editing this folder".
             shares_folder: self.sharing_folder(&t.id),
             // The limit bar over its composer.
-            pause: t.paused.as_ref().map(|p| tr::LimitPause {
-                resets_at: p.resets_at,
-                resume: p.resume,
-                wrapped: p.wrapped,
-                // "Continue on <account>": another account of its agent with room.
-                other_account: self.remote_other_account(&t.id),
-            }),
+            // Not one the network has the thread waiting on: the phone has no words for that yet,
+            // and Trek goes on by itself once the connection is back.
+            pause: t
+                .paused
+                .as_ref()
+                .filter(|p| !p.offline)
+                .map(|p| tr::LimitPause {
+                    resets_at: p.resets_at,
+                    resume: p.resume,
+                    wrapped: p.wrapped,
+                    // "Continue on <account>": another account of its agent with room.
+                    other_account: self.remote_other_account(&t.id),
+                }),
             // Only whole: a one-tap Allow (the Lock Screen's) on a command with its middle cut out
             // to fit would allow what nobody read. That one is answered in the thread.
             ask: live
@@ -3261,7 +3345,8 @@ fn item_body(
                 status: match status {
                     ToolStatus::Running => tr::ToolStatus::Running,
                     ToolStatus::Done => tr::ToolStatus::Done,
-                    ToolStatus::Failed => tr::ToolStatus::Failed,
+                    // The iPhone app knows no "interrupted": it shows as failed there.
+                    ToolStatus::Failed | ToolStatus::Interrupted => tr::ToolStatus::Failed,
                     ToolStatus::Denied => tr::ToolStatus::Denied,
                 },
                 output: tr::truncate_output(output).to_string(),

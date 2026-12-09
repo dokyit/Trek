@@ -25,8 +25,44 @@ pub fn script(command: &str, args: &[Value], isolated: bool) -> String {
         .collect::<Vec<_>>()
         .join(", ");
     format!(
-        "JSON.stringify(((A) => {{ try {{ return A.{command}({args}); }} catch (e) {{ return {{ error: String((e && e.message) || e) }}; }} }})(({AGENT_JS})({isolated})))"
+        "JSON.stringify(((A) => {{ A.refound = null; try {{ const r = A.{command}({args}); if (A.refound && r && typeof r === 'object' && !Array.isArray(r) && !r.error) r.refound = A.refound; return r; }} catch (e) {{ return {{ error: String((e && e.message) || e) }}; }} }})(({AGENT_JS})({isolated})))"
     )
+}
+
+/// What a reply says when a command found a ref's element again (`agent.js`, `refind`): the page
+/// had replaced the element the snapshot gave the ref, and the one element with its role and
+/// name was used instead.
+pub fn refound_note(answer: &Value) -> Option<String> {
+    let r = answer.get("refound")?;
+    let (re, role, name) = (r["ref"].as_str()?, r["role"].as_str()?, r["name"].as_str()?);
+    Some(format!(
+        "(The page had redrawn {re}'s element since your snapshot: the one {role} {name:?} on it now was used, and keeps the ref {re}.)"
+    ))
+}
+
+/// `out` with `notes` added to the end of what it says, done or not.
+pub fn with_notes(out: Result<Value, String>, notes: &[String]) -> Result<Value, String> {
+    if notes.is_empty() {
+        return out;
+    }
+    let notes = notes.join(" ");
+    match out {
+        Ok(mut v) => {
+            match v.get_mut("text") {
+                Some(Value::String(t)) => {
+                    t.push_str("\n");
+                    t.push_str(&notes);
+                }
+                _ => {
+                    if let Some(o) = v.as_object_mut() {
+                        o.insert("note".into(), json!(notes));
+                    }
+                }
+            }
+            Ok(v)
+        }
+        Err(e) => Err(format!("{e}\n{notes}")),
+    }
 }
 
 /// What an action is held to (`agent.js`, `changed`): what `probe` said of its element when
@@ -671,7 +707,7 @@ mod tests {
             true,
         );
         assert!(s.starts_with(
-            "JSON.stringify(((A) => { try { return A.type(\"e3\", \"O'Brien \\\"x\\\"\\n\", true); } catch (e) {"
+            "JSON.stringify(((A) => { A.refound = null; try { const r = A.type(\"e3\", \"O'Brien \\\"x\\\"\\n\", true); if (A.refound"
         ));
         assert!(s.contains(AGENT_JS) && s.ends_with(")(true)))"));
         assert!(script("state", &[], false).ends_with(")(false)))"));
@@ -1153,6 +1189,108 @@ Focused: textbox \"Email\"
         assert_eq!(
             tabs_text(&tabs, 3),
             "- tab 1: Sign in — http://a/\n- tab 3 (in front): (untitled) — new tab (loading)\n"
+        );
+    }
+
+    #[test]
+    fn a_ref_found_again_is_said_with_the_reply() {
+        let answer = json!({"describe": "button \"Save\"", "refound": {"ref": "e25", "role": "button", "name": "Save"}});
+        let note = refound_note(&answer).unwrap();
+        assert_eq!(
+            note,
+            "(The page had redrawn e25's element since your snapshot: the one button \"Save\" on it now was used, and keeps the ref e25.)"
+        );
+        assert_eq!(refound_note(&json!({"describe": "x"})), None);
+        assert_eq!(
+            with_notes(
+                Ok(json!({"text": "Clicked button \"Save\"."})),
+                &[note.clone()]
+            ),
+            Ok(json!({"text": format!("Clicked button \"Save\".\n{note}")}))
+        );
+        assert_eq!(
+            with_notes(Err("It's disabled.".into()), &[note.clone()]),
+            Err(format!("It's disabled.\n{note}"))
+        );
+        assert_eq!(
+            with_notes(Ok(json!({"tabs": []})), &[]),
+            Ok(json!({"tabs": []}))
+        );
+    }
+
+    #[test]
+    fn the_command_script_hands_back_a_ref_found_again() {
+        let script = script("click", &[json!("e3")], true);
+        assert!(script.contains("A.refound = null;"));
+        assert!(script.contains("r.refound = A.refound"));
+    }
+
+    /// A ref whose element the page drew again reaches the new one, when one element alone has
+    /// its role and name; typing into a wrapper goes into the one field inside it, and that
+    /// field is what the probe reads (a password field inside is asked about as one).
+    #[test]
+    fn refs_are_found_again_and_typing_finds_the_field_inside() {
+        let page = r#"
+          const draft = new El('button', { type: 'button', text: 'Save draft', 'data-trek-ref': 'e30' });
+          const city = new El('div', { role: 'combobox', 'aria-label': 'City', 'data-trek-ref': 'e31' });
+          new El('input', { id: 'city', type: 'text' }, city);
+          const secret = new El('div', { role: 'combobox', 'aria-label': 'PIN', 'data-trek-ref': 'e32' });
+          new El('input', { id: 'pin2', type: 'password' }, secret);
+          const two = new El('div', { role: 'group', 'data-trek-ref': 'e33' });
+          new El('input', { type: 'text' }, two);
+          new El('input', { type: 'text' }, two);
+        "#;
+        let steps = r#"
+          const A = () => globalThis.__trekAgent;
+          call('probe', 'e31', null); // the commands are made, and kept
+          A().seen.set('e30', { role: 'button', name: 'Save draft' });
+          A().seen.set('e40', { role: 'button', name: 'Twice' });
+          // The page draws the button again: a new element, no ref.
+          draft.remove();
+          const again = new El('button', { type: 'button', text: 'Save draft' });
+          const refound = JSON.parse(call('probe', 'e30', null));
+          const noted = A().refound;
+          const marked = again.getAttribute('data-trek-ref');
+          // Two of a kind: not guessed at.
+          new El('button', { type: 'button', text: 'Twice' });
+          new El('button', { type: 'button', text: 'Twice' });
+          const twice = JSON.parse(call('probe', 'e40', null));
+          ({
+            refound, noted, marked, twice,
+            city: JSON.parse(call('probe', 'e31', '', true)),
+            city_click: JSON.parse(call('probe', 'e31', null)),
+            secret: JSON.parse(call('probe', 'e32', '', true)),
+            two: JSON.parse(call('probe', 'e33', '', true)),
+          })
+        "#;
+        let Some(v) = in_a_page(page, true, steps) else {
+            return; // no node here
+        };
+        assert_eq!(v["refound"]["describe"], "button \"Save draft\"", "{v}");
+        assert_eq!(
+            v["noted"],
+            json!({"ref": "e30", "role": "button", "name": "Save draft"})
+        );
+        assert_eq!(v["marked"], "e30", "the new element keeps the ref");
+        assert!(
+            v["twice"]["error"]
+                .as_str()
+                .is_some_and(|e| e.starts_with("No element with ref e40")),
+            "{v}"
+        );
+        assert_eq!(v["city"]["describe"], "textbox", "{v}");
+        assert_eq!(v["city"]["password"], false);
+        assert!(
+            v["city_click"]["describe"]
+                .as_str()
+                .unwrap()
+                .starts_with("combobox"),
+            "a click reads the combobox itself: {v}"
+        );
+        assert_eq!(v["secret"]["password"], true, "{v}");
+        assert!(
+            v["two"]["describe"].as_str().unwrap().starts_with("group"),
+            "two fields inside: none is guessed: {v}"
         );
     }
 }

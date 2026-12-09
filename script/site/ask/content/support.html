@@ -1,0 +1,41 @@
+{"slug": "/support/", "question": "How do I get help with Trek?", "title": "Trek support: help with the desktop app and Trek for iPhone and iPad", "description": "How to reach Trek, pair Trek for iPhone and iPad with your Mac, use it without a Mac, and fix a phone that can’t connect.", "og_description": "How to reach Trek, and how to pair Trek for iPhone and iPad with your Mac.", "h1": "Support", "lede": "Write to <!--email_off--><a href=\"mailto:support@trekdesktop.com\">support@trekdesktop.com</a><!--/email_off-->. A person reads every message. Bugs and ideas can also go on GitHub.", "modified": "2026-12-08"}
+<h2 id="contact">Contact</h2>
+<ul>
+<li>Email: <!--email_off--><a href="mailto:support@trekdesktop.com">support@trekdesktop.com</a><!--/email_off-->.</li>
+<li>Inside Trek: <strong>Send feedback</strong>, in the Help menu on a Mac, the command palette, and Settings on an iPhone or iPad. It shows what it will send before anything goes.</li>
+<li>On GitHub: <a href="https://github.com/dokyit/Trek/issues">open an issue</a>. Issues are public, so leave out anything private.</li>
+</ul>
+
+<h2 id="iphone-and-ipad">Trek for iPhone and iPad</h2>
+<p>The app is Trek’s inbox for when you’re away from the desk: the threads from Trek on your Mac, with their approvals, questions and plans, and threads of its own that run on the device. It’s free on the App Store and needs iOS or iPadOS 26.</p>
+
+<h2 id="pair-with-your-mac">Pair it with your Mac</h2>
+<ol>
+<li>On the Mac, open Trek, then Settings, Phone &amp; Machines, and turn on <strong>Let your phone connect</strong>. Trek shows a QR code.</li>
+<li>On the iPhone or iPad, tap <strong>Pair with your Mac</strong> (or Settings, Add a machine) and scan the code.</li>
+<li>Check that the fingerprint matches the one beside the code on the Mac, then pair.</li>
+</ol>
+<p>The phone connects straight to the Mac, on the same Wi-Fi or over your own <a href="https://tailscale.com">Tailscale</a> network. There is no Trek account and no Trek server in between. Trek for the Mac is free <a href="/#install">from this site</a>.</p>
+
+<h2 id="without-a-mac">Without a Mac</h2>
+<ul>
+<li><strong>Threads on the device.</strong> Tap New thread. They run on Apple’s on-device model (with Apple Intelligence turned on) or on Claude models with your own Anthropic API key, added in Settings, This iPhone (or This iPad), Models.</li>
+<li><strong>The demo.</strong> Tap <strong>Explore the demo</strong> on the empty thread list, or in Settings. It plays a Mac with sample threads inside the app, so you can try approvals, questions, plans and replies. Settings, Pair with a Mac leaves it.</li>
+</ul>
+
+<h2 id="it-cant-connect">If it can’t connect</h2>
+<ul>
+<li>Is Trek open on the Mac, with Let your phone connect on? A Mac that’s asleep can’t answer.</li>
+<li>Are both on the same Wi-Fi, or both signed in to the same Tailscale network?</li>
+<li>Does the app have the local network? On the iPhone, Settings, Apps, Trek, Local Network.</li>
+<li>Was the phone unpaired on the Mac? Pair it again from the Mac’s QR code.</li>
+</ul>
+
+<h2 id="notifications">Notifications</h2>
+<p>Once a Mac is paired, the app asks whether it may notify you. When the phone and the Mac use the same Apple Account, notes come through your own iCloud; otherwise through ntfy, if you set it up on the Mac. Settings, Notifications says which works.</p>
+
+<h2 id="your-data-and-deleting-it">Your data, and deleting it</h2>
+<p>There’s no account to delete. Removing the app deletes the threads and files it kept on the device. Remove an API key before that in Settings, This iPhone (or This iPad), Models, Remove key: iOS can keep Keychain items after an app is gone. On the Mac, Settings, Phone &amp; Machines lists paired phones, each with Unpair. What the app sends, and to whom, is on the <a href="/privacy/">privacy page</a>; feedback you sent can be deleted on request by email.</p>
+
+<h2 id="the-desktop-app">The desktop app</h2>
+<p>Trek runs on macOS 13 or later, Windows 11 and Linux (a preview). <a href="/#install">Download it here</a>; every version and its notes are on <a href="https://github.com/dokyit/Trek/releases">GitHub</a>. The <a href="/terms/">terms</a> are the Apache License, in plain words.</p>

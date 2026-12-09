@@ -11,7 +11,7 @@
 
 mod charts;
 mod diagrams;
-mod layout;
+pub(crate) mod layout;
 mod mockup;
 
 use crate::scale::{radius, text};

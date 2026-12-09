@@ -1,17 +1,32 @@
 import SwiftUI
+import UserNotifications
 
 @main
 struct TrekApp: App {
     @State private var model: AppModel
+    /// Push registration's answer (CloudPush's details).
+    @UIApplicationDelegateAdaptor(TrekAppDelegate.self) private var appDelegate
+    @Environment(\.scenePhase) private var phase
+    /// Taps on notes from a Mac: the notification center's delegate from launch on.
+    private static let taps = NotificationTaps()
 
     init() {
         TrekFont.styleBars()
         let model = AppModel()
         _model = State(initialValue: model)
+        // Before any window too: a spoken or Shortcuts request may be why iOS started the app.
+        Voice.app = model
         // Before any window: iOS may start the app in the background just for this.
         TurnActivityAnswers.handler = { [weak model] thread, request, allow in
             await model?.answerFromActivity(thread: thread, request: request, allow: allow)
         }
+        UNUserNotificationCenter.current().delegate = Self.taps
+        TrekAppDelegate.cloudPush = model.cloudPush
+    }
+
+    /// Notes from a Mac through iCloud: asked for once a Mac is paired (it's what sends them).
+    private func setUpCloudPush() async {
+        await model.cloudPush.start(ask: model.mode == .live && model.links.contains { !$0.isPhone })
     }
 
     var body: some Scene {
@@ -19,7 +34,27 @@ struct TrekApp: App {
             RootView()
                 .environment(model)
                 .task {
+                    #if DEBUG
+                    // A Mac paired at an address that never answers (`-TrekSeedPaired
+                    // 10.255.255.1:7420`): proves the banner reaches Try now (docs/never-hangs.md).
+                    if let address = Launch.seedPaired {
+                        PairedMac.clear()
+                        PairedMac.save(PairedMac(address: address, token: "seeded", hostName: "Studio",
+                                                 hostId: "seeded-mac", transport: .plain))
+                        UserDefaults.standard.set(false, forKey: "demoMode")
+                    }
+                    #endif
+                    #if DEBUG
+                    Launch.applyWindow()
+                    // Notification taps in the simulator (`-TrekAskNotifications YES`): a debug
+                    // build has no iCloud, so nothing else asks, and `simctl push` shows nothing.
+                    if UserDefaults.standard.bool(forKey: "TrekAskNotifications") {
+                        _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+                    }
+                    #endif
                     model.boot(demo: Launch.demo)
+                    Self.taps.attach { url in _ = model.openNotification(url) }
+                    await setUpCloudPush()
                     // Screenshots: show the confirmation for a link, as if it had been opened.
                     if let s = Launch.link, let link = PairingLink(s) { model.offer(link) }
                     // Screenshots of the question asked before the first message goes to an agent
@@ -49,7 +84,7 @@ struct TrekApp: App {
                     if let which = Launch.demoOffline {
                         try? await Task.sleep(for: .seconds(0.6))
                         if let link = model.links.first(where: { $0.id == which || $0.name == which }) {
-                            link.connectionDetail = "This Wi-Fi may not let devices see each other. Tailscale didn't answer either: is it on, on this iPhone and on the Mac?"
+                            link.connectionDetail = "This Wi-Fi may not let devices see each other. Tailscale didn't answer either: is it on, on this \(ThisDevice.noun) and on the Mac?"
                             link.connection = .offline("")
                         }
                     }
@@ -60,7 +95,7 @@ struct TrekApp: App {
                         if let link = model.links.first {
                             switch how {
                             case "identity": link.connection = .identityChanged(expected: "B138-0087", seen: "7F21-C4D0")
-                            case "refused": link.connection = .unauthorized("This Mac no longer knows this iPhone. Pair again to carry on.")
+                            case "refused": link.connection = .unauthorized("This Mac no longer knows this \(ThisDevice.noun). Pair again to carry on.")
                             case "connecting":
                                 link.connectionDetail = "Looking for \(link.name) on this Wi-Fi…"
                                 link.connection = .connecting
@@ -77,6 +112,8 @@ struct TrekApp: App {
                     }
                     #endif
                 }
+                .onChange(of: model.links.count) { Task { await setUpCloudPush() } }
+                .onChange(of: phase) { if phase == .active { Task { await setUpCloudPush() } } }
                 .onOpenURL { url in
                     // A notification from a Mac: open its thread, on the machine it names.
                     if model.openNotification(url) { return }
@@ -103,7 +140,8 @@ enum Launch {
     static var open: String? { UserDefaults.standard.string(forKey: "TrekOpen") }
     /// Seconds to wait before opening `open`, as if tapped once the app has settled (to measure).
     static var openDelay: Double { UserDefaults.standard.double(forKey: "TrekOpenDelay") }
-    /// `basecamp`, `usage`, `notes`, `settings`, `appearance`, `feedback` or `search`.
+    /// `basecamp`, `usage`, `notes`, `study`, `bots`, `connections` (Settings), `settings`,
+    /// `appearance`, `feedback` or `search`.
     static var tab: String? { UserDefaults.standard.string(forKey: "TrekTab") }
     /// A note to open on the Notes tab.
     static var note: String? { UserDefaults.standard.string(forKey: "TrekNote") }
@@ -123,6 +161,8 @@ enum Launch {
     static var expandAll: Bool { UserDefaults.standard.bool(forKey: "TrekExpand") }
     static var link: String? { UserDefaults.standard.string(forKey: "TrekLink") }
     static var pairNow: String? { UserDefaults.standard.string(forKey: "TrekPair") }
+    /// Debug builds: a Mac paired at this address, saved before boot (`-TrekSeedPaired host:port`).
+    static var seedPaired: String? { UserDefaults.standard.string(forKey: "TrekSeedPaired") }
     /// A demo machine shown as unreachable, with its banner (debug builds): its id or name.
     static var demoOffline: String? {
         #if DEBUG
@@ -158,10 +198,62 @@ enum Launch {
         nil
         #endif
     }
+    /// An iPad's sidebar starts hidden (`-TrekSidebar hidden`), for screenshots.
+    static var sidebarHidden: Bool {
+        #if DEBUG
+        UserDefaults.standard.string(forKey: "TrekSidebar") == "hidden"
+        #else
+        false
+        #endif
+    }
+
+    #if DEBUG
+    /// Screenshots of a narrow iPad window (debug builds): `-TrekNarrow YES` gives the window
+    /// compact width, as a narrow Split View or Slide Over window has it.
+    static func applyWindow() {
+        guard UserDefaults.standard.bool(forKey: "TrekNarrow") else { return }
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            for window in scene.windows { window.traitOverrides.horizontalSizeClass = .compact }
+        }
+    }
+    #endif
 }
+
+#if DEBUG
+/// Screenshots of an iPad in landscape (debug builds), which a script can't turn the simulator
+/// to: `-TrekCanvas 1376x1032` lays the app out at that size (a 13-inch iPad on its side) and
+/// scales it to fit the screen's width.
+struct DebugCanvas: ViewModifier {
+    private static let size: CGSize? = {
+        let parts = (UserDefaults.standard.string(forKey: "TrekCanvas") ?? "").split(separator: "x").compactMap { Double($0) }
+        return parts.count == 2 ? CGSize(width: parts[0], height: parts[1]) : nil
+    }()
+
+    func body(content: Content) -> some View {
+        if let size = Self.size {
+            GeometryReader { geo in
+                let scale = min(1, geo.size.width / size.width)
+                content
+                    .frame(width: size.width, height: size.height)
+                    .scaleEffect(scale)
+                    .frame(width: size.width * scale, height: size.height * scale)
+                    .clipped()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            }
+            .ignoresSafeArea()
+            .background(Color.black)
+        } else {
+            content
+        }
+    }
+}
+#endif
 
 enum MainTab: Hashable {
     case threads, basecamp, notes, settings, search
+    /// The computer's Bots (`IntegrationPlace`) and Study (`StudyPlace`); Connections are in
+    /// Settings.
+    case bots, study
 }
 
 struct RootView: View {
@@ -185,6 +277,7 @@ struct RootView: View {
                     .transition(.opacity)
             } else {
                 MainView()
+                    .modifier(DebugCanvas())
                     .transition(.opacity)
             }
             #else
@@ -319,6 +412,7 @@ struct MainView: View {
     @State private var notesPath: [String] = []
     @State private var searchPath: [String] = []
     @State private var showNew = false
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     /// No "New thread" while the Mac can't be trusted or has refused this iPhone.
     private var canStartThreads: Bool {
@@ -329,31 +423,17 @@ struct MainView: View {
     }
 
     var body: some View {
-        TabView(selection: $tab.timed("tab switch")) {
-            Tab("Threads", systemImage: "bubble.left.and.text.bubble.right", value: MainTab.threads) {
-                ThreadsView(path: $path, showNew: $showNew)
-            }
-            .badge(model.needsYouCount)
-            Tab("Basecamp", systemImage: "mountain.2", value: MainTab.basecamp) {
-                BasecampView(path: $basecampPath, showNew: $showNew)
-            }
-            Tab("Notes", systemImage: "note.text", value: MainTab.notes) {
-                NotesView(path: $notesPath)
-            }
-            Tab("Settings", systemImage: "gearshape", value: MainTab.settings) {
-                SettingsView()
-            }
-            Tab(value: MainTab.search, role: .search) {
-                SearchView(path: $searchPath)
+        Group {
+            // An iPad (or a wide window of one): one sidebar, as the Mac has, holding the threads
+            // and the way to Basecamp, Notes, Study, Bots, Search and Settings; what's picked fills the rest.
+            // No tab bar there: tabs and a sidebar of tabs beside the list's own sidebar made two
+            // columns of navigation and four sidebar buttons.
+            if sizeClass == .regular {
+                ThreadsView(path: $path, showNew: $showNew, place: $tab) { AnyView(placeView($0)) }
+            } else {
+                tabs
             }
         }
-        .tabBarMinimizeBehavior(.onScrollDown)
-        // The accessory stays on every tab. Shown on Threads alone, it left the bar to shrink to
-        // its tabs on the others, and the bar resizing under the moving selection sent the
-        // selection through Search on its way from Threads to Settings.
-        .modifier(NewThreadAccessoryModifier(enabled: !inside && canStartThreads) {
-            NewThreadAccessory(working: model.workingCount, needsYou: model.needsYouCount) { showNew = true }
-        })
         .sheet(isPresented: $showNew) {
             NewThreadSheet { tid in
                 tab = .threads
@@ -367,6 +447,12 @@ struct MainView: View {
                 tab = .basecamp
                 basecampPath = [.usage]
             case "notes": tab = .notes
+            case "bots": tab = sizeClass == .regular ? .bots : .basecamp
+                if sizeClass != .regular { basecampPath = [.integration(.bots)] }
+            case "study": tab = sizeClass == .regular ? .study : .basecamp
+                if sizeClass != .regular { basecampPath = [.study] }
+            // In Settings, under "Bots and connections".
+            case "connections": tab = .settings
             case "settings", "appearance", "feedback": tab = .settings
             case "search": tab = .search
             default: break
@@ -395,6 +481,69 @@ struct MainView: View {
             openRequested()
         }
         .onChange(of: model.openRequest) { openRequested() }
+        // An iPad window narrowed to compact width has tabs, not the sidebar's places: Study and
+        // Bots move to Basecamp's pages (the Threads tab without a computer for Basecamp).
+        .onChange(of: sizeClass) {
+            guard sizeClass != .regular, tab == .study || tab == .bots else { return }
+            let route: BasecampRoute = tab == .study ? .study : .integration(.bots)
+            if model.links.contains(where: { !$0.isPhone }) {
+                tab = .basecamp
+                basecampPath = [route]
+            } else {
+                tab = .threads
+            }
+        }
+    }
+
+    /// An iPhone, or an iPad window narrowed to compact width: the tabs.
+    private var tabs: some View {
+        TabView(selection: $tab.timed("tab switch")) {
+            Tab("Threads", systemImage: "bubble.left.and.text.bubble.right", value: MainTab.threads) {
+                ThreadsView(path: $path, showNew: $showNew)
+            }
+            .badge(model.needsYouCount)
+            // A computer's dashboard: there with one paired (or the demo's).
+            if model.links.contains(where: { !$0.isPhone }) {
+                Tab("Basecamp", systemImage: "mountain.2", value: MainTab.basecamp) {
+                    BasecampView(path: $basecampPath, showNew: $showNew)
+                }
+            }
+            Tab("Notes", systemImage: "note.text", value: MainTab.notes) {
+                NotesView(path: $notesPath)
+            }
+            Tab("Settings", systemImage: "gearshape", value: MainTab.settings) {
+                SettingsView()
+            }
+            Tab(value: MainTab.search, role: .search) {
+                SearchView(path: $searchPath)
+            }
+        }
+        .tabBarMinimizeBehavior(.onScrollDown)
+        // The accessory stays on every tab. Shown on Threads alone, it left the bar to shrink to
+        // its tabs on the others, and the bar resizing under the moving selection sent the
+        // selection through Search on its way from Threads to Settings.
+        .modifier(NewThreadAccessoryModifier(enabled: !inside && canStartThreads) {
+            NewThreadAccessory(working: model.workingCount, needsYou: model.needsYouCount) { showNew = true }
+        })
+    }
+
+    /// What a place other than Threads shows beside an iPad's sidebar.
+    @ViewBuilder
+    private func placeView(_ place: MainTab) -> some View {
+        switch place {
+        case .basecamp: BasecampView(path: $basecampPath, showNew: $showNew)
+        case .notes: NotesView(path: $notesPath, stacked: true)
+        case .settings: SettingsView()
+        case .search: SearchView(path: $searchPath)
+        case .bots: NavigationStack { IntegrationPlace(kind: .bots) }
+        case .study: NavigationStack {
+            StudyPlace { tid in
+                tab = .threads
+                path = [tid]
+            }
+        }
+        case .threads: EmptyView()
+        }
     }
 }
 
@@ -407,7 +556,7 @@ extension MainView {
         case .notes: !notesPath.isEmpty
         // A thread opened from a result: without this the pill stayed under its composer.
         case .search: !searchPath.isEmpty
-        case .settings: false
+        case .settings, .bots, .study: false
         }
     }
 
@@ -422,6 +571,7 @@ extension MainView {
 }
 
 /// Shows the accessory on the Threads list only (iOS 26.1+); on 26.0 it stays on everywhere.
+/// Compact width only: regular width (an iPad) has no tab bar, and the sidebar's compose button.
 struct NewThreadAccessoryModifier<Accessory: View>: ViewModifier {
     var enabled: Bool
     @ViewBuilder var accessory: () -> Accessory

@@ -91,7 +91,7 @@ pub fn do_not_track(value: Option<&str>) -> bool {
 }
 
 /// An environment variable set to anything but empty, `0` or `false`.
-fn yes(value: Option<&str>) -> bool {
+pub(crate) fn yes(value: Option<&str>) -> bool {
     value.is_some_and(|v| {
         let v = v.trim();
         !v.is_empty() && v != "0" && !v.eq_ignore_ascii_case("false")

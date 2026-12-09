@@ -18,13 +18,21 @@ nonisolated struct SharingRecipient: Equatable, Sendable {
     var company: String? = nil
     /// A model server on the computer itself (Ollama, LM Studio, llama.cpp).
     var local = false
+    /// Sent by this phone itself, straight to the provider (`PhoneHost`), with no computer between.
+    var direct = false
+    /// Apple's model on this phone: nothing leaves it.
+    var onDevice = false
 
     /// What a yes is kept under: one per company, one for the computer's own model servers, and
     /// one for every agent the phone can't place (they all get the same general words).
     var id: String {
         if local { return Self.localID }
-        return company.map { $0.lowercased() } ?? Self.otherID
+        let base = company.map { $0.lowercased() } ?? Self.otherID
+        // A yes to a computer's agent isn't one to this phone's own calls, nor the other way round.
+        return direct ? Self.directPrefix + base : base
     }
+
+    static let directPrefix = "phone:"
 
     static let localID = "local"
     static let otherID = "other"
@@ -55,9 +63,18 @@ nonisolated struct SharingRecipient: Equatable, Sendable {
 
     static func of(_ agent: AgentRef?) -> SharingRecipient { of(key: agent?.key, name: agent?.name) }
 
+    /// The recipient for an agent this phone runs itself (`PhoneAgents`).
+    static func onPhone(key: String?, name: String?) -> SharingRecipient {
+        if key == PhoneAgents.onDevice { return SharingRecipient(agent: name, onDevice: true) }
+        var r = of(key: key, name: name)
+        r.direct = true
+        return r
+    }
+
     /// How a kept yes names it in Settings.
     static func label(id: String) -> String {
-        switch id {
+        if id.hasPrefix(directPrefix) { return "\(label(id: String(id.dropFirst(directPrefix.count)))) from this \(ThisDevice.noun)" }
+        return switch id {
         case localID: "models on your computer"
         case otherID: "other agents"
         case "openai": "OpenAI"
@@ -110,7 +127,7 @@ nonisolated struct SharingConsent: Codable, Equatable, Sendable {
     }
 
     /// What a request hears back when the user said "Not now".
-    static let notSent = "Not sent. Nothing left this iPhone."
+    static let notSent = "Not sent. Nothing left this \(ThisDevice.noun)."
     /// The policy the sheet and Settings link to.
     static let policy = URL(string: "https://trekdesktop.com/privacy/")!
 }
@@ -131,6 +148,16 @@ nonisolated struct SharingWords: Equatable, Sendable {
     init(_ recipient: SharingRecipient, machine: String, dictationOnDevice: Bool = true) {
         let agent = recipient.agent
         title = agent.map { "Send to \($0)?" } ?? "Send to your agent?"
+        if recipient.direct {
+            let company = recipient.company ?? "the service you set up"
+            title = "Send to \(company)?"
+            computer = "What you type, dictate or attach in this thread goes from this \(ThisDevice.noun) straight to \(company), a cloud AI service, with your own API key."
+            self.agent = "\(company) answers it under that key's account and its own privacy terms."
+            trek = "Trek has no servers in between and keeps no copy on servers of its own. Your key stays in this \(ThisDevice.noun)'s Keychain."
+            dictation = dictationOnDevice ? nil
+                : "Dictation in your language isn't done on this \(ThisDevice.noun): Apple turns your speech into text."
+            return
+        }
         computer = "What you type, dictate or attach here goes to \(machine), your paired computer."
         let who = agent ?? "the agent you chose there"
         if recipient.local {
@@ -142,7 +169,7 @@ nonisolated struct SharingWords: Equatable, Sendable {
         }
         trek = "Trek has no servers in between and keeps no copy on servers of its own."
         dictation = dictationOnDevice ? nil
-            : "Dictation in your language isn't done on this iPhone: Apple turns your speech into text."
+            : "Dictation in your language isn't done on this \(ThisDevice.noun): Apple turns your speech into text."
     }
 
     /// Whether this iPhone turns speech into text itself for the user's language. When it can't,
@@ -177,7 +204,7 @@ extension ClientMessage {
         switch self {
         case .send(let tid, _, _, _, _), .sendConsult(let tid, _, _, _, _, _):
             return .thread(tid)
-        case .newThread(let pid, let agent, _, _, _, _, _, _, _, _):
+        case .newThread(let pid, let agent, _, _, _, _, _, _, _, _, _):
             return .agent(key: agent, project: pid)
         case .sideChat(let tid, let text, let images):
             return text != nil || !images.isEmpty ? .thread(tid) : nil
@@ -187,6 +214,9 @@ extension ClientMessage {
             case .questions: return .thread(tid)
             case .plan(_, let feedback): return (feedback ?? "").isEmpty ? nil : .thread(tid)
             }
+        case .turnAction(let tid, _, .retry, _, _):
+            // Asked again: the conversation goes to the agent once more.
+            return .thread(tid)
         case .queueAction(let tid, _, _, _, let edit):
             return edit != nil ? .thread(tid) : nil
         case .subAgentAction(let tid, _, _, let text):
@@ -200,7 +230,9 @@ extension ClientMessage {
 extension AppModel {
     /// Who gets what's sent to `tid` (qualified).
     func sharingRecipient(thread tid: String) -> SharingRecipient {
-        SharingRecipient.of(thread(tid)?.agent)
+        let agent = thread(tid)?.agent
+        if link(for: tid)?.isPhone == true { return .onPhone(key: agent?.key, name: agent?.name) }
+        return SharingRecipient.of(agent)
     }
 
     /// Who gets what's sent with `message`, or nil when it carries nothing of the user's.
@@ -209,7 +241,9 @@ extension AppModel {
         case .thread(let tid)?:
             return sharingRecipient(thread: tid)
         case .agent(let key, _)?:
-            return SharingRecipient.of(key: key, name: link?.agents.first { $0.key == key }?.name)
+            let name = link?.agents.first { $0.key == key }?.name
+            if link?.isPhone == true { return .onPhone(key: key, name: name) }
+            return SharingRecipient.of(key: key, name: name)
         case nil:
             return nil
         }
@@ -221,7 +255,7 @@ extension AppModel {
 
     /// Whether something for `recipient` may go to `link` without asking (again).
     func sharingAllowed(_ recipient: SharingRecipient, on link: HostLink?) -> Bool {
-        Self.staysOnPhone(link) || sharingConsent?.covers(recipient) == true
+        Self.staysOnPhone(link) || recipient.onDevice || sharingConsent?.covers(recipient) == true
     }
 
     /// True when what's about to be sent may go. Otherwise the sheet asks, and nothing has gone:

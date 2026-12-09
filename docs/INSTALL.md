@@ -11,7 +11,8 @@ itself from **Settings › Updates** whichever way it came (apt updates the `.de
 | macOS | `brew install --cask dokyit/trek/trek` |
 | Windows | `irm https://trekdesktop.com/install.ps1 \| iex` |
 | Windows | `winget install dokyit.Trek` (once microsoft/winget-pkgs lists it, below) |
-| macOS, Linux, Windows | `npx trek-desktop` (once it's on npm, below) |
+| Chromebook (Linux turned on) | `curl -fsSL https://trekdesktop.com/install.sh \| sh -s -- --deb` |
+| macOS, Linux, Windows | `npx trek-desktop` |
 
 Each release also carries `SHA256SUMS`, the SHA-256 of every file on it, for checking a download by
 hand: `shasum -a 256 -c --ignore-missing SHA256SUMS` on a Mac, `sha256sum -c --ignore-missing
@@ -37,7 +38,9 @@ digest GitHub keeps of each download) and installs it:
   (`~/.local/share/applications/dev.trek.Trek.desktop`) and its icon. Trek needs GTK 3, WebKitGTK 4.1
   and git (`sudo apt install libgtk-3-0 libwebkit2gtk-4.1-0 git` on Ubuntu).
 - **Linux with `--deb`**: the `.deb` through `apt-get` (with `sudo` unless run as root), which brings
-  what Trek needs; apt updates it with the rest of the system.
+  what Trek needs; apt updates it with the rest of the system. On a Chromebook, turn on Linux first
+  (**Settings › About ChromeOS › Developers**): its container is Debian, so `--deb` is the one to use,
+  run in its terminal.
 
 It never uses `sudo` unless `--deb` asks for it. Options go after `sh -s --`:
 

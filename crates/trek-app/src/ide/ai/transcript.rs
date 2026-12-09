@@ -680,7 +680,7 @@ impl AiTranscript {
                                 continue;
                             };
                             running |= *status == ToolStatus::Running;
-                            if matches!(status, ToolStatus::Failed | ToolStatus::Denied) {
+                            if status.fell_short() {
                                 continue;
                             }
                             let paths: Vec<&str> = detail
@@ -2034,19 +2034,13 @@ impl Render for AiTranscript {
                                                 .font_family(theme.mono_font_family.clone())
                                                 .child(text),
                                         )
-                                        .when(
-                                            matches!(
-                                                status,
-                                                ToolStatus::Failed | ToolStatus::Denied
-                                            ),
-                                            |el| {
-                                                el.child(
-                                                    Icon::new(IconName::CircleX)
-                                                        .size(px(11.))
-                                                        .text_color(palette::red(cx)),
-                                                )
-                                            },
-                                        )
+                                        .when(status.fell_short(), |el| {
+                                            el.child(
+                                                Icon::new(IconName::CircleX)
+                                                    .size(px(11.))
+                                                    .text_color(palette::red(cx)),
+                                            )
+                                        })
                                 })),
                         )
                     })
@@ -2099,10 +2093,12 @@ impl Render for AiTranscript {
                             .size(px(11.))
                             .text_color(palette::emerald(cx))
                             .into_any_element(),
-                        ToolStatus::Failed | ToolStatus::Denied => Icon::new(IconName::CircleX)
-                            .size(px(11.))
-                            .text_color(palette::red(cx))
-                            .into_any_element(),
+                        ToolStatus::Failed | ToolStatus::Denied | ToolStatus::Interrupted => {
+                            Icon::new(IconName::CircleX)
+                                .size(px(11.))
+                                .text_color(palette::red(cx))
+                                .into_any_element()
+                        }
                     };
                     let ws = self.workspace.clone();
                     let running = status == ToolStatus::Running;

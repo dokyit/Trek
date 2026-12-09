@@ -14,6 +14,8 @@ Attachments: the composer's + (and the new-thread sheet's paperclip) offers **Ph
 
 What the phone does beside the thread itself: a Live Activity (Lock Screen and Dynamic Island) with the thread at work and what waits, and Allow and Deny for an approval that doesn't look destructive (`ask` on the row; no push, so past its stale date it says when it last heard); the Mac's "Interrupted" bar over the composer with Resume and Dismiss (`cut_short` on the row, feature `resume_interrupted`); and comments on a diff's lines, sent to the agent as one follow-up.
 
+By voice, in Shortcuts, Spotlight and on the Action button (App Intents, `ios/Trek/Intents/`): **What Needs Me**, **Is My Agent Done**, **Allow Waiting Request** (says the request back and asks before allowing), **Deny Waiting Request** and **Start a Thread** (a project, then the task; the machine's default agent and model). Each asks a locked phone to unlock first and is also a Shortcuts action. They wake the paired machines and wait at most 10 s; a machine that didn't answer is named in what's said. Check them in the Simulator's Shortcuts app (Library › Trek) with the phone app in demo mode, and with no demo and no pairing (This iPhone alone: Start a Thread goes to This iPhone).
+
 ## Reach it with the CLI
 
 ```sh
@@ -29,6 +31,10 @@ cat "$(./.agents/skills/verify-trek/scripts/trek-dev status | jq -r .runtime_dir
 ```
 
 The server listens on the local network at that port under the name "Trek test (isolated)", with an id of its own, so the iPhone lists it as one more machine beside the owner's Trek and neither pairing touches the other. On the phone: Settings › Add a machine… › Enter address and code (the address, the code and the short fingerprint from the file). Its threads are the run's mock ones, so sending, approvals, background commands and sub-agents can be tried end to end from a real phone without touching a real thread. Unpair it on the phone afterwards (Settings › that machine › Unpair).
+
+### Notifications through iCloud
+
+Phone notifications go first through the user's own iCloud (`crates/trek-app/src/icloud.rs`, `ios/TrekCloud/CloudNotes.swift`), with ntfy beside them until the phone has acknowledged three. Only a build signed with Trek's Developer ID and its Mac profile can use iCloud; the isolated shots binary isn't, so `control icloud status unavailable` passes there and Settings › Phone & Machines shows no "Through iCloud" card. To see it working, wrap the shots binary in a bundle with bundle id `dev.trek.Trek`, sign it with `script/lib/sign.sh` and the Developer ID identity (`TREK_SIGN_IDENTITY`, the certificate in a keychain of its own, as `release.yml` does), and start it with the same environment `start` uses (throwaway `TREK_DATA_DIR` with `[mobile] push = true`, `TREK_SHOT_DIR`, `TREK_MOCK_AGENT=1`). Then `icloud status no-phone|ready` (signed in; whether Trek on iPhone on the same Apple Account has subscribed), `icloud send` (a note saved to the user's private database, its name kept in `mobile/icloud.json` until the phone acks it) and `icloud tidy` (settles acked or lapsed notes). `icloud whoami` logs (in `trek.log`, `icloud whoami: …`) this Mac's iCloud user record, the phone's "here" record (`phone`, a `TrekAck` the phone writes when it turns iCloud notifications on, saying its model, iOS and user) and whether the phone's subscription exists (the Mac sees it; either one makes the status `Ready`). On the phone, holding down Settings › Through iCloud shows its own user record, subscription, push registration and the last note and ack it can see: the two user records must match. Delivery itself needs a TestFlight build on a phone on that Apple Account (`ios/docs/APP_STORE.md`, "iCloud").
 
 ## Code
 

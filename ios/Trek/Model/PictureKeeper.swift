@@ -45,7 +45,7 @@ nonisolated enum PictureSave: Equatable, Sendable {
         switch self {
         case .saved: "Saved to Photos"
         case .refused: "Saving a picture needs Photos turned on for Trek in Settings. Trek only adds pictures there; it never looks at your library."
-        case .restricted: "This iPhone doesn't let apps add to Photos (Screen Time, or a profile from work or school)."
+        case .restricted: "This \(ThisDevice.noun) doesn't let apps add to Photos (Screen Time, or a profile from work or school)."
         case .failed(let why): why.isEmpty ? "Photos couldn't keep that picture." : "Photos couldn't keep that picture: \(why)"
         }
     }

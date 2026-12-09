@@ -155,7 +155,7 @@ struct ConnectionStateTests {
 
     // MARK: Leaving the demo
 
-    /// Settings › Pair with a Mac in the demo: the next launch opens on pairing, not back in the
+    /// Settings › Pair with a Mac in the demo: the next launch opens on this phone, not back in the
     /// demo (it left `demoMode` set, and a relaunch before pairing dropped the user back in).
     @Test func pairWithAMacLeavesTheDemoForGood() throws {
         let defaults = UserDefaults.standard
@@ -174,7 +174,9 @@ struct ConnectionStateTests {
         model.startDemo()
         model.leave(try #require(model.link(id: PairedMac.demo.hostId)))
         #expect(!defaults.bool(forKey: "demoMode"))
-        #expect(model.mode == .unpaired)
+        // What's left is this phone itself, not the first-run pairing screen.
+        #expect(model.mode == .live)
+        #expect(model.links.count == 1 && model.links.first?.isPhone == true)
     }
 
     // MARK: Waiting on a machine
@@ -225,5 +227,33 @@ struct ConnectionStateTests {
         model.handle(.notes(re: try #require(backend.sent.last?.id), []), from: link)
         #expect(link.notesLoaded && !link.notesFailed)
         #expect(link.notes.isEmpty)
+    }
+
+    /// An editor that closed with changes leaves them where a new editor of the note finds them
+    /// (an iPad window changing layout makes one) until a save of them is in; and a deleted note
+    /// is never saved again, nor kept.
+    @Test func whatAClosedEditorLeftIsKeptUntilSavedAndNotAfterADelete() throws {
+        let backend = RecordingBackend()
+        let link = HostLink(paired: .demo, backend: backend)
+        link.connection = .connected
+        let model = AppModel()
+        model.links = [link]
+        link.openNotes["n1"] = Note(id: "n1", title: "Plan", body: "Plan", modified: 1)
+
+        model.saveNoteLeft("n1", body: "Plan\n\n- more", on: link)
+        #expect(link.notesLeft["n1"] == "Plan\n\n- more")
+        let save = try #require(backend.sent.last)
+        guard case .saveNote(let id, let body, _) = save.message else { Issue.record("no save sent"); return }
+        #expect(id == "n1" && body == "Plan\n\n- more")
+        model.handle(.note(re: save.id, Note(id: "n1", title: "Plan", body: body, modified: 2)), from: link)
+        #expect(link.notesLeft["n1"] == nil)
+
+        model.saveNoteLeft("n1", body: "changed again", on: link)
+        model.deleteNote("n1", on: link)
+        #expect(link.notesLeft["n1"] == nil && link.notesDeleted.contains("n1"))
+        let sends = backend.sent.count
+        model.saveNoteLeft("n1", body: "after the delete", on: link)
+        #expect(backend.sent.count == sends)
+        #expect(link.notesLeft["n1"] == nil)
     }
 }

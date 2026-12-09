@@ -1,0 +1,37 @@
+DEFINE SCHEMA
+
+    // Notes from a Mac to Trek on iPhone through the user's own iCloud: private database, zone
+    // TrekNotes (crates/trek-app/src/icloud.rs, ios/TrekCloud/CloudNotes.swift). Deployed to
+    // Production on 2026-12-07 (ios/docs/APP_STORE.md, "iCloud").
+
+    RECORD TYPE TrekNote (
+        "___createTime" TIMESTAMP,
+        "___createdBy"  REFERENCE,
+        "___etag"       STRING,
+        "___modTime"    TIMESTAMP,
+        "___modifiedBy" REFERENCE,
+        "___recordID"   REFERENCE QUERYABLE,
+        kind            STRING,
+        summary         STRING,
+        thread          STRING,
+        host            STRING,
+        collapse        STRING,
+        heading         ENCRYPTED STRING,
+        body            ENCRYPTED STRING,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );
+
+    RECORD TYPE TrekAck (
+        "___createTime" TIMESTAMP,
+        "___createdBy"  REFERENCE,
+        "___etag"       STRING,
+        "___modTime"    TIMESTAMP,
+        "___modifiedBy" REFERENCE,
+        "___recordID"   REFERENCE,
+        note            STRING,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );

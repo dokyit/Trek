@@ -243,7 +243,7 @@ impl Sidebar {
             ghosts: vec![],
             last_rows: HashMap::new(),
             was_searching: false,
-            study_dir: trek_core::study::dir(),
+            study_dir: trek_core::study::root(),
             _subscriptions: subscriptions,
         };
         this.sync_clock(cx);
@@ -527,7 +527,10 @@ impl Sidebar {
             this.workspace
                 .update(cx, |ws, cx| ws.navigate(Route::Notes, cx))
         }));
-        let at_study = self.workspace.read(cx).route == Route::Study;
+        let at_study = matches!(
+            self.workspace.read(cx).route,
+            Route::Study | Route::StudyPage(_)
+        );
         let study = ui::nav_row(
             "open-study",
             Icon::new(crate::assets::Lucide::GraduationCap),
@@ -962,6 +965,7 @@ impl Sidebar {
             Why::SubAgent => ("sub-needs", palette::needs_you_text(cx), Mark::NeedsYou),
             Why::Finished => ("finished", palette::emerald(cx), Mark::Unread),
             Why::CutShort => ("cut-short", palette::needs_you_text(cx), Mark::NeedsYou),
+            Why::Offline => ("offline", palette::caution(cx), Mark::None),
             _ => ("needs", palette::needs_you_text(cx), Mark::NeedsYou),
         };
         (
@@ -1387,6 +1391,12 @@ impl Sidebar {
                     working,
                 )
             }
+            // Waiting for the connection, not at a limit (`workspace::recover`).
+            _ if paused && t.paused.as_ref().is_some_and(|p| p.offline) => look::trailing(
+                Some(format!("live-line-offline-{}", t.id)),
+                trek_core::recover::OFFLINE_TITLE,
+                palette::caution(cx),
+            ),
             _ if paused => look::trailing(
                 Some(format!("live-line-paused-{}", t.id)),
                 "Paused",

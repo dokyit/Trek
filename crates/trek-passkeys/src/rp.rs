@@ -138,6 +138,22 @@ fn public_suffix(host: &str) -> &str {
         .unwrap_or(host)
 }
 
+/// Whether `host` (a domain) is a site of its own rather than a public suffix: `example.com`,
+/// `login.example.com`, not `com`, `co.uk` or `github.io`.
+pub(crate) fn registrable(host: &str) -> bool {
+    is_domain(host) && host != public_suffix(host) && site(host).is_some()
+}
+
+/// The site `host` belongs to, its registrable domain ("eTLD+1" by the Public Suffix List):
+/// `example.com` for `login.example.com`, `example.co.uk` for `www.example.co.uk`. `None` for an
+/// IP address, a public suffix itself, or a name the list can't place.
+pub fn site(host: &str) -> Option<&str> {
+    if !is_domain(host) {
+        return None;
+    }
+    psl::domain_str(host).filter(|d| *d != public_suffix(host))
+}
+
 /// The relying party id a page at `origin` may use: the one it named (`claimed`), or its own
 /// host when it named none. `Err`: the page may not use it, and why (a `SecurityError`).
 pub fn relying_party(origin: &Origin, claimed: Option<&str>) -> Result<String, &'static str> {
@@ -391,5 +407,18 @@ mod tests {
         }
         let long = format!("{}.com", "a".repeat(64));
         assert!(relying_party(&Origin::new("https", &long, 0), None).is_err());
+    }
+
+    #[test]
+    fn a_hosts_site_is_its_registrable_domain() {
+        assert_eq!(site("login.example.com"), Some("example.com"));
+        assert_eq!(site("example.com"), Some("example.com"));
+        assert_eq!(site("www.example.co.uk"), Some("example.co.uk"));
+        assert_eq!(site("alice.github.io"), Some("alice.github.io"));
+        for none in ["com", "co.uk", "github.io", "192.168.1.1", "", "localhost"] {
+            assert_eq!(site(none), None, "{none}");
+        }
+        assert!(registrable("example.com") && registrable("a.example.com"));
+        assert!(!registrable("co.uk") && !registrable("github.io") && !registrable("10.0.0.1"));
     }
 }

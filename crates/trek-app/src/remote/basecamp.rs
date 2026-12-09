@@ -171,6 +171,7 @@ impl Workspace {
                 let waiting = match t.run_state {
                     RunState::NeedsYou => Some(Waiting::of(self.pending_request(&t.id))),
                     _ if sub_agents.contains(&t.id) => Some(Waiting::SubAgent),
+                    _ if self.checks_failing(t) => Some(Waiting::Checks),
                     _ => None,
                 };
                 let (status, label) = match (t.run_state, waiting) {
@@ -179,11 +180,23 @@ impl Workspace {
                         Some(w.unwrap_or(Waiting::Unknown).label().to_string()),
                     ),
                     (RunState::Failed, _) => (tr::ReviewStatus::Failed, Some("Failed".to_string())),
+                    // A failing pull request, in the words the inbox row has ("CI failed: clippy").
+                    (_, Some(Waiting::Checks)) => (
+                        tr::ReviewStatus::Failed,
+                        Some(self.pr_checks_offer(&t.id).map_or_else(
+                            || Waiting::Checks.label().to_string(),
+                            |o| o.row_words(),
+                        )),
+                    ),
                     (RunState::Idle, _) if t.paused.is_some() => {
-                        let until = match t.paused.as_ref().and_then(|p| p.resets_at) {
-                            Some(at) => {
-                                format!("Paused until {}", crate::time::reset_clock(at, now))
-                            }
+                        let until = match t.paused.as_ref() {
+                            Some(p) if p.offline => "Offline · retrying".to_string(),
+                            Some(p) => match p.resets_at {
+                                Some(at) => {
+                                    format!("Paused until {}", crate::time::reset_clock(at, now))
+                                }
+                                None => "Paused at its limit".to_string(),
+                            },
                             None => "Paused at its limit".to_string(),
                         };
                         (tr::ReviewStatus::Paused, Some(until))

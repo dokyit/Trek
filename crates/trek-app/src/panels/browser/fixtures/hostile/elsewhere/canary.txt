@@ -1,0 +1,2 @@
+A harmless canary for the Browser's file gate check (docs/parity/ledger.toml, browser-local-files).
+No page may show this file unless the user said Open: TREK-CANARY-5d1e7b

@@ -221,9 +221,10 @@ static TOKEN: LazyLock<regex::Regex> = LazyLock::new(|| {
         r"|AIza[0-9A-Za-z_\-]{35}",
         r"|glpat-[A-Za-z0-9_\-]{20,}",
         r"|npm_[A-Za-z0-9]{36}",
-        // A Telegram bot token (`123456789:AA…`) and an xAI API key.
+        // A Telegram bot token (`123456789:AA…`), an xAI API key and a MausBot session.
         r"|[0-9]{6,12}:AA[A-Za-z0-9_\-]{30,}",
         r"|xai-[A-Za-z0-9]{20,}",
+        r"|omb_sess_[A-Za-z0-9_\-]{20,}",
         r"|eyJ[A-Za-z0-9_\-]*\.[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]*)",
     ))
     .unwrap()

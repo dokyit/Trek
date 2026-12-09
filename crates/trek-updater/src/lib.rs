@@ -527,8 +527,9 @@ impl Updater {
         if releases.is_empty() {
             return None;
         }
-        // Nightlies have no tag of their own to compare against.
-        let tagged = !offer.version.pre.starts_with("nightly") && current.pre.is_empty();
+        // Nightlies have no tag of their own to compare against; releases and betas do.
+        let tagged = |v: &semver::Version| !v.pre.starts_with("nightly");
+        let tagged = tagged(&offer.version) && tagged(&current);
         let compare = repo
             .filter(|_| tagged)
             .map(|r| changelog::compare_url(r, &current, &offer.version));
@@ -1659,7 +1660,7 @@ mod tests {
                 )
                 .as_str()
             )
-            .filter(|_| current.pre.is_empty())
+            .filter(|_| !current.pre.starts_with("nightly"))
         );
         assert_eq!(
             u.installed_release().map(|r| r.version.clone()),

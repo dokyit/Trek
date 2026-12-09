@@ -4,13 +4,30 @@
 //! notes about the learner (`learner.md`). Trek reads the maps back for the Study screen and keeps
 //! which threads are study sessions (`sessions.json`).
 
+pub mod books;
+pub mod graph;
+pub mod learners;
+pub mod notebook;
+
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
-/// Where the learner's study folder is: `~/Trek/Study`, next to the chats (easy to find, and no
-/// space in the path for an agent's shell commands to trip on). Under the data folder when that's
-/// been moved (tests, `TREK_DATA_DIR`), so a trial run leaves nothing in the home folder.
+pub mod plan;
+pub mod progress;
+pub mod review;
+pub mod tasks;
+
+/// The study folder of whoever is studying now (`learners::active`): the root for the first
+/// learner, `learners/<slug>/` inside it for the others.
 pub fn dir() -> PathBuf {
+    learners::active(&root()).dir
+}
+
+/// The first learner's study folder, which holds the others': `~/Trek/Study`, next to the chats
+/// (easy to find, and no space in the path for an agent's shell commands to trip on). Under the
+/// data folder when that's been moved (tests, `TREK_DATA_DIR`), so a trial run leaves nothing in
+/// the home folder.
+pub fn root() -> PathBuf {
     let moved = crate::paths::isolated()
         || std::env::var_os("TREK_DATA_DIR").is_some_and(|d| !d.is_empty());
     if moved {
@@ -40,15 +57,44 @@ The tutor adds to this as it learns about you; edit it freely. -->\n";
 /// project, and the maps keep their history. Trek's own record of sessions stays out of it, and
 /// what Trek starts the folder with is committed, so a session's changes are only the session's.
 pub fn ensure(dir: &Path) -> std::io::Result<()> {
+    // Another learner's folder sits in the first learner's, whose repository must leave it out.
+    let root = root();
+    if dir != root && dir.starts_with(&root) {
+        ensure(&root)?;
+    }
     std::fs::create_dir_all(map_dir(dir))?;
     std::fs::create_dir_all(sources_dir(dir))?;
     let learner = dir.join("learner.md");
     if !learner.exists() {
         std::fs::write(&learner, LEARNER)?;
     }
+    // Trek's own files stay out of the learner's history; a folder made by an older Trek gets
+    // the lines it's missing.
     let ignore = dir.join(".gitignore");
-    if !ignore.exists() {
-        std::fs::write(&ignore, "sessions.json\n*.tmp\n")?;
+    let had = std::fs::read_to_string(&ignore).unwrap_or_default();
+    let mut want: Vec<&str> = vec!["sessions.json", "*.tmp", "books/*/progress.json"];
+    want.extend(review::IGNORED);
+    if dir == root {
+        want.extend(learners::IGNORED);
+    }
+    let missing: Vec<&str> = want
+        .into_iter()
+        .filter(|w| !had.lines().any(|l| l.trim() == *w))
+        .collect();
+    if !missing.is_empty() {
+        let mut text = had.clone();
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
+        }
+        for w in missing {
+            text.push_str(w);
+            text.push('\n');
+        }
+        std::fs::write(&ignore, text)?;
+        // Not a change of the next session's.
+        if !had.is_empty() && dir.join(".git").exists() {
+            commit(dir, &[".gitignore"], "Keep Trek's own files out");
+        }
     }
     if !dir.join(".git").exists() && git(dir, &["init", "-q"]) {
         commit(dir, &["learner.md", ".gitignore"], "Start the study folder");
@@ -91,6 +137,10 @@ fn commit(dir: &Path, paths: &[&str], message: &str) {
         );
 }
 
+/// How an aside's first message starts: a side question asked beside a study session, in a side
+/// chat, that mustn't give away the question the session is waiting on (the guide's "Asides").
+pub const ASIDE_HEAD: &str = "Aside, beside a study session (answer this side question briefly; don't solve or hint at the question the session is waiting on): ";
+
 /// What a session is for.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -100,14 +150,328 @@ pub enum Kind {
     Learn,
     /// Problems that adapt: making it usable.
     Practice,
+    /// A set of questions, keyed and graded, on a topic or like a past paper.
+    Quiz,
+    /// A problem of the learner's, worked through in checked steps.
+    Solve,
+    /// A cited report on a question, or research ideas.
+    Research,
+    /// The learner's document read with the tutor beside it.
+    Read,
+    /// A book of chapters to work through, written into the study folder.
+    Book,
+    /// A narrated video (or audio) lesson.
+    Lesson,
 }
 
 impl Kind {
+    /// Every kind, in the order the Study screen offers them.
+    pub const ALL: [Kind; 8] = [
+        Kind::Learn,
+        Kind::Practice,
+        Kind::Quiz,
+        Kind::Solve,
+        Kind::Research,
+        Kind::Read,
+        Kind::Book,
+        Kind::Lesson,
+    ];
+
     pub fn label(self) -> &'static str {
         match self {
             Kind::Learn => "Learn",
             Kind::Practice => "Practice",
+            Kind::Quiz => "Quiz",
+            Kind::Solve => "Solve",
+            Kind::Research => "Research",
+            Kind::Read => "Read",
+            Kind::Book => "Book",
+            Kind::Lesson => "Lesson",
         }
+    }
+
+    /// The kind's name in a session's first message and in `sessions.json`: "learn".
+    pub fn key(self) -> &'static str {
+        match self {
+            Kind::Learn => "learn",
+            Kind::Practice => "practice",
+            Kind::Quiz => "quiz",
+            Kind::Solve => "solve",
+            Kind::Research => "research",
+            Kind::Read => "read",
+            Kind::Book => "book",
+            Kind::Lesson => "lesson",
+        }
+    }
+
+    /// The kind named `key` (`Kind::key`).
+    pub fn from_key(key: &str) -> Option<Kind> {
+        Kind::ALL.into_iter().find(|k| k.key() == key)
+    }
+
+    /// What it does, in a line: the kind's tooltip.
+    pub fn blurb(self) -> &'static str {
+        match self {
+            Kind::Learn => "Finds what you already know and teaches the rest step by step",
+            Kind::Practice => "Problems that adapt to your working, with hints when you're stuck",
+            Kind::Quiz => "A set of questions on a topic, or like a past paper you attach",
+            Kind::Solve => "Work through a problem with checked steps and sources",
+            Kind::Research => "A cited report or new ideas on a question",
+            Kind::Read => "Read your document with the tutor beside it, cited by page",
+            Kind::Book => "A book of chapters with quizzes and demos to work through",
+            Kind::Lesson => "A narrated video or audio lesson",
+        }
+    }
+
+    /// What the Study composer asks for before a session of this kind starts.
+    pub fn placeholder(self) -> &'static str {
+        match self {
+            Kind::Learn => "What do you want to learn? It starts from what you already know",
+            Kind::Practice => "What do you want to practise? Problems adapt to your working",
+            Kind::Quiz => "What should the quiz cover? Attach a past paper to match its style",
+            Kind::Solve => "What problem do you want to work through? Paste it or attach a photo",
+            Kind::Research => "What question should the research answer?",
+            Kind::Read => "Attach a document, then say what you want from it",
+            Kind::Book => "What should the book teach, and who is it for?",
+            Kind::Lesson => "What should the lesson explain?",
+        }
+    }
+
+    /// The first message's line for what the learner asked: (on its own, carrying on with a map).
+    /// The second is followed by the map's path, a colon and the ask.
+    fn ask_heads(self) -> (&'static str, &'static str) {
+        match self {
+            Kind::Learn => ("What I want to learn: ", "Continue the topic in "),
+            Kind::Practice => ("What I want to practise: ", "Practise the claims in "),
+            Kind::Quiz => (
+                "What I want to be quizzed on: ",
+                "Quiz me on the claims in ",
+            ),
+            Kind::Solve => (
+                "The problem I want to solve: ",
+                "Solve it with the claims in ",
+            ),
+            Kind::Research => ("What I want researched: ", "Research it from the map in "),
+            Kind::Read => ("What I want from my reading: ", "Read it with the map in "),
+            Kind::Book => ("The book I want: ", "Write a book from the map in "),
+            Kind::Lesson => ("The lesson I want: ", "Make a lesson from the map in "),
+        }
+    }
+}
+
+/// How hard a quiz's questions are.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Difficulty {
+    /// The tutor picks per question.
+    #[default]
+    Auto,
+    Easy,
+    Medium,
+    Hard,
+}
+
+impl Difficulty {
+    fn word(self) -> &'static str {
+        match self {
+            Difficulty::Auto => "auto",
+            Difficulty::Easy => "easy",
+            Difficulty::Medium => "medium",
+            Difficulty::Hard => "hard",
+        }
+    }
+}
+
+/// A quiz's set-up.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct QuizOptions {
+    /// How many questions.
+    pub count: u8,
+    pub difficulty: Difficulty,
+    /// The question types to mix (`choice`, `truefalse`, `fill`, `short`, `code`, `written`);
+    /// none: the tutor mixes them.
+    pub types: Vec<String>,
+    /// Questions like the past paper attached, in its style and marks.
+    pub mimic: bool,
+}
+
+/// Questions in a quiz unless the learner asks for another number.
+const QUIZ_COUNT: u8 = 10;
+
+impl Default for QuizOptions {
+    fn default() -> Self {
+        QuizOptions {
+            count: QUIZ_COUNT,
+            difficulty: Difficulty::Auto,
+            types: vec![],
+            mimic: false,
+        }
+    }
+}
+
+/// Research's set-up.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ResearchOptions {
+    /// New research ideas rather than a report.
+    pub ideas: bool,
+    /// Deeper: more sub-topics, more sources.
+    pub deep: bool,
+}
+
+/// Learn's set-up.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LearnOptions {
+    /// An interactive page for each idea, as well as the conversation.
+    pub pages: bool,
+}
+
+/// A lesson's set-up.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LessonOptions {
+    /// A two-voice podcast instead of a video.
+    pub audio: bool,
+}
+
+/// A book's set-up.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BookOptions {
+    /// How many chapters; 0: the tutor proposes.
+    pub chapters: u8,
+}
+
+/// What the learner set for a session besides its topic, by kind. Only the kind's own fields
+/// count (`Options::line`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Options {
+    pub quiz: QuizOptions,
+    pub research: ResearchOptions,
+    pub learn: LearnOptions,
+    pub lesson: LessonOptions,
+    pub book: BookOptions,
+}
+
+/// A question type as the options line names it.
+const TYPE_WORDS: &[(&str, &str)] = &[
+    ("choice", "choice"),
+    ("truefalse", "true or false"),
+    ("fill", "fill in the blank"),
+    ("short", "short answer"),
+    ("code", "code"),
+    ("written", "written"),
+];
+
+const OPTIONS_HEAD: &str = "Options: ";
+
+impl Options {
+    /// The options for `kind` as the first message says them, only what differs from the
+    /// defaults: "Options: 10 questions · medium · choice, short answer · like the attached paper".
+    /// `None` when it's all as usual.
+    pub fn line(&self, kind: Kind) -> Option<String> {
+        let mut parts: Vec<String> = vec![];
+        match kind {
+            Kind::Quiz => {
+                let q = &self.quiz;
+                if *q == QuizOptions::default() {
+                    return None;
+                }
+                parts.push(format!(
+                    "{} question{}",
+                    q.count,
+                    if q.count == 1 { "" } else { "s" }
+                ));
+                if q.difficulty != Difficulty::Auto {
+                    parts.push(q.difficulty.word().into());
+                }
+                let types: Vec<&str> = q
+                    .types
+                    .iter()
+                    .filter_map(|t| TYPE_WORDS.iter().find(|(k, _)| k == t).map(|(_, w)| *w))
+                    .collect();
+                if !types.is_empty() {
+                    parts.push(types.join(", "));
+                }
+                if q.mimic {
+                    parts.push("like the attached paper".into());
+                }
+            }
+            Kind::Research => {
+                if self.research.ideas {
+                    parts.push("research ideas, not a report".into());
+                }
+                if self.research.deep {
+                    parts.push("deep".into());
+                }
+            }
+            Kind::Learn => {
+                if self.learn.pages {
+                    parts.push("a page for each idea".into());
+                }
+            }
+            Kind::Lesson => {
+                if self.lesson.audio {
+                    parts.push("a podcast, not a video".into());
+                }
+            }
+            Kind::Book => {
+                if self.book.chapters > 0 {
+                    let n = self.book.chapters;
+                    parts.push(format!("{n} chapter{}", if n == 1 { "" } else { "s" }));
+                }
+            }
+            Kind::Practice | Kind::Solve | Kind::Read => {}
+        }
+        (!parts.is_empty()).then(|| format!("{OPTIONS_HEAD}{}", parts.join(" · ")))
+    }
+
+    /// `line` read back (what follows "Options: "); what it doesn't name stays as usual.
+    fn read(line: &str) -> Options {
+        let mut o = Options::default();
+        for part in line.split(" · ").map(str::trim) {
+            let number = |suffix: &str| {
+                part.strip_suffix(suffix)
+                    .and_then(|n| n.trim().parse::<u8>().ok())
+            };
+            if let Some(n) = number(" questions").or_else(|| number(" question")) {
+                o.quiz.count = n;
+            } else if let Some(n) = number(" chapters").or_else(|| number(" chapter")) {
+                o.book.chapters = n;
+            } else if let Some(d) = [Difficulty::Easy, Difficulty::Medium, Difficulty::Hard]
+                .into_iter()
+                .find(|d| d.word() == part)
+            {
+                o.quiz.difficulty = d;
+            } else if part == "like the attached paper" {
+                o.quiz.mimic = true;
+            } else if part == "research ideas, not a report" {
+                o.research.ideas = true;
+            } else if part == "deep" {
+                o.research.deep = true;
+            } else if part == "a page for each idea" {
+                o.learn.pages = true;
+            } else if part == "a podcast, not a video" {
+                o.lesson.audio = true;
+            } else {
+                let types: Option<Vec<String>> = part
+                    .split(", ")
+                    .map(|w| {
+                        TYPE_WORDS
+                            .iter()
+                            .find(|(_, word)| *word == w.trim())
+                            .map(|(k, _)| k.to_string())
+                    })
+                    .collect();
+                if let Some(types) = types {
+                    o.quiz.types = types;
+                }
+            }
+        }
+        o
     }
 }
 
@@ -428,13 +792,24 @@ impl Material {
     }
 }
 
+/// The first message's last line: the session's thread id, for the `[from: …]` notes the tutor
+/// writes on the claims it adds to a map (the guide's maps section), so a map can say which
+/// sessions each claim came from.
+pub const SESSION_HEAD: &str = "This session's id, for [from: …] on the claims you add to maps: ";
+
+/// `first` (from [`prompt`]) with the session's thread `id` added once the thread exists.
+pub fn with_session(first: &str, id: &str) -> String {
+    format!("{first}\n\n{SESSION_HEAD}{id}")
+}
+
 const FILES_HEAD: &str = "Sources I've added for this session (read them before you start):";
 const FOLDERS_HEAD: &str = "Folders to read where they are:";
 const LINKS_HEAD: &str = "Pages to read:";
 
 /// The first message of a session: which kind it is, the guide to follow, what the learner
-/// asked for (`topic`, in their words), and the material they gave it (`with`: files in the study
-/// folder, folders, pages). `map`: the topic's map, when the session continues one.
+/// asked for (`topic`, in their words), what they set for it (`options`, the kind's own: a line
+/// only when it differs from the usual), and the material they gave it (`with`: files in the
+/// study folder, folders, pages). `map`: the topic's map, when the session continues one.
 pub fn prompt(
     kind: Kind,
     guide: &Path,
@@ -442,26 +817,22 @@ pub fn prompt(
     topic: &str,
     map: Option<&Path>,
     with: &Material,
+    options: &Options,
 ) -> String {
-    let what = match kind {
-        Kind::Learn => "learn",
-        Kind::Practice => "practice",
-    };
     let mut out = format!(
-        "Study session ({what}). Follow Trek's study guide at {} — read it first, then the study \
+        "Study session ({}). Follow Trek's study guide at {} — read it first, then the study \
          folder you're working in ({}): learner.md, and the concept maps in map/ that bear on this.\n\n",
+        kind.key(),
         guide.display(),
         dir.display(),
     );
-    match (kind, map) {
-        (Kind::Learn, Some(m)) => {
-            out.push_str(&format!("Continue the topic in {}: {topic}", m.display()))
-        }
-        (Kind::Learn, None) => out.push_str(&format!("What I want to learn: {topic}")),
-        (Kind::Practice, Some(m)) => {
-            out.push_str(&format!("Practise the claims in {}: {topic}", m.display()))
-        }
-        (Kind::Practice, None) => out.push_str(&format!("What I want to practise: {topic}")),
+    let (alone, with_map) = kind.ask_heads();
+    match map {
+        Some(m) => out.push_str(&format!("{with_map}{}: {topic}", m.display())),
+        None => out.push_str(&format!("{alone}{topic}")),
+    }
+    if let Some(line) = options.line(kind) {
+        out.push_str(&format!("\n\n{line}"));
     }
     let mut list = |head: &str, items: Vec<String>| {
         if !items.is_empty() {
@@ -488,18 +859,21 @@ pub struct Intro {
     /// The map it carries on with.
     pub map: Option<PathBuf>,
     pub with: Material,
+    /// What the learner set for it (the usual when the message has no options line).
+    pub options: Options,
 }
 
 /// `text` read as a session's first message, if it is one.
 pub fn intro(text: &str) -> Option<Intro> {
-    let (kind, rest) = if let Some(r) = text.strip_prefix("Study session (learn).") {
-        (Kind::Learn, r)
-    } else if let Some(r) = text.strip_prefix("Study session (practice).") {
-        (Kind::Practice, r)
-    } else {
-        return None;
+    // The session's id, last (`with_session`), isn't part of what was asked.
+    let text = match text.rfind(&format!("\n\n{SESSION_HEAD}")) {
+        Some(at) if !text[at + 2..].contains('\n') => &text[..at],
+        _ => text,
     };
-    // The guide's paragraph, then what was asked, up to the first list.
+    let rest = text.strip_prefix("Study session (")?;
+    let (key, rest) = rest.split_once(").")?;
+    let kind = Kind::from_key(key)?;
+    // The guide's paragraph, then what was asked, then the options, up to the first list.
     let (_, body) = rest.split_once("\n\n")?;
     let first_list = [FILES_HEAD, FOLDERS_HEAD, LINKS_HEAD]
         .iter()
@@ -507,15 +881,22 @@ pub fn intro(text: &str) -> Option<Intro> {
         .min()
         .unwrap_or(body.len());
     let (ask, lists) = body.split_at(first_list);
-    let (map, asked) = if let Some(a) = ask
-        .strip_prefix("What I want to learn: ")
-        .or_else(|| ask.strip_prefix("What I want to practise: "))
+    let (ask, options) = match ask.rfind(&format!("\n\n{OPTIONS_HEAD}")) {
+        Some(at) if !ask[at + 2..].contains('\n') => (
+            &ask[..at],
+            Options::read(&ask[at + 2 + OPTIONS_HEAD.len()..]),
+        ),
+        _ => (ask, Options::default()),
+    };
+    // Any kind's ask line reads back, whichever kind the message says.
+    let heads = Kind::ALL.map(Kind::ask_heads);
+    let (map, asked) = if let Some(a) = heads.iter().find_map(|(alone, _)| ask.strip_prefix(alone))
     {
         (None, a)
     } else {
-        let a = ask
-            .strip_prefix("Continue the topic in ")
-            .or_else(|| ask.strip_prefix("Practise the claims in "))?;
+        let a = heads
+            .iter()
+            .find_map(|(_, with_map)| ask.strip_prefix(with_map))?;
         let (map, asked) = a.split_once(".md: ")?;
         (Some(PathBuf::from(format!("{map}.md"))), asked)
     };
@@ -539,6 +920,7 @@ pub fn intro(text: &str) -> Option<Intro> {
             folders: items(FOLDERS_HEAD).into_iter().map(PathBuf::from).collect(),
             links: items(LINKS_HEAD),
         },
+        options,
     })
 }
 
@@ -601,14 +983,31 @@ pub fn is_question_fence(info: &str) -> bool {
 }
 
 /// A question as the card draws it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Question {
-    /// `question`, `predict`, `check` or `problem`.
+    /// `question`, `predict`, `check`, `quiz` or `problem`.
     pub kind: String,
     pub step: String,
     pub prompt: String,
     pub options: Vec<String>,
     pub targets: Vec<String>,
+    /// How it's answered (the JSON's `type`): `choice` (an option), `truefalse`, `fill` (a word
+    /// or two in the blank), `short`, `code` or `written` (the thinking box). Problems are
+    /// `written`.
+    pub qtype: String,
+    /// A `code` question's language.
+    pub language: String,
+    /// The committed key, written before the learner answered: for `choice` the option's letter
+    /// ("B"), for `truefalse` "true" or "false", else the expected answer. Empty: none.
+    pub answer: String,
+    /// Why the key is right, shown on the card once answered.
+    pub explanation: String,
+    /// A problem's committed model solution, shown once it's solved or given up.
+    pub solution: String,
+    /// `easy`, `medium` or `hard` (as written when it's something else).
+    pub difficulty: String,
+    /// Where a question comes from or what it's modelled on: "like 2024 paper, Q3".
+    pub source: String,
 }
 
 impl Question {
@@ -658,22 +1057,86 @@ impl Question {
         if prompt.is_empty() {
             return None;
         }
-        let kind = text(get(&["kind", "type", "card"])).to_ascii_lowercase();
-        let kind = match kind.replace(['_', ' '], "-").as_str() {
-            "predict" | "prediction" => "predict",
-            "check" | "check-question" => "check",
-            "problem" | "practice" | "exercise" | "practice-problem" => "problem",
-            _ => "question",
+        // `type` names how it's answered; a model may also use it for the card's kind.
+        let kind_of = |v: &str| -> Option<&'static str> {
+            match v.to_ascii_lowercase().replace(['_', ' '], "-").as_str() {
+                "predict" | "prediction" => Some("predict"),
+                "check" | "check-question" => Some("check"),
+                "problem" | "practice" | "exercise" | "practice-problem" => Some("problem"),
+                "quiz" | "quiz-question" => Some("quiz"),
+                "question" | "probe" => Some("question"),
+                _ => None,
+            }
         };
-        let options = match get(&["options", "choices", "answers", "alternatives"]) {
+        let typed = text(get(&[
+            "type",
+            "qtype",
+            "question_type",
+            "questionType",
+            "format",
+        ]));
+        let kind = kind_of(&text(get(&["kind", "card"])))
+            .or_else(|| kind_of(&typed))
+            .unwrap_or("question");
+        let listed = get(&["options", "choices", "answers", "alternatives"]);
+        // An option marked right in the list itself: `{"text": "…", "correct": true}`.
+        let marked = match listed {
+            Some(Value::Array(a)) => a.iter().position(|v| {
+                ["correct", "is_correct", "isCorrect", "right"]
+                    .iter()
+                    .any(|k| v.get(k) == Some(&Value::Bool(true)))
+            }),
+            _ => None,
+        };
+        let options = match listed {
             Some(Value::Array(a)) => a.iter().map(option_text).collect(),
             Some(Value::Object(m)) => m.values().map(option_text).collect(),
             _ => vec![],
         };
-        let options = if kind == "problem" {
+        let language = text(get(&["language", "lang"]));
+        let mut options = if kind == "problem" {
             vec![]
         } else {
             tidy_options(options)
+        };
+        let qtype = if kind == "problem" {
+            "written"
+        } else {
+            match question_type(&typed) {
+                Some("choice") if options.is_empty() => "written",
+                Some(t) => t,
+                None if is_true_false(&options) => "truefalse",
+                None if !options.is_empty() => "choice",
+                None if prompt.contains("___") => "fill",
+                None if !language.is_empty() => "code",
+                None => "written",
+            }
+        };
+        if qtype == "truefalse" {
+            options = vec!["True".into(), "False".into()];
+        } else if qtype != "choice" {
+            options.clear();
+        }
+        let key = get(&[
+            "answer",
+            "key",
+            "correct",
+            "correct_answer",
+            "correctAnswer",
+            "answer_key",
+            "expected",
+            "expected_answer",
+        ]);
+        let index = get(&["correct_choice_index", "correct_index", "answer_index"]);
+        let answer = match qtype {
+            "choice" => choice_key(key, index, marked, &options),
+            "truefalse" => true_false_key(key.or(index)),
+            _ => text(key),
+        };
+        let difficulty = text(get(&["difficulty", "level"]));
+        let difficulty = match difficulty.to_ascii_lowercase().as_str() {
+            d @ ("easy" | "medium" | "hard") => d.to_string(),
+            _ => difficulty,
         };
         let targets = match get(&["targets", "claims", "target"]) {
             Some(Value::Array(a)) => a
@@ -694,10 +1157,42 @@ impl Question {
             prompt,
             options,
             targets,
+            qtype: qtype.to_string(),
+            language,
+            answer,
+            explanation: text(get(&["explanation", "why", "rationale"])),
+            solution: text(get(&[
+                "solution",
+                "model_solution",
+                "modelSolution",
+                "worked_solution",
+            ])),
+            difficulty,
+            source: text(get(&["source", "like", "from"])),
         })
     }
 
-    /// The question as readable Markdown: what's shown when Trek can't draw it as a card.
+    /// The question as JSON, as the card reads it and `Question::read` reads it back: every
+    /// field, `qtype` as `type`.
+    pub fn to_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "kind": self.kind,
+            "step": self.step,
+            "prompt": self.prompt,
+            "options": self.options,
+            "targets": self.targets,
+            "type": self.qtype,
+            "language": self.language,
+            "answer": self.answer,
+            "explanation": self.explanation,
+            "solution": self.solution,
+            "difficulty": self.difficulty,
+            "source": self.source,
+        })
+    }
+
+    /// The question as readable Markdown: what's shown when Trek can't draw it as a card. Never
+    /// its key, explanation or solution.
     pub fn markdown(&self) -> String {
         let mut out = String::new();
         if !self.step.is_empty() {
@@ -728,6 +1223,99 @@ fn option_text(v: &serde_json::Value) -> String {
         .to_string(),
         Value::Null => String::new(),
         other => other.to_string(),
+    }
+}
+
+/// How a question is answered, from what a model calls it (`multiple_choice`, `true_false`,
+/// `fill_in_blank`, `short_answer`, `coding`, `open`…). `None` for anything else.
+fn question_type(word: &str) -> Option<&'static str> {
+    let w = word.to_ascii_lowercase().replace(['_', ' ', '/'], "-");
+    Some(match w.as_str() {
+        "choice"
+        | "multiple-choice"
+        | "multiple-choice-question"
+        | "mcq"
+        | "single-choice"
+        | "multi-choice"
+        | "options" => "choice",
+        "truefalse" | "true-false" | "true-or-false" | "tf" | "boolean" | "concept" => "truefalse",
+        "fill" | "fill-in" | "fill-in-blank" | "fill-in-the-blank" | "blank" | "cloze" => "fill",
+        "short" | "short-answer" | "short-text" => "short",
+        "code" | "coding" | "programming" => "code",
+        "written" | "open" | "essay" | "free" | "free-text" | "long" | "long-answer" => "written",
+        _ => return None,
+    })
+}
+
+/// Whether `options` are just True and False.
+fn is_true_false(options: &[String]) -> bool {
+    let words: Vec<String> = options.iter().map(|o| o.to_ascii_lowercase()).collect();
+    words == ["true", "false"] || words == ["false", "true"]
+}
+
+/// A choice question's key as a letter ("B"): from a letter ("b", "(B)", "B. one"), an option's
+/// text, an index under a key that says so (`correct_choice_index`, from 0), or an option marked
+/// right. A key that names no option is kept as written: the card grades only a letter, so a
+/// key it can't place never makes up a grade.
+fn choice_key(
+    key: Option<&serde_json::Value>,
+    index: Option<&serde_json::Value>,
+    marked: Option<usize>,
+    options: &[String],
+) -> String {
+    use serde_json::Value;
+    let letter = |i: usize| char::from(b'A' + (i as u8 % 26)).to_string();
+    let in_range = |i: usize| (i < options.len()).then(|| letter(i));
+    if let Some(i) = index
+        .and_then(|v| v.as_u64().or_else(|| v.as_str()?.trim().parse().ok()))
+        .and_then(|i| in_range(i as usize))
+    {
+        return i;
+    }
+    let raw = match key {
+        Some(Value::String(s)) => s.trim().to_string(),
+        Some(Value::Number(n)) => n.to_string(),
+        Some(Value::Array(a)) if a.len() == 1 => {
+            return choice_key(a.first(), None, marked, options);
+        }
+        _ => return marked.and_then(in_range).unwrap_or_default(),
+    };
+    if let Some(i) = options
+        .iter()
+        .position(|o| o.trim().eq_ignore_ascii_case(raw.trim()))
+    {
+        return letter(i);
+    }
+    let bare = raw.trim_start_matches('(');
+    let mut chars = bare.chars();
+    if let Some(c) = chars.next().filter(char::is_ascii_alphabetic) {
+        let rest = chars.as_str();
+        let alone = rest.is_empty() || rest.starts_with(['.', ')', ':', ' ']);
+        let i = (c.to_ascii_uppercase() as u8).wrapping_sub(b'A') as usize;
+        if alone && let Some(l) = in_range(i) {
+            // "B. text" names B only when the text is B's (or there's none).
+            let said = rest.trim_start_matches(['.', ')', ':']).trim();
+            if said.is_empty() || options[i].eq_ignore_ascii_case(said) {
+                return l;
+            }
+        }
+    }
+    raw
+}
+
+/// A true-or-false key as "true" or "false"; empty when it says neither.
+fn true_false_key(key: Option<&serde_json::Value>) -> String {
+    use serde_json::Value;
+    let word = match key {
+        Some(Value::Bool(b)) => return b.to_string(),
+        Some(Value::String(s)) => s.trim().trim_end_matches('.').to_ascii_lowercase(),
+        Some(Value::Number(n)) => n.to_string(),
+        _ => return String::new(),
+    };
+    match word.as_str() {
+        "true" | "t" | "yes" | "y" | "a" | "correct" | "1" => "true".into(),
+        "false" | "f" | "no" | "n" | "b" | "incorrect" | "0" => "false".into(),
+        _ => String::new(),
     }
 }
 
@@ -789,13 +1377,7 @@ pub fn card(data: &str) -> Option<String> {
 
 /// The card's page for `q`.
 pub fn card_for(q: &Question) -> String {
-    let data = serde_json::json!({
-        "kind": q.kind,
-        "step": q.step,
-        "prompt": q.prompt,
-        "options": q.options,
-        "targets": q.targets,
-    });
+    let data = q.to_json();
     // In a script: nothing in it may close the script element.
     let js = data.to_string().replace("</", "<\\/");
     // The page's own comments are for whoever reads its source here, not for every card a
@@ -1111,7 +1693,8 @@ fn fence_of(line: &str) -> Option<(&str, &str)> {
 }
 
 /// `text` (an answer, as it streams in) with each finished question block drawn as the question
-/// card it asks: a `trek-html` block holding `card`'s page. `None` when there's none to draw. A
+/// card it asks: a `trek-html` block holding `card`'s page, and each finished plan (a `trek-plan`
+/// block, `plan::Plan`) as its flow, a `trek-viz` block. `None` when there's none to draw. A
 /// question is a `trek-study` block however the fence is spelt (`is_question_fence`), a `json`
 /// block holding a question, or a whole card page a tutor wrote out (`question_in_page`). A block
 /// still being written stays as it is. One that can't be read as a question shows as what it
@@ -1160,7 +1743,9 @@ fn expand(text: &str, done: bool) -> Option<String> {
             .unwrap_or("")
             .to_ascii_lowercase();
         let question_fence = is_question_fence(info);
+        let plan_fence = plan::is_plan_fence(info);
         let maybe = question_fence
+            || plan_fence
             || matches!(
                 lang.as_str(),
                 "json" | "json5" | "js" | "javascript" | "trek-html" | "html"
@@ -1179,6 +1764,17 @@ fn expand(text: &str, done: bool) -> Option<String> {
             .map_or(text.len(), |(s, _)| *s)
             .min(body_end);
         let body = &text[body_start..body_end];
+        // A plan: drawn as its flow. One that can't be read stays as it was written.
+        if plan_fence {
+            if let Some(p) = plan::Plan::read(body) {
+                out.push_str(&text[copied..start]);
+                out.push_str(&format!("```trek-viz\n{}\n```", plan::to_viz(&p)));
+                copied = end;
+                changed = true;
+            }
+            i = block_end;
+            continue;
+        }
         let asked = if question_fence {
             Some(Question::read(body).ok_or(body))
         } else if matches!(lang.as_str(), "json" | "json5" | "js" | "javascript") {
@@ -1226,14 +1822,110 @@ fn expand(text: &str, done: bool) -> Option<String> {
     Some(out)
 }
 
+/// Each fenced block in `text` (an answer), in order: where it starts, its info string and what's
+/// inside. A block the text ends inside runs to the end.
+pub(crate) fn blocks(text: &str) -> Vec<(usize, &str, &str)> {
+    let mut lines: Vec<(usize, &str)> = vec![];
+    let mut at = 0;
+    for line in text.split_inclusive('\n') {
+        lines.push((at, line.trim_end_matches(['\n', '\r'])));
+        at += line.len();
+    }
+    let mut out = vec![];
+    let mut i = 0;
+    while i < lines.len() {
+        let (start, line) = lines[i];
+        let Some((fence, info)) = fence_of(line) else {
+            i += 1;
+            continue;
+        };
+        let ch = fence.chars().next().unwrap_or('`');
+        let close = lines[i + 1..].iter().position(|(_, l)| {
+            let t = l.trim();
+            t.len() >= fence.len() && t.chars().all(|c| c == ch)
+        });
+        let body_start = lines.get(i + 1).map_or(text.len(), |(s, _)| *s);
+        let (body_end, next) = match close {
+            Some(k) => (lines[i + 1 + k].0, i + 2 + k),
+            None => (text.len(), lines.len()),
+        };
+        out.push((start, info, &text[body_start.min(body_end)..body_end]));
+        i = next;
+    }
+    out
+}
+
+/// Every question asked in `text` (an answer), with where its block starts: `trek-study` blocks
+/// however fenced, `json` blocks that hold one, and the cards Trek drew (`trek-html` pages).
+pub(crate) fn questions_in(text: &str) -> Vec<(usize, Question)> {
+    blocks(text)
+        .into_iter()
+        .filter_map(|(at, info, body)| {
+            let lang = info
+                .split_whitespace()
+                .next()
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            let q = if is_question_fence(info) {
+                Question::read(body)
+            } else if matches!(lang.as_str(), "json" | "json5" | "js" | "javascript") {
+                let looks = body.contains("prompt")
+                    && body.contains("kind")
+                    && (body.contains("options") || body.contains("targets"));
+                looks.then(|| Question::read(body)).flatten()
+            } else if matches!(lang.as_str(), "trek-html" | "html") {
+                question_in_page(body)
+            } else {
+                None
+            };
+            q.map(|q| (at, q))
+        })
+        .collect()
+}
+
+/// The last question asked in `text`, an answer as the thread keeps it (the question block, or
+/// the card Trek drew from it).
+pub fn last_question(text: &str) -> Option<Question> {
+    questions_in(text).pop().map(|(_, q)| q)
+}
+
 /// What a question card sent, read back for the thread to show: its first line (the card's
 /// label, with where in the plan and the claims it tests: "Check · Step 3 of 8 · Scaled scores
-/// [c4]") and its fields in order ("Answer", "Confidence", "Status", "Asking for", "Working"),
-/// each value as written.
+/// [c4]") and its fields in order ("Answer", "Result", "Confidence", "Status", "Asking for",
+/// "Working"), each value as written.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Submission {
     pub head: String,
     pub fields: Vec<(String, String)>,
+}
+
+impl Submission {
+    /// The value of the field `name` ("Answer", "Status"…), if it was sent.
+    pub fn field(&self, name: &str) -> Option<&str> {
+        self.fields
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
+    }
+
+    /// How the card graded a keyed answer: right, or not (wrong, or "I don't know"). `None` when
+    /// it wasn't graded (no key, or an open answer the tutor judges).
+    pub fn result(&self) -> Option<bool> {
+        let r = self.field("Result")?.trim();
+        if r.starts_with("right") {
+            Some(true)
+        } else if r.starts_with("wrong") || r.starts_with("don't know") {
+            Some(false)
+        } else {
+            None
+        }
+    }
+
+    /// Whether the learner gave up on a problem.
+    pub fn gave_up(&self) -> bool {
+        self.field("Status")
+            .is_some_and(|s| s.trim().eq_ignore_ascii_case("gave up"))
+    }
 }
 
 /// `text` if a question card sent it (`Submission`).
@@ -1241,7 +1933,7 @@ pub fn submission(text: &str) -> Option<Submission> {
     let text = text.trim_end();
     let (head, rest) = text.split_once('\n')?;
     let head = head.trim();
-    let labelled = ["Question", "Predict", "Check", "Problem"]
+    let labelled = ["Question", "Predict", "Check", "Problem", "Quiz"]
         .iter()
         .any(|l| head == *l || head.starts_with(&format!("{l} ")));
     let working = if rest.starts_with("Working: ") {
@@ -1255,7 +1947,9 @@ pub fn submission(text: &str) -> Option<Submission> {
     let mut fields: Vec<(String, String)> = vec![];
     for line in rest[..working].lines() {
         match line.split_once(": ") {
-            Some((k, v)) if ["Answer", "Confidence", "Status", "Asking for"].contains(&k) => {
+            Some((k, v))
+                if ["Answer", "Result", "Confidence", "Status", "Asking for"].contains(&k) =>
+            {
                 fields.push((k.to_string(), v.to_string()))
             }
             _ => match fields.last_mut() {
@@ -1286,6 +1980,81 @@ pub fn title(kind: Kind, topic: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The phone's demo Mac answers a study session with the cards a Mac sends: answers as
+    /// `expand_cards` leaves them, each question a `trek-html` card page
+    /// (`ios/Trek/Demo/StudyDemo.swift`, written with `TREK_WRITE_FIXTURES=1`).
+    #[test]
+    fn the_phones_demo_study_cards_are_current() {
+        let first = expand_cards_done(
+            "Let's find where you are before we start. Answer on the card: pick one, say how sure you are.\n\n\
+             ```trek-study\n\
+             {\"kind\": \"question\", \"step\": \"Step 1 of 4 · Ratios\", \"prompt\": \"A recipe uses 3 cups of flour for every 2 cups of sugar. How much flour goes with 5 cups of sugar?\", \"options\": [\"6 cups\", \"7.5 cups\", \"9 cups\", \"10 cups\"], \"answer\": \"B\", \"explanation\": \"Flour is 3/2 of the sugar, so 5 × 1.5 = 7.5 cups.\"}\n\
+             ```\n",
+        )
+        .unwrap();
+        let second = expand_cards_done(
+            "That's it: the ratio stays the same, so you scale both sides by the same number.\n\n\
+             Now in your own words.\n\n\
+             ```trek-study\n\
+             {\"kind\": \"check\", \"step\": \"Step 2 of 4 · Scaling\", \"prompt\": \"Why does multiplying both quantities by the same number keep the recipe the same?\", \"type\": \"short\"}\n\
+             ```\n",
+        )
+        .unwrap();
+        let swift = format!(
+            "// Written by trek-core's `the_phones_demo_study_cards_are_current` test\n\
+             // (TREK_WRITE_FIXTURES=1 cargo test -p trek-core demo_study_cards). Don't edit by hand.\n\n\
+             /// A study session's answers as a Mac sends them: each question a `trek-html` card page.\n\
+             enum StudyDemo {{\n    static let first = ###\"\"\"\n{first}\n\"\"\"###\n\n    static let second = ###\"\"\"\n{second}\n\"\"\"###\n}}\n"
+        );
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../ios/Trek/Demo/StudyDemo.swift");
+        if std::env::var_os("TREK_WRITE_FIXTURES").is_some() {
+            std::fs::write(&path, &swift).unwrap();
+        }
+        let kept = std::fs::read_to_string(&path)
+            .unwrap_or_default()
+            .replace("\r\n", "\n");
+        // The card data's key order follows serde_json's `preserve_order`,
+        // which other crates in a workspace build turn on: compare the data
+        // itself, not its order.
+        fn sorted(value: serde_json::Value) -> serde_json::Value {
+            match value {
+                serde_json::Value::Object(map) => {
+                    let mut pairs: Vec<_> = map.into_iter().collect();
+                    pairs.sort_by(|a, b| a.0.cmp(&b.0));
+                    serde_json::Value::Object(
+                        pairs.into_iter().map(|(k, v)| (k, sorted(v))).collect(),
+                    )
+                }
+                serde_json::Value::Array(items) => {
+                    serde_json::Value::Array(items.into_iter().map(sorted).collect())
+                }
+                other => other,
+            }
+        }
+        fn canonical(text: &str) -> String {
+            text.lines()
+                .map(|line| {
+                    let data = line
+                        .trim_start()
+                        .strip_prefix("const DATA = ")
+                        .and_then(|rest| rest.strip_suffix(';'))
+                        .and_then(|json| serde_json::from_str(json).ok());
+                    match data {
+                        Some(value) => format!("const DATA = {};", sorted(value)),
+                        None => line.to_string(),
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        }
+        assert_eq!(
+            canonical(&kept),
+            canonical(&swift),
+            "the phone's demo cards are out of date: run with TREK_WRITE_FIXTURES=1"
+        );
+    }
 
     #[test]
     fn a_map_is_read_for_its_title_and_counts() {
@@ -1383,6 +2152,7 @@ mod tests {
             "attention",
             Some(Path::new("/s/map/llms.md")),
             &Material::default(),
+            &Options::default(),
         );
         assert!(p.starts_with("Study session (practice)."));
         assert!(p.contains("/g/study/SKILL.md") && p.contains("/s/map/llms.md"));
@@ -1402,6 +2172,7 @@ mod tests {
                 files: vec![PathBuf::from("/s/sources/attention/notes.pdf")],
                 ..Material::default()
             },
+            &Options::default(),
         );
         assert!(p.ends_with(
             "What I want to learn: attention\n\nSources I've added for this session (read them \
@@ -1428,6 +2199,7 @@ mod tests {
             asked,
             None,
             &with,
+            &Options::default(),
         );
         assert!(p.contains("\n\nFolders to read where they are:\n- /Users/me/course"));
         assert!(p.ends_with("\n\nPages to read:\n- https://arxiv.org/abs/1706.03762"));
@@ -1443,6 +2215,7 @@ mod tests {
             "Gradient descent",
             Some(Path::new("/s/map/gradient-descent.md")),
             &Material::default(),
+            &Options::default(),
         );
         let i = intro(&p).unwrap();
         assert_eq!(
@@ -1454,6 +2227,22 @@ mod tests {
             )
         );
         assert!(i.with.is_empty());
+        // The session's id, added once the thread exists, isn't part of what was asked: with
+        // lists before it or without.
+        assert_eq!(intro(&with_session(&p, "t-1")), intro(&p));
+        let mut q = Options::default();
+        q.quiz.count = 3;
+        let p = prompt(
+            Kind::Quiz,
+            Path::new("/g/study/SKILL.md"),
+            Path::new("/s"),
+            "thermodynamics",
+            None,
+            &Material::default(),
+            &q,
+        );
+        assert_eq!(intro(&with_session(&p, "t-2")), intro(&p));
+        assert_eq!(intro(&p).map(|i| i.topic), Some("thermodynamics".into()));
         assert_eq!(intro("Study the code in src/"), None);
         assert_eq!(intro("Study session (learn). no paragraphs"), None);
     }
@@ -1498,7 +2287,9 @@ mod tests {
         }
         // Inside Trek's own card: no box drawn around it again.
         assert!(!card.contains(".card{border"));
-        assert!(card.len() < 17_000, "{} bytes", card.len());
+        // Trek draws it (a tutor writes only the question), but every card is kept in the
+        // thread: it stays small.
+        assert!(card.len() < 25_000, "{} bytes", card.len());
         // What a model writes by habit (bare keys, trailing commas) still makes a card; a problem
         // has no options; what isn't a question makes none.
         let loose = r#"{ kind: "problem", prompt: "Say \"why\": 2, 0, -1", options: ["x"], targets: ["c2",], }"#;
@@ -1822,6 +2613,294 @@ mod tests {
         assert_eq!(submission("Question: which plan?\nWorking: x"), None);
         assert_eq!(submission("Question\nAnswer: A. yes"), None);
         assert_eq!(submission("Hello\nWorking: x"), None);
+    }
+
+    /// Every kind's first message reads back as asked, with the options it was set up with.
+    #[test]
+    fn every_kind_and_its_options_read_back() {
+        let quiz = Options {
+            quiz: QuizOptions {
+                count: 10,
+                difficulty: Difficulty::Medium,
+                types: vec!["choice".into(), "short".into()],
+                mimic: true,
+            },
+            ..Options::default()
+        };
+        assert_eq!(
+            quiz.line(Kind::Quiz).as_deref(),
+            Some("Options: 10 questions · medium · choice, short answer · like the attached paper")
+        );
+        // Only the kind's own fields, and only what differs from the usual.
+        assert_eq!(quiz.line(Kind::Learn), None);
+        assert_eq!(Options::default().line(Kind::Quiz), None);
+        let set = |f: &dyn Fn(&mut Options)| {
+            let mut o = Options::default();
+            f(&mut o);
+            o
+        };
+        let cases = [
+            (Kind::Learn, set(&|o| o.learn.pages = true)),
+            (Kind::Practice, Options::default()),
+            (Kind::Quiz, quiz.clone()),
+            (Kind::Quiz, set(&|o| o.quiz.count = 3)),
+            (Kind::Solve, Options::default()),
+            (
+                Kind::Research,
+                set(&|o| {
+                    o.research.ideas = true;
+                    o.research.deep = true
+                }),
+            ),
+            (Kind::Read, Options::default()),
+            (Kind::Book, set(&|o| o.book.chapters = 6)),
+            (Kind::Lesson, set(&|o| o.lesson.audio = true)),
+        ];
+        let with = Material {
+            files: vec![PathBuf::from("/s/sources/x/paper.pdf")],
+            ..Material::default()
+        };
+        for (kind, options) in cases {
+            for map in [None, Some(Path::new("/s/map/attention.md"))] {
+                let p = prompt(
+                    kind,
+                    Path::new("/g/SKILL.md"),
+                    Path::new("/s"),
+                    "attention\n\nin depth",
+                    map,
+                    &with,
+                    &options,
+                );
+                assert!(p.starts_with(&format!("Study session ({}).", kind.key())));
+                let i = intro(&p).unwrap_or_else(|| panic!("{p}"));
+                assert_eq!(i.kind, kind);
+                assert_eq!(i.topic, "attention in depth");
+                assert_eq!(i.map.as_deref(), map);
+                assert_eq!(i.with, with);
+                assert_eq!(i.options, options, "{p}");
+            }
+            assert_eq!(
+                title(kind, "Attention"),
+                format!("{} · Attention", kind.label())
+            );
+            assert!(!kind.blurb().is_empty() && !kind.placeholder().is_empty());
+        }
+        // A first message from before there were options or more kinds.
+        let old = "Study session (practice). Follow Trek's study guide at /g/study/SKILL.md — read it first, then the study folder you're working in (/s): learner.md, and the concept maps in map/ that bear on this.\n\nPractise the claims in /s/map/llms.md: attention";
+        let i = intro(old).unwrap();
+        assert_eq!(
+            (i.kind, i.topic.as_str(), i.options),
+            (Kind::Practice, "attention", Options::default())
+        );
+        assert_eq!(
+            intro("Study session (dance). x\n\nWhat I want to learn: y"),
+            None
+        );
+        // Sessions recorded before keep reading; the new kinds are kept by name.
+        let kinds: Vec<Kind> = serde_json::from_str(r#"["learn", "practice", "quiz"]"#).unwrap();
+        assert_eq!(kinds, [Kind::Learn, Kind::Practice, Kind::Quiz]);
+        assert_eq!(serde_json::to_string(&Kind::Lesson).unwrap(), "\"lesson\"");
+        assert_eq!(
+            Kind::ALL.map(Kind::key).map(Kind::from_key),
+            Kind::ALL.map(Some)
+        );
+    }
+
+    /// A quiz question's key, type and the rest, read however a model writes them.
+    #[test]
+    fn a_keyed_question_is_read_with_its_key_and_type() {
+        let keyed = r#"{"kind": "quiz", "step": "Question 3 of 10", "type": "choice", "prompt": "Which?", "options": ["one", "two", "three"], "answer": "B", "explanation": "Because $2$.", "difficulty": "Medium", "source": "like 2024 Q3"}"#;
+        let k = q(keyed);
+        assert_eq!(
+            (k.kind.as_str(), k.qtype.as_str(), k.answer.as_str()),
+            ("quiz", "choice", "B")
+        );
+        assert_eq!(k.explanation, "Because $2$.");
+        assert_eq!(
+            (k.difficulty.as_str(), k.source.as_str()),
+            ("medium", "like 2024 Q3")
+        );
+        // The JSON reads back as the same question, and the card is handed all of it.
+        assert_eq!(Question::from_value(&k.to_json()), Some(k.clone()));
+        let page = card_for(&k);
+        assert_eq!(drawn(&page), k);
+        assert!(page.contains(r#""answer":"B""#) && page.contains(r#""type":"choice""#));
+        // A card already drawn stays as it is.
+        assert_eq!(expand_cards(&format!("```trek-html\n{page}\n```")), None);
+        // Keys as models write them: the option's text, lettered, an index from 0, a mark on
+        // the option itself, `correct_answer`.
+        let key = |extra: &str| {
+            q(&format!(
+                r#"{{"prompt": "Pick", "options": ["2", "3", "4"], {extra}}}"#
+            ))
+            .answer
+        };
+        assert_eq!(key(r#""answer": "4""#), "C");
+        assert_eq!(key(r#""answer": 3"#), "B");
+        assert_eq!(key(r#""key": "(c)""#), "C");
+        assert_eq!(key(r#""correct": "B. 3""#), "B");
+        assert_eq!(key(r#""correct_answer": "a""#), "A");
+        assert_eq!(key(r#""correct_choice_index": 2"#), "C");
+        assert_eq!(key(r#""answer": "D""#), "D", "a key it can't place is kept");
+        let marked =
+            r#"{"prompt": "Pick", "options": [{"text": "x"}, {"text": "y", "correct": true}]}"#;
+        assert_eq!(q(marked).answer, "B");
+        // True or false: as options or by type; booleans and words as the key.
+        let tf = q(r#"{"prompt": "Softmax rows sum to 1.", "type": "true_false", "answer": true}"#);
+        assert_eq!(
+            (tf.qtype.as_str(), tf.options.clone(), tf.answer.as_str()),
+            (
+                "truefalse",
+                vec!["True".to_string(), "False".to_string()],
+                "true"
+            )
+        );
+        let tf = q(r#"{"prompt": "x", "options": ["True", "False"], "correct": "F"}"#);
+        assert_eq!(
+            (tf.qtype.as_str(), tf.answer.as_str()),
+            ("truefalse", "false")
+        );
+        // Inferred: a blank to fill, code by its language, otherwise written.
+        let fill = q(r#"{"kind": "quiz", "prompt": "A softmax row sums to ____.", "answer": 1}"#);
+        assert_eq!((fill.qtype.as_str(), fill.answer.as_str()), ("fill", "1"));
+        let code = q(r#"{"prompt": "Write f.", "language": "python", "answer": "def f(): ..."}"#);
+        assert_eq!(
+            (code.qtype.as_str(), code.language.as_str()),
+            ("code", "python")
+        );
+        assert_eq!(q(r#"{"prompt": "Explain."}"#).qtype, "written");
+        assert_eq!(
+            q(r#"{"prompt": "Explain.", "type": "short_answer", "options": ["x"]}"#).options,
+            Vec::<String>::new()
+        );
+        // `type` naming the card's kind still does.
+        assert_eq!(
+            q(r#"{"type": "predict", "prompt": "Next?"}"#).kind,
+            "predict"
+        );
+        // A problem keeps its model solution, and none of the committed parts is ever shown in
+        // the text a card falls back to.
+        let p = q(
+            r#"{"kind": "problem", "prompt": "Solve it", "solution": "SECRET-SOL", "answer": "SECRET-KEY", "explanation": "SECRET-WHY"}"#,
+        );
+        assert_eq!(
+            (p.qtype.as_str(), p.solution.as_str()),
+            ("written", "SECRET-SOL")
+        );
+        let shown = format!("{}{}", p.markdown(), k.markdown());
+        assert!(
+            !shown.contains("SECRET") && !shown.contains("Because"),
+            "{shown}"
+        );
+    }
+
+    #[test]
+    fn a_graded_answer_and_a_give_up_are_read_back() {
+        let s = submission(
+            "Quiz · Question 3 of 10 · Medium [c2]\nAnswer: A. one\nResult: wrong (key: C)\nConfidence: Sure (95%)\nWorking: (none)",
+        )
+        .expect("a quiz card's answer");
+        assert_eq!(s.field("Result"), Some("wrong (key: C)"));
+        assert_eq!(s.result(), Some(false));
+        let right = submission("Check\nAnswer: True\nResult: right\nWorking: x").unwrap();
+        assert_eq!(right.result(), Some(true));
+        let dunno =
+            submission("Quiz\nAnswer: I don't know\nResult: don't know (key: B)\nWorking: (none)")
+                .unwrap();
+        assert_eq!(dunno.result(), Some(false));
+        let open = submission("Quiz\nAnswer: about 0.7\nWorking: (none)").unwrap();
+        assert_eq!(open.result(), None);
+        let gave = submission("Problem [c2]\nStatus: gave up\nWorking: stuck").unwrap();
+        assert!(gave.gave_up() && !open.gave_up());
+        // A code answer over several lines stays one field.
+        let code =
+            submission("Quiz\nAnswer: \n```python\ndef f():\n    return 1\n```\nWorking: (none)")
+                .unwrap();
+        assert_eq!(
+            code.field("Answer"),
+            Some("\n```python\ndef f():\n    return 1\n```")
+        );
+    }
+
+    #[test]
+    fn the_last_question_in_an_answer_is_found_drawn_or_not() {
+        let one = r#"{"kind": "quiz", "prompt": "First?", "options": ["a", "b"], "answer": "A"}"#;
+        let two = r#"{"kind": "quiz", "prompt": "Second?", "options": ["c", "d"], "answer": "B"}"#;
+        let text = format!("```trek-study\n{one}\n```\nthen\n```trek-study\n{two}\n```");
+        assert_eq!(last_question(&text).unwrap().prompt, "Second?");
+        // As the thread keeps it: the card drawn as a page.
+        let kept = expand_cards(&format!("Lead.\n\n```trek-study\n{one}\n```")).unwrap();
+        let got = last_question(&kept).unwrap();
+        assert_eq!((got.prompt.as_str(), got.answer.as_str()), ("First?", "A"));
+        assert_eq!(got.to_json()["answer"], "A");
+        assert_eq!(last_question("No question."), None);
+    }
+
+    /// The guide's own examples read as the guide says they do.
+    #[test]
+    fn the_guides_examples_read() {
+        let guide = include_str!("../skills/study/SKILL.md");
+        let blocks = blocks(guide);
+        let plans: Vec<_> = blocks
+            .iter()
+            .filter(|(_, info, _)| *info == plan::FENCE)
+            .collect();
+        assert_eq!(plans.len(), 1);
+        let p = plan::Plan::read(plans[0].2).unwrap();
+        assert_eq!(
+            (p.goal.as_str(), p.known.len(), p.steps.len()),
+            ("Self-attention", 1, 3)
+        );
+        assert!(expand_cards(guide).unwrap().contains("```trek-viz\n"));
+        let cards: Vec<_> = blocks
+            .iter()
+            .filter(|(_, info, _)| *info == FENCE)
+            .collect();
+        assert_eq!(cards.len(), 1);
+        let q = Question::read(cards[0].2).unwrap();
+        assert_eq!(
+            (
+                q.kind.as_str(),
+                q.qtype.as_str(),
+                q.answer.as_str(),
+                q.options.len()
+            ),
+            ("check", "choice", "A", 4)
+        );
+        let s = submission(
+            "Check · Step 2 of 3 · Scaling by √d [c4]\nAnswer: B. 2\nResult: wrong (key: A)\n\
+             Confidence: Fairly sure (70%)\nWorking: double the dimension",
+        )
+        .unwrap();
+        assert_eq!(s.result(), Some(false));
+    }
+
+    #[test]
+    fn a_plan_block_draws_as_its_flow_once_written() {
+        let data =
+            r#"{"goal": "Self-attention", "steps": ["Dot products", "Scaling", "Weighted sum"]}"#;
+        let text = format!("The path:\n\n```trek-plan\n{data}\n```\n\nAccept it?");
+        let out = expand_cards(&text).expect("drawn");
+        let viz = plan::to_viz(&plan::Plan::read(data).unwrap());
+        assert_eq!(
+            out,
+            format!("The path:\n\n```trek-viz\n{viz}\n```\n\nAccept it?")
+        );
+        // Being written: waits, and so does anything after it.
+        let open = format!("The path:\n\n```trek-plan\n{data}");
+        assert_eq!(expand_cards(&open), None);
+        assert_eq!(
+            expand_cards_done(&open),
+            Some(format!("The path:\n\n```trek-viz\n{viz}\n```"))
+        );
+        // With a card after it: both drawn.
+        let both = format!(
+            "{text}\n\n```trek-study\n{{\"kind\": \"predict\", \"step\": \"Step 1 of 3 · Dot products\", \"prompt\": \"Guess?\", \"options\": []}}\n```"
+        );
+        let out = expand_cards(&both).unwrap();
+        assert!(out.contains("```trek-viz\n") && out.contains("```trek-html\n"));
+        // One that isn't a plan stays as written.
+        assert_eq!(expand_cards("```trek-plan\nnot a plan\n```"), None);
     }
 
     #[test]

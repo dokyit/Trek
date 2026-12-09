@@ -482,6 +482,7 @@ fn a_thread_started_on_the_phone_leaves_the_mac_where_it_was() {
                         plan: false,
                         images: vec![],
                         files: vec![],
+                        study: None,
                     },
                     reply,
                 },
@@ -847,6 +848,7 @@ fn trek_s_own_commands_run_from_the_phone_but_full_access_waits_for_the_mac() {
                 plan: false,
                 images: vec![],
                 files: vec![],
+                study: None,
             },
             reply,
         });
@@ -3992,6 +3994,7 @@ fn project_icons_go_to_the_phone_by_hash() {
             let req = tr::IconRequest {
                 agent: None,
                 project_id: Some(project_id.to_string()),
+                ..Default::default()
             };
             move |reply| tr::HostRequest::Icon { req, reply }
         };
@@ -4047,6 +4050,7 @@ fn project_icons_go_to_the_phone_by_hash() {
             req: tr::IconRequest {
                 agent: Some("codex".into()),
                 project_id: None,
+                ..Default::default()
             },
             reply,
         });
@@ -5429,6 +5433,7 @@ fn a_phone_s_file_comes_in_pieces_and_goes_with_the_message_as_a_mention() {
             plan: false,
             images: vec![],
             files: vec![again, empty.to_lowercase()],
+            study: None,
         };
         let started = ask(&trek, cx, |reply| tr::HostRequest::NewThread { req, reply }).unwrap();
         trek.wait_done(cx, &started, RunState::Idle).await;

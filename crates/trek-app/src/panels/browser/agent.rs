@@ -226,15 +226,19 @@ impl BrowserPanel {
                     next.map(|c| (c, p.agent.stops))
                 });
                 let Ok(Some((call, stops))) = next else { break };
-                let result = Run {
+                let mut result = Run {
                     this: this.clone(),
                     cx,
                     call: &call,
                     stops,
                     submit_ok: false,
+                    refound: vec![],
                 }
                 .go()
                 .await;
+                // A password Trek filled in for the user never goes back to an agent, whatever
+                // tool or page brought it (a field the page turned to text, a script's answer).
+                let _ = this.update(cx, |p, _| p.redact_filled(&mut result));
                 let done = match &result {
                     Ok(v) => v["text"]
                         .as_str()
@@ -452,6 +456,9 @@ struct Run<'a> {
     /// The user allowed this action as a form submission to another site: the tab's
     /// form-submission guard (`super::form_guard`) stays down for it.
     submit_ok: bool,
+    /// What the reply says of refs whose elements the page had replaced, found again by their
+    /// role and name (`agent.js`, `refind`).
+    refound: Vec<String>,
 }
 
 /// Lowers a tab's form-submission guard on drop, so a `?` in the guarded section can't leave it
@@ -472,12 +479,22 @@ fn gone<E>(_: E) -> String {
 
 const NO_TAB: &str = "The Browser has no tab open.";
 
+/// How long a screenshot waits for the Browser it brought forward to come on screen, and what's
+/// said when it doesn't (Trek's window is minimised, or on another Space).
+const SHOWN_WAIT: Duration = Duration::from_secs(3);
+const NOT_SHOWN: &str = "The Browser was brought forward for the screenshot, but Trek's window isn't showing it (it may be minimised or on another desktop), and a page draws nothing off screen. browser_snapshot and browser_text work either way.";
+
 impl Run<'_> {
     fn text(text: impl Into<String>) -> Result<Value, String> {
         Ok(json!({ "text": text.into() }))
     }
 
     async fn go(mut self) -> Result<Value, String> {
+        let out = self.act().await;
+        core::with_notes(out, &self.refound)
+    }
+
+    async fn act(&mut self) -> Result<Value, String> {
         self.ready().await?;
         let p = self.call.params.clone();
         let s = |k: &str| p[k].as_str().unwrap_or_default().to_string();
@@ -721,6 +738,13 @@ impl Run<'_> {
             }
             other => other,
         }
+        .inspect(|v| {
+            if let Some(note) = core::refound_note(v)
+                && !self.refound.contains(&note)
+            {
+                self.refound.push(note);
+            }
+        })
     }
 
     /// Let a load under way finish (within `max`). `kick`: an action just ran, which may have
@@ -904,7 +928,10 @@ impl Run<'_> {
         };
         // The last tab closing leaves a new one in its place, made a moment later.
         self.ready().await?;
-        let now = self.page()?;
+        // It closed: no tab in front after it is no failure.
+        let Ok(now) = self.page() else {
+            return Self::text(format!("Closed tab {id}. No tab is open now."));
+        };
         Self::text(format!(
             "Closed tab {id}. Tab {} is in front: {}.",
             now.tab,
@@ -965,7 +992,34 @@ impl Run<'_> {
                     p.active_tab().is_some_and(|t| t.untrusted_probe)
                 })
                 .unwrap_or(false);
+        // A page holding a password Trek filled in for the user: a script could read it, so the
+        // user is asked every time, whatever the thread's access, and no "for this session".
+        let filled = matches!(tool, "browser_eval" | "browser_screenshot")
+            && self
+                .this
+                .update(self.cx, |p, _| p.filled_password_in_front())
+                .unwrap_or(false);
         let mut ask = core::ask_for(tool, args, probe);
+        if filled && ask.is_none() {
+            // A screenshot: the page may show the password (a field it turned to text).
+            let page = probe.and_then(|p| p["page"].as_str()).unwrap_or_default();
+            ask = Some(core::Ask {
+                kind: core::Sensitive::Eval,
+                title: format!(
+                    "Take a screenshot of {}",
+                    super::host_of(page).unwrap_or_else(|| "the page".into())
+                ),
+                detail: "If the page shows the password, the screenshot does too.".into(),
+                site: core::site_of(page),
+                hidden: 0,
+            });
+        }
+        if filled && let Some(a) = ask.as_mut() {
+            a.detail = format!(
+                "This page holds a password Trek filled in for you, and a script can read it. Allow this only if you know what the script does.\n\n{}",
+                a.detail
+            );
+        }
         if untrusted {
             ask = Some(match ask {
                 Some(mut a) => {
@@ -982,7 +1036,8 @@ impl Run<'_> {
         let Some(ask) = ask else {
             return Ok(());
         };
-        if !untrusted && !core::needs_asking(&ask.kind, self.call.access) {
+        let always = untrusted || filled;
+        if !always && !core::needs_asking(&ask.kind, self.call.access) {
             return Ok(());
         }
         let thread = self.call.thread.clone();
@@ -995,7 +1050,7 @@ impl Run<'_> {
                 }
                 cx.notify();
                 (
-                    !untrusted
+                    !always
                         && p.agent.allowed.contains(&(
                             thread.clone(),
                             ask.kind.clone(),
@@ -1044,6 +1099,7 @@ impl Run<'_> {
                 self.submit_ok = ask.kind == core::Sensitive::ForeignSubmit;
                 Ok(())
             }
+            Decision::AllowForSession if always => Ok(()),
             Decision::AllowForSession => {
                 self.submit_ok = ask.kind == core::Sensitive::ForeignSubmit;
                 let key = (thread, ask.kind.clone(), ask.site.clone());
@@ -1117,7 +1173,12 @@ impl Run<'_> {
         let probe = self
             .page_js(
                 "probe",
-                &[json!(r), json!(if submit { "Enter" } else { "" })],
+                // Typing: the field the text goes into is what's probed.
+                &[
+                    json!(r),
+                    json!(if submit { "Enter" } else { "" }),
+                    json!(true),
+                ],
             )
             .await?;
         self.approve("browser_type", &self.call.params.clone(), Some(&probe))
@@ -1221,6 +1282,15 @@ impl Run<'_> {
                 format!("the text {text:?}"),
                 *gone,
             ),
+            Wait::Selector { selector, .. }
+                if selector.to_ascii_lowercase().contains("value")
+                    && self
+                        .this
+                        .update(self.cx, |p, _| p.filled_password_in_front())
+                        .unwrap_or(false) =>
+            {
+                return Err("This page holds a password Trek filled in for the user, so a wait can't test what fields hold. Wait for text, or for an element by anything but its value.".into());
+            }
             Wait::Selector { selector, gone } => (
                 [Value::Null, json!(selector), json!(gone)],
                 format!("an element matching {selector:?}"),
@@ -1261,6 +1331,11 @@ impl Run<'_> {
             return Err("Run what? Give the script in js.".into());
         }
         let asked = self.page()?;
+        // Before asking: a script that waits (or leaves a listener) could catch a password the
+        // user fills in meanwhile, so that page is filled only after a reload from now on.
+        self.this
+            .update(self.cx, |p, cx| p.agent_script_mark(asked.tab, cx))
+            .map_err(gone)?;
         self.approve(
             "browser_eval",
             &self.call.params.clone(),
@@ -1322,6 +1397,32 @@ impl Run<'_> {
         }
     }
 
+    /// The page's picture once the Browser is on screen, which a screenshot call brought it to:
+    /// it shows within a few frames, unless the user's window is closed or minimised.
+    async fn picture_once_shown(
+        &mut self,
+    ) -> Result<async_channel::Receiver<Result<Vec<u8>, String>>, String> {
+        let started = Instant::now();
+        loop {
+            self.sleep(Duration::from_millis(100)).await;
+            self.check()?;
+            let rx = self
+                .this
+                .update(self.cx, |p, cx| -> Result<_, String> {
+                    let tab = p.active_tab().ok_or(NO_TAB)?;
+                    let view = tab.view.read(cx);
+                    Ok((p.visible && view.visible()).then(|| page_picture(view.raw())))
+                })
+                .map_err(gone)??;
+            if let Some(rx) = rx {
+                return Ok(rx);
+            }
+            if started.elapsed() > SHOWN_WAIT {
+                return Err(NOT_SHOWN.into());
+            }
+        }
+    }
+
     /// A picture of the page in front, as decoded pixels.
     async fn picture(&mut self) -> Result<image::RgbaImage, String> {
         self.check()?;
@@ -1330,12 +1431,15 @@ impl Run<'_> {
             .update(self.cx, |p, cx| -> Result<_, String> {
                 let tab = p.active_tab().ok_or(NO_TAB)?;
                 let view = tab.view.read(cx);
-                if !p.visible || !view.visible() {
-                    return Err("The Browser isn't on screen, and a page draws nothing there: ask the user to open the Browser tool beside the chat (or turn on Settings › Tools › Show the browser live) to take a screenshot. browser_snapshot and browser_text work either way.".into());
-                }
-                Ok(page_picture(view.raw()))
+                Ok((p.visible && view.visible()).then(|| page_picture(view.raw())))
             })
             .map_err(gone)??;
+        // A screenshot brings the Browser forward beside the chat (`Panels::browser_call`):
+        // the page draws once it's on screen.
+        let rx = match rx {
+            Some(rx) => rx,
+            None => self.picture_once_shown().await?,
+        };
         let bytes = self
             .recv(rx, Duration::from_secs(10))
             .await
@@ -1351,6 +1455,13 @@ impl Run<'_> {
     }
 
     async fn screenshot(&mut self, full: bool) -> Result<Value, String> {
+        let page = self.page()?;
+        self.approve(
+            "browser_screenshot",
+            &self.call.params.clone(),
+            Some(&json!({ "page": page.url })),
+        )
+        .await?;
         self.settle(LOAD_WAIT, false).await?;
         let state = self.page_js("state", &[]).await?;
         let (view_w, view_h) = (

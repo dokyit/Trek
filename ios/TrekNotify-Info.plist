@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Notes from a Mac through iCloud (TrekCloud/CloudNotes.swift), reworded from their record.
+	     Only a build signed with iCloud uses it (TrekCloudPush, set by ios/scripts/testflight.sh). -->
+	<key>NSExtension</key>
+	<dict>
+		<key>NSExtensionPointIdentifier</key>
+		<string>com.apple.usernotifications.service</string>
+		<key>NSExtensionPrincipalClass</key>
+		<string>$(PRODUCT_MODULE_NAME).NotificationService</string>
+	</dict>
+	<key>TrekCloudPush</key>
+	<string>$(TREK_CLOUD_PUSH)</string>
+</dict>
+</plist>

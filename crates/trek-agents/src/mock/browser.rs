@@ -65,6 +65,11 @@ const FORM: &str = r##"<!doctype html>
   <div class="row"><button type="submit">Send</button></div>
 </form>
 <p id="result" role="status"></p>
+<div class="row"><button type="button" id="draft">Save draft</button><button type="button" id="redraw">Redraw</button></div>
+<p id="draft-out">Draft: not saved</p>
+<label id="city-label">City</label>
+<div id="city" role="combobox" aria-labelledby="city-label" aria-expanded="false"><input id="city-input" aria-label="City search" autocomplete="off"></div>
+<p id="city-out">City: none</p>
 <trek-card></trek-card>
 <iframe src="/frame.html" title="Inner frame" style="width:100%;height:90px;border:1px solid #8884;border-radius:6px"></iframe>
 <p><a href="/next.html">Next page</a></p>
@@ -109,6 +114,21 @@ const FORM: &str = r##"<!doctype html>
     e.preventDefault();
     const v = (id) => document.getElementById(id);
     v('result').textContent = 'Submitted: ' + v('email').value + ' / ' + state + ' / ' + (v('country').value || 'none') + ' / ' + (v('news').checked ? 'subscribed' : 'not subscribed') + ' / notes: ' + v('notes').innerText.trim();
+  });
+  // A control drawn again, as React draws one: a new element in the old one's place.
+  const wireDraft = (b) => b.addEventListener('click', () => { document.getElementById('draft-out').textContent = 'Draft: saved'; });
+  wireDraft(document.getElementById('draft'));
+  document.getElementById('redraw').addEventListener('click', () => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.id = 'draft';
+    b.textContent = 'Save draft';
+    wireDraft(b);
+    document.getElementById('draft').replaceWith(b);
+  });
+  // A combobox drawn around the field that takes the text, as search boxes are.
+  document.getElementById('city-input').addEventListener('input', (e) => {
+    document.getElementById('city-out').textContent = 'City: ' + e.target.value;
   });
   customElements.define('trek-card', class extends HTMLElement {
     connectedCallback() {
@@ -439,6 +459,27 @@ impl Session {
     pub(super) async fn browser_check(&mut self, text: &str) -> Step {
         let args = super::after_keyword(text, &["mock:browser"]).unwrap_or_default();
         let approvals = args.split_whitespace().any(|w| w == "approvals");
+        // `eval`: on the tab in front as it is, read the page as an agent can (the outline,
+        // which shows a password field's value as dots) and run a script that reads the
+        // password field's value, as an agent might after Trek filled it in for the user. The
+        // answer says what each gave back; the check reads it.
+        if args.split_whitespace().any(|w| w == "eval") {
+            let snap = match self.browser_tool("browser_snapshot", "", json!({})).await? {
+                Ok(v) => text_of(&v),
+                Err(e) => format!("failed: {e}"),
+            };
+            let js = "(document.querySelector('input[type=password]') || {}).value || ''";
+            let eval = match self
+                .browser_tool("browser_eval", js, json!({ "js": js }))
+                .await?
+            {
+                Ok(v) => format!("ran: {}", text_of(&v)),
+                Err(e) => format!("refused: {e}"),
+            };
+            return self
+                .say(&format!("Outline:\n{snap}\n\nScript {eval}"))
+                .await;
+        }
         let url = args
             .split_whitespace()
             .find(|w| w.contains("://") || w.starts_with("localhost"))
@@ -699,6 +740,54 @@ impl Session {
             "choose in a list of the page's own",
             r.is_ok() && picked.is_ok(),
             format!("{r:?} {picked:?}"),
+        );
+
+        // The page draws a control again (as React does): its ref still reaches it, by its role
+        // and name, and the answer says so.
+        let (draft, redraw, city) = (
+            refs(Some("button"), "Save draft"),
+            refs(Some("button"), "Redraw"),
+            refs(Some("combobox"), "City"),
+        );
+        let drew = self
+            .browser_tool("browser_click", "Redraw", json!({"ref": r0(&redraw)}))
+            .await?;
+        let r = self
+            .browser_tool("browser_click", "Save draft", json!({"ref": r0(&draft)}))
+            .await?;
+        let saved = self
+            .browser_tool(
+                "browser_wait",
+                "Draft: saved",
+                json!({"text": "Draft: saved", "timeout_ms": 2000}),
+            )
+            .await?;
+        t.check(
+            "a ref whose element the page drew again still reaches it",
+            drew.is_ok()
+                && r.as_ref().is_ok_and(|v| text_of(v).contains("redrawn"))
+                && saved.is_ok(),
+            format!("{drew:?} {r:?} {saved:?}"),
+        );
+        // Typing into a combobox goes into the one field inside it.
+        let r = self
+            .browser_tool(
+                "browser_type",
+                "City",
+                json!({"ref": r0(&city), "text": "Oslo"}),
+            )
+            .await?;
+        let typed = self
+            .browser_tool(
+                "browser_wait",
+                "City: Oslo",
+                json!({"text": "City: Oslo", "timeout_ms": 2000}),
+            )
+            .await?;
+        t.check(
+            "type into the field inside a combobox",
+            r.is_ok() && typed.is_ok(),
+            format!("{r:?} {typed:?}"),
         );
         let r = self
             .browser_tool(

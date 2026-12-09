@@ -1797,6 +1797,9 @@ impl Composer {
                 }
             }));
         }
+        if pause.offline {
+            return Some(self.offline_bar(id, &pause, compact, now, cx));
+        }
         let theme = cx.theme().clone();
         // A limit stops the turn until it resets: a caution in the ink, its words saying what to do.
         let tone = palette::caution(cx);
@@ -2066,6 +2069,116 @@ impl Composer {
         )
     }
 
+    /// The bar above the prompt while the network has the thread paused (`workspace::recover`):
+    /// Trek is waiting for the connection and goes on by itself once it's back. "Try now" goes
+    /// at once; "Cancel" leaves the turn where it stopped.
+    fn offline_bar(
+        &mut self,
+        id: &str,
+        pause: &trek_core::limit::Pause,
+        compact: bool,
+        now: i64,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme().clone();
+        let tone = palette::caution(cx);
+        let mut detail = "Retrying when the connection is back".to_string();
+        if !pause.queued.is_empty() {
+            detail.push_str(&format!(" · {} waiting to send", pause.queued.len()));
+        }
+        if !compact {
+            if pause.tries > 0 {
+                detail.push_str(&format!(
+                    " · try {} of {}",
+                    pause.tries + 1,
+                    trek_core::recover::MAX_TRIES
+                ));
+            }
+            if let Some(at) = pause.resets_at.filter(|at| *at > now + 15_000) {
+                detail.push_str(&format!(
+                    " · next look {}",
+                    crate::time::reset_clock(at, now)
+                ));
+            }
+        }
+        let action = |key: &'static str, label: &'static str, strong: bool| {
+            div()
+                .id(key)
+                .test_support()
+                .flex_none()
+                .h(px(24.))
+                .px(px(8.))
+                .flex()
+                .items_center()
+                .rounded(px(fluent::control(radius::CONTROL)))
+                .cursor_pointer()
+                .text_color(if strong {
+                    theme.foreground
+                } else {
+                    theme.muted_foreground
+                })
+                .when(strong, |el| el.font_medium())
+                .hover(|s| {
+                    s.bg(theme.foreground.opacity(0.06))
+                        .text_color(theme.foreground)
+                })
+                .child(label)
+        };
+        let (ws, thread) = (self.workspace.clone(), id.to_string());
+        let try_now = action("offline-retry", "Try now", true).on_click(
+            move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                ws.update(cx, |ws, cx| ws.retry_offline_now(&thread, cx))
+            },
+        );
+        let (ws, thread) = (self.workspace.clone(), id.to_string());
+        let cancel = action("offline-cancel", "Cancel", false)
+            .tip("Leaves the turn where it stopped")
+            .on_click(move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                ws.update(cx, |ws, cx| ws.end_pause(&thread, false, cx))
+            });
+        let corners = self.bar_corners();
+        v_flex()
+            .id("limit-bar")
+            .test_support()
+            .mx(px(12.))
+            .rounded_t(px(corners))
+            .border_1()
+            .border_b_0()
+            .border_color(tone.opacity(0.28))
+            .bg(tone.opacity(0.07))
+            .text_size(px(text::BODY))
+            .child(
+                h_flex()
+                    .h(px(36.))
+                    .pl(px(12.))
+                    .pr(px(6.))
+                    .gap(px(8.))
+                    .child(
+                        Icon::new(crate::assets::Lucide::Wifi)
+                            .small()
+                            .text_color(tone),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .font_medium()
+                            .text_color(theme.foreground)
+                            .child(trek_core::recover::OFFLINE_TITLE),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_color(theme.muted_foreground)
+                            .child(detail),
+                    )
+                    .child(try_now)
+                    .child(cancel),
+            )
+            .into_any_element()
+    }
+
     /// Tell the workspace whether one of our popovers is open over the tools panel (native views
     /// hide under it). Only the main window has native views. The `/`, `@` and `$` list isn't
     /// one: it sits over the composer, in the thread's column, and stays up as long as the draft
@@ -2159,7 +2272,29 @@ impl Composer {
         self.screenclip.is_some()
     }
 
-    #[cfg(any(test, feature = "test-support"))]
+    /// Send what's typed as an aside: to a side chat beside this study session, open in the
+    /// tools panel, so the session's question stays unanswered.
+    fn send_aside(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.input.read(cx).value().trim().to_string();
+        let Some(thread) = self
+            .workspace
+            .read(cx)
+            .thread_id_in(&self.scope)
+            .map(str::to_string)
+        else {
+            return;
+        };
+        if text.is_empty() {
+            return;
+        }
+        let started = self
+            .workspace
+            .update(cx, |ws, cx| ws.study_aside(&thread, &text, cx));
+        if started {
+            self.set_text("", window, cx);
+        }
+    }
+
     pub fn set_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.input.update(cx, |s, cx| s.set_value(text, window, cx));
     }
@@ -3100,16 +3235,24 @@ impl Composer {
         let ws = self.workspace.clone();
         let me = cx.entity().downgrade();
         let kind = ws.read(cx).study.kind;
-        h_flex()
+        let refocus: crate::study::Refocus = {
+            let me = me.clone();
+            std::rc::Rc::new(move |window, cx| {
+                let _ = me.update(cx, |c, cx| c.focus(window, cx));
+            })
+        };
+        let options = crate::study::options_row(&ws, kind, refocus, cx);
+        v_flex()
             .px(px(look::PAD))
             .pt(px(look::PAD - 1.))
+            .gap(px(8.))
             .child(
                 div()
                     .id("study-kind-tip")
-                    .tip("Learn finds what you already know and teaches the rest step by step. Practice sets problems that adapt to your working.",)
+                    .tip(kind.blurb())
                     .child(ui::segmented(
                         "study-kind",
-                        vec![(Kind::Learn, "Learn"), (Kind::Practice, "Practice")],
+                        Kind::ALL.iter().map(|k| (*k, k.label())).collect(),
                         kind,
                         move |k, window, cx| {
                             ws.update(cx, |ws, cx| ws.set_study_kind(k, cx));
@@ -3118,6 +3261,7 @@ impl Composer {
                         cx,
                     )),
             )
+            .children(options)
             .into_any_element()
     }
 
@@ -5347,6 +5491,16 @@ impl Render for Composer {
                                 cx.listener(move |this, _, _, cx| pickers::update_prefs(this, cx, |p| p.plan = !p.plan && !unavailable))
                             }),
                     ))
+                    // In a study session: a side question, asked in a side chat beside it, that
+                    // can't give away the answer the session is waiting for.
+                    .when(session && !empty, |el| el.child(
+                        Pill::new("study-aside")
+                            .chip()
+                            .tooltip("Ask this on the side: a side chat answers it without giving away the question you're on")
+                            .child(Icon::new(crate::assets::Lucide::MessageSquare).size(px(look::ICON)).text_color(theme.muted_foreground))
+                            .when(!narrow, |p| p.child("Aside"))
+                            .on_click(cx.listener(|this, _, window, cx| this.send_aside(window, cx))),
+                    ))
                     .children(plugin_actions)
                     .child(div().flex_1().min_w(px(4.)))
                     .when_some(
@@ -5694,14 +5848,12 @@ enum Prompt {
 /// goes), where a message sent now goes. On Study, what to learn or practise (the row under the
 /// card adds material and voice); in a session, that the learner's thinking is what helps.
 fn placeholder(running: Option<FollowUp>, prompt: Prompt) -> std::borrow::Cow<'static, str> {
-    use trek_core::study::Kind;
+    if running.is_none()
+        && let Prompt::Study(kind) = prompt
+    {
+        return kind.placeholder().into();
+    }
     match running {
-        None if prompt == Prompt::Study(Kind::Learn) => {
-            "What do you want to learn? It starts from what you already know".into()
-        }
-        None if prompt == Prompt::Study(Kind::Practice) => {
-            "What do you want to practise? Problems adapt to your working".into()
-        }
         None if prompt == Prompt::Session => {
             "Think out loud, ask a question, or say you're stuck".into()
         }

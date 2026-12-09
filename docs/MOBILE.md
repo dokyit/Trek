@@ -72,7 +72,7 @@ pipe, not the messages. LAN/Tailscale is what power users already run.
 
 1. Settings › Mobile › **Pair iPhone** shows a QR code and the same details as text.
    ```
-   trek://pair?host=192.168.1.20:7420&code=K7Q2-9XMV&name=Tobias%E2%80%99s%20MacBook%20Pro&hid=7f3c…&fp=b1380087…
+   trek://pair?host=192.168.1.20:7420&code=K7Q2-9XMV&name=Sam%E2%80%99s%20MacBook%20Pro&hid=7f3c…&fp=b1380087…
    ```
    A Mac that answers at more than one address (its Wi-Fi and its tailnet) names the others in
    `alt`, comma-separated: `…&alt=100.101.1.2:7420&fp=…`. The phone dials `host` and each of them
@@ -88,9 +88,9 @@ pipe, not the messages. LAN/Tailscale is what power users already run.
    short fingerprint). A link never pairs by itself: the phone first shows **"Pair with
    <name>?"** with the address and the short fingerprint to compare against the Mac's screen.
    On confirmation it connects over pinned TLS and sends `pair` with the code, its device id (a
-   UUID kept in the Keychain) and its name ("Tobias's iPhone").
+   UUID kept in the Keychain) and its name ("Sam's iPhone").
 3. The Mac answers `paired` with a fresh **device token** (32 random bytes, base64url) and shows
-   "Tobias's iPhone paired" with an Undo. The Mac stores only `sha256(token)`, the device's id,
+   "Sam's iPhone paired" with an Undo. The Mac stores only `sha256(token)`, the device's id,
    name, pairing time and last-seen time (`devices.json` in Trek's support folder).
 4. Every later connection starts with `hello {device_id, token}`, pinned to the same
    certificate. Tokens are compared in constant time. Settings › Mobile lists devices with last
@@ -208,7 +208,7 @@ within v1.
 Phone → Mac, first message, either:
 
 ```json
-{"type":"pair","id":"1","protocol":1,"code":"K7Q2-9XMV","device_id":"6F1C…","device_name":"Tobias's iPhone","app_version":"0.1.0"}
+{"type":"pair","id":"1","protocol":1,"code":"K7Q2-9XMV","device_id":"6F1C…","device_name":"Sam's iPhone","app_version":"0.1.0"}
 {"type":"hello","id":"1","protocol":1,"device_id":"6F1C…","token":"q3t…","app_version":"0.1.0","platform":"ios"}
 ```
 
@@ -220,8 +220,8 @@ them to tell the iPhone's install apart and to wait while Trek is open on it.
 Mac → phone:
 
 ```json
-{"type":"paired","re":"1","protocol":1,"token":"q3t…","host":{"id":"7f3c…","name":"Tobias's MacBook Pro","version":"0.3.2"}}
-{"type":"welcome","re":"1","protocol":1,"host":{"id":"7f3c…","name":"Tobias's MacBook Pro","version":"0.3.2"}}
+{"type":"paired","re":"1","protocol":1,"token":"q3t…","host":{"id":"7f3c…","name":"Sam's MacBook Pro","version":"0.3.2"}}
+{"type":"welcome","re":"1","protocol":1,"host":{"id":"7f3c…","name":"Sam's MacBook Pro","version":"0.3.2"}}
 ```
 
 `paired` authenticates the connection too (no second `hello` needed). Right after `welcome` or
@@ -273,6 +273,8 @@ listed, so an older Mac (no list) simply doesn't show them. The protocol version
 | `side_chat` | `side_chat`: a thread's side chat found, or one started beside it (the phone's `/side`) |
 | `sub_agent_view` | tool items' `sub_agent`, at-work rows' `call_id`, and `sub_agent` / `sub_agent_action`: a sub-agent opened from its row, stopped and sent a message |
 | `secret_answer` | a row's `secret` while its thread waits for a secret, and `answer` with a `secret` response: another computer's Trek gives it (0.4.68; see "A secret from another computer") |
+| `bots`, `connections` | the Mac's Bots and Connections (see "Bots and Connections" below) |
+| `study` | `new_thread.study` (`learn`, `practice`, `quiz`, `solve`…): a study session started as the Mac's Study screen starts one, in the learner's study folder (`project_id`, `worktree`, `access` and `plan` don't apply). Its question cards arrive in answers as `trek-html` pages (`<meta name="trek-bare">`) whose `trek.send` posts the answer as the user's next message; the phone hands each the replies sent after it (`trek.replies`) so an answered card shows its answer again |
 
 `use_reset` to `icon`, and `card_actions` to `consult`, `uploads`, `side_chat` and `sub_agent_view`, are described under "Keeping up with the
 Mac" below, `basecamp_v2` under
@@ -356,6 +358,13 @@ Thread details, each optional and left out when there's nothing to say (older Ma
   unknown), `resume` (it carries on by itself at the reset: "Resume at reset" was chosen), `wrapped`
   (the agent wrapped up ahead of the limit: "Wrapped up before the limit"). Left out when it isn't
   paused. Its buttons are `limit_actions`, below.
+- `step`: `activity` in plain words for a glance, as the iPhone's Live Activity shows it: "Running
+  the trek-remote tests", "Editing PhoneHost.swift", "Waiting for CI". Commands are read for what
+  they do (the last link of a chain that isn't `cd`, the first stage of a pipe), files go by name;
+  never a command line, a folder, a home path or an id (a long hex string or a UUID). A package
+  runner (`npx`, `bunx`, `pnpm dlx`, `uvx`, `pipx run`…) goes by the tool it runs: "Running jev". Between tool calls, the agent's latest reasoning
+  headline or "Thinking". `step_progress` (`{"done","total"}`): how far through its plan a working
+  thread is, from its latest plan row this turn. Both left out when not working.
 - `ask` (`{"request_id","detail"}`): `needs` is an approval of this thread's own: the request, and
   all of the command or file (at most 2 KiB), so it can be judged and answered from outside the
   thread (the iPhone's Live Activity). Answered with `answer`, as from the thread.
@@ -719,7 +728,8 @@ shows over a hovered stretch. Tile kinds: `best_model` · `worked_most_on` · `t
 With `basecamp_v2`, the reply also carries Basecamp as the Mac draws it now, from the same
 `Summary` its screen computes (`basecamp::summary`): the totals row, the chart of turns, and the
 tables by project and by model, most tokens first (none of them when `empty`). Review rows say
-which are listed under **Needs you** (`needs_you`: a request, a failure, a sub-agent waiting); the
+which are listed under **Needs you** (`needs_you`: a request, a failure, a sub-agent waiting, a
+pull request whose checks fail, as the inbox counts them); the
 rest are **Needs review**, their `label` saying what holds a paused one ("Paused until 3 PM"). The
 older fields stay for phones from before it; a phone that knows `basecamp_v2` draws the new ones
 (the Mac's own Basecamp no longer shows the narrative, profile or tiles).
@@ -1132,11 +1142,11 @@ doesn't list `machine_files` (it says which Trek is needed); pictures alone go t
 `images`, as before.
 
 ```json
-{"type":"upload_part","id":"30","upload_id":"9b1c…","name":"724640981761510973.mov","total":2600000,"offset":0,"data":"AAAAFGZ0…","from":"Tobias's MacBook Pro"}
-  → {"type":"upload_progress","re":"30","upload_id":"9b1c…","received":2600000,"total":2600000,"done":true,"path":"/Users/t/Library/Application Support/dev.trek.Trek/uploads/Tobias's MacBook Pro 2026-11-20 at 10.15.30 724640981761510973.mov"}
-{"type":"upload_part","id":"31","upload_id":"4e0f…","name":"shot.png","total":48211,"offset":0,"data":"iVBORw0K…","from":"Tobias's MacBook Pro","image":true}
-  → {"type":"upload_progress","re":"31","upload_id":"4e0f…","received":48211,"total":48211,"done":true,"path":"…/uploads/Tobias's MacBook Pro 2026-11-20 at 10.15.31 shot.png"}
-{"type":"new_thread","id":"32","project_id":"p","agent":"claude-code","text":"what happens in this clip? @\"/Users/t/Library/Application Support/dev.trek.Trek/uploads/Tobias's MacBook Pro 2026-11-20 at 10.15.30 724640981761510973.mov\"","files":["4e0f…"]}   → ack
+{"type":"upload_part","id":"30","upload_id":"9b1c…","name":"724640981761510973.mov","total":2600000,"offset":0,"data":"AAAAFGZ0…","from":"Sam's MacBook Pro"}
+  → {"type":"upload_progress","re":"30","upload_id":"9b1c…","received":2600000,"total":2600000,"done":true,"path":"/Users/t/Library/Application Support/dev.trek.Trek/uploads/Sam's MacBook Pro 2026-11-20 at 10.15.30 724640981761510973.mov"}
+{"type":"upload_part","id":"31","upload_id":"4e0f…","name":"shot.png","total":48211,"offset":0,"data":"iVBORw0K…","from":"Sam's MacBook Pro","image":true}
+  → {"type":"upload_progress","re":"31","upload_id":"4e0f…","received":48211,"total":48211,"done":true,"path":"…/uploads/Sam's MacBook Pro 2026-11-20 at 10.15.31 shot.png"}
+{"type":"new_thread","id":"32","project_id":"p","agent":"claude-code","text":"what happens in this clip? @\"/Users/t/Library/Application Support/dev.trek.Trek/uploads/Sam's MacBook Pro 2026-11-20 at 10.15.30 724640981761510973.mov\"","files":["4e0f…"]}   → ack
 ```
 
 **`side_chat`**: the Mac's Side Chat from the phone, a quick question beside a thread in a session
@@ -1297,6 +1307,53 @@ file with no change there.
 {"type":"set_viewed","id":"13","project_id":"p","path":"README.md","viewed":true}
   → {"type":"git_status","re":"13","is_repo":true,"branch":"main","ahead":0,"behind":0,"has_upstream":false,"files":[{"path":"README.md","status":"modified","added":1,"removed":0},{"path":"new.txt","status":"untracked","added":2,"removed":0}],"can_switch":true,"viewed":["README.md"]}
 ```
+
+**`bots`**: the Mac's sidebar › Bots. `bots` lists each bot with how it stands (`state`
+`connected` · `working` · `needs_you` · `paused` · `needs_key` · `signed_out` · `error`, and the
+Mac's `words`), where it lives (`platform`), its picture (`avatar`, an `icon` hash), and what can be
+done to it; with the `platforms` Add offers, Trek's own `roles` with their character (`pal`, the
+`pals` hashes), and the `agents` a Trek bot can run on. `bot_action` pauses, resumes, takes over,
+removes, or `set_key`s a bot whose credential is missing. Add is two steps, so a key crosses the
+link once: `bot_check` sends the platform's credential, which the Mac checks with the platform and
+keeps in memory for ten minutes under a `check_id` (never in a file), answering with the account's
+bots to import; MausBot answers with a `code` while its Allow waits, and `bot_check` with the
+`check_id` alone asks how it stands. `bot_add` adds the picked `remote_ids` (or one named by hand)
+from that check; `bot_hire` makes one of Trek's own. All but `bot_check` answer with `bots`.
+
+**`connections`**: Settings › Connections, the MCP servers Trek's agents can use. `connections`
+lists each with its `state` (`connected` · `off` · `checking` · `signing_in` · `needs_sign_in` ·
+`needs_key` · `error`), the Mac's `words` and `detail`, what its row offers `next` (`sign_in`,
+`cancel`, `sign_out`, `add_key` with where the key comes `from`, or `none`), and while it signs in
+`sign_in`: the page and, for a device-code sign-in (Microsoft 365), the `code` to enter there, which
+the phone shows and opens itself (the Mac doesn't open its browser for a sign-in a phone started).
+A browser sign-in (Google, Slack…) redirects to the Mac's loopback, which a phone can't deliver, so
+it carries no code: the Mac's browser has the page and the phone says to finish there.
+`connection_catalog` is the catalog the Mac's Add sheet shows: `categories`, every `entry` with how
+it lets Trek in (`access.kind` `sign_in` · `open` · `token` · `own_client` · `device_code` · `cli`),
+what it `asks` for, whether it's `added`, and its `logo` (`icon` with `integration`). Search is the
+phone's own, over the same words as the Mac's. `connection_action` adds an entry with its values in
+order (secrets go to the Mac's Keychain, never settings.json), removes, turns on or off, signs in,
+cancels a sign-in, signs out, checks again, `set_values` a key again, or `set_client` keeps the
+user's own OAuth client for a vendor (Google) and adds the entry, its sign-in opened on the Mac;
+each answers with `connections`.
+
+Secrets the user types (`bot_check`, `set_key`, `add`, `set_values`, `set_client`) are sent only
+over an encrypted link, are never held to send later, and are stored on the Mac alone: the phone
+keeps none of it, and the Mac's logs print `Secret` values as `<secret>`.
+
+```json
+{"type":"bots","id":"1"}
+  → {"type":"bots","re":"1","bots":[{"id":"b1","name":"Lead","platform":"trek","detail":"Plans the week","state":"working","words":"Working","on":true,"can_pause":true,"busy":true}],"platforms":[...],"roles":[...],"agents":[{"key":"claude","name":"Claude Code"}],"pals":["…"]}
+{"type":"bot_check","id":"2","platform":"telegram","secret":"…"}
+  → {"type":"bot_check","re":"2","check_id":"c1","account":{"name":"@trek_bot","bots":[{"id":"7","name":"Trek bot","detail":"@trek_bot"}],"models":[]}}
+{"type":"bot_add","id":"3","check_id":"c1","remote_ids":["7"],"name":""}   → bots
+{"type":"connection_action","id":"4","action":"sign_in","name":"outlook"}
+  → {"type":"connections","re":"4","servers":[{"name":"outlook","entry":"microsoft-365","title":"Microsoft 365","summary":"Outlook, Teams","remote":true,"on":true,"state":"signing_in","words":"Enter the code","next":{"kind":"cancel"},"sign_in":{"url":"https://microsoft.com/devicelogin","code":"K7QF2XMB"}}]}
+{"type":"icon","id":"5","integration":"linear"}   → icon
+```
+
+`crates/trek-remote/src/protocol/integrations.rs` writes `ios/TrekTests/Fixtures/integrations-wire.jsonl`
+from its own types and the phone's tests decode that file, so the two can't drift.
 
 **Also**: a `user` item that isn't a prompt (a command Trek answered itself, a typed answer to a
 question) says `"aside":true`: the Mac refuses to rewind to it or fork from it, so the phone
@@ -1655,6 +1712,47 @@ tap's levels. ✓ keeps the words after whatever was typed, ✕ drops them. List
 silence: when the recognizer closes a round it gets a fresh request and keeps the round's words.
 Only ✓, ✕, backgrounding (which keeps the words) or an error — shown as a toast — ends it. It works
 with no Mac connected at all.
+
+### Siri, Shortcuts and Spotlight
+
+App Intents in the app itself (`ios/Trek/Intents/`: `Intents.swift` the intents and App
+Shortcuts, `Voice.swift` what they find and say, `Entities.swift` projects and threads). Each is
+a spoken phrase with the app's name, a Shortcuts action, a Spotlight result and an Action button
+choice:
+
+| Intent | Says | Gives back to Shortcuts |
+|---|---|---|
+| What Needs Me | The threads waiting on you, newest first, three read out ("And 2 more") | The threads |
+| Is My Agent Done | The latest thread (or one picked): still working and what it's doing, waiting on you, or finished and how much it changed | The thread (`done`, `needsYou`, `status`) |
+| Allow Waiting Request | Reads the request back ("Claude Code in “Migrate the schema” asks: Run ./migrate. Allow it?") and allows it on a yes | — |
+| Deny Waiting Request | Denies it | — |
+| Start a Thread | Asks which project and what to do; starts it with the machine's default agent, model and effort, in a worktree when the project is a repository (as the New thread sheet) | — |
+
+Allow and Deny answer an approval the machine sent with its row (`ask`, as the Live Activity's
+buttons do); with several waiting, voice asks which. A sub-agent's approval, a question or a plan
+is named and left to the app. Every intent asks a locked phone to unlock first
+(`requiresAuthentication`): threads are private, and an Allow runs a command on a computer.
+
+iOS starts the app in the background for one when it isn't running: `Voice.current()` starts its
+machines, then `reach` waits for each to connect and list its threads, for at most 10 s; whatever
+answered is used and the rest is named in what's said (ios/docs/never-hangs.md). The sharing
+question asked before a first message is never raised behind a voice: Start a Thread says to open
+Trek once instead. Project names are kept from each machine's last list (`VoiceCatalog`), so a
+project can be named before its machine has connected, and voice relearns them when they change
+(`updateAppShortcutParameters`). No Siri entitlement is needed for App Intents.
+
+With no computer paired, This iPhone is the only machine and voice works with it alone: its
+threads are what needs you and what "my agent" means, no machine is named (one is named only when
+the threads live on more than one), and Start a Thread offers "This iPhone" as its place (no
+project, as the New thread sheet starts one there) once the phone has a model. The project is
+picked inside the intent rather than by the system: the only place there is, else a choice, else
+"There's nowhere to start a thread yet…", never a silent stop. Bots and Connections stay hidden:
+only a machine that lists `bots` or `connections` shows them, and This iPhone lists neither.
+
+App Intent text (titles, descriptions, prompts, phrases, short titles) never names a product of
+the phone's maker: App Store processing refuses it (ITMS-90626). `ios/scripts/intent-words.py`
+reads the text the build extracted (`Metadata.appintents`) and `testflight.sh` runs it on every
+archive; spoken answers use the machine's own name ("Studio") instead.
 
 ### Finding the Mac (phone side)
 

@@ -21,6 +21,8 @@ struct AgentGlyph: View {
             if let asset = AgentLogo.asset(key) {
                 Image(asset).resizable().interpolation(.high).scaledToFit()
                     .clipShape(RoundedRectangle(cornerRadius: size * 0.22))
+            } else if key == PhoneAgents.onDevice {
+                Image(systemName: "apple.intelligence").resizable().scaledToFit().foregroundStyle(Trek.foreground).padding(size * 0.08)
             } else if let hash = IconStore.shared.agentIcons[key] {
                 // An agent added on the Mac: its registry icon.
                 StoredIcon(hash: hash, agent: key, inset: size * 0.06)
@@ -41,6 +43,8 @@ struct AgentMenuIcon: View {
     var body: some View {
         if let glyph = AgentLogo.glyph(agent.logo ?? agent.key) {
             Image(glyph)
+        } else if agent.key == PhoneAgents.onDevice {
+            Image(systemName: "apple.intelligence")
         } else {
             Image(systemName: "cpu")
         }
@@ -248,8 +252,20 @@ struct RidgeBackdrop: View {
     var always = false
     /// The thread list is the phone's sidebar: the art "in the sidebar" shows only there.
     var surface = ArtSurface.threadList
+    /// A column's own ground, which beside an iPad's sidebar is the window's one ground
+    /// (`SharedGround`), so the art doesn't start again at the columns' edge.
+    var yields = false
+    @Environment(\.sharedBackdrop) private var shared
 
     var body: some View {
+        if yields, shared {
+            SharedGround(sidebar: surface == .threadList)
+        } else {
+            ground
+        }
+    }
+
+    private var ground: some View {
         ZStack(alignment: .top) {
             Trek.background
             if !always {

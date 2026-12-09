@@ -239,6 +239,8 @@ final class TrekClient: Backend {
     private var epoch = 0
     /// Bumped to call off the heartbeat.
     private var beat = 0
+    /// Bumped by each `start`, to call off an earlier start's pairing deadline.
+    private var starts = 0
     private(set) var state: ConnectionState = .idle
     private(set) var detail: String?
     private var detailOpensSettings = false
@@ -264,6 +266,9 @@ final class TrekClient: Backend {
     /// How long after a working connection dropped the Mac is dialled again (where it answered
     /// first: a blip doesn't send the phone round its tailnet address).
     static let redialAfter: TimeInterval = 0.5
+    /// The longest a pairing may take, all told (dials, Bonjour, the Mac's answer): after it the
+    /// pairing ends as "Couldn't reach that Mac", with Try again, however the round is going.
+    static let pairDeadline: TimeInterval = 20
 
     init(address: String, routes: [String] = [], known: [String] = [], auth: Auth, transport: Transport,
          hostId: String? = nil, hostName: String? = nil) {
@@ -302,15 +307,27 @@ final class TrekClient: Backend {
 
     /// What pairing ends with when nothing answered.
     static let unreachable = "Mac unreachable — retrying"
-    static let tailnetUnreachable = "Can't reach your Mac over Tailscale — retrying. Is Tailscale on, on this iPhone?"
+    static let tailnetUnreachable = "Can't reach your Mac over Tailscale — retrying. Is Tailscale on, on this \(ThisDevice.noun)?"
 
     // MARK: Triggers
 
     func start() {
         stopped = false
+        starts += 1
         paths.onChange = { [weak self] in self?.pathChanged($0) }
         paths.start()
         beginSearch()
+        // A pairing never waits for ever: nothing the Mac or the network does keeps the
+        // "Pairing…" screen up past the deadline.
+        if case .pair = auth {
+            let s = starts
+            timeline.after(Self.pairDeadline) { [weak self] in
+                guard let self, self.starts == s, !self.stopped, !self.authenticated else { return }
+                let tailnet = self.candidates().allSatisfy { $0.kind == .tailnet }
+                self.stop()
+                self.setState(.offline(tailnet ? Self.tailnetUnreachable : Self.unreachable))
+            }
+        }
     }
 
     func stop() {
@@ -338,7 +355,17 @@ final class TrekClient: Backend {
     /// connection and find the Mac afresh now.
     func reconnect() {
         guard !stopped else { return }
-        if authenticated { silent() } else { beginSearch() }
+        if authenticated {
+            silent()
+            return
+        }
+        // A socket that opened and is still waiting for the Mac's welcome goes too: Try now
+        // starts afresh, it doesn't wait on what didn't answer.
+        if let link = live {
+            live = nil
+            link.close()
+        }
+        beginSearch()
     }
 
     private func pathChanged(_ p: NetworkPath) {
@@ -449,9 +476,12 @@ final class TrekClient: Backend {
                 }
             }
         }
-        // The words move on after a few seconds even when nothing else happens.
-        let wait = search.started + ReachStatus.isolationAfter - timeline.now()
-        if wait > 0 { timeline.after(wait) { [weak self] in self?.updateStatus() } }
+        // The words move on after a few seconds even when nothing else happens, and the spinner
+        // stops (Try now shows) once the search has gone on too long.
+        for at in [ReachStatus.isolationAfter, ReachStatus.answerDeadline] {
+            let wait = search.started + at - timeline.now()
+            if wait > 0 { timeline.after(wait) { [weak self] in self?.updateStatus() } }
+        }
         updateStatus()
     }
 
@@ -693,7 +723,7 @@ final class TrekClient: Backend {
             switch code {
             case .unauthorized:
                 stop()
-                setState(.unauthorized("This iPhone isn't paired with that Mac any more. Pair again."))
+                setState(.unauthorized("This \(ThisDevice.noun) isn't paired with that Mac any more. Pair again."))
             case .pairingFailed:
                 stop()
                 setState(.unauthorized(text.isEmpty ? "That code didn't work. Codes last 10 minutes." : text))
@@ -837,7 +867,21 @@ final class TrekClient: Backend {
     }
 
     private func updateStatus() {
-        guard !stopped, !authenticated, live == nil else { return }
+        guard !stopped, !authenticated else { return }
+        if live != nil {
+            // A socket opened and the Mac is asked who this is: connecting, but not for ever. A
+            // Mac (or whatever holds its port) that opens and never says welcome, round after
+            // round, stops the spinner at the deadline like anything else. (Pairing has its own.)
+            guard case .hello = auth else { return }
+            if timeline.now() - search.started >= ReachStatus.answerDeadline {
+                let text = ReachStatus.notAnswering(macName)
+                setDetail(text)
+                setState(.offline(text))
+            } else if state != .connecting {
+                setState(.connecting)
+            }
+            return
+        }
         // The network is reported a moment after launch: words that suit it, rather than a guess first.
         if path == nil, timeline.now() - search.started < 1 {
             if state == .idle { setState(.connecting) }

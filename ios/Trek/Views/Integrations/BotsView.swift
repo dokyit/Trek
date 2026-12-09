@@ -1,0 +1,236 @@
+import SwiftUI
+
+/// The Mac's sidebar › Bots, as Settings has it: every bot with how it stands, each one's page
+/// (on and off, its key again, take over, remove), and Add: one of Trek's own, or one connected
+/// from another platform. Asked of `link`, and asked again while something is under way.
+struct BotsView: View {
+    var link: HostLink
+    @Environment(AppModel.self) private var model
+    @State private var list: BotsList?
+    @State private var removing: BotRow?
+
+    var body: some View {
+        Form {
+            Section {
+                if let list {
+                    if list.bots.isEmpty {
+                        Text("No bots on \(link.name) yet.")
+                            .foregroundStyle(Trek.muted)
+                    }
+                    ForEach(list.bots) { bot in
+                        NavigationLink {
+                            BotDetailView(link: link, botId: bot.id, list: $list)
+                        } label: {
+                            BotRowLabel(bot: bot, platform: list.platform(bot.platform), link: link)
+                        }
+                        .swipeActions {
+                            Button("Remove", role: .destructive) { removing = bot }
+                        }
+                    }
+                } else {
+                    MachineAsk(link: link, asking: "Asking your Mac…", ask: .bots) { load() }
+                }
+            } header: {
+                Text("Bots")
+            } footer: {
+                Text("They work on \(link.name): Trek's own on its agents, the others where they live. Pause one to stop it reading and running.")
+                    .font(.ui(.footnote))
+            }
+
+            if let list {
+                Section {
+                    NavigationLink {
+                        AddBotView(link: link, list: list) { self.list = $0 }
+                    } label: {
+                        SettingsLabel(title: "Add a bot…", subtitle: "One of Trek's own, or from Telegram, MausBot, Manus, an API", symbol: "plus")
+                    }
+                }
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .readableMargins()
+        .background(Trek.grouped)
+        .navigationTitle("Bots")
+        .navigationSubtitle(link.name)
+        .confirmationDialog(removing.map { "Remove \($0.name)?" } ?? "", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+                            titleVisibility: .visible) {
+            if let bot = removing {
+                Button("Remove", role: .destructive) { remove(bot) }
+            }
+        } message: {
+            Text(removing?.platform == "trek"
+                 ? "Its threads stay, as any thread."
+                 : "Trek forgets it and its key. It stays where it lives.")
+        }
+        .task { load() }
+        .asksAgainOnConnect(link) { if list == nil { load() } }
+        // While a pause or a take-over is under way at its platform, ask again until it's done.
+        .task(id: list?.bots.contains { $0.busy == true || $0.state == .working } ?? false) {
+            guard list?.bots.contains(where: { $0.busy == true || $0.state == .working }) == true else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2))
+                guard !Task.isCancelled else { return }
+                load()
+            }
+        }
+    }
+
+    private func load() {
+        model.loadBots(on: link) { list = $0 }
+    }
+
+    private func remove(_ bot: BotRow) {
+        model.botAction(.remove(bot.id), on: link) { after in
+            if let after { list = after; model.show("Removed \(bot.name)") }
+        }
+    }
+}
+
+/// A bot's row: its picture, its name, where it lives, and how it stands.
+struct BotRowLabel: View {
+    var bot: BotRow
+    var platform: BotPlatform?
+    var link: HostLink
+
+    var body: some View {
+        HStack(spacing: 12) {
+            BotAvatar(hash: bot.avatar, bot: bot.id, name: bot.name, link: link)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(bot.name).foregroundStyle(Trek.foreground)
+                Text([platform?.isTrek == true ? nil : platform?.name, bot.detail].compactMap { $0?.isEmpty == false ? $0 : nil }
+                        .joined(separator: " · "))
+                    .font(.ui(.footnote))
+                    .foregroundStyle(Trek.muted)
+                    .lineLimit(1)
+                if !bot.words.isEmpty {
+                    StateLine(words: bot.words, tint: bot.state.tint)
+                }
+            }
+            .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// One bot's page: how it stands, on or off, its key again, take over, remove.
+struct BotDetailView: View {
+    var link: HostLink
+    var botId: String
+    @Binding var list: BotsList?
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var key = ""
+    @State private var busy = false
+    @State private var removing = false
+
+    private var bot: BotRow? { list?.bots.first { $0.id == botId } }
+
+    var body: some View {
+        Form {
+            if let bot {
+                let platform = list?.platform(bot.platform)
+                Section {
+                    HStack(spacing: 14) {
+                        BotAvatar(hash: bot.avatar, bot: bot.id, name: bot.name, link: link, size: 52)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(bot.name).font(.ui(.title3).weight(.semibold))
+                            Text(platform?.isTrek == true ? "One of Trek's own" : "On \(platform?.name ?? bot.platform)")
+                                .font(.ui(.footnote)).foregroundStyle(Trek.muted)
+                            if let detail = bot.detail, !detail.isEmpty {
+                                Text(detail).font(.ui(.footnote)).foregroundStyle(Trek.muted)
+                            }
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+
+                Section {
+                    HStack {
+                        StateLine(words: bot.words.isEmpty ? "Ready" : bot.words, tint: bot.state.tint)
+                        Spacer()
+                        if bot.busy == true || busy { ProgressView() }
+                    }
+                    if bot.canPause == true {
+                        Toggle(isOn: Binding(get: { bot.on }, set: { act($0 ? .resume(bot.id) : .pause(bot.id)) })) {
+                            SettingsLabel(title: "On", subtitle: bot.on ? nil : "Paused: Trek doesn't read it or run its schedule", symbol: "power")
+                        }
+                        .tint(Trek.done)
+                        .disabled(busy || bot.busy == true)
+                    }
+                    if bot.canTakeOver == true {
+                        Button {
+                            act(.takeOver(bot.id))
+                        } label: {
+                            SettingsLabel(title: "Take over", subtitle: "Make Trek the one that reads its messages", symbol: "arrow.triangle.2.circlepath")
+                        }
+                        .disabled(busy)
+                    }
+                } header: {
+                    Text("Status")
+                }
+
+                if bot.state == .needsKey, let platform {
+                    Section {
+                        SecretField(label: platform.credential ?? "Key", text: $key)
+                        Button("Save to \(link.name)") { saveKey(bot) }
+                            .disabled(key.trimmingCharacters(in: .whitespaces).isEmpty || busy || !link.takesSecrets)
+                        if let page = platform.credentialPage.flatMap(URL.init(string:)) {
+                            Link("Get one", destination: page)
+                        }
+                    } header: {
+                        Text("Its key")
+                    } footer: {
+                        Text(link.secretsLine).font(.ui(.footnote))
+                    }
+                }
+
+                if bot.state == .signedOut, let platform {
+                    Section {
+                        NavigationLink {
+                            ConnectBotView(link: link, platform: platform) { self.list = $0 }
+                        } label: {
+                            SettingsLabel(title: "Connect \(platform.name) again", symbol: "link")
+                        }
+                    } footer: {
+                        Text("Its chats stay; the bots take the new sign-in.").font(.ui(.footnote))
+                    }
+                }
+
+                Section {
+                    Button("Remove bot", role: .destructive) { removing = true }
+                }
+            } else if list != nil {
+                Text("This bot isn't on \(link.name) any more.").foregroundStyle(Trek.muted)
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .readableMargins()
+        .background(Trek.grouped)
+        .navigationTitle(bot?.name ?? "Bot")
+        .navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog("Remove \(bot?.name ?? "this bot")?", isPresented: $removing, titleVisibility: .visible) {
+            Button("Remove", role: .destructive) {
+                guard let bot else { return }
+                act(.remove(bot.id)) { dismiss() }
+            }
+        }
+        .onDisappear { key = "" }
+    }
+
+    private func act(_ action: BotAction, then: (() -> Void)? = nil) {
+        busy = true
+        model.botAction(action, on: link) { after in
+            busy = false
+            if let after {
+                list = after
+                then?()
+            }
+        }
+    }
+
+    private func saveKey(_ bot: BotRow) {
+        let secret = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        key = ""
+        act(.setKey(bot.id, secret: secret)) { model.show("Saved on \(link.name)") }
+    }
+}

@@ -184,6 +184,25 @@ pub fn release_wake(id: &str) {
     HELD_WAKES.lock().unwrap().remove(id);
 }
 
+/// Sessions that can't reach their API: every turn fails as Claude Code's do then, until
+/// `reconnect`. `mock:offline` puts its session here.
+static OFFLINE: LazyLock<Mutex<std::collections::HashSet<String>>> =
+    LazyLock::new(Default::default);
+
+/// Sessions that crashed once (`mock:crash`) or ran into the output limit once
+/// (`mock:overflow`): the next time they answer.
+static FAILED_ONCE: LazyLock<Mutex<std::collections::HashSet<String>>> =
+    LazyLock::new(Default::default);
+
+/// What a turn without the network ends on: Claude Code's words.
+pub const OFFLINE_ERROR: &str =
+    "API Error: Can't reach the API server — check your internet or DNS (ENOTFOUND)";
+
+/// Session `id` can reach its API again.
+pub fn reconnect(id: &str) {
+    OFFLINE.lock().unwrap().remove(id);
+}
+
 /// Lift session `id`'s usage limit now, as if it had reset (tests run on a clock of their own).
 pub fn lift_limit(id: &str) {
     LIMITS.lock().unwrap().remove(id);
@@ -742,51 +761,88 @@ pub fn title(request: &str) -> String {
     .into()
 }
 
-/// A tutor's turn, as Trek's study guide has it: a session opens with a probe question (or, for
-/// practice, a problem); an answer from a card gets a line on it, the plan as a flow, and the
-/// first step's prediction. It asks as the guide says to, in `trek-study` blocks (the question as
-/// JSON) that Trek draws as the question card, so what the mock shows is what a real tutor would.
+/// A tutor's turn, as Trek's study guide has it, for each kind of session: Learn opens with a probe
+/// question and answers a card with the plan (a `trek-plan` block) and the first step's
+/// prediction; Practice sets a problem with its model solution; a Quiz asks keyed questions one
+/// at a time; Solve plans its steps and checks the first; Research outlines and cites; Read cites
+/// the learner's document by page; Book proposes its chapters; Lesson writes a script and links
+/// the video. It asks as the guide says to, in `trek-study` blocks that Trek draws as the question
+/// card, so what the mock shows is what a real tutor would.
 #[derive(Debug, Clone, PartialEq)]
 enum Tutor {
-    /// The session's first message.
-    Start { practice: bool },
+    /// The session's first message, of its kind.
+    Start(trek_core::study::Kind),
     /// What a card sent (its first line starts with the card's label).
     Answer,
+    /// What a quiz's card sent: the next question.
+    Quizzed,
 }
 
 impl Tutor {
     fn of(text: &str) -> Option<Tutor> {
         if let Some(rest) = text.strip_prefix("Study session (") {
-            return Some(Tutor::Start {
-                practice: rest.starts_with("practice)"),
-            });
+            let kind = rest
+                .split_once(')')
+                .and_then(|(k, _)| trek_core::study::Kind::from_key(k))
+                .unwrap_or_default();
+            return Some(Tutor::Start(kind));
         }
-        trek_core::study::submission(text).map(|_| Tutor::Answer)
+        let sent = trek_core::study::submission(text)?;
+        Some(if sent.head.starts_with("Quiz") {
+            Tutor::Quizzed
+        } else {
+            Tutor::Answer
+        })
     }
 
     fn reply(&self) -> String {
+        use trek_core::study::Kind;
         let card = |data: &str| format!("\n\n```{}\n{data}\n```", trek_core::study::FENCE);
+        let plan = |data: &str| format!("\n\n```{}\n{data}\n```", trek_core::study::plan::FENCE);
         match self {
-            Tutor::Start { practice: false } => format!(
+            Tutor::Start(Kind::Learn) => format!(
                 "Before we plan anything, let's find the edge of what you already know. A few quick \
                  questions: answer from what you'd say now, and \"I don't know\" is a useful answer \
                  here.{}",
                 card(STUDY_PROBE)
             ),
-            Tutor::Start { practice: true, .. } => format!(
+            Tutor::Start(Kind::Practice) => format!(
                 "One problem at a time, and none of them will say which idea it needs. Send your \
                  working as you go; ask for a hint whenever you're stuck.{}",
                 card(STUDY_PROBLEM)
             ),
+            Tutor::Start(Kind::Quiz) => format!(
+                "Five questions on self-attention, one at a time. Each choice is marked as you \
+                 answer; I'll go through what you missed at the end.{}",
+                card(STUDY_QUIZ_1)
+            ),
+            Tutor::Quizzed => format!("Noted. Next one.{}", card(STUDY_QUIZ_2)),
+            Tutor::Start(Kind::Solve) => format!(
+                "Here's how I'll work it: three steps, each ending in what it established.{}\n\n\
+                 **S1 · Scores.** The query's dot products with the three keys are $2$, $0$ and \
+                 $-1$. Result: the scores are $(2, 0, -1)$.\n\nBefore S2, check you'd get the same:{}",
+                plan(STUDY_SOLVE_PLAN),
+                card(STUDY_SOLVE_CHECK)
+            ),
+            Tutor::Start(Kind::Research) => STUDY_RESEARCH.to_string(),
+            Tutor::Start(Kind::Read) => STUDY_READ.to_string(),
+            Tutor::Start(Kind::Book) => format!(
+                "A short book in four chapters, each with a quiz and a demo to play with. Tell me \
+                 what to change; once it's settled I'll write chapter 1.{}\n\nIt'll be ready to \
+                 read in Study › Books.",
+                plan(STUDY_BOOK_PLAN)
+            ),
+            Tutor::Start(Kind::Lesson) => STUDY_LESSON.to_string(),
             Tutor::Answer => format!(
                 "That's it: softmax makes every weight positive and each row sum to 1, so a query's \
                  output is a weighted average of the values.\n\nHere's the shortest path from what \
                  you hold to a full attention layer. Tell me if you'd change it; otherwise we start \
-                 with step 1.\n\n```trek-viz\n{STUDY_PLAN}\n```\n\n1. **Dot products as \
+                 with step 1.{}\n\n1. **Dot products as \
                  similarity**: why $q \\cdot k$ scores how well a key matches.\n2. **Scaling by \
                  $\\sqrt{{d}}$**: keeping the softmax out of its flat ends.\n3. **Weighted sum of \
                  values**: what the weights are for.\n4. **Several heads**: the same move on \
                  slices.\n\nStep 1, before I explain anything:{}",
+                plan(STUDY_PLAN),
                 card(STUDY_PREDICT)
             ),
         }
@@ -795,11 +851,51 @@ impl Tutor {
 
 const STUDY_PROBE: &str = r#"{"kind": "question", "step": "", "prompt": "Softmax is applied to each row of the score matrix $S$. What does that guarantee about one query's attention weights $w$?", "options": ["They are all positive and sum to 1, $\\sum_j w_j = 1$", "They are orthogonal to each other", "They have unit length, $\\lVert w \\rVert = 1$", "They are the same for every query"], "targets": []}"#;
 
-const STUDY_PROBLEM: &str = r#"{"kind": "problem", "step": "", "prompt": "A query scores $2$, $0$ and $-1$ against three keys. Without a calculator, roughly what share of its attention goes to the first key, and why?", "options": [], "targets": ["c2"]}"#;
+const STUDY_PROBLEM: &str = r#"{"kind": "problem", "step": "", "prompt": "A query scores $2$, $0$ and $-1$ against three keys. Without a calculator, roughly what share of its attention goes to the first key, and why?", "options": [], "targets": ["c2"], "solution": "The weights are $e^2$, $e^0$ and $e^{-1}$ over their sum: about $7.4$, $1$ and $0.37$, so the first key gets $7.4 / 8.8 \\approx 84\\%$."}"#;
 
 const STUDY_PREDICT: &str = r#"{"kind": "predict", "step": "Step 1 of 4 · Dot products as similarity", "prompt": "Two keys point the same way as a query, but one is twice as long. Which gets the higher score, and what does that suggest about using $q \\cdot k$ as similarity?", "options": [], "targets": []}"#;
 
-const STUDY_PLAN: &str = r#"{"version":1,"title":"Your path to self-attention","summary":"Four steps from what you already hold to a full attention layer.","type":"flow","nodes":[{"id":"known","label":"Softmax over a row","detail":"you have this","group":"known","tone":"positive"},{"id":"s1","label":"Dot products as similarity","detail":"step 1"},{"id":"s2","label":"Scaling by √d","detail":"step 2"},{"id":"s3","label":"Weighted sum of values","detail":"step 3"},{"id":"s4","label":"Several heads","detail":"step 4","tone":"accent"}],"edges":[{"from":"s1","to":"s2"},{"from":"s2","to":"s3"},{"from":"known","to":"s3"},{"from":"s3","to":"s4"}]}"#;
+const STUDY_PLAN: &str = r#"{"goal": "self-attention", "known": [{"id": "k1", "label": "Softmax over a row"}], "steps": [{"id": "s1", "label": "Dot products as similarity", "needs": []}, {"id": "s2", "label": "Scaling by √d", "needs": ["s1"]}, {"id": "s3", "label": "Weighted sum of values", "needs": ["s2", "k1"]}, {"id": "s4", "label": "Several heads", "needs": ["s3"]}]}"#;
+
+const STUDY_QUIZ_1: &str = r#"{"kind": "quiz", "step": "Question 1 of 5", "type": "choice", "difficulty": "medium", "prompt": "Why are attention scores divided by $\\sqrt{d_k}$?", "options": ["To keep the softmax out of its flat ends as $d_k$ grows", "To make the weights sum to 1", "To stop keys and queries being compared across heads", "To make the values unit length"], "answer": "A", "explanation": "Dot products of random vectors grow like $\\sqrt{d_k}$; unscaled, the softmax saturates and its gradients vanish. Summing to 1 is softmax's doing, not the scale's.", "targets": []}"#;
+
+const STUDY_QUIZ_2: &str = r#"{"kind": "quiz", "step": "Question 2 of 5", "type": "truefalse", "difficulty": "easy", "prompt": "Each output row of self-attention is a weighted average of the value vectors.", "answer": true, "explanation": "The weights are a softmax row: positive and summing to 1, so the output is a weighted average of the rows of $V$.", "targets": []}"#;
+
+const STUDY_SOLVE_PLAN: &str = r#"{"goal": "The first key's share of attention", "steps": [{"id": "S1", "label": "Scores", "needs": []}, {"id": "S2", "label": "Exponentials", "needs": ["S1"]}, {"id": "S3", "label": "Normalise", "needs": ["S2"]}]}"#;
+
+const STUDY_SOLVE_CHECK: &str = r#"{"kind": "check", "step": "Step 2 of 3 · Exponentials", "prompt": "Roughly what is $e^2$?", "options": ["About 2.7", "About 7.4", "About 20", "About 4"], "answer": "B", "explanation": "$e \\approx 2.72$, and $2.72^2 \\approx 7.4$.", "targets": []}"#;
+
+const STUDY_BOOK_PLAN: &str = r#"{"goal": "Attention, from scratch", "steps": [{"id": "ch1", "label": "Vectors as meanings", "needs": []}, {"id": "ch2", "label": "Similarity and softmax", "needs": ["ch1"]}, {"id": "ch3", "label": "One attention head", "needs": ["ch2"]}, {"id": "ch4", "label": "Heads, layers and the transformer", "needs": ["ch3"]}]}"#;
+
+const STUDY_RESEARCH: &str = "Here's the outline I'd research. Change, drop or add a part and I'll go \
+from there.\n\n\
+1. **Why scale at all**: what goes wrong with unscaled scores.\n\
+2. **What else people tried**: temperature, normalising queries and keys.\n\
+3. **What's settled and what isn't**.\n\n\
+A first pass on part 1: scaled dot-product attention divides the scores by $\\sqrt{d_k}$ so that, \
+as the dimension grows, the softmax doesn't saturate and its gradients don't vanish [1]. Later \
+work normalises queries and keys instead, which keeps the same benefit with a learned scale [2]. \
+I found nothing that measures how much the choice matters below 64 dimensions: that part of the \
+question isn't covered yet.\n\n\
+**References**\n\n\
+1. [Vaswani et al., *Attention Is All You Need*, 2017](https://arxiv.org/abs/1706.03762)\n\
+2. [Henry et al., *Query-Key Normalization for Transformers*, 2020](https://arxiv.org/abs/2010.04245)";
+
+const STUDY_READ: &str = "I've read the first two pages of your paper. It starts from a problem \
+with recurrent models: they work through a sentence one position at a time, so they can't be \
+run in parallel across it [p. 1](sources/attention/attention-is-all-you-need.pdf#page=1). Its \
+answer is a model built on attention alone \
+[p. 2](sources/attention/attention-is-all-you-need.pdf#page=2).\n\n\
+What do you want from it: the main idea, a section explained, or a quiz on a page?";
+
+const STUDY_LESSON: &str = "Here's the lesson's script, about ninety seconds:\n\n\
+1. A query asks a question; every key offers an answer.\n\
+2. The dot product scores how well each key matches.\n\
+3. Softmax turns the scores into shares that add up to one.\n\
+4. The output is the values, mixed in those shares.\n\n\
+The video, narrated:\n\n\
+[Self-attention in ninety seconds](media/self-attention.mp4)\n\n\
+Watch it, then tell me which step you'd like slower.";
 
 /// The longest duration a prompt can ask for.
 const MAX_DURATION: Duration = Duration::from_secs(24 * 60 * 60);
@@ -1294,6 +1390,40 @@ impl Session {
             window: WINDOW,
         })
         .await?;
+        // Off the network: every prompt fails, as Claude Code's do, until `reconnect`.
+        if text.contains("mock:offline") {
+            OFFLINE.lock().unwrap().insert(self.native_id.clone());
+        }
+        if OFFLINE.lock().unwrap().contains(&self.native_id) {
+            return self
+                .emit(AgentEvent::TurnComplete {
+                    error: Some(OFFLINE_ERROR.into()),
+                })
+                .await;
+        }
+        // Once a session: the process dies mid-turn, or the answer runs into the output limit.
+        let session = self.native_id.clone();
+        let once = |what: &str| {
+            text.contains(what)
+                && FAILED_ONCE
+                    .lock()
+                    .unwrap()
+                    .insert(format!("{what} {session}"))
+        };
+        if once("mock:crash") {
+            self.think("Let me look at the code.").await?;
+            self.emit(AgentEvent::Error("Mock exited unexpectedly".into()))
+                .await?;
+            return Err(Stop::Closed);
+        }
+        if once("mock:overflow") {
+            self.say("Here is the first half of the answer").await?;
+            return self
+                .emit(AgentEvent::TurnComplete {
+                    error: Some("The agent hit its output limit.".into()),
+                })
+                .await;
+        }
         let mut script = Script::parse(text, self.plan);
         // Until the limit resets, every prompt meets it.
         let held = HELD.lock().unwrap().contains(&self.native_id);
@@ -4743,7 +4873,7 @@ mod tests {
                  read it first.\n\nWhat I want to practise: the plan for errors",
                 false
             ),
-            Script::Study(Tutor::Start { practice: true })
+            Script::Study(Tutor::Start(trek_core::study::Kind::Practice))
         );
         assert_eq!(
             Script::parse(
@@ -4752,23 +4882,26 @@ mod tests {
             ),
             Script::Study(Tutor::Answer)
         );
+        assert_eq!(
+            Script::parse(
+                "Quiz · Question 1 of 5 · Medium\nAnswer: A. To keep the softmax out of its flat ends\nResult: right\nConfidence: Sure (95%)\nWorking: (none)",
+                false
+            ),
+            Script::Study(Tutor::Quizzed)
+        );
         assert_eq!(Script::parse("Question: which plan?", false), Script::Plan);
         let reply = Tutor::Answer.reply();
-        assert!(reply.contains("```trek-viz\n") && reply.contains("Step 1 of 4"));
-        // It asks as the guide says to: the question alone, which Trek draws as the card.
+        assert!(reply.contains("```trek-plan\n") && reply.contains("Step 1 of 4"));
+        // It asks as the guide says to: the question alone, which Trek draws as the card, and
+        // the plan, which Trek draws as its flow.
         assert_eq!(reply.matches("```trek-study\n").count(), 1);
-        assert!(!reply.contains("```trek-html"));
+        assert!(!reply.contains("```trek-html") && !reply.contains("```trek-viz"));
         let drawn = trek_core::study::expand_cards(&reply).expect("a card");
         assert_eq!(drawn.matches("```trek-html\n").count(), 1);
-        for t in [
-            Tutor::Start { practice: false },
-            Tutor::Start { practice: true },
-        ] {
-            assert!(
-                trek_core::study::expand_cards(&t.reply()).is_some(),
-                "{t:?}"
-            );
-        }
+        assert_eq!(drawn.matches("```trek-viz\n").count(), 1);
+        // The trail: the plan's first step, current.
+        let trail = trek_core::study::plan::trail(&[&drawn]).expect("a plan");
+        assert_eq!((trail.at, trail.of), (1, 4));
         assert_eq!(
             Script::parse("mock:page stream", false),
             Script::Page { stream: true }
@@ -6289,6 +6422,83 @@ mod tests {
                 Some(AgentEvent::TurnComplete { error: None, .. })
             ));
         });
+    }
+
+    /// Each kind of study session opens as the guide has it, so the isolated app shows its flow.
+    #[test]
+    fn the_mock_tutor_opens_each_kind_of_session_as_the_guide_says() {
+        use trek_core::study::{self, Kind};
+        let first = |kind: Kind| {
+            study::prompt(
+                kind,
+                std::path::Path::new("/d/skills/study/SKILL.md"),
+                std::path::Path::new("/s"),
+                "self-attention",
+                None,
+                &study::Material::default(),
+                &study::Options::default(),
+            )
+        };
+        for kind in Kind::ALL {
+            assert_eq!(
+                Script::parse(&first(kind), false),
+                Script::Study(Tutor::Start(kind)),
+                "{kind:?}"
+            );
+        }
+        let opened = |kind: Kind| Tutor::Start(kind).reply();
+        let drawn = |text: &str| study::expand_cards(text).unwrap_or_else(|| text.to_string());
+        // One card a turn where a card is asked.
+        for kind in [Kind::Learn, Kind::Practice, Kind::Quiz, Kind::Solve] {
+            let out = drawn(&opened(kind));
+            assert_eq!(out.matches("```trek-html\n").count(), 1, "{kind:?}");
+        }
+        // Practice: a problem with its committed solution.
+        let p = study::last_question(&opened(Kind::Practice)).unwrap();
+        assert!(p.kind == "problem" && !p.solution.is_empty());
+        // Quiz: keyed questions, a choice then true or false, each with why.
+        let q1 = study::last_question(&opened(Kind::Quiz)).unwrap();
+        assert_eq!(
+            (
+                q1.kind.as_str(),
+                q1.qtype.as_str(),
+                q1.answer.as_str(),
+                q1.step.as_str()
+            ),
+            ("quiz", "choice", "A", "Question 1 of 5")
+        );
+        assert!(!q1.explanation.is_empty());
+        let q2 = study::last_question(&Tutor::Quizzed.reply()).unwrap();
+        assert_eq!(
+            (q2.qtype.as_str(), q2.answer.as_str(), q2.step.as_str()),
+            ("truefalse", "true", "Question 2 of 5")
+        );
+        // Solve and Book: a plan Trek draws as its flow; Solve checks its step with a keyed card.
+        for kind in [Kind::Solve, Kind::Book] {
+            let out = drawn(&opened(kind));
+            assert!(
+                out.contains("```trek-viz\n") && !out.contains("trek-plan"),
+                "{kind:?}"
+            );
+        }
+        assert_eq!(
+            study::last_question(&opened(Kind::Solve)).unwrap().answer,
+            "B"
+        );
+        assert!(opened(Kind::Book).contains("Study › Books"));
+        // Research cites by number; Read cites the learner's document by page; a lesson links
+        // its video on a line of its own.
+        let research = opened(Kind::Research);
+        assert!(research.contains("[1]") && research.contains("1. [Vaswani"));
+        assert!(
+            opened(Kind::Read)
+                .contains("[p. 1](sources/attention/attention-is-all-you-need.pdf#page=1)")
+        );
+        assert!(
+            opened(Kind::Lesson)
+                .lines()
+                .any(|l| l == "[Self-attention in ninety seconds](media/self-attention.mp4)")
+        );
     }
 
     #[test]

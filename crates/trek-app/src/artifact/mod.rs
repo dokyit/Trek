@@ -954,6 +954,9 @@ fn card(doc: &Arc<Doc>, key: usize, window: &mut Window, cx: &mut App) -> AnyEle
     let focus = s.focus.clone();
     let video = doc.media.clone();
     let remote = doc.remote.clone();
+    // A study card or a book's flip cards: the card is the whole thing, with no frame's title,
+    // summary or tools over it.
+    let bare = is_bare(&doc.html);
     let title = doc.title.clone().unwrap_or_else(|| {
         if doc.is_video() {
             "Video"
@@ -1031,8 +1034,7 @@ fn card(doc: &Arc<Doc>, key: usize, window: &mut Window, cx: &mut App) -> AnyEle
         .w_full()
         // The page's height, and the hairline over it.
         .h(px(height + 1.))
-        .border_t_1()
-        .border_color(look.hairline)
+        .when(!bare, |b| b.border_t_1().border_color(look.hairline))
         .child(status_layer(status, &look))
         .child(SurfaceElement {
             state: state.clone(),
@@ -1056,21 +1058,33 @@ fn card(doc: &Arc<Doc>, key: usize, window: &mut Window, cx: &mut App) -> AnyEle
     })
     .test_support()
     .group(group)
-    .child(header(
-        if doc.is_video() {
-            Lucide::Play
-        } else {
-            Lucide::Box
-        },
-        title_text(title, &look),
-        actions,
-        summary_text(summary, &look),
-        &look,
-    ))
+    .when(!bare, |shell| {
+        shell.child(header(
+            if doc.is_video() {
+                Lucide::Play
+            } else {
+                Lucide::Box
+            },
+            title_text(title, &look),
+            actions,
+            summary_text(summary, &look),
+            &look,
+        ))
+    })
     .children(ask)
     .children(link)
     .child(body)
     .into_any_element()
+}
+
+/// A page that asks to be drawn without the card's frame (`<meta name="trek-bare">` in its head):
+/// Trek's own study cards and recall cards.
+fn is_bare(html: &str) -> bool {
+    let end = (0..=html.len().min(512))
+        .rev()
+        .find(|i| html.is_char_boundary(*i))
+        .unwrap_or(0);
+    html[..end].contains("<meta name=\"trek-bare\"")
 }
 
 /// What a card shows under its page: a word while it starts, or why it can't.
@@ -1573,9 +1587,9 @@ impl ArtifactState {
                 ..Default::default()
             }
         } else {
+            let ws = cx.try_global::<crate::workspace::GlobalWorkspace>();
             core::Extras {
-                replies: cx
-                    .try_global::<crate::workspace::GlobalWorkspace>()
+                replies: ws
                     .map(|ws| ws.0.read(cx).card_replies(&self.doc.written))
                     .unwrap_or_default(),
                 can_dictate: crate::dictate::available(),
@@ -1583,6 +1597,9 @@ impl ArtifactState {
                 kept: cx
                     .try_global::<Registry>()
                     .and_then(|r| r.kept.get(&self.doc.hash).cloned()),
+                // Where `trek.send` goes (`send`): a card on a page of its own has nowhere.
+                in_thread: ws
+                    .is_some_and(|ws| ws.0.read(cx).card_thread(&self.doc.written).is_some()),
             }
         };
         let spec = native::Spec {

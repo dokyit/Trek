@@ -27,6 +27,14 @@ struct DesignGallery: View {
     @State private var effort: String? = "high"
 
     var body: some View {
+        if UserDefaults.standard.string(forKey: "TrekGalleryPage") == "activity" {
+            ActivityGallery()
+        } else {
+            components
+        }
+    }
+
+    private var components: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {

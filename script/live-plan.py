@@ -44,6 +44,12 @@ def crate_sources(root):
 def named_by_a_crate(path, sources):
     parts = path.split('/')
     needles = [path] + ['/'.join(parts[:i]) for i in range(len(parts) - 1, 1, -1)]
+    if len(parts) == 1:
+        # A crate reaches a file at the root only by climbing to it (include_str!("../../README.md")).
+        # The name alone, or at the end of a deeper path ("references/features/README.md"), is some
+        # other file: crates' tests and demo data write "README.md" by the dozen.
+        climb = re.compile(r'"(\.\./)+' + re.escape(path) + '"')
+        return any(climb.search(t) for t in sources)
     pattern = re.compile('(' + '|'.join(re.escape(n) for n in needles) + ')/?"')
     return any(pattern.search(t) for t in sources)
 

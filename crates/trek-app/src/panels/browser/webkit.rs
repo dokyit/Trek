@@ -458,7 +458,10 @@ define_class!(
             let middle = unsafe { action.buttonNumber() } == 2;
             if main && link && (command || middle) && url.starts_with("http") {
                 decide.call((POLICY_CANCEL,));
-                let _ = v.tx.try_send(Msg::NewWindow(url));
+                let _ = v.tx.try_send(Msg::NewWindow {
+                    from: Some(v.tab),
+                    url,
+                });
                 return;
             }
             // A port browsers keep pages off: WebKit stops the load before it starts, and an

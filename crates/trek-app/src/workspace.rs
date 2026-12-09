@@ -31,11 +31,12 @@ pub use tabs::MAX_TABS;
 mod ide;
 #[cfg(test)]
 mod prompt_budget;
+mod recover;
 pub mod relocate;
 pub mod resume;
 mod review;
 pub mod split;
-mod study;
+pub(crate) mod study;
 pub mod sub_agents;
 pub mod switching;
 mod turn_changes;
@@ -54,7 +55,7 @@ pub use added_agents::{AddedAgents, Install as AgentInstall, is_added};
 pub use agent_updates::Hold;
 pub use limits::Clock;
 pub use lineage::{LineageRow, ThreadState};
-pub use mcp::{McpCheck, mcp_server_of};
+pub use mcp::{McpCheck, McpSignIn, mcp_server_of};
 pub use media_setup::MediaSetup;
 pub use node_setup::NodeSetup;
 pub use orchestrate::{TaskState, waiting_label};
@@ -105,6 +106,8 @@ pub enum Route {
     Notes,
     /// Study: learning anything with an agent as a tutor (`crate::study`).
     Study,
+    /// A page of Study past its starter: reviewing, a concept map, a book (`crate::study`).
+    StudyPage(StudyPage),
     /// Bots: bots from other platforms and Trek's own (`crate::bots`).
     Bots,
     /// A file open in the in-app editor.
@@ -117,6 +120,18 @@ pub enum Route {
         page: String,
     },
     Onboarding,
+}
+
+/// Study's pages past its starter, each drawn by the Study screen (`crate::study`).
+#[derive(Debug, Clone, PartialEq)]
+pub enum StudyPage {
+    /// Recall practice: the cards due, one at a time (`trek_core::study::review`). `deck`: one
+    /// map's slug, or every map's cards.
+    Review { deck: Option<String> },
+    /// One topic's concept map, drawn as a graph.
+    Map { path: PathBuf },
+    /// A book the tutor wrote, open at its chapter.
+    Book { dir: PathBuf },
 }
 
 /// Spends one reset credit by id (`Workspace::reset_consumer`).
@@ -163,6 +178,8 @@ pub enum SettingsPage {
     Connections,
     /// Trek's own tools: computer use, the Simulator, the Browser, sub-agents.
     Tools,
+    /// The Browser's saved passwords and passkeys (macOS): import, see, edit, export.
+    Passwords,
     Mobile,
     ApiKeys,
     LocalModels,
@@ -188,6 +205,7 @@ impl SettingsPage {
             SettingsPage::Agents => "Agents & Subscriptions",
             SettingsPage::Connections => "Connections",
             SettingsPage::Tools => "Tools",
+            SettingsPage::Passwords => "Passwords & Passkeys",
             SettingsPage::Mobile => "Phone & Machines",
             SettingsPage::ApiKeys => "API Keys",
             SettingsPage::LocalModels => "Local Models",
@@ -434,6 +452,8 @@ pub struct LiveThread {
     stop_asked: Option<Instant>,
     /// The running turn is a resume after a usage limit: hitting the limit again resumes again.
     resuming: Option<limits::Resuming>,
+    /// Trek is taking up a turn that failed for a reason that passes (`recover`).
+    recovery: Option<recover::Recovery>,
     /// A save of the transcript on its way (`persist_soon`).
     _save_soon: Option<Task<()>>,
     _events: Option<Task<()>>,
@@ -875,12 +895,8 @@ impl SubLog {
                     output: o, status, ..
                 } = &mut self.items[ix]
                 {
+                    *status = ToolStatus::ended(ok, &output);
                     *o = output;
-                    *status = if ok {
-                        ToolStatus::Done
-                    } else {
-                        ToolStatus::Failed
-                    };
                 }
                 self.unsaved.insert(self.dropped + ix);
             }
@@ -910,7 +926,7 @@ impl SubLog {
         }
     }
 
-    /// Its calls still running end with it.
+    /// Its calls still running end with it: cut off, when it didn't end well.
     fn settle(&mut self, ok: bool) {
         for (ix, i) in self.items.iter_mut().enumerate() {
             if let Item::Tool { status, .. } = i
@@ -919,7 +935,7 @@ impl SubLog {
                 *status = if ok {
                     ToolStatus::Done
                 } else {
-                    ToolStatus::Failed
+                    ToolStatus::Interrupted
                 };
                 self.unsaved.insert(self.dropped + ix);
             }
@@ -1138,7 +1154,7 @@ impl LiveThread {
                 return;
             };
             let mut t = SubTask::new(earlier, &detail);
-            t.done = Some(!matches!(status, ToolStatus::Failed | ToolStatus::Denied));
+            t.done = Some(!status.fell_short());
             t.ended = Some(t.started);
             self.tasks.push(t);
         }
@@ -1330,7 +1346,8 @@ impl LiveThread {
             if matches!(&self.items[ix], Item::Tool { id, status: ToolStatus::Running, .. } if out.contains(id))
             {
                 if let Some(Item::Tool { status, .. }) = self.items.get_mut(ix) {
-                    *status = ToolStatus::Failed;
+                    // Cut off with the session: it didn't fail.
+                    *status = ToolStatus::Interrupted;
                 }
             }
         }
@@ -1354,7 +1371,7 @@ impl LiveThread {
         for ix in 0..self.items.len() {
             let orphan = matches!(&self.items[ix], Item::Tool { id, status: ToolStatus::Running, .. } if trek_core::orchestrate::task_of_row(id).is_none());
             if let (true, Some(Item::Tool { status, .. })) = (orphan, self.items.get_mut(ix)) {
-                *status = ToolStatus::Failed;
+                *status = ToolStatus::Interrupted;
                 ended = true;
             }
         }
@@ -1452,10 +1469,11 @@ impl LiveThread {
         for ix in 0..self.items.len() {
             let ends = matches!(&self.items[ix], Item::Tool { status: ToolStatus::Running, id, .. } if trek_core::orchestrate::task_of_row(id).is_none() && !out.contains(id));
             if let (true, Some(Item::Tool { status, .. })) = (ends, self.items.get_mut(ix)) {
+                // A turn that didn't end well (stopped, or an error) cut it off.
                 *status = if ok {
                     ToolStatus::Done
                 } else {
-                    ToolStatus::Failed
+                    ToolStatus::Interrupted
                 };
             }
         }
@@ -2175,6 +2193,11 @@ pub struct Workspace {
     pub key_checks: HashMap<String, Option<trek_agents::KeyCheck>>,
     /// What checking each of the user's MCP servers found, by name (`check_mcp_server`).
     pub mcp_checks: HashMap<String, McpCheck>,
+    /// The sign-in to a remote MCP server that's under way, or why the last one failed, by the
+    /// server's name (`sign_in_mcp_server`).
+    pub mcp_sign_ins: HashMap<String, McpSignIn>,
+    /// The work of each sign-in under way, to give it up.
+    mcp_sign_in_work: HashMap<String, tokio::task::AbortHandle>,
     pub detecting: bool,
     /// The cloud providers the user has a key for, found once (each is a Keychain read, and
     /// `ready_agents` runs while drawing). Forgotten when a key is saved or removed and when the
@@ -2453,6 +2476,9 @@ pub struct Workspace {
     /// Asks agents for their usage windows before a resume; Claude Code's and Codex's own report
     /// when unset (tests set their own).
     pub usage_probe: Option<limits::UsageProbe>,
+    /// Says whether an agent's provider can be reached, before an offline thread goes again;
+    /// Trek's own look when unset (tests set their own).
+    pub online_probe: Option<recover::OnlineProbe>,
     /// Spends a granted reset credit (Usage › "Use reset"); Codex's app-server when unset (tests
     /// set their own). Runs on Trek's tokio runtime.
     pub reset_consumer: Option<ResetConsumer>,
@@ -2784,6 +2810,8 @@ impl Workspace {
             detect_again: false,
             key_checks: HashMap::new(),
             mcp_checks: HashMap::new(),
+            mcp_sign_ins: HashMap::new(),
+            mcp_sign_in_work: HashMap::new(),
             detecting: false,
             keyed_providers: std::cell::RefCell::new(None),
             importing: false,
@@ -2929,6 +2957,7 @@ impl Workspace {
             resumes_from: 0,
             limit_checks: HashSet::new(),
             usage_probe: None,
+            online_probe: None,
             reset_consumer: None,
             ipc: None,
             _ipc_calls: None,
@@ -3910,6 +3939,7 @@ impl Workspace {
                     | Route::Basecamp
                     | Route::Notes
                     | Route::Study
+                    | Route::StudyPage(_)
                     | Route::Bots
                     | Route::Page { .. }
                     | Route::Onboarding
@@ -4344,6 +4374,7 @@ impl Workspace {
                 | Route::Basecamp
                 | Route::Notes
                 | Route::Study
+                | Route::StudyPage(_)
                 | Route::Bots
                 | Route::Page { .. }
                 | Route::Settings(_)),
@@ -4358,7 +4389,9 @@ impl Workspace {
     pub fn ready_for_review(&self) -> Vec<&Thread> {
         let now = now_ms();
         let sub_agents = self.waiting_on_sub_agents();
-        let needs = |t: &Thread| t.needs_you() || sub_agents.contains(&t.id);
+        // What the sidebar's Inbox counts as needing the user, so Basecamp's "Needs you" agrees.
+        let needs =
+            |t: &Thread| t.needs_you() || sub_agents.contains(&t.id) || self.checks_failing(t);
         // Still waiting on its own sub-agents, a thread isn't ready yet.
         let waiting = self.waiting_threads();
         let mut out: Vec<&Thread> = self
@@ -4369,7 +4402,7 @@ impl Workspace {
                 Some(Section::Inbox | Section::Pinned) => {
                     t.run_state != RunState::Working
                         && !waiting.contains(&t.id)
-                        && (t.needs_you() || t.is_unseen())
+                        && (t.needs_you() || t.is_unseen() || self.checks_failing(t))
                 }
                 _ => false,
             })
@@ -5426,7 +5459,23 @@ impl Workspace {
                 out.push(a.agent.clone());
             }
         }
+        out.retain(|a| !self.shadowed_by_cli(a));
         out
+    }
+
+    /// A registry agent whose maker's own CLI is installed too (`registry::same_maker_cli`): the
+    /// registry's Google Antigravity beside Antigravity CLI, which offers the same account more
+    /// models. Settings and the model menu show the CLI alone; the registry one still runs a
+    /// thread already on it, and is the one shown when the CLI isn't installed.
+    pub fn shadowed_by_cli(&self, agent: &AgentId) -> bool {
+        let AgentId::Acp(id) = agent else {
+            return false;
+        };
+        trek_core::registry::same_maker_cli(id).is_some_and(|cli| {
+            self.agents
+                .iter()
+                .any(|a| a.agent == cli && a.availability != Availability::NotInstalled)
+        })
     }
 
     /// Whether the local model server `provider` (`ollama`, `lmstudio`, `llamacpp`) answered when
@@ -5459,7 +5508,10 @@ impl Workspace {
         });
         let mut out = Vec::new();
         for d in &self.agents {
-            if ready.contains(&d.agent) || self.settings.disabled_agents.contains(&d.agent.key()) {
+            if ready.contains(&d.agent)
+                || self.settings.disabled_agents.contains(&d.agent.key())
+                || self.shadowed_by_cli(&d.agent)
+            {
                 continue;
             }
             let why = match d.availability {
@@ -5774,6 +5826,8 @@ impl Workspace {
         if text.is_empty() && images.is_empty() {
             return;
         }
+        // A card's answer the card marked wrong goes in the learner's question bank.
+        self.study_message_sent(&id, &text);
         // Typed while a secret's card is up, it may be the secret: before anything keeps the
         // words (a command's row, a message held or queued), they go back.
         if typed && self.hold_reply_for_secret(&id, &text, &images, cx) {
@@ -6696,11 +6750,24 @@ impl Workspace {
                                 Some(true) => ToolStatus::Done,
                                 Some(false) => ToolStatus::Failed,
                             };
-                            if let Some(Item::Tool { status: st, .. }) = live
+                            if let Some(Item::Tool {
+                                status: st,
+                                output: o,
+                                ..
+                            }) = live
                                 .items
                                 .rfind_mut(|i| matches!(i, Item::Tool { id, .. } if *id == tid))
                             {
-                                *st = status;
+                                // A sub-agent started in the background: its launch went well,
+                                // whatever became of the agent (its own row and notice say).
+                                *st = match status {
+                                    ToolStatus::Failed
+                                        if trek_core::store::launched_in_background(o) =>
+                                    {
+                                        ToolStatus::Done
+                                    }
+                                    other => other,
+                                };
                             }
                         }
                     }
@@ -7002,15 +7069,12 @@ impl Workspace {
                             .items
                             .rfind_mut(|i| matches!(i, Item::Tool { id, .. } if *id == tid))
                         {
-                            *o = output;
                             // A background sub-agent's tool call returns at once; it's done when its task is.
                             if !live.tasks.iter().any(|t| t.id == tid && t.done.is_none()) {
-                                *status = if ok {
-                                    ToolStatus::Done
-                                } else {
-                                    ToolStatus::Failed
-                                };
+                                // The user saying no is a denial, not a failure.
+                                *status = ToolStatus::ended(ok, &output);
                             }
+                            *o = output;
                         }
                         // The agent said it's done in Paper: what it drew gets its card.
                         paper_rows.extend(crate::paper_card::tool_finished(live, &tid, ok));
@@ -7184,6 +7248,28 @@ impl Workspace {
                 && live.turn_started.is_none()
                 && live.background_agents().next().is_none();
         }
+        // What the turn ended on, as it said it: kept with its stop. A turn that failed for a
+        // reason that passes (the network, a crash, the output limit) is taken up again
+        // (`recover`): stopped, not failed, unless recovery gives up.
+        let mut recovery: Option<recover::Plan> = None;
+        let mut stop_reason: Option<String> = None;
+        if let Some((took, failed)) = stopped {
+            stop_reason = self
+                .live
+                .get(id)
+                .and_then(|l| recover::turn_end_reason(&l.items));
+            if failed {
+                recovery = self.recovery_plan(id, exited);
+            }
+            if recovery.is_some() {
+                stopped = Some((took, false));
+                run_state = Some(RunState::Idle);
+                continue_queue = false;
+            }
+        }
+        if finished && recovery.is_none() && stopped.is_none_or(|(_, failed)| !failed) {
+            self.recovery_over(id);
+        }
         // Full access asks the user nothing: what its agent still asks to do (Claude Code asks
         // about some paths even when told to bypass its checks) is allowed here, so a thread, or a
         // sub-agent working for one, never stops for it. Questions, plans and secrets still need
@@ -7243,7 +7329,10 @@ impl Workspace {
             } else {
                 "turn-stopped"
             });
-            if let Err(e) = self.store.record_stop(id, now_ms(), took, failed) {
+            if let Err(e) =
+                self.store
+                    .record_stop_why(id, now_ms(), took, failed, stop_reason.as_deref())
+            {
                 tracing::warn!("record stopped turn: {e:#}");
             }
         }
@@ -7265,9 +7354,13 @@ impl Workspace {
             self.model_efforts(id, &model, offered, effort, cx);
         }
         // Before anything hands queued messages back: they wait for the reset now.
-        let mut paused = hit.is_some();
+        let mut paused = hit.is_some() || recovery.is_some();
         if let Some(hit) = hit {
             self.pause_at_limit(id, hit, cx);
+        }
+        // The network failed it: the thread waits for the connection.
+        if let Some(plan @ recover::Plan::Offline { .. }) = recovery.clone() {
+            self.pause_offline(id, plan, cx);
         }
         // It stopped where Trek asked it to, ahead of its limit: the thread waits for the reset
         // like one the limit stopped.
@@ -7405,18 +7498,25 @@ impl Workspace {
             {
                 continue_queue = false;
             }
-            let next = if continue_queue {
+            // Restarted after a crash, or past its output limit: it carries on at once, and what
+            // was queued follows that.
+            let next = if let Some(text) = recovery.as_ref().and_then(recover::Plan::resend) {
+                Some((text, vec![]))
+            } else if continue_queue {
                 self.live
                     .get_mut(id)
                     .and_then(|l| (!l.queued.is_empty()).then(|| l.queued.remove(0)))
             } else {
                 None
             };
-            if !continue_queue && viewing {
+            if !continue_queue && viewing && recovery.is_none() {
                 self.restore_queued(id, cx);
             }
             // A sub-agent reports how its turn ended; a parent stopped by the user isn't woken.
-            self.task_turn_ended(id, interrupted, cx);
+            // One Trek is taking up again hasn't ended yet.
+            if recovery.is_none() {
+                self.task_turn_ended(id, interrupted, cx);
+            }
             // A bot's answer may say what to remember.
             if !interrupted {
                 self.bot_memory_turn_ended(id, cx);
@@ -7491,7 +7591,7 @@ impl Workspace {
             .thread(id)
             .is_some_and(|t| t.side_of.is_some() || (t.parent_id.is_some() && !asked));
         // Whoever waits on a thread an agent started hears it's finished, or needs the user.
-        if finished || asked {
+        if (finished && recovery.is_none()) || asked {
             self.lineage_turn_ended(id, interrupted, cx);
         }
         if computer_used {
@@ -11228,6 +11328,18 @@ impl Workspace {
                 !reserved
             })
             .map(mcp_server_of)
+            .collect()
+    }
+
+    /// The same for a session that starts now: a command with tools switched off goes through
+    /// `trek_mcp` (Trek's tool server as a command, when there is one), which leaves them out.
+    pub(crate) fn session_user_servers(&self, trek_mcp: Option<&str>) -> Vec<McpServer> {
+        self.settings
+            .tools
+            .mcp_servers
+            .iter()
+            .filter(|s| s.enabled && !mcp::is_reserved_server(&s.name))
+            .map(|s| mcp::session_server_of(s, trek_mcp))
             .collect()
     }
 

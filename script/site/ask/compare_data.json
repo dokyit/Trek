@@ -1,0 +1,656 @@
+{
+  "_about": "The visual parts of the compare pages: the marks matrix, the pick cards and the charts. Every mark restates a cell of that page's 'At a glance' table (script/site/ask/content/compare-*.md), whose sources are on the page; a mark is y (yes), p (partly), n (no) or u (not stated, or up to the agent), then | and a note of a few words. Every number names its source in 'sources'. Change a fact in the .md first, then its mark here.",
+  "features": [
+    [
+      "agents",
+      "Agents from several makers"
+    ],
+    [
+      "models",
+      "API-key and local models"
+    ],
+    [
+      "open",
+      "Open source"
+    ],
+    [
+      "windows",
+      "Windows"
+    ],
+    [
+      "linux",
+      "Linux"
+    ],
+    [
+      "free",
+      "Free to use"
+    ],
+    [
+      "worktree",
+      "A worktree per task"
+    ],
+    [
+      "review",
+      "Line comments to the agent"
+    ],
+    [
+      "undo",
+      "Undo a turn, files too"
+    ],
+    [
+      "pr",
+      "Pull requests and checks"
+    ],
+    [
+      "inbox",
+      "One list of what waits on you"
+    ],
+    [
+      "browser",
+      "A browser the agent drives"
+    ],
+    [
+      "cloud",
+      "Runs with your computer off"
+    ]
+  ],
+  "trek": {
+    "agents": "y|14 named, plus any ACP agent",
+    "models": "y|8 API providers, Ollama and LM Studio",
+    "open": "y|Apache-2.0",
+    "windows": "y|Windows 11 x64",
+    "linux": "p|Preview",
+    "free": "y|No paid plan",
+    "worktree": "y|Per thread, when you choose",
+    "review": "y|On each turn’s diff",
+    "undo": "y|Any turn, in a git repo",
+    "pr": "y|A card follows its checks",
+    "inbox": "y|Each row says what it needs",
+    "browser": "y|Agents drive it",
+    "cloud": "n|Your own computers only"
+  },
+  "products": {
+    "claude-code": {
+      "short": "Claude desktop",
+      "pick_name": "the Claude desktop app",
+      "cols": {
+        "Claude desktop": {
+          "agents": "n|Claude sessions only",
+          "models": "p|Bedrock, Foundry or a gateway",
+          "open": "n|All rights reserved",
+          "windows": "y|Windows 10 or later",
+          "linux": "p|Beta",
+          "free": "n|Pro from $20 a month",
+          "worktree": "y|A switch per session",
+          "review": "y|Line comments to Claude",
+          "undo": "u|The CLI has /rewind",
+          "pr": "y|CI checks, merge when ready",
+          "inbox": "p|Agent view sorts by need",
+          "browser": "y|A pane Claude drives",
+          "cloud": "y|Cloud sessions"
+        }
+      },
+      "memory": "Claude",
+      "agents_named": [
+        1,
+        false
+      ],
+      "pick_other": [
+        "Cloud sessions that run with your computer off",
+        "Scheduled tasks and Projects in Anthropic’s cloud",
+        "SSH and WSL 2 sessions set up for you",
+        "An app made and supported by Anthropic"
+      ],
+      "pick_trek": [
+        "Claude Code beside Codex and other agents",
+        "Codex checking Claude Code’s plan",
+        "Undo of any turn, files included",
+        "Apache-2.0 source and no account"
+      ]
+    },
+    "codex-app": {
+      "short": "Codex app",
+      "pick_name": "the Codex app",
+      "cols": {
+        "Codex app": {
+          "agents": "n|Codex only",
+          "models": "p|OpenAI key or Bedrock",
+          "open": "p|The CLI is, the app isn’t",
+          "windows": "y|From the Microsoft Store",
+          "linux": "p|Preview",
+          "free": "y|In ChatGPT Free",
+          "worktree": "y|With setup scripts",
+          "review": "y|Line comments",
+          "undo": "p|Reverts the current diff",
+          "pr": "y|Fix button for failed checks",
+          "inbox": "y|An Activity view",
+          "browser": "y|Through computer use",
+          "cloud": "y|Cloud tasks"
+        }
+      },
+      "memory": "Codex app",
+      "agents_named": [
+        1,
+        false
+      ],
+      "pick_other": [
+        "Cloud tasks that run while your computer sleeps",
+        "Setup scripts per OS for each worktree",
+        "Hand off between your computer and an SSH host",
+        "It comes with every ChatGPT plan"
+      ],
+      "pick_trek": [
+        "Codex beside Claude Code and other agents",
+        "One inbox across every agent",
+        "Undo of any earlier turn",
+        "macOS 13, and Apache-2.0 source"
+      ]
+    },
+    "conductor": {
+      "short": "Conductor",
+      "pick_name": "Conductor",
+      "cols": {
+        "Conductor": {
+          "agents": "y|Six harnesses",
+          "models": "n|Only inside its harnesses",
+          "open": "n|Proprietary",
+          "windows": "n|macOS only",
+          "linux": "n|macOS only",
+          "free": "y|Cloud on paid plans",
+          "worktree": "y|Every workspace",
+          "review": "y|Line comments",
+          "undo": "y|Checkpoints per turn",
+          "pr": "y|A Checks tab",
+          "inbox": "p|A needs-input state",
+          "browser": "u|It has browser tabs",
+          "cloud": "y|Paid cloud workspaces"
+        }
+      },
+      "memory": "Conductor",
+      "agents_named": [
+        6,
+        false
+      ],
+      "pick_other": [
+        "A setup script and 10 ports per workspace",
+        "Cloud workspaces teammates can share",
+        "An iOS app, and a Checks tab before a merge"
+      ],
+      "pick_trek": [
+        "Windows and Linux as well as macOS",
+        "Open source, Apache-2.0",
+        "API-key and local models as agents",
+        "Computer use and an iOS Simulator"
+      ]
+    },
+    "nimbalyst": {
+      "short": "Nimbalyst",
+      "pick_name": "Nimbalyst",
+      "cols": {
+        "Nimbalyst": {
+          "agents": "y|8, five of them in alpha",
+          "models": "p|Not as coding agents, but its alpha OpenCode agent can",
+          "open": "y|MIT",
+          "windows": "y|Windows",
+          "linux": "y|Linux",
+          "free": "y|Free for individuals",
+          "worktree": "y|Optional, in Developer Mode",
+          "review": "u|Keep or revert each change",
+          "undo": "p|Per change, not per turn",
+          "pr": "p|Reviews and merges",
+          "inbox": "y|An Awaiting input group",
+          "browser": "y|Chromium, agents drive it",
+          "cloud": "u|Not stated"
+        }
+      },
+      "agents_named": [
+        8,
+        false
+      ],
+      "pick_other": [
+        "Visual editors for docs, mockups and sheets",
+        "A built-in issue tracker and kanban",
+        "Shared editing with teammates",
+        "An extension marketplace"
+      ],
+      "pick_trek": [
+        "Droid, and agents out of alpha",
+        "Undo of a whole turn, files too",
+        "Line comments sent to the agent",
+        "Agents on a second computer of yours"
+      ]
+    },
+    "orca": {
+      "short": "Orca",
+      "pick_name": "Orca",
+      "cols": {
+        "Orca": {
+          "agents": "y|34 named, any CLI agent",
+          "models": "u|Local models not stated",
+          "open": "y|MIT",
+          "windows": "y|Including ARM64",
+          "linux": "y|AppImage, .deb, .rpm",
+          "free": "y|Free",
+          "worktree": "y|Every task",
+          "review": "y|Line comments",
+          "undo": "p|Rewind; files not stated",
+          "pr": "y|Fix broken checks",
+          "inbox": "p|An experimental view",
+          "browser": "y|One per worktree",
+          "cloud": "y|A cloud VM on your account"
+        }
+      },
+      "memory": "Orca",
+      "agents_named": [
+        34,
+        false
+      ],
+      "pick_other": [
+        "The longest list of agents: 34 named",
+        "SSH hosts and a cloud VM per workspace",
+        "Bots in Slack, Linear and GitHub",
+        "Signed, notarized builds and an Android emulator"
+      ],
+      "pick_trek": [
+        "Commands that ask first by default",
+        "API-key and local models",
+        "Undo of any turn, files too",
+        "An inbox that isn’t experimental"
+      ]
+    },
+    "superset": {
+      "short": "Paradev",
+      "pick_name": "Paradev",
+      "cols": {
+        "Paradev": {
+          "agents": "y|22 built in",
+          "models": "p|API keys; local not stated",
+          "open": "y|MIT since November",
+          "windows": "n|Planned, no date",
+          "linux": "p|Experimental AppImage",
+          "free": "y|One user, local",
+          "worktree": "y|Every task, by default",
+          "review": "p|From a pull request’s Code tab",
+          "undo": "p|In its experimental chat",
+          "pr": "y|Merge queue and stacks",
+          "inbox": "p|Some agents send no signal",
+          "browser": "y|With Design Mode",
+          "cloud": "y|On paid plans"
+        }
+      },
+      "agents_named": [
+        22,
+        false
+      ],
+      "pick_other": [
+        "22 built-in agents",
+        "Setup scripts, a ports panel and a board",
+        "Merge stacks and a merge queue",
+        "Agents that keep running after you quit"
+      ],
+      "pick_trek": [
+        "A Windows 11 build",
+        "One inbox for every agent",
+        "Undo of any turn, files too",
+        "Free remote access and computer use"
+      ]
+    },
+    "t3-code": {
+      "short": "T3 Code",
+      "pick_name": "T3 Code",
+      "cols": {
+        "T3 Code": {
+          "agents": "y|10 named, plus ACP",
+          "models": "p|API keys, not local",
+          "open": "y|MIT",
+          "windows": "y|Windows 10 and 11",
+          "linux": "y|Linux",
+          "free": "y|Free",
+          "worktree": "y|Checkout or new worktree",
+          "review": "y|Line comments",
+          "undo": "p|Files only in unshared worktrees",
+          "pr": "y|Six git hosts",
+          "inbox": "p|Back to the top of Active",
+          "browser": "y|Agents drive it",
+          "cloud": "p|On a server you run"
+        }
+      },
+      "memory": "T3 Code",
+      "agents_named": [
+        10,
+        true
+      ],
+      "pick_other": [
+        "One server for desktop, web and phone",
+        "Phone apps in the App Store and Google Play",
+        "GitLab, Forgejo and four more git hosts",
+        "One prompt to several models at once"
+      ],
+      "pick_trek": [
+        "Local models from Ollama or LM Studio",
+        "Inbox rows that say what each needs",
+        "Undo in any thread, files too"
+      ]
+    },
+    "vibe-kanban": {
+      "short": "Vibe Kanban",
+      "pick_name": "Vibe Kanban",
+      "cols": {
+        "Vibe Kanban": {
+          "agents": "y|10 named, plus ACP",
+          "models": "n|CLI agents only",
+          "open": "y|Apache-2.0",
+          "windows": "y|Windows",
+          "linux": "y|Linux",
+          "free": "y|Paid plans ended",
+          "worktree": "y|Every workspace",
+          "review": "y|Line comments",
+          "undo": "p|Edits branch the chat",
+          "pr": "y|Through the GitHub CLI",
+          "inbox": "p|A raised hand per workspace",
+          "browser": "u|It has a preview",
+          "cloud": "p|On a server you run"
+        }
+      },
+      "agents_named": [
+        10,
+        true
+      ],
+      "pick_other": [
+        "Several repos in one workspace",
+        "Setup, cleanup and archive scripts",
+        "A preview browser with devtools and frames",
+        "A local MCP server for your other tools"
+      ],
+      "pick_trek": [
+        "One inbox that says what each needs",
+        "A browser agents drive themselves",
+        "Undo of any turn, files too",
+        "API-key and local models"
+      ]
+    },
+    "cmux-tmux": {
+      "short": "cmux or tmux",
+      "pick_name": "cmux or tmux",
+      "cols": {
+        "cmux": {
+          "agents": "y|Any terminal agent",
+          "models": "u|Up to the agent",
+          "open": "y|GPL-3.0; server parts BUSL",
+          "windows": "n|Waitlist",
+          "linux": "n|Waitlist",
+          "free": "y|Cloud from $15 a month",
+          "worktree": "p|A command you write",
+          "review": "y|Line comments",
+          "undo": "u|Up to the agent",
+          "pr": "p|Shows its status",
+          "inbox": "p|Rings and unread badges",
+          "browser": "y|Agents drive it",
+          "cloud": "y|Paid cloud machines"
+        },
+        "tmux": {
+          "agents": "y|Any terminal program",
+          "models": "u|Up to the agent",
+          "open": "y|ISC",
+          "windows": "u|Not stated",
+          "linux": "y|And the BSDs",
+          "free": "y|Free",
+          "worktree": "u|Up to the agent",
+          "review": "u|Up to the agent",
+          "undo": "u|Up to the agent",
+          "pr": "u|Up to the agent",
+          "inbox": "p|Highlights on activity",
+          "browser": "n|No browser",
+          "cloud": "p|On a server, over SSH"
+        }
+      },
+      "pick_other": [
+        "Any terminal agent, as it is",
+        "Sessions that survive a dropped SSH link",
+        "Everything scriptable",
+        "A native Swift app that reads your Ghostty config (cmux)"
+      ],
+      "pick_trek": [
+        "Approvals and questions from the agent itself",
+        "Undo of a turn, files included",
+        "Windows 11 and macOS 13",
+        "API-key and local models"
+      ]
+    }
+  },
+  "memory": {
+    "title": "Memory at rest",
+    "unit": "MB",
+    "trek": [
+      "Trek 0.4.72",
+      65
+    ],
+    "apps": {
+      "Claude": [
+        "Claude desktop 7.37095",
+        489
+      ],
+      "Codex app": [
+        "Codex app 26.1023",
+        2911
+      ],
+      "Conductor": [
+        "Conductor 0.101.2",
+        1490
+      ],
+      "T3 Code": [
+        "T3 Code 0.0.33",
+        720
+      ],
+      "Orca": [
+        "Orca 1.4.222",
+        798
+      ]
+    },
+    "note": "Memory as Activity Monitor counts it (footprint), summed over every process the app starts, 25 seconds after launch with no agent running; for the other apps, the median of three launches. Trek with 100 threads in its list. One Mac (Apple M5, 24 GB, macOS 27.2), 27 to 29 November 2026.",
+    "sources": [
+      [
+        "Every app’s numbers",
+        "https://github.com/dokyit/Trek/blob/bench/competitors-2026-11/bench-report/results/apps.json"
+      ],
+      [
+        "Trek’s",
+        "https://github.com/dokyit/Trek/blob/bench/competitors-2026-11/bench-report/results/trek-perf-0472.json"
+      ],
+      [
+        "how they were measured",
+        "https://github.com/dokyit/Trek/blob/bench/competitors-2026-11/bench-report/scripts/measure_apps.py"
+      ]
+    ]
+  },
+  "agents": {
+    "title": "Coding agents each app names",
+    "trek": [
+      "Trek",
+      14,
+      true
+    ],
+    "note": "Agent CLIs each app names on its own pages, counted from the table on each comparison page. “+ ACP” means any agent that speaks the Agent Client Protocol works too. Trek’s 14 are in its agent catalog, beside 8 API providers, Ollama and LM Studio.",
+    "sources": [
+      [
+        "Trek’s agent catalog",
+        "https://github.com/dokyit/Trek/blob/main/crates/trek-core/src/catalog.rs"
+      ]
+    ]
+  },
+  "trek_own": {
+    "launch": {
+      "title": "Launch to the first frame",
+      "rows": [
+        [
+          "No threads",
+          201
+        ],
+        [
+          "10 threads",
+          191
+        ],
+        [
+          "100 threads",
+          186
+        ]
+      ],
+      "unit": "ms",
+      "max": 250,
+      "note": "Warm launch on a MacBook Air (M5), the median of five, measured 2026-11-05. It doesn’t grow with the number of threads.",
+      "sources": [
+        [
+          "docs/PERFORMANCE.md",
+          "https://github.com/dokyit/Trek/blob/main/docs/PERFORMANCE.md"
+        ]
+      ]
+    },
+    "idle_agents": {
+      "title": "10 Claude Code threads, every turn ended",
+      "rows": [
+        [
+          "Before Trek 0.4.72",
+          1623
+        ],
+        [
+          "Since Trek 0.4.72",
+          123
+        ]
+      ],
+      "unit": "MB",
+      "note": "Trek and its agents’ processes once every thread had been quiet for more than 90 seconds, measured 2026-11-28. Since 0.4.72 a quiet thread’s agent ends after 90 seconds and comes back on the next message.",
+      "sources": [
+        [
+          "Pull request 109",
+          "https://github.com/dokyit/Trek/pull/109"
+        ]
+      ]
+    }
+  },
+  "worktrees": {
+    "_about": "Restates the table under 'Trek, Conductor, Pane and claude --worktree compared' in content/pages/worktrees.html, whose sources are on that page.",
+    "features": [
+      [
+        "app",
+        "A desktop app"
+      ],
+      [
+        "windows",
+        "Windows"
+      ],
+      [
+        "linux",
+        "Linux"
+      ],
+      [
+        "agents",
+        "Agents from several makers"
+      ],
+      [
+        "env",
+        "Copies .env into the worktree"
+      ],
+      [
+        "setup",
+        "Runs a setup script"
+      ],
+      [
+        "ports",
+        "Its own ports per worktree"
+      ],
+      [
+        "cleanup",
+        "Cleanup keeps uncommitted work"
+      ],
+      [
+        "open",
+        "Open source"
+      ]
+    ],
+    "cols": [
+      [
+        "Trek",
+        {
+          "app": "y|Desktop app",
+          "windows": "y|Windows 11 x64",
+          "linux": "p|Preview",
+          "agents": "y|Plus API-key and local models",
+          "env": "y|.env and .env.local by default",
+          "setup": "n|Use an Action or a hook",
+          "ports": "n|No",
+          "cleanup": "y|Asks first, with the counts",
+          "open": "y|Apache-2.0, free"
+        }
+      ],
+      [
+        "Conductor",
+        {
+          "app": "y|Desktop app",
+          "windows": "n|macOS, and paid cloud",
+          "linux": "n|macOS, and paid cloud",
+          "agents": "y|Six harnesses",
+          "env": "y|.worktreeinclude, else .env*",
+          "setup": "y|Plus an archive script",
+          "ports": "y|10 from CONDUCTOR_PORT",
+          "cleanup": "y|Archive saves it; History restores",
+          "open": "n|Proprietary, free today"
+        }
+      ],
+      [
+        "Pane",
+        {
+          "app": "y|Desktop app",
+          "windows": "y|Windows",
+          "linux": "y|Linux",
+          "agents": "y|Claude Code, Codex, other CLIs",
+          "env": "y|.env*, node_modules too",
+          "setup": "y|Reads conductor.json too",
+          "ports": "y|10 from PANE_PORT",
+          "cleanup": "n|Archive removes uncommitted changes",
+          "open": "y|AGPL-3.0 with an attribution term"
+        }
+      ],
+      [
+        "claude --worktree",
+        {
+          "app": "n|A Claude Code flag",
+          "windows": "y|Wherever Claude Code runs",
+          "linux": "y|Wherever Claude Code runs",
+          "agents": "n|Claude Code only",
+          "env": "p|Names in .worktreeinclude",
+          "setup": "n|A WorktreeCreate hook instead",
+          "ports": "n|No",
+          "cleanup": "p|Asks when it has changes",
+          "open": "n|Part of Claude Code"
+        }
+      ]
+    ],
+    "picks": [
+      [
+        "claude -w, or the Codex app",
+        [
+          "You use one agent, Claude Code or Codex",
+          "A .worktreeinclude file both of them read"
+        ]
+      ],
+      [
+        "Conductor or Pane",
+        [
+          "A setup script for every worktree",
+          "Its own range of ports for each",
+          "Conductor on a Mac, Pane on all three systems"
+        ]
+      ],
+      [
+        "Trek",
+        [
+          "Worktree threads on macOS, Windows and Linux",
+          "API-key and local models beside Claude Code and Codex",
+          "A merge checked before it is made",
+          "No worktree ever deleted on its own",
+          "Apache-2.0"
+        ]
+      ]
+    ]
+  }
+}

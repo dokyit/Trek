@@ -464,6 +464,11 @@ pub struct Tools {
     pub claude_extra_tools: bool,
     /// Extra MCP servers passed to every session.
     pub mcp_servers: Vec<McpServerConfig>,
+    /// OAuth clients the user made with a vendor that registers no app by itself (Google), for
+    /// its servers to sign in as (`mcp_catalog::Access::OwnClient`): the ID here, the secret in
+    /// the Keychain (`secrets::oauth_client`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub oauth_clients: Vec<OAuthClient>,
     /// Give agents the Figma desktop app's Dev Mode MCP server (`FIGMA_DESKTOP_URL`), as
     /// `figma-desktop`. It answers only while Figma is open with the server turned on.
     pub figma_desktop: bool,
@@ -488,14 +493,45 @@ impl Default for Tools {
             orchestration: true,
             claude_extra_tools: false,
             mcp_servers: vec![],
+            oauth_clients: vec![],
             figma_desktop: false,
             paper: true,
         }
     }
 }
 
+/// An OAuth client the user made with `vendor` (`mcp_catalog::ClientSetup::vendor`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OAuthClient {
+    pub vendor: String,
+    pub id: String,
+}
+
+impl Tools {
+    /// The ID of the client the user made with `vendor`, if they did.
+    pub fn oauth_client(&self, vendor: &str) -> Option<&str> {
+        self.oauth_clients
+            .iter()
+            .find(|c| c.vendor == vendor)
+            .map(|c| c.id.as_str())
+    }
+
+    /// Keep `id` as the client made with `vendor` (its secret goes to the Keychain apart).
+    pub fn set_oauth_client(&mut self, vendor: &str, id: &str) {
+        self.oauth_clients.retain(|c| c.vendor != vendor);
+        self.oauth_clients.push(OAuthClient {
+            vendor: vendor.to_string(),
+            id: id.to_string(),
+        });
+    }
+}
+
 /// The Figma desktop app's MCP server (Dev Mode): local, no login.
 pub const FIGMA_DESKTOP_URL: &str = "http://127.0.0.1:3845/mcp";
+
+/// Figma's remote MCP server, which lets in only clients Figma approved: Trek reaches it through
+/// Claude Code and Codex (Settings › Connections › Apps), never as a listed integration.
+pub const FIGMA_REMOTE_URL: &str = "https://mcp.figma.com/mcp";
 /// The name Trek gives it in a session.
 pub const FIGMA_DESKTOP_SERVER: &str = "figma-desktop";
 
@@ -519,6 +555,17 @@ pub struct McpServerConfig {
     pub env: Vec<McpEnvVar>,
     #[serde(default)]
     pub enabled: bool,
+    /// Its tools that are switched off: agents aren't offered them, and a call to one is turned
+    /// down (Trek stands between the agent and the server to see to it).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub off_tools: Vec<String>,
+    /// Signed in from Trek (OAuth): what the sign-in gave is in the Keychain
+    /// (`secrets::mcp_sign_in`), and Trek makes this server's calls itself, so no agent holds it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub signed_in: bool,
+    /// Who signed in (an email or a name), where the sign-in said.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub signed_in_as: String,
 }
 
 impl McpServerConfig {
@@ -531,6 +578,9 @@ impl McpServerConfig {
             headers: vec![],
             env: vec![],
             enabled: true,
+            off_tools: vec![],
+            signed_in: false,
+            signed_in_as: String::new(),
         }
     }
 
@@ -543,6 +593,9 @@ impl McpServerConfig {
             headers,
             env: vec![],
             enabled: true,
+            off_tools: vec![],
+            signed_in: false,
+            signed_in_as: String::new(),
         }
     }
 
@@ -581,6 +634,27 @@ impl McpServerConfig {
 
     pub fn is_http(&self) -> bool {
         self.url.is_some()
+    }
+
+    /// Whether tool `name` is switched on (every tool is unless it was turned off).
+    pub fn tool_on(&self, name: &str) -> bool {
+        !self.off_tools.iter().any(|t| t == name)
+    }
+
+    /// Switch tool `name` on or off.
+    pub fn set_tool(&mut self, name: &str, on: bool) {
+        self.off_tools.retain(|t| t != name);
+        if !on {
+            self.off_tools.push(name.to_string());
+            self.off_tools.sort();
+        }
+    }
+
+    /// Whether Trek stands between agents and this server (`trek-mcp remote` or `trek-mcp
+    /// filter`) rather than hand it over as it is: it's signed in from Trek, or some of its
+    /// tools are switched off.
+    pub fn goes_through_trek(&self) -> bool {
+        (self.is_http() && self.signed_in) || !self.off_tools.is_empty()
     }
 
     /// The command line, or the URL: what the server's row shows.
@@ -649,6 +723,11 @@ impl McpServerConfig {
                 (h.value, h.secret) = (String::new(), true);
             }
         }
+        if self.signed_in
+            && let Some(kept) = renamed.and_then(secrets::mcp_sign_in)
+        {
+            secrets::set_mcp_sign_in(&name, &kept)?;
+        }
         Ok(())
     }
 
@@ -669,6 +748,10 @@ impl McpServerConfig {
             if !same.is_some_and(|k| k.env.iter().any(|n| n.secret && n.name == e.name)) {
                 let _ = secrets::delete_mcp_env(&self.name, &e.name);
             }
+        }
+        // Its sign-in is for its address: gone with the server, or once that changed.
+        if self.signed_in && !same.is_some_and(|k| k.signed_in && k.url == self.url) {
+            secrets::delete_mcp_sign_in(&self.name);
         }
     }
 
@@ -728,20 +811,30 @@ impl McpServerConfig {
     /// The names of its saved values that macOS keeps locked (saved by another build of Trek),
     /// as the last quiet read found them: they aren't sent until the user allows access.
     pub fn locked_secrets(&self) -> Vec<String> {
-        self.secret_accounts()
+        let mut locked: Vec<String> = self
+            .secret_accounts()
             .into_iter()
             .filter(|(_, account)| crate::keychain::is_locked(account))
             .map(|(name, _)| name)
-            .collect()
+            .collect();
+        if self.signed_in && secrets::mcp_sign_in_locked(&self.name) {
+            locked.push("sign-in".into());
+        }
+        locked
     }
 
     /// Unlock its locked values (macOS asks the user's login password for each): only for their
     /// Allow access, off the main thread. How many are still locked.
     pub fn unlock_secrets(&self) -> usize {
-        self.secret_accounts()
+        let values = self
+            .secret_accounts()
             .into_iter()
             .filter(|(_, account)| crate::keychain::unlock(account).is_locked())
-            .count()
+            .count();
+        let sign_in = self.signed_in
+            && secrets::mcp_sign_in_locked(&self.name)
+            && !secrets::unlock_mcp_sign_in(&self.name);
+        values + usize::from(sign_in)
     }
 }
 
@@ -909,6 +1002,10 @@ pub struct Browser {
     /// an app like Trek) instead of answering them with Trek's own authenticator, which keeps
     /// passkeys on this computer. Off (the authenticator answers) unless the user turns it off.
     pub passkeys_off: bool,
+    /// Don't offer to save the passwords the user signs in with, or to fill the ones Trek keeps
+    /// (macOS; `trek_passkeys::vault`). Off (offering) unless the user turns it off; what's kept
+    /// stays either way.
+    pub passwords_off: bool,
     /// Turn off Trek's own ad blocker (macOS: uBlock Origin's default lists through Brave's
     /// engine, with its scriptlets and element hiding). Off (blocking) unless the user turns it
     /// off; sites in `ad_allow` are let through either way.
@@ -1805,6 +1902,11 @@ pub mod secrets {
     use crate::keychain::{self, Lookup};
 
     pub fn set_api_key(provider: &str, key: &str) -> anyhow::Result<()> {
+        // An API key stays with the build that saved it, never in the store every build reads.
+        anyhow::ensure!(
+            !keychain::follows_builds(provider),
+            "{provider} isn't a provider's name"
+        );
         keychain::write(provider, key)?;
         crate::session_secrets::remember(&format!("{provider} API key"), key);
         Ok(())
@@ -1843,6 +1945,128 @@ pub mod secrets {
 
     pub fn delete_mcp_env(server: &str, var: &str) -> anyhow::Result<()> {
         keychain::delete(&mcp_env_account(server, var))
+    }
+
+    /// The most of a sign-in one Keychain item holds. Windows' Credential Manager takes 2,560
+    /// bytes an item and keeps text as UTF-16, which is at most twice its UTF-8; a sign-in (two
+    /// tokens, often long ones) can be more, so it's kept in parts.
+    const SIGN_IN_PART: usize = 1200;
+
+    /// The Keychain account for part `n` of what signing in to MCP server `server` gave. Part 0
+    /// starts with how many parts there are.
+    pub fn mcp_sign_in_account(server: &str, n: usize) -> String {
+        match n {
+            0 => format!("mcp-oauth:{server}"),
+            n => format!("mcp-oauth:{server}:{n}"),
+        }
+    }
+
+    /// `text` in parts of at most `SIGN_IN_PART` bytes, cut between characters.
+    fn parts(text: &str) -> Vec<&str> {
+        let mut out = vec![];
+        let mut rest = text;
+        while rest.len() > SIGN_IN_PART {
+            let mut at = SIGN_IN_PART;
+            while !rest.is_char_boundary(at) {
+                at -= 1;
+            }
+            let (part, more) = rest.split_at(at);
+            out.push(part);
+            rest = more;
+        }
+        out.push(rest);
+        out
+    }
+
+    /// Keep what signing in to `server` gave (`trek_agents::mcp_oauth::Saved`, as text).
+    pub fn set_mcp_sign_in(server: &str, text: &str) -> anyhow::Result<()> {
+        let was = mcp_sign_in_parts(server);
+        let parts = parts(text);
+        // The later parts first: part 0 names how many there are, so a save cut short leaves
+        // the old count (and a sign-in that doesn't read, not half of two).
+        for (n, part) in parts.iter().enumerate().skip(1) {
+            keychain::write(&mcp_sign_in_account(server, n), part)?;
+        }
+        keychain::write(
+            &mcp_sign_in_account(server, 0),
+            &format!("{}\n{}", parts.len(), parts[0]),
+        )?;
+        for n in parts.len()..was {
+            let _ = keychain::delete(&mcp_sign_in_account(server, n));
+        }
+        Ok(())
+    }
+
+    /// How many parts `server`'s saved sign-in has (0: none).
+    fn mcp_sign_in_parts(server: &str) -> usize {
+        keychain::read(&mcp_sign_in_account(server, 0))
+            .found()
+            .and_then(|head| head.split_once('\n')?.0.parse().ok())
+            .unwrap_or(0)
+    }
+
+    /// What signing in to `server` gave, if it's still there whole.
+    pub fn mcp_sign_in(server: &str) -> Option<String> {
+        let head = keychain::read(&mcp_sign_in_account(server, 0)).found()?;
+        let (count, first) = head.split_once('\n')?;
+        let mut text = first.to_string();
+        for n in 1..count.parse::<usize>().ok()? {
+            text.push_str(&keychain::read(&mcp_sign_in_account(server, n)).found()?);
+        }
+        Some(text)
+    }
+
+    /// The Keychain account of the secret of the OAuth client the user made with `vendor`.
+    pub fn oauth_client_account(vendor: &str) -> String {
+        format!("oauth-client:{vendor}")
+    }
+
+    pub fn set_oauth_client_secret(vendor: &str, secret: &str) -> anyhow::Result<()> {
+        keychain::write(&oauth_client_account(vendor), secret)
+    }
+
+    /// The secret of the client the user made with `vendor` (its ID is in the settings).
+    pub fn oauth_client_secret(vendor: &str) -> Option<String> {
+        keychain::read(&oauth_client_account(vendor)).found()
+    }
+
+    pub fn delete_oauth_client_secret(vendor: &str) {
+        let _ = keychain::delete(&oauth_client_account(vendor));
+    }
+
+    /// Whether the last read of `server`'s sign-in found a part of it locked: an earlier build of
+    /// Trek saved it, before sign-ins were kept for every build (see `keychain`).
+    pub fn mcp_sign_in_locked(server: &str) -> bool {
+        keychain::locked().iter().any(|a| {
+            a == &mcp_sign_in_account(server, 0)
+                || a.starts_with(&format!("{}:", mcp_sign_in_account(server, 0)))
+        })
+    }
+
+    /// Unlock `server`'s sign-in, part by part (macOS asks for each locked one): only for the
+    /// user's Allow access, off the main thread. Each part is kept for every build from then on.
+    /// Whether it reads whole now.
+    pub fn unlock_mcp_sign_in(server: &str) -> bool {
+        let Some(head) = keychain::unlock(&mcp_sign_in_account(server, 0)).found() else {
+            return false;
+        };
+        let Some(count) = head
+            .split_once('\n')
+            .and_then(|(n, _)| n.parse::<usize>().ok())
+        else {
+            return false;
+        };
+        (1..count).all(|n| {
+            keychain::unlock(&mcp_sign_in_account(server, n))
+                .found()
+                .is_some()
+        })
+    }
+
+    pub fn delete_mcp_sign_in(server: &str) {
+        for n in (0..mcp_sign_in_parts(server).max(1)).rev() {
+            let _ = keychain::delete(&mcp_sign_in_account(server, n));
+        }
     }
 
     /// The key for `provider`: its environment variable if set, else the one saved in the Keychain.
@@ -2317,6 +2541,99 @@ keep_in_tray = false
             again.resolved_env().is_empty(),
             "removed, its tokens go too"
         );
+    }
+
+    /// The bug of 0.4.78: updated from the nightly to stable, Trek had lost every MCP sign-in.
+    /// One saved by a build reads whole in the next (an update, a switch of channel, back again).
+    #[test]
+    fn a_sign_in_survives_an_update_and_a_switch_of_channel() {
+        let long = format!(
+            "{{\"access\":\"{}\",\"refresh\":\"r-1\"}}",
+            "a".repeat(3000)
+        );
+        secrets::set_mcp_sign_in("survives", &long).unwrap();
+        for _ in 0..3 {
+            crate::keychain::simulate_new_build("mcp-oauth:survives");
+            assert_eq!(
+                secrets::mcp_sign_in("survives").as_deref(),
+                Some(long.as_str())
+            );
+            assert!(!secrets::mcp_sign_in_locked("survives"));
+        }
+        secrets::delete_mcp_sign_in("survives");
+        assert_eq!(secrets::mcp_sign_in("survives"), None);
+    }
+
+    /// One an older build saved for itself (0.4.78 and before) is locked: Connections says so
+    /// and Allow access moves it over, part by part, never to be asked for again.
+    #[test]
+    fn a_sign_in_an_older_build_saved_is_offered_to_allow_and_then_kept() {
+        let mut server = McpServerConfig::http("older", "https://mcp.example.com/mcp", vec![]);
+        server.signed_in = true;
+        let (head, rest) = ("2\n{\"access\":\"a-1\",", "\"refresh\":\"r-1\"}");
+        crate::keychain::plant_locked(&secrets::mcp_sign_in_account("older", 0), head);
+        crate::keychain::plant_locked(&secrets::mcp_sign_in_account("older", 1), rest);
+        assert_eq!(secrets::mcp_sign_in("older"), None);
+        assert_eq!(server.locked_secrets(), ["sign-in"]);
+        assert_eq!(server.unlock_secrets(), 0, "nothing still locked");
+        let whole = r#"{"access":"a-1","refresh":"r-1"}"#;
+        assert_eq!(secrets::mcp_sign_in("older").as_deref(), Some(whole));
+        assert!(server.locked_secrets().is_empty());
+        crate::keychain::simulate_new_build("mcp-oauth:older");
+        assert_eq!(secrets::mcp_sign_in("older").as_deref(), Some(whole));
+    }
+
+    /// A sign-in is kept in parts small enough for Windows' Credential Manager, follows a
+    /// renamed server, and goes when the server does or its address changes.
+    #[test]
+    fn a_sign_in_is_kept_in_parts_and_follows_its_server() {
+        // Long, with a name outside ASCII where a cut could fall.
+        let long = format!(
+            "{{\"who\":\"Zoë Ångström\",\"access\":\"{}é\"}}",
+            "t".repeat(2399)
+        );
+        for text in ["short", long.as_str()] {
+            secrets::set_mcp_sign_in("parts", text).unwrap();
+            assert_eq!(secrets::mcp_sign_in("parts").as_deref(), Some(text));
+        }
+        let part = |n| crate::keychain::read(&secrets::mcp_sign_in_account("parts", n)).found();
+        assert!(part(2).is_some(), "three parts");
+        assert!((0..3).all(|n| part(n).unwrap().len() <= 1210));
+        // A shorter one saved over it leaves no stale part behind.
+        secrets::set_mcp_sign_in("parts", "short").unwrap();
+        assert_eq!((part(1), part(2)), (None, None));
+        secrets::delete_mcp_sign_in("parts");
+        assert_eq!(secrets::mcp_sign_in("parts"), None);
+
+        let mut server = McpServerConfig::http("was", "https://mcp.example.com/mcp", vec![]);
+        server.signed_in = true;
+        secrets::set_mcp_sign_in("was", &long).unwrap();
+        let mut renamed = McpServerConfig {
+            name: "now".into(),
+            ..server.clone()
+        };
+        renamed.stash_secrets(Some("was")).unwrap();
+        server.forget_secrets(Some(&renamed));
+        assert_eq!(secrets::mcp_sign_in("was"), None);
+        assert_eq!(secrets::mcp_sign_in("now").as_deref(), Some(long.as_str()));
+        // Edited to another address: the sign-in was for the old one.
+        let moved = McpServerConfig::http("now", "https://other.example.com/mcp", vec![]);
+        renamed.forget_secrets(Some(&moved));
+        assert_eq!(secrets::mcp_sign_in("now"), None);
+
+        // Tools are on unless switched off, and the list stays in order.
+        let mut s = McpServerConfig::stdio("fs", "npx", vec![]);
+        assert!(s.tool_on("write") && !s.goes_through_trek());
+        s.set_tool("write", false);
+        s.set_tool("delete", false);
+        s.set_tool("delete", false);
+        assert_eq!(s.off_tools, ["delete", "write"]);
+        assert!(!s.tool_on("write") && s.tool_on("read") && s.goes_through_trek());
+        let text = toml::to_string(&s).unwrap();
+        assert_eq!(toml::from_str::<McpServerConfig>(&text).unwrap(), s);
+        s.set_tool("write", true);
+        s.set_tool("delete", true);
+        assert!(!toml::to_string(&s).unwrap().contains("off_tools"));
     }
 
     #[test]

@@ -136,8 +136,11 @@ class Repo:
         return live_plan.app_code(files, self.cwd)
 
     def ci_passed(self, commit):
+        """Whether CI's macOS and Windows jobs passed on <commit>'s code, as the release workflow requires
+        (a failed Linux preview doesn't hold a release back). judge() returns booleans; its CLI prints yes/no."""
         self.have(commit)
-        return ci_gate.judge(commit, self.ci, cwd=self.cwd)[0] == 'yes'
+        others, _linux = ci_gate.judge(commit, self.ci, cwd=self.cwd)
+        return others is True
 
     def release_runs_going(self):
         runs = self.api(f'repos/{self.slug}/actions/workflows/release.yml/runs?per_page=20')['workflow_runs']
@@ -226,6 +229,11 @@ def next_version(channel, refs, today=None):
     if channel == 'beta':
         mine = betas(refs, core)
         return f'{core}-beta.{(mine[-1][1] if mine else 0) + 1}'
+    # A nightly must sort after every beta, or release.sh refuses it: when a beta of a later version
+    # than stable+1 is out (0.4.80-beta.1 with 0.4.78 stable), nightlies build that version.
+    cores = [tuple(int(x) for x in v[0].split('.')) for v in betas(refs)]
+    if cores and max(cores) > (a, b, c + 1):
+        core = '.'.join(map(str, max(cores)))
     today = today or datetime.datetime.now(datetime.timezone.utc)
     return f'{core}-nightly.{today:%Y%m%d}'
 

@@ -39,6 +39,9 @@ pub enum Why {
     Checks(String),
     /// Its turn is over and the user hasn't looked.
     Finished,
+    /// The network stopped its turn, and Trek waits for the connection to send it again
+    /// (`workspace::recover`): news, not a failure, and nothing the user has to do.
+    Offline,
 }
 
 impl Why {
@@ -78,6 +81,7 @@ impl Why {
             Why::CutShort => "Cut short when Trek closed".into(),
             Why::Checks(words) => words.clone(),
             Why::Finished => "Finished".into(),
+            Why::Offline => trek_core::recover::OFFLINE_TITLE.into(),
         }
     }
 
@@ -89,7 +93,7 @@ impl Why {
     /// It can't go on without the user, or it failed. What the Dock badge counts; what's merely
     /// unread isn't called for.
     pub fn calls_for_you(&self) -> bool {
-        !matches!(self, Why::CutShort | Why::Finished)
+        !matches!(self, Why::CutShort | Why::Finished | Why::Offline)
     }
 
     /// Asked first, then failures, then what's only news: a turn cut short (the sidebar's Inbox
@@ -98,7 +102,7 @@ impl Why {
         match self {
             Why::Approval(_) | Why::Question(_) | Why::Plan | Why::SubAgent | Why::Waiting(_) => 0,
             Why::Failed(_) | Why::Checks(_) => 1,
-            Why::CutShort => 2,
+            Why::CutShort | Why::Offline => 2,
             Why::Finished => 3,
         }
     }
@@ -239,7 +243,7 @@ impl Workspace {
             return Some(Why::Failed(self.last_error(&t.id)));
         }
         // A pull request it opened is failing, unless it's at work on that or something else now.
-        if t.run_state == RunState::Idle {
+        if self.checks_failing(t) {
             if let Some(offer) = self.pr_checks_offer(&t.id) {
                 return Some(Why::Checks(offer.row_words()));
             }
@@ -248,9 +252,13 @@ impl Workspace {
         // usage limit with nothing to do yet.
         let finished = t.run_state == RunState::Idle
             && t.is_unseen()
-            && t.paused.is_none()
             && matches!(section, Section::Inbox | Section::Pinned)
             && !waiting.contains(&t.id);
+        // Waiting for the connection: it says so, where it would have said it finished.
+        if finished && t.paused.as_ref().is_some_and(|p| p.offline) {
+            return Some(Why::Offline);
+        }
+        let finished = finished && t.paused.is_none();
         finished.then(|| match self.cut_short.get(&t.id) {
             // Cut off while it waited on the user: it still does (its offer only runs it again
             // when they say so), and that's what calls for them, not news.
@@ -483,6 +491,11 @@ mod tests {
         assert_eq!(ranked[2], Why::Failed(None));
         assert_eq!(ranked[3..], [Why::CutShort, Why::Finished]);
         assert!(!Why::Finished.calls_for_you() && !Why::CutShort.calls_for_you());
+        assert!(
+            !Why::Offline.calls_for_you(),
+            "Trek waits for the connection, not the user"
+        );
+        assert_eq!(Why::Offline.words(), "Offline");
         assert!(Why::Failed(None).calls_for_you() && Why::SubAgent.calls_for_you());
     }
 }

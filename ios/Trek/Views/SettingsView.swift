@@ -27,6 +27,7 @@ enum SettingsRoute: Hashable {
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @State private var scanning = false
+    @State private var cloudDetails = false
     @State private var path: [SettingsRoute] = SettingsRoute.launched
     @State private var storage: PhoneStorage.Usage?
     @State private var icon = AppIconChoice.of(UIApplication.shared.alternateIconName)
@@ -35,6 +36,8 @@ struct SettingsView: View {
     @AppStorage(AppearanceKey.theme) private var theme = ThemeChoice.system.rawValue
     @AppStorage(AppearanceKey.textSize) private var textSize = TextSizeChoice.system.rawValue
     @AppStorage(TurnActivities.settingKey) private var liveActivity = true
+    /// Given, Settings is a sheet (an iPad's, over what's open) and says Done.
+    var done: (() -> Void)? = nil
 
     var body: some View {
         @Bindable var model = model
@@ -54,17 +57,25 @@ struct SettingsView: View {
                 }
 
                 machines
+                integrations
                 threads
                 notifications
-                approvals
+                // About computers' approvals and connections: there with one paired (or the demo).
+                if model.mode == .demo || !computers.isEmpty { approvals }
                 thisIPhone
                 privacy
                 about(update)
             }
             .scrollContentBackground(.hidden)
             .fadesUnderBottomBars(Trek.grouped)
+            .readableMargins()
             .background(Trek.grouped)
             .navigationTitle("Settings")
+            .toolbar {
+                if let done {
+                    ToolbarItem(placement: .confirmationAction) { Button("Done", action: done) }
+                }
+            }
             .navigationDestination(for: SettingsRoute.self) { route in
                 switch route {
                 case .appearance: AppearanceView()
@@ -95,7 +106,7 @@ struct SettingsView: View {
         Section {
             ForEach(model.links) { link in
                 NavigationLink {
-                    MachineView(link: link)
+                    if link.isPhone { PhoneModelsView() } else { MachineView(link: link) }
                 } label: {
                     MachineLabel(link: link)
                 }
@@ -105,6 +116,13 @@ struct SettingsView: View {
             } label: {
                 SettingsLabel(title: "Add a machine…", symbol: "plus")
             }
+            if model.mode != .demo, !model.links.contains(where: { !$0.isPhone }) {
+                Button {
+                    model.startDemo()
+                } label: {
+                    SettingsLabel(title: "Explore the demo", subtitle: "A sample Mac with threads at work", symbol: "sparkles")
+                }
+            }
         } header: {
             Text(model.links.count > 1 ? "Machines" : "Machine")
         } footer: {
@@ -112,6 +130,34 @@ struct SettingsView: View {
                 Text("Every machine stays connected at once; their threads share one list. Tap one for its agents, its connection and its own settings.")
                     .font(.ui(.footnote))
             }
+        }
+    }
+
+    // MARK: Bots and connections
+
+    @ViewBuilder
+    private var integrations: some View {
+        let serving = model.links.filter { $0.serves(.bots) || $0.serves(.connections) }
+        Section {
+            if serving.isEmpty {
+                // No computer serves them (none paired, or its Trek is older): their pages say how
+                // to get them, rather than the rows not being there.
+                ForEach(IntegrationKind.allCases) { kind in
+                    NavigationLink {
+                        IntegrationPlace(kind: kind)
+                    } label: {
+                        SettingsLabel(title: kind.title, subtitle: kind.summary, symbol: kind.symbol)
+                    }
+                }
+            }
+            ForEach(serving) { link in
+                IntegrationRows(link: link, onMachine: serving.count > 1)
+            }
+        } header: {
+            Text("Bots and connections")
+        } footer: {
+            Text("Bots that work for you from other apps, and the services your agents can use. They run on the machine; what you type for a key is kept only there.")
+                .font(.ui(.footnote))
         }
     }
 
@@ -125,7 +171,7 @@ struct SettingsView: View {
             } label: {
                 SettingsLabel(title: "While an agent works", symbol: "paperplane")
             }
-            if let link = model.selected {
+            if let link = model.selected, !link.isPhone {
                 NavigationLink {
                     MacSettingsView(machine: link)
                 } label: {
@@ -164,18 +210,42 @@ struct SettingsView: View {
 
     private var notifications: some View {
         Section {
-            ForEach(model.links) { link in
+            // Only a computer sends notes: This iPhone has no push settings to ask for.
+            ForEach(computers) { link in
                 NavigationLink {
                     PushSettingsView(link: link)
                 } label: {
                     SettingsValueRow {
                         Text(link.macSettings.map { $0.push.enabled ? "On" : "Off" } ?? "")
                     } label: {
-                        SettingsLabel(title: model.links.count > 1 ? "From \(MachineTag.short(link.name))" : "Push notifications",
+                        SettingsLabel(title: computers.count > 1 ? "From \(MachineTag.short(link.name))" : "Push notifications",
                                       subtitle: link.macSettings?.push.summary ?? link.waitingWords,
                                       symbol: "bell.badge")
                     }
                 }
+            }
+            if model.cloudPush.state != .unavailable {
+                // The route notes from a Mac on this Apple Account take: iCloud, or what's missing.
+                Button {
+                    if model.cloudPush.state == .notAllowed, let url = URL(string: UIApplication.openSettingsURLString) {
+                        UIApplication.shared.open(url)
+                    } else {
+                        Task { await model.cloudPush.start(ask: true) }
+                    }
+                } label: {
+                    SettingsValueRow {
+                        Text(model.cloudPush.summary)
+                    } label: {
+                        SettingsLabel(title: "Through iCloud", subtitle: model.cloudPush.detail, symbol: "icloud")
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("cloud-push")
+                // Held down: what this phone knows of iCloud, to compare with the Mac's.
+                .contextMenu {
+                    Button("iCloud Details", systemImage: "info.circle") { cloudDetails = true }
+                }
+                .sheet(isPresented: $cloudDetails) { CloudPushDetails() }
             }
             if TurnActivities.installed {
                 Toggle(isOn: $liveActivity) {
@@ -190,8 +260,8 @@ struct SettingsView: View {
             Text("Notifications")
         } footer: {
             Text(TurnActivities.installed
-                 ? "Your Mac can tell this iPhone when a thread needs you, through the ntfy app if you use it. iOS soon stops Trek once you leave it, so the Live Activity says when it last heard from your Mac."
-                 : "Your Mac can tell this iPhone when a thread needs you, through the ntfy app if you use it.")
+                 ? "Your Mac can tell this \(ThisDevice.noun) when a thread needs you, through your iCloud when both use the same Apple Account, and through the ntfy app if you use it. iOS soon stops Trek once you leave it, so the Live Activity says when it last heard from your Mac."
+                 : "Your Mac can tell this \(ThisDevice.noun) when a thread needs you, through your iCloud when both use the same Apple Account, and through the ntfy app if you use it.")
                 .font(.ui(.footnote))
         }
     }
@@ -213,7 +283,7 @@ struct SettingsView: View {
         } header: {
             Text("Approvals and security")
         } footer: {
-            Text("Trek never answers for you: an approval or question waits on the Mac and here, with no time limit, until someone decides. Your Mac decides whether this iPhone may allow a request for a whole session.")
+            Text("Trek never answers for you: an approval or question waits on the Mac and here, with no time limit, until someone decides. Your Mac decides whether this \(ThisDevice.noun) may allow a request for a whole session.")
                 .font(.ui(.footnote))
         }
     }
@@ -221,20 +291,23 @@ struct SettingsView: View {
     /// Some machine lets this iPhone allow a request for the rest of a session (a Mac that
     /// doesn't say takes them, as the approval card has it).
     private var sessionAllowed: Bool {
-        model.links.isEmpty || model.links.contains { $0.macSettings?.sessionApprovals != false }
+        computers.isEmpty || computers.contains { $0.macSettings?.sessionApprovals != false }
     }
+
+    /// The paired computers (and the demo's), without this phone.
+    private var computers: [HostLink] { model.links.filter { !$0.isPhone } }
 
     @ViewBuilder
     private var connectionValue: some View {
-        let plain = model.links.count { !$0.transport.isEncrypted }
+        let plain = computers.count { !$0.transport.isEncrypted }
         if model.mode == .demo {
-            Text("Demo, on this iPhone")
+            Text("Demo, on this \(ThisDevice.noun)")
         } else if plain == 0 {
             Label("Encrypted · pinned", systemImage: "lock.fill")
                 .labelStyle(SettingsLineLabelStyle())
                 .foregroundStyle(Trek.done)
         } else {
-            Label(model.links.count == 1 ? "Unencrypted" : "\(plain) unencrypted", systemImage: "lock.open.fill")
+            Label(computers.count == 1 ? "Unencrypted" : "\(plain) unencrypted", systemImage: "lock.open.fill")
                 .labelStyle(SettingsLineLabelStyle())
                 .foregroundStyle(Trek.caution)
         }
@@ -259,9 +332,9 @@ struct SettingsView: View {
                 }
             }
         } header: {
-            Text("This iPhone")
+            Text("This \(ThisDevice.noun)")
         } footer: {
-            Text("Kept on this iPhone only. Your threads and notes stay on your machines.")
+            Text("Kept on this \(ThisDevice.noun) only. Your threads and notes stay on your machines.")
                 .font(.ui(.footnote))
         }
     }
@@ -270,7 +343,7 @@ struct SettingsView: View {
     private var appearanceLine: String {
         let size = TextSizeChoice(rawValue: textSize) ?? .system
         let mode = (ThemeChoice(rawValue: theme) ?? .system).label
-        return "\(mode) · \(icon.label) icon · " + (size == .system ? "iPhone's text size" : "\(size.label) text")
+        return "\(mode) · \(icon.label) icon · " + (size == .system ? "\(ThisDevice.noun)'s text size" : "\(size.label) text")
     }
 
     /// "14 threads and 3 files kept for quick opening".
@@ -309,7 +382,7 @@ struct SettingsView: View {
         } header: {
             Text("Privacy and feedback")
         } footer: {
-            Text("What you send goes to your paired computer and on to the agent you chose there, which may be a cloud AI service; Trek has no servers in between. Dictation becomes text on this iPhone when your language allows it, and at Apple when it doesn't. The iPhone app sends no usage data or crash reports. Feedback goes only when you send it.")
+            Text("What you send in a computer's thread goes to that computer and on to the agent you chose there, which may be a cloud AI service. In a thread on this \(ThisDevice.noun) it goes straight to the provider you chose, with your own key, or nowhere with Apple Intelligence. Trek has no servers in between. Dictation becomes text on this \(ThisDevice.noun) when your language allows it, and at Apple when it doesn't. The iPhone app sends no usage data or crash reports. Feedback goes only when you send it.")
                 .font(.ui(.footnote))
         }
     }
@@ -345,7 +418,7 @@ struct SettingsView: View {
                     Text("Update available — your Mac will install it over Wi-Fi.").font(.ui(.footnote))
                 }
                 if AppSigning.expiry != nil {
-                    Text("A free signing lasts 7 days. Your Mac signs Trek again when two days are left, whenever it can reach this iPhone.")
+                    Text("A free signing lasts 7 days. Your Mac signs Trek again when two days are left, whenever it can reach this \(ThisDevice.noun).")
                         .font(.ui(.footnote))
                 }
                 Text("Trek is not affiliated with or endorsed by the makers of the agents it connects. Agent and provider names and logos are trademarks of their respective owners, shown only to identify the agent a thread uses.")
@@ -370,7 +443,7 @@ private struct MachineLabel: View {
                 Text(link.name).font(.ui(.headline))
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Circle().fill(MachineStatus.color(link, demo: model.mode == .demo)).frame(width: 7, height: 7)
-                    Text(model.mode == .demo ? "Demo · sample data" : link.connectionText)
+                    Text(model.mode == .demo ? "Demo · sample data" : link.isPhone ? "Runs on this \(ThisDevice.noun)" : link.connectionText)
                         .font(.ui(.subheadline)).foregroundStyle(Trek.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -387,6 +460,9 @@ private struct MachineLabel: View {
     private var detail: String? {
         var parts: [String] = []
         if let host = link.host { parts.append("Trek \(host.version)") }
+        if link.isPhone {
+            return link.agents.isEmpty ? "No model set up yet" : link.agents.map(\.name).joined(separator: " · ")
+        }
         if !link.agents.isEmpty { parts.append(link.agents.count == 1 ? "1 agent" : "\(link.agents.count) agents") }
         if !link.projects.isEmpty { parts.append(link.projects.count == 1 ? "1 project" : "\(link.projects.count) projects") }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
@@ -462,13 +538,21 @@ struct MachineView: View {
                     .font(.ui(.footnote))
             }
 
+            if link.serves(.bots) || link.serves(.connections) {
+                Section {
+                    IntegrationRows(link: link)
+                } header: {
+                    Text("Bots and connections")
+                }
+            }
+
             PhoneNotificationsSection(machine: link)
 
             Section {
                 if model.mode == .demo {
                     Button("Pair with a Mac") { model.endDemo() }
                 } else {
-                    Button("Unpair this iPhone", role: .destructive) { confirmUnpair = true }
+                    Button("Unpair this \(ThisDevice.noun)", role: .destructive) { confirmUnpair = true }
                 }
             }
         }
@@ -482,7 +566,7 @@ struct MachineView: View {
             if link.usage == nil { model.loadUsage(quiet: true, on: link) }
         }
         .onChange(of: link.connection) { if link.connection == .connected { model.loadSettings(on: link) } }
-        .confirmationDialog("Unpair this iPhone?", isPresented: $confirmUnpair, titleVisibility: .visible) {
+        .confirmationDialog("Unpair this \(ThisDevice.noun)?", isPresented: $confirmUnpair, titleVisibility: .visible) {
             Button("Unpair", role: .destructive) { model.leave(link) }
         } message: {
             Text("You'll need a new code from \(link.name) to connect again. Revoke the device on it too to be sure. Other machines stay paired.")
@@ -714,6 +798,47 @@ private struct SecurityLabelStyle: LabelStyle {
         HStack(spacing: 5) {
             configuration.icon.font(.ui(.footnote).weight(.semibold))
             configuration.title.fontWeight(.medium)
+        }
+    }
+}
+
+/// Settings › Through iCloud, held down: the iCloud user, subscriptions, push registration and
+/// the last note, ack and banner this phone can see (`CloudPush.details`). The Mac's
+/// `icloud whoami` says the same of itself: the users must match for a note to arrive.
+struct CloudPushDetails: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var rows: [(String, String)]?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if let rows {
+                    ForEach(rows.indices, id: \.self) { i in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(rows[i].0).font(.ui(.footnote)).foregroundStyle(Trek.muted)
+                            Text(rows[i].1).font(.ui(.body)).textSelection(.enabled)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                } else {
+                    ProgressView("Asking iCloud…")
+                }
+            }
+            .navigationTitle("iCloud Details")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                if let rows {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Copy", systemImage: "doc.on.doc") {
+                            UIPasteboard.general.string = rows.map { "\($0.0): \($0.1)" }.joined(separator: "\n")
+                        }
+                    }
+                }
+            }
+            .task { rows = await model.cloudPush.details() }
+            .refreshable { rows = await model.cloudPush.details() }
         }
     }
 }

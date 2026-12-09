@@ -1,0 +1,51 @@
+{"slug": "agent-checks-its-change-in-a-browser", "order": 5, "date": "2026-12-04", "title": "Let your coding agent check its own change in a browser · Trek", "h1": "Let your coding agent check its own change in a browser", "link": "Let your agent check its change in a browser", "description": "Give Claude Code or Codex a browser so it can check the page it changed. Playwright MCP, Chrome DevTools MCP, Claude in Chrome, the desktop apps, then Trek.", "lede": "An agent that can’t see the page guesses whether its change works. Give it a browser and it can open the page, click through the change, read the console and fix what it finds. Here are three ways to add one to an agent in your terminal, the browsers built into the Claude and ChatGPT apps, and then Trek.", "question": "How can my coding agent check its own change in a browser?", "keywords": ["AI agent browser", "Claude Code browser", "Playwright MCP", "Chrome DevTools MCP", "Codex browser", "agent verify UI change"], "faq": [["Which should I pick, Playwright MCP or Chrome DevTools MCP?", "Playwright MCP works with Chrome, Firefox, WebKit and Edge and reads pages as accessibility snapshots. Chrome DevTools MCP drives Chrome only and adds performance traces, Lighthouse audits and memory tools. For checking that a change works, either will do."], ["Does the Claude app’s Browser pane work in an SSH session?", "No. In an SSH session Claude doesn’t get the Browser pane’s tools, so it can’t open your app there or check its changes. To look at the app yourself, forward its port to your computer."], ["Do the desktop apps’ browsers use my sign-ins?", "No. The Claude app’s Browser pane uses a clean profile with none of your saved logins or history. The ChatGPT app’s browser keeps a profile separate from your regular browser. To work as you in your own browser, each maker offers an extension instead, Claude in Chrome and ChatGPT’s browser extension."]], "sources": [["Playwright MCP", "https://github.com/microsoft/playwright-mcp"], ["Playwright CLI", "https://github.com/microsoft/playwright-cli"], ["Chrome DevTools MCP", "https://github.com/ChromeDevTools/chrome-devtools-mcp"], ["Chrome DevTools MCP, advanced usage (user data directory)", "https://github.com/ChromeDevTools/chrome-devtools-mcp/blob/main/docs/advanced-usage.md"], ["Use Claude Code with Chrome", "https://code.claude.com/docs/en/chrome"], ["Connect Claude Code to tools via MCP", "https://code.claude.com/docs/en/mcp"], ["Browser, Codex docs", "https://learn.chatgpt.com/docs/browser"], ["Use Claude Code Desktop", "https://code.claude.com/docs/en/desktop"], ["Chrome DevTools MCP, client setup", "https://github.com/ChromeDevTools/chrome-devtools-mcp/blob/main/docs/client-configurations.md"]], "related": ["/features/browser/", "/features/computer-use/", "/guides/parallel-coding-agents-git-worktrees/", "/compare/claude-code/"], "modified": "2026-12-04"}
+<h2 id="what-the-agent-needs">What the agent needs</h2>
+<p>A coding agent edits files and runs commands. To check a page it needs three more things: a way to open a URL, a way to read what is on the page, and a way to act on it, such as a click or a typed value. Each option below adds those as tools the agent can call.</p>
+<p>Start your dev server first, or tell the agent the command, and give it the address.</p>
+
+<h2 id="playwright-mcp">Playwright MCP</h2>
+<p>Microsoft’s <a href="https://github.com/microsoft/playwright-mcp">Playwright MCP server</a> reads a page as an accessibility snapshot, a text outline of what is on it, so the model doesn’t need to look at screenshots. It needs Node.js 20 or newer.</p>
+<pre><code># Claude Code
+claude mcp add playwright npx @playwright/mcp@latest
+
+# Codex
+codex mcp add playwright npx "@playwright/mcp@latest"</code></pre>
+<p>It opens a visible browser unless you pass <code>--headless</code>. It gives tools such as <code>browser_navigate</code>, <code>browser_click</code>, <code>browser_type</code>, <code>browser_snapshot</code>, <code>browser_console_messages</code> and <code>browser_take_screenshot</code>.</p>
+<p>Its README also suggests the separate <a href="https://github.com/microsoft/playwright-cli">Playwright CLI</a> with skills for coding agents, because a command uses fewer tokens than MCP tool schemas and page snapshots.</p>
+
+<h2 id="chrome-devtools-mcp">Chrome DevTools MCP</h2>
+<p>Google’s <a href="https://github.com/ChromeDevTools/chrome-devtools-mcp">Chrome DevTools MCP</a> drives a live Chrome and adds what DevTools has: console messages with source-mapped stack traces, network requests, performance traces and Lighthouse audits. It supports Chrome and Chrome for Testing only.</p>
+<pre><code># Claude Code
+claude mcp add chrome-devtools --scope user npx chrome-devtools-mcp@latest
+
+# Codex
+codex mcp add chrome-devtools -- npx chrome-devtools-mcp@latest</code></pre>
+<p>These lines come from its <a href="https://github.com/ChromeDevTools/chrome-devtools-mcp/blob/main/docs/client-configurations.md">client setup page</a>. <code>--scope user</code> adds the server for every project on your computer, not only the one you’re in. It sends usage statistics to Google unless you add <code>--no-usage-statistics</code>. The same package has a <code>chrome-devtools</code> command line and skills, and its README offers a plugin for Claude Code and Codex that installs the server with them.</p>
+
+<h2 id="claude-in-chrome">Claude in Chrome</h2>
+<p>Claude Code can drive your own Chrome or Edge, or another Chromium browser such as Brave, Arc, Vivaldi or Opera, through Anthropic’s <a href="https://code.claude.com/docs/en/chrome">Claude in Chrome</a> extension. Install the extension, then start Claude Code with the flag.</p>
+<pre><code>claude --chrome</code></pre>
+<p>It needs a direct Anthropic plan and a <code>/login</code> sign-in. With an API key it stays off, and it doesn’t work in WSL. Actions run in a visible browser window, signed in as you, so it can reach pages behind your logins and act as you on them.</p>
+
+<h2 id="desktop-app-browsers">Browsers built into the desktop apps</h2>
+<p>Anthropic’s <a href="https://code.claude.com/docs/en/desktop">Claude desktop app</a> has a Browser pane in its Code tab. In a local session, Claude can start your dev server, open it there and check its own change. It takes screenshots, inspects the DOM, clicks, fills forms and fixes the issues it finds. Claude writes the server’s settings to <code>.claude/launch.json</code>, which you edit if your app needs a custom dev command.</p>
+<p>OpenAI’s <a href="https://learn.chatgpt.com/docs/browser">ChatGPT desktop app</a>, where Codex lives, has a built-in browser too. It gives you and the agent a shared view of websites and local web apps inside a chat. With Computer Use, Codex can open pages, click, type, take screenshots and check the result of its work in the page. Mention <code>@Browser</code> in your task to point it there. The browser isn’t in the Codex CLI or the IDE extension, so from a terminal you still need one of the servers above.</p>
+
+<h2 id="ask-it-to-check">Ask it to check</h2>
+<p>Having a browser doesn’t mean the agent will use it. Say so in the task, or once in <code>AGENTS.md</code>:</p>
+<pre><code>After a change to the UI, start the dev server, open the page you changed,
+try the change the way a user would, and read the browser console.
+Fix any error you see before you say you're done.</code></pre>
+
+<h2 id="two-agents-two-browsers">Two agents, two browsers</h2>
+<p>Playwright MCP keeps one browser profile per project. Chrome DevTools MCP keeps one for every project, in <code>~/.cache/chrome-devtools-mcp/chrome-profile</code>. Only one browser can use a profile at a time. So if two agents work on one project, or both use Chrome DevTools MCP, start the second one’s server with <code>--isolated</code>, which gives it a temporary profile. If they work in separate worktrees, give each dev server its own port too.</p>
+
+<h2 id="with-trek">With Trek</h2>
+<p>Trek has a browser built in, in the right panel, and gives every agent it runs the tools to use it: Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and other ACP agents, and API and local models. There is nothing to install or add to each agent’s config.</p>
+<ul>
+<li>The agent opens your dev server’s page beside the chat, reads it as an outline, clicks, types and takes screenshots, and you watch it do so.</li>
+<li>Pick an element for the chat lets you click the part that looks wrong and send it with your message.</li>
+<li>Typing a password, running a script in the page or opening a file on your computer asks you first, unless the thread has Full access.</li>
+<li>Stop, on the strip above the page, takes the browser back for the rest of the turn.</li>
+</ul>
+<p>Trek’s Browser uses the system’s web view: WebKit on a Mac, WebView2 on Windows and WebKitGTK on Linux. For a check that needs Chrome itself, an MCP server you added to Claude Code, such as Chrome DevTools MCP, still loads when Trek runs Claude Code. <a href="/features/browser/">The Browser in Trek</a> lists its tools and what each hand-holding level asks.</p>

@@ -29,13 +29,15 @@ use trek_core::settings::{FIGMA_DESKTOP_SERVER, FIGMA_DESKTOP_URL};
 
 /// How an integration stands, for the dot on its status line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Tone {
+pub(crate) enum Tone {
     /// Working: agents get it.
     Good,
     /// Not in use, or not known yet: off, not open, not installed, being checked.
     Quiet,
     /// Something is wrong, and the words say what.
     Bad,
+    /// Waiting on the user (a sign-in, a token): ember, the colour of what needs them.
+    NeedsYou,
 }
 
 /// The prompts Paper's sheet offers for a first try (Paper's own).
@@ -118,7 +120,7 @@ pub(super) fn paper_tools(status: &PaperStatus) -> Option<(String, String)> {
 }
 
 /// Figma's remote MCP server.
-pub(super) const FIGMA_REMOTE_URL: &str = "https://mcp.figma.com/mcp";
+pub(super) const FIGMA_REMOTE_URL: &str = trek_core::settings::FIGMA_REMOTE_URL;
 
 /// Whether an agent has Figma's remote server set up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -229,6 +231,7 @@ impl SettingsView {
             Tone::Good => palette::emerald(cx),
             Tone::Quiet => muted.opacity(0.5),
             Tone::Bad => palette::red(cx),
+            Tone::NeedsYou => palette::ember(cx),
         };
         let line = h_flex()
             .id(id.into())
