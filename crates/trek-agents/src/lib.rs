@@ -43,6 +43,8 @@ pub mod direct_harness {
     pub use crate::direct::{DirectOptions, Observer, Stop, endpoint, run_with};
     pub use trek_script::ScriptResult;
 }
+/// MCP servers Trek runs and talks to itself (stdio or HTTP), started when first needed.
+pub use direct::mcp::McpHub;
 pub use limits::{Limit, LimitScope};
 pub use opencode::share_history as share_opencode_history;
 pub use status::{

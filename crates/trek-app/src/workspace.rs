@@ -3,6 +3,7 @@
 pub mod accounts;
 mod added_agents;
 mod agent_updates;
+pub mod app_store_connect;
 pub mod attention;
 pub mod bot_gateway;
 pub mod bot_groups;
