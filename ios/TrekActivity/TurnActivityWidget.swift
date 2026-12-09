@@ -15,21 +15,31 @@ struct TurnActivityWidget: Widget {
         } dynamicIsland: { context in
             let state = context.state
             let stale = context.isStale
+            // Several threads: the rows have the island to themselves, under the camera.
+            let one = !state.isList
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    ActivityRing(state: state, stale: stale, size: 40)
-                        .padding(.leading, 4)
-                        .padding(.top, 4)
+                    if one {
+                        ActivityRing(state: state, stale: stale, size: 40)
+                            .padding(.leading, 4)
+                            .padding(.top, 4)
+                    }
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    ActivityElapsed(state: state, stale: stale)
-                        .font(.caption.weight(.medium))
-                        .padding(.trailing, 4)
-                        .padding(.top, 6)
+                    if one {
+                        ActivityElapsed(state: state, stale: stale)
+                            .font(.caption.weight(.medium))
+                            .padding(.trailing, 4)
+                            .padding(.top, 6)
+                    }
                 }
                 DynamicIslandExpandedRegion(.center) {
-                    ActivityQuietLine(state: state, stale: stale)
-                        .padding(.top, 6)
+                    if one {
+                        ActivityQuietLine(state: state, stale: stale)
+                            .padding(.top, 6)
+                    } else {
+                        ActivityTally(state: state, stale: stale)
+                    }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     ActivityExpandedBottom(state: state, stale: stale)
