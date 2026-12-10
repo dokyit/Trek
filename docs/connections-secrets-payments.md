@@ -1,7 +1,7 @@
 # Connections for secrets and payments (design, 2026-12-09, revised 2026-12-10)
 
-**Status: proposal. Nothing here is built.** This page is for the owner to approve, change or turn
-down before any code is written. "Decisions for the owner" at the end lists what needs an answer.
+**Status: approved 2026-12-10.** The owner's answers are in "Decisions for the owner" at the end.
+Phase 0 is being built; nothing else is.
 
 **Revised 2026-12-10** against main at `dc262981`. Since the first draft, main gained the Browser's
 own password vault (Settings › Passwords & Passkeys, with imports from Apple Passwords, 1Password
@@ -579,7 +579,7 @@ need a seller that accepts them, and the same card covers them unchanged.
 | The agent inflates or invents a purchase | The card shows the provider's own numbers. Limits are checked first. Each purchase is approved alone, with presence. Any later change asks again |
 | A lost or stolen phone | Device-owner auth for grants and purchases. The Mac decides whether phones may grant. Revoke the device in Settings › Phone |
 | Values in logs, crash reports or telemetry | Scrubbed by value and by shape. Telemetry carries no text at all (below) |
-| The agent reads Trek's Keychain itself: `security find-generic-password -s dev.trek.Trek.shared -w` | Today this works for MCP tokens (see "A gap found on main"). Secrets and provider tokens stay build-tied, where macOS asks first; Phase 0 adds a deny rule and decides where MCP tokens live |
+| The agent reads Trek's Keychain itself: `security find-generic-password -s dev.trek.Trek.shared -w` | Today this works for MCP tokens (see "A gap found on main"). Secrets and provider tokens stay build-tied, where macOS asks first; Phase 0 adds a deny rule; MCP tokens move build-tied once Trek has Developer ID signing (decision 7) |
 | A page or agent asks the user to type a card into Trek | There is nowhere in Trek to type one (payment rule 0). Cards are added only in Link's or Shop's own app |
 | Malware running as the user | Out of scope, as it is for 1Password's own integration ("accepted risks"). It can read the user's files whatever Trek does |
 
@@ -608,7 +608,7 @@ need a seller that accepts them, and the same card covers them unchanged.
 
 | Phase | What | Size |
 |---|---|---|
-| **0** | The shared-Keychain gap: a built-in deny rule for agent commands reading `dev.trek.Trek*`, the shared store refusing secret and token prefixes, and the owner's call on moving MCP tokens back (decision 7) | Small, and worth doing whatever happens to the rest |
+| **0** | The shared-Keychain gap: a built-in deny rule for agent commands reading `dev.trek.Trek*`, the shared store refusing secret and token prefixes, with MCP tokens moving build-tied after Developer ID signing (decision 7) | Small, and worth doing whatever happens to the rest |
 | **1** | The reference layer; `keychain://` and `op://` (desktop app and service account); `list_secrets`, `run_with_secrets`, `use_secret`; the card on the Mac and on the phone (`secret_use`, iPhone app included); sealed grants per project; the audit log and its Activity page; scrubbing every tool result in the Direct harness | Large: the base for everything after it |
 | **2** | Link: sign-in sheet, limits, `purchase_request`, the purchase card with presence, `browser_fill_payment`, Link Pay Tokens | Medium |
 | **3** | Shop step 1 (proxy and handoff); `browser_fill_secret` for logins on the vault's fill path, with `vault://` for imported logins; `bws://` | Medium |
@@ -638,23 +638,24 @@ Phase 1 begins with two spikes, each a day or two, before anything else:
 
 ## Decisions for the owner
 
-1. **The order:** secrets (Keychain and 1Password) first, then Link, then Shop. Or Link first, if
-   payments matter more right now?
-2. **Standing grants for secrets.** Should "Allow in this project" exist, and with which longest
-   expiry? (Proposed: an hour, until Trek quits, or always. "Always" is per exact reference only.)
-3. **Hosts per grant.** Should a grant name the hosts a secret may be sent to? "Trek runs it"
-   would then refuse commands that reach elsewhere. This is strong, but reading hosts out of
-   arbitrary commands is heuristic (permission rules already parse shell lines).
-4. **Default ask rules** for agents calling `op read`, `bw get`, `bws secret get`, `doppler secrets`,
-   `infisical secrets`, `link-cli spend-request` and the Shop CLI directly, when that connection is
-   on. (Proposed: yes for payments; for secrets, only offer them.)
-5. **Partner programs.** Should Trek apply to Shopify for `complete_checkout`, register a Shop
-   client and a Link OAuth client, and join 1Password for Agents' waitlist? Each takes the owner's
-   business details.
-6. **Regions.** Link agent payments are US and Canada only. Show the Link row elsewhere as
-   "Not available in your region", or hide it?
-7. **MCP tokens in the shared Keychain store.** Any process the user runs, an agent's shell
-   included, can read them without a prompt through `/usr/bin/security`. Move them back to the
-   build-tied store (one Allow access after each update, the cost PR 195 removed), or keep them
-   shared behind a deny rule that only sees commands? (Proposed: move them back once Trek is
-   signed with its Developer ID team, which ends the per-build prompt; deny rule until then.)
+Answered by the owner on 2026-12-10.
+
+1. **The order: secrets first, then Link, then Shop.** Phase 1 is the Keychain store and
+   1Password, as proposed. Payments wait until it has landed.
+2. **"Allow in this project" exists,** with three lengths: an hour, until Trek quits, or always.
+   "Always" covers one exact reference only; a grant ending in `/*` (a whole vault or item) takes
+   an hour or until Trek quits, never always.
+3. **Hosts per grant: yes, as proposed.** A grant may name the hosts a secret may be sent to, and
+   "Trek runs it" refuses a command under that grant that reaches any other host. Commands whose
+   hosts can't be read (the shell parse finds none it trusts) ask, even under a grant.
+4. **Default ask rules:** on for payment CLIs (`link-cli spend-request*`, `shop checkout
+   complete*`, `shop spend-request*`) when that connection is on; offered, off by default, for
+   secret CLIs (`op read`, `bw get`, `bws secret get`, `doppler secrets`, `infisical secrets`).
+5. **Partner programs: not now.** Trek doesn't apply to Shopify for `complete_checkout`, register
+   a Shop or Link OAuth client, or join 1Password for Agents' waitlist yet; each needs business
+   details the owner hasn't set up. Shop stays at step 1 and Link uses `link-cli`'s device flow.
+6. **Link outside the US and Canada: hide the row.** No "Not available in your region" line.
+7. **MCP tokens stay in the shared store behind the deny rule for now.** They move to the
+   build-tied store once Trek is signed with its Developer ID team, which ends the per-build
+   prompt. Phase 0 builds the deny rule and the shared store's refusal of secret and provider-token
+   prefixes.
