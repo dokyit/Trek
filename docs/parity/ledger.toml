@@ -1833,10 +1833,16 @@ macos = "yes"
 windows = "yes"
 linux = "partial"
 live = ["route settings:api-keys", "wait 300", "count save-anthropic 1", "count save-openai 1"]
-how = { macos = "The Keychain; Node from Homebrew or Trek's own. An MCP connection's credentials (its sign-in, tokens and OAuth client secret) are saved through /usr/bin/security under dev.trek.Trek.shared, because an item a self-signed build saves is locked to that build; API keys and everything else stay with the build (one Allow access after an update). The hand-run tests that prove it use the real login keychain, so they are Mac only.", windows = "Credential Manager; Trek's own Node. Any build of Trek reads what an earlier one saved there, so there is no shared store to move to.", linux = "The desktop's keyring through the Secret Service (GNOME Keyring, KWallet); Node found on the PATH (nvm, fnm, Volta) or Trek's own." }
+how = { macos = "The Keychain; Node from Homebrew or Trek's own. An MCP connection's credentials (its sign-in, tokens and OAuth client secret) are saved through /usr/bin/security under dev.trek.Trek.shared, because an item a self-signed build saves is locked to that build; API keys and everything else stay with the build (one Allow access after an update). Any program the user runs can read the shared items through that tool, so Trek's own permission rule refuses agents' commands that would (permission-rules). The hand-run tests that prove it use the real login keychain, so they are Mac only.", windows = "Credential Manager; Trek's own Node. Any build of Trek reads what an earlier one saved there, so there is no shared store to move to.", linux = "The desktop's keyring through the Secret Service (GNOME Keyring, KWallet); Node found on the PATH (nvm, fnm, Volta) or Trek's own." }
 note = "npm's warnings and notices are quiet for Trek's own Node on both platforms now (they were on Windows only). An installed Node is found first on Windows too (Program Files, nvm-windows, Volta, fnm, Scoop, Chocolatey), as on the Mac. Linux: a session with no Secret Service running (a bare window manager, a server) can't save keys: Settings says so rather than write them to a file."
 code = ["crates/trek-core/src/keychain.rs", "crates/trek-app/src/workspace/node_setup.rs", "crates/trek-core/src/node.rs"]
 tests = ["crates/trek-app/tests/settings_pages.rs"]
+
+[[feature.promise]]
+what = "Secrets agents name by reference (ref:), secret and payment providers' tokens (provider-token:) and the audit chain (audit:) never go where every build reads: the shared store refuses them as it refuses an AI provider's key, because an agent's shell can read that store"
+macos = "crates/trek-core/src/keychain.rs::secrets_and_provider_tokens_never_land_in_the_shared_store"
+windows = "crates/trek-core/src/keychain.rs::secrets_and_provider_tokens_never_land_in_the_shared_store"
+linux = "crates/trek-core/src/keychain.rs::secrets_and_provider_tokens_never_land_in_the_shared_store"
 
 [[feature]]
 id = "devices-sidebar"
@@ -2138,6 +2144,18 @@ what = "A deny sees a command however the platform's shell would run it"
 macos = "crates/trek-core/src/permission_rules/tests.rs::a_deny_sees_a_command_the_way_a_shell_would"
 windows = "crates/trek-core/src/permission_rules/tests.rs::cmd_lines_are_read_as_cmd_exe_reads_them"
 linux = "crates/trek-core/src/permission_rules/tests.rs::a_deny_sees_a_command_the_way_a_shell_would"
+
+[[feature.promise]]
+what = "Trek's own rule, under the user's at every level and with no way to remove it: an agent's command can't read or change Trek's Keychain items (`security` naming dev.trek.Trek* or the shared store's accounts, `security dump-keychain -d`, `security -i`; `secret-tool` naming Trek's service on Linux), however it's quoted, ordered, wrapped or nested; a script file the agent runs is out of its reach, as for any rule"
+macos = "crates/trek-core/src/permission_rules/tests.rs::an_agent_cant_read_treks_keychain_items_however_it_writes_the_command"
+windows = "crates/trek-core/src/permission_rules/tests.rs::an_agent_cant_read_treks_keychain_items_however_it_writes_the_command"
+linux = "crates/trek-core/src/permission_rules/tests.rs::an_agent_cant_read_treks_keychain_items_however_it_writes_the_command"
+
+[[feature.promise]]
+what = "Trek's own rule leaves every other use of `security` and `secret-tool` alone (codesigning identities, provisioning profiles, the user's own items), and a line that only mentions Trek's items (grep, a commit message)"
+macos = "crates/trek-core/src/permission_rules/tests.rs::treks_rule_leaves_every_other_use_of_the_keychain_alone"
+windows = "crates/trek-core/src/permission_rules/tests.rs::treks_rule_leaves_every_other_use_of_the_keychain_alone"
+linux = "crates/trek-core/src/permission_rules/tests.rs::treks_rule_leaves_every_other_use_of_the_keychain_alone"
 
 [[feature]]
 id = "logs-and-reports"

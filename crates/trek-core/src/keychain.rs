@@ -51,12 +51,22 @@ pub const SHARED_SERVICE: &str = "dev.trek.Trek.shared";
 /// environment tokens, and the secret of the OAuth client it signs in with.
 pub const SHARED_PREFIXES: &[&str] = &["mcp-oauth:", "mcp-header:", "mcp-env:", "oauth-client:"];
 
+/// Names that never go where every build reads, whatever [`SHARED_PREFIXES`] comes to say: any
+/// program the user runs, an agent's shell included, can read the shared store through
+/// `/usr/bin/security` (docs/connections-secrets-payments.md, "A gap found on main"). They are
+/// the secrets agents name by reference (`ref:`, for `keychain://NAME`), the tokens Trek holds
+/// for secret and payment providers (`provider-token:`: a 1Password service account,
+/// `BWS_ACCESS_TOKEN`, Link's and Shop's sign-ins) and the audit log's chain hash (`audit:`).
+pub const BUILD_ONLY_PREFIXES: &[&str] = &["ref:", "provider-token:", "audit:"];
+
 /// Whether `account` is kept where every build of Trek reads it: only an MCP connection's
-/// credentials ([`SHARED_PREFIXES`]). An AI provider's API key, an agent's or a bot's secret, and
-/// the keys that guard the Browser's saved passwords, passkeys or plugin permissions stay with the
-/// build that saved them.
+/// credentials ([`SHARED_PREFIXES`]), and never a name in [`BUILD_ONLY_PREFIXES`]. An AI
+/// provider's API key, an agent's or a bot's secret, a secret reference's value, a provider's
+/// token and the keys that guard the Browser's saved passwords, passkeys or plugin permissions
+/// stay with the build that saved them.
 pub fn follows_builds(account: &str) -> bool {
     SHARED_PREFIXES.iter().any(|p| account.starts_with(p))
+        && !BUILD_ONLY_PREFIXES.iter().any(|p| account.starts_with(p))
 }
 
 /// How many names one secret may take: its own, then `name (2)` … for each locked item in the way.
@@ -1203,6 +1213,56 @@ mod tests {
         ]) {
             assert!(!follows_builds(&a), "{a} stays with its build");
         }
+    }
+
+    /// Secrets agents name by reference, providers' tokens and the audit chain never go where an
+    /// agent's shell reads: neither list can grow into the other, and every shared store refuses
+    /// them, as it refuses an AI provider's key.
+    #[test]
+    fn secrets_and_provider_tokens_never_land_in_the_shared_store() {
+        for build_only in BUILD_ONLY_PREFIXES {
+            for shared in SHARED_PREFIXES {
+                assert!(
+                    !shared.starts_with(build_only) && !build_only.starts_with(shared),
+                    "{shared} and {build_only} overlap"
+                );
+            }
+        }
+        for account in [
+            "ref:GITHUB_TOKEN",
+            "ref:op-service-account",
+            "provider-token:1password",
+            "provider-token:bitwarden-secrets",
+            "provider-token:link",
+            "provider-token:shop",
+            "audit:connections",
+        ] {
+            assert!(!follows_builds(account), "{account} stays with its build");
+            let (shared, own) = (Fake::default(), Fake::default());
+            assert!(
+                write_layered(&shared, &own, account, "v").is_err(),
+                "{account}"
+            );
+            assert!(shared.names().is_empty(), "{account}");
+            assert!(
+                memory::Memory::SHARED.add(account, "v").is_err(),
+                "{account} refused by the shared store"
+            );
+            #[cfg(target_os = "macos")]
+            assert!(
+                platform::Shared("dev.trek.Trek.never")
+                    .add(account, "v")
+                    .is_err(),
+                "{account} refused before the tool runs"
+            );
+        }
+        // A value saved under one, read layered, stays in the build's own store.
+        let (shared, own) = (Fake::default(), Fake::default().ours("ref:X", "v"));
+        assert_eq!(
+            read_layered(&shared, &own, "ref:X", Access::Quiet),
+            Lookup::Found("v".into())
+        );
+        assert!(shared.names().is_empty(), "not moved over");
     }
 
     /// A provider's API key can't land in the store every build reads, by any path: the layered

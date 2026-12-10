@@ -163,7 +163,9 @@ impl Workspace {
         let list = &self.settings.permissions.rules;
         let call = crate::settings_view::rules::test_call(kind_of(req.kind), &tried);
         let cwd = self.cwd_in(&Scope::Main);
-        let verdict = rules::decide(list, &call, cwd.as_deref());
+        // Trek's own rules too, after the user's: what agents are held to.
+        let held_to = rules::with_built_in(list);
+        let verdict = rules::decide(&held_to, &call, cwd.as_deref());
         let at = cwd.clone().unwrap_or_else(trek_core::paths::home);
         let levels = HandHolding::ALL
             .into_iter()
@@ -183,8 +185,12 @@ impl Workspace {
             kind: req.kind,
             decided_by: verdict
                 .as_ref()
-                .map(|v| crate::settings_view::rules::decided_by(&list[v.rule], v, &tried)),
-            rule: verdict.as_ref().map(|v| v.rule as u32),
+                .map(|v| crate::settings_view::rules::decided_by(&held_to[v.rule], v, &tried)),
+            // The place in the phone's list: none for one of Trek's own.
+            rule: verdict
+                .as_ref()
+                .filter(|v| v.rule < list.len())
+                .map(|v| v.rule as u32),
             text: req.text,
             levels,
         })

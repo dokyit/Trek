@@ -9,7 +9,11 @@
 //!
 //! The rules are read where Trek answers a permission (`trek_agents`, one place per agent). They
 //! see what an agent is about to do, never what a program does once it runs.
+//!
+//! Trek adds rules of its own under the user's ([`built_in`]), which no one removes: an agent's
+//! command never reads Trek's Keychain items ([`own_secrets`]).
 
+mod own_secrets;
 mod shell;
 
 pub use shell::{Line, Part, Word, WordKind, parse as parse_line, program_name};
@@ -82,6 +86,9 @@ pub struct PermissionRule {
 impl PermissionRule {
     /// "Deny command “rm”", for where a backtick would show as one.
     pub fn shown(&self) -> String {
+        if self.is_built_in() {
+            return BUILT_IN_NAME.to_string();
+        }
         format!(
             "{} {} “{}”",
             self.action.label(),
@@ -98,8 +105,18 @@ impl PermissionRule {
         }
     }
 
+    /// Whether this is one of Trek's own rules ([`built_in`]) rather than one the user wrote.
+    pub fn is_built_in(&self) -> bool {
+        self.kind == RuleKind::Command
+            && self.action == RuleAction::Deny
+            && self.pattern == own_secrets::PATTERN
+    }
+
     /// "Deny command `rm`".
     pub fn describe(&self) -> String {
+        if self.is_built_in() {
+            return BUILT_IN_NAME.to_string();
+        }
         format!(
             "{} {} `{}`",
             self.action.label(),
@@ -107,6 +124,26 @@ impl PermissionRule {
             self.pattern
         )
     }
+}
+
+/// What Trek's own rule is called wherever a rule is named.
+const BUILT_IN_NAME: &str = "Trek's own rule: no reading Trek's Keychain items";
+
+/// Trek's own rules, in force under the user's at every level and never removed: an agent's
+/// command can't read or change the secrets Trek keeps in the Keychain (`own_secrets`).
+pub fn built_in() -> Vec<PermissionRule> {
+    vec![own_secrets::rule()]
+}
+
+/// `rules` with Trek's own after them: the list agents are held to.
+pub fn with_built_in(rules: &[PermissionRule]) -> Vec<PermissionRule> {
+    let mut all = rules.to_vec();
+    for rule in built_in() {
+        if !all.contains(&rule) {
+            all.push(rule);
+        }
+    }
+    all
 }
 
 /// What's wrong with `pattern` as a rule, in words for the page. `None`: it's fine.
@@ -248,6 +285,7 @@ fn catches(
         RuleKind::Tool => (call.tool.is_empty()
             || glob(&rule.pattern.to_lowercase(), &call.tool.to_lowercase()))
         .then_some((None, None)),
+        RuleKind::Command if rule.is_built_in() => own_secrets::catches(line?, &call.target),
         RuleKind::Command => {
             let line = line?;
             let pattern = command_pattern(&rule.pattern);
@@ -732,6 +770,9 @@ impl Outcome {
 
 /// What a refused agent is told: why, and not to look for a way round.
 pub fn refusal(rule: &PermissionRule) -> String {
+    if rule.is_built_in() {
+        return "Refused by Trek: an agent's commands may not read or change the secrets Trek keeps in the Keychain (its services dev.trek.Trek and dev.trek.Trek.shared), which hold the user's sign-ins and tokens. This holds at every access level and no rule overrides it. Don't try another way to do this: say what you wanted to do, and let the user decide.".to_string();
+    }
     format!(
         "Refused by a permission rule the user set in Trek ({}). It holds at every access level. Don't try another way to do this: say what you wanted to do, and let the user decide.",
         rule.describe()
@@ -752,6 +793,11 @@ pub fn stopped_note(rule: &PermissionRule, call: &Call) -> String {
     } else {
         ""
     };
+    if rule.is_built_in() {
+        return format!(
+            "Trek stopped `{shown}{cut}`: agents don't read Trek's own Keychain items."
+        );
+    }
     format!("Your rule stopped `{shown}{cut}` ({}).", rule.describe())
 }
 
@@ -822,13 +868,16 @@ fn command_draft(line: &str) -> Option<String> {
 }
 
 /// The rules in force in this process: what the agents' permission paths read. Set from
-/// Settings; a rule added or removed applies from the next decision, in sessions already running.
-static CURRENT: LazyLock<RwLock<Arc<Vec<PermissionRule>>>> = LazyLock::new(Default::default);
+/// Settings, with Trek's own after the user's ([`with_built_in`]); a rule added or removed
+/// applies from the next decision, in sessions already running.
+static CURRENT: LazyLock<RwLock<Arc<Vec<PermissionRule>>>> =
+    LazyLock::new(|| RwLock::new(Arc::new(built_in())));
 
 pub fn set_current(rules: &[PermissionRule]) {
+    let rules = with_built_in(rules);
     let mut current = CURRENT.write().unwrap_or_else(|e| e.into_inner());
-    if current.as_slice() != rules {
-        *current = Arc::new(rules.to_vec());
+    if current.as_slice() != rules.as_slice() {
+        *current = Arc::new(rules);
     }
 }
 

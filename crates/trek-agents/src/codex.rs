@@ -1856,7 +1856,12 @@ impl Session {
         let Some((verdict, call)) = named else {
             return;
         };
-        let rule = rules[verdict.rule].describe();
+        let rule = &rules[verdict.rule];
+        let rule = if rule.is_built_in() {
+            "Trek's own rule for its Keychain items".to_string()
+        } else {
+            format!("your rule ({})", rule.describe())
+        };
         let shown: String = call
             .target
             .split_whitespace()
@@ -1868,11 +1873,11 @@ impl Session {
         let deny = verdict.action == permission_rules::RuleAction::Deny;
         out.events.push(AgentEvent::Notice(if deny {
             format!(
-                "Codex ran `{shown}` inside its sandbox without asking, so your rule ({rule}) couldn't stop it. Trek stopped the turn."
+                "Codex ran `{shown}` inside its sandbox without asking, so {rule} couldn't stop it. Trek stopped the turn."
             )
         } else {
             format!(
-                "Codex ran `{shown}` inside its sandbox without asking, so your rule ({rule}) couldn't ask first."
+                "Codex ran `{shown}` inside its sandbox without asking, so {rule} couldn't ask first."
             )
         }));
         if deny && let Turn::Running(turn) = self.turn.clone() {
