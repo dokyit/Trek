@@ -118,6 +118,7 @@ unclaimed = [
 "crates/trek-app/src/workspace/review.rs" = 3
 "crates/trek-app/src/workspace/setup.rs" = 2
 "crates/trek-app/tests/alerts.rs" = 2
+"crates/trek-app/tests/app_store_connect.rs" = 1
 "crates/trek-app/tests/browser.rs" = 2
 "crates/trek-app/tests/common/mod.rs" = 8
 "crates/trek-app/tests/editor.rs" = 6
