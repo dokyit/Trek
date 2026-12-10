@@ -9,9 +9,22 @@
 #
 #   ios/scripts/app-version.sh [repo]      prints e.g. 0.4.79
 #
+# TREK_APP_VERSION=x.y.z overrides it, for an App Store version ahead of the desktop's releases
+# (the store refuses a build of a version it has already approved: 0.4.80 shipped while main
+# still said 0.4.80). testflight.sh hands it to the app's build phase too.
+#
 # docs: ios/README.md, "Version and build".
 set -eu
 ROOT="${1:-$(cd "$(dirname "$0")/../.." && pwd)}"
+
+if [ -n "${TREK_APP_VERSION:-}" ]; then
+  if printf '%s\n' "$TREK_APP_VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+    echo "$TREK_APP_VERSION"
+    exit 0
+  fi
+  echo "app-version: TREK_APP_VERSION must be x.y.z, not $TREK_APP_VERSION" >&2
+  exit 1
+fi
 
 numeric() { printf '%s\n' "$1" | sed -n 's/^v\{0,1\}\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\).*/\1/p'; }
 

@@ -39,5 +39,10 @@ check "a newer release elsewhere" 0.4.79
 # No tags at all: Cargo.toml's.
 rm -rf "$WORK/.git"; g init
 check "no git history" 0.4.78
+# An App Store version ahead of the desktop's releases.
+TREK_APP_VERSION=0.4.81 check "TREK_APP_VERSION overrides" 0.4.81
+if TREK_APP_VERSION=0.4.81-beta.1 sh "$SCRIPT" "$WORK" >/dev/null 2>&1; then
+  echo "FAIL a TREK_APP_VERSION that isn't x.y.z is refused"; fails=$((fails + 1))
+else echo "ok   a TREK_APP_VERSION that isn't x.y.z is refused"; fi
 
 [ $fails = 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }

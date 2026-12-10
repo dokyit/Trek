@@ -45,6 +45,8 @@ counts when it or its parent is in `HEAD`'s history, and a pre-release's suffix 
 Store Connect takes numbers only). A build of a beta's tag, or of `main` after it, is `0.4.79`; of
 `main` after a stable `0.4.78` with no beta since, `0.4.78`; never older than Cargo.toml's. The
 build (`CFBundleVersion`) is the number of commits, or for `testflight.sh` the date and time.
+`TREK_APP_VERSION=x.y.z` overrides it, for an App Store version
+ahead of the desktop's releases (`TREK_APP_VERSION=0.4.81 scripts/testflight.sh`).
 `zsh scripts/tests/app-version.sh` tests each case.
 
 ## Trek Driver

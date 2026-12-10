@@ -16,6 +16,8 @@
 # Optional: BUNDLE (default dev.trek.TrekMobile; the extensions are $BUNDLE.Activity and
 #   $BUNDLE.Notify),
 #   BUILD (build number; default the date and time, so each upload is newer),
+#   TREK_APP_VERSION (x.y.z; default scripts/app-version.sh's, the newest desktop release: set it
+#   when the App Store already has that version),
 #   UPLOAD=0 (export a signed .ipa to $OUT/export instead of uploading), ACTIVITY=0 (leave the
 #   Live Activity out), NOTIFY=0 (leave the notification extension out), OUT (default
 #   /tmp/trek-testflight).
@@ -89,7 +91,7 @@ rm -rf "$OUT"; mkdir -p "$OUT"
 echo "Team $TEAM, bundle $BUNDLE, version $VERSION ($BUILD), $( [ $# -gt 0 ] && echo "API key $TREK_ASC_KEY_ID" || echo "Xcode's account")"
 
 # TREK_CLOUD_PUSH: this build is signed with iCloud, so the app and TrekNotify may use it.
-SIGNING="DEVELOPMENT_TEAM=$TEAM CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=$BUILD MARKETING_VERSION=$VERSION TREK_CLOUD_PUSH=YES TREK_POSTHOG_KEY=$TREK_POSTHOG_KEY"
+SIGNING="DEVELOPMENT_TEAM=$TEAM CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=$BUILD MARKETING_VERSION=$VERSION TREK_CLOUD_PUSH=YES TREK_POSTHOG_KEY=$TREK_POSTHOG_KEY ${TREK_APP_VERSION:+TREK_APP_VERSION=$TREK_APP_VERSION}"
 # shellcheck disable=SC2086 # SIGNING is a list of arguments
 xcodebuild archive -project Trek.xcodeproj -scheme Trek -configuration Release \
   -destination 'generic/platform=iOS' -archivePath "$ARCHIVE" \
@@ -104,7 +106,7 @@ python3 scripts/intent-words.py "$APP" || {
 # What the archived app carries (its build phase may have set them): the extension must match.
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist")"
 BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist")"
-SIGNING="DEVELOPMENT_TEAM=$TEAM CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=$BUILD MARKETING_VERSION=$VERSION TREK_CLOUD_PUSH=YES TREK_POSTHOG_KEY=$TREK_POSTHOG_KEY"
+SIGNING="DEVELOPMENT_TEAM=$TEAM CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=$BUILD MARKETING_VERSION=$VERSION TREK_CLOUD_PUSH=YES TREK_POSTHOG_KEY=$TREK_POSTHOG_KEY ${TREK_APP_VERSION:+TREK_APP_VERSION=$TREK_APP_VERSION}"
 
 if [ "${ACTIVITY:-1}" = 1 ]; then
   DD="$OUT/activity-dd"
