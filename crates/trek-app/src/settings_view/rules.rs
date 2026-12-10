@@ -283,8 +283,10 @@ impl SettingsView {
         let cwd = self.workspace.read(cx).cwd_in(&Scope::Main);
         let tried = self.rules.test.read(cx).value().trim().to_string();
         let call = test_call(self.rules.test_kind, &tried);
+        // Trek's own rules too: what agents are held to.
+        let held_to = rules::with_built_in(list);
         let verdict = (!tried.is_empty())
-            .then(|| rules::decide(list, &call, cwd.as_deref()))
+            .then(|| rules::decide(&held_to, &call, cwd.as_deref()))
             .flatten();
         let cwd_for_level = cwd.clone().unwrap_or_else(trek_core::paths::home);
         let level_cells: Vec<AnyElement> = HandHolding::ALL
@@ -334,7 +336,7 @@ impl SettingsView {
                 .into_any_element()
         } else {
             let decided = match &verdict {
-                Some(v) => decided_by(&list[v.rule], v, &tried),
+                Some(v) => decided_by(&held_to[v.rule], v, &tried),
                 None => "No rule decides this, so the level does.".to_string(),
             };
             #[cfg(any(test, feature = "test-support"))]
