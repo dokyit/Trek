@@ -73,14 +73,8 @@ pub(super) fn a_rule_asks(ws: &Workspace, thread: &str, request: &PendingPermiss
     })
 }
 
-/// What Trek asks about every time, as the card's "asks about this every time" line names it.
-fn each_time_reason(title: &str) -> &'static str {
-    if title.starts_with("App Store Connect") {
-        "App Store Connect changes that publish or can't be undone"
-    } else {
-        "passkeys"
-    }
-}
+/// What Trek asks about on every call, as the card's "asks about this every time" line names it.
+const EVERY_CALL_REASON: &str = "App Store Connect changes that publish or can't be undone";
 
 /// What sending from the composer would do to the request on screen, for its quiet note.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -204,8 +198,9 @@ impl Workspace {
     /// Whether the card `request_id` of `id` may be allowed for the rest of the session: not when
     /// one of the user's rules asks about it every time (the session would never ask again).
     pub fn session_approval_offered(&self, id: &str, request_id: &str) -> bool {
-        // Nor what Trek asks about every time (a passkey, an App Store Connect release).
-        if super::browser_use::asks_each_time(request_id) {
+        // Nor what Trek asks about on every call (an App Store Connect release; a passkey may
+        // still be allowed for the session).
+        if super::browser_use::never_for_session(request_id) {
             return false;
         }
         self.live
@@ -215,7 +210,7 @@ impl Workspace {
     }
 
     /// The rule of the user's that asks about card `request_id` of `id` every time, as Settings
-    /// shows it; or what Trek itself asks about every time.
+    /// shows it; or what Trek itself asks about on every call.
     pub fn rule_asking(&self, id: &str, request_id: &str) -> Option<String> {
         let request = self
             .live
@@ -223,8 +218,8 @@ impl Workspace {
             .permissions
             .iter()
             .find(|p| p.request_id == request_id)?;
-        if super::browser_use::asks_each_time(request_id) {
-            return Some(each_time_reason(&request.title).to_string());
+        if super::browser_use::never_for_session(request_id) {
+            return Some(EVERY_CALL_REASON.to_string());
         }
         let cwd = self.thread(id).and_then(|t| t.cwd.clone());
         let rules = &self.settings.permissions.rules;

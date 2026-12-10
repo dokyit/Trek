@@ -3,7 +3,7 @@
 //! Trek's local channel. Trek runs asc-mcp itself, with the key from the Keychain in that
 //! process's environment alone; agents get its tools less the ones that hand out a token, and a
 //! call that publishes or is hard to undo waits on the thread's approval card first, every time
-//! and at every access level (`Workspace::browser_ask_each_time`, which the phone answers too).
+//! and at every access level (`Workspace::browser_ask_every_call`, which the phone answers too).
 
 use super::Workspace;
 use crate::ipc::{Call, Reply};
@@ -223,7 +223,7 @@ impl Workspace {
         let title = format!("App Store Connect: {}", risk.title());
         let detail = asc::card_detail(&tool, &arguments, risk);
         let thread = call.thread.clone();
-        let (request, rx) = self.browser_ask_each_time(&thread, title.clone(), detail, cx);
+        let (request, rx) = self.browser_ask_every_call(&thread, title.clone(), detail, cx);
         cx.spawn(async move |this, cx| {
             let started = Instant::now();
             let decision = loop {

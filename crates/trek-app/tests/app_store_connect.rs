@@ -189,6 +189,16 @@ fn agents_reach_app_store_connect_through_trek_and_what_publishes_asks_every_tim
             trek.read(cx, |ws, _| ws.rule_asking(&id, &request))
                 .is_some_and(|r| r.contains("App Store Connect"))
         );
+        // A passkey is asked every time too, but may still be allowed for the session.
+        let (passkey, _answer) = trek.update(cx, |ws, cx| {
+            ws.browser_ask_each_time(&id, "Use a passkey".into(), "example.com".into(), cx)
+        });
+        assert!(trek.read(cx, |ws, _| ws.session_approval_offered(&id, &passkey)));
+        assert!(
+            trek.read(cx, |ws, _| ws.rule_asking(&id, &passkey))
+                .is_none()
+        );
+        trek.update(cx, |ws, cx| ws.browser_withdraw(&id, &passkey, cx));
         trek.update(cx, |ws, cx| {
             ws.set_hand_holding(Some(&id), HandHolding::FullAccess, cx)
         })
