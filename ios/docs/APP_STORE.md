@@ -178,7 +178,7 @@ this order (App Store Connect's web pages, or its API with the key `testflight.s
    Group localization (English (U.S.)): display name `Trek Plus`; app name `Trek` (use App Name).
 3. In the group, **Create** a subscription:
    - Reference name `Trek Plus Monthly`, product id `dev.trek.plus.monthly`.
-   - Duration 1 month. Level 1.
+   - Duration 1 month. Level 2 (Yearly ranks first).
    - Price: United States $4.99; let it set the other storefronts.
    - Family Sharing: **off** (it can't be turned off again once on).
    - Localization (English (U.S.)): display name `Trek Plus Monthly`, description
@@ -187,16 +187,18 @@ this order (App Store Connect's web pages, or its API with the key `testflight.s
      below.
    - Introductory offer: **Free trial**, 1 week, every storefront, starting now, no end date. No
      app-side trial: the free week is only Apple's.
-   - Availability: all storefronts the app is on.
+   - Availability: the storefronts the app is sold in: App Availability less the 27 EU ones while
+     Trek is "not a trader" under the DSA (App Availability still lists them); new storefronts on.
 4. Again: reference name `Trek Plus Annual`, product id `dev.trek.plus.annual`, duration 1 year,
-   level 1, United States $29.99, Family Sharing off, display name `Trek Plus Yearly`, description
+   level 1 (first), United States $29.99, Family Sharing off, display name `Trek Plus Yearly`, description
    `Everything in Trek Plus, billed yearly.`, the same screenshot and note, introductory offer Free
-   trial 1 week. (Both in level 1: a change between them is a crossgrade. Apple allows one
+   trial 1 week. (Yearly is level 1 and Monthly level 2: Monthly to Yearly is an upgrade, at once;
+   Yearly to Monthly a downgrade, at the next renewal. Apple allows one
    introductory offer per Apple Account per group, so the free week is had once, whichever plan.)
 5. **Trek › Monetization › In-App Purchases › +**: type **Non-Consumable**, reference name
    `Trek Plus Lifetime`, product id `dev.trek.plus.lifetime`. Price United States $79.99. Family
    Sharing off. Display name `Trek Plus Lifetime`, description `Everything in Trek Plus, bought
-   once.` The same screenshot and note. No offer.
+   once.` The same screenshot and note. The same availability. No offer.
 6. **App Store › the next version › In-App Purchases and Subscriptions**: add all three, so they're
    reviewed with that build (a first purchase must go with a new version).
 7. **App Privacy**: no change. Purchases go to Apple; the app sends nothing about them, so "Purchases"
@@ -206,6 +208,11 @@ this order (App Store Connect's web pages, or its API with the key `testflight.s
    standard EULA) and the privacy policy.
 9. The site’s terms and privacy pages describe optional Trek Plus purchases through Apple. Keep
    those pages aligned with the app when the paid features change.
+
+`node ios/scripts/asc-plus-products.mjs` makes steps 2 to 5 through the API (`--check` only reads);
+it was run on 2026-12-10, so the products exist (all three Ready to Submit). Step 6 is left for the
+version that ships Plus. A subscription stays in Missing Metadata until every storefront has a price,
+even those its availability leaves out, so the script prices all 175 and sells in 147.
 
 Review note for the products: "Trek Plus unlocks more than one paired computer, a row for each
 working thread in the Live Activity, starting threads and voice from the phone, and themes.

@@ -1,13 +1,17 @@
 #!/usr/bin/env node
 // Trek Plus's products in App Store Connect, as `ios/Trek/Plus/Entitlements.swift` (`PlusProduct`)
 // and `ios/TrekPlus.storekit` name them (ios/docs/APP_STORE.md, "Trek Plus"):
-//   - subscription group "Trek Plus": dev.trek.plus.monthly ($4.99 a month) and dev.trek.plus.annual
-//     ($29.99 a year), both level 1, each with a one-week free trial (Apple's introductory offer);
+//   - subscription group "Trek Plus": dev.trek.plus.annual ($29.99 a year, level 1, ranked first) and
+//     dev.trek.plus.monthly ($4.99 a month, level 2), each with a one-week free trial (Apple's
+//     introductory offer);
 //   - non-consumable dev.trek.plus.lifetime ($79.99), no offer.
 // Family Sharing off for all three. Prices in the other storefronts are Apple's equalized ones.
+// Available where the app itself is sold: its App Availability (no China) less the EU's 27
+// storefronts, which the DSA "not a trader" declaration keeps the app out of although App
+// Availability still lists them (pass --eu once Trek is a trader); new storefronts as the app has it.
 // Safe to run again: what's there is kept, only what's missing is made. Nothing is submitted for
 // review. With --check it only reads and says what's missing.
-//   node ios/scripts/asc-plus-products.mjs [--check] [--screenshot ios/docs/plus-paywall.png]
+//   node ios/scripts/asc-plus-products.mjs [--check] [--eu] [--screenshot ios/docs/plus-paywall.png]
 // Reads TREK_ASC_KEY_ID, TREK_ASC_ISSUER_ID and TREK_ASC_KEY_PATH, with testflight.sh's defaults.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -23,15 +27,18 @@ const check = args.includes('--check');
 const shotArg = args.indexOf('--screenshot');
 const screenshot = shotArg >= 0 ? args[shotArg + 1] : path.join(path.dirname(fileURLToPath(import.meta.url)), '../docs/plus-paywall.png');
 const BUNDLE = 'dev.trek.TrekMobile';
+const EU = new Set(['AUT', 'BEL', 'BGR', 'HRV', 'CYP', 'CZE', 'DNK', 'EST', 'FIN', 'FRA', 'DEU', 'GRC', 'HUN', 'IRL',
+  'ITA', 'LVA', 'LTU', 'LUX', 'MLT', 'NLD', 'POL', 'PRT', 'ROU', 'SVK', 'SVN', 'ESP', 'SWE']);
+const withEU = args.includes('--eu');
 
 const REVIEW_NOTE = 'Trek Plus unlocks more than one paired computer, a row for each working thread in the Live Activity, '
   + 'starting threads and voice from the phone, and themes. Settings > Trek Plus opens the paywall; so does Add a machine... '
   + 'with one computer paired. Explore the demo has every feature without a purchase.';
 const SUBSCRIPTIONS = [
-  { productId: 'dev.trek.plus.monthly', name: 'Trek Plus Monthly', period: 'ONE_MONTH', usd: '4.99',
-    display: 'Trek Plus Monthly', description: 'Everything in Trek Plus, billed monthly.' },
-  { productId: 'dev.trek.plus.annual', name: 'Trek Plus Annual', period: 'ONE_YEAR', usd: '29.99',
+  { productId: 'dev.trek.plus.annual', name: 'Trek Plus Annual', period: 'ONE_YEAR', usd: '29.99', level: 1,
     display: 'Trek Plus Yearly', description: 'Everything in Trek Plus, billed yearly.' },
+  { productId: 'dev.trek.plus.monthly', name: 'Trek Plus Monthly', period: 'ONE_MONTH', usd: '4.99', level: 2,
+    display: 'Trek Plus Monthly', description: 'Everything in Trek Plus, billed monthly.' },
 ];
 const LIFETIME = { productId: 'dev.trek.plus.lifetime', name: 'Trek Plus Lifetime', usd: '79.99',
   display: 'Trek Plus Lifetime', description: 'Everything in Trek Plus, bought once.' };
@@ -78,8 +85,25 @@ const want = (what) => { missing.push(what); say(`missing: ${what}`); return !ch
 
 const app = (await api('GET', `/v1/apps?filter[bundleId]=${BUNDLE}`)).data.find((a) => a.attributes.bundleId === BUNDLE);
 if (!app) throw new Error(`No app ${BUNDLE}`);
-const territories = (await all('/v1/territories?limit=200')).map((t) => t.id);
-say(`app ${app.id} (${app.attributes.name}), ${territories.length} territories`);
+// The app's own storefronts: the products are sold only where the app is.
+const territoryIds = new Set((await all('/v1/territories?limit=200')).map((t) => t.id));
+const appAvailability = (await api('GET', `/v1/apps/${app.id}/appAvailabilityV2`)).data;
+const territories = (await all(`/v2/appAvailabilities/${appAvailability.id}/territoryAvailabilities?include=territory&limit=200`))
+  .filter((t) => t.attributes.available).map((t) => t.relationships.territory.data.id)
+  .filter((t) => withEU || !EU.has(t)).sort();
+if (!withEU && EU.size !== [...EU].filter((t) => territoryIds.has(t)).length) throw new Error('An EU storefront code is unknown to App Store Connect');
+const inNew = appAvailability.attributes.availableInNewTerritories;
+if (!territories.includes('USA')) throw new Error('The app is not available in the U.S., the base storefront');
+say(`app ${app.id} (${app.attributes.name}), ${territories.length} storefronts${withEU ? '' : ' (EU left out)'}, new storefronts ${inNew ? 'on' : 'off'}`);
+const wanted = new Set(territories);
+/** Whether a product's availability is the app's: the same storefronts, the same new-storefront setting. */
+async function sameAvailability(availability, url) {
+  if (!availability) return false;
+  const have = (await all(url)).map((t) => t.id).sort();
+  const same = availability.attributes.availableInNewTerritories === inNew && have.join() === territories.join();
+  if (!same) say(`  availability differs: ${have.length} storefronts (${have.filter((t) => !wanted.has(t)).join(' ') || 'none'} extra), new ${availability.attributes.availableInNewTerritories ? 'on' : 'off'}`);
+  return same;
+}
 
 /** A screenshot's processing as App Store Connect has it: COMPLETE, FAILED, or still under way. */
 const shotState = (shot) => shot?.attributes?.assetDeliveryState?.state;
@@ -141,13 +165,19 @@ for (const s of SUBSCRIPTIONS) {
   let sub = (await all(`/v1/subscriptionGroups/${group.id}/subscriptions?limit=200`)).find((x) => x.attributes.productId === s.productId);
   if (!sub && want(`subscription ${s.productId}`)) {
     sub = (await api('POST', '/v1/subscriptions', { type: 'subscriptions',
-      attributes: { name: s.name, productId: s.productId, subscriptionPeriod: s.period, groupLevel: 1, familySharable: false, reviewNote: REVIEW_NOTE },
+      attributes: { name: s.name, productId: s.productId, subscriptionPeriod: s.period, groupLevel: s.level, familySharable: false, reviewNote: REVIEW_NOTE },
       relationships: { group: rel('subscriptionGroups', group.id) } })).data;
     say(`made ${s.productId} (${sub.id})`);
   }
   if (!sub) continue;
   say(`${s.productId}: ${sub.attributes.state}, family sharing ${sub.attributes.familySharable ? 'ON' : 'off'}`);
   if (sub.attributes.familySharable) say('  WARNING: Family Sharing is on and cannot be turned off');
+  if (sub.attributes.groupLevel !== s.level && want(`${s.productId} level ${s.level} (is ${sub.attributes.groupLevel})`)) {
+    await api('PATCH', `/v1/subscriptions/${sub.id}`, { type: 'subscriptions', id: sub.id, attributes: { groupLevel: s.level } });
+  }
+  if (sub.attributes.reviewNote !== REVIEW_NOTE && want(`${s.productId} review note`)) {
+    await api('PATCH', `/v1/subscriptions/${sub.id}`, { type: 'subscriptions', id: sub.id, attributes: { reviewNote: REVIEW_NOTE } });
+  }
 
   const locs = await all(`/v1/subscriptions/${sub.id}/subscriptionLocalizations`);
   if (!locs.some((l) => l.attributes.locale === 'en-US') && want(`${s.productId} localization`)) {
@@ -155,18 +185,20 @@ for (const s of SUBSCRIPTIONS) {
       attributes: { locale: 'en-US', name: s.display, description: s.description }, relationships: { subscription: rel('subscriptions', sub.id) } });
   }
 
-  // Availability: every territory, and new ones as they come.
+  // Availability: the app's storefronts.
   let available = null;
   try { available = (await api('GET', `/v1/subscriptions/${sub.id}/subscriptionAvailability`)).data; } catch (e) { if (e.status !== 404) throw e; }
-  if (!available && want(`${s.productId} availability`)) {
-    await api('POST', '/v1/subscriptionAvailabilities', { type: 'subscriptionAvailabilities', attributes: { availableInNewTerritories: true },
+  if (!(await sameAvailability(available, `/v1/subscriptionAvailabilities/${available?.id}/availableTerritories?limit=200`)) && want(`${s.productId} availability`)) {
+    await api('POST', '/v1/subscriptionAvailabilities', { type: 'subscriptionAvailabilities', attributes: { availableInNewTerritories: inNew },
       relationships: { subscription: rel('subscriptions', sub.id), availableTerritories: { data: territories.map((id) => ({ type: 'territories', id })) } } });
   }
 
-  // Prices: the U.S. one, and Apple's equalized price in every other territory.
+  // Prices: the U.S. one, and Apple's equalized price in every other storefront, those it isn't
+  // sold in too: App Store Connect keeps a subscription in Missing Metadata until every storefront
+  // has a price, whatever its availability (2026-12-10). Availability alone decides where it sells.
   const prices = await all(`/v1/subscriptions/${sub.id}/prices?include=territory&limit=200`);
   const priced = new Set(prices.map((p) => p.relationships?.territory?.data?.id).filter(Boolean));
-  if (priced.size < territories.length && want(`${s.productId} prices (${priced.size} of ${territories.length} territories)`)) {
+  if (priced.size < territoryIds.size && want(`${s.productId} prices (${priced.size} of ${territoryIds.size} storefronts)`)) {
     const usa = (await all(`/v1/subscriptions/${sub.id}/pricePoints?filter[territory]=USA&limit=200`))
       .find((p) => p.attributes.customerPrice === s.usd);
     if (!usa) throw new Error(`No ${s.usd} price point for ${s.productId}`);
@@ -179,12 +211,12 @@ for (const s of SUBSCRIPTIONS) {
           territory: rel('territories', territory) } });
       priced.add(territory);
     }
-    say(`  priced in ${priced.size} territories`);
+    say(`  priced in ${priced.size} storefronts`);
   }
 
   // The free week: Apple's introductory offer, in every territory, no end.
   const intros = await all(`/v1/subscriptions/${sub.id}/introductoryOffers?include=territory&limit=200`);
-  const offered = new Set(intros.map((o) => o.relationships?.territory?.data?.id).filter(Boolean));
+  const offered = new Set(intros.map((o) => o.relationships?.territory?.data?.id).filter((t) => wanted.has(t)));
   if (offered.size < territories.length && want(`${s.productId} free week (${offered.size} of ${territories.length} territories)`)) {
     for (const t of territories) {
       if (offered.has(t)) continue;
@@ -212,6 +244,9 @@ if (!life && want(`in-app purchase ${LIFETIME.productId}`)) {
 }
 if (life) {
   say(`${LIFETIME.productId}: ${life.attributes.state}, family sharing ${life.attributes.familySharable ? 'ON' : 'off'}`);
+  if (life.attributes.reviewNote !== REVIEW_NOTE && want(`${LIFETIME.productId} review note`)) {
+    await api('PATCH', `/v2/inAppPurchases/${life.id}`, { type: 'inAppPurchases', id: life.id, attributes: { reviewNote: REVIEW_NOTE } });
+  }
   const locs = await all(`/v2/inAppPurchases/${life.id}/inAppPurchaseLocalizations`);
   if (!locs.some((l) => l.attributes.locale === 'en-US') && want(`${LIFETIME.productId} localization`)) {
     await api('POST', '/v1/inAppPurchaseLocalizations', { type: 'inAppPurchaseLocalizations',
@@ -220,8 +255,8 @@ if (life) {
   }
   let available = null;
   try { available = (await api('GET', `/v2/inAppPurchases/${life.id}/inAppPurchaseAvailability`)).data; } catch (e) { if (e.status !== 404) throw e; }
-  if (!available && want(`${LIFETIME.productId} availability`)) {
-    await api('POST', '/v1/inAppPurchaseAvailabilities', { type: 'inAppPurchaseAvailabilities', attributes: { availableInNewTerritories: true },
+  if (!(await sameAvailability(available, `/v1/inAppPurchaseAvailabilities/${available?.id}/availableTerritories?limit=200`)) && want(`${LIFETIME.productId} availability`)) {
+    await api('POST', '/v1/inAppPurchaseAvailabilities', { type: 'inAppPurchaseAvailabilities', attributes: { availableInNewTerritories: inNew },
       relationships: { inAppPurchase: rel('inAppPurchases', life.id), availableTerritories: { data: territories.map((id) => ({ type: 'territories', id })) } } });
   }
   let schedule = null;
