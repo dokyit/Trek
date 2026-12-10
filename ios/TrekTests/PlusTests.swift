@@ -322,11 +322,12 @@ struct PlusStoreKitTests {
     }
 
     /// The test session tells StoreKit's daemon, which lists the change a moment later: ask again
-    /// until it's there (or fifteen seconds have gone: slower while other suites run).
+    /// until it's there (or `patience` has gone: slower while other suites run).
     /// `again`: said to the session again each second until then (its `expireSubscription` is
     /// sometimes lost when it comes just after another change).
-    private func refresh(_ store: PlusStore, again: (() throws -> Void)? = nil, until done: (Entitlements) -> Bool) async {
-        let end = ContinuousClock.now + .seconds(15)
+    private func refresh(_ store: PlusStore, patience: Duration = .seconds(15), again: (() throws -> Void)? = nil,
+                         until done: (Entitlements) -> Bool) async {
+        let end = ContinuousClock.now + patience
         var said = ContinuousClock.now
         repeat {
             await store.refresh()
@@ -425,7 +426,8 @@ struct PlusStoreKitTests {
         #expect(store.entitlements.summary().hasPrefix("Yearly, ends "))
         let expire = { try session.expireSubscription(productIdentifier: PlusProduct.annual.rawValue) }
         try expire()
-        await refresh(store, again: expire) { !$0.plus }
+        // The daemon can take fifteen seconds or more to list an expiry (it failed at 15 s under load).
+        await refresh(store, patience: .seconds(45), again: expire) { !$0.plus }
         #expect(store.entitlements == .free)
     }
 
