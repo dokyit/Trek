@@ -44,42 +44,46 @@ phone:
 
 ## App Review notes
 
-In App Store Connect (version 0.4.80, set through the API on 2026-12-08), App Review Information ›
-Notes. No sign-in is needed, so the demo account is empty. The contact is the one TestFlight's beta
-review uses.
+In App Store Connect, App Review Information › Notes (version 0.4.81, set through the API on
+2026-12-10; App Store Connect allows 4,000 characters). No sign-in is needed, so the demo account
+is empty. The contact is the one TestFlight's beta review uses.
 
 > No sign-in is needed: leave the demo account empty.
 >
 > Trek is the companion app for Trek, a free desktop app (trekdesktop.com) that runs coding agents on the user's own Mac. This app shows those agents' threads and lets the user answer their approvals, questions and plans while the work keeps running on the computer. It can also run threads on the device itself.
 >
 > HOW TO REVIEW WITHOUT A MAC
-> The app opens on an empty thread list with two buttons: "Pair with your Mac" and "Explore the demo". Tap "Explore the demo" (it is also in Settings). It plays a Mac with sample threads inside the app. Then try:
+> The app opens on an empty thread list with "Pair with your Mac" and "Explore the demo". Tap "Explore the demo" (also in Settings). It plays a Mac with sample threads, every Trek Plus feature on. Then try:
 > 1. "Migrate the schema" (Needs you): it asks to run ./migrate. Tap Allow or Deny.
 > 2. "Rate limit the /login endpoint": the agent asks a question. Pick an answer.
 > 3. "Migrate settings to the v2 schema": a plan to approve or send back.
 > 4. Send a message in any thread: the demo agent answers.
-> 5. On iPhone, the Basecamp, Notes, Search and Settings tabs; on iPad the same places are at the top of the sidebar, with Settings at its foot.
-> 6. Siri and Shortcuts work with the demo too: in Shortcuts, Library > Trek lists What Needs Me, Is My Agent Done, Allow Request, Deny Request and Start a Thread; or say "What needs me in Trek". On a locked phone each asks to unlock first, and Allow reads the request back before allowing it.
+> 5. On iPhone, the Basecamp, Notes, Search and Settings tabs; on iPad the same places at the top of the sidebar, Settings at its foot.
+> 6. Shortcuts > Library > Trek lists What Needs Me, Is My Agent Done, Allow Request, Deny Request and Start a Thread; or say "What needs me in Trek". On a locked phone each asks to unlock first.
 > To leave the demo: Settings > Pair with a Mac.
 >
-> THREADS ON THE DEVICE (no Mac needed)
-> Outside the demo, New thread runs a thread on the device: with Apple Intelligence turned on, on Apple's on-device model (nothing leaves the device); or on Claude models with the user's own Anthropic API key (Settings > This iPhone > Models). The key stays in the device's Keychain. Messages then go straight from the device to Anthropic's API; the app explains this and asks before the first one (5.1.2).
+> TREK PLUS (in-app purchases, new in this version)
+> Free: one paired computer, its threads, answering approvals, questions and plans, notifications, dictation. Trek Plus adds more paired computers, a Live Activity row per working thread, starting threads (on a computer or on the device), voice and Shortcuts, and themes and app icons. Products: Trek Plus Yearly and Monthly (auto-renewable, group "Trek Plus", one-week free trial as Apple's introductory offer) and Trek Plus Lifetime (non-consumable).
+> Outside the demo, Settings > Trek Plus opens the paywall, as do New thread and Add a machine... when they need Plus. It shows each price and the trial's terms, Restore Purchases, Redeem Code (Apple's offer code sheet, also in Settings > Trek Plus), Terms of Use (Apple's standard EULA) and the privacy policy. A sandbox purchase turns Plus on at once. Purchases go only to Apple through StoreKit; the app sends nothing about them. People who got the app from the App Store at 0.4.80 or earlier keep everything free.
+>
+> THREADS ON THE DEVICE (no Mac needed, Trek Plus)
+> New thread runs a thread on the device: on Apple's on-device model with Apple Intelligence on (nothing leaves the device), or on Claude models with the user's own Anthropic API key (Settings > This iPhone > Models), kept in the Keychain. Messages then go straight to Anthropic's API; the app explains this and asks before the first one (5.1.2).
 >
 > PAIRING WITH A REAL MAC (optional for review)
-> It needs Trek on a Mac (Settings > Phone & Machines > Let your phone connect), which shows a QR code. The phone then connects straight to that Mac over the local network or the user's own Tailscale network. There are no Trek accounts and no Trek servers.
+> Trek on a Mac (Settings > Phone & Machines > Let your phone connect) shows a QR code. The phone connects straight to that Mac over the local network or the user's own Tailscale network. No Trek accounts, no Trek servers.
 >
 > CODE
-> The app doesn't download or run executable code. Agents run on the user's Mac (or answer from Anthropic's API); the app sends text and shows their results. Some answers include a small web page the user's own agent wrote (a chart or a table): it shows in a WKWebView limited by a Content-Security-Policy, with no native API beyond copying text and sending a message to the thread, and links open in Safari.
+> The app doesn't download or run executable code. Some answers include a small web page the user's own agent wrote (a chart or a table), shown in a WKWebView limited by a Content-Security-Policy, with no native API beyond copying text and sending a message; links open in Safari.
 >
 > PERMISSIONS
-> Each is asked only when its feature is used: camera (scan the pairing code), local network (reach the Mac), microphone and speech recognition (dictate a message), Face ID (before "Allow for a session"), Photos add-only (Save to Photos), notifications (once a Mac is paired).
+> Each is asked only when its feature is used: camera (pairing code), local network (the Mac), microphone and speech recognition (dictation), Face ID (before "Allow for a session"), Photos add-only, notifications (once a Mac is paired).
 >
 > PRIVACY
-> Before the first message to an agent off the device, the app says where it goes (the user's computer and the AI service that agent uses, or Anthropic) and asks first. The demo never asks, since its agents are inside the app. The only data the developer receives is the optional feedback form (Settings > Send feedback).
+> Before the first message to an agent off the device, the app says where it goes and asks first. The only data the developer receives is the optional feedback form (Settings > Send feedback).
 >
-> The agent logos in the app show which coding tool each thread runs, as the desktop app does; the app isn't affiliated with those companies.
+> Agent logos show which coding tool a thread runs; the app isn't affiliated with those companies.
 >
-> Free, no in-app purchases, no ads, no tracking. Source code: github.com/dokyit/Trek.
+> Free to use with one computer; Trek Plus (in-app subscription or one-time purchase) adds the rest. Explore the demo shows every feature without a purchase. No ads, no tracking. Source code: github.com/dokyit/Trek.
 
 ## Metadata (live in App Store Connect)
 
@@ -111,13 +115,20 @@ or keywords (guideline 2.3.7); the description names the agents it works with, a
   > Your phone connects straight to your Mac, on your Wi-Fi or your own Tailscale network. There are no Trek accounts and no Trek servers. What you send goes to your Mac and on to the agent you chose there.
   >
   > Pair it with Trek on a Mac, free from trekdesktop.com. No Mac yet? Start a thread on the device, or explore the demo.
+  >
+  > Trek Plus adds more than one computer, a Live Activity row for each working thread, new threads and voice from your phone, and themes: monthly or yearly with a free week, or once for good. One computer and answering your agents stay free.
+  >
+  > Terms of Use: https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
+  > Privacy Policy: https://trekdesktop.com/privacy/
 
 - **Keywords** (100, no spaces after commas): `coding agent,ai agent,approval,remote control,developer,inbox,worktree,pull request,code review`
 - **Support URL**: `https://trekdesktop.com/support/` · **Marketing URL**: `https://trekdesktop.com/`
 - **Privacy policy URL**: `https://trekdesktop.com/privacy/` (its "The iPhone and iPad app" section)
 - **Category**: Developer Tools (secondary: Productivity)
 - **Copyright**: `2026 Toby Justice Dokyi` (the seller name)
-- **Version**: the build's own (`0.4.80`): App Store Connect attaches only a build whose version matches.
+- **Version**: the build's own: App Store Connect attaches only a build whose version matches. The
+  store can be ahead of the desktop's releases (0.4.81 went to review while main still built
+  0.4.80): `TREK_APP_VERSION=0.4.81 ios/scripts/testflight.sh` (ios/README.md, "Version and build").
 - **Release**: manual, so an approved version waits for the account holder to release it.
 - **Price**: free. **Availability**: every country or region except China mainland, which needs an ICP
   filing and a generative-AI licence. Not on Apple silicon Macs or Apple Vision Pro (a Mac has the real
@@ -199,8 +210,12 @@ this order (App Store Connect's web pages, or its API with the key `testflight.s
    `Trek Plus Lifetime`, product id `dev.trek.plus.lifetime`. Price United States $79.99. Family
    Sharing off. Display name `Trek Plus Lifetime`, description `Everything in Trek Plus, bought
    once.` The same screenshot and note. The same availability. No offer.
-6. **App Store › the next version › In-App Purchases and Subscriptions**: add all three, so they're
-   reviewed with that build (a first purchase must go with a new version).
+6. Add all three and the group to the same review submission as a new version (a first purchase
+   must go with one). The API refuses it (`FIRST_SUBSCRIPTION_MUST_BE_SUBMITTED_ON_VERSION`) and
+   the version page no longer has an In-App Purchases section: put the version in a draft review
+   submission (`POST /v1/reviewSubmissions`, then a `reviewSubmissionItems` for the version), then
+   on the web each product's page, and the group's (Subscriptions › Trek Plus), **Add for Review ›
+   Draft iOS Submission**, then submit the draft. Done for 0.4.81 on 2026-12-10.
 7. **App Privacy**: no change. Purchases go to Apple; the app sends nothing about them, so "Purchases"
    isn't collected by the developer.
 8. **App Information › License Agreement**: leave Apple's standard EULA (the paywall's Terms of Use
@@ -210,8 +225,8 @@ this order (App Store Connect's web pages, or its API with the key `testflight.s
    those pages aligned with the app when the paid features change.
 
 `node ios/scripts/asc-plus-products.mjs` makes steps 2 to 5 through the API (`--check` only reads);
-it was run on 2026-12-10, so the products exist (all three Ready to Submit). Step 6 is left for the
-version that ships Plus. A subscription stays in Missing Metadata until every storefront has a price,
+it was run on 2026-12-10, so the products exist. Step 6 went with 0.4.81, submitted for review on
+2026-12-10. A subscription stays in Missing Metadata until every storefront has a price,
 even those its availability leaves out, so the script prices all 175 and sells in 147.
 
 Review note for the products: "Trek Plus unlocks more than one paired computer, a row for each
@@ -219,9 +234,9 @@ working thread in the Live Activity, starting threads and voice from the phone, 
 Settings › Trek Plus opens the paywall; so does Add a machine… with one computer paired. Explore
 the demo has every feature without a purchase."
 
-The App Review notes above end "Free, no in-app purchases": with the version that first sells Plus,
-that line becomes "Free to use with one computer; Trek Plus (in-app subscription or one-time
-purchase) adds the rest. Explore the demo shows every feature without a purchase."
+The App Review notes above explain Plus from 0.4.81 on (its own section, and threads on the device
+marked as Plus). The description ends with the Terms of Use (Apple's standard EULA) and privacy
+policy links, which auto-renewable subscriptions need in the metadata.
 
 ### Offer codes
 
