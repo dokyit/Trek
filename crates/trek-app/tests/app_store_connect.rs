@@ -3,6 +3,9 @@
 //! the tools that hand out a token are never offered; whatever publishes or can't be undone waits
 //! on the thread's card every time, at every access level, on the Mac and on the phone, and a
 //! session's yes is never offered for it. The row and its sheet say where it stands.
+//!
+//! Mac only, as the connection is: asc-mcp is a Swift program Trek builds with Xcode.
+#![cfg(target_os = "macos")]
 
 mod common;
 
