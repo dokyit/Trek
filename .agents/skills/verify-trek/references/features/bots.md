@@ -50,7 +50,7 @@ Bots is a screen under Study: a message page for bots, Trek's own and other plat
 
 **Columns** (`bot-board` in the list's header): the picked bot and the busiest others, up to four, as columns (`bot-column#<n>`). Each has its header and state chip (`bot-column-head#<n>`), its chat and its own composer. The list steps aside. A column's header opens that bot.
 
-**Settings** (`bot-settings`, a sheet over the chat):
+**Settings** (`bot-settings`, a sheet over the chat; picking another bot closes it, from the list or from elsewhere: an alert, the palette, `bots pick`):
 
 - The character and picture picker (`bot-avatars`, `bot-avatar#<n>`, `bot-avatar-image`).
 - Name, role and standing instructions, or the platform's own fields (Telegram's descriptions and commands, a model). Save is `bot-save`; read back is `bot-reload`.

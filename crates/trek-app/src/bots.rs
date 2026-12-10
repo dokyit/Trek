@@ -313,6 +313,17 @@ impl BotsView {
     }
 
     fn pick(&mut self, id: String, cx: &mut Context<Self>) {
+        self.leave_for_another_bot();
+        self.workspace
+            .update(cx, |ws, cx| ws.select_bot(Some(id), cx));
+        cx.notify();
+    }
+
+    /// What belongs to the bot on screen goes when another is picked, from the list or from
+    /// elsewhere (an alert, the palette): Hire, Connect and a new group close, and so do its
+    /// settings sheet, a note being edited, a removal being confirmed and files attached.
+    /// Settings left open would show over the next bot's chat and cover its composer.
+    fn leave_for_another_bot(&mut self) {
         self.adding = None;
         self.hiring = None;
         self.grouping = None;
@@ -321,9 +332,6 @@ impl BotsView {
         self.confirm_remove = None;
         self.note = None;
         self.files.clear();
-        self.workspace
-            .update(cx, |ws, cx| ws.select_bot(Some(id), cx));
-        cx.notify();
     }
 
     fn start_hiring(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -3474,13 +3482,12 @@ impl BotsView {
 impl Render for BotsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.workspace.update(cx, |ws, cx| ws.bots_ensure(cx));
-        // A bot picked from elsewhere (an alert, the palette) leaves Hire and Connect.
+        // A bot picked from elsewhere (an alert, the palette) leaves what the last one had open,
+        // as a pick from the list does.
         let picks = self.workspace.read(cx).bots.picks;
         if picks != self.picks {
             self.picks = picks;
-            self.adding = None;
-            self.hiring = None;
-            self.grouping = None;
+            self.leave_for_another_bot();
         }
         let bot = self.selected(cx);
         if let Some(b) = &bot
