@@ -807,18 +807,26 @@ impl AscSheet {
     }
 }
 
+/// What the dialog around the sheet takes of the window's height: its margins, title and footer.
+const SHEET_CHROME: f32 = 220.;
+
 /// What every agent's call waits on the user for, in the sheet's words.
 pub(crate) const ASKED_EVERY_TIME: &str = "Trek asks you on the thread's approval card (and on your phone) before each call that submits for review, releases, changes a phased release, prices, offers or where the app is sold, deletes, expires a build, turns on Family Sharing, emails testers, gives a build to testers, or replies publicly to a review. Full access doesn't skip it.";
 
 impl Render for AscSheet {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let probe = self.settings.read(cx).asc.probe.value.clone();
         let muted = cx.theme().muted_foreground;
         #[cfg(any(test, feature = "test-support"))]
         super::shown::text(ASKED_EVERY_TIME);
+        // Taller than a small window: it scrolls between the dialog's title and footer, which
+        // take about this much of the window, rather than running off its bottom.
+        let room = (window.viewport_size().height - px(SHEET_CHROME)).max(px(240.));
         v_flex()
             .id("asc-sheet")
             .test_support()
+            .max_h(room)
+            .overflow_y_scroll()
             .gap_4()
             .child(self.install_step(probe.as_ref(), cx))
             .child(self.key_step(probe.as_ref(), cx))
