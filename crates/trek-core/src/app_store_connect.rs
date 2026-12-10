@@ -444,11 +444,12 @@ fn read_scripts(project: &Path, home: &Path, hints: &mut ScriptHints) {
                 continue;
             };
             read += 1;
-            let shown = path
-                .strip_prefix(project)
-                .unwrap_or(&path)
-                .display()
-                .to_string();
+            // As the project names it, with `/` on every system.
+            let shown = if folder.is_empty() {
+                name.to_string()
+            } else {
+                format!("{folder}/{name}")
+            };
             hint_from(&text, home, &shown, hints);
         }
     }

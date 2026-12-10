@@ -1932,7 +1932,7 @@ macos = "yes"
 windows = "no"
 linux = "no"
 note = "asc-mcp is a Swift program built with Xcode, and Trek builds it on the Mac alone, so the row isn't on Windows or Linux. Bringing it there would take a server that runs on them (Heimdall, erayendes/app-store-connect-mcp, is Node) behind the same approval classes."
-live = ["route settings:connections", "wait 300", "reveal asc-status", "count asc-status 1", "click asc-setup", "wait 400", "count asc-sheet 1"]
+live = ["route settings:connections", "wait 300", "reveal asc-status", "count asc-status 1", "click asc-setup", "wait 400", "count asc-sheet 1", "key escape", "wait 400", "count asc-sheet 0"]
 how = { macos = "asc-mcp 4.3.0 is downloaded as its tag's source archive, checked against its SHA-256, and built with xcrun swift into Trek's data folder; it runs with the key in its environment alone and an empty home (CFFIXED_USER_HOME), so a companies.json of the user's can't stand in.", windows = "No row: asc-mcp needs Xcode's Swift to build, and Trek doesn't offer it here (see the note).", linux = "No row, as on Windows." }
 code = ["crates/trek-core/src/app_store_connect.rs", "crates/trek-app/src/workspace/app_store_connect.rs", "crates/trek-app/src/settings_view/app_store_connect.rs", "crates/trek-app/src/settings_view/connections.rs"]
 tests = ["crates/trek-core/src/app_store_connect.rs", "crates/trek-app/tests/app_store_connect.rs"]
