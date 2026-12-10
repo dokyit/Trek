@@ -102,7 +102,7 @@ ignore = "0.4"
 # and the Browser's unpacking tests make extension packages (trek-core's version: nothing new to
 # build).
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
-notify = "7"
+notify = "9"
 ropey = "2.0.0-beta.1"
 # Fixture binaries tests spawn as fake agents/formatters (src/format.rs, src/lsp_client.rs,
 # tests/): optional so plain builds don't compile it; test-support enables it.
