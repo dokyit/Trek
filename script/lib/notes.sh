@@ -83,7 +83,7 @@ trek_write_notes() {
     esac
     notes_range=HEAD
     [ -z "$notes_since" ] || notes_range="$notes_since..HEAD"
-    git log --no-merges --invert-grep --grep='^Release v' --format='- %s' "$notes_range" > "$notes_out/notes.md"
+    git log --no-merges --invert-grep --grep='^Release v' --grep='^WIP' --format='- %s' "$notes_range" > "$notes_out/notes.md"
     [ -s "$notes_out/notes.md" ] || echo "- Maintenance release." > "$notes_out/notes.md"
   fi
 
