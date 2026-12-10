@@ -226,6 +226,7 @@ impl Workspace {
             && !google::personal(agent, cwd.as_deref());
         let browser = self.browser_tools() && (mock || bin.is_some());
         let phone = self.phone_tools() && bin.is_some();
+        let app_store = self.app_store_connect_tools() && (mock || bin.is_some());
         // Among Trek's own only: the user's come after them.
         let behind = servers[..own].iter().position(|s| {
             s.name == COMPUTER_SERVER
@@ -234,7 +235,12 @@ impl Workspace {
                 })
         });
         let Some(ipc) = self.ipc.as_ref().filter(|_| {
-            transcript || browser || phone || behind.is_some() || !through_trek.is_empty()
+            transcript
+                || browser
+                || phone
+                || app_store
+                || behind.is_some()
+                || !through_trek.is_empty()
         }) else {
             return (servers, None);
         };
@@ -279,6 +285,14 @@ impl Workspace {
         if phone && let Some(bin) = &bin {
             servers.push(super::phone_use::server(
                 bin.display().to_string(),
+                ipc.env(&key),
+            ));
+        }
+        if app_store {
+            servers.push(super::app_store_connect::server(
+                &bin.as_ref()
+                    .map(|b| b.display().to_string())
+                    .unwrap_or_else(|| "trek-mcp".into()),
                 ipc.env(&key),
             ));
         }

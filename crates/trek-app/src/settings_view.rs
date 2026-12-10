@@ -2,6 +2,7 @@
 //! hairline-separated rows: a label and one-line explanation on the left, the control on the right.
 
 mod accounts;
+pub(crate) mod app_store_connect;
 mod backgrounds;
 mod coming_from;
 pub(crate) mod connections;
@@ -432,6 +433,8 @@ pub struct SettingsView {
     paper_watch: Option<Task<()>>,
     /// Paper's connect sheet is open (its state keeps being read while it is).
     paper_sheet: bool,
+    /// App Store Connect's row and sheet: asc-mcp, the key, an install under way.
+    pub(crate) asc: app_store_connect::AscRow,
     /// The sheet's "set it up by hand" part is open.
     paper_by_hand: bool,
     snapshots: Probe<SnapshotsProbe>,
@@ -912,6 +915,7 @@ impl SettingsView {
             figma_desktop: Probe::default(),
             paper_watch: None,
             paper_sheet: false,
+            asc: Default::default(),
             paper_by_hand: false,
             paper: Probe::default(),
             snapshots: Probe::default(),

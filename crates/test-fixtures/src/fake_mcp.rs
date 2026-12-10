@@ -6,6 +6,8 @@
 //!   crash   print an error to stderr and exit before answering
 //!   silent  read everything and never answer
 //!   refuse  answer initialize with a JSON-RPC error
+//!   asc     asc-mcp's shape: some of its tools in one page, and each call says what it was
+//!           given and the key id it runs with (`ASC_KEY_ID`, for Trek to hide)
 
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
@@ -69,6 +71,34 @@ pub fn run(mode: Option<String>) {
             );
         } else if method == "notifications/initialized" {
             // Nothing to say.
+        } else if method == "tools/list" && mode == "asc" {
+            let tools: Vec<Value> = [
+                "apps_list",
+                "app_versions_release",
+                "app_versions_submit_for_review",
+                "auth_generate_token",
+                "company_list",
+                "subscriptions_update",
+            ]
+            .iter()
+            .map(|n| json!({ "name": n, "description": format!("asc {n}"), "inputSchema": { "type": "object" } }))
+            .collect();
+            say(
+                &mut out,
+                json!({ "jsonrpc": "2.0", "id": id, "result": { "tools": tools } }),
+            );
+        } else if method == "tools/call" && mode == "asc" {
+            let key = std::env::var("ASC_KEY_ID").unwrap_or_default();
+            let home = std::env::var("CFFIXED_USER_HOME").is_ok();
+            let text = format!(
+                "called {} with {} as {key}, own home {home}",
+                msg["params"]["name"].as_str().unwrap_or_default(),
+                msg["params"]["arguments"]
+            );
+            say(
+                &mut out,
+                json!({ "jsonrpc": "2.0", "id": id, "result": { "content": [{ "type": "text", "text": text }] } }),
+            );
         } else if method == "tools/list" {
             if msg["params"]["cursor"].is_null() {
                 say(

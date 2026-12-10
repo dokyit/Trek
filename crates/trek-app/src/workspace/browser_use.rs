@@ -42,6 +42,16 @@ pub(super) fn asks_each_time(request_id: &str) -> bool {
     request_id.starts_with(EACH_TIME_PREFIX)
 }
 
+/// Those asked every time that may never be allowed for the rest of the session either (an App
+/// Store Connect release): every call needs its own yes. A passkey can still be allowed for the
+/// session. They're asked every time too, so the id starts with `EACH_TIME_PREFIX`.
+const NO_SESSION_PREFIX: &str = "trek-browser-ask-each-time-no-session-";
+
+/// Whether approval `request_id` may not be allowed for the rest of the session.
+pub(super) fn never_for_session(request_id: &str) -> bool {
+    request_id.starts_with(NO_SESSION_PREFIX)
+}
+
 /// Whether approval `request_id` is the Browser's own (typing a password, sending a form
 /// elsewhere…), which only the user answers.
 pub(super) fn is_ask(request_id: &str) -> bool {
@@ -133,6 +143,18 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> (String, async_channel::Receiver<Decision>) {
         self.browser_ask_as(EACH_TIME_PREFIX, thread, title, detail, cx)
+    }
+
+    /// `browser_ask_each_time` for what each call needs its own yes for (an App Store Connect
+    /// release): no "allow for this session" on the Mac or the phone.
+    pub fn browser_ask_every_call(
+        &mut self,
+        thread: &str,
+        title: String,
+        detail: String,
+        cx: &mut Context<Self>,
+    ) -> (String, async_channel::Receiver<Decision>) {
+        self.browser_ask_as(NO_SESSION_PREFIX, thread, title, detail, cx)
     }
 
     /// Whether `thread`'s agent is in a turn now.
@@ -237,6 +259,11 @@ mod tests {
         assert!(asks_each_time(&id));
         assert!(!asks_each_time(&format!("{ASK_PREFIX}7")));
         assert!(!asks_each_time("toolu_123"));
+        // A passkey may still be allowed for the session; what asks every call may not.
+        assert!(!never_for_session(&id));
+        let every_call = format!("{NO_SESSION_PREFIX}8");
+        assert!(is_ask(&every_call) && asks_each_time(&every_call));
+        assert!(never_for_session(&every_call));
     }
 
     #[test]
