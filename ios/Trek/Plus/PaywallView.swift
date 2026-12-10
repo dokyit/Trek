@@ -33,6 +33,15 @@ struct PaywallView: View {
         case .lifetime, .grandfathered: []
         }
     }
+    /// The plans offered that the App Store listed (it leaves out any it couldn't find).
+    private var available: [PlusProduct] { offered.filter { store.products[$0] != nil } }
+
+    /// Yearly when it's there, else the first listed: the plan picked to begin with, and again
+    /// when the one picked isn't offered any more.
+    private func pickAvailable() {
+        guard !available.contains(picked) else { return }
+        picked = available.contains(.annual) ? .annual : available.first ?? picked
+    }
 
     var body: some View {
         NavigationStack {
@@ -42,6 +51,15 @@ struct PaywallView: View {
                     if entitlements.plus { status }
                     features
                     if !offered.isEmpty { plans }
+                    // What a purchase or a restore came to, with Plus or without.
+                    if let note = store.note {
+                        Text(note)
+                            .font(.ui(.footnote).weight(.medium))
+                            .foregroundStyle(Trek.foreground)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("plus-note")
+                    }
                     links
                 }
                 .padding(.horizontal, 20)
@@ -63,9 +81,9 @@ struct PaywallView: View {
             // Eligibility may have changed since this sheet last opened (for example after
             // using the trial on another device). Ask Apple again with the current products.
             if !offered.isEmpty { await store.loadProducts() }
-            if !offered.contains(picked), let first = offered.first { picked = first }
+            pickAvailable()
         }
-        .onChange(of: offered) { if !offered.contains(picked), let first = offered.first { picked = first } }
+        .onChange(of: available) { pickAvailable() }
         .manageSubscriptionsSheet(isPresented: $managing)
         .redeemsOfferCode(isPresented: $redeeming, store: store)
     }
@@ -170,12 +188,12 @@ struct PaywallView: View {
     @ViewBuilder
     private var plans: some View {
         VStack(spacing: 10) {
-            if store.products.isEmpty {
+            if available.isEmpty {
                 if store.loadingProducts {
                     ProgressView().padding(24)
                 } else {
                     VStack(spacing: 10) {
-                        Text(store.productsError ?? "Loading…")
+                        Text(store.productsError ?? (store.products.isEmpty ? "Loading…" : "The App Store didn't list this plan. Try again in a moment."))
                             .font(.ui(.footnote))
                             .foregroundStyle(Trek.muted)
                             .multilineTextAlignment(.center)
@@ -185,7 +203,7 @@ struct PaywallView: View {
                     .padding(16)
                 }
             } else {
-                ForEach(offered) { id in
+                ForEach(available) { id in
                     if let product = store.products[id] {
                         PlusPlanCard(plan: id, product: product, words: words(id, product), selected: picked == id) {
                             withAnimation(.snappy(duration: 0.2)) { picked = id }
@@ -195,14 +213,6 @@ struct PaywallView: View {
                 if let product = store.products[picked] {
                     buy(product)
                 }
-            }
-            if let note = store.note {
-                Text(note)
-                    .font(.ui(.footnote).weight(.medium))
-                    .foregroundStyle(Trek.foreground)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("plus-note")
             }
         }
     }

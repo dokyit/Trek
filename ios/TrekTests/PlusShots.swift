@@ -65,6 +65,7 @@ struct PlusShots {
         try? FileManager.default.removeItem(at: ready)
         host.dismiss(animated: false)
         try await Task.sleep(for: .seconds(0.5))
+        #expect(FileManager.default.fileExists(atPath: shot.path), "nobody took \(name).png within a minute")
     }
 }
 

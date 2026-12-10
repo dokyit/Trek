@@ -81,7 +81,20 @@ if (!app) throw new Error(`No app ${BUNDLE}`);
 const territories = (await all('/v1/territories?limit=200')).map((t) => t.id);
 say(`app ${app.id} (${app.attributes.name}), ${territories.length} territories`);
 
-/** A screenshot for App Review: reserve, upload, commit. */
+/** A screenshot's processing as App Store Connect has it: COMPLETE, FAILED, or still under way. */
+const shotState = (shot) => shot?.attributes?.assetDeliveryState?.state;
+
+/** One already there counts only once processed; a failed one is deleted to be made again. */
+async function keptShot(type, shot) {
+  if (!shot) return false;
+  if (shotState(shot) !== 'FAILED') return true;
+  say(`  review screenshot failed processing (${JSON.stringify(shot.attributes.assetDeliveryState.errors ?? [])}): made again`);
+  if (!check) await api('DELETE', `/v1/${type}/${shot.id}`);
+  return false;
+}
+
+/** A screenshot for App Review: reserve, upload, commit, then wait for App Store Connect to
+ *  process it (it can fail there after the commit: wrong size or format). */
 async function reviewShot(type, relName, relType, id) {
   if (!fs.existsSync(screenshot)) { say(`no screenshot at ${screenshot}: add it in App Store Connect`); return; }
   const bytes = fs.readFileSync(screenshot);
@@ -96,7 +109,15 @@ async function reviewShot(type, relName, relType, id) {
   }
   await api('PATCH', `/v1/${type}/${made.id}`, { type, id: made.id, attributes: { uploaded: true,
     sourceFileChecksum: crypto.createHash('md5').update(bytes).digest('hex') } });
-  say(`  review screenshot uploaded`);
+  const end = Date.now() + 120_000;
+  for (;;) {
+    const shot = (await api('GET', `/v1/${type}/${made.id}`)).data;
+    const state = shotState(shot);
+    if (state === 'COMPLETE') { say(`  review screenshot uploaded and processed`); return; }
+    if (state === 'FAILED') throw new Error(`review screenshot failed processing: ${JSON.stringify(shot.attributes.assetDeliveryState.errors ?? [])}`);
+    if (Date.now() > end) throw new Error(`review screenshot still ${state ?? 'unknown'} after two minutes: check it in App Store Connect`);
+    await new Promise((r) => setTimeout(r, 3000));
+  }
 }
 
 // MARK: The subscription group and its subscriptions
@@ -177,7 +198,7 @@ for (const s of SUBSCRIPTIONS) {
 
   let shot = null;
   try { shot = (await api('GET', `/v1/subscriptions/${sub.id}/appStoreReviewScreenshot`)).data; } catch (e) { if (e.status !== 404) throw e; }
-  if (!shot && want(`${s.productId} review screenshot`)) await reviewShot('subscriptionAppStoreReviewScreenshots', 'subscription', 'subscriptions', sub.id);
+  if (!(await keptShot('subscriptionAppStoreReviewScreenshots', shot)) && want(`${s.productId} review screenshot`)) await reviewShot('subscriptionAppStoreReviewScreenshots', 'subscription', 'subscriptions', sub.id);
 }
 
 // MARK: Lifetime
@@ -218,7 +239,7 @@ if (life) {
   }
   let shot = null;
   try { shot = (await api('GET', `/v2/inAppPurchases/${life.id}/appStoreReviewScreenshot`)).data; } catch (e) { if (e.status !== 404) throw e; }
-  if (!shot && want(`${LIFETIME.productId} review screenshot`)) await reviewShot('inAppPurchaseAppStoreReviewScreenshots', 'inAppPurchaseV2', 'inAppPurchases', life.id);
+  if (!(await keptShot('inAppPurchaseAppStoreReviewScreenshots', shot)) && want(`${LIFETIME.productId} review screenshot`)) await reviewShot('inAppPurchaseAppStoreReviewScreenshots', 'inAppPurchaseV2', 'inAppPurchases', life.id);
 }
 
 say(missing.length ? `${check ? 'Missing' : 'Made'}: ${missing.length} item(s).` : 'All there.');

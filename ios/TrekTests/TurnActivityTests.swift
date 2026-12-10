@@ -194,6 +194,15 @@ struct TurnActivityPickTests {
         #expect(plus.title == free.title && plus.kind == free.kind)
     }
 
+    @Test func aWorkingThreadThatAlsoAsksIsCountedOnce() throws {
+        // A parent still at work with its sub-agent's approval up, and one other thread working.
+        let parent = thread("p", .working, needs: Needs(kind: .approval, text: "Run git push?"))
+        let other = thread("w", .working, since: nowMs - 1000)
+        let free = try #require(TurnActivityPick.state(threads: [parent, other], now: now, rows: false) { ("h", String($0.dropFirst(2))) })
+        #expect(free.title == "p")
+        #expect(free.others == "+1 thread", "the asking parent isn't also one of the others at work")
+    }
+
     @Test func onlyWhatHoldsTheCardUpGetsARow() throws {
         var server = thread("server")
         server.background = ["npm run dev"]

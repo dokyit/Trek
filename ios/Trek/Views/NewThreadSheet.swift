@@ -90,6 +90,8 @@ struct NewThreadSheet: View {
             composer
         } else {
             PaywallView(feature: .newThreads)
+                // `/new`'s prompt is kept as the composer would keep it, for when Plus is there.
+                .onAppear { if !text.isEmpty { model.drafts.set(DraftBook.newThread, text) } }
         }
     }
 

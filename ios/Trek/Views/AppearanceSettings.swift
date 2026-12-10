@@ -81,6 +81,8 @@ struct AppearanceSection: View {
             }
             .padding(.vertical, 6)
             .listRowInsets(EdgeInsets(top: 8, leading: 14, bottom: 8, trailing: 14))
+            // Plus ended while this is open: the app puts its own icon back (TrekApp), so this says so.
+            .onChange(of: picks) { _, now in if !now { icon = AppIconChoice.of(nil) } }
         } header: {
             Text("App icon")
         } footer: {
@@ -161,8 +163,9 @@ struct AppearanceSection: View {
 
     /// iOS confirms the change itself, with an alert of its own.
     private func pick(_ choice: AppIconChoice) {
-        guard choice != icon, UIApplication.shared.supportsAlternateIcons else { return }
-        let before = icon
+        // Against the icon iOS has, not the one last picked here: a lapse of Plus may have changed it.
+        let before = AppIconChoice.of(UIApplication.shared.alternateIconName)
+        guard choice != before, UIApplication.shared.supportsAlternateIcons else { return }
         withAnimation(.snappy(duration: 0.2)) { icon = choice }
         UIApplication.shared.setAlternateIconName(choice.iconName) { error in
             guard let error else { return }

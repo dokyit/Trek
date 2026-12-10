@@ -150,8 +150,8 @@ struct PairingFailure: View {
                 .foregroundStyle(Trek.failed)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if error == AppModel.pairingNeedsPlus {
-                // Not a failure to retry: a second computer is Trek Plus.
+            if error == AppModel.pairingNeedsPlus, !model.mayPair(hostId: model.lastPairing?.hostId) {
+                // Not a failure to retry: a second computer is Trek Plus (once it's there, Try again).
                 Button("See Trek Plus") { model.askForPlus(.moreComputers) }
                     .font(.ui(.subheadline).weight(.semibold))
                     .buttonStyle(.glass)

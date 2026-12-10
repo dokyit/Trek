@@ -330,7 +330,8 @@ struct RootView: View {
         .showsPaywall()
         // Plus has ended (StoreKit said so this launch, not just the last answer kept): an icon of
         // Plus's goes back to the app's own. iOS says so with an alert of its own, once.
-        .onChange(of: model.plus.resolved && !model.allows(.themes)) { _, lapsed in
+        // `initial`: already so when this first appears (StoreKit answered before the window came).
+        .onChange(of: model.plus.resolved && !model.allows(.themes), initial: true) { _, lapsed in
             let app = UIApplication.shared
             if lapsed, app.supportsAlternateIcons, app.alternateIconName != nil { app.setAlternateIconName(nil) }
         }

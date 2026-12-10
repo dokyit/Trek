@@ -27,6 +27,8 @@ enum TurnActivityPick {
             guard let kind = t.needs?.kind, kind == .approval || kind == .question || kind == .plan else { return false }
             return now.timeIntervalSince1970 - Double(t.updatedAt) / 1000 < asksFor
         }.sorted { ($0.updatedAt, $0.id) > ($1.updatedAt, $1.id) }
+        // A thread at work that also waits on the user (a sub-agent's approval) counts once, as
+        // waiting on the user, in the rows and the counts alike.
         let working = awake.filter { $0.atWork && !$0.waitsOnYou }
             .sorted { ($0.workingSince ?? 0, $0.id) > ($1.workingSince ?? 0, $1.id) }
         guard let t = asks.first ?? working.first else { return nil }
@@ -38,7 +40,7 @@ enum TurnActivityPick {
                           title: clip(t.title, longestTitle), project: t.project.flatMap { $0.id.isEmpty ? nil : clip($0.name, 40) }, agent: clip(t.agent.name, 24), line: "",
                           since: t.workingSince.map { Date(timeIntervalSince1970: Double($0) / 1000) },
                           threadID: t.id, hostID: host, bareID: bare,
-                          waitingOnYou: awake.count(where: \.waitsOnYou), atWork: awake.count(where: \.atWork),
+                          waitingOnYou: awake.count(where: \.waitsOnYou), atWork: awake.count { $0.atWork && !$0.waitsOnYou },
                           inBackground: awake.count(where: \.onlyRunsInBackground), requestID: nil, warning: nil, heard: now)
         switch state.kind {
         case .asking:
@@ -318,7 +320,23 @@ final class TurnActivities {
             return
         }
         if activity != nil {
-            if let answered, next.requestID == answered { return }
+            if let answered, next.requestID == answered {
+                // The Mac hasn't moved past the answer yet: it isn't offered again, and its line
+                // still says it's on its way, but the rest of the card follows (other threads, the
+                // rows Plus brings).
+                var held = next
+                held.requestID = nil
+                if let shown, shown.threadID == held.threadID {
+                    held.line = shown.line
+                    if var rows = held.rows, rows.first?.bareID == held.bareID, rows.first?.hostID == held.hostID {
+                        rows[0].status = shown.line
+                        held.rows = rows
+                    }
+                }
+                if let shown, held.looksLike(shown) { return }
+                push(held)
+                return
+            }
             answered = nil
             if let shown, next.looksLike(shown),
                now.timeIntervalSince(shown.heard) < Self.vouchEvery || !hears(shown.threadID) { return }

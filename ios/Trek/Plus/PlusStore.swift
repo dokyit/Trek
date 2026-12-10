@@ -32,6 +32,9 @@ final class PlusStore {
     /// Told when `entitlements` changes (the model pauses or resumes machines).
     @ObservationIgnored var changed: ((Entitlements) -> Void)?
     @ObservationIgnored private var listener: Task<Void, Never>?
+    /// Bumped by each `refresh`: one that a later one overtook while it waited on StoreKit
+    /// doesn't write its older answer over the newer one.
+    @ObservationIgnored private var refreshes = 0
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let override: Entitlements?
 
@@ -76,6 +79,8 @@ final class PlusStore {
             set(override)
             return
         }
+        refreshes += 1
+        let this = refreshes
         var found: [PlusTransaction] = []
         for await result in Transaction.currentEntitlements {
             // Only what the App Store signed for this device counts.
@@ -83,6 +88,7 @@ final class PlusStore {
             found.append(await Self.facts(t))
         }
         let app = await Self.appTransaction()
+        guard this == refreshes else { return }
         set(.resolve(found, app: app))
         resolved = true
     }

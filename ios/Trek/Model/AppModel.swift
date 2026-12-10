@@ -168,6 +168,9 @@ final class AppModel {
     /// Bumped when the saved pairings change without a link changing (one waiting for Plus
     /// forgotten or put first): what lists them reads it, so it's drawn again.
     var pairingsVersion = 0
+    /// Note edits that were waiting to be saved on a computer paused for Plus, by host id: its
+    /// next link takes them and saves them once it connects (AppModel+Plus.swift).
+    @ObservationIgnored var pausedNotes: [String: [String: String]] = [:]
 
     /// What was typed and not sent, by thread, kept across launches (AppModel+Drafts.swift).
     @ObservationIgnored let drafts: DraftStore
@@ -332,7 +335,10 @@ final class AppModel {
                                 auth: .hello(deviceId: Device.id, token: paired.token),
                                 transport: paired.transport, hostId: paired.hostId, hostName: paired.hostName)
         Self.keepAddresses(of: client, hostId: paired.hostId)
-        attach(HostLink(paired: paired, backend: client))
+        let link = HostLink(paired: paired, backend: client)
+        // Saves of notes left while it was paused for Plus go once it connects (`reloadAsked`).
+        if let kept = pausedNotes.removeValue(forKey: paired.hostId) { link.notesToSave.merge(kept) { now, _ in now } }
+        attach(link)
         mode = .live
     }
 
@@ -371,11 +377,15 @@ final class AppModel {
     func pair(address: String, alternates: [String] = [], code: String, transport: Transport, hostId: String? = nil) {
         pendingLink = nil
         pairingClient?.stop()
+        // Kept first, refused or not: with Plus, Try again is this computer, not the one before.
+        lastPairing = PairingAttempt(address: address, alternates: alternates, code: code, transport: transport, hostId: hostId)
         guard mayPair(hostId: hostId) else {
+            // The attempt it stopped is over too: nothing is left pairing.
+            pairingClient = nil
+            pairing = false
             pairingError = Self.pairingNeedsPlus
             return
         }
-        lastPairing = PairingAttempt(address: address, alternates: alternates, code: code, transport: transport, hostId: hostId)
         pairing = true
         pairingError = nil
         let client = TrekClient(address: address, routes: [address] + alternates,
@@ -539,6 +549,10 @@ final class AppModel {
     func detach(_ link: HostLink) {
         link.backend.stop()
         links.removeAll { $0 === link }
+        // What waited on its answers settles first, while the composers and `sending` it settles
+        // into are still here: a message that went comes back to its draft with what was typed
+        // after it, rather than the draft kept from before.
+        link.failPending()
         threads = threads.filter { !link.owns($0.id) }
         projects = projects.filter { !link.owns($0.id) }
         unlisted = unlisted.filter { !link.owns($0.key) }
@@ -556,7 +570,6 @@ final class AppModel {
         gitBranches = gitBranches.filter { !$0.key.owned(by: link) }
         gitBusy = gitBusy.filter { !$0.owned(by: link) }
         gitUnavailable = gitUnavailable.filter { !$0.key.owned(by: link) }
-        link.failPending()
     }
 
     private func attach(_ link: HostLink) {
@@ -1248,7 +1261,11 @@ final class AppModel {
                    files: [String] = [], study: StudyKind? = nil, failed: ((ErrorCode) -> Void)? = nil,
                    opened: @escaping (String) -> Void) {
         // The sheet shows the paywall instead; this stops any other way in (AppModel+Plus.swift).
-        guard allows(.newThreads) else { return askForPlus(.newThreads) }
+        guard allows(.newThreads) else {
+            // What sent it stops waiting (its Send comes back) as for any refusal.
+            failed?(.notSent)
+            return askForPlus(.newThreads)
+        }
         let message = ClientMessage.newThread(projectId: project, agent: agent, model: model, text: text, worktree: worktree,
                                               effort: effort, access: access, plan: plan, images: images, files: files,
                                               study: study?.rawValue)

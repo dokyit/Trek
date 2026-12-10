@@ -62,7 +62,7 @@ extension AppModel {
         var closed: [String] = []
         for p in paused {
             if let link = link(id: p.hostId) {
-                detach(link)
+                pause(link)
                 closed.append(p.hostName)
             }
         }
@@ -78,13 +78,21 @@ extension AppModel {
         PairedMac.moveFirst(hostId: hostId)
         guard mode == .live else { return }
         let (connected, paused) = computerSplit
-        for p in paused { if let link = link(id: p.hostId) { detach(link) } }
+        for p in paused { if let link = link(id: p.hostId) { pause(link) } }
         for p in connected where link(id: p.hostId) == nil { startLive(p) }
         pairingsVersion += 1
     }
 
+    /// Close a computer's link for Plus, keeping what it hadn't saved yet of the notes left on it
+    /// for its next link (`startLive`). Its drafts are kept on disk as any link's are.
+    func pause(_ link: HostLink) {
+        detach(link)
+        if !link.notesToSave.isEmpty { pausedNotes[link.id, default: [:]].merge(link.notesToSave) { _, new in new } }
+    }
+
     /// Forget a paired computer that waits for Plus (it has no link to close).
     func forgetPaused(_ hostId: String) {
+        pausedNotes[hostId] = nil
         PairedMac.remove(hostId: hostId)
         VoiceCatalog.forget(host: hostId)
         drafts.forget(host: hostId)
