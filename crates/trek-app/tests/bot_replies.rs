@@ -101,6 +101,11 @@ fn a_routines_answer_comes_back_only_when_signed_with_its_token() {
             ws.bot_replies_on(&id, "https://trek-replies.ada.workers.dev/", cx)
         })
         .expect("replies on");
+        assert_eq!(
+            status(&trek, cx, &id),
+            Status::Idle,
+            "enabling replies cannot change an earlier one-way run"
+        );
         let route = bots::read_reply_route(&id).expect("the route is in the keychain");
         assert_eq!(
             trek.read(cx, |ws, _| ws.bot(&id).unwrap().replies.clone()),
@@ -326,6 +331,72 @@ fn a_missing_reply_key_never_silently_sends_a_one_way_run() {
         assert_eq!(
             trek.read(cx, |ws, _| ws.bots.unsent.get(&id).cloned()),
             Some("keep my note".into())
+        );
+    });
+}
+
+#[test]
+fn delayed_answers_stay_unread_and_in_receipt_order() {
+    run(async |cx| {
+        let trek = open(cx);
+        let (grok, id) = setup(&trek, cx);
+        trek.update(cx, |ws, cx| {
+            ws.bot_replies_on(&id, "https://relay.example", cx)
+        })
+        .unwrap();
+        send(&trek, cx, &grok, &id, "first run").await;
+        assert!(grok.answer("delayed first answer"));
+        send(&trek, cx, &grok, &id, "second run").await;
+        read(&trek, cx, &id).await;
+        assert_eq!(trek.read(cx, |ws, _| ws.bots.log(&id).unwrap().unread()), 1);
+        trek.update(cx, |ws, cx| ws.bot_seen(&id, bots::grok_bot::RUNS, cx));
+        assert!(grok.answer("second answer"));
+        assert!(grok.answer("third answer"));
+        read(&trek, cx, &id).await;
+        trek.update(cx, |ws, cx| ws.bot_seen(&id, bots::grok_bot::RUNS, cx));
+        assert!(grok.answer("fourth answer in a later poll"));
+        read(&trek, cx, &id).await;
+        assert_eq!(
+            answers(&trek, cx, &id),
+            [
+                "delayed first answer",
+                "second answer",
+                "third answer",
+                "fourth answer in a later poll"
+            ]
+        );
+        let times = trek.read(cx, |ws, _| {
+            ws.bots
+                .log(&id)
+                .unwrap()
+                .messages
+                .iter()
+                .filter(|m| m.author == Author::Bot)
+                .map(|m| m.at)
+                .collect::<Vec<_>>()
+        });
+        assert!(
+            times.windows(2).all(|pair| pair[0] < pair[1]),
+            "receipt order must increase across polls"
+        );
+        assert_eq!(trek.read(cx, |ws, _| ws.bots.log(&id).unwrap().unread()), 1);
+        let stored = bots::store::load()
+            .into_iter()
+            .find(|b| b.id == id)
+            .unwrap();
+        assert_eq!(
+            stored.reply_events.len(),
+            2,
+            "reply eligibility survives restart"
+        );
+        trek.update(cx, |ws, cx| {
+            ws.bot_replies_on(&id, "https://relay.example", cx)
+        })
+        .unwrap();
+        assert_ne!(
+            status(&trek, cx, &id),
+            Status::Working,
+            "old runs do not wait on a new route"
         );
     });
 }

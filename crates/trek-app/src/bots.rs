@@ -1450,7 +1450,10 @@ impl BotsView {
         let ws = self.workspace.read(cx);
         let at = clock(run.at);
         let is_event = trek_core::bots::reply::is_event_id(&run.id);
-        if bot.replies.is_none() || !is_event {
+        if ws.bot_answered(bot, &run.id) {
+            return format!("Run started {at}.");
+        }
+        if bot.replies.is_none() || !is_event || !bot.reply_events.contains(&run.id) {
             return match (newest, bot.replies.is_none()) {
                 (true, true) => format!(
                     "Run started {at}. Its answer is in Grok Bot: turn on Replies in settings to see answers here."
@@ -1458,9 +1461,7 @@ impl BotsView {
                 _ => format!("Run started {at}. Its answer is in Grok Bot."),
             };
         }
-        if ws.bot_answered(bot, &run.id) {
-            format!("Run started {at}.")
-        } else if newest && ws.bot_awaiting_reply(bot) {
+        if newest && ws.bot_awaiting_reply(bot) {
             format!("Run started {at}. Its answer comes back here.")
         } else {
             format!(

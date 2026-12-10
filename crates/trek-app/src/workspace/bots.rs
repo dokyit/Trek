@@ -748,14 +748,37 @@ impl Workspace {
         };
         self.bots.busy.insert(id.to_string());
         cx.notify();
+        let reply_route = credential.reply.clone();
         let fut = p.send(credential, bot.clone(), turn);
         let id = id.to_string();
         cx.spawn(async move |this, cx| {
             let result = fut.await;
             let _ = this.update(cx, |ws, cx| {
                 ws.bots.busy.remove(&id);
+                if ws.bot(&id).is_none() {
+                    return;
+                }
                 match result {
                     Ok(sent) => {
+                        if bot.platform == Platform::GrokBot
+                            && reply_route.is_some()
+                            && bots::read_reply_route(&id) == reply_route
+                        {
+                            if let Some(b) = ws.bot_mut(&id).filter(|b| b.replies.is_some()) {
+                                b.reply_events.extend(
+                                    sent.messages
+                                        .iter()
+                                        .filter(|m| {
+                                            m.author == Author::You
+                                                && bots::reply::is_event_id(&m.id)
+                                        })
+                                        .map(|m| m.id.clone()),
+                                );
+                                let extra = b.reply_events.len().saturating_sub(256);
+                                b.reply_events.drain(..extra);
+                            }
+                            ws.bots_save();
+                        }
                         ws.bots.errors.remove(&id);
                         let conversation = sent.conversation.clone();
                         let log = ws.bot_log_mut(&id);
@@ -1438,6 +1461,7 @@ impl Workspace {
             .map_err(|_| "Couldn't save its reply token in the keychain.".to_string())?;
         if let Some(b) = self.bot_mut(id) {
             b.replies = Some(relay);
+            b.reply_events.clear();
             b.cursor = None;
         }
         self.bots_save();
@@ -1452,6 +1476,7 @@ impl Workspace {
         bots::delete_reply_route(id);
         if let Some(b) = self.bot_mut(id) {
             b.replies = None;
+            b.reply_events.clear();
             b.cursor = None;
         }
         self.bots.relay_read.remove(id);
@@ -1466,7 +1491,7 @@ impl Workspace {
         log.messages
             .iter()
             .rev()
-            .find(|m| m.author == Author::You && bots::reply::is_event_id(&m.id))
+            .find(|m| m.author == Author::You && bot.reply_events.contains(&m.id))
             .map(|m| (m.id.clone(), m.at))
     }
 
@@ -1506,6 +1531,18 @@ impl Workspace {
     /// after its run; say in the Activity what was set aside.
     fn bot_take_replies(&mut self, id: &str, poll: &mut bots::Poll) {
         let now = now_ms();
+        let eligible = self
+            .bot(id)
+            .map(|b| b.reply_events.clone())
+            .unwrap_or_default();
+        let log = self.bots.logs.get(id);
+        let mut received = log
+            .and_then(|l| l.messages.iter().map(|m| m.at).max())
+            .unwrap_or(0)
+            .max(now);
+        let existing: HashSet<String> = log
+            .map(|l| l.messages.iter().map(|m| m.id.clone()).collect())
+            .unwrap_or_default();
         let events: HashMap<String, i64> = self
             .bots
             .logs
@@ -1513,16 +1550,22 @@ impl Workspace {
             .map(|l| {
                 l.messages
                     .iter()
-                    .filter(|m| m.author == Author::You && bots::reply::is_event_id(&m.id))
+                    .filter(|m| m.author == Author::You && eligible.contains(&m.id))
                     .map(|m| (m.id.clone(), m.at))
                     .collect()
             })
             .unwrap_or_default();
         let mut dropped = poll.dropped;
         poll.messages.retain_mut(|m| {
+            if existing.contains(&m.id) {
+                return false;
+            }
             match bots::reply::event_of(&m.id).and_then(|e| events.get(e)) {
                 Some(at) if now - at < bots::reply::EVENT_TTL_MS => {
-                    m.at = m.at.max(at + 1);
+                    // Receipt order, beyond any previously seen line: delayed answers stay
+                    // unread, and a second poll in the same second cannot reorder replies.
+                    received = received.saturating_add(1);
+                    m.at = received.max(at.saturating_add(1));
                     true
                 }
                 _ => {

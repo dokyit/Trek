@@ -208,7 +208,7 @@ fn plain(text: &str) -> String {
         .chars()
         .filter(|c| {
             !(c.is_control() && !matches!(c, '\n' | '\t'))
-                && !matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+                && !matches!(c, '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
         })
         .take(MAX_TEXT)
         .collect()
@@ -530,7 +530,7 @@ mod tests {
     #[test]
     fn a_reply_is_plain_text() {
         let r = route();
-        let text = "Done.\u{202E}gpj.exe\u{0007}\n\tnext";
+        let text = "Done.\u{061C}\u{200E}\u{200F}\u{202A}\u{202B}\u{202C}\u{202D}\u{202E}\u{2066}\u{2067}\u{2068}\u{2069}gpj.exe\u{0007}\n\tnext";
         let rec = Recorded::new().on(
             Method::Get,
             "/trek-",
