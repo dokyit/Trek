@@ -202,7 +202,7 @@ pub fn open(token: &str, body: &str) -> Option<(String, String)> {
 }
 
 /// An answer as text to show: no control characters but line breaks and tabs, none of the marks
-/// that turn text around (which could make it read as something else), at most [`MAX_TEXT`].
+/// that turn text around (which could make it read as something else). Limit after redaction.
 fn plain(text: &str) -> String {
     text.trim()
         .chars()
@@ -210,7 +210,6 @@ fn plain(text: &str) -> String {
             !(c.is_control() && !matches!(c, '\n' | '\t'))
                 && !matches!(c, '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
         })
-        .take(MAX_TEXT)
         .collect()
 }
 
@@ -309,6 +308,7 @@ pub async fn read(
             .saturating_add((out.messages.len() as i64).min(999))
             .min(now);
         // Verify before redacting. Even a signed answer must never persist a credential.
+        let text = plain(&text);
         let text = text
             .replace(&route.token, "[redacted]")
             .replace(&route.url, "[redacted]");
@@ -318,7 +318,15 @@ pub async fn read(
         );
         let text =
             crate::session_secrets::scrub(&text, &crate::session_secrets::known()).into_owned();
-        let text = plain(&crate::scrub::redact_secrets(&text));
+        let text: String = crate::scrub::redact_secrets(&text)
+            .trim()
+            .chars()
+            .take(MAX_TEXT)
+            .collect();
+        if text.is_empty() {
+            out.dropped += 1;
+            continue;
+        }
         out.messages.push(Message {
             id: format!("{event}/{id}"),
             conversation: conversation.to_string(),
@@ -570,6 +578,38 @@ mod tests {
         );
         let wrong = reply(EVENT, "answer", &r.token).replace(REPLY_SCHEMA, "trek.bot-reply/2");
         assert!(open(&r.token, &wrong).is_none());
+    }
+
+    #[test]
+    fn normalization_cannot_reconstruct_secrets_or_create_empty_answers() {
+        let r = route();
+        let split = |s: &str| {
+            s.chars()
+                .map(|c| format!("{c}\u{200e}"))
+                .collect::<String>()
+        };
+        let text = format!(
+            "{} {} {}",
+            split(&r.token),
+            split(&r.url),
+            "x".repeat(MAX_TEXT)
+        );
+        let rec = Recorded::new().on(
+            Method::Get,
+            "/trek-",
+            200,
+            &listing(vec![
+                posted("n1", 1, &reply(EVENT, &text, &r.token)),
+                posted("n2", 1, &reply(EVENT, "\u{200e} \u{061c}", &r.token)),
+            ]),
+        );
+        let got = run(read(&rec.arc(), &r, None, "runs")).unwrap();
+        assert_eq!(got.messages.len(), 1);
+        assert!(!got.messages[0].text.contains(&r.token));
+        assert!(!got.messages[0].text.contains("trek-0123"));
+        assert_eq!(got.messages[0].text.chars().count(), MAX_TEXT);
+        assert_eq!(got.dropped, 1);
+        assert_eq!(got.cursor.as_deref(), Some("n2"));
     }
 
     #[test]

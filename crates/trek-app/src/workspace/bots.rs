@@ -62,6 +62,10 @@ pub struct BotsState {
     pub picks: u64,
     /// Bots with a request under way.
     pub busy: HashSet<String>,
+    /// Sends whose run IDs are not registered yet. Relay cursors must wait for all of them.
+    pending_sends: HashMap<String, usize>,
+    /// Changes to reply permission, independent of transient keychain read failures.
+    reply_generation: HashMap<String, u64>,
     /// The last thing that went wrong with each, until the next success.
     pub errors: HashMap<String, String>,
     /// External bots their platform says are at work (a Manus agent running).
@@ -747,6 +751,8 @@ impl Workspace {
             files,
         };
         self.bots.busy.insert(id.to_string());
+        *self.bots.pending_sends.entry(id.to_string()).or_default() += 1;
+        let generation = self.bots.reply_generation.get(id).copied().unwrap_or(0);
         cx.notify();
         let reply_route = credential.reply.clone();
         let fut = p.send(credential, bot.clone(), turn);
@@ -754,7 +760,13 @@ impl Workspace {
         cx.spawn(async move |this, cx| {
             let result = fut.await;
             let _ = this.update(cx, |ws, cx| {
-                ws.bots.busy.remove(&id);
+                if let Some(pending) = ws.bots.pending_sends.get_mut(&id) {
+                    *pending -= 1;
+                    if *pending == 0 {
+                        ws.bots.pending_sends.remove(&id);
+                        ws.bots.busy.remove(&id);
+                    }
+                }
                 if ws.bot(&id).is_none() {
                     return;
                 }
@@ -762,7 +774,7 @@ impl Workspace {
                     Ok(sent) => {
                         if bot.platform == Platform::GrokBot
                             && reply_route.is_some()
-                            && bots::read_reply_route(&id) == reply_route
+                            && ws.bots.reply_generation.get(&id).copied().unwrap_or(0) == generation
                         {
                             if let Some(b) = ws.bot_mut(&id).filter(|b| b.replies.is_some()) {
                                 b.reply_events.extend(
@@ -789,7 +801,7 @@ impl Workspace {
                         log.mark_seen(&conversation);
                         ws.bot_log_save(&id);
                         // A platform that answers later (Manus) is read again soon.
-                        if bot.platform.capabilities().incoming.yes() {
+                        if bot.platform.capabilities().incoming.yes() || reply_route.is_some() {
                             ws.bot_poll(&id, cx);
                         }
                     }
@@ -1327,6 +1339,7 @@ impl Workspace {
             return;
         };
         if bot.paused
+            || (bot.platform == Platform::GrokBot && self.bots.pending_sends.contains_key(id))
             || self.bots.polling.contains(id)
             || self
                 .bots
@@ -1368,6 +1381,7 @@ impl Workspace {
                 if current.paused
                     || (bot.platform == Platform::GrokBot
                         && (current.replies.is_none()
+                            || ws.bots.pending_sends.contains_key(&id)
                             || bots::read_reply_route(&id) != reply_route))
                 {
                     return;
@@ -1459,6 +1473,11 @@ impl Workspace {
         let route = bots::reply::Route::new(&relay).map_err(|e| e.to_string())?;
         bots::save_reply_route(id, &route)
             .map_err(|_| "Couldn't save its reply token in the keychain.".to_string())?;
+        *self
+            .bots
+            .reply_generation
+            .entry(id.to_string())
+            .or_default() += 1;
         if let Some(b) = self.bot_mut(id) {
             b.replies = Some(relay);
             b.reply_events.clear();
@@ -1474,6 +1493,11 @@ impl Workspace {
     /// old token is never taken again.
     pub fn bot_replies_off(&mut self, id: &str, cx: &mut Context<Self>) {
         bots::delete_reply_route(id);
+        *self
+            .bots
+            .reply_generation
+            .entry(id.to_string())
+            .or_default() += 1;
         if let Some(b) = self.bot_mut(id) {
             b.replies = None;
             b.reply_events.clear();
@@ -1504,13 +1528,19 @@ impl Workspace {
         })
     }
 
-    /// Whether Grok Bot routine `bot` was run lately with replies on and its answer is awaited.
-    pub fn bot_awaiting_reply(&self, bot: &Bot) -> bool {
+    /// Whether this run is still awaiting an answer, even if another run started since.
+    pub fn bot_run_awaiting_reply(&self, bot: &Bot, event: &str, at: i64) -> bool {
         bot.platform == Platform::GrokBot
             && bot.replies.is_some()
-            && self
-                .bot_newest_event(bot)
-                .is_some_and(|(e, at)| now_ms() - at < REPLY_WAIT_MS && !self.bot_answered(bot, &e))
+            && bot.reply_events.iter().any(|e| e == event)
+            && now_ms() - at < REPLY_WAIT_MS
+            && !self.bot_answered(bot, event)
+    }
+
+    /// Whether Grok Bot routine `bot` was run lately with replies on and its answer is awaited.
+    pub fn bot_awaiting_reply(&self, bot: &Bot) -> bool {
+        self.bot_newest_event(bot)
+            .is_some_and(|(e, at)| self.bot_run_awaiting_reply(bot, &e, at))
     }
 
     /// Whether `bot`'s reply relay is read on this tick: after a run, each tick while its answer

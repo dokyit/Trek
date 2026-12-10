@@ -122,6 +122,7 @@ struct BotDetailView: View {
     @State private var key = ""
     @State private var busy = false
     @State private var removing = false
+    @State private var refreshGeneration = 0
 
     private var bot: BotRow? { list?.bots.first { $0.id == botId } }
 
@@ -225,14 +226,25 @@ struct BotDetailView: View {
         .task {
             // Keep answers arriving while this details page is open, including a late reply.
             while !Task.isCancelled {
-                model.loadBots(on: link) { list = $0 }
+                if !busy {
+                    refreshGeneration += 1
+                    let generation = refreshGeneration
+                    model.loadBots(on: link) { after in
+                        guard generation == refreshGeneration, !busy else { return }
+                        list = after
+                    }
+                }
                 try? await Task.sleep(for: .seconds(5))
             }
         }
-        .onDisappear { key = "" }
+        .onDisappear {
+            key = ""
+            refreshGeneration += 1
+        }
     }
 
     private func act(_ action: BotAction, then: (() -> Void)? = nil) {
+        refreshGeneration += 1
         busy = true
         model.botAction(action, on: link) { after in
             busy = false

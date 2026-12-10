@@ -400,3 +400,117 @@ fn delayed_answers_stay_unread_and_in_receipt_order() {
         );
     });
 }
+
+#[test]
+fn replies_wait_for_pending_runs_in_both_completion_orders() {
+    run(async |cx| {
+        let trek = open(cx);
+        for (poll_first, send_finishes_first) in [(false, false), (true, false), (true, true)] {
+            let (grok, id) = setup(&trek, cx);
+            trek.update(cx, |ws, cx| {
+                ws.bot_replies_on(&id, "https://relay.example", cx)
+            })
+            .unwrap();
+            send(&trek, cx, &grok, &id, "first").await;
+            assert!(grok.answer("first answer"));
+            let poll_hold = poll_first.then(|| grok.hold_poll());
+            if poll_first {
+                trek.update(cx, |ws, cx| ws.bot_poll(&id, cx));
+                cx.run_until_parked();
+            }
+            let send_hold = grok.hold_webhook();
+            trek.update(cx, |ws, cx| {
+                ws.bot_send(&id, None, "second".into(), vec![], cx)
+            });
+            cx.run_until_parked();
+            assert_eq!(grok.events().len(), 2);
+            assert!(grok.answer("second answer"));
+            if send_finishes_first {
+                send_hold.send(()).unwrap();
+                cx.run_until_parked();
+                poll_hold.unwrap().send(()).unwrap();
+                cx.run_until_parked();
+            } else {
+                if let Some(poll_hold) = poll_hold {
+                    poll_hold.send(()).unwrap();
+                } else {
+                    trek.update(cx, |ws, cx| ws.bot_poll(&id, cx));
+                }
+                cx.run_until_parked();
+                assert!(answers(&trek, cx, &id).is_empty());
+                trek.read(cx, |ws, _| assert!(ws.bot(&id).unwrap().cursor.is_none()));
+                send_hold.send(()).unwrap();
+                cx.run_until_parked();
+            }
+            read(&trek, cx, &id).await;
+            assert_eq!(answers(&trek, cx, &id), ["first answer", "second answer"]);
+        }
+    });
+}
+
+#[test]
+fn run_registration_survives_a_locked_keychain_but_not_permission_changes() {
+    run(async |cx| {
+        let trek = open(cx);
+        for change in ["locked", "off", "rotate"] {
+            let (grok, id) = setup(&trek, cx);
+            trek.update(cx, |ws, cx| {
+                ws.bot_replies_on(&id, "https://relay.example", cx)
+            })
+            .unwrap();
+            let route = bots::read_reply_route(&id).unwrap();
+            let send_hold = grok.hold_webhook();
+            trek.update(cx, |ws, cx| {
+                ws.bot_send(&id, None, "pending".into(), vec![], cx)
+            });
+            cx.run_until_parked();
+            assert!(grok.answer("kept only on the same route"));
+            trek.update(cx, |ws, cx| match change {
+                "locked" => bots::delete_reply_route(&id),
+                "off" => ws.bot_replies_off(&id, cx),
+                "rotate" => {
+                    ws.bot_replies_on(&id, "https://relay.example", cx).unwrap();
+                }
+                _ => unreachable!(),
+            });
+            send_hold.send(()).unwrap();
+            cx.run_until_parked();
+            if change == "locked" {
+                bots::save_reply_route(&id, &route).unwrap();
+                read(&trek, cx, &id).await;
+                assert_eq!(answers(&trek, cx, &id), ["kept only on the same route"]);
+            } else {
+                assert!(answers(&trek, cx, &id).is_empty());
+                trek.read(cx, |ws, _| {
+                    assert!(ws.bot(&id).unwrap().reply_events.is_empty())
+                });
+            }
+        }
+    });
+}
+
+#[test]
+fn starting_another_run_does_not_fail_an_earlier_pending_run() {
+    run(async |cx| {
+        let trek = open(cx);
+        let (grok, id) = setup(&trek, cx);
+        trek.update(cx, |ws, cx| {
+            ws.bot_replies_on(&id, "https://relay.example", cx)
+        })
+        .unwrap();
+        send(&trek, cx, &grok, &id, "first").await;
+        send(&trek, cx, &grok, &id, "second").await;
+        trek.read(cx, |ws, _| {
+            let bot = ws.bot(&id).unwrap();
+            let runs: Vec<_> = ws
+                .bot_messages(&id, bots::grok_bot::RUNS)
+                .into_iter()
+                .filter(|m| m.author == Author::You)
+                .collect();
+            assert_eq!(runs.len(), 2);
+            for run in runs {
+                assert!(ws.bot_run_awaiting_reply(bot, &run.id, run.at));
+            }
+        });
+    });
+}

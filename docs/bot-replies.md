@@ -76,7 +76,7 @@ for that guarantee. Replies expire after seven days and an alarm deletes them; C
 storage recovery policy may retain recoverable history. No Worker is deployed by Trek.
 
 Run the relay's local protocol tests with `node --test docs/bot-replies/relay-worker.test.mjs`
-(Node 22+ with `node:sqlite`).
+(Node 22.16+ with `node:sqlite`).
 
 ### The relay protocol, `trek.bot-relay/1`
 

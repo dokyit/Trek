@@ -397,14 +397,7 @@ fn bots_grok(ws: &mut Workspace, what: &str, cx: &mut Context<Workspace>) -> any
         "down" => grok.set_down(true),
         "up" => grok.set_down(false),
         "dump" => {
-            let mut out: Vec<String> = grok.events().iter().map(|e| e.to_string()).collect();
-            out.push(String::new());
-            out.extend(grok.relayed().into_iter().map(|(_, b)| b));
-            let dump = out.join("\n") + "\n";
-            let dump =
-                trek_core::session_secrets::scrub(&dump, &trek_core::session_secrets::known())
-                    .into_owned();
-            std::fs::write(rest, dump)?;
+            std::fs::write(rest, grok.redacted_dump())?;
             return Ok(());
         }
         other => anyhow::bail!("bots grok {other}: answer|forge|down|up|dump"),

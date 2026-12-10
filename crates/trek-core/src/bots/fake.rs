@@ -804,6 +804,8 @@ struct GrokState {
     /// The relay's messages: id, time (s), topic URL, body.
     relay: Vec<(String, i64, String, String)>,
     down: bool,
+    webhook_hold: Option<oneshot::Receiver<()>>,
+    poll_hold: Option<oneshot::Receiver<()>>,
 }
 
 impl GrokBot {
@@ -831,6 +833,48 @@ impl GrokBot {
             .iter()
             .map(|(_, _, t, b)| (t.clone(), b.clone()))
             .collect()
+    }
+
+    /// Hold the next webhook response after it has accepted the event.
+    pub fn hold_webhook(&self) -> oneshot::Sender<()> {
+        let (tx, rx) = oneshot::channel();
+        self.lock().webhook_hold = Some(rx);
+        tx
+    }
+
+    /// Hold the next relay response after it has captured its page.
+    pub fn hold_poll(&self) -> oneshot::Sender<()> {
+        let (tx, rx) = oneshot::channel();
+        self.lock().poll_hold = Some(rx);
+        tx
+    }
+
+    /// Diagnostic JSON, scrubbing decoded strings before JSON can escape a secret.
+    pub fn redacted_dump(&self) -> String {
+        fn scrub(value: &mut Value, secrets: &[(String, String)]) {
+            match value {
+                Value::String(s) => crate::session_secrets::scrub_string(s, secrets),
+                Value::Array(a) => a.iter_mut().for_each(|v| scrub(v, secrets)),
+                Value::Object(o) => o.values_mut().for_each(|v| scrub(v, secrets)),
+                _ => {}
+            }
+        }
+        let secrets = crate::session_secrets::known();
+        let mut lines: Vec<String> = self
+            .events()
+            .into_iter()
+            .map(|mut e| {
+                scrub(&mut e, &secrets);
+                e.to_string()
+            })
+            .collect();
+        lines.push(String::new());
+        lines.extend(self.relayed().into_iter().map(|(_, body)| {
+            let mut value = serde_json::from_str(&body).unwrap_or(Value::String(body));
+            scrub(&mut value, &secrets);
+            value.to_string()
+        }));
+        lines.join("\n") + "\n"
     }
 
     pub fn set_down(&self, down: bool) {
@@ -948,14 +992,40 @@ impl GrokBot {
 
 impl Transport for GrokBot {
     fn send(&self, request: Request) -> BoxFuture<'static, Result<Response, Unreachable>> {
+        let hold = {
+            let mut s = self.lock();
+            match request.method {
+                Method::Post if !request.url.contains("/trek-") => s.webhook_hold.take(),
+                Method::Get => s.poll_hold.take(),
+                _ => None,
+            }
+        };
         let answer = self.respond(&request);
-        Box::pin(async move { answer })
+        Box::pin(async move {
+            if let Some(hold) = hold {
+                let _ = hold.await;
+            }
+            answer
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grok_dumps_scrub_decoded_json_strings() {
+        let grok = GrokBot::new();
+        let secret = "quoted-\"secret\\value";
+        crate::session_secrets::remember("DUMP_TEST_SECRET", secret);
+        grok.lock().events.push(json!({"text": secret}));
+        grok.post("unused", &json!({"text": secret}).to_string());
+        for line in grok.redacted_dump().lines().filter(|l| !l.is_empty()) {
+            let value: Value = serde_json::from_str(line).unwrap();
+            assert_eq!(value["text"], "[DUMP_TEST_SECRET hidden]");
+        }
+    }
 
     #[test]
     fn the_fake_refuses_what_telegram_refuses() {

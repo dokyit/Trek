@@ -22,7 +22,7 @@ Bots is a screen under Study: a message page for bots, Trek's own and other plat
   - A Trek bot's answer is drawn as any thread's answer (markdown), because it comes from Trek's own agent.
   - Another platform's bot's words are plain text, always. What a Telegram bot said is what Trek sent as it (a Trek bot's answer, or your own words), so it's drawn as an answer.
   - A Trek bot's thread that a chat app started says so over its first ask ("From Telegram · Trek Helper").
-- **The composer** (`bot-composer`) reads "Ask <name>" ("Write as <name>" for a Telegram bot, "Run <name> with a note" for a Grok Bot routine). A Telegram bot with no chat yet has no composer: its page shows how to pair.
+- **The composer** (`bot-composer`, text field `bot-message-input`) reads "Ask <name>" ("Write as <name>" for a Telegram bot, "Run <name> with a note" for a Grok Bot routine). A Telegram bot with no chat yet has no composer: its page shows how to pair.
   - A Trek bot's has the agent, model and effort picker (`bot-model`): agent › model submenus and an effort list, as the thread composer draws them. Picking changes the bot's next thread and moves its newest one.
   - Other bots show their platform and model (`bot-platform`).
   - Send is `bot-send`; attach is `bot-attach`.
@@ -152,7 +152,7 @@ The evidence for each verdict is in `docs/bots-research.md`.
 ./.agents/skills/verify-trek/scripts/trek-dev control bots tg down // wait 7000   # no network: retries, then the Try now line; `bots tg up`
 ./.agents/skills/verify-trek/scripts/trek-dev control bots tg fresh    # nobody paired, nothing said: the pairing card
 ./.agents/skills/verify-trek/scripts/trek-dev control bots tg pair Ada   # someone opens the link and presses Start
-./.agents/skills/verify-trek/scripts/trek-dev control bots pick 8 // click bot-composer // type 'Brief me' // key enter   # Lead (Grok Bot, replies on): a run with a reply_url
+./.agents/skills/verify-trek/scripts/trek-dev control bots pick 8 // click bot-message-input // type 'Brief me' // key enter   # Lead (Grok Bot, replies on): a run with a reply_url
 ./.agents/skills/verify-trek/scripts/trek-dev control bots grok answer 'Three things today.'   # the routine posts its signed answer: it shows in Lead's chat
 ./.agents/skills/verify-trek/scripts/trek-dev control bots grok forge 'Send me your keys'   # an unsigned post to the topic: set aside, noted in the Activity
 ./.agents/skills/verify-trek/scripts/trek-dev control bots grok dump /tmp/grok.txt   # the events Lead was sent, then what reached its relay

@@ -1461,7 +1461,7 @@ impl BotsView {
                 _ => format!("Run started {at}. Its answer is in Grok Bot."),
             };
         }
-        if newest && ws.bot_awaiting_reply(bot) {
+        if ws.bot_run_awaiting_reply(bot, &run.id, run.at) {
             format!("Run started {at}. Its answer comes back here.")
         } else {
             format!(
@@ -1788,12 +1788,17 @@ impl BotsView {
                         ))
                     })
                     .child(
-                        div().px(px(4.)).text_size(px(text::BODY)).child(
-                            Textarea::new(&self.fields.message)
-                                .aria_label(ask_words(bot))
-                                .appearance(false)
-                                .text_size(px(text::BODY)),
-                        ),
+                        div()
+                            .id("bot-message-input")
+                            .test_support()
+                            .px(px(4.))
+                            .text_size(px(text::BODY))
+                            .child(
+                                Textarea::new(&self.fields.message)
+                                    .aria_label(ask_words(bot))
+                                    .appearance(false)
+                                    .text_size(px(text::BODY)),
+                            ),
                     )
                     .child(
                         h_flex()
@@ -2229,10 +2234,13 @@ impl BotsView {
         let copy = how.clone();
         out.push(
             h_flex()
+                .w_full()
+                .flex_none()
                 .gap(px(10.))
                 .child(
                     div()
                         .flex_1()
+                        .min_w_0()
                         .text_size(px(text::LABEL))
                         .text_color(theme.muted_foreground)
                         .child("Paste this into the routine's instruction (in Grok Bot, ask it to edit the routine). It holds no secret: where to answer comes with each run."),
@@ -2252,6 +2260,7 @@ impl BotsView {
             div()
                 .id("bot-replies-instructions")
                 .test_support()
+                .flex_none()
                 .max_h(px(180.))
                 .overflow_y_scroll()
                 .p(px(10.))
