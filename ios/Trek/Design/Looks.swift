@@ -440,6 +440,9 @@ final class LookStore {
     private(set) var art: ArtChoice?
     /// The last look the paired Mac sent (kept, so the phone opens in it before it reconnects).
     private(set) var mac: MacLook?
+    /// Trek Plus's themes and art may be shown (`PlusFeature.themes`). Without, a theme or piece
+    /// picked here is kept but Match your Mac's is shown, until Plus is back.
+    private(set) var picksAllowed = true
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -471,11 +474,18 @@ final class LookStore {
         refresh()
     }
 
+    /// Plus came or went.
+    func allowPicks(_ allowed: Bool) {
+        guard allowed != picksAllowed else { return }
+        picksAllowed = allowed
+        refresh()
+    }
+
     /// Settings changed: work out the look and art again.
     func refresh() {
         let (look, art) = Self.resolve(theme: themeSetting, art: artSetting, mac: mac,
                                        placement: defaults.string(forKey: AppearanceKey.placement),
-                                       dim: defaults.object(forKey: AppearanceKey.dim) as? Double)
+                                       dim: defaults.object(forKey: AppearanceKey.dim) as? Double, picks: picksAllowed)
         if look != self.look {
             self.look = look
             colors = LookColors(look)
@@ -488,8 +498,12 @@ final class LookStore {
 
     /// The look and art for these settings: `mac` takes the Mac's (Trek's own and no art before a
     /// Mac has said, or from one too old to); a built-in id its theme; a piece its art, where the
-    /// collection puts it unless `placement` says otherwise.
-    nonisolated static func resolve(theme: String, art: String, mac: MacLook?, placement: String?, dim: Double?) -> (Look, ArtChoice?) {
+    /// collection puts it unless `placement` says otherwise. Without `picks` (no Trek Plus), a
+    /// built-in theme or a piece of art reads as Match your Mac; None stays none.
+    nonisolated static func resolve(theme: String, art: String, mac: MacLook?, placement: String?, dim: Double?,
+                                    picks: Bool = true) -> (Look, ArtChoice?) {
+        let theme = picks ? theme : AppearanceKey.matchMac
+        let art = picks || art == "none" ? art : AppearanceKey.matchMac
         let look = theme == AppearanceKey.matchMac ? (mac?.look ?? .trek) : (Look.builtIn(theme) ?? .trek)
         let choice: ArtChoice?
         switch art {

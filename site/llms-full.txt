@@ -5568,7 +5568,7 @@ What are the terms?
 
 # Terms
 
-Trek is free and open source. There is nothing to buy, no account to make and no subscription. The terms are the licence’s, said in plain words here.
+Trek is open source, and the desktop app is free. The iPhone and iPad app has a free tier and optional Trek Plus purchases through Apple. No Trek account is needed.
 
 ## The licence
 
@@ -5584,13 +5584,13 @@ Trek comes as it is, with no warranty of any kind, and its authors are not liabl
 
 Trek runs agents made by other companies, with your own logins or API keys. Their terms, prices and limits apply to you directly. Trek is not a party to them and doesn’t resell access to any agent or model. Trek isn’t affiliated with or endorsed by any of those companies, and their names belong to their owners.
 
-## Nothing is sold
+## Trek Plus
 
-Trek has no price, no paid plan, no subscription and no in-app purchase, so there is nothing to renew or refund. It shows no advertising.
+The desktop app is free. On iPhone and iPad, Trek is free to use with one computer. Optional Trek Plus subscriptions or a one-time Lifetime purchase add more computers and phone features. The app shows the price and any eligible free trial before you buy. Apple handles payment, subscription management and refund requests. Subscriptions renew automatically until cancelled in Settings › your name › Subscriptions. Buying Lifetime does not cancel an existing subscription. Trek shows no advertising.
 
 ## The iPhone and iPad app
 
-Trek for iPhone and iPad is free on the App Store. There, Apple’s standard licence for apps (the [Licensed Application End User License Agreement](https://www.apple.com/legal/internet-services/itunes/dev/stdeula/)) applies to it as well as the Apache License, which still covers its source. Apple isn’t responsible for the app or for supporting it: write to the address below.
+Trek for iPhone and iPad is free to download on the App Store, with optional Trek Plus in-app purchases. Apple’s standard licence for apps (the [Licensed Application End User License Agreement](https://www.apple.com/legal/internet-services/itunes/dev/stdeula/)) applies to the app and its purchases as well as the Apache License, which still covers its source. Apple isn’t responsible for the app or for supporting it: write to the address below.
 
 ## Your data
 
@@ -5604,7 +5604,7 @@ Code and other work you contribute to the repository is licensed under the Apach
 
 If these terms change, this page changes with them and shows the date. Write to [support@trekdesktop.com](mailto:support@trekdesktop.com) with any question.
 
-Last updated 8 December 2026.
+Last updated 9 December 2026.
 
 ---
 

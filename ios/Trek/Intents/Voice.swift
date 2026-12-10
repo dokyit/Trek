@@ -39,6 +39,18 @@ struct Voice {
         return Voice(model: app)
     }
 
+    /// `current()`, for what Trek Plus gives (`PlusFeature.voice`): asking by voice, from Shortcuts
+    /// or the Action button. Without it, a spoken answer saying so. StoreKit is given a moment to
+    /// answer when iOS started the app just for this.
+    static func plus() async throws -> Voice {
+        let voice = try current()
+        await voice.model.plus.settle()
+        guard voice.model.allows(.voice) else { throw VoiceError(needsPlus) }
+        return voice
+    }
+
+    static let needsPlus = "Asking Trek by voice or from a shortcut comes with Trek Plus. Open Trek, then Settings, Trek Plus."
+
     // MARK: Reaching the machines
 
     struct Reach {
