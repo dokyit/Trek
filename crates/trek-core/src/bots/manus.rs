@@ -284,6 +284,7 @@ mod tests {
         Credential {
             secret: "manus-key-test".into(),
             endpoint: None,
+            reply: None,
         }
     }
 

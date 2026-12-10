@@ -48,6 +48,13 @@ pub struct Bot {
     /// A chat app's bot: who may reach it and which Trek bot answers them (`super::gateway`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<super::gateway::Link>,
+    /// The relay its answers come back through, when the user turned replies on
+    /// (`super::reply`): the address only. Its topic and token are in the keychain.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replies: Option<String>,
+    /// Runs sent with the current reply route. IDs only; no topic or token is persisted here.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reply_events: Vec<String>,
 }
 
 /// A bot's picture.
@@ -92,6 +99,8 @@ impl Bot {
             created: crate::store::now_ms(),
             avatar: None,
             link: None,
+            replies: None,
+            reply_events: vec![],
         }
     }
 

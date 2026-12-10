@@ -362,6 +362,31 @@ fn no_trek_bot_runs_on_a_personal_plan_google_agent() {
         refused(trek.update(cx, |ws, cx| {
             ws.bot_set_prefs(&bot, Some(antigravity()), None, None, cx)
         }));
+        // Its schedule comes due: refused once, and not again every tick until the next run.
+        let failures = |trek: &Trek, cx: &TestAppContext| {
+            trek.read(cx, |ws, _| {
+                ws.bots
+                    .log(&bot)
+                    .map_or(0, |l| l.activity.iter().filter(|a| a.failed).count())
+            })
+        };
+        trek.update(cx, |ws, _| {
+            let b = ws.bots.bots.iter_mut().find(|b| b.id == bot).unwrap();
+            b.created = 0;
+            let t = b.trek.as_mut().unwrap();
+            t.schedule = Some(trek_core::bots::Schedule::Day { hour: 0, minute: 0 });
+            t.routine = "Check the inbox".into();
+        });
+        let before = failures(&trek, cx);
+        trek.update(cx, |ws, cx| ws.bots_tick(cx));
+        assert_eq!(failures(&trek, cx), before + 1);
+        trek.update(cx, |ws, cx| ws.bots_tick(cx));
+        assert_eq!(failures(&trek, cx), before + 1, "said once, not each tick");
+        assert_eq!(
+            trek.read(cx, |ws, _| ws.threads.len()),
+            after,
+            "still no thread"
+        );
     });
 }
 

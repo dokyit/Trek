@@ -504,6 +504,7 @@ mod tests {
         Credential {
             secret: token(),
             endpoint: Some(BASE.into()),
+            reply: None,
         }
     }
 

@@ -28,6 +28,7 @@ pub mod manus;
 pub mod mausbot;
 pub mod memory;
 pub mod partner;
+pub mod reply;
 pub mod responses;
 pub mod schedule;
 pub mod store;
@@ -203,7 +204,7 @@ impl Platform {
                 "Your Manus agents: message them and read what they say, by a Manus API key."
             }
             Platform::GrokBot => {
-                "Start a Grok Bot routine from Trek, by its webhook. Its answer shows in Grok Bot."
+                "Start a Grok Bot routine from Trek, by its webhook. With replies on, its answer comes back here."
             }
             Platform::MausBot => {
                 "Your MausBot bots on this computer: message them and read what they say, once you allow Trek in MausBot."
@@ -472,6 +473,9 @@ pub struct Poll {
     pub cursor: Option<String>,
     /// What a chat app's people did, for the gateway to act on ([`gateway::route`]).
     pub events: Vec<gateway::Event>,
+    /// What came in that wasn't taken: a reply not signed with the bot's reply token
+    /// ([`reply::read`]).
+    pub dropped: usize,
     /// Whether the platform says the bot is at work (`None`: it doesn't say).
     pub working: Option<bool>,
     /// Read again this soon, in ms: the bot is at work and its platform is cheap to ask (a
@@ -534,6 +538,9 @@ pub type Fut<T> = BoxFuture<'static, Result<T>>;
 pub struct Credential {
     pub secret: String,
     pub endpoint: Option<String>,
+    /// Where the bot answers, when the user turned replies on ([`reply`]): kept in the keychain
+    /// with the credential.
+    pub reply: Option<reply::Route>,
 }
 
 impl std::fmt::Debug for Credential {
@@ -542,6 +549,7 @@ impl std::fmt::Debug for Credential {
         f.debug_struct("Credential")
             .field("secret", &"[hidden]")
             .field("endpoint", &self.endpoint)
+            .field("reply", &self.reply)
             .finish()
     }
 }
@@ -669,6 +677,40 @@ pub fn read_secret(bot_id: &str) -> Option<String> {
 
 pub fn delete_secret(bot_id: &str) {
     let _ = crate::keychain::delete(&secret_account(bot_id));
+    delete_reply_route(bot_id);
+}
+
+/// The keychain account a bot's reply route (its relay topic and reply token) is saved under.
+pub fn reply_account(bot_id: &str) -> String {
+    format!("bot-reply:{bot_id}")
+}
+
+/// Save where bot `bot_id` answers, in the keychain, and tell the scrubbers to take its topic and
+/// token out of anything that leaves Trek.
+pub fn save_reply_route(bot_id: &str, route: &reply::Route) -> anyhow::Result<()> {
+    remember_route(bot_id, route);
+    crate::keychain::write(&reply_account(bot_id), &serde_json::to_string(route)?)
+}
+
+/// Where bot `bot_id` answers, read quietly: `None` when replies are off (or the item is locked).
+pub fn read_reply_route(bot_id: &str) -> Option<reply::Route> {
+    let text = crate::keychain::read(&reply_account(bot_id)).found()?;
+    let route: reply::Route = serde_json::from_str(&text).ok()?;
+    remember_route(bot_id, &route);
+    Some(route)
+}
+
+pub fn delete_reply_route(bot_id: &str) {
+    let _ = crate::keychain::delete(&reply_account(bot_id));
+}
+
+fn remember_route(bot_id: &str, route: &reply::Route) {
+    let short = short(bot_id);
+    crate::session_secrets::remember(&format!("BOT_REPLY_TOKEN_{short}"), &route.token);
+    crate::session_secrets::remember(&format!("BOT_REPLY_URL_{short}"), &route.url);
+    if let Some(topic) = route.url.rsplit('/').next() {
+        crate::session_secrets::remember(&format!("BOT_REPLY_TOPIC_{short}"), topic);
+    }
 }
 
 fn short(id: &str) -> String {
@@ -707,7 +749,11 @@ mod tests {
         let c = Credential {
             secret: fake::telegram_token(),
             endpoint: None,
+            reply: Some(reply::Route::new("https://trek-replies.ada.workers.dev").unwrap()),
         };
+        let route = c.reply.clone().unwrap();
+        assert!(!format!("{c:?}").contains(&route.token));
+        assert!(!format!("{c:?}").contains(&route.url));
         assert!(!format!("{c:?}").contains(&fake::secret_run()));
     }
 

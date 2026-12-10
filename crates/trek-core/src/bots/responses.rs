@@ -306,6 +306,7 @@ mod tests {
         Credential {
             secret: super::super::fake::openai_key(),
             endpoint: None,
+            reply: None,
         }
     }
 

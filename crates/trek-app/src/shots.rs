@@ -374,6 +374,47 @@ static BANNERS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// The demo's Telegram, in memory (`bots demo`).
 static TELEGRAM: Mutex<Option<trek_core::bots::fake::Telegram>> = Mutex::new(None);
 
+/// The demo's Grok Bot routine and its reply relay, in memory (`bots demo`).
+static GROK: Mutex<Option<trek_core::bots::fake::GrokBot>> = Mutex::new(None);
+
+/// `bots grok <what>`: the demo's Grok Bot routine.
+/// - `answer <text>`: the routine answers its newest run, signed as the docs say.
+/// - `forge <text>`: someone who found the relay's topic posts an unsigned answer.
+/// - `down` / `up`: the relay can't be reached / can again.
+/// - `dump <path>`: the events the routine was sent, one JSON per line, and the relay's messages.
+fn bots_grok(ws: &mut Workspace, what: &str, cx: &mut Context<Workspace>) -> anyhow::Result<()> {
+    let guard = GROK.lock().unwrap();
+    let Some(grok) = guard.as_ref() else {
+        anyhow::bail!("bots grok: run `bots demo` first");
+    };
+    let (verb, rest) = what.split_once(' ').unwrap_or((what, ""));
+    match verb {
+        "answer" => anyhow::ensure!(
+            grok.answer(rest),
+            "bots grok answer: no run said where to answer"
+        ),
+        "forge" => anyhow::ensure!(grok.forge(rest), "bots grok forge: no run yet"),
+        "down" => grok.set_down(true),
+        "up" => grok.set_down(false),
+        "dump" => {
+            std::fs::write(rest, grok.redacted_dump())?;
+            return Ok(());
+        }
+        other => anyhow::bail!("bots grok {other}: answer|forge|down|up|dump"),
+    }
+    // Read it now rather than at the next tick.
+    let id = ws
+        .bots
+        .bots
+        .iter()
+        .find(|b| b.platform == trek_core::bots::Platform::GrokBot)
+        .map(|b| b.id.clone());
+    if let Some(id) = id {
+        ws.bot_poll(&id, cx);
+    }
+    Ok(())
+}
+
 /// `bots tg <what>`: someone on the demo's Telegram.
 /// - `say <text>`: the paired person writes; `stranger <text>`: someone who isn't paired does.
 /// - `press <label>`: the paired person presses a button under the bot's newest message.
@@ -5184,8 +5225,10 @@ fn run(ws: &Entity<Workspace>, verb: &str, arg: &str, cx: &mut App) -> anyhow::R
             ("bots", "demo") => {
                 ws.bots_demo(cx);
                 *TELEGRAM.lock().unwrap() = ws.gateway_demo(cx);
+                *GROK.lock().unwrap() = ws.grok_demo(cx);
             }
             ("bots", n) if n.starts_with("tg ") => bots_telegram(ws, n["tg ".len()..].trim(), cx)?,
+            ("bots", n) if n.starts_with("grok ") => bots_grok(ws, n["grok ".len()..].trim(), cx)?,
             // `bots connect-telegram <file>`: connect a real Telegram bot whose token is the
             // file's contents, for a check against Telegram itself. The token is never on a
             // command line or in a log; the isolated app keeps it in memory only.

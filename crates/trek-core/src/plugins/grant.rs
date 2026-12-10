@@ -45,7 +45,7 @@ pub fn key() -> Option<Key> {
 }
 
 /// HMAC-SHA256 (RFC 2104) of `message` under `key`.
-fn hmac(key: &[u8], message: &[u8]) -> [u8; 32] {
+pub(crate) fn hmac(key: &[u8], message: &[u8]) -> [u8; 32] {
     const BLOCK: usize = 64;
     let mut block = [0u8; BLOCK];
     if key.len() > BLOCK {

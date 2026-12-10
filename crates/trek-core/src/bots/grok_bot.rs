@@ -7,20 +7,25 @@
 //!
 //! So a Grok Bot here is one routine: Run now starts it, and what the user types starts it with
 //! that as a note. Nothing is sent to the bot by Trek itself except a run the user asked for.
+//!
+//! Grok Bot has no API to read a run's answer, so the way back is the bot's own: each run's body
+//! is an event ([`super::reply::event`]) with an id and, once the user turned replies on, a
+//! `reply_url` on a relay of theirs and the bot's reply token. The bot posts its signed answer
+//! there and [`GrokBot::poll`] reads it back ([`super::reply`]).
 
 use super::http::{Request, Transport};
 use super::{
-    Account, Bot, Can, Capabilities, Config, Credential, Error, Fut, Platform, Provider, Sent, Turn,
+    Account, Bot, Can, Capabilities, Config, Credential, Error, Fut, Platform, Poll, Provider,
+    Sent, Turn,
 };
-use serde_json::json;
 use std::sync::Arc;
 
 pub const CAPABILITIES: Capabilities = Capabilities {
     list: Can::No("A routine is added by its webhook."),
     threads: Can::No("A routine has one run at a time."),
-    history: Can::No("A run's answer shows in Grok Bot."),
+    history: Can::No("A run's answer shows in Grok Bot, or here once replies are on."),
     attachments: Can::No("A run takes a note, as text."),
-    incoming: Can::No("A run's answer shows in Grok Bot."),
+    incoming: Can::No("A run's answer comes back only once replies are on, while one is awaited."),
     edit_name: Can::Yes,
     edit_instructions: Can::No(
         "A routine's instruction is changed by asking the bot, in Grok Bot.",
@@ -82,7 +87,7 @@ impl Provider for GrokBot {
             Ok(Account {
                 name: "Grok Bot routine".into(),
                 bots: vec![],
-                note: Some("Saved without a test: checking it would start a run. The first Run now checks it.".into()),
+                note: Some("Saved without a test: checking it would start a run. The first Run now checks it. Turn on Replies in its settings so its answers come back here.".into()),
                 models: vec![],
             })
         })
@@ -96,12 +101,15 @@ impl Provider for GrokBot {
             if note.is_empty() {
                 return Err(Error::Other("Write the note to run it with.".into()));
             }
-            start(&t, &credential, &bot, &note).await?;
+            let kind = if note == RUN_NOW { "run-now" } else { "note" };
+            let event = super::reply::event_id();
+            start(&t, &credential, &bot, &event, kind, &note).await?;
             let at = crate::store::now_ms();
             Ok(Sent {
                 conversation: RUNS.into(),
                 messages: vec![super::Message {
-                    id: format!("run-{at}"),
+                    // The event's id: a reply names it, and is taken only for a run Trek started.
+                    id: event,
                     conversation: RUNS.into(),
                     author: super::Author::You,
                     text: note,
@@ -139,23 +147,47 @@ impl Provider for GrokBot {
                     "Pausing a routine is in Grok Bot's app only.",
                 ));
             }
-            start(&t, &credential, &bot, "Run now, from Trek").await
+            let event = super::reply::event_id();
+            start(&t, &credential, &bot, &event, "run-now", RUN_NOW).await
+        })
+    }
+
+    /// The bot's answers on its reply relay, when replies are on (nothing is asked otherwise).
+    fn poll(&self, credential: Credential, _bot: Bot, cursor: Option<String>) -> Fut<Poll> {
+        let t = self.transport.clone();
+        Box::pin(async move {
+            let Some(route) = credential.reply else {
+                return Ok(Poll::default());
+            };
+            let read = super::reply::read(&t, &route, cursor.as_deref(), RUNS).await?;
+            Ok(Poll {
+                messages: read.messages,
+                cursor: read.cursor.or(cursor),
+                dropped: read.dropped,
+                ..Default::default()
+            })
         })
     }
 }
 
 /// The one conversation a routine has here: its runs.
-const RUNS: &str = "runs";
+pub const RUNS: &str = "runs";
 
-/// Start the routine's run, with `note` for the bot to read beside its instruction.
+/// The note Run now starts a run with.
+pub const RUN_NOW: &str = "Run now, from Trek";
+
+/// Start the routine's run as event `event`, with `note` for the bot to read beside its
+/// instruction, and where to answer when replies are on.
 async fn start(
     t: &Arc<dyn Transport>,
     credential: &Credential,
     bot: &Bot,
+    event: &str,
+    kind: &str,
     note: &str,
 ) -> super::Result<()> {
     let url = check_url(bot.endpoint.as_deref().unwrap_or_default())?;
-    let body = json!({"source": "Trek", "note": note});
+    let body = super::reply::event(event, kind, note, credential.reply.as_ref());
     let r = t
         .send(Request::post_json(url, &body).bearer(credential.secret.trim()))
         .await?;
@@ -199,6 +231,7 @@ mod tests {
         Credential {
             secret: "routine-key".into(),
             endpoint: Some(HOOK.into()),
+            reply: None,
         }
     }
 
@@ -211,6 +244,7 @@ mod tests {
         let bad = Credential {
             secret: "k".into(),
             endpoint: Some("http://x.example/hook".into()),
+            reply: None,
         };
         assert!(run(GrokBot::new(rec.arc()).validate(bad)).is_err());
     }
@@ -263,6 +297,67 @@ mod tests {
         let rec = Recorded::new();
         assert!(run(GrokBot::new(rec.arc()).send(cred(), bot(), Turn::default())).is_err());
         assert!(rec.requests().is_empty());
+    }
+
+    #[test]
+    fn each_run_is_an_event_with_its_own_id_and_no_reply_fields_until_replies_are_on() {
+        let rec = Recorded::new().on(Method::Post, "/hooks/routine/abc", 200, "");
+        let turn = |text: &str| Turn {
+            text: text.into(),
+            ..Default::default()
+        };
+        let a = run(GrokBot::new(rec.arc()).send(cred(), bot(), turn("test"))).unwrap();
+        let body = rec.last("/hooks/").unwrap().json().unwrap();
+        assert_eq!(body["schema"], super::super::reply::EVENT_SCHEMA);
+        assert_eq!(body["source"], "Trek");
+        assert_eq!(body["kind"], "note");
+        assert_eq!(body["event_id"], a.messages[0].id.as_str());
+        assert!(body.get("reply_url").is_none() && body.get("reply_token").is_none());
+        // Nothing about the bot, the user or this computer goes with it.
+        assert!(!body.to_string().contains("Scout") && !body.to_string().contains("routine-key"));
+        let b = run(GrokBot::new(rec.arc()).send(cred(), bot(), turn("again"))).unwrap();
+        assert_ne!(a.messages[0].id, b.messages[0].id);
+        // Replies on: where to answer and the token to sign with.
+        let route =
+            super::super::reply::Route::new("https://trek-replies.ada.workers.dev").unwrap();
+        let mut c = cred();
+        c.reply = Some(route.clone());
+        run(GrokBot::new(rec.arc()).control(c, bot(), super::super::Control::RunNow)).unwrap();
+        let body = rec.last("/hooks/").unwrap().json().unwrap();
+        assert_eq!(body["kind"], "run-now");
+        assert_eq!(body["note"], RUN_NOW);
+        assert_eq!(body["reply_url"], route.url.as_str());
+        assert_eq!(body["reply_token"], route.token.as_str());
+        assert_eq!(body["reply_schema"], super::super::reply::REPLY_SCHEMA);
+    }
+
+    #[test]
+    fn its_answers_are_read_from_the_relay_only_once_replies_are_on() {
+        use super::super::reply;
+        let rec = Recorded::new();
+        let p = run(GrokBot::new(rec.arc()).poll(cred(), bot(), None)).unwrap();
+        assert!(p.messages.is_empty());
+        assert!(rec.requests().is_empty());
+        let route = reply::Route::new("https://trek-replies.ada.workers.dev").unwrap();
+        let event = reply::event_id();
+        let body = serde_json::json!({
+            "schema": reply::REPLY_SCHEMA,
+            "event_id": event,
+            "text": "The brief is in your inbox.",
+            "signature": reply::sign(&route.token, &event, "The brief is in your inbox."),
+        });
+        let listing = serde_json::json!({
+            "schema": reply::RELAY_SCHEMA,
+            "messages": [{"id": "m1", "time": 1, "body": body.to_string()}],
+        });
+        let rec = Recorded::new().on(Method::Get, "?after=m0", 200, &listing.to_string());
+        let mut c = cred();
+        c.reply = Some(route);
+        let p = run(GrokBot::new(rec.arc()).poll(c, bot(), Some("m0".into()))).unwrap();
+        assert_eq!(p.messages.len(), 1);
+        assert_eq!(p.messages[0].conversation, RUNS);
+        assert_eq!(reply::event_of(&p.messages[0].id), Some(event.as_str()));
+        assert_eq!(p.cursor.as_deref(), Some("m1"));
     }
 
     #[test]

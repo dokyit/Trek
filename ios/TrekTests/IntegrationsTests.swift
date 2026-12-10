@@ -63,6 +63,12 @@ struct IntegrationsTests {
         #expect(c.servers.first?.state == .unknown)
     }
 
+    @Test func botAnswersAreOptionalPlainStrings() throws {
+        let json = #"{"type":"bots","bots":[{"id":"b","name":"Routine","platform":"grok-bot","state":"connected","words":"Ready","on":true,"answer":"**plain** <script>"}]}"#
+        guard case .bots(_, let list) = try ServerMessage.decode(Data(json.utf8)) else { Issue.record("not bots"); return }
+        #expect(list.bots.first?.answer == "**plain** <script>")
+    }
+
     @Test func requestsEncodeAsTheMacReadsThem() {
         let poll = ClientMessage.botCheck(platform: nil, secret: nil, endpoint: nil, checkId: "c1").json(id: "7")
         #expect(poll["type"] as? String == "bot_check")

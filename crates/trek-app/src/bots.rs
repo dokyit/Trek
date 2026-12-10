@@ -135,6 +135,8 @@ struct Fields {
     secret: Field,
     endpoint: Field,
     remote: Field,
+    /// A Grok Bot routine's reply relay.
+    relay: Field,
     message: Entity<TextareaState>,
     search: Entity<InputState>,
     group_name: Entity<InputState>,
@@ -181,6 +183,8 @@ pub struct BotsView {
     named_for: Option<String>,
     saving: bool,
     note: Option<(String, bool)>,
+    /// What went wrong turning a routine's replies on.
+    replies_error: Option<String>,
     /// The workspace's pick count last seen (`BotsState::picks`).
     picks: u64,
     /// The bot whose Remove was pressed once (the second press removes it).
@@ -234,6 +238,7 @@ impl BotsView {
             })),
             endpoint: line("https://…", window, cx),
             remote: line("Optional", window, cx),
+            relay: line(trek_core::bots::reply::RELAY_HINT, window, cx),
             message: cx.new(|cx| {
                 TextareaState::new(window, cx)
                     .auto_grow(1, 8)
@@ -285,6 +290,7 @@ impl BotsView {
             named_for: None,
             saving: false,
             note: None,
+            replies_error: None,
             picks: 0,
             confirm_remove: None,
             pal_hover: None,
@@ -307,6 +313,17 @@ impl BotsView {
     }
 
     fn pick(&mut self, id: String, cx: &mut Context<Self>) {
+        self.leave_for_another_bot();
+        self.workspace
+            .update(cx, |ws, cx| ws.select_bot(Some(id), cx));
+        cx.notify();
+    }
+
+    /// What belongs to the bot on screen goes when another is picked, from the list or from
+    /// elsewhere (an alert, the palette): Hire, Connect and a new group close, and so do its
+    /// settings sheet, a note being edited, a removal being confirmed and files attached.
+    /// Settings left open would show over the next bot's chat and cover its composer.
+    fn leave_for_another_bot(&mut self) {
         self.adding = None;
         self.hiring = None;
         self.grouping = None;
@@ -315,9 +332,6 @@ impl BotsView {
         self.confirm_remove = None;
         self.note = None;
         self.files.clear();
-        self.workspace
-            .update(cx, |ws, cx| ws.select_bot(Some(id), cx));
-        cx.notify();
     }
 
     fn start_hiring(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -453,7 +467,10 @@ impl BotsView {
             cx,
         );
         f.routine.set(&t.routine, window, cx);
+        f.relay
+            .set(bot.replies.as_deref().unwrap_or_default(), window, cx);
         self.note = None;
+        self.replies_error = None;
     }
 
     // ---------- actions ----------
@@ -1402,12 +1419,15 @@ impl BotsView {
                 Author::Bot => reply(bot, None, &m.text, None, compact, cx),
                 Author::Person(name) => person(name, &m.text, compact, cx),
             });
-            // A Grok Bot routine's run: started from here, answered there.
+            // A Grok Bot routine's run: started from here, answered there or, with replies on,
+            // here.
             if bot.platform == Platform::GrokBot && m.author == Author::You {
-                out.push(aside_right(
-                    format!("Run started {}. Its answer is in Grok Bot.", clock(m.at)),
-                    cx,
-                ));
+                let newest = messages
+                    .iter()
+                    .rev()
+                    .find(|o| o.author == Author::You)
+                    .is_some_and(|o| o.id == m.id);
+                out.push(aside_right(self.run_words(bot, m, newest, cx), cx));
             }
             if !m.attachments.is_empty() {
                 out.push(
@@ -1425,6 +1445,37 @@ impl BotsView {
             out.push(working_line(&[], cx));
         }
         out
+    }
+
+    /// What's said under a Grok Bot run: where its answer is, or that it's awaited.
+    fn run_words(
+        &self,
+        bot: &Bot,
+        run: &trek_core::bots::Message,
+        newest: bool,
+        cx: &App,
+    ) -> String {
+        let ws = self.workspace.read(cx);
+        let at = clock(run.at);
+        let is_event = trek_core::bots::reply::is_event_id(&run.id);
+        if ws.bot_answered(bot, &run.id) {
+            return format!("Run started {at}.");
+        }
+        if bot.replies.is_none() || !is_event || !bot.reply_events.contains(&run.id) {
+            return match (newest, bot.replies.is_none()) {
+                (true, true) => format!(
+                    "Run started {at}. Its answer is in Grok Bot: turn on Replies in settings to see answers here."
+                ),
+                _ => format!("Run started {at}. Its answer is in Grok Bot."),
+            };
+        }
+        if ws.bot_run_awaiting_reply(bot, &run.id, run.at) {
+            format!("Run started {at}. Its answer comes back here.")
+        } else {
+            format!(
+                "Run started {at}. No answer came back: check the routine has Trek's reply instructions (settings › Replies)."
+            )
+        }
     }
 
     /// A Trek bot's answer as markdown, made once per message: `key` names where it's drawn (a
@@ -1613,8 +1664,12 @@ impl BotsView {
                 "When someone writes to {}, it shows here, and you answer as the bot.",
                 bot.name
             ),
+            Platform::GrokBot if bot.replies.is_some() => format!(
+                "Send to run {}'s routine in Grok Bot. What you type goes with the run as a note, and its answer comes back here.",
+                bot.name
+            ),
             Platform::GrokBot => format!(
-                "Send to run {}'s routine in Grok Bot. What you type goes with the run as a note.",
+                "Send to run {}'s routine in Grok Bot. What you type goes with the run as a note. Turn on Replies in its settings to see its answers here.",
                 bot.name
             ),
             Platform::MausBot => format!(
@@ -1741,12 +1796,17 @@ impl BotsView {
                         ))
                     })
                     .child(
-                        div().px(px(4.)).text_size(px(text::BODY)).child(
-                            Textarea::new(&self.fields.message)
-                                .aria_label(ask_words(bot))
-                                .appearance(false)
-                                .text_size(px(text::BODY)),
-                        ),
+                        div()
+                            .id("bot-message-input")
+                            .test_support()
+                            .px(px(4.))
+                            .text_size(px(text::BODY))
+                            .child(
+                                Textarea::new(&self.fields.message)
+                                    .aria_label(ask_words(bot))
+                                    .appearance(false)
+                                    .text_size(px(text::BODY)),
+                            ),
                     )
                     .child(
                         h_flex()
@@ -2108,6 +2168,120 @@ impl BotsView {
 
     // ---------- drawing: settings ----------
 
+    /// A Grok Bot routine's Replies: where its answers come back through, and what to paste into
+    /// the routine so it sends them (docs/bot-replies.md).
+    fn replies_section(&self, bot: &Bot, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        use trek_core::bots::reply;
+        let theme = cx.theme().clone();
+        let mut out = vec![section("Replies", cx)];
+        let id = bot.id.clone();
+        match &bot.replies {
+            Some(relay) => out.push(
+                div()
+                    .id("bot-replies")
+                    .test_support()
+                    .child(control_row(
+                        "Answers come back here",
+                        format!(
+                            "Through {}. Each run carries where to answer and this bot's own reply token; Trek takes only answers signed with it, as plain text.",
+                            reply::host(relay)
+                        ),
+                        Button::new("bot-replies-off")
+                            .small()
+                            .outline()
+                            .label("Turn off")
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.workspace
+                                    .update(cx, |ws, cx| ws.bot_replies_off(&id, cx));
+                            }))
+                            .into_any_element(),
+                        cx,
+                    ))
+                    .into_any_element(),
+            ),
+            None => {
+                out.push(caption(
+                    "Grok Bot has no way for Trek to read a run's answer, so the bot sends it back to a relay of your own, which Trek reads. Trek runs no server of its own.",
+                    cx,
+                ));
+                out.push(field_row("Relay", self.fields.relay.view("Relay"), cx));
+                out.push(caption(
+                    "The relay is a small Cloudflare Worker in your own account (docs/bot-replies.md): its address goes here. It keeps answers for Trek to read, and can't fake one.",
+                    cx,
+                ));
+                out.push(
+                    h_flex()
+                        .gap(px(10.))
+                        .child(
+                            Button::new("bot-replies-on")
+                                .small()
+                                .primary()
+                                .label("Turn on replies")
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    let relay = this.fields.relay.value(cx);
+                                    let result = this
+                                        .workspace
+                                        .update(cx, |ws, cx| ws.bot_replies_on(&id, &relay, cx));
+                                    this.replies_error = result.err();
+                                    cx.notify();
+                                })),
+                        )
+                        .children(self.replies_error.clone().map(|e| {
+                            div()
+                                .id("bot-replies-error")
+                                .test_support()
+                                .text_size(px(text::LABEL))
+                                .text_color(crate::palette::failed(cx))
+                                .child(e)
+                        }))
+                        .into_any_element(),
+                );
+            }
+        }
+        let how = reply::instructions();
+        let copy = how.clone();
+        out.push(
+            h_flex()
+                .w_full()
+                .flex_none()
+                .gap(px(10.))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_size(px(text::LABEL))
+                        .text_color(theme.muted_foreground)
+                        .child("Paste this into the routine's instruction (in Grok Bot, ask it to edit the routine). It holds no secret: where to answer comes with each run."),
+                )
+                .child(
+                    Button::new("bot-replies-copy")
+                        .small()
+                        .outline()
+                        .label("Copy")
+                        .on_click(move |_, _, cx| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()))
+                        }),
+                )
+                .into_any_element(),
+        );
+        out.push(
+            div()
+                .id("bot-replies-instructions")
+                .test_support()
+                .flex_none()
+                .max_h(px(180.))
+                .overflow_y_scroll()
+                .p(px(10.))
+                .rounded(px(radius::CARD))
+                .bg(theme.foreground.opacity(0.04))
+                .text_size(to_rems(text::META))
+                .font_family(theme.mono_font_family.clone())
+                .child(how)
+                .into_any_element(),
+        );
+        out
+    }
+
     fn settings_sheet(&mut self, bot: &Bot, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let caps = bot.platform.capabilities();
@@ -2272,6 +2446,10 @@ impl BotsView {
             let chat_app = self.chat_app_section(bot, cx);
             body.extend(chat_app);
         }
+        if bot.platform == Platform::GrokBot {
+            let replies = self.replies_section(bot, cx);
+            body.extend(replies);
+        }
         // Controls.
         if trek {
             let memory = self.memory_section(bot, cx);
@@ -2300,7 +2478,9 @@ impl BotsView {
         if caps.run_now.yes() {
             body.push(control_row(
                 "Run now",
-                if bot.platform == Platform::GrokBot {
+                if bot.platform == Platform::GrokBot && bot.replies.is_some() {
+                    "Starts the routine in Grok Bot. Its answer comes back to the chat."
+                } else if bot.platform == Platform::GrokBot {
                     "Starts the routine in Grok Bot. Its answer shows there."
                 } else {
                     "Does what it does on its schedule, now."
@@ -3302,13 +3482,12 @@ impl BotsView {
 impl Render for BotsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.workspace.update(cx, |ws, cx| ws.bots_ensure(cx));
-        // A bot picked from elsewhere (an alert, the palette) leaves Hire and Connect.
+        // A bot picked from elsewhere (an alert, the palette) leaves what the last one had open,
+        // as a pick from the list does.
         let picks = self.workspace.read(cx).bots.picks;
         if picks != self.picks {
             self.picks = picks;
-            self.adding = None;
-            self.hiring = None;
-            self.grouping = None;
+            self.leave_for_another_bot();
         }
         let bot = self.selected(cx);
         if let Some(b) = &bot

@@ -283,6 +283,7 @@ mod tests {
         Credential {
             secret: token.into(),
             endpoint: Some("http://127.0.0.1:18789/v1/".into()),
+            reply: None,
         }
     }
 
@@ -329,6 +330,7 @@ mod tests {
         let c = Credential {
             secret: String::new(),
             endpoint: Some("https://example.com".into()),
+            reply: None,
         };
         assert!(
             run(Custom::new(rec.arc()).validate(c))

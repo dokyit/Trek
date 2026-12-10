@@ -583,6 +583,7 @@ mod tests {
         Credential {
             secret: fake::telegram_token(),
             endpoint: None,
+            reply: None,
         }
     }
 
