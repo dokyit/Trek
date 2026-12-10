@@ -132,7 +132,7 @@ pub(crate) fn status(
         KeyState::Saved { key_id, .. } if !on => (
             Tone::Quiet,
             "Off".into(),
-            Some(format!("Key {key_id} in the Keychain")),
+            Some(format!("Key {key_id} in the Keychain")), // words: ok (the row is Mac only)
         ),
         KeyState::Saved { key_id, .. } => (
             Tone::Good,
@@ -243,7 +243,7 @@ impl SettingsView {
         self.asc.error = None;
         let saved = trek_core::runtime().spawn_blocking(move || {
             let credentials = make()?;
-            asc::save(&credentials).map_err(|e| format!("The Keychain didn't take it: {e}"))?;
+            asc::save(&credentials).map_err(|e| format!("The Keychain didn't take it: {e}"))?; // words: ok (the row is Mac only)
             Ok::<_, String>(())
         });
         cx.spawn_in(window, async move |this, cx| {
@@ -259,7 +259,7 @@ impl SettingsView {
                         });
                         crate::toast::push(
                             window,
-                            "App Store Connect key saved in the Keychain.",
+                            "App Store Connect key saved in the Keychain.", // words: ok (the row is Mac only)
                             cx,
                         );
                     }
@@ -290,7 +290,7 @@ impl SettingsView {
             let _ = this.update(cx, |this, cx| {
                 this.asc.busy = false;
                 if let Ok(Err(e)) = removed {
-                    this.asc.error = Some(format!("The Keychain didn't let go of it: {e}"));
+                    this.asc.error = Some(format!("The Keychain didn't let go of it: {e}")); // words: ok (the row is Mac only)
                 }
                 this.asc.probe.invalidate();
                 cx.notify();
@@ -590,7 +590,7 @@ impl AscSheet {
                 2,
                 true,
                 "API key",
-                format!("Key {key_id}, issuer {issuer}, in Trek's Keychain. Agents never see it."),
+                format!("Key {key_id}, issuer {issuer}, in Trek's Keychain. Agents never see it."), // words: ok (the row is Mac only)
                 Some(
                     Button::new("asc-remove-key")
                         .small()
@@ -674,9 +674,9 @@ impl AscSheet {
                     && !typed_issuer.is_empty()
                     && !self.key_id.read(cx).value().trim().is_empty();
                 let detail = if found.is_empty() {
-                    "Make one in App Store Connect › Users and Access › Integrations (App Manager is enough), then choose its .p8 file. Trek keeps it in the Keychain; agents never see it."
+                    "Make one in App Store Connect › Users and Access › Integrations (App Manager is enough), then choose its .p8 file. Trek keeps it in the Keychain; agents never see it." // words: ok (the row is Mac only)
                 } else {
-                    "Trek found a key on this Mac. Use it, or choose another. Trek copies it into the Keychain; agents never see it."
+                    "Trek found a key on this Mac. Use it, or choose another. Trek copies it into the Keychain; agents never see it." // words: ok (the row is Mac only)
                 };
                 v_flex()
                     .gap_2()
