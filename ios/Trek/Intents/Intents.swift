@@ -19,7 +19,7 @@ struct WhatNeedsMeIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<[ThreadEntity]> & ProvidesDialog {
-        let found = try await Voice.current().whatNeedsMe()
+        let found = try await Voice.plus().whatNeedsMe()
         return .result(value: found.threads.map(ThreadEntity.init), dialog: "\(found.words)")
     }
 }
@@ -40,7 +40,7 @@ struct AgentDoneIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<ThreadEntity> & ProvidesDialog {
-        let found = try await Voice.current().status(of: thread?.id)
+        let found = try await Voice.plus().status(of: thread?.id)
         return .result(value: ThreadEntity(found.thread), dialog: "\(found.words)")
     }
 }
@@ -61,7 +61,7 @@ struct AllowRequestIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let voice = try Voice.current()
+        let voice = try await Voice.plus()
         let t = try await RequestPick.pick(thread, voice: voice, verb: "allow") { options in
             try await $thread.requestDisambiguation(among: options, dialog: "Which one should be allowed?")
         }
@@ -94,7 +94,7 @@ struct DenyRequestIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let voice = try Voice.current()
+        let voice = try await Voice.plus()
         let t = try await RequestPick.pick(thread, voice: voice, verb: "deny") { options in
             try await $thread.requestDisambiguation(among: options, dialog: "Which one should be denied?")
         }
@@ -146,7 +146,7 @@ struct StartThreadIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let voice = try Voice.current()
+        let voice = try await Voice.plus()
         var place = project
         // Picked here rather than by the system, so "nowhere yet" is said, not a silent stop.
         if place == nil {

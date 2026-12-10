@@ -83,7 +83,19 @@ struct NewThreadSheet: View {
         ModelNaming.current(modelID, agent: agent)?.label ?? agent?.name ?? "Agent"
     }
 
+    /// Starting a thread from the phone is Trek Plus: without it, the paywall stands where the
+    /// composer would (every way in, `/new` and Study included, comes here).
     var body: some View {
+        if model.allows(.newThreads) {
+            composer
+        } else {
+            PaywallView(feature: .newThreads)
+                // `/new`'s prompt is kept as the composer would keep it, for when Plus is there.
+                .onAppear { if !text.isEmpty { model.drafts.set(DraftBook.newThread, text) } }
+        }
+    }
+
+    private var composer: some View {
         NavigationStack {
             VStack(spacing: 0) {
                 Spacer()

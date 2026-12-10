@@ -116,13 +116,14 @@ fn is_trek_channel(name: &str) -> bool {
 /// (`mcp__trek-computer__click`) and Trek hands some of them a session's channel, so a server of
 /// the user's (pasted, or written into the settings by an agent) can't take one: it's left out of
 /// every session.
-pub const RESERVED_SERVERS: [&str; 6] = [
+pub const RESERVED_SERVERS: [&str; 7] = [
     super::orchestrate::COMPUTER_SERVER,
     "trek-simulator",
     "trek-video",
     trek_ipc::browser::SERVER,
     trek_ipc::phone::SERVER,
     trek_core::orchestrate::SERVER,
+    trek_core::app_store_connect::SERVER,
 ];
 
 /// Whether `name` is one of Trek's own servers' (in any case, with space around it or not).
@@ -208,7 +209,7 @@ impl Workspace {
     /// An agent's request to a remote server of the user's (`trek_ipc::remote`): Trek asks the
     /// server itself, off the main thread, with the user's sign-in and without the tools they
     /// switched off.
-    pub(super) fn remote_call(&mut self, call: Call, _cx: &mut Context<Self>) {
+    pub(super) fn remote_call(&mut self, call: Call, cx: &mut Context<Self>) {
         let reply = call.reply.clone();
         let fail = {
             let reply = reply.clone();
@@ -217,6 +218,10 @@ impl Workspace {
             }
         };
         let name = call.params["server"].as_str().unwrap_or_default();
+        // App Store Connect, which Trek runs itself.
+        if name == trek_core::app_store_connect::SERVER {
+            return self.app_store_connect_call(call, cx);
+        }
         let Some(config) = self.user_server(name).filter(|s| s.is_http()).cloned() else {
             return fail(format!(
                 "{name} isn't one of Trek's servers any more, or is switched off (Settings › Connections)."

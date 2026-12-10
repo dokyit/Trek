@@ -159,6 +159,18 @@ final class AppModel {
     @ObservationIgnored let activities = TurnActivities()
     /// Notes from a Mac through iCloud (CloudPush): what Settings shows of it.
     let cloudPush = CloudPush()
+    /// Trek Plus: the products and what this Apple Account has (AppModel+Plus.swift).
+    let plus: PlusStore
+    /// The paywall, over whatever's showing. `paywallPresenters`: the views that can show it, the
+    /// topmost last (as `sharingPresenters`).
+    var paywall: PaywallAsk?
+    var paywallPresenters: [UUID] = []
+    /// Bumped when the saved pairings change without a link changing (one waiting for Plus
+    /// forgotten or put first): what lists them reads it, so it's drawn again.
+    var pairingsVersion = 0
+    /// Note edits that were waiting to be saved on a computer paused for Plus, by host id: its
+    /// next link takes them and saves them once it connects (AppModel+Plus.swift).
+    @ObservationIgnored var pausedNotes: [String: [String: String]] = [:]
 
     /// What was typed and not sent, by thread, kept across launches (AppModel+Drafts.swift).
     @ObservationIgnored let drafts: DraftStore
@@ -181,10 +193,12 @@ final class AppModel {
     @ObservationIgnored var after: (_ delay: TimeInterval, _ work: @escaping @MainActor () -> Void) -> Void = { Timeline().after($0, $1) }
 
     /// `drafts`: where unsent text is kept (tests keep theirs apart, or in memory).
-    init(drafts: DraftStore = DraftStore()) {
+    init(drafts: DraftStore = DraftStore(), plus: PlusStore? = nil) {
         self.drafts = drafts
+        self.plus = plus ?? PlusStore()
         followUpMode = SendMode(rawValue: UserDefaults.standard.string(forKey: "followUpMode") ?? "") ?? .steer
         selectedHostId = UserDefaults.standard.string(forKey: "selectedHost")
+        self.plus.changed = { [weak self] _ in self?.applyPlus() }
     }
 
     // MARK: Links and qualified ids
@@ -276,7 +290,8 @@ final class AppModel {
         } else if UserDefaults.standard.bool(forKey: "demoMode") {
             startDemo()
         } else {
-            for paired in PairedMac.all() { startLive(paired) }
+            // Past free Trek's one computer without Plus, the others wait (AppModel+Plus.swift).
+            for paired in computerSplit.connected { startLive(paired) }
             attachPhone()
         }
         booted = true
@@ -302,7 +317,7 @@ final class AppModel {
     func endDemo() {
         UserDefaults.standard.set(false, forKey: "demoMode")
         leaveAll()
-        for paired in PairedMac.all() { startLive(paired) }
+        for paired in computerSplit.connected { startLive(paired) }
         attachPhone()
     }
 
@@ -320,7 +335,10 @@ final class AppModel {
                                 auth: .hello(deviceId: Device.id, token: paired.token),
                                 transport: paired.transport, hostId: paired.hostId, hostName: paired.hostName)
         Self.keepAddresses(of: client, hostId: paired.hostId)
-        attach(HostLink(paired: paired, backend: client))
+        let link = HostLink(paired: paired, backend: client)
+        // Saves of notes left while it was paused for Plus go once it connects (`reloadAsked`).
+        if let kept = pausedNotes.removeValue(forKey: paired.hostId) { link.notesToSave.merge(kept) { now, _ in now } }
+        attach(link)
         mode = .live
     }
 
@@ -343,6 +361,11 @@ final class AppModel {
     /// confirms it in the sheet: a link alone must never pair the phone.
     func offer(_ link: PairingLink) {
         pairingError = nil
+        // A second computer is Trek Plus: the paywall says so before anything is asked of the Mac.
+        guard mayPair(hostId: link.hostId) else {
+            askForPlus(.moreComputers)
+            return
+        }
         pendingLink = link
     }
 
@@ -354,7 +377,15 @@ final class AppModel {
     func pair(address: String, alternates: [String] = [], code: String, transport: Transport, hostId: String? = nil) {
         pendingLink = nil
         pairingClient?.stop()
+        // Kept first, refused or not: with Plus, Try again is this computer, not the one before.
         lastPairing = PairingAttempt(address: address, alternates: alternates, code: code, transport: transport, hostId: hostId)
+        guard mayPair(hostId: hostId) else {
+            // The attempt it stopped is over too: nothing is left pairing.
+            pairingClient = nil
+            pairing = false
+            pairingError = Self.pairingNeedsPlus
+            return
+        }
         pairing = true
         pairingError = nil
         let client = TrekClient(address: address, routes: [address] + alternates,
@@ -364,6 +395,13 @@ final class AppModel {
             guard let self, let client else { return }
             self.pairing = false
             self.pairingClient = nil
+            // Typed by hand, the machine was only known now: a second one without Plus isn't kept.
+            guard self.mayPair(hostId: host.id) else {
+                client.stop()
+                self.pairingError = Self.pairingNeedsPlus
+                if self.links.isEmpty { self.mode = .unpaired }
+                return
+            }
             self.pairingError = nil
             self.pairingAgain = nil
             // Re-pairing a host this phone already knows swaps its record; the link is made fresh.
@@ -387,6 +425,9 @@ final class AppModel {
             self.attachPhone()
             self.mode = .live
             self.show("Paired with \(host.name)")
+            // A saved pairing may be paused after Plus ended. Re-pairing refreshes its
+            // credentials, but must still respect the one-connected-computer allowance.
+            self.applyPlus()
         }
         client.onState = { [weak self, weak client] state in
             guard let self, let client else { return }
@@ -483,6 +524,8 @@ final class AppModel {
             UserDefaults.standard.set(false, forKey: "demoMode")
             attachPhone()
         }
+        // A computer that waited for Plus takes the place this one left.
+        applyPlus()
     }
 
     /// Every link down and forgotten (demo included): the state every one of them kept goes too.
@@ -503,9 +546,13 @@ final class AppModel {
 
     /// Close a link and take back out what it put in shared state (its threads, unlisted rows,
     /// stores) — other hosts' rows stay.
-    private func detach(_ link: HostLink) {
+    func detach(_ link: HostLink) {
         link.backend.stop()
         links.removeAll { $0 === link }
+        // What waited on its answers settles first, while the composers and `sending` it settles
+        // into are still here: a message that went comes back to its draft with what was typed
+        // after it, rather than the draft kept from before.
+        link.failPending()
         threads = threads.filter { !link.owns($0.id) }
         projects = projects.filter { !link.owns($0.id) }
         unlisted = unlisted.filter { !link.owns($0.key) }
@@ -523,7 +570,6 @@ final class AppModel {
         gitBranches = gitBranches.filter { !$0.key.owned(by: link) }
         gitBusy = gitBusy.filter { !$0.owned(by: link) }
         gitUnavailable = gitUnavailable.filter { !$0.key.owned(by: link) }
-        link.failPending()
     }
 
     private func attach(_ link: HostLink) {
@@ -1214,6 +1260,12 @@ final class AppModel {
                    effort: String? = nil, access: Access? = nil, plan: Bool = false, images: [ImageUpload] = [],
                    files: [String] = [], study: StudyKind? = nil, failed: ((ErrorCode) -> Void)? = nil,
                    opened: @escaping (String) -> Void) {
+        // The sheet shows the paywall instead; this stops any other way in (AppModel+Plus.swift).
+        guard allows(.newThreads) else {
+            // What sent it stops waiting (its Send comes back) as for any refusal.
+            failed?(.notSent)
+            return askForPlus(.newThreads)
+        }
         let message = ClientMessage.newThread(projectId: project, agent: agent, model: model, text: text, worktree: worktree,
                                               effort: effort, access: access, plan: plan, images: images, files: files,
                                               study: study?.rawValue)

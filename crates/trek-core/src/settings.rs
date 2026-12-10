@@ -475,6 +475,13 @@ pub struct Tools {
     /// Give agents Paper's own MCP server in its desktop app (`paper::URL`), as `paper`, while
     /// Paper is open and its server says it's Paper's (`paper::found`).
     pub paper: bool,
+    /// Give agents App Store Connect (`app_store_connect`): asc-mcp, which Trek runs with the
+    /// API key from the Keychain. Off until the user sets it up.
+    pub app_store_connect: bool,
+    /// The parts of App Store Connect agents get (`app_store_connect::Area::key`); never chosen,
+    /// the defaults.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app_store_connect_areas: Option<Vec<String>>,
 }
 
 impl Default for Tools {
@@ -496,6 +503,8 @@ impl Default for Tools {
             oauth_clients: vec![],
             figma_desktop: false,
             paper: true,
+            app_store_connect: false,
+            app_store_connect_areas: None,
         }
     }
 }

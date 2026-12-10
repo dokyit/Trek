@@ -32,22 +32,25 @@ struct AppearanceSection: View {
     private var store: LookStore { LookStore.shared }
     /// The Mac's name, as the phone knows it.
     private var macName: String { model.selected?.name ?? "your Mac" }
+    /// Trek Plus's themes, icons and art may be picked. Without, they show a lock and open the paywall.
+    private var picks: Bool { model.allows(.themes) }
 
     var body: some View {
         Section {
             LookRow(look: store.mac?.look ?? .trek, title: "Match your Mac", detail: macDetail,
-                    selected: trekTheme == AppearanceKey.matchMac, mac: true) {
+                    selected: trekTheme == AppearanceKey.matchMac || !picks, mac: true) {
                 pickTheme(AppearanceKey.matchMac, mode: nil)
             }
             ForEach(Look.builtIn) { look in
-                LookRow(look: look, title: look.name, detail: look.description, selected: trekTheme == look.id) {
+                LookRow(look: look, title: look.name, detail: look.description, selected: picks && trekTheme == look.id, locked: !picks) {
+                    guard picks else { return model.askForPlus(.themes) }
                     pickTheme(look.id, mode: look.mode)
                 }
             }
         } header: {
             Text("Theme")
         } footer: {
-            Text("The Mac's themes, drawn here: colours, fonts, corners and density. Match your Mac follows the one it has on, its own and its agents' themes too.")
+            Text("The Mac's themes, drawn here: colours, fonts, corners and density. Match your Mac follows the one it has on, its own and its agents' themes too." + (picks ? "" : " Trek's own themes come with Trek Plus."))
                 .font(.ui(.footnote))
         }
 
@@ -68,16 +71,22 @@ struct AppearanceSection: View {
         Section {
             HStack(spacing: 0) {
                 ForEach(AppIconChoice.allCases) { choice in
-                    IconCard(choice: choice, selected: icon == choice) { pick(choice) }
-                        .frame(maxWidth: .infinity)
+                    let locked = !picks && choice != .night
+                    IconCard(choice: choice, selected: icon == choice, locked: locked) {
+                        guard !locked else { return model.askForPlus(.themes) }
+                        pick(choice)
+                    }
+                    .frame(maxWidth: .infinity)
                 }
             }
             .padding(.vertical, 6)
             .listRowInsets(EdgeInsets(top: 8, leading: 14, bottom: 8, trailing: 14))
+            // Plus ended while this is open: the app puts its own icon back (TrekApp), so this says so.
+            .onChange(of: picks) { _, now in if !now { icon = AppIconChoice.of(nil) } }
         } header: {
             Text("App icon")
         } footer: {
-            Text("Shown on the Home Screen. Night is Trek's own; Lavender and Glass are the Mac's alternatives.")
+            Text("Shown on the Home Screen. Night is Trek's own; Lavender and Glass are the Mac's alternatives" + (picks ? "." : ", with Trek Plus."))
                 .font(.ui(.footnote))
         }
 
@@ -106,7 +115,7 @@ struct AppearanceSection: View {
             Text("Text size")
         }
 
-        BackgroundSection(macName: macName)
+        BackgroundSection(macName: macName, picks: picks) { model.askForPlus(.themes) }
 
         Section {
             Toggle(isOn: $calm) {
@@ -154,8 +163,9 @@ struct AppearanceSection: View {
 
     /// iOS confirms the change itself, with an alert of its own.
     private func pick(_ choice: AppIconChoice) {
-        guard choice != icon, UIApplication.shared.supportsAlternateIcons else { return }
-        let before = icon
+        // Against the icon iOS has, not the one last picked here: a lapse of Plus may have changed it.
+        let before = AppIconChoice.of(UIApplication.shared.alternateIconName)
+        guard choice != before, UIApplication.shared.supportsAlternateIcons else { return }
         withAnimation(.snappy(duration: 0.2)) { icon = choice }
         UIApplication.shared.setAlternateIconName(choice.iconName) { error in
             guard let error else { return }
@@ -175,6 +185,8 @@ private struct LookRow: View {
     var detail: String
     var selected: Bool
     var mac = false
+    /// Trek Plus's: a lock where the tick would be.
+    var locked = false
     var action: () -> Void
 
     var body: some View {
@@ -192,16 +204,16 @@ private struct LookRow: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
-                Image(systemName: "checkmark")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Trek.foreground)
-                    .opacity(selected ? 1 : 0)
+                Image(systemName: locked ? "lock.fill" : "checkmark")
+                    .font(.system(size: locked ? 13 : 15, weight: .semibold))
+                    .foregroundStyle(locked ? Trek.muted : Trek.foreground)
+                    .opacity(selected || locked ? 1 : 0)
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(title). \(detail)")
+        .accessibilityLabel("\(title). \(detail)\(locked ? ". Trek Plus" : "")")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
@@ -258,16 +270,20 @@ private struct LookMini: View {
 /// phone's own Classic art where it shows; Dim for the phone's own.
 private struct BackgroundSection: View {
     var macName: String
+    /// Pieces may be picked (Trek Plus); without, they show a lock and `locked` opens the paywall.
+    var picks = true
+    var locked: () -> Void = {}
     @AppStorage(AppearanceKey.background) private var art = LookStore.artSetting(.standard)
     @AppStorage(AppearanceKey.placement) private var placement = ArtPlacement.newThread.rawValue
     @AppStorage(AppearanceKey.dim) private var dim = 0.35
 
     private var store: LookStore { LookStore.shared }
-    private var own: ArtPiece? { ArtPiece.named(art) }
+    /// The piece picked, while it's shown (without Plus, Match your Mac's art is).
+    private var own: ArtPiece? { picks ? ArtPiece.named(art) : nil }
 
     var body: some View {
         Section {
-            ArtRow(title: "Match your Mac", detail: macDetail, selected: art == AppearanceKey.matchMac) {
+            ArtRow(title: "Match your Mac", detail: macDetail, selected: art == AppearanceKey.matchMac || (!picks && art != "none")) {
                 choose(AppearanceKey.matchMac)
             }
             ArtRow(title: "None", detail: "The plain ground", selected: art == "none") { choose("none") }
@@ -283,7 +299,10 @@ private struct BackgroundSection: View {
                 ScrollView(.horizontal) {
                     HStack(spacing: 10) {
                         ForEach(ArtPiece.all.filter { $0.collection == collection }) { piece in
-                            PieceTile(piece: piece, selected: own == piece) { choose(piece.spec) }
+                            PieceTile(piece: piece, selected: own == piece, locked: !picks) {
+                                guard picks else { return locked() }
+                                choose(piece.spec)
+                            }
                         }
                     }
                     .padding(.horizontal, 14)
@@ -379,6 +398,7 @@ private struct ArtRow: View {
 private struct PieceTile: View {
     var piece: ArtPiece
     var selected: Bool
+    var locked = false
     var action: () -> Void
 
     var body: some View {
@@ -393,6 +413,7 @@ private struct PieceTile: View {
                     .padding(3)
                     .overlay(RoundedRectangle(cornerRadius: Trek.corner(11), style: .continuous)
                         .strokeBorder(selected ? Trek.foreground : .clear, lineWidth: 2))
+                    .overlay(alignment: .topTrailing) { if locked { PlusLockBadge().padding(6) } }
                 Text(piece.name)
                     .font(.ui(.caption).weight(selected ? .semibold : .medium))
                     .foregroundStyle(selected ? Trek.foreground : Trek.muted)
@@ -402,7 +423,7 @@ private struct PieceTile: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(piece.name)
+        .accessibilityLabel(piece.name + (locked ? ". Trek Plus" : ""))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
@@ -411,6 +432,7 @@ private struct PieceTile: View {
 private struct IconCard: View {
     var choice: AppIconChoice
     var selected: Bool
+    var locked = false
     var action: () -> Void
 
     var body: some View {
@@ -424,6 +446,7 @@ private struct IconCard: View {
                     .padding(4)
                     .overlay(RoundedRectangle(cornerRadius: 17, style: .continuous)
                         .strokeBorder(selected ? Trek.foreground : .clear, lineWidth: 2))
+                    .overlay(alignment: .topTrailing) { if locked { PlusLockBadge() } }
                 Text(choice.label)
                     .font(.ui(.footnote).weight(selected ? .semibold : .medium))
                     .foregroundStyle(selected ? Trek.foreground : Trek.muted)
@@ -431,7 +454,7 @@ private struct IconCard: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(choice.label) icon")
+        .accessibilityLabel("\(choice.label) icon" + (locked ? ". Trek Plus" : ""))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
@@ -542,5 +565,17 @@ private struct TextSample: View {
         }
         .padding(.vertical, 4)
         .environment(\.projectHue, 24)
+    }
+}
+
+/// On something Trek Plus gives, for a user without it: a small lock in a disc.
+struct PlusLockBadge: View {
+    var body: some View {
+        Image(systemName: "lock.fill")
+            .font(.system(size: 10, weight: .bold))
+            .foregroundStyle(Trek.foreground)
+            .frame(width: 20, height: 20)
+            .background(.regularMaterial, in: Circle())
+            .accessibilityHidden(true)
     }
 }

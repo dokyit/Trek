@@ -28,6 +28,8 @@ pub struct McpTool {
     pub schema: Value,
     /// The server says calling it changes nothing.
     pub read_only: bool,
+    /// The tool as the server described it, whole (`tools_json`).
+    pub raw: Value,
 }
 
 /// An image a tool returned: its type and base64 data.
@@ -251,6 +253,7 @@ impl Conn {
                     description: tool["description"].as_str().unwrap_or_default().to_string(),
                     schema: tool["inputSchema"].clone(),
                     read_only: tool["annotations"]["readOnlyHint"].as_bool() == Some(true),
+                    raw: tool.clone(),
                 });
             }
             cursor = page["nextCursor"]
@@ -490,6 +493,77 @@ impl McpHub {
                 ),
                 false,
             ),
+        }
+    }
+
+    /// `server`'s tools as it describes them, whole: for Trek to hand on to an agent as they are
+    /// (a server Trek runs for it, `trek_core::app_store_connect`).
+    pub async fn tools_json(&self, server: &str) -> Result<Vec<Value>, String> {
+        let entry = self
+            .entry(server)
+            .ok_or_else(|| format!("There's no server called {server}."))?;
+        Ok(self
+            .tools_of(entry)
+            .await?
+            .into_iter()
+            .map(|t| t.raw)
+            .collect())
+    }
+
+    /// Run a tool and give back the server's answer as it is (its content, structured content,
+    /// `isError`), or why there was none.
+    pub async fn call_json(
+        &self,
+        server: &str,
+        tool: &str,
+        arguments: Value,
+    ) -> Result<Value, String> {
+        let entry = self
+            .entry(server)
+            .ok_or_else(|| format!("There's no server called {server}."))?;
+        let limit = entry
+            .config
+            .tool_timeout_secs
+            .map_or(CALL_LIMIT, Duration::from_secs);
+        let mut conn = entry.conn.lock().await;
+        if conn.is_none() {
+            match tokio::time::timeout(START_LIMIT, Conn::start(&entry.config)).await {
+                Ok(Ok(started)) => *conn = Some(started),
+                Ok(Err(e)) => return Err(format!("{server} isn't available. {e}")),
+                Err(_) => {
+                    return Err(format!(
+                        "{server} didn't start within {} seconds.",
+                        START_LIMIT.as_secs()
+                    ));
+                }
+            }
+        }
+        let params = json!({ "name": tool, "arguments": arguments });
+        let answer = tokio::time::timeout(
+            limit,
+            conn.as_mut()
+                .expect("just started")
+                .rpc("tools/call", params),
+        )
+        .await;
+        match answer {
+            Ok(Ok(result)) => {
+                if conn.as_mut().is_some_and(Conn::take_tools_changed) {
+                    *entry.tools.lock().await = None;
+                }
+                Ok(result)
+            }
+            Ok(Err(e)) => {
+                if e == "The server stopped." || e.starts_with("The server stopped:") {
+                    *conn = None;
+                }
+                Err(e)
+            }
+            // Its late answer has an older id, which the next call passes over.
+            Err(_) => Err(format!(
+                "{tool} didn't finish within {} seconds.",
+                limit.as_secs()
+            )),
         }
     }
 

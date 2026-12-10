@@ -222,6 +222,30 @@ struct ComposerDraftTests {
         #expect(toast.contains("Check that it went through"))
     }
 
+    @Test func aMessageOutWhenItsMachineIsClosedComesBackWithWhatWasTypedAfter() throws {
+        // As when Trek Plus ends and this machine is paused: its link closes with a send unanswered.
+        let backend = RecordingBackend()
+        let (model, link) = setUp(backend)
+        let tid = link.qualified("t1")
+        model.subscribe(tid)
+        model.composer(tid).draft = "Run the tests again"
+        let held = model.takeComposed(tid)
+        model.send("Run the tests again", to: tid, mode: nil, held: held)
+        model.composer(tid).draft = "and the linter"
+        model.pause(link)
+        #expect(model.links.isEmpty)
+        #expect(model.drafts.text(tid) == "Run the tests again\nand the linter", "kept for when it connects again")
+    }
+
+    @Test func noteSavesWaitingOnAPausedMachineAreKeptForItsNextLink() {
+        let (model, link) = setUp(RecordingBackend())
+        link.notesToSave["n1"] = "Edited offline"
+        model.pause(link)
+        #expect(model.pausedNotes[link.id] == ["n1": "Edited offline"])
+        model.forgetPaused(link.id)
+        #expect(model.pausedNotes[link.id] == nil, "forgetting the machine forgets them")
+    }
+
     @Test func theToastsWords() {
         #expect(SendFailure.toast(reason: "Codex isn't signed in.", code: .hostError, away: false) == "Codex isn't signed in.")
         #expect(SendFailure.toast(reason: "Codex isn't signed in.", code: .hostError, away: true)

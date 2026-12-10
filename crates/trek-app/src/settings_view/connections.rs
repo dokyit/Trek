@@ -560,7 +560,7 @@ impl SettingsView {
 
     /// One numbered step of a connect sheet: a check once it's done, its words, and what to
     /// press to do it.
-    fn step(
+    pub(super) fn step(
         n: usize,
         done: bool,
         title: &'static str,
@@ -999,6 +999,10 @@ impl SettingsView {
         let on = self.workspace.read(cx).settings.tools.paper;
         let mut apps = vec![self.paper_row(on, cx)];
         apps.extend(self.figma_rows(cx));
+        // asc-mcp is a Swift program for the Mac.
+        if cfg!(target_os = "macos") {
+            apps.push(self.app_store_connect_row(cx));
+        }
         let mut out = vec![
             Self::first_heading("Apps", cx),
             ui::group(apps, cx),

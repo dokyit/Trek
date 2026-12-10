@@ -22,6 +22,10 @@ struct TrekApp: App {
         }
         UNUserNotificationCenter.current().delegate = Self.taps
         TrekAppDelegate.cloudPush = model.cloudPush
+        // Trek Plus: purchases, renewals and refunds are heard from launch on (StoreKit asks it).
+        // Not while unit tests run in the app: theirs is a StoreKit test session, which the app's
+        // own StoreKit connection, made first, would stand in front of.
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil { model.plus.start() }
     }
 
     /// Notes from a Mac through iCloud: asked for once a Mac is paired (it's what sends them).
@@ -57,6 +61,11 @@ struct TrekApp: App {
                     await setUpCloudPush()
                     // Screenshots: show the confirmation for a link, as if it had been opened.
                     if let s = Launch.link, let link = PairingLink(s) { model.offer(link) }
+                    // Screenshots of the paywall: `-TrekSheet plus`, or `plus:newThreads` for what asked.
+                    if let sheet = Launch.sheet, sheet == "plus" || sheet.hasPrefix("plus:") {
+                        try? await Task.sleep(for: .seconds(0.6))
+                        model.askForPlus(PlusFeature(rawValue: String(sheet.dropFirst(5))))
+                    }
                     // Screenshots of the question asked before the first message goes to an agent
                     // (`-TrekSheet sharing`, with `-TrekOpen <thread>` for that thread's agent):
                     // the demo never asks by itself, since nothing it's sent leaves the phone.
@@ -298,6 +307,9 @@ struct RootView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 model.foregrounded()
+                if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+                    Task { await model.plus.refresh() }
+                }
                 // An icon picked in an earlier version that this one no longer ships.
                 AppIconChoice.dropRetired()
             }
@@ -313,6 +325,15 @@ struct RootView: View {
         .font(.ui(.body))
         .sheet(item: $model.pendingLink) { link in
             PairingConfirmSheet(link: link)
+        }
+        // Trek Plus, when something asks for it (AppModel+Plus.swift). Sheets that can ask have their own.
+        .showsPaywall()
+        // Plus has ended (StoreKit said so this launch, not just the last answer kept): an icon of
+        // Plus's goes back to the app's own. iOS says so with an alert of its own, once.
+        // `initial`: already so when this first appears (StoreKit answered before the window came).
+        .onChange(of: model.plus.resolved && !model.allows(.themes), initial: true) { _, lapsed in
+            let app = UIApplication.shared
+            if lapsed, app.supportsAlternateIcons, app.alternateIconName != nil { app.setAlternateIconName(nil) }
         }
         // Before the first message goes to an agent (Sharing.swift). Sheets that send have their
         // own, since this one can't come up over them.
@@ -330,7 +351,7 @@ struct RootView: View {
         // A theme that holds still is Trek's Reduce motion; a compact one has compact rows.
         .environment(\.trekCalm, calm || look.look.motion == .still)
         .environment(\.compactRows, compact || look.look.density == .compact)
-        .modifier(LookFollower(mac: model.selected?.look))
+        .modifier(LookFollower(mac: model.selected?.look, plus: model.allows(.themes)))
         .modifier(MotionPace(scale: look.look.motion.scale))
     }
 
@@ -345,6 +366,9 @@ struct RootView: View {
 /// Mac sends (for "Match your Mac").
 private struct LookFollower: ViewModifier {
     var mac: MacLook?
+    /// Trek Plus's themes and art are allowed: without, Match your Mac's are shown, and what was
+    /// picked is kept for when Plus is back.
+    var plus: Bool
     @AppStorage(AppearanceKey.trekTheme) private var theme = AppearanceKey.matchMac
     @AppStorage(AppearanceKey.background) private var art = AppearanceKey.matchMac
     @AppStorage(AppearanceKey.placement) private var placement = ArtPlacement.newThread.rawValue
@@ -353,6 +377,7 @@ private struct LookFollower: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .onChange(of: plus, initial: true) { _, plus in change { LookStore.shared.allowPicks(plus) } }
             .onChange(of: mac, initial: true) { _, mac in change { LookStore.shared.macSent(mac) } }
             .onChange(of: [theme, art, placement, "\(dim)"]) { _, _ in change { LookStore.shared.refresh() } }
     }

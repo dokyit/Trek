@@ -150,7 +150,12 @@ struct PairingFailure: View {
                 .foregroundStyle(Trek.failed)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if model.lastPairing != nil {
+            if error == AppModel.pairingNeedsPlus, !model.mayPair(hostId: model.lastPairing?.hostId) {
+                // Not a failure to retry: a second computer is Trek Plus (once it's there, Try again).
+                Button("See Trek Plus") { model.askForPlus(.moreComputers) }
+                    .font(.ui(.subheadline).weight(.semibold))
+                    .buttonStyle(.glass)
+            } else if model.lastPairing != nil {
                 Button("Try again") { model.retryPairing() }
                     .font(.ui(.subheadline).weight(.semibold))
                     .buttonStyle(.glass)
@@ -421,6 +426,8 @@ struct ScannerSheet: View {
         .overlay {
             if model.pairing { PairingProgress { cancelled = true } }
         }
+        // A second computer typed in by hand, without Trek Plus: the paywall comes up over the scanner.
+        .showsPaywall()
         // A typed pairing that went through closes the sheet; one that failed, or was called
         // off, keeps it (with why).
         .onChange(of: model.pairing) { was, now in

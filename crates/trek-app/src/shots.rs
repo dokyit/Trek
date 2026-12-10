@@ -3868,9 +3868,39 @@ fn run(ws: &Entity<Workspace>, verb: &str, arg: &str, cx: &mut App) -> anyhow::R
                             cx,
                         )
                     };
+                    // Where the first match and the scroller are drawn, once it's on screen.
+                    let bounds = |window: &mut Window, cx: &mut App| {
+                        window.render_frame(cx);
+                        let snapshots: Vec<_> = gpui_kit::base::test_support::snapshots(window)
+                            .into_iter()
+                            .filter(|s| s.visible())
+                            .collect();
+                        let of = |want: &str| {
+                            snapshots
+                                .iter()
+                                .find(|s| match (want.strip_suffix('*'), s.path().last()) {
+                                    (Some(prefix), Some(last)) => id_text(last).starts_with(prefix),
+                                    (None, last) => last == Some(&element_id(want)),
+                                    _ => false,
+                                })
+                                .map(|s| s.bounds())
+                        };
+                        of(id).zip(of(within))
+                    };
                     wheel(window, cx, 100_000.);
                     for _ in 0..40 {
                         if on_screen(window, cx) {
+                            // It came in at the bottom edge, maybe a sliver whose middle (where a
+                            // click lands) is still below: bring the rest of it up, keeping its top
+                            // in view when it's taller than the scroller.
+                            if let Some((it, port)) = bounds(window, cx) {
+                                let below = it.bottom() - port.bottom();
+                                let room = it.top() - port.top();
+                                let up = (below + px(8.)).min(room);
+                                if below > px(0.) && up > px(0.) {
+                                    wheel(window, cx, -f32::from(up));
+                                }
+                            }
                             return Ok(());
                         }
                         wheel(window, cx, -250.);
