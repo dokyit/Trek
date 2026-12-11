@@ -46,6 +46,7 @@ pub mod registry;
 pub mod restate;
 pub mod rewind;
 pub mod scrub;
+pub mod secrets;
 pub mod session_log;
 pub mod session_secrets;
 pub mod settings;

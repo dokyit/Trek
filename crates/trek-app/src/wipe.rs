@@ -307,6 +307,26 @@ fn secrets(ws: &Workspace) -> Secrets {
         );
     }
     named.push(trek_core::plugins::grant::KEY_ACCOUNT.to_string());
+    // Password managers (Settings › Connections): Trek's own secrets, the tokens it holds for
+    // 1Password and Bitwarden Secrets Manager, the grants' seal and the audit log's last hash.
+    {
+        use trek_core::secrets::{audit, grants, providers};
+        named.extend(
+            s.secrets
+                .keychain
+                .iter()
+                .map(|n| providers::keychain_account(n)),
+        );
+        named.extend(
+            [
+                providers::OP_TOKEN,
+                providers::BWS_TOKEN,
+                grants::KEY_ACCOUNT,
+                audit::HEAD_ACCOUNT,
+            ]
+            .map(String::from),
+        );
+    }
     // The key the Browser's saved passwords are sealed under (the list itself is in the data
     // folder): with it gone, a copy of the list left anywhere can't be opened.
     named.push(trek_core::keychain::BROWSER_PASSWORDS_KEY.to_string());

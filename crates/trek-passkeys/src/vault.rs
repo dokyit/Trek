@@ -21,8 +21,8 @@
 //!   insecure one of the same name), never for an IP address or `localhost` except on its
 //!   exact origin, and never into a frame: the Browser fills the top page only.
 
-use crate::import;
 use crate::rp::{Origin, site};
+use crate::text;
 use crate::wire::{b64, unb64};
 use ring::aead::{AES_256_GCM, Aad, LessSafeKey, NONCE_LEN, Nonce, UnboundKey};
 use serde::{Deserialize, Serialize};
@@ -39,7 +39,7 @@ const AAD: &[u8] = b"trek-passwords-1";
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Login {
     pub id: String,
-    /// Where it fills: `https://example.com` (`import::web_origin`'s form).
+    /// Where it fills: `https://example.com` (`text::web_origin`'s form).
     pub origin: String,
     pub username: String,
     pub password: String,
@@ -52,7 +52,7 @@ pub struct Login {
     pub updated: u64,
     #[serde(default)]
     pub last_used: Option<u64>,
-    /// Where it came from: "Saved in Trek", or the manager it was imported from.
+    /// Where it came from: "Saved in Trek", or the manager an earlier Trek imported it from.
     #[serde(default)]
     pub source: String,
 }
@@ -146,14 +146,6 @@ pub enum Saved {
     Unchanged,
 }
 
-/// What an import added to the list.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct Merged {
-    pub added: usize,
-    pub updated: usize,
-    pub unchanged: usize,
-}
-
 #[derive(Default, Serialize, Deserialize)]
 struct Plain {
     #[serde(default)]
@@ -167,7 +159,7 @@ struct Sealed {
     sealed: String,
 }
 
-/// One writer at a time (the Browser's save offer, Settings, an import).
+/// One writer at a time (the Browser's save offer, Settings).
 static LOCK: Mutex<()> = Mutex::new(());
 
 /// Trek's password list, at its place in the data folder.
@@ -404,7 +396,7 @@ impl Vault {
         now: u64,
     ) -> Result<Saved, VaultError> {
         let origin =
-            import::web_origin(origin).ok_or_else(|| VaultError::Io("not a web page".into()))?;
+            text::web_origin(origin).ok_or_else(|| VaultError::Io("not a web page".into()))?;
         self.update(|all| {
             if let Some(l) = all
                 .iter_mut()
@@ -460,9 +452,9 @@ impl Vault {
         note: &str,
         now: u64,
     ) -> Result<bool, VaultError> {
-        let origin = import::web_origin(origin)
+        let origin = text::web_origin(origin)
             .ok_or_else(|| VaultError::Io("that isn't a web address".into()))?;
-        let username = import::one_line(username);
+        let username = text::one_line(username);
         let username = username.as_str();
         self.update(|all| {
             let Some(l) = all.iter_mut().find(|l| l.id == id) else {
@@ -499,49 +491,6 @@ impl Vault {
         })
     }
 
-    /// Add what an import read: a password for an account and origin already saved replaces
-    /// the saved one only when it differs (counted as updated).
-    pub fn merge(
-        &self,
-        passwords: &[import::Password],
-        source: &str,
-        now: u64,
-    ) -> Result<Merged, VaultError> {
-        self.update(|all| {
-            let mut merged = Merged::default();
-            for p in passwords {
-                match all
-                    .iter_mut()
-                    .find(|l| l.origin == p.origin && l.username == p.username)
-                {
-                    Some(l) if l.password == *p.password => merged.unchanged += 1,
-                    Some(l) => {
-                        l.password.zeroize();
-                        l.password = p.password.to_string();
-                        l.updated = now;
-                        merged.updated += 1;
-                    }
-                    None => {
-                        all.push(Login {
-                            id: new_id(),
-                            origin: p.origin.clone(),
-                            username: p.username.clone(),
-                            password: p.password.to_string(),
-                            title: p.title.clone(),
-                            note: p.note.to_string(),
-                            created: now,
-                            updated: now,
-                            last_used: None,
-                            source: source.to_string(),
-                        });
-                        merged.added += 1;
-                    }
-                }
-            }
-            merged
-        })
-    }
-
     /// Every saved password as CSV, in the header Chrome, Edge, Apple Passwords, 1Password and
     /// Bitwarden all import: `name,url,username,password,note`. Plain text: the caller has
     /// verified the user and tells them so.
@@ -567,7 +516,7 @@ impl Vault {
             .collect();
         let mut rows: Vec<Vec<&str>> = vec![vec!["name", "url", "username", "password", "note"]];
         rows.extend(cells.iter().map(|r| r.iter().map(|c| c.as_ref()).collect()));
-        Ok(import::csv::write(&rows))
+        Ok(text::csv(&rows))
     }
 
     /// Delete the list and its key: "Delete all Trek data", or starting over after the key
@@ -651,7 +600,7 @@ pub(crate) fn write_atomically(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::import::tests::fake_secret;
+    use crate::text::tests::fake_secret;
 
     pub fn temp_vault(name: &str) -> Vault {
         trek_core::paths::isolate(std::env::temp_dir().join("trek-passkeys-tests"));
@@ -841,48 +790,35 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn an_import_merges_by_account_and_exports_back() {
-        let v = temp_vault("merge");
-        let pw = fake_secret("pw");
+    fn an_export_writes_every_password_under_the_header_managers_read() {
+        let v = temp_vault("export");
+        let (pw, quoted) = (fake_secret("pw"), format!("{}\"x", fake_secret("q")));
         v.save("https://example.com", "alice", &pw, 1).unwrap();
-        let file = format!(
-            "name,url,username,password,note\nEx,https://example.com,alice,{pw},\nEx,https://example.com,bob,{},n\nNew,https://new.example,carol,{},\"multi\nline\"\n",
-            fake_secret("b"),
-            fake_secret("c"),
-        );
-        let read = crate::import::read(file.as_bytes(), None).unwrap();
-        let merged = v.merge(&read.passwords, "Chrome or Edge", 5).unwrap();
+        v.save("https://new.example", "carol", &quoted, 1).unwrap();
+        let id = v.list().unwrap()[1].id.clone();
+        v.edit(
+            &id,
+            "https://new.example",
+            "carol",
+            &quoted,
+            "multi\nline",
+            2,
+        )
+        .unwrap();
+        let csv = v.export_csv().unwrap();
+        let mut lines = csv.split_inclusive('\n');
         assert_eq!(
-            merged,
-            Merged {
-                added: 2,
-                updated: 0,
-                unchanged: 1
-            }
+            lines.next(),
+            Some("\"name\",\"url\",\"username\",\"password\",\"note\"\n")
         );
-        let again = crate::import::read(v.export_csv().unwrap().as_bytes(), None).unwrap();
-        assert_eq!(again.passwords.len(), 3);
-        let mut a: Vec<_> = read
-            .passwords
-            .iter()
-            .map(|p| (p.username.clone(), p.password.to_string()))
-            .collect();
-        let mut b: Vec<_> = again
-            .passwords
-            .iter()
-            .map(|p| (p.username.clone(), p.password.to_string()))
-            .collect();
-        a.sort();
-        b.sort();
-        assert_eq!(a, b);
-        let carol = v
-            .list()
-            .unwrap()
-            .into_iter()
-            .find(|e| e.username == "carol")
-            .unwrap();
-        assert_eq!(v.note(&carol.id).unwrap().unwrap().as_str(), "multi\nline");
-        assert_eq!(carol.source, "Chrome or Edge");
+        assert!(csv.contains(&format!(
+            "\"example.com\",\"https://example.com\",\"alice\",\"{pw}\",\"\"\n"
+        )));
+        assert!(csv.contains(&format!(
+            "\"new.example\",\"https://new.example\",\"carol\",\"{}\",\"multi\nline\"\n",
+            quoted.replace('"', "\"\"")
+        )));
+        v.destroy();
     }
 
     #[test]

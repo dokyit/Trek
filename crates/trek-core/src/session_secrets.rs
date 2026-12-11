@@ -17,7 +17,7 @@ use std::sync::{
 /// three-byte values such as "the" or "123" would erase ordinary prose and numbers everywhere.
 /// Shorter values are still stored privately, but aren't protected by value scrubbing;
 /// diagnostic scrubbing can only catch them when a separate shape rule matches.
-const MIN_SCRUBBED: usize = 4;
+pub const MIN_SCRUBBED: usize = 4;
 
 /// Whether `name` can name a secret (and so a file): what an environment variable may be called.
 pub fn valid_name(name: &str) -> bool {
@@ -102,6 +102,36 @@ pub fn save(thread: &str, name: &str, value: &str) -> std::io::Result<PathBuf> {
     trek_private::write(&path, value.as_bytes())?;
     remember(name, value);
     Ok(path)
+}
+
+/// Where a thread's files for one turn go (`use_secret`): gone when the turn ends.
+fn turn_dir(thread: &str) -> PathBuf {
+    thread_dir(thread).join("turn")
+}
+
+/// Save `value` for `thread` until its turn ends (`forget_turn`), where only this user can read
+/// it, under `name` (a variable's name), and say where.
+pub fn save_for_turn(thread: &str, name: &str, value: &str) -> std::io::Result<PathBuf> {
+    if !valid_name(name) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "That name can't be a file's.",
+        ));
+    }
+    let dir = turn_dir(thread);
+    trek_private::create_dir(&root())?;
+    trek_private::create_dir(&thread_dir(thread))?;
+    trek_private::create_dir(&dir)?;
+    let path = dir.join(name);
+    trek_private::write(&path, value.as_bytes())?;
+    remember(name, value);
+    Ok(path)
+}
+
+/// `thread`'s turn ended: the files it was given for that turn go. Whether there were any.
+pub fn forget_turn(thread: &str) -> bool {
+    let dir = turn_dir(thread);
+    dir.exists() && std::fs::remove_dir_all(dir).is_ok()
 }
 
 /// Whether `path` is in the secrets' folder (a secret's file, or the folder itself), however it's

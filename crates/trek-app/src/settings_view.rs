@@ -9,6 +9,7 @@ pub(crate) mod connections;
 mod keyboard;
 mod local_models;
 pub(crate) mod marketplace;
+pub(crate) mod password_managers;
 #[cfg(any(test, feature = "test-support"))]
 pub use marketplace::MISSING_FOR_TESTS;
 pub(crate) mod mcp_servers;
@@ -215,7 +216,7 @@ pub fn page_blurb(p: SettingsPage) -> std::borrow::Cow<'static, str> {
         SettingsPage::Tools if crate::words::is_linux() => "Tools Trek gives your agents itself: the browser, video and sub-agents.".into(),
         SettingsPage::Tools if crate::words::is_windows() => "Tools Trek gives your agents itself: computer use, the browser, video and sub-agents.".into(),
         SettingsPage::Tools => "Tools Trek gives your agents itself: computer use, the iOS Simulator, the browser, video and sub-agents.".into(),
-        SettingsPage::Passwords => "The passwords and passkeys Trek's Browser signs in with: import them from another password manager, see, edit and export them. Agents never see them.".into(),
+        SettingsPage::Passwords => "The passwords and passkeys Trek's Browser signs in with: see, edit and export them. Agents never see them.".into(),
         SettingsPage::Permissions => "How much each agent may do without asking.".into(),
         SettingsPage::Updates => "Trek checks for signed updates, gets them ready in the background, and installs them when you restart or quit.".into(),
         SettingsPage::Privacy => "What Trek shares with its developer, if you let it, and what it never does.".into(),
@@ -435,6 +436,8 @@ pub struct SettingsView {
     paper_sheet: bool,
     /// App Store Connect's row and sheet: asc-mcp, the key, an install under way.
     pub(crate) asc: app_store_connect::AscRow,
+    /// Settings › Connections › Password managers: where each stands, and a step under way.
+    pub(crate) managers: password_managers::ManagersRow,
     /// The sheet's "set it up by hand" part is open.
     paper_by_hand: bool,
     snapshots: Probe<SnapshotsProbe>,
@@ -916,6 +919,7 @@ impl SettingsView {
             paper_watch: None,
             paper_sheet: false,
             asc: Default::default(),
+            managers: Default::default(),
             paper_by_hand: false,
             paper: Probe::default(),
             snapshots: Probe::default(),
@@ -967,6 +971,7 @@ impl SettingsView {
                 self.probe(|this| &mut this.tools, ToolsProbe::read, cx);
                 self.probe_figma_desktop(cx);
                 self.probe_paper(cx);
+                self.probe_password_managers(cx);
                 self.scan_locked_secrets(cx);
             }
             SettingsPage::Agents => self.scan_locked_secrets(cx),
@@ -1319,7 +1324,7 @@ impl SettingsView {
         let mut rows = vec![Self::row_with(
             "Passkeys in the Browser",
             format!(
-                "Sign in to sites in Trek's Browser with passkeys Trek keeps on {}: the ones it makes, in its Secure Enclave, and the ones you import above, in your login keychain. Touch ID or your password confirms each use. Applies to new tabs.",
+                "Sign in to sites in Trek's Browser with passkeys Trek keeps on {}, in its Secure Enclave. Touch ID or your password confirms each use. Applies to new tabs.",
                 crate::words::words().this_computer,
             ),
             kept.as_ref().err().map(|e| {

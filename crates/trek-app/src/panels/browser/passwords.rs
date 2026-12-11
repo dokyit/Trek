@@ -287,7 +287,7 @@ fn shown(origin: &str) -> &str {
     origin.strip_prefix("https://").unwrap_or(origin)
 }
 
-/// An account's name as the bar shows it: the site or the import wrote it, so it is one short
+/// An account's name as the bar shows it: the site wrote it (or an import, in earlier versions), so it is one short
 /// line with nothing invisible in it (`trek_passkeys::store::named`).
 fn account(name: &str) -> String {
     trek_passkeys::store::named(name, "").unwrap_or_else(|| "no user name".into())
@@ -390,7 +390,7 @@ impl BrowserPanel {
                 self.password_offers_refresh(tab, cx);
             }
             Some("username") => {
-                let name = trek_passkeys::import::one_line(&text("username"));
+                let name = trek_passkeys::text::one_line(&text("username"));
                 if let Some(t) = self.passwords.tabs.get_mut(&tab)
                     && !name.is_empty()
                 {
@@ -402,11 +402,11 @@ impl BrowserPanel {
                     return;
                 }
                 let password = Zeroizing::new(text("password"));
-                if password.is_empty() || password.len() > trek_passkeys::import::MAX_VALUE {
+                if password.is_empty() || password.len() > trek_passkeys::text::MAX_VALUE {
                     return;
                 }
                 // The page wrote it: one line, nothing invisible in it.
-                let mut username = trek_passkeys::import::one_line(&text("username"));
+                let mut username = trek_passkeys::text::one_line(&text("username"));
                 if username.is_empty()
                     && let Some((o, name, at)) = self
                         .passwords
@@ -418,7 +418,7 @@ impl BrowserPanel {
                 {
                     username = name;
                 }
-                if trek_passkeys::import::web_origin(&origin).as_deref() != Some(origin.as_str()) {
+                if trek_passkeys::text::web_origin(&origin).as_deref() != Some(origin.as_str()) {
                     return;
                 }
                 let (o, u, p) = (origin.clone(), username.clone(), password.clone());
@@ -623,6 +623,10 @@ impl BrowserPanel {
                             Vault::default().save(&o, &username, &password, trek_passkeys::now())
                         })
                         .await;
+                    if matches!(saved, Ok(Saved::Added | Saved::Updated)) {
+                        // Settings' list, if it's open, reads again.
+                        crate::settings_view::passwords::list_changed();
+                    }
                     let _ = this.update(cx, |p, cx| {
                         let message = match saved {
                             Ok(Saved::Added) => "Password saved".to_string(),
@@ -888,7 +892,6 @@ impl BrowserPanel {
                 "source": e.source,
                 "used": e.last_used.is_some(),
             })).collect::<Vec<_>>(),
-            "import": crate::settings_view::passwords::stage().describe(),
         })
     }
 

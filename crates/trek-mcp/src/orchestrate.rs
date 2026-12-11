@@ -37,17 +37,13 @@ impl ToolSet for Orchestrate {
         if self.transcript_only {
             return TRANSCRIPT_INSTRUCTIONS;
         }
-        "Trek runs other agents and models for this thread (list_models). delegate_task starts a sub-agent for a scoped task whose answer comes back to you (advise: read-only; implement: may change files); follow it with task_status, task_result or cancel_task. start_thread starts a thread of the user's own in their sidebar, for work they'll follow by itself (optionally in another project or a new git worktree); follow it with list_threads, thread_status or read_thread, and steer it with send_to_thread. handoff moves this work to a fresh thread when your context runs low: write a short brief, then end your turn. Sub-agents and threads see only the prompt or brief you give them. transcript_search and transcript_read find this thread's exact earlier content. request_secret asks the user for a token through a private card, not the chat."
+        "Trek runs other agents and models for this thread (list_models). delegate_task starts a sub-agent for a scoped task whose answer comes back to you (advise: read-only; implement: may change files); follow it with task_status, task_result or cancel_task. start_thread starts a thread of the user's own in their sidebar, for work they'll follow by itself (optionally in another project or a new git worktree); follow it with list_threads, thread_status or read_thread, and steer it with send_to_thread. handoff moves this work to a fresh thread when your context runs low: write a short brief, then end your turn. Sub-agents and threads see only the prompt or brief you give. transcript_search and transcript_read find this thread's exact earlier content. request_secret asks the user for a token by a private card; run_with_secrets runs a command with one from their password manager by reference (list_secrets), unseen."
     }
 
     fn tools(&self) -> Vec<ToolDef> {
         trek_ipc::tools()
             .into_iter()
-            .filter(|(name, ..)| {
-                !self.transcript_only
-                    || trek_ipc::TRANSCRIPT_TOOLS.contains(name)
-                    || *name == trek_ipc::SECRET_TOOL
-            })
+            .filter(|(name, ..)| !self.transcript_only || trek_ipc::always_offered(name))
             .map(|(name, description, input_schema)| ToolDef {
                 name,
                 description,
@@ -62,7 +58,7 @@ impl ToolSet for Orchestrate {
 }
 
 /// What the server says when it has only the transcript tools.
-const TRANSCRIPT_INSTRUCTIONS: &str = "transcript_search and transcript_read search and read this thread's whole transcript, word for word: after a compaction, a recap or a handoff, use them for exact earlier content rather than guessing. request_secret asks the user for a token through a private card instead of the chat.";
+const TRANSCRIPT_INSTRUCTIONS: &str = "transcript_search and transcript_read search and read this thread's whole transcript, word for word: after a compaction, a recap or a handoff, use them for exact earlier content rather than guessing. request_secret asks the user for a token through a private card instead of the chat. run_with_secrets runs a command with secrets from the user's password managers by reference (list_secrets), without you seeing them.";
 
 /// Run one tool call against Trek. `keep` receives a handle on the connection as soon as it's
 /// open, so a cancel can shut it down.
@@ -218,13 +214,14 @@ mod tests {
                 "the instructions say when to use {word}"
             );
         }
-        // With the sub-agent tools off, only the transcript's, and asking for a secret.
+        // With the sub-agent tools off, only the transcript's, and the secret tools.
         let only = Orchestrate {
             client: None,
             transcript_only: true,
         };
         let names: Vec<&str> = only.tools().iter().map(|t| t.name).collect();
         let mut expected = vec![trek_ipc::SECRET_TOOL];
+        expected.extend(trek_ipc::REFERENCE_TOOLS);
         expected.extend(trek_ipc::TRANSCRIPT_TOOLS);
         assert_eq!(names, expected);
         assert!(!only.instructions().contains("delegate_task"));

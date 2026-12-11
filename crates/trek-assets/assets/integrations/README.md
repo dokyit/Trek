@@ -12,6 +12,9 @@ Where they come from:
   Google Cloud's own servers (Cloud Run, GKE, Cloud SQL, Cloud Logging, Firestore) share the
   Google Cloud mark; the MCP project's reference servers (Memory, Time, Sequential
   Thinking) share the Model Context Protocol mark.
+- **Password managers** (Settings › Connections › Password managers, and their cards under
+  Security & identity in the sheet): `1password.svg` is Simple Icons' 1Password mark on its
+  brand colour, as above; Bitwarden and Bitwarden Secrets Manager share `bitwarden.svg`.
 - **No tile**: a server whose maker publishes no mark under a licence Trek can use shows its
   initial (the sheet's fallback) rather than an invented logo.
 - **Other `.svg`** (Apify, Context7, Customer.io, Exa, Granola, Jam, Manicule, Mux,

@@ -1650,6 +1650,13 @@ async fn session(
                                         // permission: it ends this turn, not the session.
                                         Err(e) => (format!("{e:#}"), false, None, Some(e)),
                                     };
+                                    // A value Trek fetched for a secret's reference (or one
+                                    // the user handed over) never reaches the model, whichever
+                                    // tool printed it: a file read, a grep, a web page.
+                                    trek_core::session_secrets::scrub_string(
+                                        &mut output,
+                                        &trek_core::session_secrets::known(),
+                                    );
                                     observe(&|o| o.tool_result(&call.name, &output, ok));
                                     trail.step(&call.name, &call.arguments, ok, &output);
 
@@ -7807,6 +7814,41 @@ mod tests {
         assert_eq!(messages.last().unwrap()["content"], "steer");
         assert_eq!(s.bodies.lock().unwrap().len(), 2);
         s.finish().await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_secret_a_tool_printed_never_reaches_the_model() {
+        // Made here, so no token-shaped literal is in the source.
+        let value = format!("v{}x{}q", std::process::id(), next_id());
+        trek_core::session_secrets::remember("TREK_DIRECT_TEST_VALUE", &value);
+        let dir = std::env::temp_dir().join(format!("trek_test_direct_scrub_{}", next_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("env.txt");
+        std::fs::write(&file, format!("KEY={value}\n")).unwrap();
+        let s = TestSession::start(
+            "ollama",
+            HandHolding::FullAccess,
+            vec![
+                openai_tool_call(
+                    "call_1",
+                    "bash",
+                    json!({ "command": format!("cat {}", file.display()) }),
+                ),
+                openai_text("done"),
+            ],
+        )
+        .await;
+        s.prompt("show the env file").await;
+        let (output, ok) = s.tool_finished().await;
+        assert!(ok && output.contains("KEY="), "{output}");
+        assert!(!output.contains(&value), "{output}");
+        assert_eq!(s.turn_complete().await, None);
+        let told = s.body(1).to_string();
+        assert!(told.contains("KEY="), "{told}");
+        assert!(!told.contains(&value), "the model was told the value");
+        s.finish().await;
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]

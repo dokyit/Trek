@@ -456,18 +456,21 @@ impl SettingsView {
         let standings: Vec<marketplace::Standing> =
             picks.iter().map(|e| marketplace::standing(e, ws)).collect();
         let workspace = self.workspace.clone();
+        let settings = cx.entity().downgrade();
         let cards: Vec<AnyElement> = picks
             .iter()
             .zip(&standings)
             .map(|(entry, standing)| {
-                let (entry, ws) = (*entry, workspace.clone());
+                let (entry, ws, settings) = (*entry, workspace.clone(), settings.clone());
                 marketplace::card(
                     entry,
                     standing,
                     false,
                     "mcp-listed",
                     &workspace,
-                    move |window, cx| marketplace::open(ws.clone(), Some(entry), window, cx),
+                    move |window, cx| {
+                        marketplace::open(ws.clone(), settings.clone(), Some(entry), window, cx)
+                    },
                     cx,
                 )
             })
@@ -480,6 +483,7 @@ impl SettingsView {
         }
         let browse = {
             let ws = self.workspace.clone();
+            let settings = cx.entity().downgrade();
             Button::new("mcp-browse")
                 .outline()
                 .icon(crate::assets::Lucide::Blocks)
@@ -487,7 +491,9 @@ impl SettingsView {
                     "Browse all {} integrations",
                     mcp_catalog::ENTRIES.len()
                 ))
-                .on_click(move |_, window, cx| marketplace::open(ws.clone(), None, window, cx))
+                .on_click(move |_, window, cx| {
+                    marketplace::open(ws.clone(), settings.clone(), None, window, cx)
+                })
         };
         vec![
             Self::heading("Integrations", cx),

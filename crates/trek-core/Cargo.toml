@@ -36,6 +36,8 @@ trash = "5"
 # history (a property list) cleaned of what forms sent. Both already in the lockfile.
 base64 = "0.22"
 plist = "1"
+# A secret's value in memory is wiped when it goes (`secrets`). Already in the lockfile.
+zeroize = "1.8"
 
 [target.'cfg(unix)'.dependencies]
 # renamex_np(RENAME_SWAP): swap the app bundle for its update in one step (macOS); whether a

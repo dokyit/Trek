@@ -14,7 +14,7 @@
 //! command never reads Trek's Keychain items ([`own_secrets`]).
 
 mod own_secrets;
-mod shell;
+pub mod shell;
 
 pub use shell::{Line, Part, Word, WordKind, parse as parse_line, program_name};
 

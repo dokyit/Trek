@@ -36,6 +36,7 @@ mod recover;
 pub mod relocate;
 pub mod resume;
 mod review;
+pub mod secret_use;
 pub mod split;
 pub(crate) mod study;
 pub mod sub_agents;
@@ -7527,6 +7528,10 @@ impl Workspace {
             // A chat app's thread: its answer goes to the chat.
             self.gateway_turn_ended(id, interrupted, paused, cx);
             self.verification_turn_ended(id, !interrupted && !paused, cx);
+            // The files `use_secret` gave this turn go with it.
+            if trek_core::session_secrets::forget_turn(id) {
+                tracing::debug!("a turn's secret files went with it");
+            }
             if interrupted {
                 self.forget_wakes(id);
             }
