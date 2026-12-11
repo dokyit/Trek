@@ -387,6 +387,12 @@ fn the_rows_say_where_each_stands_and_the_catalog_finds_them() {
         let sheet = said(&trek, cx);
         assert!(trek.visible(cx, "secrets-sheet"));
         assert!(trek.visible(cx, "connect-step-1-done") && trek.visible(cx, "connect-step-3-done"));
+        // Touch ID on a Mac, Windows Hello on Windows, the system's unlock elsewhere.
+        assert!(
+            sheet.iter().any(|t| t.contains("asks you to unlock it")),
+            "{sheet:?}"
+        );
+        #[cfg(target_os = "macos")]
         assert!(sheet.iter().any(|t| t.contains("Touch ID")), "{sheet:?}");
         trek.click(cx, "secrets-sheet-done");
 
