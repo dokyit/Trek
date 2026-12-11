@@ -437,6 +437,8 @@ struct MainView: View {
     @State private var notesPath: [String] = []
     @State private var searchPath: [String] = []
     @State private var showNew = false
+    /// A thread asked for from another tab, until the Threads tab is on screen to push it.
+    @State private var pendingOpen: String?
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     /// No "New thread" while the Mac can't be trusted or has refused this iPhone.
@@ -460,10 +462,7 @@ struct MainView: View {
             }
         }
         .sheet(isPresented: $showNew) {
-            NewThreadSheet { tid in
-                tab = .threads
-                path = [tid]
-            }
+            NewThreadSheet { open($0) }
         }
         .onAppear {
             switch Launch.tab {
@@ -524,7 +523,7 @@ struct MainView: View {
     private var tabs: some View {
         TabView(selection: $tab.timed("tab switch")) {
             Tab("Threads", systemImage: "bubble.left.and.text.bubble.right", value: MainTab.threads) {
-                ThreadsView(path: $path, showNew: $showNew)
+                ThreadsView(path: $path, showNew: $showNew, pendingOpen: $pendingOpen)
             }
             .badge(model.needsYouCount)
             // A computer's dashboard: there with one paired (or the demo's).
@@ -590,8 +589,20 @@ extension MainView {
         guard let id = model.openRequest else { return }
         model.openRequest = nil
         showNew = false
+        open(id)
+    }
+
+    /// Show a thread on the Threads tab. An iPad's sidebar opens it at once. An iPhone's tabs hand it
+    /// to the Threads stack, which pushes it once that tab is on screen (`ThreadsView.stack`):
+    /// pushed during the tab switch, it came up a frozen page.
+    fileprivate func open(_ id: String) {
+        guard sizeClass != .regular else {
+            tab = .threads
+            path = [id]
+            return
+        }
+        pendingOpen = id
         tab = .threads
-        path = [id]
     }
 }
 

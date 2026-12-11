@@ -219,7 +219,15 @@ final class ThreadStore {
     /// The working line is out under the transcript: its turn runs, or has only just ended. A Mac
     /// says a turn is over and sends its last rows a moment apart: the line stays for those, so the
     /// two land together (`turnEndHold` at most: there may be none).
-    private(set) var showsWorking = false
+    ///
+    /// Stored before its change is announced (`setShowsWorking`): a transcript cell's hosting view
+    /// draws again inside the announcement (Observation's `willSet`), and drawn there from the old
+    /// value, the line stayed up after its turn ended, nothing coming after to draw it again.
+    var showsWorking: Bool {
+        access(keyPath: \.showsWorking)
+        return workingShown
+    }
+    @ObservationIgnored private var workingShown = false
     /// Nothing to show under the transcript.
     var footerEmpty: Bool { !showsWorking && (summary?.runningSubAgents.isEmpty ?? true) }
     /// All of the transcript is in and there's nothing in it, nor anything at work: the list
@@ -249,7 +257,7 @@ final class ThreadStore {
         self.id = id
         self.hostId = host
         self.summary = summary
-        showsWorking = summary?.runState == .working
+        workingShown = summary?.runState == .working
     }
 
     /// The id as its host knows it (the prefix off).
@@ -259,7 +267,7 @@ final class ThreadStore {
         if s != summary { summary = s }
         if s?.runState == .working {
             hold = nil
-            if !showsWorking { showsWorking = true }
+            setShowsWorking(true)
         } else if showsWorking, hold == nil {
             holds += 1
             let mine = holds
@@ -272,7 +280,14 @@ final class ThreadStore {
 
     private func endHold() {
         hold = nil
-        if showsWorking { showsWorking = false }
+        setShowsWorking(false)
+    }
+
+    /// The value first, then the news of it: whatever draws while it's announced reads the new one.
+    private func setShowsWorking(_ on: Bool) {
+        guard on != workingShown else { return }
+        workingShown = on
+        withMutation(keyPath: \.showsWorking) {}
     }
 
     /// The Mac's reply to a subscribe: the whole (last part of the) transcript, or what changed.

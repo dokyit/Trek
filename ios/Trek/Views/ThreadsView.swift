@@ -15,6 +15,10 @@ struct ThreadsView: View {
     /// navigation there, as the Mac's is: no tab bar beside it.
     var place: Binding<MainTab>? = nil
     var placeView: ((MainTab) -> AnyView)? = nil
+    /// A thread to open once this list's tab is on screen (an iPhone, from another tab): see `stack`.
+    var pendingOpen: Binding<String?>? = nil
+    /// UIKit has this stack's tab on screen (its appearance callbacks done).
+    @State private var stackShown = false
     @AppStorage(ThreadGrouping.key) private var groupingRaw = ThreadGrouping.project.rawValue
     @State private var collapsed: Set<String> = Launch.folded
     /// Groups showing all their threads, not just the first few: a project's id, "settled:" and
@@ -98,6 +102,26 @@ struct ThreadsView: View {
                 .navigationDestination(for: String.self) { tid in
                     ThreadView(threadID: tid)
                 }
+        }
+        // A thread opened from another tab waits for this tab to be on screen. Pushed while the tab
+        // switch was still under way, the stack's controller reported the list as shown when the
+        // switch ended, and SwiftUI emptied `path` to match while UIKit kept the page: a frozen page
+        // (no transcript, no composer, the tab bar and pill still up) that nothing updated again.
+        .background(AppearanceProbe { shown in
+            stackShown = shown
+            if shown { openPending() }
+        })
+        .onChange(of: pendingOpen?.wrappedValue) { if stackShown { openPending() } }
+    }
+
+    /// Opens the thread waiting for this tab, a turn of the run loop after UIKit's appearance
+    /// callbacks: the stack matches its path to what its controller shows in the same pass.
+    private func openPending() {
+        DispatchQueue.main.async {
+            guard stackShown, let pendingOpen, let id = pendingOpen.wrappedValue else { return }
+            pendingOpen.wrappedValue = nil
+            if Perf.enabled { Perf.navigated = Perf.now }
+            path = [id]
         }
     }
 
@@ -1543,6 +1567,39 @@ private struct FirstLaunchEmpty: View {
                 // Same confirmation as a deep link: name, address and fingerprint first.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { model.offer(link) }
             }
+        }
+    }
+}
+
+/// Says when UIKit has finished showing (or hiding) the controller this view sits in: its
+/// `viewDidAppear` and `viewDidDisappear`, which come after SwiftUI's `onAppear` and, on a tab
+/// switch, after the switch has settled.
+struct AppearanceProbe: UIViewControllerRepresentable {
+    var changed: (Bool) -> Void
+
+    func makeUIViewController(context: Context) -> Probe { Probe() }
+
+    func updateUIViewController(_ probe: Probe, context: Context) {
+        probe.changed = changed
+    }
+
+    final class Probe: UIViewController {
+        var changed: ((Bool) -> Void)?
+
+        override func loadView() {
+            view = UIView()
+            view.isUserInteractionEnabled = false
+            view.isAccessibilityElement = false
+        }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            changed?(true)
+        }
+
+        override func viewDidDisappear(_ animated: Bool) {
+            super.viewDidDisappear(animated)
+            changed?(false)
         }
     }
 }
