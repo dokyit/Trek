@@ -228,8 +228,9 @@ fn check(lines: &[&str], head: &crate::keychain::Lookup) -> Integrity {
 /// Every event as CSV, oldest first, for the user to keep.
 pub fn csv() -> String {
     let text = std::fs::read_to_string(file()).unwrap_or_default();
-    let mut out =
-        String::from("time,event,project,thread,agent,machine,references,mode,command,by,detail,merchant,merchant_url,amount,currency,provider_request_id,card\n");
+    let mut out = String::from(
+        "time,event,project,thread,agent,machine,references,mode,command,by,detail,merchant,merchant_url,amount,currency,provider_request_id,card\n",
+    );
     let cell = |s: &str| csv_cell(s);
     for e in text
         .lines()

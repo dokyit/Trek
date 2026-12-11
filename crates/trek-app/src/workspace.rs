@@ -32,11 +32,11 @@ pub use tabs::MAX_TABS;
 mod ide;
 #[cfg(test)]
 mod prompt_budget;
+pub mod purchase;
 mod recover;
 pub mod relocate;
 pub mod resume;
 mod review;
-pub mod purchase;
 pub mod secret_use;
 pub mod split;
 pub(crate) mod study;

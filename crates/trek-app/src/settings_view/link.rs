@@ -12,7 +12,9 @@ use crate::scale::text;
 use crate::workspace::Workspace;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Sizable as _, WindowExt as _, h_flex, v_flex,
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::sync::Arc;
@@ -89,9 +91,12 @@ pub(crate) struct LinkRow {
     pub(crate) error: Option<String>,
 }
 
-/// Whether the row shows: US or Canada, or a session already kept.
+/// Whether the row shows: US or Canada, or a session already kept; and only where the Browser
+/// can fill a checkout (macOS; the parity ledger's `link-payments` row), so it never offers what
+/// agents then can't use.
 pub(crate) fn shown() -> bool {
-    region::link_offered() || link::session() != Session::None
+    (cfg!(target_os = "macos") || trek_core::paths::isolated())
+        && (region::link_offered() || link::session() != Session::None)
 }
 
 /// The currency Trek's limits are set in here.
@@ -113,7 +118,12 @@ pub(crate) fn status(
         return (Tone::Quiet, line.clone(), None, Next::Busy);
     }
     if row.sign_in.is_some() {
-        return (Tone::NeedsYou, "Waiting for you in Link".into(), None, Next::SignIn);
+        return (
+            Tone::NeedsYou,
+            "Waiting for you in Link".into(),
+            None,
+            Next::SignIn,
+        );
     }
     let Some(p) = probe else {
         return (Tone::Quiet, "Checking…".into(), None, Next::Busy);
@@ -122,7 +132,10 @@ pub(crate) fn status(
         return (
             Tone::Quiet,
             "Not installed".into(),
-            Some(format!("Connect downloads Stripe's link-cli ({})", link::download_size())),
+            Some(format!(
+                "Connect downloads Stripe's link-cli ({})",
+                link::download_size()
+            )),
             Next::Connect,
         );
     }
@@ -136,7 +149,12 @@ pub(crate) fn status(
             );
         }
         Session::None if p.signed_out => {
-            return (Tone::NeedsYou, "Signed out by Link".into(), None, Next::SignIn);
+            return (
+                Tone::NeedsYou,
+                "Signed out by Link".into(),
+                None,
+                Next::SignIn,
+            );
         }
         Session::None => return (Tone::Quiet, "Not signed in".into(), None, Next::SignIn),
         Session::Kept => {}
@@ -147,7 +165,12 @@ pub(crate) fn status(
         None => "Connected".into(),
     };
     if let Some(url) = p.account.as_ref().and_then(|a| a.verify_url.clone()) {
-        return (Tone::NeedsYou, "Link needs you to verify".into(), email, Next::Open(url));
+        return (
+            Tone::NeedsYou,
+            "Link needs you to verify".into(),
+            email,
+            Next::Open(url),
+        );
     }
     if p.methods.as_ref().is_some_and(Vec::is_empty) {
         return (
@@ -158,7 +181,12 @@ pub(crate) fn status(
         );
     }
     let Some(l) = limits else {
-        return (Tone::NeedsYou, format!("{connected} · Set limits first"), None, Next::Limits);
+        return (
+            Tone::NeedsYou,
+            format!("{connected} · Set limits first"),
+            None,
+            Next::Limits,
+        );
     };
     let m = |n| payments::money(n, &l.currency);
     let mut detail = vec![format!("Trek: {} of {} today", m(p.spent.0), m(l.per_day))];
@@ -174,7 +202,12 @@ pub(crate) fn status(
             ),
         );
     }
-    (Tone::Good, connected, Some(detail.join(" · ")), Next::Limits)
+    (
+        Tone::Good,
+        connected,
+        Some(detail.join(" · ")),
+        Next::Limits,
+    )
 }
 
 /// The row's next step.
@@ -391,7 +424,11 @@ impl SettingsView {
                 Next::SignIn => Button::new("link-sign-in")
                     .small()
                     .outline()
-                    .label(if self.link.sign_in.is_some() { "Show phrase" } else { "Sign in…" })
+                    .label(if self.link.sign_in.is_some() {
+                        "Show phrase"
+                    } else {
+                        "Sign in…"
+                    })
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.link_sign_in(cx);
                         this.open_link_sheet(window, cx);
@@ -402,14 +439,22 @@ impl SettingsView {
                     Button::new("link-open")
                         .small()
                         .outline()
-                        .label(if url == link::WALLET_URL { "Open Link wallet" } else { "Open Link" })
+                        .label(if url == link::WALLET_URL {
+                            "Open Link wallet"
+                        } else {
+                            "Open Link"
+                        })
                         .on_click(move |_, _, cx| cx.open_url(&url))
                         .into_any_element()
                 }
                 Next::Limits | Next::Busy => Button::new("link-details")
                     .small()
                     .ghost()
-                    .label(if limits.is_some() { "Limits…" } else { "Set limits…" })
+                    .label(if limits.is_some() {
+                        "Limits…"
+                    } else {
+                        "Set limits…"
+                    })
                     .disabled(next == Next::Busy)
                     .on_click(cx.listener(|this, _, window, cx| this.open_link_sheet(window, cx)))
                     .into_any_element(),
@@ -420,9 +465,15 @@ impl SettingsView {
                         .small()
                         .ghost()
                         .label("Activity")
-                        .on_click(cx.listener(|this, _, window, cx| this.open_secrets_activity(window, cx))),
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.open_secrets_activity(window, cx)
+                        })),
                 )
-                .child(div().pl_1().child(self.switch("link-switch", on, |s, v| s.payments.link = v)))
+                .child(div().pl_1().child(self.switch(
+                    "link-switch",
+                    on,
+                    |s, v| s.payments.link = v,
+                )))
             });
         let row = Self::integration(
             Self::mark(
@@ -456,12 +507,16 @@ impl SettingsView {
         window.open_dialog(cx, move |dialog, _, cx| {
             let signed_in = link::session() == Session::Kept;
             let view = view.clone();
-            let mut footer = gpui_kit::component::dialog::DialogFooter::new().gap_2().child(
-                Button::new("link-sheet-docs")
-                    .ghost()
-                    .label("Link's docs")
-                    .on_click(|_, _, cx| cx.open_url("https://docs.stripe.com/agentic-commerce/link-cli")),
-            );
+            let mut footer = gpui_kit::component::dialog::DialogFooter::new()
+                .gap_2()
+                .child(
+                    Button::new("link-sheet-docs")
+                        .ghost()
+                        .label("Link's docs")
+                        .on_click(|_, _, cx| {
+                            cx.open_url("https://docs.stripe.com/agentic-commerce/link-cli")
+                        }),
+                );
             if signed_in {
                 footer = footer.child(
                     Button::new("link-disconnect")
@@ -474,14 +529,18 @@ impl SettingsView {
                 );
             }
             let _ = cx;
-            dialog.title("Connect Link").w(px(600.)).child(sheet.clone()).footer(
-                footer.child(
-                    Button::new("link-sheet-done")
-                        .primary()
-                        .label("Done")
-                        .on_click(|_, window, cx| window.close_dialog(cx)),
-                ),
-            )
+            dialog
+                .title("Connect Link")
+                .w(px(600.))
+                .child(sheet.clone())
+                .footer(
+                    footer.child(
+                        Button::new("link-sheet-done")
+                            .primary()
+                            .label("Done")
+                            .on_click(|_, window, cx| window.close_dialog(cx)),
+                    ),
+                )
         });
     }
 }
@@ -498,10 +557,11 @@ fn link_connected(ws: &mut Workspace, cx: &mut Context<Workspace>) {
             .iter()
             .any(|r| r.kind == RuleKind::Command && r.pattern == pattern);
         if !there {
-            ws.settings
-                .permissions
-                .rules
-                .push(PermissionRule::new(RuleKind::Command, pattern, RuleAction::Ask));
+            ws.settings.permissions.rules.push(PermissionRule::new(
+                RuleKind::Command,
+                pattern,
+                RuleAction::Ask,
+            ));
             ws.settings.payments.link_rules.push(pattern.to_string());
         }
     }
@@ -510,12 +570,19 @@ fn link_connected(ws: &mut Workspace, cx: &mut Context<Workspace>) {
 
 /// An amount the user typed ("25", "25.50", "$1,000") in minor units.
 pub(crate) fn parse_amount(s: &str) -> Option<i64> {
-    let s: String = s.chars().filter(|c| c.is_ascii_digit() || *c == '.').collect();
+    let s: String = s
+        .chars()
+        .filter(|c| c.is_ascii_digit() || *c == '.')
+        .collect();
     let (whole, frac) = s.split_once('.').unwrap_or((&s, ""));
     if whole.is_empty() && frac.is_empty() || frac.len() > 2 || frac.contains('.') {
         return None;
     }
-    let whole: i64 = if whole.is_empty() { 0 } else { whole.parse().ok()? };
+    let whole: i64 = if whole.is_empty() {
+        0
+    } else {
+        whole.parse().ok()?
+    };
     let frac: i64 = format!("{frac:0<2}").parse().ok()?;
     whole.checked_mul(100)?.checked_add(frac).filter(|n| *n > 0)
 }
@@ -538,19 +605,35 @@ impl LinkSheet {
         cx: &mut Context<Self>,
     ) -> Self {
         let have = workspace.read(cx).link_limits();
-        let input = |hint: &str, value: Option<i64>, window: &mut Window, cx: &mut Context<Self>| {
-            let hint = hint.to_string();
-            cx.new(|cx| {
-                let mut s = InputState::new(window, cx).placeholder(hint);
-                if let Some(v) = value {
-                    s.set_value(format!("{}.{:02}", v / 100, v % 100), window, cx);
-                }
-                s
-            })
-        };
-        let per_purchase = input("A purchase, like 50", have.as_ref().map(|l| l.per_purchase), window, cx);
-        let per_day = input("A day, like 100", have.as_ref().map(|l| l.per_day), window, cx);
-        let per_month = input("30 days, like 300", have.as_ref().map(|l| l.per_30_days), window, cx);
+        let input =
+            |hint: &str, value: Option<i64>, window: &mut Window, cx: &mut Context<Self>| {
+                let hint = hint.to_string();
+                cx.new(|cx| {
+                    let mut s = InputState::new(window, cx).placeholder(hint);
+                    if let Some(v) = value {
+                        s.set_value(format!("{}.{:02}", v / 100, v % 100), window, cx);
+                    }
+                    s
+                })
+            };
+        let per_purchase = input(
+            "A purchase, like 50",
+            have.as_ref().map(|l| l.per_purchase),
+            window,
+            cx,
+        );
+        let per_day = input(
+            "A day, like 100",
+            have.as_ref().map(|l| l.per_day),
+            window,
+            cx,
+        );
+        let per_month = input(
+            "30 days, like 300",
+            have.as_ref().map(|l| l.per_30_days),
+            window,
+            cx,
+        );
         let subs = vec![
             cx.observe(&settings, |_, _, cx| cx.notify()),
             cx.observe(&workspace, |_, _, cx| cx.notify()),
@@ -571,7 +654,11 @@ impl LinkSheet {
 
     fn save_limits(&mut self, cx: &mut Context<Self>) {
         let read = |i: &Entity<InputState>| parse_amount(&i.read(cx).value());
-        let (a, b, c) = (read(&self.per_purchase), read(&self.per_day), read(&self.per_month));
+        let (a, b, c) = (
+            read(&self.per_purchase),
+            read(&self.per_day),
+            read(&self.per_month),
+        );
         let made = match (a, b, c) {
             (Some(a), Some(b), Some(c)) => limits::make(home_currency(), a, b, c),
             _ => Err("Type an amount for each limit.".into()),
@@ -613,14 +700,23 @@ impl LinkSheet {
                     .justify_center()
                     .text_size(px(text::META))
                     .text_color(muted)
-                    .child(if done { "✓".to_string() } else { n.to_string() }),
+                    .child(if done {
+                        "✓".to_string()
+                    } else {
+                        n.to_string()
+                    }),
             )
             .child(
                 v_flex()
                     .flex_1()
                     .min_w_0()
                     .gap_1()
-                    .child(div().text_size(px(text::BODY)).font_weight(FontWeight::SEMIBOLD).child(title.to_string()))
+                    .child(
+                        div()
+                            .text_size(px(text::BODY))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(title.to_string()),
+                    )
                     .child(body),
             )
             .into_any_element()
@@ -734,7 +830,12 @@ impl Render for LinkSheet {
             v_flex()
                 .gap_1()
                 .flex_1()
-                .child(div().text_size(px(text::META)).text_color(muted).child(label.to_string()))
+                .child(
+                    div()
+                        .text_size(px(text::META))
+                        .text_color(muted)
+                        .child(label.to_string()),
+                )
                 .child(Input::new(input).small())
         };
         let limits_body = v_flex()
@@ -767,10 +868,28 @@ impl Render for LinkSheet {
             .max_h(room)
             .overflow_y_scroll()
             .gap_4()
-            .child(SettingsView::status_line("link-sheet-status", tone, words, detail, cx))
-            .child(Self::step("1", "Download Link's CLI", installed, download, cx))
+            .child(SettingsView::status_line(
+                "link-sheet-status",
+                tone,
+                words,
+                detail,
+                cx,
+            ))
+            .child(Self::step(
+                "1",
+                "Download Link's CLI",
+                installed,
+                download,
+                cx,
+            ))
             .child(Self::step("2", "Sign in to Link", signed_in, sign_in, cx))
-            .child(Self::step("3", "Set Trek's spending limits", limits.is_some(), limits_body, cx))
+            .child(Self::step(
+                "3",
+                "Set Trek's spending limits",
+                limits.is_some(),
+                limits_body,
+                cx,
+            ))
             .when_some(error, |el, e| {
                 el.child(
                     div()
@@ -838,7 +957,10 @@ mod tests {
         let mut empty = probe(true, Session::Kept);
         empty.methods = Some(vec![]);
         let (_, w, _, n) = status(Some(&empty), &row, Some(&l));
-        assert_eq!((w.as_str(), n), ("No card in Link", Next::Open(link::WALLET_URL.into())));
+        assert_eq!(
+            (w.as_str(), n),
+            ("No card in Link", Next::Open(link::WALLET_URL.into()))
+        );
         let (_, w, _, _) = status(Some(&probe(true, Session::Locked)), &row, None);
         assert_eq!(w, "Locked");
     }

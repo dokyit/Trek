@@ -201,7 +201,13 @@ impl Purchase {
         }
     }
 
-    fn event(&self, id: &str, kind: audit::Kind, by: &str, detail: impl Into<String>) -> audit::Event {
+    fn event(
+        &self,
+        id: &str,
+        kind: audit::Kind,
+        by: &str,
+        detail: impl Into<String>,
+    ) -> audit::Event {
         audit::Event {
             kind: Some(kind),
             thread: self.thread.clone(),
@@ -219,8 +225,7 @@ impl Purchase {
 
     /// The credential, while it's fresh.
     fn credential_fresh(&self) -> bool {
-        self.approved
-            .is_some_and(|t| t.elapsed() < CREDENTIAL_KEPT)
+        self.approved.is_some_and(|t| t.elapsed() < CREDENTIAL_KEPT)
             && (self.card.is_some() || self.token.is_some())
     }
 }
@@ -280,7 +285,10 @@ pub fn card_text(
     } else {
         request.merchant_name.clone()
     };
-    let title = format!("Pay {} to {merchant}", m(request.ceiling.max(request.amount)));
+    let title = format!(
+        "Pay {} to {merchant}",
+        m(request.ceiling.max(request.amount))
+    );
     let mut lines = vec![];
     lines.push(format!("Merchant: {merchant}"));
     if let Some(d) = payments::domain(&request.merchant_url) {
@@ -315,13 +323,20 @@ pub fn card_text(
             ));
         }
     }
-    let pay_with = match (request.card_brand.as_str(), request.card_last4.as_str(), method) {
+    let pay_with = match (
+        request.card_brand.as_str(),
+        request.card_last4.as_str(),
+        method,
+    ) {
         (b, l, _) if !l.is_empty() => Some(format!("{b} ····{l}")),
         (_, _, Some(pm)) if !pm.last4.is_empty() => Some(format!("{} ····{}", pm.brand, pm.last4)),
         _ => None,
     };
     if let Some(p) = pay_with {
-        lines.push(format!("Pays with: {} (a one-time card from Link)", p.trim()));
+        lines.push(format!(
+            "Pays with: {} (a one-time card from Link)",
+            p.trim()
+        ));
     } else if request.credential_type == "link_pay_token" {
         lines.push("Pays with: a Link Pay Token".into());
     }
@@ -403,9 +418,10 @@ impl Workspace {
     fn link_status(&mut self, call: Call, cx: &mut Context<Self>) {
         let limits = self.link_limits();
         let reply = call.reply;
+        // Read where `purchase_request` reads it, so the two agree on what's spent.
+        let (events, _) = audit::read(audit::MAX_READ);
+        let now = chrono::Utc::now().timestamp_millis();
         let rx = off_main(move || {
-            let (events, _) = audit::read(audit::MAX_READ);
-            let now = chrono::Utc::now().timestamp_millis();
             let account = link::account();
             let methods = link::methods();
             (events, now, account, methods)
@@ -659,7 +675,8 @@ impl Workspace {
     fn purchase_cancel(&mut self, call: Call, args: Value, cx: &mut Context<Self>) {
         let reply = call.reply;
         let id = args["purchase"].as_str().unwrap_or_default().to_string();
-        let Some(p) = get(&id).filter(|p| p.thread == call.thread && !p.request.id.is_empty()) else {
+        let Some(p) = get(&id).filter(|p| p.thread == call.thread && !p.request.id.is_empty())
+        else {
             let _ = reply.try_send(Reply::Done(Err("No such purchase in this thread.".into())));
             return;
         };
@@ -681,14 +698,19 @@ impl Workspace {
                     let _ = this.update(cx, |ws, cx| ws.browser_withdraw(&thread, &request, cx));
                     break false;
                 }
-                cx.background_executor().timer(Duration::from_millis(200)).await;
+                cx.background_executor()
+                    .timer(Duration::from_millis(200))
+                    .await;
             };
             if !yes {
                 let _ = reply.try_send(Reply::Done(Err("The user didn't cancel it.".into())));
                 return;
             }
             let rid = p.request.id.clone();
-            let done = off_main(move || link::cancel(&rid)).recv().await.unwrap_or(Ok(()));
+            let done = off_main(move || link::cancel(&rid))
+                .recv()
+                .await
+                .unwrap_or(Ok(()));
             update(&id, |p| {
                 p.card = None;
                 p.token = None;
@@ -715,7 +737,9 @@ impl Workspace {
             return fail("No such purchase in this thread.");
         };
         if p.done || !p.credential_fresh() {
-            return fail("This purchase has no approved card in Trek now (not approved yet, used, canceled, or older than 30 minutes). Check purchase_status.");
+            return fail(
+                "This purchase has no approved card in Trek now (not approved yet, used, canceled, or older than 30 minutes). Check purchase_status.",
+            );
         }
         let Some(origin) = payments::origin(&p.ask.merchant_url) else {
             return fail("The purchase's merchant address isn't https.");
@@ -736,10 +760,9 @@ impl Workspace {
             std::cell::RefCell::new(Some(fill)),
         )));
         cx.spawn(async move |_, _| {
-            let answer = rx
-                .recv()
-                .await
-                .unwrap_or_else(|_| Err("Trek's Browser didn't take the fill (is it open?).".into()));
+            let answer = rx.recv().await.unwrap_or_else(|_| {
+                Err("Trek's Browser didn't take the fill (is it open?).".into())
+            });
             match &answer {
                 Ok(said) => {
                     // Filled: the card leaves Trek's memory.
@@ -788,25 +811,43 @@ fn state_words(id: &str, p: &Purchase) -> String {
                 c.last4,
                 m(p.request.ceiling.max(p.request.amount))
             ),
-            _ => format!("Purchase {id} is approved: fill its Link Pay Token with browser_fill_payment {{\"purchase\": \"{id}\"}}, then place the order."),
+            _ => format!(
+                "Purchase {id} is approved: fill its Link Pay Token with browser_fill_payment {{\"purchase\": \"{id}\"}}, then place the order."
+            ),
         };
     }
     match p.request.stage() {
         Stage::Created => format!("Purchase {id} waits on the user's card in Trek."),
-        Stage::InLink { .. } => format!("Purchase {id} is approved in Trek and waits on the user in the Link app. Call purchase_status {{\"purchase\": \"{id}\", \"wait_seconds\": 240}} to keep waiting; don't ask again."),
-        Stage::BankCheck { .. } => format!("Purchase {id}: the user's bank wants a check (3-D Secure). Waiting."),
-        Stage::NeedsAction { message, .. } => format!("Purchase {id} can't go on: {message} This request is over; a new one needs the user's yes again."),
-        Stage::Approved if p.done => format!("Purchase {id} was filled and its card is gone from Trek. Place the order if you haven't."),
-        Stage::Approved => format!("Purchase {id} was approved, but its card isn't in Trek any more."),
+        Stage::InLink { .. } => format!(
+            "Purchase {id} is approved in Trek and waits on the user in the Link app. Call purchase_status {{\"purchase\": \"{id}\", \"wait_seconds\": 240}} to keep waiting; don't ask again."
+        ),
+        Stage::BankCheck { .. } => {
+            format!("Purchase {id}: the user's bank wants a check (3-D Secure). Waiting.")
+        }
+        Stage::NeedsAction { message, .. } => format!(
+            "Purchase {id} can't go on: {message} This request is over; a new one needs the user's yes again."
+        ),
+        Stage::Approved if p.done => format!(
+            "Purchase {id} was filled and its card is gone from Trek. Place the order if you haven't."
+        ),
+        Stage::Approved => {
+            format!("Purchase {id} was approved, but its card isn't in Trek any more.")
+        }
         Stage::Done => format!("Purchase {id} went through."),
-        Stage::Failed { code, decline } => format!("Purchase {id} failed at Link ({code} {decline})."),
+        Stage::Failed { code, decline } => {
+            format!("Purchase {id} failed at Link ({code} {decline}).")
+        }
         Stage::Ended(s) => format!("Purchase {id} is {s}. Nothing more will happen with it."),
     }
 }
 
 /// Read the request until Link's approval comes (then fetch the credential), it ends, or `wait`
 /// passes: what to tell the agent.
-async fn wait_on_link(id: &str, wait: Duration, cx: &mut gpui_kit::AsyncApp) -> Result<Value, String> {
+async fn wait_on_link(
+    id: &str,
+    wait: Duration,
+    cx: &mut gpui_kit::AsyncApp,
+) -> Result<Value, String> {
     let started = Instant::now();
     let Some(p) = get(id) else {
         return Err("No such purchase.".into());
@@ -817,7 +858,12 @@ async fn wait_on_link(id: &str, wait: Duration, cx: &mut gpui_kit::AsyncApp) -> 
         let read = off_main(move || link::retrieve(&r))
             .recv()
             .await
-            .unwrap_or_else(|_| Err(link::LinkError { code: "FAILED".into(), message: "Trek stopped first.".into() }));
+            .unwrap_or_else(|_| {
+                Err(link::LinkError {
+                    code: "FAILED".into(),
+                    message: "Trek stopped first.".into(),
+                })
+            });
         let request = match read {
             Ok(r) => r,
             Err(e) => return Err(format!("Link didn't say where the purchase stands: {e}")),
@@ -835,7 +881,12 @@ async fn wait_on_link(id: &str, wait: Duration, cx: &mut gpui_kit::AsyncApp) -> 
             })
             .recv()
             .await
-            .unwrap_or_else(|_| Err(link::LinkError { code: "FAILED".into(), message: "Trek stopped first.".into() }));
+            .unwrap_or_else(|_| {
+                Err(link::LinkError {
+                    code: "FAILED".into(),
+                    message: "Trek stopped first.".into(),
+                })
+            });
             return match fetched {
                 Ok((card, token)) => {
                     update(id, |p| {
@@ -847,13 +898,20 @@ async fn wait_on_link(id: &str, wait: Duration, cx: &mut gpui_kit::AsyncApp) -> 
                     log(p.event(id, audit::Kind::CredentialIssued, "Link", ""));
                     text(state_words(id, &p))
                 }
-                Err(e) => Err(format!("Link approved it, but Trek couldn't get its card: {e}")),
+                Err(e) => Err(format!(
+                    "Link approved it, but Trek couldn't get its card: {e}"
+                )),
             };
         }
         if stage.finished() {
             update(id, |p| p.done = true);
             if let Some(p) = get(id) {
-                log(p.event(id, audit::Kind::PurchaseOutcome, "Link", request.status.clone()));
+                log(p.event(
+                    id,
+                    audit::Kind::PurchaseOutcome,
+                    "Link",
+                    request.status.clone(),
+                ));
                 return text(state_words(id, &p));
             }
         }
@@ -879,8 +937,18 @@ mod tests {
             "card_brand": "visa", "card_last4": "4242"
         }));
         let l = limits::make_with(Some(&[1; 32]), "USD", 5000, 10000, 50000).unwrap();
-        let (title, detail) = card_text(&request, "Notebooks for the offsite", Some(&l), (1000, 3000), None, None);
-        assert_eq!(title, "Pay $27.98 to Paper Co", "Link's ceiling, not the agent's word");
+        let (title, detail) = card_text(
+            &request,
+            "Notebooks for the offsite",
+            Some(&l),
+            (1000, 3000),
+            None,
+            None,
+        );
+        assert_eq!(
+            title, "Pay $27.98 to Paper Co",
+            "Link's ceiling, not the agent's word"
+        );
         for line in [
             "Site: paper.example",
             "Amount: $25.98 (Link may charge up to $27.98)",
@@ -924,7 +992,13 @@ mod tests {
             .collect();
         assert_eq!(
             names,
-            ["link_status", "purchase_request", "purchase_status", "browser_fill_payment", "purchase_cancel"]
+            [
+                "link_status",
+                "purchase_request",
+                "purchase_status",
+                "browser_fill_payment",
+                "purchase_cancel"
+            ]
         );
     }
 }

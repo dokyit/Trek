@@ -425,7 +425,8 @@ impl TrekWindow {
                         if this.workspace.read(cx).main_window == Some(window.window_handle()) =>
                     {
                         if let Some(fill) = slot.borrow_mut().take() {
-                            this.right_panel.update(cx, |p, cx| p.payment_fill(fill, cx));
+                            this.right_panel
+                                .update(cx, |p, cx| p.payment_fill(fill, cx));
                         }
                     }
                     WorkspaceEvent::PaymentFill(_) => {}

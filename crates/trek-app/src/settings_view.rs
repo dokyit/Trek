@@ -7,9 +7,9 @@ mod backgrounds;
 mod coming_from;
 pub(crate) mod connections;
 mod keyboard;
+pub(crate) mod link;
 mod local_models;
 pub(crate) mod marketplace;
-pub(crate) mod link;
 pub(crate) mod password_managers;
 #[cfg(any(test, feature = "test-support"))]
 pub use marketplace::MISSING_FOR_TESTS;

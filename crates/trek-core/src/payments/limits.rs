@@ -46,7 +46,12 @@ fn seal_with(key: &[u8; 32], l: &Limits) -> String {
 
 /// Limits the user set, sealed for settings. `Err` when they don't make sense, or the key can't
 /// be had.
-pub fn make(currency: &str, per_purchase: i64, per_day: i64, per_30_days: i64) -> Result<Limits, String> {
+pub fn make(
+    currency: &str,
+    per_purchase: i64,
+    per_day: i64,
+    per_30_days: i64,
+) -> Result<Limits, String> {
     make_with(
         crate::secrets::grants::key().as_ref(),
         currency,
@@ -71,9 +76,13 @@ pub fn make_with(
         return Err("Each limit needs an amount above zero.".into());
     }
     if per_purchase > per_day || per_day > per_30_days {
-        return Err("A purchase's limit can't be more than a day's, nor a day's more than 30 days'.".into());
+        return Err(
+            "A purchase's limit can't be more than a day's, nor a day's more than 30 days'.".into(),
+        );
     }
-    let key = key.ok_or("Trek couldn't read its key in the Keychain, so it can't keep limits safe from edits.")?;
+    let key = key.ok_or(
+        "Trek couldn't read its key in the Keychain, so it can't keep limits safe from edits.",
+    )?;
     let mut l = Limits {
         currency,
         per_purchase,
@@ -101,12 +110,23 @@ pub fn verified_with(limits: Option<&Limits>, key: Option<&[u8; 32]>) -> Option<
 
 /// What Trek approved in `currency` in the last day and the last 30 days, before `now` (Unix ms).
 pub fn spent(events: &[audit::Event], currency: &str, now: i64) -> (i64, i64) {
+    // A purchase that ended at Link without money moving (denied in its app, expired, canceled,
+    // declined, or left needing the user) gives its amount back.
+    let released: std::collections::HashSet<&str> = events
+        .iter()
+        .filter(|e| e.kind == Some(audit::Kind::PurchaseOutcome))
+        .filter(|e| !matches!(e.detail.as_str(), "succeeded" | "submitted"))
+        .filter_map(|e| e.purchase.as_ref().map(|p| p.id.as_str()))
+        .collect();
     let (mut day, mut month) = (0, 0);
     for e in events {
         if e.kind != Some(audit::Kind::PurchaseApproved) {
             continue;
         }
         let Some(p) = &e.purchase else { continue };
+        if released.contains(p.id.as_str()) {
+            continue;
+        }
         if !p.currency.eq_ignore_ascii_case(currency) || e.at > now {
             continue;
         }
@@ -122,7 +142,12 @@ pub fn spent(events: &[audit::Event], currency: &str, now: i64) -> (i64, i64) {
 
 /// Whether a purchase of `amount` in `currency` fits, given what's `spent` (a day, 30 days). The
 /// reason when it doesn't, for the agent and the card.
-pub fn check(limits: Option<&Limits>, amount: i64, currency: &str, spent: (i64, i64)) -> Result<(), String> {
+pub fn check(
+    limits: Option<&Limits>,
+    amount: i64,
+    currency: &str,
+    spent: (i64, i64),
+) -> Result<(), String> {
     let Some(l) = limits else {
         return Err("The user hasn't set Trek's spending limits for Link yet (Settings › Connections › Link › Limits), and no purchase can be made before they do. Ask them to.".into());
     };
@@ -210,11 +235,57 @@ mod tests {
         let spent = spent(&events, "USD", now);
         assert_eq!(spent, (4_000, 13_000));
         assert!(check(Some(&l), 3_000, "USD", spent).is_ok());
-        assert!(check(Some(&l), 5_001, "USD", spent).unwrap_err().contains("$50.00 a purchase"));
-        assert!(check(Some(&l), 4_500, "USD", spent).unwrap_err().contains("daily limit"));
-        assert!(check(Some(&l), 3_000, "EUR", spent).unwrap_err().contains("in EUR"));
-        assert!(check(None, 1, "USD", (0, 0)).unwrap_err().contains("limits"));
+        assert!(
+            check(Some(&l), 5_001, "USD", spent)
+                .unwrap_err()
+                .contains("$50.00 a purchase")
+        );
+        assert!(
+            check(Some(&l), 4_500, "USD", spent)
+                .unwrap_err()
+                .contains("daily limit")
+        );
+        assert!(
+            check(Some(&l), 3_000, "EUR", spent)
+                .unwrap_err()
+                .contains("in EUR")
+        );
+        assert!(
+            check(None, 1, "USD", (0, 0))
+                .unwrap_err()
+                .contains("limits")
+        );
         let busy = (0, 18_000);
-        assert!(check(Some(&l), 3_000, "USD", busy).unwrap_err().contains("30 days"));
+        assert!(
+            check(Some(&l), 3_000, "USD", busy)
+                .unwrap_err()
+                .contains("30 days")
+        );
+    }
+
+    #[test]
+    fn a_purchase_link_ended_gives_its_amount_back() {
+        let now = 100 * DAY_MS;
+        let mut kept = approved(now - 1_000, 2_000, "USD");
+        let mut denied = approved(now - 1_000, 3_000, "USD");
+        kept.purchase.as_mut().unwrap().id = "trek_a".into();
+        denied.purchase.as_mut().unwrap().id = "trek_b".into();
+        let outcome = |id: &str, status: &str| audit::Event {
+            at: now - 500,
+            kind: Some(audit::Kind::PurchaseOutcome),
+            detail: status.into(),
+            purchase: Some(AuditPurchase {
+                id: id.into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let events = vec![
+            kept,
+            denied,
+            outcome("trek_a", "succeeded"),
+            outcome("trek_b", "denied"),
+        ];
+        assert_eq!(spent(&events, "USD", now), (2_000, 2_000));
     }
 }

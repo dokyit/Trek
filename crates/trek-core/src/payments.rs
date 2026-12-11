@@ -55,8 +55,22 @@ pub fn money(minor: i64, currency: &str) -> String {
     let cur = currency.to_ascii_uppercase();
     let zero_decimal = matches!(
         cur.as_str(),
-        "BIF" | "CLP" | "DJF" | "GNF" | "JPY" | "KMF" | "KRW" | "MGA" | "PYG" | "RWF" | "UGX"
-            | "VND" | "VUV" | "XAF" | "XOF" | "XPF"
+        "BIF"
+            | "CLP"
+            | "DJF"
+            | "GNF"
+            | "JPY"
+            | "KMF"
+            | "KRW"
+            | "MGA"
+            | "PYG"
+            | "RWF"
+            | "UGX"
+            | "VND"
+            | "VUV"
+            | "XAF"
+            | "XOF"
+            | "XPF"
     );
     let sign = if minor < 0 { "-" } else { "" };
     let n = minor.unsigned_abs();
@@ -94,7 +108,10 @@ pub fn domain(url: &str) -> Option<String> {
         return None;
     }
     // The URL parser hands the host over as ASCII already (IDNA, `xn--`).
-    let host = parsed.host_str()?.trim_end_matches('.').to_ascii_lowercase();
+    let host = parsed
+        .host_str()?
+        .trim_end_matches('.')
+        .to_ascii_lowercase();
     (!host.is_empty()).then_some(host)
 }
 

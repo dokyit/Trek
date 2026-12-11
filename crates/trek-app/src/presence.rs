@@ -76,8 +76,9 @@ fn system(reason: &str) -> Result<(), String> {
 #[cfg(all(unix, not(target_os = "macos")))]
 fn system(_reason: &str) -> Result<(), String> {
     // polkit asks for the password through the desktop's own agent, for this process.
-    let pkcheck = trek_core::detect::which("pkcheck")
-        .ok_or("This computer has no polkit to check it's you, so purchases can't be approved here.")?;
+    let pkcheck = trek_core::detect::which("pkcheck").ok_or(
+        "This computer has no polkit to check it's you, so purchases can't be approved here.",
+    )?;
     let status = trek_core::procs::command(pkcheck)
         .args([
             "--action-id",

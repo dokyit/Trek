@@ -257,12 +257,14 @@ impl BrowserPanel {
             return refuse("Open the checkout in Trek's Browser first.");
         }
         if self.password_scripted(tab) {
-            return refuse("An agent ran a script in this page, so Trek won't fill a card into it until it reloads. Reload the checkout (browser_reload), then ask again.");
+            return refuse(
+                "An agent ran a script in this page, so Trek won't fill a card into it until it reloads. Reload the checkout (browser_reload), then ask again.",
+            );
         }
         let token = fill.token.is_some();
         // The frames to fill, as WebKit named them.
-        let chosen: Vec<(objc2::rc::Retained<objc2_web_kit::WKFrameInfo>, bool)> =
-            mac::FRAMES.with(|f| {
+        let chosen: Vec<(objc2::rc::Retained<objc2_web_kit::WKFrameInfo>, bool)> = mac::FRAMES
+            .with(|f| {
                 let f = f.borrow();
                 let frames = f.get(&tab).map(Vec::as_slice).unwrap_or_default();
                 let top = frames.iter().find(|x| x.main).map(|x| x.origin.as_str());
@@ -287,7 +289,9 @@ impl BrowserPanel {
             ));
         }
         if chosen.is_empty() {
-            return refuse("Trek found no card fields it may fill: on the merchant's page, or in Stripe's, Shopify's or Adyen's card fields.");
+            return refuse(
+                "Trek found no card fields it may fill: on the merchant's page, or in Stripe's, Shopify's or Adyen's card fields.",
+            );
         }
         let values: Zeroizing<String> = Zeroizing::new(match (&fill.card, &fill.token) {
             (_, Some(t)) => serde_json::json!({ "token": t.as_str() }).to_string(),
@@ -308,7 +312,12 @@ impl BrowserPanel {
         } else {
             String::new()
         };
-        let Some(view) = self.tabs.iter().find(|t| t.id == tab).map(|t| t.view.clone()) else {
+        let Some(view) = self
+            .tabs
+            .iter()
+            .find(|t| t.id == tab)
+            .map(|t| t.view.clone())
+        else {
             return;
         };
         let answers: Vec<async_channel::Receiver<String>> = chosen
@@ -354,20 +363,62 @@ mod tests {
         let shop = "https://shop.example";
         // The merchant's own page, and Stripe's card fields inside it.
         assert!(may_fill(shop, Some(shop), shop, true, false));
-        assert!(may_fill(shop, Some(shop), "https://js.stripe.com", false, false));
-        assert!(may_fill(shop, Some(shop), "https://checkout.pci.shopifyinc.com", false, false));
+        assert!(may_fill(
+            shop,
+            Some(shop),
+            "https://js.stripe.com",
+            false,
+            false
+        ));
+        assert!(may_fill(
+            shop,
+            Some(shop),
+            "https://checkout.pci.shopifyinc.com",
+            false,
+            false
+        ));
         // Another site's frame, or a frame of the merchant's own, takes nothing.
-        assert!(!may_fill(shop, Some(shop), "https://evil.example", false, false));
+        assert!(!may_fill(
+            shop,
+            Some(shop),
+            "https://evil.example",
+            false,
+            false
+        ));
         assert!(!may_fill(shop, Some(shop), shop, false, false));
         // The top page moved elsewhere: nothing at all, not even Stripe's frame.
-        assert!(!may_fill(shop, Some("https://evil.example"), "https://js.stripe.com", false, false));
+        assert!(!may_fill(
+            shop,
+            Some("https://evil.example"),
+            "https://js.stripe.com",
+            false,
+            false
+        ));
         assert!(!may_fill(shop, None, shop, true, false));
         // http, or a look-alike, isn't the approved origin.
-        assert!(!may_fill(shop, Some(shop), "http://js.stripe.com", false, false));
-        assert!(!may_fill(shop, Some(shop), "https://js.stripe.com.evil.example", false, false));
+        assert!(!may_fill(
+            shop,
+            Some(shop),
+            "http://js.stripe.com",
+            false,
+            false
+        ));
+        assert!(!may_fill(
+            shop,
+            Some(shop),
+            "https://js.stripe.com.evil.example",
+            false,
+            false
+        ));
         // A Pay Token only into Stripe's frame, never the top page (it could fake Link's field).
         assert!(may_fill(shop, Some(shop), TOKEN_FRAME, false, true));
         assert!(!may_fill(shop, Some(shop), shop, true, true));
-        assert!(!may_fill(shop, Some(shop), "https://checkoutshopper-live.adyen.com", false, true));
+        assert!(!may_fill(
+            shop,
+            Some(shop),
+            "https://checkoutshopper-live.adyen.com",
+            false,
+            true
+        ));
     }
 }

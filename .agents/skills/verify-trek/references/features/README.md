@@ -31,7 +31,7 @@ Start the isolated app before using a CLI route. Each page below describes the u
 
 - [Onboarding and setup](onboarding.md) — the first-run intro whose Get started opens a thread in one click; the setup checklist (Settings › Get Set Up and its card); installing and signing in to an agent without a terminal; permissions asked in context; the setup steps (appearance, agents, API keys, local models, approvals, phone).
 - [Agents, models, and permissions](agents-models-and-permissions.md) — configure CLI agents, API/local models, effort, hand-holding, and approval policy.
-- [Skills, MCP, and computer use](skills-mcp-and-computer-use.md) — discover skills and configure agent tools; Settings › Connections (Paper, Figma, App Store Connect, password managers and their secret cards, MCP servers of your own), Paper's connect sheet, its card in a thread and its selection in the composer; background computer use and its picture-in-picture window.
+- [Skills, MCP, and computer use](skills-mcp-and-computer-use.md) — discover skills and configure agent tools; Settings › Connections (Paper, Figma, App Store Connect, password managers and their secret cards, Link and its purchase card, MCP servers of your own), Paper's connect sheet, its card in a thread and its selection in the composer; background computer use and its picture-in-picture window.
 - [Plugins](plugins.md) — install, turn on and check plugins: looks, slots, replacements, pages and panels, commands, logic.
 - [Appearance, notifications, and snapshots](appearance-notifications-and-snapshots.md) — theme Trek, choose alerts, and attach app screenshots.
 - [Phone companion](phone-companion.md) — pair an iPhone, follow threads, and answer agents remotely.

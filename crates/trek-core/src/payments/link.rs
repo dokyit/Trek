@@ -45,12 +45,12 @@ pub const CLIENT_NAME: &str = "Trek";
 pub const WALLET_URL: &str = "https://app.link.com/wallet";
 
 /// The release a standalone binary comes from.
-const RELEASE: &str = "https://github.com/stripe/link-cli/releases/download/%40stripe%2Flink-cli%401.7.1";
+const RELEASE: &str =
+    "https://github.com/stripe/link-cli/releases/download/%40stripe%2Flink-cli%401.7.1";
 
 /// The npm package for an Intel Mac, and its integrity (`package-lock.json`'s, sha512).
 pub const NPM_PACKAGE: &str = "@stripe/link-cli@1.7.1";
-pub const NPM_INTEGRITY: &str =
-    "sha512-AbUc5QFpYwe4kWRsAFKZdcffD8j8fVcgmyMgr9q1cJhRph05PJvGOXtMMsSZ9wzqHXRtGjfkAIF9H/uGdc+aOg==";
+pub const NPM_INTEGRITY: &str = "sha512-AbUc5QFpYwe4kWRsAFKZdcffD8j8fVcgmyMgr9q1cJhRph05PJvGOXtMMsSZ9wzqHXRtGjfkAIF9H/uGdc+aOg==";
 
 /// A standalone binary of the release, as its `.sha256` names it (read 2026-12-10).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -537,9 +537,8 @@ fn run(
             Some(s) => serde_json::from_str(s).unwrap_or(Value::Null),
             None => Value::Null,
         };
-        let file = Zeroizing::new(
-            json!({ "auth": auth, "pendingDeviceAuth": Value::Null }).to_string(),
-        );
+        let file =
+            Zeroizing::new(json!({ "auth": auth, "pendingDeviceAuth": Value::Null }).to_string());
         trek_private::write(&auth_file, file.as_bytes())
             .map_err(|e| LinkError::trek("FAILED", e.to_string()))?;
         drop(file);
@@ -677,8 +676,7 @@ fn answer(ran: Ran) -> Result<Value, LinkError> {
                 .get("error")
                 .and_then(|e| e.get("code").and_then(Value::as_str).map(|c| (c, e)))
         });
-    if let Some((code, e)) = error.filter(|_| !ran.ok || value.get("ok") == Some(&json!(false)))
-    {
+    if let Some((code, e)) = error.filter(|_| !ran.ok || value.get("ok") == Some(&json!(false))) {
         return Err(LinkError {
             code: code.to_string(),
             message: tidy(e["message"].as_str().unwrap_or("Link refused.")),
@@ -887,7 +885,13 @@ pub fn methods_from(v: &Value) -> Vec<Method> {
 
 pub fn methods() -> Result<Vec<Method>, LinkError> {
     // An array prints as itself; `answer` would take its last element.
-    let ran = run(&["payment-methods", "list"], "json", CALL_TIMEOUT, None, None)?;
+    let ran = run(
+        &["payment-methods", "list"],
+        "json",
+        CALL_TIMEOUT,
+        None,
+        None,
+    )?;
     let v: Value = serde_json::from_str(ran.stdout.trim()).unwrap_or(Value::Null);
     if !ran.ok {
         return answer(ran).map(|_| vec![]);
@@ -981,7 +985,11 @@ impl Ask {
         let credential = match text("credential") {
             "" | "card" => Credential::Card,
             "link_pay_token" => Credential::LinkPayToken,
-            other => return Err(format!("credential is card or link_pay_token, not {other}.")),
+            other => {
+                return Err(format!(
+                    "credential is card or link_pay_token, not {other}."
+                ));
+            }
         };
         let merchant_name = plain(text("merchant_name"), 120);
         let merchant_url = text("merchant_url").to_string();
@@ -1125,9 +1133,13 @@ pub enum Stage {
     /// Created: Trek's own card is up.
     Created,
     /// Waiting on the user in the Link app.
-    InLink { approval_url: Option<String> },
+    InLink {
+        approval_url: Option<String>,
+    },
     /// A 3-D Secure check that resumes by itself.
-    BankCheck { action_url: Option<String> },
+    BankCheck {
+        action_url: Option<String>,
+    },
     /// Link needs something only the user can do; this request is over.
     NeedsAction {
         message: String,
@@ -1135,7 +1147,10 @@ pub enum Stage {
     },
     Approved,
     Done,
-    Failed { code: String, decline: String },
+    Failed {
+        code: String,
+        decline: String,
+    },
     /// Denied, expired or canceled.
     Ended(String),
 }
@@ -1222,14 +1237,21 @@ impl SpendRequest {
                 .unwrap_or_default(),
             approval_url: https(&v["approval_url"]).or_else(|| https(&v["approval_link"])),
             next_action: v.get("next_action").filter(|n| !n.is_null()).cloned(),
-            failure: v.get("payment_status_details").filter(|d| !d.is_null()).map(|d| {
-                (
-                    d["code"].as_str().unwrap_or_default().to_string(),
-                    d["decline_code"].as_str().unwrap_or_default().to_string(),
-                )
-            }),
+            failure: v
+                .get("payment_status_details")
+                .filter(|d| !d.is_null())
+                .map(|d| {
+                    (
+                        d["code"].as_str().unwrap_or_default().to_string(),
+                        d["decline_code"].as_str().unwrap_or_default().to_string(),
+                    )
+                }),
             card_brand: s("card_brand"),
-            card_last4: s("card_last4").chars().filter(char::is_ascii_digit).take(4).collect(),
+            card_last4: s("card_last4")
+                .chars()
+                .filter(char::is_ascii_digit)
+                .take(4)
+                .collect(),
             method_id: s("payment_method_id"),
         }
     }
@@ -1250,7 +1272,9 @@ impl SpendRequest {
                 message: plain(
                     action
                         .and_then(|a| a["display_message"].as_str())
-                        .unwrap_or("Link needs you to do something before this purchase can go on."),
+                        .unwrap_or(
+                            "Link needs you to do something before this purchase can go on.",
+                        ),
                     300,
                 ),
                 action_url,
@@ -1332,7 +1356,11 @@ impl std::fmt::Debug for Card {
 impl Card {
     /// `MM / YY`, as most checkouts take it.
     pub fn expiry(&self) -> Zeroizing<String> {
-        Zeroizing::new(format!("{:02} / {:02}", self.exp_month, self.exp_year % 100))
+        Zeroizing::new(format!(
+            "{:02} / {:02}",
+            self.exp_month,
+            self.exp_year % 100
+        ))
     }
 
     pub fn from_file_json(text: &str, brand: &str) -> Option<Card> {
@@ -1386,7 +1414,8 @@ impl Card {
 pub fn card(id: &str) -> Result<Card, LinkError> {
     check_id(id)?;
     let folder = private_root().join(format!("card-{}", uuid::Uuid::new_v4().simple()));
-    trek_private::create_dir(&private_root()).map_err(|e| LinkError::trek("FAILED", e.to_string()))?;
+    trek_private::create_dir(&private_root())
+        .map_err(|e| LinkError::trek("FAILED", e.to_string()))?;
     trek_private::create_dir(&folder).map_err(|e| LinkError::trek("FAILED", e.to_string()))?;
     let file = folder.join("card.json");
     let path = file.display().to_string();
@@ -1413,10 +1442,14 @@ pub fn card(id: &str) -> Result<Card, LinkError> {
             .unwrap_or("card")
             .to_string();
         let text = Zeroizing::new(std::fs::read_to_string(&file).map_err(|_| {
-            LinkError::trek("FAILED", "Link didn't write the card to Trek's private file.")
+            LinkError::trek(
+                "FAILED",
+                "Link didn't write the card to Trek's private file.",
+            )
         })?);
-        let card = Card::from_file_json(&text, &brand)
-            .ok_or_else(|| LinkError::trek("FAILED", "Link's card file wasn't one Trek can read."))?;
+        let card = Card::from_file_json(&text, &brand).ok_or_else(|| {
+            LinkError::trek("FAILED", "Link's card file wasn't one Trek can read.")
+        })?;
         crate::secrets::remember_value("LINK_CARD_NUMBER", &card.number);
         if !crate::secrets::too_short_to_scrub(&card.cvc) {
             crate::secrets::remember_value("LINK_CARD_CVC", &card.cvc);
@@ -1435,7 +1468,13 @@ pub fn card(id: &str) -> Result<Card, LinkError> {
 /// alone, registered for scrubbing.
 pub fn pay_token(id: &str) -> Result<Zeroizing<String>, LinkError> {
     check_id(id)?;
-    let v = call(&["spend-request", "retrieve", id, "--include", "link_pay_token"])?;
+    let v = call(&[
+        "spend-request",
+        "retrieve",
+        id,
+        "--include",
+        "link_pay_token",
+    ])?;
     let token = v["link_pay_token"]
         .as_str()
         .or(v["link_pay_token"]["token"].as_str())
@@ -1459,19 +1498,53 @@ mod tests {
         // It prints the start of the access token.
         assert!(allowed(&["auth", "status"]).is_err());
         // A merchant called "Demo" is a value, not a command.
-        assert!(allowed(&["spend-request", "create", "--no-request-approval", "--merchant-name", "Demo"]).is_ok());
+        assert!(
+            allowed(&[
+                "spend-request",
+                "create",
+                "--no-request-approval",
+                "--merchant-name",
+                "Demo"
+            ])
+            .is_ok()
+        );
         assert!(allowed(&["auth", "status", "--interval", "5"]).is_err());
         // Spending in an agent's hands, or a yes that isn't the user's.
         for bad in [
             &["--mcp"][..],
             &["serve"],
             &["approval-policy", "set"],
-            &["spend-request", "create", "--no-request-approval", "--use-approval-policy"],
-            &["spend-request", "create", "--no-request-approval", "--approve"],
-            &["spend-request", "create", "--no-request-approval", "--approval-detail", "{}"],
+            &[
+                "spend-request",
+                "create",
+                "--no-request-approval",
+                "--use-approval-policy",
+            ],
+            &[
+                "spend-request",
+                "create",
+                "--no-request-approval",
+                "--approve",
+            ],
+            &[
+                "spend-request",
+                "create",
+                "--no-request-approval",
+                "--approval-detail",
+                "{}",
+            ],
             &["spend-request", "retrieve", "lsrq_1", "--verbose"],
             &["spend-request", "retrieve", "lsrq_1", "--include", "card"],
-            &["spend-request", "retrieve", "lsrq_1", "--include", "card", "--output-file", "x", "--force"],
+            &[
+                "spend-request",
+                "retrieve",
+                "lsrq_1",
+                "--include",
+                "card",
+                "--output-file",
+                "x",
+                "--force",
+            ],
             &["balances", "list"],
             &["mpp", "pay"],
         ] {
@@ -1482,7 +1555,16 @@ mod tests {
             "Link's approval is asked for after Trek's card"
         );
         assert!(
-            allowed(&["spend-request", "retrieve", "lsrq_1", "--include", "card", "--output-file", "/p/card.json"]).is_ok()
+            allowed(&[
+                "spend-request",
+                "retrieve",
+                "lsrq_1",
+                "--include",
+                "card",
+                "--output-file",
+                "/p/card.json"
+            ])
+            .is_ok()
         );
     }
 
@@ -1494,7 +1576,10 @@ mod tests {
         assert_eq!(mac.name, "link-cli-macos-arm64");
         assert_eq!(mac.sha256.len(), 64);
         assert_eq!(asset_for("macos", "x86_64"), Some(Install::Npm));
-        assert!(matches!(asset_for("windows", "x86_64"), Some(Install::Binary(_))));
+        assert!(matches!(
+            asset_for("windows", "x86_64"),
+            Some(Install::Binary(_))
+        ));
         assert_eq!(asset_for("windows", "aarch64"), None);
     }
 
@@ -1513,8 +1598,15 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(ok.currency, "usd");
-        assert_eq!(ok.merchant_name, "Paper Co Supplies", "no commas or colons reach the CLI");
-        assert_eq!(plain("--approve", 40), "approve", "a value never reads as a flag");
+        assert_eq!(
+            ok.merchant_name, "Paper Co Supplies",
+            "no commas or colons reach the CLI"
+        );
+        assert_eq!(
+            plain("--approve", 40),
+            "approve",
+            "a value never reads as a flag"
+        );
         assert_eq!(ok.totals, vec![("total".into(), "Total".into(), 2599)]);
         let a = ok.create_args("trek_p1");
         assert!(a.contains(&"--no-request-approval".to_string()));
@@ -1532,7 +1624,8 @@ mod tests {
     #[test]
     fn each_status_maps_to_what_the_card_says() {
         let at = |status: &str, extra: Value| {
-            let mut v = json!({"id": "lsrq_1", "status": status, "amount": 1000, "currency": "usd"});
+            let mut v =
+                json!({"id": "lsrq_1", "status": status, "amount": 1000, "currency": "usd"});
             if let (Some(o), Some(e)) = (v.as_object_mut(), extra.as_object()) {
                 o.extend(e.clone());
             }
@@ -1540,11 +1633,19 @@ mod tests {
         };
         assert_eq!(at("created", json!({})), Stage::Created);
         assert_eq!(
-            at("pending_approval", json!({"approval_url": "https://app.link.com/a"})),
-            Stage::InLink { approval_url: Some("https://app.link.com/a".into()) }
+            at(
+                "pending_approval",
+                json!({"approval_url": "https://app.link.com/a"})
+            ),
+            Stage::InLink {
+                approval_url: Some("https://app.link.com/a".into())
+            }
         );
         assert!(matches!(
-            at("requires_action", json!({"next_action": {"type": "three_d_secure", "resolution": "auto_resume", "action_url": "https://bank.example/3ds"}})),
+            at(
+                "requires_action",
+                json!({"next_action": {"type": "three_d_secure", "resolution": "auto_resume", "action_url": "https://bank.example/3ds"}})
+            ),
             Stage::BankCheck { .. }
         ));
         assert!(matches!(
@@ -1554,13 +1655,22 @@ mod tests {
         assert_eq!(at("approved", json!({})), Stage::Approved);
         assert_eq!(at("succeeded", json!({})), Stage::Done);
         assert_eq!(
-            at("failed", json!({"payment_status_details": {"code": "card_declined", "decline_code": "insufficient_funds"}})),
-            Stage::Failed { code: "card_declined".into(), decline: "insufficient_funds".into() }
+            at(
+                "failed",
+                json!({"payment_status_details": {"code": "card_declined", "decline_code": "insufficient_funds"}})
+            ),
+            Stage::Failed {
+                code: "card_declined".into(),
+                decline: "insufficient_funds".into()
+            }
         );
         assert_eq!(at("expired", json!({})), Stage::Ended("expired".into()));
         // An approval link that isn't https never shows.
         assert_eq!(
-            at("pending_approval", json!({"approval_url": "javascript:alert(1)"})),
+            at(
+                "pending_approval",
+                json!({"approval_url": "javascript:alert(1)"})
+            ),
             Stage::InLink { approval_url: None }
         );
         let buffered = SpendRequest::from_value(&json!({"amount": 1000, "buffer_amount": 150}));
@@ -1571,14 +1681,18 @@ mod tests {
     fn a_card_file_is_read_and_its_debug_says_nothing() {
         // A test number made from parts, never written whole.
         let number = format!("{}{}{}{}", "4242", "4242", "4242", "4242");
-        let text = json!({"card": {"number": number, "cvc": "123", "exp_month": 4, "exp_year": 2031,
+        let text =
+            json!({"card": {"number": number, "cvc": "123", "exp_month": 4, "exp_year": 2031,
             "billing_address": {"name": "Pat Doe", "postal_code": "02115"}}})
-        .to_string();
+            .to_string();
         let card = Card::from_file_json(&text, "visa").unwrap();
         assert_eq!(card.last4, "4242");
         assert_eq!(card.expiry().as_str(), "04 / 31");
         let shown = format!("{card:?}");
-        assert!(!shown.contains(&number) && !shown.contains("123"), "{shown}");
+        assert!(
+            !shown.contains(&number) && !shown.contains("123"),
+            "{shown}"
+        );
         assert!(Card::from_file_json("{\"card\": {\"number\": \"12\"}}", "visa").is_none());
     }
 
@@ -1594,13 +1708,20 @@ mod tests {
         ))
         .unwrap_err();
         assert!(e.signed_out());
-        let v = answer(ran(r#"[{"id":"lsrq_1"},{"id":"lsrq_1","status":"approved"}]"#, true)).unwrap();
+        let v = answer(ran(
+            r#"[{"id":"lsrq_1"},{"id":"lsrq_1","status":"approved"}]"#,
+            true,
+        ))
+        .unwrap();
         assert_eq!(v["status"], "approved");
         let account = Account::from_value(&json!({"email": "pat@example.com",
             "agent_wallet_spend_limits": {"daily": {"limit": 50000, "used": 1000, "remaining": 49000}, "per_transaction": {"limit": null}},
             "agent_wallet_verification_requirement": {"status": "required", "action_url": "https://app.link.com/verify"}}));
         assert_eq!(account.daily.used, Some(1000));
         assert_eq!(account.per_transaction.limit, None);
-        assert_eq!(account.verify_url.as_deref(), Some("https://app.link.com/verify"));
+        assert_eq!(
+            account.verify_url.as_deref(),
+            Some("https://app.link.com/verify")
+        );
     }
 }
