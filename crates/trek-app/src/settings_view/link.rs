@@ -489,7 +489,10 @@ impl SettingsView {
         vec![
             Self::heading("Payments", cx),
             Self::note(
-                "Each purchase needs your OK with Touch ID on its own card, within Trek's limits. Trek never asks for or keeps card details.",
+                &format!(
+                    "Each purchase needs your OK with {} on its own card, within Trek's limits. Trek never asks for or keeps card details.",
+                    crate::presence::method()
+                ),
                 cx,
             ),
             crate::ui::group(vec![row], cx),
@@ -768,7 +771,9 @@ impl Render for LinkSheet {
                 let url = p.url.clone();
                 v_flex()
                     .gap_2()
-                    .child(small("Open Link, check the phrase matches, and approve Trek."))
+                    .child(small(
+                        "Open Link, check the phrase matches, and approve Trek.",
+                    ))
                     .child(
                         div()
                             .id("link-phrase")
@@ -804,13 +809,25 @@ impl Render for LinkSheet {
                     .into_any_element()
             }
             (Some(None), _) => small("Asking Link for a phrase…"),
-            (None, true) => small(&match probe.as_ref().and_then(|p| p.account.as_ref()).and_then(|a| a.email.clone()) {
-                Some(e) => format!("Signed in as {e}. Trek keeps the sign-in in the Keychain and writes it out only while one Link call runs."),
-                None => "Signed in. Trek keeps the sign-in in the Keychain and writes it out only while one Link call runs.".into(),
+            (None, true) => small(&match probe
+                .as_ref()
+                .and_then(|p| p.account.as_ref())
+                .and_then(|a| a.email.clone())
+            {
+                Some(e) => format!(
+                    "Signed in as {e}. Trek keeps the sign-in in {} and writes it out only while one Link call runs.",
+                    crate::words::words().your_credential_store
+                ),
+                None => format!(
+                    "Signed in. Trek keeps the sign-in in {} and writes it out only while one Link call runs.",
+                    crate::words::words().your_credential_store
+                ),
             }),
             (None, false) => v_flex()
                 .gap_2()
-                .child(small("Link shows Trek by name in its app when you approve the phrase."))
+                .child(small(
+                    "Link shows Trek by name in its app when you approve the phrase.",
+                ))
                 .child(
                     Button::new("link-sheet-sign-in")
                         .small()
