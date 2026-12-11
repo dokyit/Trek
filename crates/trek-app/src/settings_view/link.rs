@@ -193,14 +193,11 @@ pub(crate) fn status(
     if let Some(a) = &p.account
         && let Some(limit) = a.daily.limit
     {
-        detail.insert(
-            0,
-            format!(
-                "Link: {} of {} today",
-                payments::money(a.daily.used.unwrap_or(0), "usd"),
-                payments::money(limit, "usd")
-            ),
-        );
+        detail.push(format!(
+            "Link: {} of {} today",
+            payments::money(a.daily.used.unwrap_or(0), "usd"),
+            payments::money(limit, "usd")
+        ));
     }
     (
         Tone::Good,
@@ -826,7 +823,7 @@ impl Render for LinkSheet {
                 )
                 .into_any_element(),
         };
-        let field = |label: &str, input: &Entity<InputState>| {
+        let field = |id: &'static str, label: &str, input: &Entity<InputState>| {
             v_flex()
                 .gap_1()
                 .flex_1()
@@ -836,7 +833,7 @@ impl Render for LinkSheet {
                         .text_color(muted)
                         .child(label.to_string()),
                 )
-                .child(Input::new(input).small())
+                .child(Input::new(input).id(id).small())
         };
         let limits_body = v_flex()
             .gap_2()
@@ -847,9 +844,9 @@ impl Render for LinkSheet {
             .child(
                 h_flex()
                     .gap_2()
-                    .child(field("Each purchase", &self.per_purchase))
-                    .child(field("Each day", &self.per_day))
-                    .child(field("Each 30 days", &self.per_month)),
+                    .child(field("link-limit-purchase", "Each purchase", &self.per_purchase))
+                    .child(field("link-limit-day", "Each day", &self.per_day))
+                    .child(field("link-limit-month", "Each 30 days", &self.per_month)),
             )
             .child(
                 h_flex().gap_2().child(
