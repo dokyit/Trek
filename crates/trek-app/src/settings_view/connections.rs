@@ -1015,6 +1015,7 @@ impl SettingsView {
                 .into_any_element(),
         ];
         out.extend(self.password_managers_section(cx));
+        out.extend(self.payments_section(cx));
         out.extend(self.mcp_sections(cx));
         out
     }

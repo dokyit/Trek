@@ -53,6 +53,7 @@ pub mod note_images;
 pub mod notes;
 pub mod onboarding;
 pub mod pr_card;
+pub mod presence;
 pub mod privacy;
 pub use trek_palette as palette;
 pub use trek_palette::scale;

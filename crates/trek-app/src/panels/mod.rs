@@ -340,6 +340,26 @@ impl RightPanel {
         }
     }
 
+    /// A Link purchase's fill (`workspace::purchase`), for the Browser that shows the checkout.
+    pub fn payment_fill(
+        &mut self,
+        fill: crate::workspace::purchase::PaymentFill,
+        cx: &mut Context<Self>,
+    ) {
+        let browser = self.tabs.iter().find_map(|t| match &t.view {
+            View::Browser(b) => Some(b.clone()),
+            _ => None,
+        });
+        match browser {
+            Some(b) => b.update(cx, |b, cx| b.payment_fill(fill, cx)),
+            None => {
+                let _ = fill
+                    .reply
+                    .try_send(Err("Open the checkout in Trek's Browser first.".into()));
+            }
+        }
+    }
+
     /// An agent's browser tool call, for the Browser tool: made if there's none (in front when
     /// the call may `follow`, else behind the tab in front), and brought forward as the
     /// Simulator is (`simulator_activity`).

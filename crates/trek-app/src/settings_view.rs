@@ -9,6 +9,7 @@ pub(crate) mod connections;
 mod keyboard;
 mod local_models;
 pub(crate) mod marketplace;
+pub(crate) mod link;
 pub(crate) mod password_managers;
 #[cfg(any(test, feature = "test-support"))]
 pub use marketplace::MISSING_FOR_TESTS;
@@ -438,6 +439,8 @@ pub struct SettingsView {
     pub(crate) asc: app_store_connect::AscRow,
     /// Settings › Connections › Password managers: where each stands, and a step under way.
     pub(crate) managers: password_managers::ManagersRow,
+    /// Settings › Connections › Payments › Link: where it stands, and a download or sign-in under way.
+    pub(crate) link: link::LinkRow,
     /// The sheet's "set it up by hand" part is open.
     paper_by_hand: bool,
     snapshots: Probe<SnapshotsProbe>,
@@ -920,6 +923,7 @@ impl SettingsView {
             paper_sheet: false,
             asc: Default::default(),
             managers: Default::default(),
+            link: Default::default(),
             paper_by_hand: false,
             paper: Probe::default(),
             snapshots: Probe::default(),

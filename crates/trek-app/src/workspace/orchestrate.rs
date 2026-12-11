@@ -227,6 +227,7 @@ impl Workspace {
         let browser = self.browser_tools() && (mock || bin.is_some());
         let phone = self.phone_tools() && bin.is_some();
         let app_store = self.app_store_connect_tools() && (mock || bin.is_some());
+        let link = self.link_tools() && (mock || bin.is_some());
         // Among Trek's own only: the user's come after them.
         let behind = servers[..own].iter().position(|s| {
             s.name == COMPUTER_SERVER
@@ -239,6 +240,7 @@ impl Workspace {
                 || browser
                 || phone
                 || app_store
+                || link
                 || behind.is_some()
                 || !through_trek.is_empty()
         }) else {
@@ -290,6 +292,14 @@ impl Workspace {
         }
         if app_store {
             servers.push(super::app_store_connect::server(
+                &bin.as_ref()
+                    .map(|b| b.display().to_string())
+                    .unwrap_or_else(|| "trek-mcp".into()),
+                ipc.env(&key),
+            ));
+        }
+        if link {
+            servers.push(super::purchase::server(
                 &bin.as_ref()
                     .map(|b| b.display().to_string())
                     .unwrap_or_else(|| "trek-mcp".into()),
