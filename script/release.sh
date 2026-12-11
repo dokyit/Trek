@@ -9,7 +9,8 @@
 # makes the disk image people install from, Trek-<version>-darwin-<arch>.dmg (script/dmg.sh),
 # keeps the executables' symbols in Trek-<version>-darwin-<arch>.dSYM.zip (the app ships without
 # them; docs/RELEASING.md, "Symbols"),
-# writes the channel manifest (<channel>.json) and release notes, then tags, pushes and creates
+# writes the channel manifest (<channel>.json) and the release notes from --notes (stable and beta
+# need a file: script/lib/notes.sh, docs/RELEASING.md "Release notes"), then tags, pushes and creates
 # the GitHub release. With a Developer ID identity and the TREK_NOTARY_* variables, the app is
 # notarized before it's archived and the disk image after it's made (script/notarize.sh). --dry-run
 # stops before git and GitHub and puts the version back afterwards; everything it built stays in
@@ -77,6 +78,13 @@ case $CHANNEL in
   *) die "channel is stable, beta or nightly" ;;
 esac
 [[ -z $NOTES_FILE || -f $NOTES_FILE ]] || die "no notes file at $NOTES_FILE"
+# The notes are for the people who use Trek (docs/RELEASING.md, "Release notes"): stable and beta
+# need a notes file, and any notes file must pass the check. Checked before the build, not after
+# it. A dry run only warns: it publishes nothing, and writes a line saying no notes were given.
+if ! trek_require_notes "$NOTES_FILE" "$CHANNEL"; then
+  (( DRY )) || die "release notes (above)"
+  echo "! dry run: a real $CHANNEL release would stop here for its notes (above)" >&2
+fi
 # Only a dry run may name a target: a real run publishes this Mac's build as the release itself.
 [[ -z $TARGET ]] || (( DRY )) || die "--target goes with --dry-run: release.yml publishes that build"
 [[ -z $TARGET || $TARGET == *-apple-darwin ]] || die "--target is a Mac's ($TARGET)"

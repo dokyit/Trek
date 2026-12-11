@@ -1,5 +1,4 @@
-- Tidy the notes
-- Add the other thing
+- No release notes were given.
 
 ## Install
 

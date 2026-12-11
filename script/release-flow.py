@@ -223,17 +223,19 @@ def next_version(channel, refs, today=None):
     if not stable:
         raise RuntimeError('origin has no stable release tag (v1.2.3)')
     a, b, c = stable[-1]
-    core = f'{a}.{b}.{c + 1}'
+    # The version being readied: stable+1, or a later one a beta is already out for (0.4.81-beta.1
+    # while 0.4.78 is stable). Every channel follows it: a beta or nightly must sort after every
+    # beta, or release.sh refuses it, and that beta's commit is the one a promotion releases.
+    nxt = (a, b, c + 1)
+    cores = [tuple(int(x) for x in v[0].split('.')) for v in betas(refs)]
+    if cores and max(cores) > nxt:
+        nxt = max(cores)
+    core = '.'.join(map(str, nxt))
     if channel == 'stable':
         return core
     if channel == 'beta':
         mine = betas(refs, core)
         return f'{core}-beta.{(mine[-1][1] if mine else 0) + 1}'
-    # A nightly must sort after every beta, or release.sh refuses it: when a beta of a later version
-    # than stable+1 is out (0.4.80-beta.1 with 0.4.78 stable), nightlies build that version.
-    cores = [tuple(int(x) for x in v[0].split('.')) for v in betas(refs)]
-    if cores and max(cores) > (a, b, c + 1):
-        core = '.'.join(map(str, max(cores)))
     today = today or datetime.datetime.now(datetime.timezone.utc)
     return f'{core}-nightly.{today:%Y%m%d}'
 
@@ -252,7 +254,6 @@ def nightly(repo, dry_run=False, today=None):
         return False, None, ["origin has no main"]
     code = repo.settled(head)
     said = [f'main is at {head[:8]}' + ('' if code == head else f', which is {code[:8]} with only the version changed')]
-    notes = ''
     last = refs.get('refs/tags/nightly')
     if last:
         built = repo.settled(last)
@@ -262,10 +263,6 @@ def nightly(repo, dry_run=False, today=None):
         if files is not None and not repo.app_code(files):
             return False, None, said + [f'{commits} commits since the last nightly ({built[:8]}), none touching app code: nothing to ship']
         said.append(f'{commits} commits since the last nightly ({built[:8]})')
-        if commits > 100:
-            # The notes are the commit subjects since the last nightly: too many for a release body.
-            notes = (f'Nightly build of main at {code[:8]}: {commits} commits since the last nightly. '
-                     f'https://github.com/{repo.slug}/compare/{built[:8]}...{code[:8]}')
     else:
         said.append('no nightly yet')
     going = repo.release_runs_going()
@@ -280,7 +277,8 @@ def nightly(repo, dry_run=False, today=None):
         return False, None, said + [f"today's nightly, {version}, is out already"]
     if dry_run:
         return False, version, said + [f'dry run: would dispatch release.yml for {version} (nightly)']
-    repo.dispatch(version, 'nightly', notes)
+    # No notes: a nightly gets script/lib/notes.sh's nightly line, never the commit subjects.
+    repo.dispatch(version, 'nightly')
     return True, version, said + [f'dispatched release.yml for {version} (nightly)']
 
 

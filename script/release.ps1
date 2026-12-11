@@ -39,8 +39,9 @@ param(
     [ValidateSet('stable', 'beta', 'nightly')]
     [string]$Channel = 'stable',
 
-    # Release notes file; without one, the git log since the channel's last tag (release.sh's
-    # rule). Only used when there is no existing manifest to merge into.
+    # Release notes file (release.yml checks it: script/lib/notes.sh). Without one, a line, never the
+    # git log: nightly's, or that none were given (release.sh's rule). Only used when there is no
+    # existing manifest to merge into.
     [string]$Notes,
 
     # Minisign secret key (default $env:TREK_MINISIGN_KEY, else ~/.trek-signing/minisign.key)
@@ -400,15 +401,10 @@ try {
     if ($Notes) {
         Copy-Item $Notes "$Out\notes.md"
     } else {
-        # The most recent tag, by when it was made: git's version sort puts 0.4.0-beta.1 after 0.4.0.
-        $since = switch ($Channel) {
-            'stable'  { git tag --list 'v[0-9]*' --sort=-creatordate | Where-Object { $_ -notmatch '-' } | Select-Object -First 1 }
-            'nightly' { if (git rev-parse -q --verify refs/tags/nightly 2> $null) { 'nightly' } else { git tag --list 'v[0-9]*' --sort=-creatordate | Select-Object -First 1 } }
-            default   { git tag --list 'v[0-9]*' --sort=-creatordate | Select-Object -First 1 }
-        }
-        $range = 'HEAD'; if ($since) { $range = "$since..HEAD" }
-        $log = git log --no-merges --invert-grep --grep='^Release v' --format='- %s' $range
-        $text = if ($log) { ($log -join "`n") + "`n" } else { "- Maintenance release.`n" }
+        # The notes are for the people who use Trek, so never the commit log: the same lines as
+        # script/lib/notes.sh's TREK_NIGHTLY_NOTE and TREK_NO_NOTES.
+        $text = "- No release notes were given.`n"
+        if ($Channel -eq 'nightly') { $text = "- The newest changes to Trek, built nightly before they reach Beta.`n" }
         [IO.File]::WriteAllText((Join-Path $Out 'notes.md'), $text)
     }
 
