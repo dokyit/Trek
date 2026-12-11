@@ -717,10 +717,11 @@ pub async fn begin_with(
             q.append_pair("scope", scope);
         }
         // Google gives a refresh token only when asked for offline access (and again only on
-        // consent): without one the sign-in would end within the hour.
+        // consent): without one the sign-in would end within the hour. It asks which account
+        // too, or a second Gmail would sign in as the browser's first.
         if is_google(&found.issuer) {
             q.append_pair("access_type", "offline")
-                .append_pair("prompt", "consent");
+                .append_pair("prompt", "consent select_account");
         }
     }
     Ok(Begun::Browser(Box::new(SignIn {

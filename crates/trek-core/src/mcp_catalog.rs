@@ -2838,6 +2838,97 @@ impl Entry {
     }
 }
 
+/// The environment variables that keep a second account of a server that signs in itself
+/// (Microsoft's, `Access::DeviceCode`) apart from the first: Softeria's server keeps one token
+/// cache for every account on this computer, under one Keychain name, so another account's
+/// tokens go to files of its own instead (which its server encrypts), in [`account_dir`].
+const OWN_CACHE: [&str; 3] = [
+    "MS365_MCP_USE_KEYTAR",
+    "MS365_MCP_TOKEN_CACHE_PATH",
+    "MS365_MCP_SELECTED_ACCOUNT_PATH",
+];
+
+/// Where connection `name`'s own sign-in is kept, when it's another account of a server that
+/// signs in itself.
+pub fn account_dir(name: &str) -> std::path::PathBuf {
+    let safe: String = name
+        .chars()
+        .map(
+            |c| match c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                true => c,
+                false => '_',
+            },
+        )
+        .collect();
+    crate::paths::data_dir().join("mcp-accounts").join(safe)
+}
+
+/// Delete what connection `server` kept of its own sign-in, if it's another account that kept
+/// one ([`Entry::another_account`]): its folder goes with it.
+pub fn forget_account_files(server: &McpServerConfig) {
+    let own = server
+        .env
+        .iter()
+        .any(|e| e.name == OWN_CACHE[1] && !e.value.is_empty());
+    if own {
+        let _ = std::fs::remove_dir_all(account_dir(&server.name));
+    }
+}
+
+impl Entry {
+    /// Whether the owner can add another account of it: it signs in, each connection as one
+    /// account (Gmail, Google Calendar, Outlook…). One at an address of the user's own, or with
+    /// a token or a command line's sign-in, is added as a custom server instead.
+    pub fn takes_accounts(&self) -> bool {
+        !self.asks_address()
+            && self.asks.is_empty()
+            && matches!(
+                self.access,
+                Access::SignIn | Access::OwnClient { .. } | Access::DeviceCode
+            )
+    }
+
+    /// The connections in `servers` that are accounts of it, in their order.
+    pub fn accounts<'a>(
+        &'a self,
+        servers: &'a [McpServerConfig],
+    ) -> impl Iterator<Item = &'a McpServerConfig> + 'a {
+        servers.iter().filter(move |s| self.is(s))
+    }
+
+    /// Another account of it, to add to `servers`: named by its id and the first number free
+    /// (`gmail-2`, `gmail-3`…), at the same address, so it's of the same kind. One that signs
+    /// in itself keeps its sign-in apart from the others' ([`account_dir`]).
+    pub fn another_account(&self, servers: &[McpServerConfig]) -> McpServerConfig {
+        let taken = |n: &str| servers.iter().any(|s| s.name.eq_ignore_ascii_case(n));
+        let name = match taken(self.id) {
+            false => self.id.to_string(),
+            true => (2..)
+                .map(|i| format!("{}-{i}", self.id))
+                .find(|n| !taken(n))
+                .unwrap_or_default(),
+        };
+        let mut server = self.server();
+        server.name = name.clone();
+        if self.access == Access::DeviceCode && name != self.id {
+            let dir = account_dir(&name);
+            let values = [
+                "0".to_string(),
+                dir.join("token-cache.json").display().to_string(),
+                dir.join("selected-account.json").display().to_string(),
+            ];
+            for (name, value) in OWN_CACHE.iter().zip(values) {
+                server.env.push(crate::settings::McpEnvVar {
+                    name: name.to_string(),
+                    value,
+                    secret: false,
+                });
+            }
+        }
+        server
+    }
+}
+
 /// The listed servers `servers` doesn't have yet.
 pub fn to_add(servers: &[McpServerConfig]) -> Vec<&'static Entry> {
     ENTRIES.iter().filter(|e| !e.added(servers)).collect()
@@ -2904,6 +2995,64 @@ pub fn search(query: &str) -> Vec<&'static Entry> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn another_account_is_the_same_kind_under_the_next_free_name() {
+        let gmail = by_id("gmail").unwrap();
+        assert!(gmail.takes_accounts());
+        let mut servers = vec![];
+        let first = gmail.another_account(&servers);
+        assert_eq!(first.name, "gmail");
+        servers.push(first);
+        let second = gmail.another_account(&servers);
+        assert_eq!(second.name, "gmail-2");
+        assert_eq!(of(&second).map(|e| e.id), Some("gmail"));
+        assert!(second.env.is_empty());
+        servers.push(second);
+        servers.push(gmail.another_account(&servers));
+        assert_eq!(servers[2].name, "gmail-3");
+        assert_eq!(gmail.accounts(&servers).count(), 3);
+        // One taken away leaves its name free again.
+        servers.remove(1);
+        assert_eq!(gmail.another_account(&servers).name, "gmail-2");
+    }
+
+    #[test]
+    fn another_microsoft_account_keeps_its_own_sign_in() {
+        let outlook = by_id("outlook").unwrap();
+        assert!(outlook.takes_accounts());
+        let first = outlook.another_account(&[]);
+        assert!(first.env.is_empty(), "the first keeps the usual sign-in");
+        let second = outlook.another_account(&[first]);
+        assert_eq!(second.name, "outlook-2");
+        assert_eq!(of(&second).map(|e| e.id), Some("outlook"));
+        let cache = second
+            .env
+            .iter()
+            .find(|e| e.name == "MS365_MCP_TOKEN_CACHE_PATH")
+            .unwrap();
+        assert!(cache.value.contains("outlook-2"));
+        assert!(
+            second
+                .env
+                .iter()
+                .any(|e| e.name == "MS365_MCP_USE_KEYTAR" && e.value == "0")
+        );
+    }
+
+    #[test]
+    fn only_servers_that_sign_in_take_more_accounts() {
+        for e in ENTRIES {
+            if e.asks_address()
+                || matches!(
+                    e.access,
+                    Access::Token { .. } | Access::Open | Access::Cli { .. }
+                )
+            {
+                assert!(!e.takes_accounts(), "{}", e.id);
+            }
+        }
+    }
 
     #[test]
     fn every_listed_server_is_one_trek_can_add() {

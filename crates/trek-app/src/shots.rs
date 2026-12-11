@@ -5264,6 +5264,53 @@ fn run(ws: &Entity<Workspace>, verb: &str, arg: &str, cx: &mut App) -> anyhow::R
                 }
                 ws.save_settings(cx);
             }
+            // `connections accounts`: a Gmail account signed in and working in Settings ›
+            // Connections (a stand-in: nothing is asked of Google), with a Google client kept, so
+            // its row offers "Add another account". `connections signed-in <name> <email>` plays
+            // the browser coming back for connection `name`: signed in as `email`, working.
+            ("connections", "accounts") => {
+                ws.settings
+                    .tools
+                    .set_oauth_client("google", "demo-client.apps.googleusercontent.com");
+                if !ws
+                    .settings
+                    .tools
+                    .mcp_servers
+                    .iter()
+                    .any(|s| s.name == "gmail")
+                {
+                    let mut server = trek_core::settings::McpServerConfig::http(
+                        "gmail",
+                        "https://gmailmcp.googleapis.com/mcp/v1",
+                        vec![],
+                    );
+                    server.signed_in = true;
+                    server.signed_in_as = "sam.work@example.com".into();
+                    ws.settings.tools.mcp_servers.push(server);
+                }
+                ws.mcp_checks.insert("gmail".into(), demo_mail_tools());
+                ws.save_settings(cx);
+            }
+            ("connections", n) if n.starts_with("signed-in ") => {
+                let mut words = n["signed-in ".len()..].split_whitespace();
+                let (Some(name), Some(who)) = (words.next(), words.next()) else {
+                    anyhow::bail!("connections signed-in <name> <email>");
+                };
+                ws.cancel_mcp_sign_in(name, cx);
+                let Some(server) = ws
+                    .settings
+                    .tools
+                    .mcp_servers
+                    .iter_mut()
+                    .find(|s| s.name == name)
+                else {
+                    anyhow::bail!("connections signed-in: no connection named {name}");
+                };
+                server.signed_in = true;
+                server.signed_in_as = who.to_string();
+                ws.mcp_checks.insert(name.to_string(), demo_mail_tools());
+                ws.save_settings(cx);
+            }
             ("bots", n) if n.starts_with("tg ") => bots_telegram(ws, n["tg ".len()..].trim(), cx)?,
             ("bots", n) if n.starts_with("grok ") => bots_grok(ws, n["grok ".len()..].trim(), cx)?,
             // `bots connect-telegram <file>`: connect a real Telegram bot whose token is the
@@ -7395,4 +7442,13 @@ fn save(mut image: image::RgbaImage, path: &Path) -> anyhow::Result<()> {
     }
     image.save(path)?;
     Ok(())
+}
+
+/// The tools a stand-in Gmail account lists, for `connections …`.
+fn demo_mail_tools() -> crate::workspace::McpCheck {
+    crate::workspace::McpCheck::Works(
+        ["search_threads", "get_thread", "create_draft"]
+            .map(String::from)
+            .to_vec(),
+    )
 }
