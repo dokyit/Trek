@@ -19,6 +19,9 @@
 //! every time) and the values are taken out of every agent tool's answer (`passwords`). A page an
 //! agent ran a script in is refused until it reloads.
 
+// The origin rules are shared; only macOS's Browser fills with them so far.
+#![cfg_attr(not(target_os = "macos"), allow(dead_code))]
+
 use super::BrowserPanel;
 use crate::workspace::purchase::PaymentFill;
 use gpui_kit::Context;
