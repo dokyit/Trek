@@ -562,6 +562,52 @@ fn mcp_title(item: &Value) -> String {
     }
 }
 
+/// The MCP servers Codex loads by itself here (its config's, without plugins), by name: a bot's
+/// session turns each off. None found (Codex couldn't say in time) leaves none to turn off.
+async fn own_server_names(cwd: &Path) -> Vec<String> {
+    let Some(bin) = detect::which("codex") else {
+        return vec![];
+    };
+    let mut command = trek_core::procs::async_command(bin);
+    command
+        .args(["-c", "features.plugins=false", "-c", "features.apps=false"])
+        .args(["mcp", "list", "--json"])
+        .current_dir(cwd)
+        .env("PATH", detect::login_path())
+        .stdin(Stdio::null());
+    crate::strip_channel_env(&mut command);
+    crate::sign_in_as_account(&mut command);
+    let listed = tokio::time::timeout(std::time::Duration::from_secs(20), command.output()).await;
+    let Ok(Ok(out)) = listed else {
+        tracing::warn!("codex: couldn't list its own MCP servers for a bot's session");
+        return vec![];
+    };
+    server_names(&String::from_utf8_lossy(&out.stdout))
+}
+
+/// The names in `codex mcp list --json`'s answer.
+fn server_names(listed: &str) -> Vec<String> {
+    serde_json::from_str::<Value>(listed)
+        .ok()
+        .and_then(|v| v.as_array().cloned())
+        .into_iter()
+        .flatten()
+        .filter_map(|s| s["name"].as_str().map(String::from))
+        .collect()
+}
+
+/// Codex's config for a bot's session (`SessionConfig::only_given_servers`): Trek's servers, every
+/// other server of its own config off, and no ChatGPT apps or plugins (each can bring tools of
+/// its own). Checked against Codex 0.176: `enabled = false` merges into the user's own entry.
+fn bot_config(servers: Value, own: &[String]) -> Value {
+    let mut map = servers.as_object().cloned().unwrap_or_default();
+    for name in own {
+        map.entry(name.clone())
+            .or_insert_with(|| json!({ "enabled": false }));
+    }
+    json!({ "mcp_servers": map, "features": { "apps": false, "plugins": false } })
+}
+
 /// `mcp_servers` for Codex's config: the shared shape for stdio servers, `url` and
 /// `http_headers` for remote ones, with a tool timeout where a server needs longer than Codex's
 /// default minute.
@@ -848,6 +894,8 @@ struct Session {
     read_only: bool,
     /// The rules to go by, in place of the ones in force.
     rules: Option<Vec<PermissionRule>>,
+    /// A bot's own rules (`SessionConfig::bot`), tried before the user's.
+    bot_rules: Vec<PermissionRule>,
     /// `fileChange` item id → its paths, for the approval card.
     edits: HashMap<String, Vec<String>>,
     /// The thread's folder: edits inside it go ahead at Auto-accept edits.
@@ -906,10 +954,15 @@ impl Session {
                 .or(config.model.clone()),
             effort: config.effort,
             hand_holding: config.hand_holding,
-            watching: watches(config.hand_holding, &permission_rules::current()),
+            watching: watches(config.hand_holding, &config.rules()),
             asked: HashSet::new(),
             read_only: config.read_only,
             rules: None,
+            bot_rules: config
+                .bot
+                .as_ref()
+                .map(|b| b.rules.clone())
+                .unwrap_or_default(),
             fast: config.fast.clone(),
             plan: config.plan,
             mode: opened["collaborationMode"]["mode"]
@@ -1323,7 +1376,12 @@ impl Session {
     fn rules(&self) -> Vec<PermissionRule> {
         match &self.rules {
             Some(rules) => rules.clone(),
-            None => permission_rules::current().to_vec(),
+            None => self
+                .bot_rules
+                .iter()
+                .chain(permission_rules::current().iter())
+                .cloned()
+                .collect(),
         }
     }
 
@@ -2267,20 +2325,23 @@ pub async fn run(
     let account_req = rpc.request("account/read", json!({})).await?;
 
     let (sandbox, _, _) = config.hand_holding.codex_policy();
-    let (approval, reviewer) = policy_under(config.hand_holding, &permission_rules::current());
+    let (approval, reviewer) = policy_under(config.hand_holding, &config.rules());
     let mut params = json!({
         "cwd": config.cwd.display().to_string(), "sandbox": sandbox, "approvalPolicy": approval, "approvalsReviewer": reviewer,
     });
     if let Some(m) = &config.model {
         params["model"] = json!(m);
     }
-    if !config.mcp_servers.is_empty() {
+    if !config.mcp_servers.is_empty() || config.only_given_servers() {
         // Config overrides merge with the user's own `mcp_servers` (verified against 0.160).
         let (servers, left_out) = codex_mcp_servers(&config.mcp_servers);
         for notice in left_out {
             let _ = events.send(AgentEvent::Notice(notice)).await;
         }
-        params["config"] = json!({ "mcp_servers": servers });
+        params["config"] = match config.only_given_servers() {
+            true => bot_config(servers, &own_server_names(&config.cwd).await),
+            false => json!({ "mcp_servers": servers }),
+        };
     }
     let mut lost = false;
     // The thread couldn't be cut back or forked where asked: a new one, with the recap.
@@ -2609,6 +2670,7 @@ mod tests {
             compact_claude_at: None,
             script: false,
             transcript: None,
+            bot: None,
         };
         Session::new(
             thread.into(),
@@ -2666,6 +2728,29 @@ mod tests {
             out["fs"].get("tool_timeout_sec").is_none(),
             "others keep Codex's default"
         );
+    }
+
+    #[test]
+    fn a_bots_session_turns_off_codexs_own_servers_apps_and_plugins() {
+        let listed =
+            r#"[{"name":"node_repl","enabled":true},{"name":"trek-orchestrate","enabled":true}]"#;
+        let own = server_names(listed);
+        assert_eq!(own, ["node_repl", "trek-orchestrate"]);
+        let trek = json!({ "trek-orchestrate": { "command": "trek-mcp" } });
+        let config = bot_config(trek, &own);
+        assert_eq!(
+            config["mcp_servers"]["node_repl"],
+            json!({ "enabled": false })
+        );
+        assert_eq!(
+            config["mcp_servers"]["trek-orchestrate"]["command"],
+            "trek-mcp"
+        );
+        assert_eq!(
+            config["features"],
+            json!({ "apps": false, "plugins": false })
+        );
+        assert!(server_names("not json").is_empty());
     }
 
     #[test]
@@ -2901,6 +2986,7 @@ mod tests {
             compact_claude_at: None,
             script: false,
             transcript: None,
+            bot: None,
         }
     }
 
@@ -3232,6 +3318,7 @@ mod tests {
             compact_claude_at: None,
             script: false,
             transcript: None,
+            bot: None,
         };
         let opened = json!({"model":"gpt-5.6-luna","collaborationMode":{"mode":"plan","settings":{"model":"gpt-5.6-luna"}}});
         let mut s = Session::new("t".into(), &config, &opened, 2);
@@ -4379,6 +4466,7 @@ mod tests {
             compact_claude_at: None,
             script: false,
             transcript: None,
+            bot: None,
         };
         let opened = json!({"model":"gpt-5.6-luna"});
         let mut s = Session::new("t".into(), &config, &opened, 2);
@@ -5168,6 +5256,7 @@ mod live {
             compact_claude_at: None,
             script: false,
             transcript: None,
+            bot: None,
         });
         let events = trek_core::runtime().block_on(async {
             let prompt = |text: &str| Command::Prompt {

@@ -571,6 +571,7 @@ impl Workspace {
             routine,
             avatar: pal.map(Avatar::pal),
             project,
+            access: None,
         };
         self.bot_add_trek(new, cx).map_err(bad)?;
         Ok(self.remote_bots(cx))

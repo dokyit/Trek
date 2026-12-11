@@ -6627,6 +6627,7 @@ mod tests {
             compact_claude_at: None,
             script: false,
             transcript: None,
+            bot: None,
         };
         let (_commands, commands_rx) = async_channel::unbounded();
         let (events_tx, _events) = async_channel::unbounded();
@@ -7562,6 +7563,7 @@ mod tests {
                 compact_claude_at: None,
                 script: false,
                 transcript: None,
+                bot: None,
             };
             tweak(&mut config);
             let (commands, commands_rx) = async_channel::unbounded();
@@ -12533,6 +12535,7 @@ print(`line 2: ${text}; lines: ${stdout.trim()}; exit ${exit_code}`);
             compact_claude_at: None,
             script: false,
             transcript: None,
+            bot: None,
         };
         let (tx, commands) = async_channel::unbounded();
         let (events, rx) = async_channel::unbounded();

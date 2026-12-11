@@ -5333,6 +5333,7 @@ mod tests {
                 compact_claude_at: None,
                 script: false,
                 transcript: None,
+                bot: None,
             };
             Live::of(config)
         }
@@ -5420,6 +5421,7 @@ mod tests {
             compact_claude_at: None,
             script: false,
             transcript: None,
+            bot: None,
         }
     }
 

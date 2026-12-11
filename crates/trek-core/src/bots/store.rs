@@ -158,6 +158,10 @@ pub struct TrekBot {
     /// requests into parts for the others (`super::group`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub lead: bool,
+    /// Its own access level, connections and rules (`super::access`). `None`: made before bots
+    /// had access of their own; the app moves it to the safe set when it loads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub access: Option<super::access::Access>,
 }
 
 impl TrekBot {

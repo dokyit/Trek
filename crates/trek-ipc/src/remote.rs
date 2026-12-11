@@ -19,10 +19,15 @@ use serde_json::Value;
 pub const TOOLS: &str = "remote_tools";
 /// One call to a tool of the server.
 pub const CALL: &str = "remote_call";
+/// Whether a bot may make one call to a server of the user's that runs as a command (`trek-mcp
+/// filter --guard`): `{"server","name","arguments"}`. Trek answers once the owner has said on
+/// its card (`{}`), or with why not as the error. The call itself goes to the server from the
+/// filter, never through Trek.
+pub const GUARD: &str = "remote_guard";
 
 /// Whether `method` is one of these (a request Trek answers by asking the user's server).
 pub fn is_method(method: &str) -> bool {
-    method == TOOLS || method == CALL
+    method == TOOLS || method == CALL || method == GUARD
 }
 
 /// An answer that goes as a file rather than in the frame, when it's longer than this.
@@ -99,7 +104,9 @@ mod tests {
         assert!(crate::encode(&packed).len() < 300);
         assert_eq!(answer(packed).unwrap(), long);
         assert!(!path.exists(), "read once, then gone");
-        assert!(is_method(TOOLS) && is_method(CALL) && !is_method("delegate_task"));
+        assert!(
+            is_method(TOOLS) && is_method(CALL) && is_method(GUARD) && !is_method("delegate_task")
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 }

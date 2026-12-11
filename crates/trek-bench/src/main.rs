@@ -441,6 +441,7 @@ async fn bench(
         compact_claude_at: None,
         script: args.script,
         transcript: None,
+        bot: None,
     };
     let options = DirectOptions {
         api_key: Some(key),

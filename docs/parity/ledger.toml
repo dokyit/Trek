@@ -2442,10 +2442,76 @@ what = "Bots: a message page of bots with characters, a memory per bot kept on t
 macos = "yes"
 windows = "yes"
 linux = "yes"
-live = ["route bots", "wait 300", "bots demo", "wait 600", "count open-bots 1", "count bot-row-* 10+", "count bots-needing-you 1", "count bot-composer 1", "count bot-state-needs-you 1", "count bot-result-* 1", "click bot-board", "wait 400", "count bot-column-head* 4", "click bot-board", "wait 400", "click bot-header", "wait 400", "count bot-settings 1", "count bot-avatar* 8+", "reveal-in bot-settings bot-memory", "count memory-note* 1+", "bots pick 5", "wait 400", "count bot-chat-pair 1", "bots tg say mock:say It was the signing step.", "wait 2500", "count bot-chat-answered 1", "bots tg fresh", "wait 400", "count bot-pair-card 1+", "count bot-composer 0", "bots group", "wait 400", "count group-chat 1", "count group-row-* 1", "count group-handed* 1+", "scroll group-messages 3000", "wait 300", "count group-out* 1+", "bots pick 8", "wait 400", "click bot-message-input", "type Live reply check", "key enter", "wait 1000", "count bot-state-working 1", "bots grok forge Forged answer", "wait 500", "count bot-state-working 1", "bots grok answer Verified reply **plain text** <script>", "wait 600", "count bot-state-working 0", "click bot-header", "wait 300", "reveal-in bot-settings bot-replies-off", "count bot-replies-off 1", "reveal-in bot-settings bot-replies-copy", "count bot-replies-copy 1", "click bot-settings-close", "wait 300", "count bot-chat 1"]
-how = { macos = "Credentials in the login keychain.", windows = "Credentials in Credential Manager (`keychain`).", linux = "Credentials in the Secret Service (`keychain`)." }
+live = ["route bots", "wait 300", "bots demo", "wait 600", "count open-bots 1", "count bot-row-* 10+", "count bots-needing-you 1", "count bot-composer 1", "count bot-state-needs-you 1", "count bot-result-* 1", "click bot-board", "wait 400", "count bot-column-head* 4", "click bot-board", "wait 400", "click bot-header", "wait 400", "count bot-settings 1", "count bot-avatar* 8+", "reveal-in bot-settings bot-memory", "count memory-note* 1+", "click bot-settings-close", "wait 300", "click bot-browser", "wait 1500", "count browser-tab-bot* 1", "bots pick 5", "wait 400", "count bot-chat-pair 1", "bots tg say mock:say It was the signing step.", "wait 2500", "count bot-chat-answered 1", "bots tg fresh", "wait 400", "count bot-pair-card 1+", "count bot-composer 0", "bots group", "wait 400", "count group-chat 1", "count group-row-* 1", "count group-handed* 1+", "scroll group-messages 3000", "wait 300", "count group-out* 1+", "bots pick 8", "wait 400", "click bot-message-input", "type Live reply check", "key enter", "wait 1000", "count bot-state-working 1", "bots grok forge Forged answer", "wait 500", "count bot-state-working 1", "bots grok answer Verified reply **plain text** <script>", "wait 600", "count bot-state-working 0", "click bot-header", "wait 300", "reveal-in bot-settings bot-replies-off", "count bot-replies-off 1", "reveal-in bot-settings bot-replies-copy", "count bot-replies-copy 1", "click bot-settings-close", "wait 300", "count bot-chat 1"]
+how = { macos = "Credentials in the login keychain. Each Trek bot browses in a WebKit data store of its own (`dataStoreForIdentifier:`, macOS 14; on macOS 13 one that lasts until Trek quits), removed with the bot.", windows = "Credentials in Credential Manager (`keychain`). Each Trek bot browses in a WebView2 data folder of its own beside the user's (`bots::browser_profile_dir`), removed with the bot.", linux = "Credentials in the Secret Service (`keychain`). Each Trek bot browses on a WebKitGTK context with a data folder of its own (`bots::browser_profile_dir`), removed with the bot." }
 code = ["crates/trek-core/src/bots/mod.rs", "crates/trek-core/src/bots/mausbot.rs", "crates/trek-core/src/bots/group.rs", "crates/trek-core/src/bots/memory.rs", "crates/trek-app/src/bots.rs", "crates/trek-app/src/bots/group.rs", "crates/trek-app/src/bots/memory.rs", "crates/trek-app/src/workspace/bots.rs", "crates/trek-app/src/workspace/bot_groups.rs", "crates/trek-app/src/workspace/bot_memory.rs", "crates/trek-core/src/bots/gateway.rs", "crates/trek-core/src/bots/telegram/chat.rs", "crates/trek-app/src/workspace/bot_gateway.rs", "crates/trek-app/src/bots/chat_app.rs"]
 tests = ["crates/trek-core/src/bots/telegram.rs", "crates/trek-core/src/bots/mausbot.rs", "crates/trek-core/src/bots/manus.rs", "crates/trek-core/src/bots/responses.rs", "crates/trek-core/src/bots/custom.rs", "crates/trek-core/src/bots/grok_bot.rs", "crates/trek-core/src/bots/store.rs", "crates/trek-core/src/bots/group.rs", "crates/trek-core/src/bots/memory.rs", "crates/trek-app/src/bots.rs", "crates/trek-app/src/bots/group.rs", "crates/trek-app/src/workspace/bot_groups.rs", "crates/trek-core/src/bots/gateway.rs", "crates/trek-core/src/bots/telegram/chat.rs", "crates/trek-app/src/workspace/bot_gateway.rs", "crates/trek-app/tests/bot_gateway.rs"]
+
+[[feature]]
+id = "bot-access"
+area = "Notes"
+what = "Each Trek bot has access of its own: a level (Supervised, Ask before edits or Auto; never Full access) that the composer doesn't change, only the Trek tools and connections the owner gave it, and rules for its threads alone; sending, submitting, deleting, spending and sharing ask the owner every time, a tool Trek can't classify is blocked, and handing in school work is refused"
+macos = "yes"
+windows = "yes"
+linux = "yes"
+live = ["route bots", "wait 300", "bots demo", "wait 600", "click bot-header", "wait 400", "count bot-settings 1", "reveal-in bot-settings bot-level", "count bot-level 1", "reveal-in bot-settings bot-connections", "count bot-connections 1", "reveal-in bot-settings bot-rule-input", "count bot-rule-input 1", "click bot-settings-close", "wait 300"]
+note = "On every platform: Claude Code starts a bot's thread with --strict-mcp-config and ENABLE_CLAUDEAI_MCP_SERVERS=false, and Codex with its own MCP servers, apps and plugins turned off, so only what Trek hands the thread is there; the owner's connections reach it through Trek (trek-mcp remote for a remote one, trek-mcp filter --guard for a command), which reads each call first. The bot's own rules are tried first on Claude Code and Codex; on ACP agents and Trek's own loop its threads use the owner's rules, and an ACP agent's own MCP config isn't cut (the always-ask card still holds for what Trek hands it). Link (paying) is never among what a bot can be given."
+code = ["crates/trek-core/src/staff.rs", "crates/trek-core/src/bots/access.rs", "crates/trek-app/src/bots/access.rs", "crates/trek-app/src/workspace/bot_access.rs", "crates/trek-mcp/src/filter.rs"]
+tests = ["crates/trek-core/src/staff.rs", "crates/trek-core/src/bots/access.rs", "crates/trek-app/src/workspace/bot_access.rs", "crates/trek-mcp/src/filter.rs", "crates/trek-app/tests/bot_access.rs"]
+
+[[feature.promise]]
+what = "A bot's thread runs at the bot's own level, not the composer's Full access, and the composer can't change it"
+macos = "crates/trek-app/tests/bot_access.rs::a_bots_thread_runs_at_its_own_level_with_only_what_it_was_given"
+windows = "crates/trek-app/tests/bot_access.rs::a_bots_thread_runs_at_its_own_level_with_only_what_it_was_given"
+linux = "crates/trek-app/tests/bot_access.rs::a_bots_thread_runs_at_its_own_level_with_only_what_it_was_given"
+
+[[feature.promise]]
+what = "A bot never runs at Full access"
+macos = "crates/trek-core/src/bots/access.rs::a_bot_never_runs_at_full_access"
+windows = "crates/trek-core/src/bots/access.rs::a_bot_never_runs_at_full_access"
+linux = "crates/trek-core/src/bots/access.rs::a_bot_never_runs_at_full_access"
+
+[[feature.promise]]
+what = "A bot's Claude Code session has only the servers Trek hands it: no claude.ai connectors, no MCP config of the agent's own"
+macos = "crates/trek-agents/src/claude.rs::a_bots_session_has_only_the_servers_trek_hands_it"
+windows = "crates/trek-agents/src/claude.rs::a_bots_session_has_only_the_servers_trek_hands_it"
+linux = "crates/trek-agents/src/claude.rs::a_bots_session_has_only_the_servers_trek_hands_it"
+
+[[feature.promise]]
+what = "A bot's Codex session turns off Codex's own servers, apps and plugins"
+macos = "crates/trek-agents/src/codex.rs::a_bots_session_turns_off_codexs_own_servers_apps_and_plugins"
+windows = "crates/trek-agents/src/codex.rs::a_bots_session_turns_off_codexs_own_servers_apps_and_plugins"
+linux = "crates/trek-agents/src/codex.rs::a_bots_session_turns_off_codexs_own_servers_apps_and_plugins"
+
+[[feature.promise]]
+what = "Sending, submitting and deleting through the owner's connectors wait for the owner's card"
+macos = "crates/trek-core/src/staff.rs::the_owners_connectors_send_submit_and_delete_behind_the_card"
+windows = "crates/trek-core/src/staff.rs::the_owners_connectors_send_submit_and_delete_behind_the_card"
+linux = "crates/trek-core/src/staff.rs::the_owners_connectors_send_submit_and_delete_behind_the_card"
+
+[[feature.promise]]
+what = "A tool Trek can't classify is blocked for bots"
+macos = "crates/trek-core/src/staff.rs::what_trek_cant_read_is_blocked"
+windows = "crates/trek-core/src/staff.rs::what_trek_cant_read_is_blocked"
+linux = "crates/trek-core/src/staff.rs::what_trek_cant_read_is_blocked"
+
+[[feature.promise]]
+what = "A bot never hands in school work"
+macos = "crates/trek-core/src/staff.rs::school_work_is_never_handed_in"
+windows = "crates/trek-core/src/staff.rs::school_work_is_never_handed_in"
+linux = "crates/trek-core/src/staff.rs::school_work_is_never_handed_in"
+
+[[feature.promise]]
+what = "A bot's command-line server offers only what Trek can read and holds what reaches out for the owner"
+macos = "crates/trek-mcp/src/filter.rs::a_bots_server_offers_what_trek_can_read_and_holds_what_reaches_out"
+windows = "crates/trek-mcp/src/filter.rs::a_bots_server_offers_what_trek_can_read_and_holds_what_reaches_out"
+linux = "crates/trek-mcp/src/filter.rs::a_bots_server_offers_what_trek_can_read_and_holds_what_reaches_out"
+
+[[feature.promise]]
+what = "A bot from before gets the safe set, keeps what it had to give back, and is told what changed"
+macos = "crates/trek-app/tests/bot_access.rs::a_bot_from_before_gets_the_safe_set_and_is_told_what_changed"
+windows = "crates/trek-app/tests/bot_access.rs::a_bot_from_before_gets_the_safe_set_and_is_told_what_changed"
+linux = "crates/trek-app/tests/bot_access.rs::a_bot_from_before_gets_the_safe_set_and_is_told_what_changed"
 
 [[feature]]
 id = "no-runtime-to-install"

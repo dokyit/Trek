@@ -411,6 +411,19 @@ impl RightPanel {
         });
     }
 
+    /// Bring the Browser forward on Trek bot `bot`'s profile: its newest tab, or a new one to
+    /// sign in for it.
+    pub fn bot_browser(&mut self, bot: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_tool(PanelTool::Browser, window, cx);
+        let browser = self.tabs.iter().find_map(|t| match &t.view {
+            View::Browser(b) => Some(b.clone()),
+            _ => None,
+        });
+        if let Some(b) = browser {
+            b.update(cx, |b, cx| b.show_profile(Some(bot), window, cx));
+        }
+    }
+
     /// An agent's iPhone tool call, for the iPhone tool: made if there's none (in front when the
     /// call may `follow`, else behind the tab in front), as the Browser is for its calls.
     pub fn phone_call(

@@ -67,6 +67,7 @@ impl Session {
             compact_claude_at: None,
             script: false,
             transcript: None,
+            bot: None,
         });
         Session { h, seen: vec![] }
     }

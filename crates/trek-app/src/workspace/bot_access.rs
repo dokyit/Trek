@@ -1,0 +1,395 @@
+//! Each of Trek's own bots runs with access of its own (`trek_core::bots::access`): its own
+//! level, only the connections in its list, and rules for its threads alone. This is the
+//! workspace's part:
+//!
+//! - which thread is a bot's ([`Workspace::thread_bot`]): its own conversations, its part in
+//!   a group, a chat app's thread it answers;
+//! - its sessions ([`Workspace::session_mcp`] with the bot's access): Trek's own tools it was
+//!   given, its transcript tools without sub-agents, and the owner's connections it was given,
+//!   every one through Trek (a remote one through `trek-mcp remote`, a command through
+//!   `trek-mcp filter --guard`); the agent's own servers are left out (`SessionConfig::only_given_servers`);
+//! - every call a bot makes to one of the owner's connections ([`Workspace::bot_ruling`]):
+//!   reads and changes go ahead; sending, submitting, deleting, spending and sharing wait on the
+//!   owner's card every time, never for the session nor answered by a level; a tool Trek can't
+//!   read is blocked, and so is handing in school work (`trek_core::staff`);
+//! - bots made before this are moved to the safe set once, with a line in each one's Activity
+//!   saying what changed ([`Workspace::bots_move_to_own_access`]).
+
+use super::Workspace;
+use crate::ipc::{Call, Reply};
+use gpui_kit::Context;
+use serde_json::{Value, json};
+use std::time::{Duration, Instant};
+use trek_agents::Decision;
+use trek_core::bots::Platform;
+use trek_core::bots::access::{self, Access};
+use trek_core::staff::{self, Class};
+
+/// How long a bot's card waits for the owner before the call is given up.
+pub(super) const ASK_WAIT: Duration = Duration::from_secs(15 * 60);
+
+/// How long an agent may wait on one call of a bot's connection: the card, then the call.
+pub(super) const TOOL_TIMEOUT_SECS: u64 = 20 * 60;
+
+/// What the card says about why it asks every time.
+pub const EVERY_CALL_REASON: &str =
+    "Bots ask you every time before they send, submit, delete, spend or share";
+
+/// The bot a thread is working for.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BotOfThread {
+    pub id: String,
+    pub name: String,
+    pub access: Access,
+}
+
+/// What Trek says to one of a bot's calls to a connection.
+#[derive(Debug, Clone, PartialEq)]
+pub enum BotRuling {
+    /// It goes ahead, at the bot's level.
+    Pass,
+    /// It waits on the owner's card: title and detail.
+    Ask { title: String, detail: String },
+    /// No: why, for the agent.
+    Refuse(String),
+}
+
+/// A connection's call as the card shows it: where, what, and every argument (who gets it, the
+/// subject, the whole body), so the owner says yes to exactly that.
+pub fn card_detail(server: &str, tool: &str, arguments: &Value) -> String {
+    let args = serde_json::to_string_pretty(arguments).unwrap_or_default();
+    let args = trek_core::approval_text::shown(&args);
+    let max = 6000;
+    let args = match args.char_indices().nth(max) {
+        Some((at, _)) => format!("{}\n… (cut)", &args[..at]),
+        None => args,
+    };
+    format!(
+        "{} › {tool}\n{EVERY_CALL_REASON}.\n\n{args}",
+        access::shown_name(server)
+    )
+}
+
+/// Trek's ruling on `bot`'s call of `tool` on connection `server` (the owner's, by the name a
+/// session gives it).
+pub fn ruling(bot: &BotOfThread, server: &str, tool: &str, arguments: &Value) -> BotRuling {
+    if !bot.access.has(server) {
+        return BotRuling::Refuse(format!(
+            "{} wasn't given {}. The owner can give it in the bot's settings › Access.",
+            bot.name,
+            access::shown_name(server)
+        ));
+    }
+    match staff::classify(server, tool, arguments) {
+        Class::Read | Class::Change => BotRuling::Pass,
+        Class::Ask(kind) => BotRuling::Ask {
+            title: format!("{} wants to {}", bot.name, kind.doing()),
+            detail: card_detail(server, tool, arguments),
+        },
+        Class::Refuse(why) => BotRuling::Refuse(why.to_string()),
+        Class::Unknown => BotRuling::Refuse(staff::unknown_words(tool)),
+    }
+}
+
+impl Workspace {
+    /// The Trek bot thread `thread` works for: one of its own conversations (its chat, a run of
+    /// its routine, a chat app's), or its part in a group.
+    pub fn thread_bot(&self, thread: &str) -> Option<BotOfThread> {
+        let b = self.bot(&self.bot_of_thread(thread)?)?;
+        let t = b.trek.as_ref()?;
+        Some(BotOfThread {
+            id: b.id.clone(),
+            name: b.name.clone(),
+            access: t.access.clone().unwrap_or_default(),
+        })
+    }
+
+    /// The connections a bot can be given here: Trek's own tools that are on, then the owner's
+    /// connections (Settings › Connections) that are on. Each: its name, what the owner sees,
+    /// and whether it's Trek's own.
+    pub fn bot_connections_offered(&self) -> Vec<(String, String, bool)> {
+        let tools = &self.settings.tools;
+        let on = |name: &str| match name {
+            "trek-browser" => self.browser_tools(),
+            "trek-computer" => tools.computer_use,
+            "trek-phone" => self.phone_tools(),
+            "trek-simulator" => tools.simulator && trek_core::detect::has_simulator(),
+            "trek-video" => tools.video,
+            n if n == trek_core::app_store_connect::SERVER => self.app_store_connect_tools(),
+            _ => false,
+        };
+        let mut out: Vec<(String, String, bool)> = access::TREK_TOOLS
+            .iter()
+            .filter(|(n, _)| on(n))
+            .map(|(n, shown)| (n.to_string(), shown.to_string(), true))
+            .collect();
+        out.extend(
+            tools
+                .mcp_servers
+                .iter()
+                .filter(|s| s.enabled && !super::mcp::is_reserved_server(&s.name))
+                .map(|s| (s.name.clone(), s.name.clone(), false)),
+        );
+        out
+    }
+
+    /// Bots made before access was their own: each gets the safe set, with what its sessions had
+    /// then kept to show, and a line in its Activity saying what changed. Once.
+    pub(super) fn bots_move_to_own_access(&mut self) {
+        let then: Vec<String> = self
+            .bot_connections_offered()
+            .into_iter()
+            .map(|(n, _, _)| n)
+            .collect();
+        let level = self.draft_prefs.hand_holding;
+        let mut moved = vec![];
+        for b in self.bots.bots.iter_mut() {
+            if b.platform != Platform::Trek {
+                continue;
+            }
+            let Some(t) = b.trek.as_mut() else { continue };
+            if t.access.is_some() {
+                continue;
+            }
+            let a = Access::moved(level, then.clone(), true);
+            moved.push((b.id.clone(), a.moved_note()));
+            t.access = Some(a);
+        }
+        if moved.is_empty() {
+            return;
+        }
+        self.bots_save();
+        for (id, note) in moved {
+            if let Some(note) = note {
+                self.bot_note(&id, note, false);
+            }
+        }
+    }
+
+    /// Change bot `id`'s access.
+    pub fn bot_set_access(&mut self, id: &str, access: Access, cx: &mut Context<Self>) {
+        let Some(t) = self.bot_mut(id).and_then(|b| b.trek.as_mut()) else {
+            return;
+        };
+        if t.access.as_ref() == Some(&access) {
+            return;
+        }
+        let level_changed = t.access.as_ref().map(|a| a.level()) != Some(access.level());
+        t.access = Some(access.clone());
+        self.bots_save();
+        self.bot_note(id, "Changed its access", false);
+        // Its threads run at its level from their next message: the ones open now move too.
+        if level_changed {
+            let threads: Vec<String> = self
+                .bot(id)
+                .and_then(|b| b.trek.as_ref())
+                .map(|t| t.threads.clone())
+                .unwrap_or_default();
+            for thread in threads {
+                if self.thread(&thread).is_some() {
+                    self.mutate_thread(&thread, cx, |t| t.hand_holding = access.level());
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// Why a bot's thread may not use Trek's tool server `server` (the Browser, the iPhone, App
+    /// Store Connect…), if it wasn't given it. `None` for any other thread.
+    pub(super) fn bot_tool_refusal(&self, thread: &str, server: &str) -> Option<String> {
+        let bot = self.thread_bot(thread)?;
+        (!bot.access.has(server)).then(|| {
+            format!(
+                "{} wasn't given {}. The owner can give it in the bot's settings › Access.",
+                bot.name,
+                access::shown_name(server)
+            )
+        })
+    }
+
+    /// `trek-mcp filter --guard` asks whether a bot's call to one of the owner's connections that
+    /// runs as a command may go on (`trek_ipc::remote::GUARD`): yes once the owner says on the
+    /// card, else why not.
+    pub(super) fn bot_guard_call(&mut self, call: Call, cx: &mut Context<Self>) {
+        let reply = call.reply.clone();
+        let Some(bot) = self.thread_bot(&call.thread) else {
+            let _ = reply.try_send(Reply::Done(Err(
+                "Only a bot's connections ask Trek this.".into()
+            )));
+            return;
+        };
+        let server = call.params["server"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        let tool = call.params["name"].as_str().unwrap_or_default().to_string();
+        let arguments = call
+            .params
+            .get("arguments")
+            .cloned()
+            .unwrap_or_else(|| json!({}));
+        let thread = call.thread.clone();
+        self.bot_ruled(
+            &thread,
+            &bot,
+            &server,
+            &tool,
+            &arguments,
+            cx,
+            move |allowed| {
+                let _ = reply.try_send(Reply::Done(allowed.map(|()| json!({}))));
+            },
+        );
+    }
+
+    /// A card on `thread` for one of a bot's calls: every time, never for the session, not
+    /// answered by any level (`browser_use::BOT_PREFIX`).
+    fn bot_ask(
+        &mut self,
+        thread: &str,
+        title: String,
+        detail: String,
+        cx: &mut Context<Self>,
+    ) -> (String, async_channel::Receiver<Decision>) {
+        self.browser_ask_as(super::browser_use::BOT_PREFIX, thread, title, detail, cx)
+    }
+
+    /// Rule on `bot`'s call, raising the card where it asks, then `go` with the outcome: `Ok`
+    /// to go ahead, else why not (for the agent).
+    pub(super) fn bot_ruled(
+        &mut self,
+        thread: &str,
+        bot: &BotOfThread,
+        server: &str,
+        tool: &str,
+        arguments: &Value,
+        cx: &mut Context<Self>,
+        go: impl FnOnce(Result<(), String>) + 'static,
+    ) {
+        let (title, detail) = match ruling(bot, server, tool, arguments) {
+            BotRuling::Pass => return go(Ok(())),
+            BotRuling::Refuse(why) => {
+                tracing::info!("bot {}: refused {server} {tool}", bot.id);
+                self.bot_note(
+                    &bot.id,
+                    format!("Blocked {tool} on {}: {why}", access::shown_name(server)),
+                    true,
+                );
+                cx.notify();
+                return go(Err(why));
+            }
+            BotRuling::Ask { title, detail } => (title, detail),
+        };
+        if self.thread(thread).is_none() {
+            return go(Err("This thread isn't in Trek any more.".into()));
+        }
+        let (request, rx) = self.bot_ask(thread, title.clone(), detail, cx);
+        let thread = thread.to_string();
+        let (bot_id, tool) = (bot.id.clone(), tool.to_string());
+        cx.spawn(async move |this, cx| {
+            let started = Instant::now();
+            let decision = loop {
+                match rx.try_recv() {
+                    Ok(d) => break Some(d),
+                    Err(async_channel::TryRecvError::Closed) => break Some(Decision::Deny),
+                    Err(async_channel::TryRecvError::Empty) => {}
+                }
+                // The turn ended (stopped, say), taking the card with it; or nobody answered.
+                let pending = this
+                    .update(cx, |ws, _| ws.browser_ask_pending(&thread, &request))
+                    .unwrap_or(false);
+                if !pending || started.elapsed() > ASK_WAIT {
+                    let _ = this.update(cx, |ws, cx| ws.browser_withdraw(&thread, &request, cx));
+                    break None;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(200))
+                    .await;
+            };
+            let said = match decision {
+                Some(Decision::Allow | Decision::AllowForSession) => "allowed",
+                Some(Decision::Deny) => "declined",
+                None => "didn't answer",
+            };
+            let _ = this.update(cx, |ws, cx| {
+                ws.bot_note(&bot_id, format!("You {said} {tool}"), false);
+                cx.notify();
+            });
+            go(match decision {
+                Some(Decision::Allow | Decision::AllowForSession) => Ok(()),
+                Some(Decision::Deny) => Err(format!(
+                    "The owner didn't allow it ({title}). Don't try another way round; ask them if it's needed."
+                )),
+                None => Err(format!(
+                    "Nobody answered the approval card ({title}), so nothing was done. Ask the owner, then try again."
+                )),
+            });
+        })
+        .detach();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bot(connections: &[&str]) -> BotOfThread {
+        let mut access = Access::safe();
+        for c in connections {
+            access.set(c, true);
+        }
+        BotOfThread {
+            id: "b1".into(),
+            name: "Maple".into(),
+            access,
+        }
+    }
+
+    #[test]
+    fn a_bot_uses_only_what_it_was_given() {
+        let r = ruling(&bot(&[]), "claude_ai_Gmail", "search_threads", &json!({}));
+        assert!(
+            matches!(&r, BotRuling::Refuse(why) if why.contains("wasn't given claude_ai_Gmail")),
+            "{r:?}"
+        );
+        let r = ruling(&bot(&["gmail"]), "gmail", "search_threads", &json!({}));
+        assert_eq!(r, BotRuling::Pass);
+    }
+
+    #[test]
+    fn sending_asks_with_everything_it_would_send() {
+        let args =
+            json!({ "to": "recruiter@example.com", "subject": "Hello", "body": "The whole body" });
+        let BotRuling::Ask { title, detail } =
+            ruling(&bot(&["gmail"]), "gmail", "send_message", &args)
+        else {
+            panic!("it should ask");
+        };
+        assert_eq!(title, "Maple wants to send something another person gets");
+        for part in [
+            "gmail › send_message",
+            "recruiter@example.com",
+            "Hello",
+            "The whole body",
+            EVERY_CALL_REASON,
+        ] {
+            assert!(detail.contains(part), "{part} in {detail}");
+        }
+    }
+
+    #[test]
+    fn what_trek_cant_read_and_school_work_are_refused() {
+        let r = ruling(&bot(&["cf"]), "cf", "execute", &json!({}));
+        assert!(
+            matches!(&r, BotRuling::Refuse(w) if w.contains("can't tell what execute does")),
+            "{r:?}"
+        );
+        let r = ruling(
+            &bot(&["canvas_lms"]),
+            "canvas_lms",
+            "submit_assignment",
+            &json!({}),
+        );
+        assert_eq!(r, BotRuling::Refuse(staff::SCHOOL.to_string()));
+    }
+}
