@@ -46,7 +46,8 @@ What holds:
   most 32,000 characters), never run, and starts no tool or agent.
 - **Turning replies off** deletes the topic and token, so an answer signed with the old token is
   never taken again; removing the bot does the same.
-- **The relay is https** (or http to this computer only), with no login, query or fragment in
+- **The relay is https** (or http to this computer only), a plain host name (the field's `<you>` hint
+  left in is refused), with no login, query or fragment in
   its address.
 
 ## Turning it on

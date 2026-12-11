@@ -2204,13 +2204,25 @@ impl BotsView {
                     "Grok Bot has no way for Trek to read a run's answer, so the bot sends it back to a relay of your own, which Trek reads. Trek runs no server of its own.",
                     cx,
                 ));
-                out.push(field_row("Relay", self.fields.relay.view("Relay"), cx));
+                out.push(field_row(
+                    "Relay",
+                    div()
+                        .id("bot-replies-relay")
+                        .test_support()
+                        .child(self.fields.relay.view("Relay"))
+                        .into_any_element(),
+                    cx,
+                ));
                 out.push(caption(
                     "The relay is a small Cloudflare Worker in your own account (docs/bot-replies.md): its address goes here. It keeps answers for Trek to read, and can't fake one.",
                     cx,
                 ));
+                // The error wraps beside the button: a long one (the relay's address it wants)
+                // stays inside the sheet, however narrow.
                 out.push(
                     h_flex()
+                        .w_full()
+                        .items_start()
                         .gap(px(10.))
                         .child(
                             Button::new("bot-replies-on")
@@ -2230,6 +2242,9 @@ impl BotsView {
                             div()
                                 .id("bot-replies-error")
                                 .test_support()
+                                .flex_1()
+                                .min_w_0()
+                                .pt(px(2.))
                                 .text_size(px(text::LABEL))
                                 .text_color(crate::palette::failed(cx))
                                 .child(e)
@@ -2264,13 +2279,14 @@ impl BotsView {
                 )
                 .into_any_element(),
         );
+        // All of it, growing with its text (the sheet scrolls): a box of its own that scrolled
+        // inside the sheet cut its last lines off with nothing saying there was more.
         out.push(
             div()
                 .id("bot-replies-instructions")
                 .test_support()
                 .flex_none()
-                .max_h(px(180.))
-                .overflow_y_scroll()
+                .w_full()
                 .p(px(10.))
                 .rounded(px(radius::CARD))
                 .bg(theme.foreground.opacity(0.04))
@@ -2398,6 +2414,8 @@ impl BotsView {
         let rid = bot.id.clone();
         body.push(
             h_flex()
+                .w_full()
+                .items_start()
                 .gap(px(8.))
                 .when(editable, |el| {
                     el.child(
@@ -2431,6 +2449,9 @@ impl BotsView {
                         div()
                             .id("bot-config-note")
                             .test_support()
+                            .flex_1()
+                            .min_w_0()
+                            .pt(px(2.))
                             .text_size(px(text::LABEL))
                             .text_color(if bad {
                                 crate::palette::failed(cx)
@@ -2644,6 +2665,7 @@ impl BotsView {
                     .right_0()
                     .bottom_0()
                     .w(px(440.))
+                    .max_w_full()
                     .bg(theme.background)
                     .border_l_1()
                     .border_color(theme.foreground.opacity(0.08))

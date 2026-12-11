@@ -116,14 +116,47 @@ pub fn check_relay(url: &str) -> super::Result<String> {
         return Err(bad());
     };
     let host = rest.split('/').next().unwrap_or_default();
-    if host.is_empty()
+    if !relay_host(host)
         || url.contains(char::is_whitespace)
-        || url.contains(['?', '#', '@'])
+        || url.contains(['?', '#', '@', '<', '>', '"', '\\'])
         || url.len() > 200
     {
         return Err(bad());
     }
     Ok(url.to_string())
+}
+
+/// A host as a relay's address can have it: a name of letters, digits, dots and hyphens, or an
+/// IPv6 address in brackets, and a port of digits. Not the hint's `<you>` left in.
+fn relay_host(host: &str) -> bool {
+    let (name, port) = match host.strip_prefix('[') {
+        Some(v6) => match v6.split_once(']') {
+            Some((addr, after)) => {
+                if addr.parse::<std::net::Ipv6Addr>().is_err() {
+                    return false;
+                }
+                match after.strip_prefix(':') {
+                    Some(port) => ("[v6]", port),
+                    None if after.is_empty() => ("[v6]", ""),
+                    None => return false,
+                }
+            }
+            None => return false,
+        },
+        None => host.split_once(':').unwrap_or((host, "")),
+    };
+    let name_ok = name == "[v6]"
+        || (!name.is_empty()
+            && !name.starts_with(['.', '-'])
+            && name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-'));
+    let port_ok = if port.is_empty() {
+        !host.ends_with(':')
+    } else {
+        port.len() <= 5 && port.chars().all(|c| c.is_ascii_digit())
+    };
+    name_ok && port_ok
 }
 
 /// A new event's id: `evt_` and 32 random hex, so one can't be guessed.
@@ -498,6 +531,19 @@ mod tests {
             "not this computer"
         );
         assert!(check_relay("trek-replies.ada.workers.dev").is_err());
+        // The field's own hint, left as it is, is no relay.
+        assert!(check_relay(RELAY_HINT).is_err());
+        assert!(check_relay("https://trek-replies.<you>.workers.dev/").is_err());
+        assert!(check_relay("https://relay.example.com:8443").is_ok());
+        assert!(check_relay("https://relay.example.com:").is_err());
+        assert!(check_relay("https://relay.example.com:https").is_err());
+        assert!(check_relay("https://-relay.example.com").is_err());
+        assert!(check_relay("https://relay_example.com").is_err());
+        assert!(check_relay("https://[2001:db8::1]:8443").is_ok());
+        assert!(check_relay("https://[2001:db8::1").is_err());
+        assert!(check_relay("https://[::ffff:127.0.0.1]:8443").is_ok());
+        assert!(check_relay("https://[not:an:address]").is_err());
+        assert!(check_relay("https://relay.example.com/a\"b").is_err());
         assert!(check_relay("https://trek-replies.ada.workers.dev/?x=1").is_err());
         assert!(check_relay("https://user:pw@trek-replies.ada.workers.dev").is_err());
         assert!(check_relay("https://").is_err());
