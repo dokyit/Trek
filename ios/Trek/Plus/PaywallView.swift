@@ -167,9 +167,6 @@ struct PaywallView: View {
                 }
                 .accessibilityElement(children: .combine)
             }
-            Text("And what comes to the \(ThisDevice.noun) next: widgets, pets and more.")
-                .font(.ui(.footnote))
-                .foregroundStyle(Trek.muted)
             Divider()
             Text("Always free: one computer, every thread, approvals and answers, notifications, dictation and feedback.")
                 .font(.ui(.footnote))
@@ -181,8 +178,8 @@ struct PaywallView: View {
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 
-    /// The features listed, in order. Widgets and pets aren't on the phone yet: the line under
-    /// the list says they're coming, rather than a row claiming them.
+    /// The features listed, in order: only what the phone has now (widgets and pets aren't on
+    /// it, and nothing here says they're coming).
     static let listed: [PlusFeature] = [.moreComputers, .newThreads, .deviceModels, .liveActivityRows, .voice, .themes]
 
     @ViewBuilder

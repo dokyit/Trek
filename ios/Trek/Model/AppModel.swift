@@ -694,10 +694,12 @@ final class AppModel {
                 projects = projects.filter { !link.owns($0.id) } + projs
             }
             link.projects = s.projects
-            // Known by name for voice and Shortcuts, even before this machine connects next time.
+            // Known by name for voice and Shortcuts (projects, agents and their models), even before
+            // this machine connects next time.
             // This phone lists no projects: it becomes a place to start one once it has an agent.
             let phoneReady = link.isPhone && link.agents.isEmpty && !s.agents.isEmpty
-            if VoiceCatalog.remember(s.projects, on: link) || phoneReady { TrekShortcuts.updateAppShortcutParameters() }
+            let learned = VoiceCatalog.remember(s.projects, on: link)
+            if VoiceCatalog.remember(s.agents, on: link) || learned || phoneReady { TrekShortcuts.updateAppShortcutParameters() }
             link.agents = s.agents
             link.fullAccessAllowed = s.fullAccess ?? false
             link.release = s.release
