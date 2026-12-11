@@ -1975,6 +1975,19 @@ code = ["crates/trek-core/src/secrets/grants.rs", "crates/trek-core/src/secrets/
 tests = ["crates/trek-core/src/secrets/grants.rs", "crates/trek-core/src/secrets/audit.rs", "crates/trek-app/tests/password_managers.rs"]
 
 [[feature]]
+id = "link-payments"
+area = "Agents"
+what = "Link in Settings › Connections › Payments (US and Canada): agents ask to pay with the user's Link wallet through Trek's purchase tools; Trek's spending limits, a card with Link's own merchant and amount, the user's Touch ID, then Link's approval in its app; the one-time card goes from Link straight into the checkout's payment fields in Trek's Browser, never to the agent"
+macos = "yes"
+windows = "no"
+linux = "no"
+note = "Windows and Linux: Trek's Browser fills no payment fields there (WebView2 and WebKitGTK need their own script world per frame, as for browser-passwords), so the row isn't shown and agents don't get the tools. The rest is built for them: link-cli's Windows and Linux builds are pinned, the session is in Credential Manager or the Secret Service, and the presence check asks Windows Hello (UserConsentVerifier) or polkit (pkcheck). Bringing it means the fill on each Browser backend."
+live = ["route settings:connections", "wait 400", "reveal link-status", "count link-status 1", "click link-connect", "wait 600", "count link-sheet 1", "key escape", "wait 400", "count link-sheet 0"]
+how = { macos = "Stripe's link-cli 1.7.1, downloaded only when the user presses Connect and checked against the SHA-256 Trek pins (Apple silicon: Stripe's binary; Intel: the npm package under Trek's own Node, checked against its integrity). Link's session is a Keychain item, written to a private file for one call at a time and read back, as Link rotates its refresh token; Trek never runs `auth status`, the CLI's MCP mode, approval policies or delegated approval. Agents get `trek-mcp remote trek-link`. A purchase is created with Link's approval held back, read back, checked against Trek's sealed limits, shown on a card that can't be allowed for the session, confirmed with Touch ID, then sent for Link's approval. The card is written by link-cli to a private file, read into memory, overwritten and deleted; it is filled only into the approved merchant's page and Stripe's, Shopify's or Adyen's payment frames, after which it leaves Trek's memory. Every step is in the Activity log.", windows = "No row: the Browser fills no payment fields there (see the note).", linux = "No row, as on Windows." }
+code = ["crates/trek-core/src/payments.rs", "crates/trek-core/src/payments/link.rs", "crates/trek-core/src/payments/limits.rs", "crates/trek-core/src/payments/region.rs", "crates/trek-app/src/workspace/purchase.rs", "crates/trek-app/src/presence.rs", "crates/trek-app/src/panels/browser/payments.rs", "crates/trek-app/src/settings_view/link.rs"]
+tests = ["crates/trek-core/src/payments.rs", "crates/trek-core/src/payments/link.rs", "crates/trek-core/src/payments/limits.rs", "crates/trek-app/src/workspace/purchase.rs", "crates/trek-app/src/panels/browser/payments.rs", "crates/trek-app/src/settings_view/link.rs", "crates/trek-app/tests/link_payments.rs"]
+
+[[feature]]
 id = "lean-requests"
 area = "Agents"
 what = "Each request carries only the tools an agent can use"

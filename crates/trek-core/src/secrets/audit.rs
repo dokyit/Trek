@@ -45,6 +45,18 @@ pub enum Kind {
     /// The user made or revoked a grant.
     Granted,
     Revoked,
+    /// A payment (`crate::payments`): an agent asked to buy something.
+    PurchaseRequested,
+    /// The user approved it on Trek's card, with their presence (Touch ID).
+    PurchaseApproved,
+    /// The provider's own approval came (Link's app).
+    ProviderApproved,
+    /// The provider issued the credential (brand and last four only are kept).
+    CredentialIssued,
+    /// Trek filled it into the checkout.
+    Filled,
+    /// How the purchase ended: denied, expired, failed, canceled, or done.
+    PurchaseOutcome,
 }
 
 impl Kind {
@@ -59,6 +71,12 @@ impl Kind {
             Kind::Refused => "Refused",
             Kind::Granted => "Granted",
             Kind::Revoked => "Revoked",
+            Kind::PurchaseRequested => "Purchase asked",
+            Kind::PurchaseApproved => "Purchase approved",
+            Kind::ProviderApproved => "Approved in Link",
+            Kind::CredentialIssued => "Card issued",
+            Kind::Filled => "Filled",
+            Kind::PurchaseOutcome => "Purchase ended",
         }
     }
 }
@@ -95,6 +113,9 @@ pub struct Event {
     /// Anything else worth keeping (an exit code, a provider's error, a grant's length).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub detail: String,
+    /// A purchase's merchant, amount and provider ids (`crate::payments`); never card details.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub purchase: Option<crate::payments::AuditPurchase>,
     /// The SHA-256 of the line before (hex), empty for the first.
     #[serde(default)]
     pub prev: String,
@@ -207,8 +228,9 @@ fn check(lines: &[&str], head: &crate::keychain::Lookup) -> Integrity {
 /// Every event as CSV, oldest first, for the user to keep.
 pub fn csv() -> String {
     let text = std::fs::read_to_string(file()).unwrap_or_default();
-    let mut out =
-        String::from("time,event,project,thread,agent,machine,references,mode,command,by,detail\n");
+    let mut out = String::from(
+        "time,event,project,thread,agent,machine,references,mode,command,by,detail,merchant,merchant_url,amount,currency,provider_request_id,card\n",
+    );
     let cell = |s: &str| csv_cell(s);
     for e in text
         .lines()
@@ -217,6 +239,16 @@ pub fn csv() -> String {
         let time = chrono::DateTime::from_timestamp_millis(e.at)
             .map(|t| t.to_rfc3339())
             .unwrap_or_default();
+        let p = e.purchase.clone().unwrap_or_default();
+        let amount = if p.currency.is_empty() {
+            String::new()
+        } else {
+            crate::payments::money(p.amount, &p.currency)
+        };
+        let card = match (p.card_brand.as_str(), p.card_last4.as_str()) {
+            ("", "") => String::new(),
+            (b, l) => format!("{b} {l}").trim().to_string(),
+        };
         let row = [
             time.as_str(),
             e.kind.map(Kind::label).unwrap_or_default(),
@@ -229,6 +261,12 @@ pub fn csv() -> String {
             &e.command,
             &e.by,
             &e.detail,
+            &p.merchant,
+            &p.merchant_url,
+            &amount,
+            &p.currency,
+            &p.provider_request_id,
+            &card,
         ]
         .map(cell)
         .join(",");

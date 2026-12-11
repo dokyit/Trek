@@ -116,7 +116,7 @@ fn is_trek_channel(name: &str) -> bool {
 /// (`mcp__trek-computer__click`) and Trek hands some of them a session's channel, so a server of
 /// the user's (pasted, or written into the settings by an agent) can't take one: it's left out of
 /// every session.
-pub const RESERVED_SERVERS: [&str; 7] = [
+pub const RESERVED_SERVERS: [&str; 8] = [
     super::orchestrate::COMPUTER_SERVER,
     "trek-simulator",
     "trek-video",
@@ -124,6 +124,7 @@ pub const RESERVED_SERVERS: [&str; 7] = [
     trek_ipc::phone::SERVER,
     trek_core::orchestrate::SERVER,
     trek_core::app_store_connect::SERVER,
+    trek_core::payments::link::SERVER,
 ];
 
 /// Whether `name` is one of Trek's own servers' (in any case, with space around it or not).
@@ -221,6 +222,10 @@ impl Workspace {
         // App Store Connect, which Trek runs itself.
         if name == trek_core::app_store_connect::SERVER {
             return self.app_store_connect_call(call, cx);
+        }
+        // Link, whose CLI Trek runs itself behind its own tools.
+        if name == trek_core::payments::link::SERVER {
+            return self.link_call(call, cx);
         }
         let Some(config) = self.user_server(name).filter(|s| s.is_http()).cloned() else {
             return fail(format!(

@@ -32,6 +32,7 @@ pub use tabs::MAX_TABS;
 mod ide;
 #[cfg(test)]
 mod prompt_budget;
+pub mod purchase;
 mod recover;
 pub mod relocate;
 pub mod resume;
@@ -1798,6 +1799,8 @@ pub enum WorkspaceEvent {
     BrowserUse(crate::panels::browser::AgentCallSlot),
     /// An agent's iPhone tool call, for the main window's iPhone tool.
     PhoneUse(phone_use::PhoneCallSlot),
+    /// A Link purchase's card or Pay Token, for the main window's Browser to fill.
+    PaymentFill(purchase::PaymentFillSlot),
     /// Open the context card over the composer of `scope` (the title bar's hub asks for it).
     OpenContextCard(Scope),
     /// Open a page in the tools panel's Browser (a link clicked in a terminal).

@@ -187,7 +187,7 @@ trek-phone = { path = "../trek-phone", features = ["coredevice"] }
 # GPUI's already; Foundation_Collections is the list it comes as). Windows Firewall's rules for Trek, for
 # Settings › iPhone (WindowsFirewall, and the Ole and Variant types its rule list comes in), with
 # the names and kinds of the networks this PC is on (NetworkListManager).
-windows = { version = "0.62", features = ["ApplicationModel_DataTransfer", "Foundation_Collections", "UI_Notifications", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Graphics_Imaging", "Win32_NetworkManagement_WindowsFirewall", "Win32_Networking_NetworkListManager", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Variant", "Win32_UI_Controls", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62", features = ["ApplicationModel_DataTransfer", "Foundation_Collections", "UI_Notifications", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Graphics_Imaging", "Win32_NetworkManagement_WindowsFirewall", "Win32_Networking_NetworkListManager", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Variant", "Win32_UI_Controls", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Security_Credentials_UI"] }
 # The browser panel's WebView2 calls wry doesn't wrap (history, error pages, CapturePreview): the
 # webview2-com and windows versions wry 0.53 is built on, so its ICoreWebView2 is the same type.
 webview2-com = "0.38"

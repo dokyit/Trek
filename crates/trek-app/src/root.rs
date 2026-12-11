@@ -420,6 +420,16 @@ impl TrekWindow {
                         }
                     }
                     WorkspaceEvent::BrowserUse(_) => {}
+                    // A purchase's fill: the main window's Browser makes it.
+                    WorkspaceEvent::PaymentFill(slot)
+                        if this.workspace.read(cx).main_window == Some(window.window_handle()) =>
+                    {
+                        if let Some(fill) = slot.borrow_mut().take() {
+                            this.right_panel
+                                .update(cx, |p, cx| p.payment_fill(fill, cx));
+                        }
+                    }
+                    WorkspaceEvent::PaymentFill(_) => {}
                     // An agent's iPhone call: the main window's iPhone tool runs it.
                     WorkspaceEvent::PhoneUse(slot)
                         if this.workspace.read(cx).main_window == Some(window.window_handle()) =>

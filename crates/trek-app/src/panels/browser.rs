@@ -42,6 +42,8 @@ mod file_gate;
 mod passkeys;
 #[cfg(target_os = "macos")]
 mod passwords;
+// An approved Link purchase filled into a checkout (macOS; elsewhere it says so).
+pub(crate) mod payments;
 mod prompts;
 mod suspend;
 #[cfg(target_os = "macos")]
@@ -2606,6 +2608,7 @@ impl BrowserPanel {
             // Before the first page: its scripts run at each document's start.
             passkeys::install(&built, id, tx.clone());
             passwords::install(&built, id, tx.clone());
+            payments::install(&built, id);
             browser_adblock::page::install(&built, id);
             webkit::hook(&built, id, tx, Some(make));
             if !is_popup {

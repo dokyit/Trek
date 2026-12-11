@@ -516,6 +516,24 @@ impl BrowserPanel {
         }
     }
 
+    /// Whether an agent ran a script in tab `tab`'s page since it loaded (`payments` won't fill
+    /// it until it reloads either).
+    pub(super) fn password_scripted(&self, tab: u64) -> bool {
+        self.passwords.tabs.get(&tab).is_some_and(|t| t.scripted)
+    }
+
+    /// A purchase Trek filled into tab `tab` (`payments`): the page counts as filled, as after a
+    /// password, and `values` are taken out of every agent tool's answer from now on.
+    pub(super) fn password_payment_filled(&mut self, tab: u64, values: Vec<Zeroizing<String>>) {
+        self.passwords.tabs.entry(tab).or_default().filled = true;
+        let kept = self.passwords.filled_secrets.entry(tab).or_default();
+        for v in values {
+            if !kept.iter().any(|k| k.as_str() == v.as_str()) {
+                kept.push(v);
+            }
+        }
+    }
+
     /// Take every password Trek filled in (in any tab) out of an agent tool's answer.
     pub(super) fn password_redact(&self, result: &mut Result<Value, String>) {
         let secrets: Vec<&str> = self

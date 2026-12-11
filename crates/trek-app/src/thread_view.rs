@@ -4975,6 +4975,8 @@ impl ThreadView {
                 });
             }
             let hint = move |key: crate::keys::Id, cx: &App| keyed.then(|| key_cap(key, cx));
+            // A purchase's card: Deny, or approve with the user's presence; never for the session.
+            let purchase_card = crate::workspace::purchase::is_card(&p.request_id);
             let secret_card = crate::workspace::secret_use::is_card(&p.request_id)
                 .then(|| crate::workspace::secret_use::card_info(&p.request_id))
                 .flatten();
@@ -5117,7 +5119,7 @@ impl ThreadView {
                                                 }),
                                         )
                                     })
-                                    .when(asked_by.is_none() && secret_card.is_none(), |el| {
+                                    .when(asked_by.is_none() && secret_card.is_none() && !purchase_card, |el| {
                                         el.child(
                                             Button::new("allow-session")
                                                 .small()
@@ -5165,7 +5167,13 @@ impl ThreadView {
                                                     go_button(b, false, cx)
                                                 }
                                             })
-                                            .label(if secret_card.is_some() { "Allow once" } else { "Allow" })
+                                            .label(if purchase_card {
+                                                SharedString::from(format!("Approve with {}", crate::presence::method()))
+                                            } else if secret_card.is_some() {
+                                                SharedString::from("Allow once")
+                                            } else {
+                                                SharedString::from("Allow")
+                                            })
                                             .children(hint(crate::keys::Id::AllowRequest, cx))
                                             .on_click(respond(Decision::Allow)),
                                     )
