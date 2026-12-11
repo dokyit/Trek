@@ -38,6 +38,8 @@ pub struct Words {
     pub your_credential_store: &'static str,
     /// The API Keys page's blurb: says where the keys live.
     pub api_keys_blurb: &'static str,
+    /// What the system checks before a purchase is approved, as "Approve with ...": "Touch ID".
+    pub presence_check: &'static str,
 
     /// The computer Trek runs on: "this Mac", "this PC", and the same with "the" and bare.
     pub this_computer: &'static str,
@@ -127,6 +129,7 @@ const MACOS: Words = Words {
 
     your_credential_store: "your Keychain",
     api_keys_blurb: "Pay-as-you-go models outside your subscriptions. Keys live in the macOS Keychain; keys exported in your shell are used automatically.",
+    presence_check: "Touch ID",
 
     this_computer: "this Mac",
     the_computer: "the Mac",
@@ -189,6 +192,7 @@ const WINDOWS: Words = Words {
 
     your_credential_store: "Windows Credential Manager",
     api_keys_blurb: "Pay-as-you-go models outside your subscriptions. Keys live in Windows Credential Manager; keys exported in your shell are used automatically.",
+    presence_check: "Windows Hello",
 
     this_computer: "this PC",
     the_computer: "the PC",
@@ -257,6 +261,7 @@ const LINUX: Words = Words {
 
     your_credential_store: "your keyring",
     api_keys_blurb: "Pay-as-you-go models outside your subscriptions. Keys live in your desktop's keyring (GNOME Keyring or KWallet, through the Secret Service); keys exported in your shell are used automatically.",
+    presence_check: "your password",
 
     this_computer: "this computer",
     the_computer: "the computer",
@@ -420,6 +425,7 @@ mod tests {
             glass_note,
             your_credential_store,
             api_keys_blurb,
+            presence_check,
             this_computer,
             the_computer,
             computer,
@@ -458,6 +464,7 @@ mod tests {
             ("glass_note", glass_note),
             ("your_credential_store", your_credential_store),
             ("api_keys_blurb", api_keys_blurb),
+            ("presence_check", presence_check),
             ("this_computer", this_computer),
             ("the_computer", the_computer),
             ("computer", computer),
@@ -568,6 +575,10 @@ mod tests {
             "Shown in the Dock while Trek runs. Finder and the Dock keep Night when Trek is closed."
         );
         assert_eq!(w.your_credential_store, "your Keychain");
+        assert_eq!(
+            format!("Approve with {}", w.presence_check),
+            "Approve with Touch ID"
+        );
         assert_eq!(w.this_computer, "this Mac");
         assert_eq!(w.the_computer, "the Mac");
         assert_eq!(w.keep_awake_label, "Keep the Mac awake while agents work");
