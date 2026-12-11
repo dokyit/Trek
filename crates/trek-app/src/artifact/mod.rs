@@ -576,6 +576,38 @@ fn allowed_hosts(hash: u64, cx: &App) -> Vec<String> {
     hosts
 }
 
+/// How long after the hosts a card's strip names change a click on it is ignored.
+const ASK_SETTLE: Duration = Duration::from_millis(300);
+
+/// Change document `hash`'s asks; when the hosts its strip names differ after, note when, on the
+/// executor's clock (the wall's in the app; in tests the clock the test moves, so how busy the
+/// machine is doesn't decide whether a click counts).
+fn change_asks<R>(hash: u64, cx: &mut App, change: impl FnOnce(&mut core::net::Asks) -> R) -> R {
+    let now = cx.background_executor().now();
+    let registry = cx.default_global::<Registry>();
+    let asks = registry.asks.entry(hash).or_default();
+    let before = asks.shown().to_vec();
+    let out = change(asks);
+    if asks.shown() != before.as_slice() {
+        registry.asks_changed.insert(hash, now);
+    }
+    out
+}
+
+/// How `answer_ask` looks up a host's addresses: the system's resolver; under stand-in views
+/// (tests), the addresses the test gave (`FakeLog::addresses`) and none for any other host, so
+/// no test waits on or depends on the network.
+type Resolver = Box<dyn Fn(&str) -> Vec<std::net::IpAddr> + Send>;
+
+fn resolver() -> Resolver {
+    #[cfg(any(test, feature = "test-support"))]
+    if let Some(log) = FAKE.with(|f| f.borrow().clone()) {
+        let addresses = log.borrow().addresses.clone();
+        return Box::new(move |host| addresses.get(host).cloned().unwrap_or_default());
+    }
+    Box::new(core::net::resolve)
+}
+
 /// What the user said to a card's question.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Answer {
@@ -588,17 +620,20 @@ enum Answer {
 /// whatever the queue holds now: the page may have had more stopped while the click was on its
 /// way, and those were never shown.
 fn answer_ask(hash: u64, answer: Answer, hosts: Vec<String>, cx: &mut App) {
-    let registry = cx.default_global::<Registry>();
-    let asks = registry.asks.entry(hash).or_default();
     // The strip's list changed under the click (a redraw is on its way): a click this soon
     // after may be for hosts the user hasn't read. Ignore it.
-    if asks
-        .changed()
-        .is_some_and(|at| at.elapsed() < Duration::from_millis(300))
+    let now = cx.background_executor().now();
+    if cx
+        .default_global::<Registry>()
+        .asks_changed
+        .get(&hash)
+        .is_some_and(|at| now.saturating_duration_since(*at) < ASK_SETTLE)
     {
         return;
     }
-    let hosts = asks.answer_shown(answer != Answer::No, &hosts);
+    let hosts = change_asks(hash, cx, |asks| {
+        asks.answer_shown(answer != Answer::No, &hosts)
+    });
     if answer == Answer::No || hosts.is_empty() {
         crate::visualization::relayout(cx);
         cx.refresh_windows();
@@ -607,8 +642,9 @@ fn answer_ask(hash: u64, answer: Answer, hosts: Vec<String>, cx: &mut App) {
     // The page reaches a host by whatever address its name has, which Trek doesn't see: a name
     // that leads to this machine or its network isn't allowed (`local_hosts`), looked up off the
     // main thread before any is. The strip goes meanwhile.
+    let resolve = resolver();
     let looked_up = cx.background_spawn(async move {
-        let local = core::net::local_hosts(&hosts, core::net::resolve);
+        let local = core::net::local_hosts(&hosts, resolve);
         (hosts, local)
     });
     cx.spawn(async move |cx| {
@@ -642,10 +678,10 @@ fn allow_hosts(hash: u64, answer: Answer, hosts: Vec<String>, local: &[String], 
         }
     }
     let hosts: Vec<String> = hosts.into_iter().filter(|h| !local.contains(h)).collect();
-    let registry = cx.default_global::<Registry>();
     if !local.is_empty() {
-        registry.asks.entry(hash).or_default().refuse(local);
+        change_asks(hash, cx, |asks| asks.refuse(local));
     }
+    let registry = cx.default_global::<Registry>();
     match answer {
         Answer::No => {}
         Answer::Once => registry.once.entry(hash).or_default().extend(hosts),
@@ -1531,8 +1567,10 @@ impl ArtifactState {
             *self.policy.borrow_mut() = self.doc.csp(&hosts);
             *self.connections.borrow_mut() = self.doc.connections(&hosts);
             self.hosts = hosts;
-            if let Some(asks) = cx.default_global::<Registry>().asks.get_mut(&self.doc.hash) {
-                asks.settle(&self.hosts);
+            let hash = self.doc.hash;
+            if cx.default_global::<Registry>().asks.contains_key(&hash) {
+                let hosts = self.hosts.clone();
+                change_asks(hash, cx, |asks| asks.settle(&hosts));
             }
         }
         *self.served.borrow_mut() =
@@ -2069,12 +2107,8 @@ impl ArtifactState {
 
     /// The page's policy stopped a load from `url`: the card asks about its host, once.
     fn stopped(&mut self, url: &str, cx: &mut Context<Self>) {
-        let asked = cx
-            .default_global::<Registry>()
-            .asks
-            .entry(self.doc.hash)
-            .or_default()
-            .stopped(url, &self.hosts);
+        let hosts = self.hosts.clone();
+        let asked = change_asks(self.doc.hash, cx, |asks| asks.stopped(url, &hosts));
         if asked {
             cx.notify();
             crate::visualization::relayout(cx);
@@ -2481,6 +2515,8 @@ struct Registry {
     /// What each document's page tried to load from and the policy stopped, for its card to
     /// ask about (`core::net::Asks`); what was refused stays refused while Trek runs.
     asks: HashMap<u64, core::net::Asks>,
+    /// When the hosts each document's strip names last changed (`change_asks`).
+    asks_changed: HashMap<u64, std::time::Instant>,
     /// The hosts the user allowed a document's page once: until Trek quits.
     once: HashMap<u64, Vec<String>>,
     /// A link a document's page wants opened in the user's browser, waiting on the card's own
@@ -2507,6 +2543,7 @@ impl Default for Registry {
             places: HashMap::new(),
             kept: HashMap::new(),
             asks: HashMap::new(),
+            asks_changed: HashMap::new(),
             once: HashMap::new(),
             link_asks: HashMap::new(),
             loaded: std::collections::HashSet::new(),
@@ -2798,6 +2835,9 @@ pub struct FakeLog {
     pub clicked: Option<Instant>,
     /// The policy each view was last served under.
     pub policies: Vec<String>,
+    /// What a host's name leads to, for the check that it isn't this machine or its network;
+    /// a host not here has no address.
+    pub addresses: HashMap<String, Vec<std::net::IpAddr>>,
 }
 
 #[cfg(any(test, feature = "test-support"))]

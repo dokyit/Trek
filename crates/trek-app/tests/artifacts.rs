@@ -664,8 +664,12 @@ fn a_host_the_policy_stopped_is_the_users_to_allow() {
         let once = on_screen(&trek, cx, "artifact-allow-once-").expect("the card asks");
         assert_eq!(log.borrow().reloads, 0, "nothing loads until the user says");
         // A click this soon after the drawn hosts changed is ignored: the strip may be one
-        // redraw behind what the queue holds.
-        std::thread::sleep(std::time::Duration::from_millis(350));
+        // redraw behind what the queue holds. The guard runs on the executor's clock, which only
+        // the test moves: real time passing on a busy machine doesn't decide it.
+        trek.click(cx, once.clone());
+        assert_eq!(log.borrow().reloads, 0, "too soon: the click is ignored");
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(350));
         trek.click(cx, once);
         settle(&trek, cx);
         assert_eq!(log.borrow().reloads, 1, "allowed, the page loads again");
@@ -685,7 +689,8 @@ fn a_host_the_policy_stopped_is_the_users_to_allow() {
             r#"{"n":"{nonce}","t":"blocked","u":"https://api.github.com/repos/x/y"}"#,
         );
         let always = on_screen(&trek, cx, "artifact-allow-always-").expect("the card asks");
-        std::thread::sleep(std::time::Duration::from_millis(350));
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(350));
         trek.click(cx, always);
         settle(&trek, cx);
         assert_eq!(hosts(&trek, cx), ["api.github.com"]);
@@ -701,7 +706,8 @@ fn a_host_the_policy_stopped_is_the_users_to_allow() {
         let tracker = r#"{"n":"{nonce}","t":"blocked","u":"https://tracker.example.org/p.gif"}"#;
         post(&trek, cx, tracker);
         let deny = on_screen(&trek, cx, "artifact-deny-").expect("the card asks");
-        std::thread::sleep(std::time::Duration::from_millis(350));
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(350));
         trek.click(cx, deny);
         settle(&trek, cx);
         assert_eq!(log.borrow().reloads, 2);

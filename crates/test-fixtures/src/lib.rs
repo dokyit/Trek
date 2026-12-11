@@ -29,10 +29,18 @@ pub mod serve;
 pub fn bin(name: &str) -> PathBuf {
     let dir = profile_dir();
     let file = dir.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+    // nextest runs each test in a process of its own, side by side: without one lock across them
+    // each would run its own `cargo build`, and cargo's re-link (remove, then link again) makes
+    // the binary briefly absent for a process checking it meanwhile. So the check and any build
+    // happen under a lock file in the profile folder, and what one process built the next finds.
+    let _lock = lock(&dir);
     // Built before the fixtures last changed (a binary left by an earlier build, CI's cache's or
     // another branch's): it wouldn't know a verb added since, so it's built again too.
     if !file.is_file() || built_before_sources(&file) {
         build(&dir);
+        // A build cargo found fresh leaves the binary's old time; mark it current, so the next
+        // process doesn't build again (and re-link it under a test that's running it).
+        mark_built(&dir);
     }
     assert!(
         file.is_file(),
@@ -70,6 +78,35 @@ fn built_before_sources(file: &Path) -> bool {
         .filter_map(|p| newest(p))
         .max()
         .is_some_and(|changed| changed > built)
+}
+
+/// The fixture binaries `bin` hands out.
+const BINS: [&str; 3] = ["fake-acp", "fake-mcp", "fixture"];
+
+/// Held while a process checks or builds the fixtures: other test processes wait for it.
+fn lock(profile_dir: &Path) -> std::fs::File {
+    let _ = std::fs::create_dir_all(profile_dir);
+    let path = profile_dir.join(".trek-test-fixtures.lock");
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&path)
+        .unwrap_or_else(|e| panic!("couldn't open {}: {e}", path.display()));
+    file.lock()
+        .unwrap_or_else(|e| panic!("couldn't lock {}: {e}", path.display()));
+    file
+}
+
+/// Give the built fixtures this moment's time, newer than the sources they were built from.
+fn mark_built(profile_dir: &Path) {
+    let now = std::time::SystemTime::now();
+    for name in BINS {
+        let file = profile_dir.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+        if let Ok(f) = std::fs::OpenOptions::new().write(true).open(&file) {
+            let _ = f.set_modified(now);
+        }
+    }
 }
 
 /// `target/<profile>/` beside the running test binary (`…/<profile>/deps/<test>`).

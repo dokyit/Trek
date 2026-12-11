@@ -325,9 +325,6 @@ pub struct Asks {
     pending: Vec<String>,
     /// Refused for this page: not asked about again.
     refused: Vec<String>,
-    /// When the hosts the card shows last changed: a click on the strip this soon after is on a
-    /// list the user may not have read yet, and is ignored.
-    changed: Option<Instant>,
 }
 
 impl Asks {
@@ -349,21 +346,12 @@ impl Asks {
             return false;
         }
         self.pending.push(host);
-        // The strip may name one more host now: what it draws changed.
-        if self.pending.len() <= Self::SHOWN {
-            self.changed = Some(Instant::now());
-        }
         true
     }
 
     /// The hosts the card names now (`SHOWN` at most): an answer is for exactly these.
     pub fn shown(&self) -> &[String] {
         &self.pending[..self.pending.len().min(Self::SHOWN)]
-    }
-
-    /// When the hosts the card shows last changed (`None`: never asked about anything).
-    pub fn changed(&self) -> Option<Instant> {
-        self.changed
     }
 
     /// The user answered for the hosts shown: they stop waiting, and are returned (to allow) or
@@ -385,7 +373,6 @@ impl Asks {
             }
             !hit
         });
-        self.changed = Some(Instant::now());
         if allow {
             answered
         } else {
@@ -404,17 +391,12 @@ impl Asks {
                 self.refused.push(host.clone());
             }
         }
-        self.changed = Some(Instant::now());
     }
 
     /// Hosts allowed elsewhere meanwhile (another card's "Always allow") need no answer here.
     pub fn settle(&mut self, hosts: &[String]) {
-        let before = self.pending.len();
         self.pending
             .retain(|p| !hosts.iter().any(|h| h.eq_ignore_ascii_case(p)));
-        if self.pending.len() != before {
-            self.changed = Some(Instant::now());
-        }
     }
 }
 
