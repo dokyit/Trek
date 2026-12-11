@@ -184,6 +184,16 @@ class MergePr(unittest.TestCase):
             self.assertFalse(self.verdict(FakeGh(['crates/trek-app/src/lib.rs'], ci=ci, live=[LIVE_OK])), ci)
         # The newest run decides: a rerun that passed after a failure.
         self.assertTrue(self.verdict(FakeGh(['crates/trek-app/src/lib.rs'], ci=(('completed', 'failure'), ('completed', 'success')), live=[LIVE_OK])))
+        # Two runs made in the same second: the later id (which cancelled the other) decides,
+        # in whatever order GitHub lists them.
+        for order in (1, -1):
+            gh = FakeGh(['crates/trek-app/src/lib.rs'], ci=(('completed', 'cancelled'), ('completed', 'success')), live=[LIVE_OK])
+            for r in gh.ci:
+                r['created_at'] = '2026-12-11T04:37:19Z'
+            gh.ci = gh.ci[::order]
+            self.assertTrue(self.verdict(gh), order)
+            gh.ci[0]['conclusion'], gh.ci[1]['conclusion'] = gh.ci[1]['conclusion'], gh.ci[0]['conclusion']
+            self.assertFalse(self.verdict(gh), order)
         # No CI run at all on an app change.
         self.assertFalse(self.verdict(FakeGh(['crates/trek-app/src/lib.rs'], ci=(), live=[LIVE_OK])))
 

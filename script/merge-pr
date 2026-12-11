@@ -96,6 +96,11 @@ def merges(n, gh, tries=6, delay=5):
     return True, f'GitHub can merge it into its base (mergeable {mergeable}, state {state})'
 
 
+def run_order(run):
+    """A run's place in time: when it was made, then its id (GitHub's are increasing)."""
+    return (run.get('created_at', ''), run.get('id', 0))
+
+
 def verdict(n, gh, root=ROOT, tries=6, delay=5):
     """(ok, lines): whether pull request n may merge, and why."""
     pr = gh.pr(n)
@@ -110,7 +115,9 @@ def verdict(n, gh, root=ROOT, tries=6, delay=5):
     ok, line = merges(n, gh, tries, delay)
     why.append(line)
 
-    ci = sorted(gh.runs('ci.yml', sha), key=lambda r: r.get('created_at', ''), reverse=True)
+    # Newest first; two runs started in the same second (a push and an edit of the pull request)
+    # are told apart by id, so the one that cancelled the other decides.
+    ci = sorted(gh.runs('ci.yml', sha), key=run_order, reverse=True)
     if ci:
         newest = ci[0]
         if newest.get('status') != 'completed':
@@ -129,7 +136,7 @@ def verdict(n, gh, root=ROOT, tries=6, delay=5):
 
     if app:
         passed = None
-        for run in sorted(gh.runs('live.yml', sha), key=lambda r: r.get('created_at', ''), reverse=True):
+        for run in sorted(gh.runs('live.yml', sha), key=run_order, reverse=True):
             if run.get('status') != 'completed':
                 continue
             jobs = {j['name']: j.get('conclusion') for j in gh.jobs(run['id'])}
