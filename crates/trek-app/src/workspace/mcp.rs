@@ -119,6 +119,7 @@ fn is_trek_channel(name: &str) -> bool {
 pub const RESERVED_SERVERS: [&str; 8] = [
     super::orchestrate::COMPUTER_SERVER,
     "trek-simulator",
+    trek_core::android::SERVER,
     "trek-video",
     trek_ipc::browser::SERVER,
     trek_ipc::phone::SERVER,

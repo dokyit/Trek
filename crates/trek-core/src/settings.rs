@@ -446,6 +446,9 @@ pub struct Tools {
     /// Open the Simulator tool, showing the device live, when the agent of the thread in view
     /// starts driving a simulator (its MCP tools, `simctl`, `xcodebuild test`).
     pub simulator_follow: bool,
+    /// Give agents Trek's Android tools (`trek-mcp android`), once the Android SDK is on the
+    /// computer: they start emulators, read and drive their screens, install and launch apps.
+    pub android: bool,
     /// Give agents Trek's browser tools (`trek-mcp browser`): they drive the Browser tool's page,
     /// which the user watches.
     pub browser: bool,
@@ -497,6 +500,7 @@ impl Default for Tools {
             background_pip: true,
             simulator: true,
             simulator_follow: true,
+            android: true,
             browser: true,
             browser_follow: true,
             phone: true,

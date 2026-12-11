@@ -135,6 +135,10 @@ pub fn run(
         .map_err(|e| format!("Trek couldn't start the command: {e}"))?;
     #[cfg(unix)]
     let group = child.id() as i32;
+    // Windows' stand-in for the group: a job, which ends what cmd.exe started too (the program
+    // that holds the output pipes open, which ending cmd.exe alone would leave running).
+    #[cfg(windows)]
+    trek_job::adopt(&child);
     let drain = |stream: Option<Box<dyn std::io::Read + Send>>| {
         std::thread::spawn(move || {
             use std::io::Read as _;
@@ -169,6 +173,8 @@ pub fn run(
                     libc::killpg(group, libc::SIGTERM);
                 }
                 std::thread::sleep(Duration::from_millis(500));
+                #[cfg(windows)]
+                trek_job::terminate(child.id());
                 let _ = child.kill();
                 break child.wait().ok();
             }
@@ -181,6 +187,8 @@ pub fn run(
     unsafe {
         libc::killpg(group, libc::SIGKILL);
     }
+    #[cfg(windows)]
+    trek_job::terminate(child.id());
     let (o, e) = (
         out.join().unwrap_or_default(),
         err.join().unwrap_or_default(),
@@ -265,5 +273,64 @@ mod tests {
         let kept = keep_ends(&long);
         assert!(kept.starts_with("aaa") && kept.ends_with("zzz") && !kept.contains("MIDDLE"));
         assert!(kept.contains("bytes left out"));
+    }
+}
+
+/// The same on Windows, where the line goes through cmd.exe.
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+
+    fn env(name: &str, value: &str) -> Vec<(String, Zeroizing<String>)> {
+        vec![(name.to_string(), Zeroizing::new(value.to_string()))]
+    }
+
+    #[test]
+    fn the_value_is_in_a_cmd_lines_environment_and_never_in_what_comes_back() {
+        let value = "unit-run-value-Q7xZ";
+        let out = run(
+            "echo got %UNIT_RUN% & echo oops 1>&2 & exit /b 3",
+            &env("UNIT_RUN", value),
+            &std::env::temp_dir(),
+            Duration::from_secs(20),
+        )
+        .unwrap();
+        assert_eq!(out.code, Some(3));
+        assert!(out.stdout.contains("got [UNIT_RUN hidden]"), "{out:?}");
+        assert!(!out.report().contains(value), "{out:?}");
+        assert_eq!(out.stderr.trim(), "oops");
+    }
+
+    #[test]
+    fn powershell_reads_it_as_env_name_and_its_base64_is_taken_out_too() {
+        let value = "unit-run-value-Q7xZ";
+        let out = run(
+            "powershell -NoProfile -NonInteractive -Command \"[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($env:UNIT_RUN)); 'len ' + $env:UNIT_RUN.Length\"",
+            &env("UNIT_RUN", value),
+            &std::env::temp_dir(),
+            Duration::from_secs(60),
+        )
+        .unwrap();
+        assert!(out.stdout.contains("len 19"), "it got the value: {out:?}");
+        assert!(
+            !out.report().contains("dW5pdC1ydW4tdmFsdWUtUTd4Wg"),
+            "base64 too: {out:?}"
+        );
+    }
+
+    #[test]
+    fn a_cmd_line_ends_at_its_limit() {
+        let started = Instant::now();
+        let out = run(
+            "ping -n 30 127.0.0.1 >nul",
+            &[],
+            &std::env::temp_dir(),
+            Duration::from_secs(1),
+        )
+        .unwrap();
+        assert!(
+            out.timed_out && started.elapsed() < Duration::from_secs(10),
+            "{out:?}"
+        );
     }
 }

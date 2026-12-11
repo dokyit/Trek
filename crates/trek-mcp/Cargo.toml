@@ -13,6 +13,9 @@ path = "src/main.rs"
 serde_json.workspace = true
 trek-ipc.workspace = true
 base64 = "0.22"
+# Screenshots out as PNG (computer use on Windows and Linux; Android's, fitted, everywhere); already in
+# the lockfile via trek-app.
+png = "0.18"
 # `trek-mcp video` on every platform: where ffmpeg and yt-dlp are downloaded from when they
 # aren't installed (`trek_core::media_tools`). Also the updaters below (`mac-update`, `win-update`).
 trek-core.workspace = true
@@ -34,8 +37,6 @@ x11rb = { version = "0.13", features = ["xtest"] }
 # GPUI's Linux platform, the desktop portal's crate and the notifications are on, already in the
 # lockfile.
 zbus = "5"
-# Screenshots out as PNG; already in the lockfile via trek-app.
-png = "0.18"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-graphics = { version = "0.24", features = ["highsierra", "elcapitan"] }
@@ -74,8 +75,6 @@ windows-sys = { version = "0.61", features = [
 # Elements: a window's UI Automation tree (IUIAutomation) and its patterns (src/desktop/uia/com.rs);
 # windows-sys has no COM interfaces. The version trek-app's other Windows crates are on.
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Ole", "Win32_System_Variant", "Win32_UI_Accessibility"] }
-# Screenshots out as PNG (macOS has `screencapture` for that); already in the lockfile via trek-app.
-png = "0.18"
 # `trek-mcp phone` and `phone-device`: the iPhone's apps and files over usbmuxd, which is Apple
 # Mobile Device Service on Windows.
 trek-phone = { path = "../trek-phone" }

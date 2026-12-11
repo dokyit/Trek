@@ -508,7 +508,12 @@ pub fn tools() -> Vec<(&'static str, &'static str, Value)> {
         ),
         (
             RUN_WITH_SECRETS,
-            "Run a shell command with secrets in its environment, unseen: after the user's yes, Trek fetches each reference, runs the command and returns its output with the values taken out. Use it whenever a command needs a token or password; write $NAME in the command.",
+            if cfg!(windows) {
+                // What Trek runs goes through cmd.exe there (`trek_core::secrets::run`).
+                "Run a cmd.exe command line with secrets in its environment, unseen: after the user's yes, Trek fetches each reference, runs the command and returns its output with the values taken out. Use it whenever a command needs a token or password; write %NAME% in the command."
+            } else {
+                "Run a shell command with secrets in its environment, unseen: after the user's yes, Trek fetches each reference, runs the command and returns its output with the values taken out. Use it whenever a command needs a token or password; write $NAME in the command."
+            },
             json!({
                 "type": "object",
                 "properties": {

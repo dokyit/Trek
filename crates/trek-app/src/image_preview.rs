@@ -2,7 +2,8 @@
 //! message, an image or image link in an answer) lays it over the window, fit to it, with its
 //! name, size and a few actions. ←/→ step through the others it came with, a click or Space shows
 //! it at actual pixels (drag or scroll to pan), Esc or a click beside it puts it away. Files Trek
-//! can't draw go to Quick Look instead (on Windows, to the app the system opens them with).
+//! can't draw go to Quick Look instead (on Windows, PDFs and SVGs to the Browser tool beside the
+//! chat, which WebView2 draws both in; others to the app the system opens them with).
 //!
 //! Each window (the main one, thread windows) has one, drawn over everything else in it; whatever
 //! is clicked finds its window's through `open`.
@@ -92,13 +93,24 @@ pub enum Viewer {
     QuickLook,
     /// The app the system opens that kind of file with (Windows and Linux have no Quick Look).
     DefaultApp,
+    /// Trek's Browser tool, beside the chat: on Windows, WebView2 draws PDFs (its own viewer,
+    /// with pages, search and zoom) and SVGs in place.
+    Browser,
 }
 
-pub fn viewer(windows: bool) -> Viewer {
-    if windows {
-        Viewer::DefaultApp
-    } else {
-        Viewer::QuickLook
+/// What shows `path`: `windows` is whether this is Windows (else a Mac, where Quick Look shows
+/// them all).
+pub fn viewer(windows: bool, path: &Path) -> Viewer {
+    if !windows {
+        return Viewer::QuickLook;
+    }
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase);
+    match ext.as_deref() {
+        Some("pdf" | "svg") => Viewer::Browser,
+        _ => Viewer::DefaultApp,
     }
 }
 
@@ -108,8 +120,18 @@ fn quick_look(path: &Path, cx: &mut App) {
     #[cfg(any(test, feature = "test-support"))]
     QUICK_LOOKED.with(|q| q.borrow_mut().push(path.to_path_buf()));
     #[cfg(not(any(test, feature = "test-support")))]
-    match viewer(!cfg!(target_os = "macos")) {
+    match viewer(!cfg!(target_os = "macos"), path) {
         Viewer::DefaultApp => cx.open_with_system(path),
+        // Linux's WebKitGTK draws neither as Windows' WebView2 does, so it's Windows' alone.
+        Viewer::Browser
+            if cfg!(windows) && cx.has_global::<crate::workspace::GlobalWorkspace>() =>
+        {
+            let url = crate::md::file_url(path);
+            crate::workspace::workspace_global(cx).update(cx, |_, cx| {
+                cx.emit(crate::workspace::WorkspaceEvent::OpenInBrowser(url))
+            });
+        }
+        Viewer::Browser => cx.open_with_system(path),
         Viewer::QuickLook => {
             let child = std::process::Command::new("/usr/bin/qlmanage")
                 .arg("-p")
@@ -1253,9 +1275,32 @@ mod tests {
     }
 
     #[test]
-    fn a_file_trek_cant_draw_opens_in_its_own_app_on_windows_and_in_quick_look_on_a_mac() {
-        assert_eq!(viewer(true), Viewer::DefaultApp);
-        assert_eq!(viewer(false), Viewer::QuickLook);
+    fn a_file_trek_cant_draw_opens_beside_the_chat_or_in_its_own_app_on_windows_and_in_quick_look_on_a_mac()
+     {
+        assert_eq!(
+            viewer(true, std::path::Path::new("C:/a/report.PDF")),
+            Viewer::Browser
+        );
+        assert_eq!(
+            viewer(true, std::path::Path::new("logo.svg")),
+            Viewer::Browser
+        );
+        assert_eq!(
+            viewer(true, std::path::Path::new("IMG_1.heic")),
+            Viewer::DefaultApp
+        );
+        assert_eq!(
+            viewer(false, std::path::Path::new("report.pdf")),
+            Viewer::QuickLook
+        );
+        assert_eq!(
+            viewer(false, std::path::Path::new("IMG_1.heic")),
+            Viewer::QuickLook
+        );
+        assert_eq!(
+            crate::md::file_url(std::path::Path::new(r"C:\Users\me\My Report.pdf")),
+            "file:///C:/Users/me/My%20Report.pdf"
+        );
     }
 
     #[test]

@@ -1,7 +1,8 @@
 //! `trek-mcp` — a Model Context Protocol server over stdio.
 //!
 //! Usage: `trek-mcp computer` (computer use on macOS, Windows and Linux's X11), `trek-mcp simulator`
-//! (iOS Simulator via `xcrun simctl` + AXe), `trek-mcp video` (`watch_video`: frames and a
+//! (iOS Simulator via `xcrun simctl` + AXe), `trek-mcp android` (Android phones and emulators
+//! through adb), `trek-mcp video` (`watch_video`: frames and a
 //! transcript of a video, through ffmpeg), `trek-mcp orchestrate` (sub-agents, run by the Trek
 //! that started the agent), `trek-mcp browser` (browser use in that Trek's own Browser tool) or
 //! `trek-mcp phone` (the user's real iPhone, through that Trek's iPhone tool). `trek-mcp remote`
@@ -9,6 +10,8 @@
 //! JSON-RPC 2.0 messages are read from stdin and written to stdout, one per line. Logs go to
 //! stderr only.
 
+// Android phones and emulators through the Android SDK's adb, on every platform.
+mod android;
 // Trek's Browser tool, which has a web view on every platform (WebKitGTK on Linux).
 mod browser;
 // The user's own MCP servers, as Trek stands between them and an agent.
@@ -35,6 +38,7 @@ trek-mcp — Trek's MCP server (stdio, JSON-RPC 2.0, newline-delimited)
 USAGE:
     trek-mcp computer     computer use (screenshot, click, type, keys, windows)
     trek-mcp simulator    iOS Simulator control (simctl + AXe), macOS only
+    trek-mcp android      Android phones and emulators (the Android SDK's adb)
     trek-mcp video        watch_video: a video's frames and transcript (needs ffmpeg)
     trek-mcp orchestrate  sub-agents: delegate work to other agents and models in Trek
     trek-mcp browser      browser use in Trek's Browser tool (run by the Trek that started the agent)
@@ -61,6 +65,7 @@ fn main() {
         }
         #[cfg(target_os = "macos")]
         "simulator" | "sim" => serve(Box::new(simulator::Simulator::default())),
+        "android" => serve(Box::new(android::Android::default())),
         "video" => serve(Box::new(video::Video::default())),
         // `watch_video`'s Speech pass, in a process of its own (see `video::speech_child`).
         #[cfg(target_os = "macos")]
@@ -276,11 +281,16 @@ mod prompt_budget {
         // Before an iPhone has been connected: phone_status alone (docs/PROMPT_BUDGET.md,
         // "2026-11-14").
         ("phone-setup", 300, 700),
+        (
+            "android",
+            super::android_budget::ANDROID.0,
+            super::android_budget::ANDROID.1,
+        ),
     ];
     /// Everything on (computer use in the background and every default family) together
     /// (43,800 measured after the cut of 2026-11-13; 44,883 before; 46,062 with the secret
-    /// tools of 2026-12-10).
-    const ALL_CHARS: usize = 47_500;
+    /// tools of 2026-12-10; 51,255 with Android's, which go only where there's an Android SDK).
+    const ALL_CHARS: usize = 53_000;
 
     fn families() -> Vec<(&'static str, Box<dyn ToolSet>)> {
         vec![
@@ -301,6 +311,7 @@ mod prompt_budget {
             ("browser", Box::new(crate::browser::Browser::from_env())),
             ("phone", Box::new(crate::phone::Phone::from_env())),
             ("phone-setup", Box::new(crate::phone::Phone::in_setup())),
+            ("android", Box::new(crate::android::Android::default())),
         ]
     }
 
@@ -334,6 +345,41 @@ mod prompt_budget {
         assert!(
             all <= ALL_CHARS,
             "trek-mcp's families grew to {all} chars together (budget {ALL_CHARS})"
+        );
+    }
+}
+
+/// The Android tools' budget, checked on every platform (they're served on all of them): the
+/// same rule as `prompt_budget`'s.
+#[cfg(test)]
+mod android_budget {
+    use crate::rpc::ToolSet;
+
+    /// (instructions' chars, tool schemas' chars as MCP JSON) at most: 428 and 4,765 on
+    /// 2026-12-10, plus about 10%.
+    pub(crate) const ANDROID: (usize, usize) = (470, 5_250);
+
+    #[test]
+    fn android_stays_within_budget() {
+        let set = crate::android::Android::default();
+        let instructions = set.instructions().chars().count();
+        let tools: usize = set
+            .tools()
+            .iter()
+            .map(|t| t.to_json().to_string().chars().count())
+            .sum();
+        println!("android: instructions {instructions}, tools {tools}");
+        assert!(
+            instructions <= ANDROID.0,
+            "trek-mcp android's instructions grew to {instructions} chars (budget {}); see \
+             prompt_budget in main.rs",
+            ANDROID.0
+        );
+        assert!(
+            tools <= ANDROID.1,
+            "trek-mcp android's tool schemas grew to {tools} chars (budget {}); see prompt_budget \
+             in main.rs",
+            ANDROID.1
         );
     }
 }

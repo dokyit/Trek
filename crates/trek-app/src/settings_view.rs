@@ -2580,6 +2580,16 @@ impl SettingsView {
                 cx,
             ));
         }
+        out.push(Self::heading("Android", cx));
+        out.push(ui::group(
+            vec![Self::row(
+                "Android tools",
+                "Agents can start Android emulators, read and tap through their screens, type, and install and launch your app. The Android tool beside the chat installs the emulator if it isn't on this computer yet.",
+                self.switch("android-tools", s.tools.android, |s, v| s.tools.android = v),
+                cx,
+            )],
+            cx,
+        ));
         out.push(Self::heading("Browser", cx));
         out.push(ui::group(
             vec![

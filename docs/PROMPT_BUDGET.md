@@ -38,7 +38,8 @@ The notes, in order (each goes in only when its setting is on, every one is on b
    reach with a tool search: look there before saying you can't."
 
 MCP servers by default: trek-simulator (only where Xcode's `simctl` is, `detect::has_simulator`),
-trek-video, trek-browser, trek-phone (`phone_status` alone until an iPhone has been connected; see
+trek-android (only where there's an Android SDK with adb, `android::find_sdk`; see "2026-12-10:
+Android"), trek-video, trek-browser, trek-phone (`phone_status` alone until an iPhone has been connected; see
 "2026-11-14"), trek-orchestrate (64 tools; 50 without the simulator). Everything on adds trek-computer (Tools › Computer use, background mode by default): 67
 tools. Figma's desktop server (off by default) and the user's own MCP servers are theirs and aren't
 counted here. Trek writes no CLAUDE.md, AGENTS.md or skill listing for the agent: the skills folder
@@ -422,6 +423,16 @@ with the tokenizer: the characters at this doc's ratio); Claude Code defers MCP 
 only the instructions' +82 characters count. The instructions stay inside their budget (920). The
 tool schemas' budget is raised to the new size plus about 10%: 13,600. The total for everything on
 goes to 47,500, a little headroom rather than 10%, so the next family to grow still has to look.
+
+## 2026-12-10: Android
+
+`trek-mcp android` is new: 13 tools (android_list, boot, shutdown, screenshot, elements, tap, wait,
+swipe, type, key, install, launch, open_url) on every platform. Measured as `prompt_budget` measures
+(characters): instructions 428, tool schemas 4,765, under the simulator's 6,670. A session is handed
+it only where an Android SDK with adb is found (Trek's own install, Android Studio's, ANDROID_HOME or
+adb on PATH) and Tools › Android tools is on, so a computer without one pays nothing. Its budget is
+checked on every platform (`android_budget` in crates/trek-mcp/src/main.rs: 470 and 5,250), and
+`ALL_CHARS` rose from 47,500 to 53,000 (51,255 measured with it).
 
 ## The budget tests
 

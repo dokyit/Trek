@@ -24,6 +24,8 @@ walkdir.workspace = true
 # Transcript searches (`session_log`); already in the lockfile via trek-app.
 regex = "1"
 sha2 = "0.11"
+# The Android SDK's packages are checked against the SHA-1 its repository publishes (`android`).
+sha1 = "0.11"
 hex = "0.4"
 minisign-verify = "0.2"
 # Registry archives unpack in Rust, the same on every platform (no `tar` on PATH needed).

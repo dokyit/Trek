@@ -1695,6 +1695,9 @@ pub enum PanelTool {
     Browser,
     SideChat,
     Simulator,
+    /// An Android emulator or a phone over USB, through the Android SDK: on every platform, the
+    /// Simulator's counterpart off the Mac.
+    Android,
     /// The user's real iPhone: on a Mac its screen live and agents driving it; on Windows its
     /// apps and files.
     Phone,
@@ -1704,10 +1707,11 @@ pub enum PanelTool {
 }
 
 impl PanelTool {
-    pub const ALL: [PanelTool; 7] = [
+    pub const ALL: [PanelTool; 8] = [
         PanelTool::Terminal,
         PanelTool::Browser,
         PanelTool::Simulator,
+        PanelTool::Android,
         PanelTool::Phone,
         PanelTool::Explorer,
         PanelTool::SideChat,
@@ -1746,6 +1750,7 @@ impl PanelTool {
             PanelTool::Browser => "Browser",
             PanelTool::SideChat => "Side chat",
             PanelTool::Simulator => "Simulator",
+            PanelTool::Android => "Android",
             PanelTool::Phone => "iPhone",
             PanelTool::Plugin => "Plugin",
         }
@@ -11410,6 +11415,9 @@ impl Workspace {
                     )
                 });
             }
+            if let Some(server) = android_server(&bin, tools, trek_core::android::find_sdk()) {
+                out.push(server);
+            }
             if tools.video {
                 out.push(video_server(&bin));
             }
@@ -12824,6 +12832,26 @@ pub(crate) fn paper_replaced(tools: &trek_core::settings::Tools) -> bool {
         .any(|s| s.enabled && s.name.trim().eq_ignore_ascii_case(trek_core::paper::SERVER))
 }
 
+/// Trek's Android tools, where there's an Android SDK to drive (one the Android tool installed, or
+/// Android Studio's): `trek-mcp android`, told which SDK. Without one they'd only be tool names and
+/// words in every request.
+fn android_server(
+    bin: &str,
+    tools: &trek_core::settings::Tools,
+    sdk: Option<trek_core::android::Sdk>,
+) -> Option<McpServer> {
+    let sdk = sdk.filter(|s| tools.android && s.has_adb())?;
+    Some(McpServer::stdio(
+        trek_core::android::SERVER,
+        bin.to_string(),
+        vec!["android".into()],
+        vec![(
+            trek_core::android::ENV_SDK.to_string(),
+            sdk.root.display().to_string(),
+        )],
+    ))
+}
+
 /// Which of Trek's own MCP servers a session is given, by the name `trek-mcp` takes. The
 /// simulator's tools drive Xcode's `simctl`, so a Windows agent isn't offered them.
 fn trek_mcp_families(computer_use: bool, simulator: bool, windows: bool) -> Vec<&'static str> {
@@ -13123,6 +13151,28 @@ mod tests {
     }
 
     #[test]
+    fn the_android_tools_go_where_there_is_an_sdk_to_drive() {
+        let root =
+            std::env::temp_dir().join(format!("trek-android-sdk-test-{}", std::process::id()));
+        let sdk = trek_core::android::Sdk { root: root.clone() };
+        let mut tools = trek_core::settings::Tools::default();
+        assert!(tools.android, "on unless turned off");
+        assert!(android_server("trek-mcp", &tools, None).is_none());
+        assert!(
+            android_server("trek-mcp", &tools, Some(sdk.clone())).is_none(),
+            "no adb in it yet"
+        );
+        std::fs::create_dir_all(sdk.adb().parent().unwrap()).unwrap();
+        std::fs::write(sdk.adb(), b"").unwrap();
+        let server = android_server("trek-mcp", &tools, Some(sdk.clone())).expect("a server");
+        assert_eq!(server.name, trek_core::android::SERVER);
+        assert!(mcp::is_reserved_server(&server.name));
+        tools.android = false;
+        assert!(android_server("trek-mcp", &tools, Some(sdk)).is_none());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn the_video_watcher_keeps_its_videos_in_treks_cache_and_has_time() {
         let s = video_server("/Applications/Trek.app/Contents/Resources/trek-mcp");
         assert_eq!(s.name, "trek-video");
@@ -13170,6 +13220,10 @@ mod tests {
         let windows = PanelTool::offered_on(true);
         assert!(!windows.contains(&PanelTool::Simulator));
         assert!(windows.contains(&PanelTool::Phone), "its apps and files");
+        assert!(
+            windows.contains(&PanelTool::Android),
+            "the emulator in the Simulator's place"
+        );
         assert_eq!(windows.len(), PanelTool::ALL.len() - 1);
         // The others keep their order.
         assert_eq!(
@@ -13187,6 +13241,7 @@ mod tests {
         assert!(!linux.contains(&PanelTool::Simulator));
         assert!(!linux.contains(&PanelTool::Phone));
         assert!(linux.contains(&PanelTool::Browser), "WebKitGTK");
+        assert!(linux.contains(&PanelTool::Android));
         assert_eq!(linux.len(), PanelTool::ALL.len() - 2);
         let _linux = crate::words::pretend_os(crate::words::Os::Linux);
         assert_eq!(PanelTool::offered(), linux);
