@@ -176,7 +176,7 @@ windows-sys = { version = "0.61", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 # The adapters and their addresses for the phone pairing screen (getifaddrs has no Windows twin).
-if-addrs = "0.13"
+if-addrs = "0.16"
 # The iPhone tool: the phone's apps and files over Apple Mobile Device Service, and its screen and
 # taps through CoreDevice's services once its developer disk image is mounted (`coredevice`).
 trek-phone = { path = "../trek-phone", features = ["coredevice"] }
