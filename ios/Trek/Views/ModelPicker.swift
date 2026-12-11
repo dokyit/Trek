@@ -28,7 +28,7 @@ enum ModelNaming {
 
     /// A model the agent didn't name, named from its id: `claude-opus-5-5` → "Opus 5.5",
     /// `gpt-5.6-sol` → "GPT-5.6 Sol", `kimi-k3` → "Kimi K3". The id itself is never shown.
-    static func display(_ id: String) -> String {
+    nonisolated static func display(_ id: String) -> String {
         var words = id.split(separator: "-").map(String.init)
         // A dated snapshot (`…-20251001`) and the vendor before the family say nothing more.
         if let last = words.last, last.count == 8, last.allSatisfy(\.isNumber) { words.removeLast() }
@@ -93,7 +93,12 @@ struct ModelPickerSheet: View {
     var pickEffort: (String) -> Void
 
     @State private var rail: String?
+    /// Narrows a long list (OpenRouter's hundreds) by name or id.
+    @State private var query = ""
     @Environment(\.dismiss) private var dismiss
+
+    /// Lists longer than this get a search field.
+    static let searchFrom = 12
 
     private var agent: AgentOption? { agents.first { $0.key == agentKey } }
     private var current: ModelOption? { ModelNaming.current(modelID, agent: agent) }
@@ -212,7 +217,22 @@ struct ModelPickerSheet: View {
                     if shown.models.isEmpty {
                         Text("No models on offer.").font(.ui(.subheadline)).foregroundStyle(Trek.muted).padding(12)
                     }
-                    ForEach(shown.models) { m in
+                    if shown.models.count > Self.searchFrom {
+                        HStack(spacing: 6) {
+                            Image(systemName: "magnifyingglass").foregroundStyle(Trek.muted)
+                            TextField("Search \(shown.models.count) models", text: $query)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .accessibilityIdentifier("model-search")
+                        }
+                        .font(.ui(.subheadline))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                        .background(Trek.foreground.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .padding(.horizontal, 2)
+                        .padding(.bottom, 4)
+                    }
+                    ForEach(Self.filter(shown.models, query)) { m in
                         modelRow(m, of: shown)
                     }
                 }
@@ -222,6 +242,17 @@ struct ModelPickerSheet: View {
         }
         .id(shown?.key)
         .transition(.opacity)
+        .onChange(of: rail) { query = "" }
+    }
+
+    /// The models whose name or id has every word of `query`.
+    static func filter(_ models: [ModelOption], _ query: String) -> [ModelOption] {
+        let words = query.lowercased().split(whereSeparator: \.isWhitespace)
+        guard !words.isEmpty else { return models }
+        return models.filter { m in
+            let hay = (m.label + " " + m.id).lowercased()
+            return words.allSatisfy { hay.contains($0) }
+        }
     }
 
     private func modelRow(_ m: ModelOption, of a: AgentOption) -> some View {

@@ -165,7 +165,12 @@ struct NewThreadSheet: View {
             startFromDefaults()
             // What was typed here last time and never sent (`/new`'s own prompt comes first).
             if text.isEmpty { text = model.drafts.text(DraftBook.newThread) ?? "" } else { model.drafts.set(DraftBook.newThread, text) }
-            focused = true
+            // Screenshots of the picker from here (`-TrekSheet new-model`), as `model` opens a thread's.
+            if Launch.sheet == "new-model" {
+                choosingModel = true
+            } else {
+                focused = true
+            }
         }
         // The machine's settings came in while the sheet was up (it had only just connected).
         .onChange(of: link?.macSettings) { startFromDefaults() }

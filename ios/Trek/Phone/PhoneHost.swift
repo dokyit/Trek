@@ -24,9 +24,16 @@ final class PhoneHost: Backend {
     /// Stopped: turns still wind down, but nothing more is written (a new host may own the store).
     private var retired = false
     private var keysObserver: NSObjectProtocol?
+    private var localObserver: NSObjectProtocol?
     /// Where the providers come from (tests give their own).
     var provider: (_ agent: String) -> PhoneProvider? = PhoneAgents.provider(for:)
     var agents: () -> [AgentOption] = PhoneAgents.available
+    /// The tools a turn may call (not Apple's on-device model's), and how a call is run (tests
+    /// give their own).
+    var tools: [PhoneToolSpec] = PhoneTools.all
+    var toolRunner: (_ call: PhoneToolCall, _ limit: Int) async -> (output: String, failed: Bool) = { call, limit in
+        await PhoneTools.run(call, limit: limit)
+    }
     /// How often a streaming answer is sent on to the screen.
     var streamInterval: TimeInterval = 0.08
 
@@ -54,6 +61,11 @@ final class PhoneHost: Backend {
                 MainActor.assumeIsolated { self?.sendSnapshot() }
             }
         }
+        if localObserver == nil {
+            localObserver = NotificationCenter.default.addObserver(forName: LocalModelStore.changed, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.sendSnapshot() }
+            }
+        }
         onState?(.connected)
         deliver(.welcome(re: "auth", host: host, features: Self.features))
         sendSnapshot()
@@ -67,6 +79,8 @@ final class PhoneHost: Backend {
         for task in running.values { task.cancel() }
         if let keysObserver { NotificationCenter.default.removeObserver(keysObserver) }
         keysObserver = nil
+        if let localObserver { NotificationCenter.default.removeObserver(localObserver) }
+        localObserver = nil
     }
 
     @discardableResult
@@ -279,6 +293,8 @@ final class PhoneHost: Backend {
             for g in gone {
                 t.raw[g] = nil
                 t.pictures[g] = nil
+                t.calls[g] = nil
+                t.rounds[g] = nil
             }
             t.items = Array(t.items.prefix(i))
             t.seq += 1
@@ -335,14 +351,17 @@ final class PhoneHost: Backend {
         }
         guard let t = threads[tid] else { return }
         let agentKey = t.summary.agent.key
-        if agentKey == PhoneAgents.onDevice, !names.isEmpty {
-            appendItem(tid, .error("Apple's on-device model can't see pictures. Switch this thread to Anthropic API to send them."))
+        if !names.isEmpty, !PhoneAgents.seesPictures(agent: agentKey, model: t.summary.model) {
+            let who = agentKey == PhoneAgents.onDevice ? "Apple's on-device model" : (t.summary.modelLabel ?? "This model")
+            appendItem(tid, .error("\(who) can't see pictures. Pick a model that can in the model menu, then send them again."))
             settle(tid, failed: true)
             return
         }
         guard let provider = provider(agentKey) else {
             let words = agentKey == PhoneAgents.onDevice
                 ? "Apple Intelligence isn't available on this \(ThisDevice.noun) right now."
+                : agentKey == PhoneAgents.local
+                ? "No local model is ready on this \(ThisDevice.noun). Download one in Settings › \(ThisDevice.name) › Models."
                 : "There's no key for \(t.summary.agent.name). Add one in Settings › \(ThisDevice.name) › Models."
             appendItem(tid, .error(words))
             settle(tid, failed: true)
@@ -352,58 +371,117 @@ final class PhoneHost: Backend {
         let model = t.summary.model ?? ""
         let effort = t.summary.effort
         let started = Date()
+        let tools = agentKey == PhoneAgents.onDevice ? [] : self.tools
         running[tid] = Task { [weak self] in
-            await self?.run(tid, provider: provider, model: model, effort: effort, messages: messages, started: started)
+            await self?.run(tid, provider: provider, model: model, effort: effort, messages: messages, tools: tools, started: started)
         }
     }
 
-    private func run(_ tid: String, provider: PhoneProvider, model: String, effort: String?, messages: [PhoneMessage], started: Date) async {
-        var text = ""
-        var thinking = ""
-        var answerId: String?
-        var thinkingId: String?
-        var lastSent = Date.distantPast
+    /// A turn: the provider answers; when it calls tools they run and it answers again with what
+    /// they said, until it answers without calling any (or `maxRounds`).
+    private func run(_ tid: String, provider: PhoneProvider, model: String, effort: String?, messages: [PhoneMessage], tools: [PhoneToolSpec], started: Date) async {
+        var conversation = messages
         var failure: String?
         var refused = false
-        var raw: String?
-        do {
-            for try await event in provider.answer(model: model, effort: effort, system: Self.system, messages: messages) {
-                switch event {
-                case .reasoning(let delta):
-                    thinking += delta
-                    if thinkingId == nil { thinkingId = appendItem(tid, .reasoning(text: thinking)) }
-                    if Date().timeIntervalSince(lastSent) >= streamInterval {
-                        replaceItem(tid, thinkingId!, .reasoning(text: thinking))
-                        lastSent = Date()
+        var rounds = 0
+        var capped = false
+        rounds: while true {
+            rounds += 1
+            let round = "r-\(UUID().uuidString.prefix(8).lowercased())"
+            var text = ""
+            var thinking = ""
+            var answerId: String?
+            var thinkingId: String?
+            var lastSent = Date.distantPast
+            var raw: String?
+            var calls: [(call: PhoneToolCall, item: String)] = []
+            do {
+                for try await event in provider.answer(model: model, effort: effort, system: Self.system, messages: conversation, tools: tools) {
+                    switch event {
+                    case .reasoning(let delta):
+                        thinking += delta
+                        if thinkingId == nil {
+                            thinkingId = appendItem(tid, .reasoning(text: thinking))
+                            edit(tid, push: false) { $0.rounds[thinkingId!] = round }
+                        }
+                        if Date().timeIntervalSince(lastSent) >= streamInterval {
+                            replaceItem(tid, thinkingId!, .reasoning(text: thinking))
+                            lastSent = Date()
+                        }
+                    case .text(let delta):
+                        text += delta
+                        if answerId == nil {
+                            if let thinkingId { replaceItem(tid, thinkingId, .reasoning(text: thinking)) }
+                            answerId = appendItem(tid, .assistant(text: text, streaming: true))
+                            edit(tid, push: false) { $0.rounds[answerId!] = round }
+                            edit(tid) { $0.summary.activity = "Writing" }
+                        } else if Date().timeIntervalSince(lastSent) >= streamInterval {
+                            replaceItem(tid, answerId!, .assistant(text: text, streaming: true))
+                            lastSent = Date()
+                        }
+                    case .toolCall(let call):
+                        let shown = PhoneTools.title(call)
+                        let item = appendItem(tid, .tool(ToolCall(callId: call.id, tool: shown.kind, title: shown.title, detail: shown.detail,
+                                                                  status: .running, output: "", added: nil, removed: nil)))
+                        edit(tid, push: false) { t in
+                            t.rounds[item] = round
+                            t.calls[item] = call
+                        }
+                        calls.append((call, item))
+                    case .done(let r, _, _, let wasRefused):
+                        raw = r
+                        refused = refused || wasRefused
                     }
-                case .text(let delta):
-                    text += delta
-                    if answerId == nil {
-                        if let thinkingId { replaceItem(tid, thinkingId, .reasoning(text: thinking)) }
-                        answerId = appendItem(tid, .assistant(text: text, streaming: true))
-                        edit(tid) { $0.summary.activity = "Writing" }
-                    } else if Date().timeIntervalSince(lastSent) >= streamInterval {
-                        replaceItem(tid, answerId!, .assistant(text: text, streaming: true))
-                        lastSent = Date()
-                    }
-                case .done(let r, _, _, let wasRefused):
-                    raw = r
-                    refused = wasRefused
+                }
+            } catch is CancellationError {
+                failure = "Interrupted"
+            } catch {
+                failure = error.localizedDescription
+            }
+            if Task.isCancelled, failure == nil { failure = "Interrupted" }
+            guard threads[tid] != nil else { return }
+            if let thinkingId { replaceItem(tid, thinkingId, .reasoning(text: thinking)) }
+            if let answerId { replaceItem(tid, answerId, .assistant(text: text, streaming: false)) }
+            if let raw, failure == nil {
+                // Under the round, and under the answer for threads read by an older build.
+                edit(tid, push: false) { t in
+                    t.raw[round] = raw
+                    if let answerId { t.raw[answerId] = raw }
                 }
             }
-        } catch is CancellationError {
-            failure = "Interrupted"
-        } catch {
-            failure = error.localizedDescription
-        }
-        if Task.isCancelled, failure == nil { failure = "Interrupted" }
-        guard threads[tid] != nil else { return }
-        if let thinkingId { replaceItem(tid, thinkingId, .reasoning(text: thinking)) }
-        if let answerId {
-            replaceItem(tid, answerId, .assistant(text: text, streaming: false))
-            if let raw, failure == nil { edit(tid, push: false) { $0.raw[answerId] = raw } }
+            // A call the answer was cut off in the middle of never runs.
+            if failure != nil {
+                for c in calls { finishTool(tid, c.item, c.call, output: "Not run: the answer stopped.", status: .failed) }
+                break rounds
+            }
+            guard !calls.isEmpty else { break rounds }
+            edit(tid) { $0.summary.activity = calls.count == 1 ? PhoneTools.title(calls[0].call).title : "Using \(calls.count) tools" }
+            var results: [PhoneMessage] = []
+            for c in calls {
+                if Task.isCancelled {
+                    finishTool(tid, c.item, c.call, output: "Not run: stopped.", status: .failed)
+                    results.append(.toolResult(c.call, output: "Not run: the user stopped the turn.", failed: true))
+                    continue
+                }
+                let out = await toolRunner(c.call, provider.toolOutputLimit)
+                guard threads[tid] != nil else { return }
+                finishTool(tid, c.item, c.call, output: out.output, status: out.failed ? .failed : .done)
+                results.append(.toolResult(c.call, output: out.output, failed: out.failed))
+            }
+            conversation.append(PhoneMessage(role: .assistant, text: text, raw: raw, calls: calls.map(\.call)))
+            conversation.append(contentsOf: results)
+            if Task.isCancelled {
+                failure = "Interrupted"
+                break rounds
+            }
+            if rounds >= Self.maxRounds {
+                capped = true
+                break rounds
+            }
+            edit(tid) { $0.summary.activity = "Thinking" }
         }
         if refused { appendItem(tid, .notice("The model declined to answer this.")) }
+        if capped { appendItem(tid, .notice("Stopped after \(Self.maxRounds) rounds of tool calls. Send a message to carry on.")) }
         if let failure {
             appendItem(tid, .error(failure))
         } else {
@@ -419,6 +497,15 @@ final class PhoneHost: Backend {
         }
     }
 
+    /// The most rounds a turn takes (each one a provider answer that called tools).
+    static let maxRounds = 12
+
+    private func finishTool(_ tid: String, _ item: String, _ call: PhoneToolCall, output: String, status: ToolStatus) {
+        let shown = PhoneTools.title(call)
+        replaceItem(tid, item, .tool(ToolCall(callId: call.id, tool: shown.kind, title: shown.title, detail: shown.detail,
+                                             status: status, output: output, added: nil, removed: nil)))
+    }
+
     /// The turn is over: the row rests, unread unless it's open.
     private func settle(_ tid: String, failed: Bool) {
         running[tid] = nil
@@ -431,27 +518,54 @@ final class PhoneHost: Backend {
         }
     }
 
-    /// The conversation so far, for the provider: messages and answers, in order.
-    private func conversation(_ t: PhoneThread) -> [PhoneMessage] {
+    /// The conversation so far, for the provider: messages, answers and the tools they called
+    /// with what each said, in order. An answer's round (`PhoneThread.rounds`) keeps its words
+    /// and calls together; threads from before rounds have one answer per item.
+    func conversation(_ t: PhoneThread) -> [PhoneMessage] {
         var out: [PhoneMessage] = []
+        /// The round the last assistant message came from, and the tool answers owed after it.
+        var openRound: String?
+        var owed: [PhoneMessage] = []
+        func flush() {
+            out.append(contentsOf: owed)
+            owed = []
+        }
         for item in t.items {
+            let round = t.rounds[item.id]
             switch item.body {
             case .user(let text, _, _):
+                flush()
+                openRound = nil
                 let pictures = (t.pictures[item.id] ?? []).compactMap { name -> (data: Data, mime: String)? in
                     guard let data = store.picture(name, in: t.summary.id) else { return nil }
                     return (data, Self.mime(of: name))
                 }
                 out.append(PhoneMessage(role: .user, text: text, pictures: pictures))
             case .assistant(let text, _):
-                if let last = out.last, last.role == .assistant {
+                if let round, round == openRound, let last = out.indices.last(where: { out[$0].role == .assistant }) {
+                    out[last].text += out[last].text.isEmpty ? text : "\n\n" + text
+                } else if round == nil, owed.isEmpty, let last = out.last, last.role == .assistant {
                     out[out.count - 1].text += "\n\n" + text
                 } else {
-                    out.append(PhoneMessage(role: .assistant, text: text, raw: t.raw[item.id]))
+                    flush()
+                    openRound = round
+                    out.append(PhoneMessage(role: .assistant, text: text, raw: t.raw[round ?? item.id] ?? t.raw[item.id]))
                 }
+            case .tool(let shown):
+                guard let call = t.calls[item.id] else { continue }
+                if round == nil || round != openRound {
+                    flush()
+                    openRound = round
+                    out.append(PhoneMessage(role: .assistant, text: "", raw: round.flatMap { t.raw[$0] }))
+                }
+                out[out.count - 1].calls.append(call)
+                let output = shown.status == .running ? "Not run: the turn stopped." : shown.output
+                owed.append(.toolResult(call, output: output, failed: shown.status != .done))
             default:
                 break
             }
         }
+        flush()
         // Two messages in a row from the user (an answer that failed between them): one message.
         var merged: [PhoneMessage] = []
         for m in out {
@@ -567,6 +681,7 @@ final class PhoneHost: Backend {
         """
         You are Trek, a helpful assistant running in the Trek app on the user's \(ThisDevice.noun). \
         Answer clearly and concisely; use Markdown where it helps (lists, code blocks, tables). \
+        Where you have a web_fetch tool, use it to read links the user gives or to check current facts. \
         Today is \(Date().formatted(date: .complete, time: .omitted)).
         """
     }

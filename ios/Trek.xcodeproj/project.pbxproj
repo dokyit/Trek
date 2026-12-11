@@ -18,6 +18,13 @@
 		7A00000000000000000000BD /* TrekNotify.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = TrekNotify.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
+/* Begin PBXBuildFile section */
+		7A00000000000000000000D6 /* MLXLLM in Frameworks */ = {isa = PBXBuildFile; productRef = 7A00000000000000000000D3 /* MLXLLM */; };
+		7A00000000000000000000D7 /* MLXVLM in Frameworks */ = {isa = PBXBuildFile; productRef = 7A00000000000000000000D4 /* MLXVLM */; };
+		7A00000000000000000000D8 /* MLXLMCommon in Frameworks */ = {isa = PBXBuildFile; productRef = 7A00000000000000000000D5 /* MLXLMCommon */; };
+		7A00000000000000000000DA /* Tokenizers in Frameworks */ = {isa = PBXBuildFile; productRef = 7A00000000000000000000D9 /* Tokenizers */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXContainerItemProxy section */
 		7A0000000000000000000048 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -66,6 +73,10 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				7A00000000000000000000D6 /* MLXLLM in Frameworks */,
+				7A00000000000000000000D7 /* MLXVLM in Frameworks */,
+				7A00000000000000000000D8 /* MLXLMCommon in Frameworks */,
+				7A00000000000000000000DA /* Tokenizers in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -145,6 +156,10 @@
 			);
 			name = Trek;
 			packageProductDependencies = (
+				7A00000000000000000000D3 /* MLXLLM */,
+				7A00000000000000000000D4 /* MLXVLM */,
+				7A00000000000000000000D5 /* MLXLMCommon */,
+				7A00000000000000000000D9 /* Tokenizers */,
 			);
 			productName = Trek;
 			productReference = 7A0000000000000000000001 /* Trek.app */;
@@ -253,6 +268,10 @@
 			);
 			mainGroup = 7A0000000000000000000004;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				7A00000000000000000000D1 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */,
+				7A00000000000000000000D2 /* XCRemoteSwiftPackageReference "swift-transformers" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 7A0000000000000000000005 /* Products */;
 			projectDirPath = "";
@@ -656,6 +675,48 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		7A00000000000000000000D1 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/ml-explore/mlx-swift-lm";
+			requirement = {
+				kind = upToNextMinorVersion;
+				minimumVersion = 3.33.0;
+			};
+		};
+		7A00000000000000000000D2 /* XCRemoteSwiftPackageReference "swift-transformers" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/huggingface/swift-transformers";
+			requirement = {
+				kind = upToNextMinorVersion;
+				minimumVersion = 1.4.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		7A00000000000000000000D3 /* MLXLLM */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 7A00000000000000000000D1 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */;
+			productName = MLXLLM;
+		};
+		7A00000000000000000000D4 /* MLXVLM */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 7A00000000000000000000D1 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */;
+			productName = MLXVLM;
+		};
+		7A00000000000000000000D5 /* MLXLMCommon */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 7A00000000000000000000D1 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */;
+			productName = MLXLMCommon;
+		};
+		7A00000000000000000000D9 /* Tokenizers */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 7A00000000000000000000D2 /* XCRemoteSwiftPackageReference "swift-transformers" */;
+			productName = Tokenizers;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 7A0000000000000000000009 /* Project object */;
 }

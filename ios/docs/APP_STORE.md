@@ -67,13 +67,13 @@ is empty. The contact is the one TestFlight's beta review uses.
 > Outside the demo, Settings > Trek Plus opens the paywall, as do New thread and Add a machine... when they need Plus. It shows each price and the trial's terms, Restore Purchases, Redeem Code (Apple's offer code sheet, also in Settings > Trek Plus), Terms of Use (Apple's standard EULA) and the privacy policy. A sandbox purchase turns Plus on at once. Purchases go only to Apple through StoreKit; the app sends nothing about them. People who got the app from the App Store at 0.4.80 or earlier keep everything free.
 >
 > THREADS ON THE DEVICE (no Mac needed, Trek Plus)
-> New thread runs a thread on the device: on Apple's on-device model with Apple Intelligence on (nothing leaves the device), or on Claude models with the user's own Anthropic API key (Settings > This iPhone > Models), kept in the Keychain. Messages then go straight to Anthropic's API; the app explains this and asks before the first one (5.1.2).
+> New thread runs on the device (Settings > This iPhone > Models): Apple's on-device model (the default), open models from Hugging Face run on the device, or a cloud provider with the user's own key (Keychain) or OpenRouter sign-in, sent straight to its API.
 >
 > PAIRING WITH A REAL MAC (optional for review)
 > Trek on a Mac (Settings > Phone & Machines > Let your phone connect) shows a QR code. The phone connects straight to that Mac over the local network or the user's own Tailscale network. No Trek accounts, no Trek servers.
 >
 > CODE
-> The app doesn't download or run executable code. Some answers include a small web page the user's own agent wrote (a chart or a table), shown in a WKWebView limited by a Content-Security-Policy, with no native API beyond copying text and sending a message; links open in Safari.
+> The app doesn't download or run executable code. Downloaded local models are data, weights for the MLX runtime built in. Some answers include a small web page the user's own agent wrote (a chart or a table), shown in a WKWebView limited by a Content-Security-Policy, with no native API beyond copying text and sending a message; links open in Safari.
 >
 > PERMISSIONS
 > Each is asked only when its feature is used: camera (pairing code), local network (the Mac), microphone and speech recognition (dictation), Face ID (before "Allow for a session"), Photos add-only, notifications (once a Mac is paired).

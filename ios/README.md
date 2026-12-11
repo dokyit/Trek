@@ -4,7 +4,7 @@ The companion app for Trek on the Mac: see every thread and its status, read tra
 approvals, questions and plans, steer or queue follow-ups, stop a turn and start new threads while
 the agents keep running on your Mac. Design and wire protocol: [`docs/MOBILE.md`](../docs/MOBILE.md).
 
-SwiftUI, iOS 26 (Liquid Glass), bundle id `dev.trek.TrekMobile`, no third-party dependencies.
+SwiftUI, iOS 26 (Liquid Glass), bundle id `dev.trek.TrekMobile`, one set of third-party packages: MLX (`mlx-swift-lm`) and `swift-transformers`, for models that run on the device (docs/PHONE_STANDALONE.md, "Models that run on the phone").
 iPhone and iPad: in regular width (an iPad) one sidebar, as on the Mac, holds the threads with
 Basecamp, Notes, Search and Settings, and what's picked opens beside it; compact width (an iPhone,
 or a narrow iPad window) is the tabs, the list and a pushed screen. App Store readiness, review notes and metadata:
