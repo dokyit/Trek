@@ -421,6 +421,12 @@ live_skip = "A rate, not something on screen: `./bin/agent-cli perf stream` meas
 code = ["vendor/gpui-pre/src/window.rs", "crates/trek-app/src/thread_view.rs"]
 tests = ["crates/trek-app/tests/flows.rs", "vendor/gpui-pre/src/window.rs"]
 
+[[feature.promise]]
+what = "A frame the system asks for in the middle of an update (WebView2 opening on Windows, a window becoming key on macOS) is drawn next frame, forced render kept, never dropped"
+macos = "vendor/gpui-pre/src/window.rs::test_frame_request_during_app_update_is_deferred"
+windows = "vendor/gpui-pre/src/window.rs::test_frame_request_during_app_update_is_deferred"
+linux = "vendor/gpui-pre/src/window.rs::test_frame_request_during_app_update_is_deferred"
+
 [[feature]]
 id = "custom-shortcuts"
 area = "App"

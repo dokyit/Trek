@@ -114,6 +114,15 @@ impl AppCell {
         }
         Ok(AppRefMut(self.app.try_borrow_mut()?))
     }
+
+    /// Trek: whether the app is borrowed right now, so an update would fail
+    /// with "RefCell already borrowed". Platform callbacks that a nested
+    /// message loop delivers in the middle of an update (WebView2 creation
+    /// pumping messages on Windows, AppKit calling `windowDidBecomeKey:` from
+    /// `makeKeyAndOrderFront:`) check this and put their work off instead.
+    pub(crate) fn is_borrowed(&self) -> bool {
+        self.app.try_borrow_mut().is_err()
+    }
 }
 
 #[doc(hidden)]
