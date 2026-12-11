@@ -132,7 +132,7 @@ fn relay_host(host: &str) -> bool {
     let (name, port) = match host.strip_prefix('[') {
         Some(v6) => match v6.split_once(']') {
             Some((addr, after)) => {
-                if addr.is_empty() || !addr.chars().all(|c| c.is_ascii_hexdigit() || c == ':') {
+                if addr.parse::<std::net::Ipv6Addr>().is_err() {
                     return false;
                 }
                 match after.strip_prefix(':') {
@@ -541,6 +541,8 @@ mod tests {
         assert!(check_relay("https://relay_example.com").is_err());
         assert!(check_relay("https://[2001:db8::1]:8443").is_ok());
         assert!(check_relay("https://[2001:db8::1").is_err());
+        assert!(check_relay("https://[::ffff:127.0.0.1]:8443").is_ok());
+        assert!(check_relay("https://[not:an:address]").is_err());
         assert!(check_relay("https://relay.example.com/a\"b").is_err());
         assert!(check_relay("https://trek-replies.ada.workers.dev/?x=1").is_err());
         assert!(check_relay("https://user:pw@trek-replies.ada.workers.dev").is_err());
