@@ -418,14 +418,34 @@ macos = "yes"
 windows = "yes"
 linux = "yes"
 live_skip = "A rate, not something on screen: `./bin/agent-cli perf stream` measures it (frames in 3 s, CPU), docs/PERFORMANCE.md, \"Streaming, measured again\"."
-code = ["vendor/gpui-pre/src/window.rs", "crates/trek-app/src/thread_view.rs"]
-tests = ["crates/trek-app/tests/flows.rs", "vendor/gpui-pre/src/window.rs"]
+code = ["vendor/gpui-pre/src/window.rs", "crates/trek-app/src/thread_view.rs", "vendor/gpui-pre/src/platform/input_slot.rs"]
+tests = ["crates/trek-app/tests/flows.rs", "vendor/gpui-pre/src/window.rs", "vendor/gpui-pre/src/platform/input_slot.rs"]
 
 [[feature.promise]]
 what = "A frame the system asks for in the middle of an update (WebView2 opening on Windows, a window becoming key on macOS) is drawn next frame, forced render kept, never dropped"
 macos = "vendor/gpui-pre/src/window.rs::test_frame_request_during_app_update_is_deferred"
 windows = "vendor/gpui-pre/src/window.rs::test_frame_request_during_app_update_is_deferred"
 linux = "vendor/gpui-pre/src/window.rs::test_frame_request_during_app_update_is_deferred"
+
+[[feature.promise]]
+what = "Input the system delivers in the middle of an update (WebView2 opening on Windows) reaches the window once the update is over, in order, never dropped"
+macos = "vendor/gpui-pre/src/window.rs::test_input_during_app_update_is_delivered_after_it"
+windows = "vendor/gpui-pre/src/window.rs::test_input_during_app_update_is_delivered_after_it"
+linux = "vendor/gpui-pre/src/window.rs::test_input_during_app_update_is_delivered_after_it"
+
+[[feature.promise]]
+what = "A resize or activation the system delivers in the middle of an update reaches the window afterwards: its size, active state and observers"
+macos = "vendor/gpui-pre/src/window.rs::test_resize_and_activation_during_app_update_are_delivered_after_it"
+windows = "vendor/gpui-pre/src/window.rs::test_resize_and_activation_during_app_update_are_delivered_after_it"
+linux = "vendor/gpui-pre/src/window.rs::test_resize_and_activation_during_app_update_are_delivered_after_it"
+
+[[feature.promise]]
+what = "On Windows, input that arrives while the window's input callback is itself running (a click that opens a Browser tab) is delivered after it, in order"
+windows = "vendor/gpui-pre/src/platform/input_slot.rs::input_arriving_while_the_callback_runs_is_delivered_after_it_in_order"
+
+[feature.promise.untested]
+macos = "Only the Windows window keeps its input callback in InputCallbackSlot: WKWebView is created without a nested event loop, so no input reaches a macOS window while its input callback runs"
+linux = "Only the Windows window keeps its input callback in InputCallbackSlot: WebKitGTK is created without a nested event loop, so no input reaches a Linux window while its input callback runs"
 
 [[feature]]
 id = "custom-shortcuts"

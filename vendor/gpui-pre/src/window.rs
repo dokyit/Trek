@@ -6,7 +6,7 @@ use crate::Inspector;
 use crate::profiler;
 use crate::{
     Action, AnyDrag, AnyElement, AnyImageCache, AnyTooltip, AnyView, App, AppContext, Arena, Asset,
-    AsyncWindowContext, AtlasTile, AvailableSpace, Background, BorderStyle, Bounds, BoxShadow,
+    AsyncApp, AsyncWindowContext, AtlasTile, AvailableSpace, Background, BorderStyle, Bounds, BoxShadow,
     Capslock, Context, Corners, CursorHideMode, CursorStyle, Decorations, DevicePixels,
     DispatchActionListener, DispatchNodeId, DispatchTree, DisplayId, Edges, Effect, Entity,
     EntityId, EventEmitter, FileDropEvent, FontId, Global, GlobalElementId, GlyphId, GpuSpecs,
@@ -48,6 +48,7 @@ use std::{
     borrow::Cow,
     cell::{Cell, RefCell},
     cmp,
+    collections::VecDeque,
     fmt::{Debug, Display},
     hash::{Hash, Hasher},
     marker::PhantomData,
@@ -345,6 +346,166 @@ const PACING_INPUT_GRACE: Duration = Duration::from_millis(500);
 /// Trek: how long one `Window::pace_frames` holds: a view that drew paced frames a moment ago and
 /// isn't drawn again (cached, its frames another view's) still wants the pace.
 const PACING_HOLDS: Duration = Duration::from_millis(250);
+
+/// Trek: what the platform told a window while the App was being updated, kept for it
+/// (`HeldWindowEvents`).
+enum HeldWindowEvent {
+    Input(PlatformInput),
+    BoundsChanged,
+    Refresh,
+    ButtonLayoutChanged,
+    ActiveStatusChanged(bool),
+    HoverStatusChanged(bool),
+    VisibilityChanged,
+    Closed,
+}
+
+impl HeldWindowEvent {
+    /// Whether a second one straight after the first changes nothing (each reads the window's
+    /// state when it's delivered).
+    fn repeats_nothing(&self, previous: &Self) -> bool {
+        matches!(
+            (self, previous),
+            (Self::BoundsChanged, Self::BoundsChanged)
+                | (Self::Refresh, Self::Refresh)
+                | (Self::ButtonLayoutChanged, Self::ButtonLayoutChanged)
+                | (Self::VisibilityChanged, Self::VisibilityChanged)
+        )
+    }
+
+    fn deliver(self, window: &mut Window, cx: &mut App) -> DispatchEventResult {
+        match self {
+            Self::Input(event) => {
+                // Trek: the platform's positions are the window's points; the layout's are
+                // `ui_zoom` times smaller.
+                let event = window.unzoom_input(event);
+                return window.dispatch_event(event, cx);
+            }
+            Self::BoundsChanged => window.bounds_changed(cx),
+            Self::Refresh => window.refresh(),
+            Self::ButtonLayoutChanged => window.button_layout_changed(cx),
+            Self::ActiveStatusChanged(active) => {
+                window.active.set(active);
+                window.modifiers = window.platform_window.modifiers();
+                window.capslock = window.platform_window.capslock();
+                window
+                    .activation_observers
+                    .clone()
+                    .retain(&(), |callback| callback(window, cx));
+
+                window.bounds_changed(cx);
+                window.refresh();
+
+                SystemWindowTabController::update_last_active(cx, window.handle.id);
+            }
+            Self::HoverStatusChanged(hovered) => {
+                window.hovered.set(hovered);
+                window.refresh();
+            }
+            Self::VisibilityChanged => window.refresh_visibility(cx),
+            Self::Closed => {
+                window.remove_window();
+                SystemWindowTabController::remove_tab(cx, window.handle.window_id());
+            }
+        }
+        DispatchEventResult::default()
+    }
+}
+
+/// Trek: platform events a window can't take yet because the App is being updated.
+///
+/// A nested message loop inside an update delivers them: on Windows, WebView2 creation waits
+/// in one (and Trek creates webviews from click handlers and tasks), as do COM modal loops.
+/// Updating the window from there fails ("RefCell already borrowed", TREK-DESKTOP-B), so the
+/// event used to be lost: a mouse-up that never came, a resize the layout never heard, an
+/// activation the window never knew of. They're kept here instead and delivered in order once
+/// the update is over: by a task that waits for it, or, if the platform's next event comes
+/// first, before that one.
+#[derive(Clone, Default)]
+struct HeldWindowEvents(Rc<HeldWindowEventsState>);
+
+#[derive(Default)]
+struct HeldWindowEventsState {
+    events: RefCell<VecDeque<HeldWindowEvent>>,
+    delivery_scheduled: Cell<bool>,
+}
+
+/// How often a delivery task looks again while the App is still being updated.
+const HELD_EVENTS_RETRY: Duration = Duration::from_millis(4);
+
+impl HeldWindowEvents {
+    /// Delivers `event` to the window now, after any held before it, or, while the App is
+    /// being updated, holds it. A held input answers the platform as an input the window
+    /// couldn't take always has (the default result).
+    fn deliver(
+        &self,
+        handle: AnyWindowHandle,
+        cx: &mut AsyncApp,
+        event: HeldWindowEvent,
+    ) -> DispatchEventResult {
+        if cx.is_app_borrowed() {
+            log::debug!("holding a window event that arrived during an app update");
+            self.hold(event);
+            self.schedule_delivery(handle, cx);
+            return DispatchEventResult::default();
+        }
+        self.deliver_held(handle, cx);
+        handle
+            .update(cx, |_, window, cx| event.deliver(window, cx))
+            .log_err()
+            .unwrap_or_default()
+    }
+
+    fn hold(&self, event: HeldWindowEvent) {
+        let mut events = self.0.events.borrow_mut();
+        if events
+            .back()
+            .is_some_and(|previous| event.repeats_nothing(previous))
+        {
+            return;
+        }
+        events.push_back(event);
+    }
+
+    fn deliver_held(&self, handle: AnyWindowHandle, cx: &mut AsyncApp) {
+        // One at a time, and the queue not borrowed while one is delivered: delivering can hold
+        // more (a nested loop inside it), which then wait their turn behind the rest.
+        loop {
+            let next = self.0.events.borrow_mut().pop_front();
+            let Some(event) = next else { break };
+            // A window that has gone takes nothing more.
+            if handle
+                .update(cx, |_, window, cx| {
+                    event.deliver(window, cx);
+                })
+                .is_err()
+            {
+                self.0.events.borrow_mut().clear();
+                break;
+            }
+        }
+    }
+
+    fn schedule_delivery(&self, handle: AnyWindowHandle, cx: &AsyncApp) {
+        if self.0.delivery_scheduled.replace(true) {
+            return;
+        }
+        let this = self.clone();
+        let mut cx = cx.clone();
+        cx.foreground_executor()
+            .clone()
+            .spawn(async move {
+                // A foreground task can run inside the same nested loop, the update still on
+                // the stack: wait until it's over.
+                while cx.is_app_borrowed() {
+                    cx.background_executor().timer(HELD_EVENTS_RETRY).await;
+                }
+                this.0.delivery_scheduled.set(false);
+                this.deliver_held(handle, &mut cx);
+            })
+            .detach();
+    }
+}
 
 /// Whether a window draw is currently in progress on this thread.
 ///
@@ -1753,10 +1914,20 @@ impl Window {
                 .detach();
         }
 
+        // Trek: events the platform delivers while the App is being updated wait here for it
+        // (TREK-DESKTOP-B's follow-up). Each callback below that only tells the window
+        // something goes through it.
+        let held_events = HeldWindowEvents::default();
         platform_window.on_close(Box::new({
             let window_id = handle.window_id();
             let mut cx = cx.to_async();
+            let held_events = held_events.clone();
             move || {
+                if cx.is_app_borrowed() {
+                    held_events.deliver(handle, &mut cx, HeldWindowEvent::Closed);
+                    return;
+                }
+                held_events.deliver_held(handle, &mut cx);
                 let _ = handle.update(&mut cx, |_, window, _| window.remove_window());
                 let _ = cx.update(|cx| {
                     SystemWindowTabController::remove_tab(cx, window_id);
@@ -1938,34 +2109,30 @@ impl Window {
         invalidator.set_platform_waker(platform_window.frame_waker());
         platform_window.on_visual_viewport_changed(Box::new({
             let mut cx = cx.to_async();
+            let held_events = held_events.clone();
             move || {
-                handle
-                    .update(&mut cx, |_, window, _| window.refresh())
-                    .log_err();
+                held_events.deliver(handle, &mut cx, HeldWindowEvent::Refresh);
             }
         }));
         platform_window.on_insets_changed(Box::new({
             let mut cx = cx.to_async();
+            let held_events = held_events.clone();
             move |_| {
-                handle
-                    .update(&mut cx, |_, window, _| window.refresh())
-                    .log_err();
+                held_events.deliver(handle, &mut cx, HeldWindowEvent::Refresh);
             }
         }));
         platform_window.on_resize(Box::new({
             let mut cx = cx.to_async();
+            let held_events = held_events.clone();
             move |_, _| {
-                handle
-                    .update(&mut cx, |_, window, cx| window.bounds_changed(cx))
-                    .log_err();
+                held_events.deliver(handle, &mut cx, HeldWindowEvent::BoundsChanged);
             }
         }));
         platform_window.on_moved(Box::new({
             let mut cx = cx.to_async();
+            let held_events = held_events.clone();
             move || {
-                handle
-                    .update(&mut cx, |_, window, cx| window.bounds_changed(cx))
-                    .log_err();
+                held_events.deliver(handle, &mut cx, HeldWindowEvent::BoundsChanged);
             }
         }));
         platform_window.on_appearance_changed(Box::new({
@@ -1986,66 +2153,45 @@ impl Window {
         }));
         platform_window.on_button_layout_changed(Box::new({
             let mut cx = cx.to_async();
+            let held_events = held_events.clone();
             move || {
-                handle
-                    .update(&mut cx, |_, window, cx| window.button_layout_changed(cx))
-                    .log_err();
+                held_events.deliver(handle, &mut cx, HeldWindowEvent::ButtonLayoutChanged);
             }
         }));
         platform_window.on_active_status_change(Box::new({
             let mut cx = cx.to_async();
+            let held_events = held_events.clone();
             move |active| {
-                handle
-                    .update(&mut cx, |_, window, cx| {
-                        window.active.set(active);
-                        window.modifiers = window.platform_window.modifiers();
-                        window.capslock = window.platform_window.capslock();
-                        window
-                            .activation_observers
-                            .clone()
-                            .retain(&(), |callback| callback(window, cx));
-
-                        window.bounds_changed(cx);
-                        window.refresh();
-
-                        SystemWindowTabController::update_last_active(cx, window.handle.id);
-                    })
-                    .log_err();
+                held_events.deliver(
+                    handle,
+                    &mut cx,
+                    HeldWindowEvent::ActiveStatusChanged(active),
+                );
             }
         }));
         platform_window.on_visibility_change(Box::new({
             let mut cx = cx.to_async();
+            let held_events = held_events.clone();
             move |_| {
-                handle
-                    .update(&mut cx, |_, window, cx| {
-                        window.refresh_visibility(cx);
-                    })
-                    .log_err();
+                held_events.deliver(handle, &mut cx, HeldWindowEvent::VisibilityChanged);
             }
         }));
         platform_window.on_hover_status_change(Box::new({
             let mut cx = cx.to_async();
-            move |active| {
-                handle
-                    .update(&mut cx, |_, window, _| {
-                        window.hovered.set(active);
-                        window.refresh();
-                    })
-                    .log_err();
+            let held_events = held_events.clone();
+            move |hovered| {
+                held_events.deliver(
+                    handle,
+                    &mut cx,
+                    HeldWindowEvent::HoverStatusChanged(hovered),
+                );
             }
         }));
         platform_window.on_input({
             let mut cx = cx.to_async();
+            let held_events = held_events.clone();
             Box::new(move |event| {
-                handle
-                    .update(&mut cx, |_, window, cx| {
-                        // Trek: the platform's positions are the window's points; the layout's
-                        // are `ui_zoom` times smaller.
-                        let event = window.unzoom_input(event);
-                        window.dispatch_event(event, cx)
-                    })
-                    .log_err()
-                    .unwrap_or(DispatchEventResult::default())
+                held_events.deliver(handle, &mut cx, HeldWindowEvent::Input(event))
             })
         });
         platform_window.on_hit_test_window_control({
@@ -8057,7 +8203,8 @@ mod tests {
         AnyWindowHandle, AppContext as _, Bounds, ContentMask, Context, DispatchPhase,
         DragMoveEvent, Empty, ExternalDragPayload, ExternalPaths, FileDragPaths, FileDropEvent,
         FocusHandle, InputEvent as _, InteractiveElement as _, IntoElement, KeyDownEvent,
-        Keystroke, LongPressEvent, MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement,
+        Keystroke, LongPressEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+        ParentElement,
         Pixels, PlatformInput, Point, Render, RequestFrameOptions, ScaledPixels,
         StatefulInteractiveElement as _, Styled, TestAppContext, TouchDragEvent, TouchEvent,
         TouchId, TouchPhase, Underline, UnderlineStyle, Window, WindowAppearance, WindowOptions,
@@ -8432,6 +8579,130 @@ mod tests {
             rendered + 1,
             "the deferred forced render must run on the next frame"
         );
+    }
+
+    struct ClickLog(Rc<RefCell<Vec<&'static str>>>);
+
+    impl Render for ClickLog {
+        fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+            let (down, up) = (self.0.clone(), self.0.clone());
+            div()
+                .size_full()
+                .on_mouse_down(MouseButton::Left, move |_, _, _| {
+                    down.borrow_mut().push("down")
+                })
+                .on_mouse_up(MouseButton::Left, move |_, _, _| up.borrow_mut().push("up"))
+        }
+    }
+
+    fn mouse_down_at(position: Point<Pixels>) -> PlatformInput {
+        PlatformInput::MouseDown(MouseDownEvent {
+            button: MouseButton::Left,
+            position,
+            click_count: 1,
+            ..Default::default()
+        })
+    }
+
+    fn mouse_up_at(position: Point<Pixels>) -> PlatformInput {
+        PlatformInput::MouseUp(MouseUpEvent {
+            button: MouseButton::Left,
+            position,
+            click_count: 1,
+            ..Default::default()
+        })
+    }
+
+    /// TREK-DESKTOP-B's follow-up: input a nested message loop delivers while the App is being
+    /// updated (WebView2 creation on Windows) used to be dropped ("RefCell already borrowed"):
+    /// a press whose release never came. It's held and delivered, in order, once the update is
+    /// over.
+    #[gpui::test]
+    fn test_input_during_app_update_is_delivered_after_it(cx: &mut TestAppContext) {
+        let log = Rc::new(RefCell::new(Vec::new()));
+        let window = cx.add_window({
+            let log = log.clone();
+            move |_, _| ClickLog(log)
+        });
+        let mut test_window = cx.test_window(window.into());
+        let at = point(px(10.), px(10.));
+
+        cx.update(|_| {
+            test_window.simulate_input(mouse_down_at(at));
+            test_window.simulate_input(mouse_up_at(at));
+        });
+        assert!(
+            log.borrow().is_empty(),
+            "nothing reaches the window while the app is borrowed"
+        );
+
+        cx.run_until_parked();
+        assert_eq!(*log.borrow(), ["down", "up"]);
+    }
+
+    /// An event that arrives once the update is over, before the task delivering the held ones
+    /// has run, still comes after them.
+    #[gpui::test]
+    fn test_held_input_goes_before_input_that_arrives_later(cx: &mut TestAppContext) {
+        let log = Rc::new(RefCell::new(Vec::new()));
+        let window = cx.add_window({
+            let log = log.clone();
+            move |_, _| ClickLog(log)
+        });
+        let mut test_window = cx.test_window(window.into());
+        let at = point(px(10.), px(10.));
+
+        cx.update(|_| {
+            test_window.simulate_input(mouse_down_at(at));
+        });
+        test_window.simulate_input(mouse_up_at(at));
+        assert_eq!(*log.borrow(), ["down", "up"]);
+
+        // The delivery task finds nothing left to deliver.
+        cx.run_until_parked();
+        assert_eq!(*log.borrow(), ["down", "up"]);
+    }
+
+    /// A resize and an activation that arrive during an update reach the window afterwards:
+    /// its size, its active state and its activation observers.
+    #[gpui::test]
+    fn test_resize_and_activation_during_app_update_are_delivered_after_it(
+        cx: &mut TestAppContext,
+    ) {
+        let window = cx.add_window(|_, _| EmptyView);
+        let activations = Rc::new(RefCell::new(Vec::new()));
+        let _subscription = window
+            .update(cx, {
+                let activations = activations.clone();
+                move |_, window, cx| {
+                    cx.observe_window_activation(window, move |_, window, _| {
+                        activations.borrow_mut().push(window.is_window_active());
+                    })
+                }
+            })
+            .unwrap();
+        let mut test_window = cx.test_window(window.into());
+        let new_size = size(px(321.), px(234.));
+
+        cx.update(|_| {
+            test_window.simulate_resize(new_size);
+            test_window.simulate_active_status_change(true);
+        });
+        window
+            .update(cx, |_, window, _| {
+                assert_ne!(window.viewport_size(), new_size);
+                assert!(!window.is_window_active());
+            })
+            .unwrap();
+
+        cx.run_until_parked();
+        window
+            .update(cx, |_, window, _| {
+                assert_eq!(window.viewport_size(), new_size);
+                assert!(window.is_window_active());
+            })
+            .unwrap();
+        assert_eq!(*activations.borrow(), [true]);
     }
 
     #[gpui::test]

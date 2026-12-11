@@ -398,7 +398,10 @@ impl WindowsWindowInner {
 #[derive(Default)]
 pub(crate) struct Callbacks {
     pub(crate) request_frame: Cell<Option<Box<dyn FnMut(RequestFrameOptions)>>>,
-    pub(crate) input: Cell<Option<Box<dyn FnMut(PlatformInput) -> DispatchEventResult>>>,
+    /// Trek: not a plain cell: input that a nested message loop delivers while the callback
+    /// is already running (WebView2 creation inside a click handler) is held and delivered once
+    /// it returns, instead of finding no callback and being dropped.
+    pub(crate) input: InputCallbackSlot,
     pub(crate) active_status_change: Cell<Option<Box<dyn FnMut(bool)>>>,
     pub(crate) visibility_change: Cell<Option<Box<dyn FnMut(WindowVisibility)>>>,
     pub(crate) hovered_status_change: Cell<Option<Box<dyn FnMut(bool)>>>,

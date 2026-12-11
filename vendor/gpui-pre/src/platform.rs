@@ -1,4 +1,5 @@
 mod app_menu;
+mod input_slot;
 mod keyboard;
 mod keystroke;
 
@@ -79,6 +80,7 @@ use strum::EnumIter;
 use uuid::Uuid;
 
 pub use app_menu::*;
+pub use input_slot::InputCallbackSlot;
 pub use keyboard::*;
 pub use keystroke::*;
 
