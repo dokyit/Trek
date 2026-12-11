@@ -49,6 +49,7 @@ SELF=${0:A}
 cd "${SELF:h}/.."
 source script/lib/sign.sh
 source script/lib/notes.sh
+source script/lib/built.sh
 source "$HOME/.cargo/env" 2>/dev/null || true
 
 die() { echo "release: $*" >&2; exit 1; }
@@ -182,6 +183,12 @@ if (( ! DRY )); then
     || die "releases are signed with \"Trek Local Signing\", not \"$ID\"; run script/signing-identity.sh (or import ~/.trek-signing/codesign.p12 from the Mac that has it)"
 fi
 
+# When the code being released was committed: compiled in, and signed into the trusted comment
+# below, for the updater to order releases by (script/lib/built.sh).
+TREK_BUILT=$(trek_built) || die "can't tell when HEAD's code was committed"
+export TREK_BUILT
+echo "• built from code committed $(date -u -r "$TREK_BUILT" +%Y-%m-%dT%H:%M:%SZ) (TREK_BUILT=$TREK_BUILT)"
+
 # ---------- version ----------
 # The bump is undone on exit unless a stable release committed it to the branch.
 BACKUP=$(mktemp -d) COMMITTED=0
@@ -238,17 +245,18 @@ echo "• $SYM_NAME  $(du -h "$OUT/$SYM_NAME" | cut -f1)"
 GZ=gzip; (( $+commands[pigz] )) && GZ=pigz
 SHA=$(COPYFILE_DISABLE=1 tar --no-mac-metadata --no-xattrs -cf - -C dist Trek.app \
   | "$GZ" -c | tee "$OUT/$NAME" | shasum -a 256 | cut -d' ' -f1)
-# The trusted comment is signed too; the updater requires it to name this version.
+# The trusted comment is signed too; the updater requires it to name this version, and orders
+# releases by when their code was committed (built=, script/lib/built.sh).
 if (( KEY_LOCKED )) && [[ -n ${TREK_MINISIGN_PASSWORD:-} ]]; then
   # No terminal on a CI runner: minisign reads the password from stdin. print is a builtin, so
   # the password never shows in a process list.
   echo "• signing with $KEY (password from TREK_MINISIGN_PASSWORD)"
-  print -r -- "$TREK_MINISIGN_PASSWORD" | minisign -S -s "$KEY" -m "$OUT/$NAME" -x "$OUT/$NAME.minisig" -t "Trek $VERSION $PLATFORM" >/dev/null
+  print -r -- "$TREK_MINISIGN_PASSWORD" | minisign -S -s "$KEY" -m "$OUT/$NAME" -x "$OUT/$NAME.minisig" -t "Trek $VERSION $PLATFORM built=$TREK_BUILT" >/dev/null
 elif (( KEY_LOCKED )); then
   echo "• signing with $KEY (its password, please)"
-  minisign -S -s "$KEY" -m "$OUT/$NAME" -x "$OUT/$NAME.minisig" -t "Trek $VERSION $PLATFORM" >/dev/null
+  minisign -S -s "$KEY" -m "$OUT/$NAME" -x "$OUT/$NAME.minisig" -t "Trek $VERSION $PLATFORM built=$TREK_BUILT" >/dev/null
 else
-  minisign -S -s "$KEY" -m "$OUT/$NAME" -x "$OUT/$NAME.minisig" -t "Trek $VERSION $PLATFORM" </dev/null >/dev/null
+  minisign -S -s "$KEY" -m "$OUT/$NAME" -x "$OUT/$NAME.minisig" -t "Trek $VERSION $PLATFORM built=$TREK_BUILT" </dev/null >/dev/null
 fi
 minisign -V -q -p assets/update/minisign.pub -m "$OUT/$NAME" -x "$OUT/$NAME.minisig" \
   || die "$KEY doesn't match assets/update/minisign.pub; Trek would refuse this release"

@@ -316,7 +316,12 @@ impl Updater {
             return false;
         };
         match result {
-            Ok(Found::Update(u)) if self.offer.as_ref().is_none_or(|o| u.version > o.version) => {
+            Ok(Found::Update(u))
+                if self
+                    .offer
+                    .as_ref()
+                    .is_none_or(|o| u.build().newer_than(&o.build())) =>
+            {
                 tracing::info!("update {} replaces the staged one", u.version);
                 self.replaced = Some(staged.clone());
                 self.status = UpdateStatus::Available {
@@ -702,6 +707,7 @@ mod tests {
     fn release(v: &str) -> AvailableUpdate {
         AvailableUpdate {
             version: v.parse().unwrap(),
+            built: None,
             notes: "- faster".into(),
             pub_date: String::new(),
             artifact: Artifact {

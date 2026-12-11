@@ -55,19 +55,36 @@ moving parts. Beta and nightly can't use it (prereleases are never "latest"), so
 prerelease whose tag moves to the newest build and whose assets are replaced: the archive is uploaded first
 and the manifest that points at it last, then older archives are deleted. Beta users also get stable
 releases and nightly users get both: Trek checks every feed at or above its channel and takes the newest
-version. Trek never installs an older or equal version, nor one its channel doesn't carry (by the
-version's pre-release: none is stable, `beta.N` beta, anything else nightly), whichever feed has it. So
+release ("Which release is newer" below). Trek never installs an older or the same release, nor one its
+channel doesn't carry (by the version's pre-release: none is stable, `beta.N` beta, anything else
+nightly), whichever feed has it. So
 while beta and nightly are behind the latest stable release, all three channels offer that release, and
 Settings → Updates says so ("It's a stable release: there's no newer beta.").
 
-Versions follow semver, which decides who gets what:
+**Which release is newer.** What a release contains decides, not its version alone. Semver can't order
+two channels cut from the same `main`: `0.4.81-beta.2 < 0.4.81-nightly.20261211` (`nightly` sorts after
+`beta`) whatever their code, so a nightly user was never offered a beta cut later the same day, and a beta
+could be offered an earlier nightly. So each release records when the code it was built from was
+committed (`script/lib/built.sh`: the newest commit that isn't a `Release v<version>` bump, in Unix
+seconds). It's compiled into the app (`TREK_BUILT`) and signed into the release signature's trusted
+comment as `built=<seconds>`, beside the version: the manifest isn't signed, so a manifest can't pass an
+old archive off as new. `release.yml` works it out once, in its first job, for every platform.
 
-- `0.3.0-beta.2 < 0.3.0`: a stable release supersedes its betas, so beta users move to it.
-- `0.3.0-beta.2 < 0.3.0-nightly.20261002` (`nightly` sorts after `beta`): nightly users stay on nightlies
-  of 0.3.0 and don't step back to a 0.3.0 beta, which a nightly built later already contains. They move
-  to stable once 0.3.0 itself ships.
+`Build::newer_than` (crates/trek-core/src/update.rs) compares two releases:
+
+- Both say when their code was committed, and the times differ: the later code is newer, whatever the
+  versions. A beta cut at 22:00 is newer than that morning's nightly; the next morning's nightly is newer
+  than the beta; a stable release promoted from an older beta isn't newer than a nightly of later code.
+- Built from the same code (a beta's commit released as stable), or either doesn't say: semver.
+  `0.3.0-beta.2 < 0.3.0`, so beta users move to the stable release of their beta's commit.
+- A release that doesn't say is from before releases did, so it is never newer than one that does.
+  Trek's that don't say (any before this, and builds that aren't releases) go by semver alone.
 - Switching from nightly back to stable waits for the next stable release rather than downgrading.
   Switching channels discards an update the old channel already downloaded, so it is never installed.
+
+Trek's from before this order by version only, so a nightly of theirs still never takes a beta of the
+same version. The next nightly reaches them: it is dated the next day, so its version sorts after
+theirs, and it is built from `main`, which has the beta's code.
 
 `release.sh` enforces this: a new version must be newer than the last release of its own channel and of
 the channels its users also get (beta: stable; nightly: stable and beta), and not older than the
@@ -246,7 +263,10 @@ line's meaning, so passing it is the floor: someone still reads the notes over.
 **Where it's enforced.** `release.yml`'s first job checks the `notes` input before anything is built:
 a stable or beta release without notes, or any notes that fail the check, stops there (a dry run
 only warns). `release.sh` checks the same before its build. A nightly may go without notes, and gets
-`TREK_NIGHTLY_NOTE`. The commit subjects still go to the run's log (`commits.md`, beside `notes.md`),
+the lines its pull requests sorted under New, Improved or Fixed in their own "Release notes" sections:
+`release.yml` drafts them with `script/release-notes.py nightly --settled`, which leaves out anything
+marked to settle, and checks them. When that leaves nothing, or the lines fail the check, the nightly
+gets `TREK_NIGHTLY_NOTE`. The commit subjects still go to the run's log (`commits.md`, beside `notes.md`),
 for whoever reads it, and nowhere users look.
 
 **Fixing a release's notes afterwards.** The notes of a published release can be put right without
@@ -283,8 +303,9 @@ What it does:
    `script/notarize.sh` then notarizes the app and staples the ticket to it, before it's archived.
 4. Packs `dist/Trek.app` without extended attributes into
    `dist/release/<version>/Trek-<version>-darwin-aarch64.app.tar.gz`, records its SHA-256, signs it with
-   minisign (trusted comment `Trek <version> darwin-aarch64`; Trek refuses a signature whose trusted
-   comment names another version) and verifies the signature against `assets/update/minisign.pub`, so a
+   minisign (trusted comment `Trek <version> darwin-aarch64 built=<seconds>`; Trek refuses a signature
+   whose trusted comment names another version, and orders releases by `built=`: "Which release is
+   newer" above) and verifies the signature against `assets/update/minisign.pub`, so a
    mismatched key fails here rather than on users' machines.
 
    Then makes the disk image people install from, `Trek-<version>-darwin-aarch64.dmg`
@@ -367,7 +388,7 @@ is the sure way to start it (GitHub documents `workflow_dispatch` as a default-b
 
 Inputs: `version`, `channel` (stable, beta or nightly; stable by default), `notes` (Markdown, used as
 `--notes`: required for stable and beta, and checked before anything is built, "Release notes" above;
-empty for a nightly means its one line; the install block is added to the release body either way;
+empty for a nightly means its pull requests' own lines, or its one line; the install block is added to the release body either way;
 `-F notes=@dist/release-notes/<version>.md` sends a file), `dry_run`, and the two overrides for an emergency fix, `skip_ci_check` and
 `skip_beta_check` ("The beta gate" above). Run it on the branch you release
 from: a stable release commits `Release v<version>` to that branch and pushes it (as the runner's
@@ -651,7 +672,7 @@ The job checks out the version's tag (`v<version>`; the moving `nightly` tag for
 `cargo build --release --locked -p trek-app -p trek-mcp`, smokes it with `cargo test -p trek-core
 --locked`, packs `Trek-<version>-windows-x86_64.zip` - flat: `trek.exe`, `trek-mcp.exe` and
 `trek-update.exe`, nothing else - and signs it with the same minisign key (trusted comment `Trek
-<version> windows-x86_64`). It then downloads the release's `<channel>.json`, adds or replaces the
+<version> windows-x86_64 built=<seconds>`). It then downloads the release's `<channel>.json`, adds or replaces the
 `windows-x86_64` entry (keeping the Mac's; a version mismatch, or a manifest with no `darwin-*` entry
 because the Mac hasn't published, fails the job before anything is uploaded) and uploads the zip, its
 `.minisig` and finally the manifest, with `--clobber`. On beta and nightly it also deletes the previous
@@ -847,7 +868,7 @@ Trek in `/Applications`): Settings → Updates says to move it to a folder you o
 
 The Windows artifact is `Trek-<version>-windows-x86_64.zip` (`windows-aarch64` on Arm), listed in the
 same channel manifests under the platform key `windows-x86_64`, signed the same way (trusted comment
-`Trek <version> windows-x86_64`). The zip is **flat**: exactly `trek.exe`, `trek-mcp.exe` and
+`Trek <version> windows-x86_64 built=<seconds>`). The zip is **flat**: exactly `trek.exe`, `trek-mcp.exe` and
 `trek-update.exe` (built with `cargo build --release -p trek-app -p trek-mcp -p trek-update`), nothing
 else, no folder around them; assets are embedded. Trek is installed as the folder holding them, and
 `trek.exe`'s version resource (`ProductVersion`, written by trek-app's `build.rs`) must be the release's

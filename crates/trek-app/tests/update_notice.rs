@@ -12,6 +12,7 @@ use trek_core::update::{Artifact, AvailableUpdate, Blocker, Found};
 fn release(version: &str) -> AvailableUpdate {
     AvailableUpdate {
         version: version.parse().unwrap(),
+        built: None,
         notes: "- faster".into(),
         pub_date: String::new(),
         artifact: Artifact {

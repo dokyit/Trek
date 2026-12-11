@@ -8,7 +8,7 @@
 # --build-only sets the version for the build (Cargo.toml and Cargo.lock are put back after),
 # builds trek and trek-mcp for this machine's architecture, packages them (script/bundle-linux.sh:
 # AppImage, .deb, tarball), signs the AppImage with minisign (trusted comment "Trek <version>
-# linux-<arch>"), checks the signature against assets/update/minisign.pub, and writes the
+# linux-<arch> built=<seconds>": script/lib/built.sh), checks the signature against assets/update/minisign.pub, and writes the
 # platform's manifest entry (linux-<arch>.json) into dist/release/<version>/linux-<arch>/. The
 # AppImage is what the update manifest points at: it's the one that replaces itself. The build
 # is unstripped, and each executable's DWARF (line tables) goes into trek.debug and trek-mcp.debug
@@ -71,6 +71,11 @@ minisign=${TREK_MINISIGN:-minisign}
 
 # ---------- build half ----------
 if [[ $mode == build ]]; then
+  # When the code being released was committed: compiled in, and signed into the trusted comment
+  # below, for the updater to order releases by (script/lib/built.sh).
+  . script/lib/built.sh
+  TREK_BUILT=$(trek_built) || die "can't tell when HEAD's code was committed"
+  export TREK_BUILT
   arch=$(uname -m)
   case "$arch" in x86_64|aarch64) ;; *) die "no Linux release for $arch" ;; esac
   platform=linux-$arch
@@ -134,7 +139,7 @@ if [[ $mode == build ]]; then
     locked=0
     [[ $(sed -n 2p "$key" | base64 -d 2>/dev/null | head -c 4 | tail -c 2) == Sc ]] && locked=1
     [[ $locked == 1 ]] || say "! $key has no password: anything running as you can read it and sign updates"
-    args=(-S -s "$key" -m "$dir/$image" -x "$dir/$image.minisig" -t "Trek $version $platform")
+    args=(-S -s "$key" -m "$dir/$image" -x "$dir/$image.minisig" -t "Trek $version $platform built=$TREK_BUILT")
     if [[ $locked == 1 && -n ${TREK_MINISIGN_PASSWORD:-} ]]; then
       printf '%s\n' "$TREK_MINISIGN_PASSWORD" | "$minisign" "${args[@]}" >/dev/null
     else

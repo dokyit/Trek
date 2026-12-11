@@ -1151,6 +1151,7 @@ fn an_update_shows_every_release_it_brings_and_the_history_before_it() {
                 vec![release(next(2)), release(next(1)), release(current.clone())];
             ws.updater.offer = Some(trek_core::update::AvailableUpdate {
                 version: next(2),
+                built: None,
                 notes: "- **New** in the offer".into(),
                 pub_date: String::new(),
                 artifact: trek_core::update::Artifact {

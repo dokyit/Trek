@@ -145,6 +145,20 @@ class Draft(unittest.TestCase):
         settled = settled[:settled.index("<!--")] + settled[settled.index("-->") + 4:]
         self.assertEqual(check(settled), (True, ""))
 
+    def test_a_nightlys_draft_keeps_only_what_pull_requests_sorted_themselves(self):
+        prs = [
+            pr(5, "## Release notes\n- Passkeys keep the session's yes.\n"),
+            pr(6, "## What this changes\nInternal.\n", title="Tidy the schedule test"),
+            pr(7, "## Release notes\n- Fixed: Settings › Updates offers a beta cut after your nightly.\n"),
+        ]
+        loose = [("abcdef1234", "Release notes: leave out WIP save-point commits")]
+        text, _, missing = rn.draft(prs, loose, settled=True)
+        self.assertEqual(text, "## Fixed\n\n- Settings › Updates offers a beta cut after your nightly.\n")
+        self.assertEqual([p["number"] for p in missing], [6])
+        self.assertEqual(check(text), (True, ""))
+        # Nothing sorted: an empty draft, and the nightly gets its plain line.
+        self.assertEqual(rn.draft(prs[:2], loose, settled=True)[0], "")
+
     def test_nothing_at_all_is_an_empty_draft(self):
         text, _, _ = rn.draft([pr(9, "## Release notes\nNone.\n")], [])
         self.assertEqual(text, "")
