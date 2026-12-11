@@ -383,6 +383,7 @@ struct NewThreadSheet: View {
                 effort: effort,
                 efforts: { key, id in ModelNaming.current(id, agent: agents.first { $0.key == key })?.efforts ?? [] },
                 pickModel: { key, id in
+                    guard model.mayRun(key, on: link) else { return model.askForPlus(.deviceModels) }
                     pickedModel = true
                     agentKey = key
                     modelID = id
@@ -391,6 +392,7 @@ struct NewThreadSheet: View {
                     pickedModel = true
                     effort = $0
                 })
+                .showsPaywall()
         }
     }
 

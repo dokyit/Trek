@@ -1413,6 +1413,8 @@ private struct ComposerArea: View {
         }
         // The first message from this iPhone (or the first to this agent's provider): say where
         // it goes and ask. Until there's a yes nothing is sent and the draft stays as it is.
+        // A model on this phone other than Apple's is Plus: the paywall, and the draft stays.
+        guard model.mayRun(thread: threadID) else { return model.askForPlus(.deviceModels) }
         guard model.mayShare(with: model.sharingRecipient(thread: threadID), on: link, then: { send() }) else { return }
         felt = Felt(feedback: .impact(weight: .light))
         let uploads = composer.photos.compactMap(\.upload)

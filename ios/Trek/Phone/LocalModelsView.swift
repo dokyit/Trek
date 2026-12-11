@@ -4,6 +4,7 @@ import SwiftUI
 /// by what they're good for. Each says its size, the memory it needs and its licence; one too big
 /// for this device says so and can't be downloaded.
 struct LocalModelsView: View {
+    @Environment(AppModel.self) private var model
     @State private var confirmDelete: LocalModel?
     private var store: LocalModelStore { .shared }
     private let budget = LocalModels.memoryBudget
@@ -36,7 +37,7 @@ struct LocalModelsView: View {
             Section {
                 EmptyView()
             } footer: {
-                Text("From Hugging Face (huggingface.co), each at a fixed version and under its own licence. They run with MLX on this \(ThisDevice.noun)'s GPU, and the conversation stays on it.")
+                Text("From Hugging Face (huggingface.co), each at a fixed version and under its own licence. They run with MLX on this \(ThisDevice.noun)'s GPU, and the conversation stays on it.\(model.allows(.deviceModels) ? "" : " Downloading one comes with Trek Plus.")")
                     .font(.ui(.footnote))
             }
         }
@@ -130,6 +131,8 @@ struct LocalModelsView: View {
         case .idle, .failed:
             if fits {
                 Button {
+                    // Browsing is free; downloading is Plus.
+                    guard model.allows(.deviceModels) else { return model.askForPlus(.deviceModels) }
                     store.download(m)
                 } label: {
                     Label(state == .idle ? "Get" : "Retry", systemImage: "arrow.down.circle")

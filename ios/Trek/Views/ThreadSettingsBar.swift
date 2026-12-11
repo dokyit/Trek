@@ -57,6 +57,11 @@ struct ThreadSettingsBar: View {
                     return ModelNaming.current(modelID, agent: a)?.efforts ?? []
                 },
                 pickModel: { agentKey, modelID in
+                    // Any model on this phone but Apple's is Plus: the paywall comes up over the
+                    // picker, and the thread keeps the model it has.
+                    guard model.mayRun(agentKey, on: model.link(for: thread.id)) else {
+                        return model.askForPlus(.deviceModels)
+                    }
                     // A Mac that holds a move for the next message, as its own composer does (the
                     // bar over the composer says so, and Stay on drops it); an older one moves now.
                     let holds = model.serves(.switchPreview, on: thread.id)
@@ -74,6 +79,7 @@ struct ThreadSettingsBar: View {
                     }
                 },
                 pickEffort: { model.setPrefs(thread.id, effort: $0) })
+                .showsPaywall()
         }
 
     }

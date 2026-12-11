@@ -15,6 +15,11 @@ nonisolated enum PlusFeature: String, CaseIterable, Sendable, Identifiable {
     case widgets
     /// Starting a thread from the phone, on a computer or on the phone itself.
     case newThreads
+    /// Running a thread on the phone itself with any model but Apple's on-device one: a provider
+    /// (a key, or OpenRouter's sign-in) or a model downloaded from Hugging Face. Seeing them, in
+    /// the picker and in Settings, is free; choosing one to run, adding a key or downloading one
+    /// is Plus. Apple Intelligence is never asked about.
+    case deviceModels
     /// Asking Trek by voice, from Shortcuts or the Action button (the App Intents). Dictation in
     /// the composer is free.
     case voice
@@ -194,6 +199,7 @@ extension PlusFeature {
         case .liveActivityRows: "Every thread at work, on the Lock Screen"
         case .widgets: "Widgets"
         case .newThreads: "Start threads from your \(ThisDevice.noun)"
+        case .deviceModels: "Any model on this \(ThisDevice.noun)"
         case .voice: "Ask Trek by voice"
         case .themes: "Themes, icons and art"
         case .pets: "Pets"
@@ -206,6 +212,7 @@ extension PlusFeature {
         case .liveActivityRows: "A row for each thread in the Live Activity, not just the first."
         case .widgets: "Your threads at a glance on the Home Screen, as they come."
         case .newThreads: "On a computer, or on the \(ThisDevice.noun) itself, with the agent and model you pick."
+        case .deviceModels: "Claude, GPT, Gemini and hundreds more with your own key or OpenRouter, and open models that run on the \(ThisDevice.noun) itself."
         case .voice: "What needs me, is my agent done, allow it, start a thread: from Shortcuts or the Action button."
         case .themes: "Trek's themes, the Lavender and Glass icons, and the background paintings."
         case .pets: "A companion on the trail, when they come to the \(ThisDevice.noun)."
@@ -218,6 +225,7 @@ extension PlusFeature {
         case .liveActivityRows: "list.bullet.rectangle"
         case .widgets: "square.grid.2x2"
         case .newThreads: "square.and.pencil"
+        case .deviceModels: "cpu"
         case .voice: "waveform"
         case .themes: "paintpalette"
         case .pets: "pawprint"
@@ -231,6 +239,7 @@ extension PlusFeature {
         case .liveActivityRows: "Free Trek shows one thread in the Live Activity. Plus shows them all."
         case .widgets: "Widgets come with Trek Plus."
         case .newThreads: "Starting threads from your \(ThisDevice.noun) comes with Trek Plus."
+        case .deviceModels: "Models other than Apple Intelligence on this \(ThisDevice.noun) come with Trek Plus."
         case .voice: "Asking Trek by voice comes with Trek Plus."
         case .themes: "Themes, icons and art come with Trek Plus."
         case .pets: "Pets come with Trek Plus."

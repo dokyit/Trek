@@ -248,6 +248,137 @@ struct PlusGateTests {
     }
 }
 
+/// Models on this phone (`PlusFeature.deviceModels`): Apple's on-device model is free; a provider
+/// or a downloaded model, chosen to run a thread, is Plus. Free is shown the paywall and nothing
+/// reaches the phone's host; Plus and grandfathered go straight through. A computer's agents are
+/// never asked about.
+@MainActor
+struct DeviceModelPlusTests {
+    private let router = "direct:openrouter"
+    private static let plusKinds: [Entitlements] = [Entitlements(source: .lifetime), Entitlements(source: .grandfathered),
+                                                    Entitlements(source: .subscription(product: PlusProduct.annual.rawValue, periodEnds: .now.addingTimeInterval(86_400), autoRenews: true))]
+
+    private func summary(_ id: String, agent: String) -> ThreadSummary {
+        ThreadSummary(id: id, title: "T", project: nil, agent: AgentRef(key: agent, name: agent), model: "m", modelLabel: nil, runState: .idle, needs: nil,
+                      section: .inbox, unseen: false, pinned: false, branch: nil, worktree: false, activity: nil,
+                      workingSince: nil, updatedAt: 0, additions: 0, deletions: 0, effort: nil)
+    }
+
+    /// The app with only this phone: one thread on Apple Intelligence (`p-1`), one on OpenRouter
+    /// (`p-2`). Its host has no agents, so nothing that gets through calls a provider.
+    private func phone(_ e: Entitlements) -> (AppModel, HostLink) {
+        let host = PhoneHost(store: PhoneStore(root: FileManager.default.temporaryDirectory.appendingPathComponent("plus-\(UUID().uuidString)")))
+        host.agents = { [] }
+        host.provider = { _ in nil }
+        let link = HostLink(paired: .phone, backend: host)
+        link.connection = .connected
+        let model = AppModel(plus: PlusStore(override: e))
+        model.sharingDefaults = AppModel.neverAsked().sharingDefaults
+        model.sharingConsent = SharingConsent(version: SharingConsent.currentVersion,
+                                              recipients: [SharingRecipient.onPhone(key: router, name: nil).id], at: Date())
+        model.links = [link]
+        host.onMessage = { [weak model, weak link] m in if let link { model?.handle(m, from: link) } }
+        model.threads = [summary(link.qualified("p-1"), agent: PhoneAgents.onDevice), summary(link.qualified("p-2"), agent: router)]
+        return (model, link)
+    }
+
+    /// What `request` hears back for `message`, at once when it's held for Plus.
+    private func reply(_ model: AppModel, _ message: ClientMessage) -> String? {
+        var heard: String?
+        model.request(message) { if case .error(_, _, let text) = $0 { heard = text } else { heard = "ok" } }
+        return heard
+    }
+
+    @Test func onlyAModelOnThisPhoneOtherThanApplesCounts() {
+        #expect(!AppModel.isDeviceModel(PhoneAgents.onDevice, onPhone: true))
+        #expect(AppModel.isDeviceModel(router, onPhone: true))
+        #expect(AppModel.isDeviceModel(PhoneAgents.local, onPhone: true))
+        #expect(AppModel.isDeviceModel("direct:anthropic", onPhone: true))
+        #expect(!AppModel.isDeviceModel(nil, onPhone: true))
+        #expect(!AppModel.isDeviceModel(router, onPhone: false), "a computer's agents aren't this phone's models")
+        #expect(Entitlements.plusOnly.contains(.deviceModels))
+        #expect(PaywallView.listed.contains(.deviceModels))
+        #expect(PlusFeature.deviceModels.title == "Any model on this \(ThisDevice.noun)")
+        #expect(PlusFeature.deviceModels.reason.contains("Apple Intelligence"))
+    }
+
+    @Test func freeIsShownThePaywallForAnyModelButApples() {
+        let (model, link) = phone(.free)
+        #expect(!model.allows(.deviceModels))
+        #expect(model.mayRun(PhoneAgents.onDevice, on: link) && !model.mayRun(router, on: link) && !model.mayRun(PhoneAgents.local, on: link))
+        let p1 = link.qualified("p-1"), p2 = link.qualified("p-2")
+        let held: [ClientMessage] = [
+            .newThread(projectId: link.qualified(""), agent: router, model: "x/chat", text: "hi", worktree: false, effort: nil, access: nil, plan: false, images: []),
+            .newThread(projectId: link.qualified(""), agent: PhoneAgents.local, model: nil, text: "hi", worktree: false, effort: nil, access: nil, plan: false, images: []),
+            .send(threadId: p2, text: "more", mode: nil, images: []),
+            .turnAction(threadId: p2, itemId: "i1", action: .retry),
+            .setPrefs(threadId: p1, agent: router, model: "x/chat", effort: nil, access: nil, plan: nil),
+            .setPrefs(threadId: p2, agent: nil, model: "y/chat", effort: nil, access: nil, plan: nil),
+        ]
+        for message in held {
+            model.paywall = nil
+            #expect(reply(model, message) == PlusFeature.deviceModels.reason, "\(message)")
+            #expect(model.paywall == PaywallAsk(feature: .deviceModels), "\(message)")
+        }
+        // Apple's model, and what runs nothing, go through.
+        let through: [ClientMessage] = [
+            .send(threadId: p1, text: "hi", mode: nil, images: []),
+            .newThread(projectId: link.qualified(""), agent: PhoneAgents.onDevice, model: nil, text: "hi", worktree: false, effort: nil, access: nil, plan: false, images: []),
+            .setPrefs(threadId: p2, agent: nil, model: nil, effort: "low", access: nil, plan: nil),
+            .turnAction(threadId: p2, itemId: "i1", action: .undo),
+            .interrupt(threadId: p2),
+        ]
+        for message in through {
+            model.paywall = nil
+            #expect(reply(model, message) != PlusFeature.deviceModels.reason, "\(message)")
+            #expect(model.paywall == nil, "\(message)")
+        }
+    }
+
+    @Test func freeChoosingAModelKeepsTheOneItHad() {
+        let (model, link) = phone(.free)
+        let p1 = link.qualified("p-1")
+        model.setPrefs(p1, agent: router, model: "x/chat")
+        #expect(model.thread(p1)?.agent.key == PhoneAgents.onDevice, "the row is put back")
+        #expect(model.paywall == PaywallAsk(feature: .deviceModels))
+        var failed: ErrorCode?
+        model.send("more", to: link.qualified("p-2"), mode: nil, failed: { failed = $0 })
+        #expect(failed == .notSent)
+    }
+
+    @Test func plusAndGrandfatheredRunAnyModel() {
+        for e in Self.plusKinds {
+            let (model, link) = phone(e)
+            #expect(model.allows(.deviceModels) && model.mayRun(router, on: link) && model.mayRun(PhoneAgents.local, on: link), "\(e)")
+            for message: ClientMessage in [
+                .newThread(projectId: link.qualified(""), agent: router, model: "x/chat", text: "hi", worktree: false, effort: nil, access: nil, plan: false, images: []),
+                .send(threadId: link.qualified("p-2"), text: "more", mode: nil, images: []),
+                .setPrefs(threadId: link.qualified("p-1"), agent: router, model: "x/chat", effort: nil, access: nil, plan: nil),
+            ] {
+                // It reaches the phone's host (which has no agents here, so it answers itself).
+                #expect(reply(model, message) != PlusFeature.deviceModels.reason, "\(e) \(message)")
+                #expect(model.paywall == nil, "\(e) \(message)")
+            }
+        }
+    }
+
+    @Test func aComputersAgentsAreNeverAskedAbout() {
+        let backend = RecordingBackend()
+        let mac = HostLink(paired: .demo, backend: backend)
+        mac.connection = .connected
+        let model = AppModel(plus: PlusStore(override: .free))
+        model.sharingDefaults = AppModel.neverAsked().sharingDefaults
+        model.sharingConsent = SharingConsent(version: SharingConsent.currentVersion, recipients: ["openrouter"], at: Date())
+        model.links = [mac]
+        model.threads = [summary(mac.qualified("t-1"), agent: router)]
+        #expect(model.mayRun(router, on: mac))
+        model.setPrefs(mac.qualified("t-1"), model: "x/chat")
+        model.send("hi", to: mac.qualified("t-1"), mode: nil)
+        #expect(backend.kinds == ["set_prefs", "send"])
+        #expect(model.paywall == nil)
+    }
+}
+
 /// The paywall's words: Apple's (the price after the free week, renews automatically, cancel in
 /// Settings), the yearly plan's month and saving, and no trial wording without a trial.
 struct PaywallWordsTests {
