@@ -296,6 +296,18 @@ pub fn keyed(
     )
 }
 
+/// `view` with an answer's images: a file on disk drawn, and one on the web, missing or that
+/// Trek can't draw a placeholder (`LocalImages`), never handed to GPUI's loader, which has no
+/// HTTP client. For markdown that isn't an answer (a release's notes).
+pub fn with_images(
+    view: gpui_kit::component::text::TextView,
+) -> gpui_kit::component::text::TextView {
+    view.plugin(LocalImages {
+        cwd: None,
+        within: None,
+    })
+}
+
 /// A note as it reads (its id keys the view's state): links and images relative to the notes
 /// folder, pictures fit to the preview and opened in the viewer (see `note_images`).
 pub fn note(
@@ -1249,6 +1261,13 @@ mod tests {
         assert_eq!(
             classify("notes.txt"),
             AnswerImage::Unshown(Unshown::Unreadable)
+        );
+        // TREK-DESKTOP-A (macOS): a pull request's screenshot an answer showed.
+        let shot = "https://raw.githubusercontent.com/dokyit/Trek/main/docs/assets/shot.png";
+        assert_eq!(classify(shot), AnswerImage::Unshown(Unshown::Web));
+        assert_eq!(
+            unshown_label(shot, Unshown::Web),
+            "raw.githubusercontent.com"
         );
         for web in ["https://example.com/a.png", "HTTP://example.com/a.png?x=1"] {
             assert_eq!(classify(web), AnswerImage::Unshown(Unshown::Web), "{web}");

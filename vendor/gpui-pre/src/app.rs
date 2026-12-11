@@ -193,6 +193,12 @@ impl Application {
         .without_http_client()
     }
 
+    /// Whether the app has an HTTP client (`App::has_http_client`), before it runs.
+    #[cfg(test)]
+    pub(crate) fn has_http_client(&self) -> bool {
+        self.0.borrow().has_http_client
+    }
+
     /// Marks the app as having no HTTP client (the default for a real platform until
     /// `with_http_client`): images at web addresses are then unavailable, not errors.
     fn without_http_client(self) -> Self {
