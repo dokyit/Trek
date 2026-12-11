@@ -2,7 +2,8 @@
 
 **Status: approved 2026-12-10.** The owner's answers are in "Decisions for the owner" at the end.
 Phase 0 is being built; nothing else is. Phases 2 to 4 have build-ready plans from hands-on runs of
-each official CLI ("Build plans for Phases 2 to 4"), which add decisions 8 to 10.
+each official CLI ("Build plans for Phases 2 to 4"); the owner answered the decisions they raised
+(8 to 10) the same day.
 
 **Revised 2026-12-10** against main at `dc262981`. Since the first draft, main gained the Browser's
 own password vault (Settings › Passwords & Passkeys, with imports from Apple Passwords, 1Password
@@ -669,7 +670,8 @@ account, a Doppler service token, an Infisical machine identity, and a Shop sign
    Elements (`js.stripe.com`), Shopify's checkout, Adyen and Braintree. The Browser's fill path
    fills the top frame only (`vault.rs`: "never into a frame"). `browser_fill_payment` needs a
    narrow exception: the top page must be at the approved merchant's origin, and the frame must be
-   on a short list of payment processors' origins. That list is decision 8 below.
+   on a short list of payment processors' origins. Decision 8 sets that list (Stripe, Shopify and
+   Adyen) and allows it for Link-backed payments only.
 5. **The Browser's fills are macOS only.** The parity ledger (`browser-passwords`) says Windows
    and Linux have neither the isolated script world nor the message channel. So
    `browser_fill_secret` and `browser_fill_payment` ship on macOS first; "Platforms" above is
@@ -818,7 +820,8 @@ Trek pins link-cli by version and SHA-256, as `trek_core::media_tools` pins ffmp
 - **The fill (macOS).** A `payments.js` in a content world of its own, injected into frames
   (`forMainFrameOnly: false`), which answers only in:
   - the top frame at the approved origin;
-  - a frame whose WebKit origin is on Trek's processor list, inside that top frame.
+  - a frame whose WebKit origin is on Trek's processor list (Stripe, Shopify, Adyen: decision 8),
+    inside that top frame, and only for a credential from an approved Link spend request.
 
   The values go in as call arguments (as `passwords.rs`'s `fill` does), then are zeroized. Then
   the page is marked filled: `browser_eval` and `browser_screenshot` ask every time, and
@@ -885,8 +888,10 @@ phrase); limits are set on the Mac only.
 
 #### Open risks
 
-- **Frames (change 4).** There is no fill into a processor's frame without the exception, and the
-  list of processors' origins is a judgment call (decision 8).
+- **Frames (change 4).** Decision 8 allows Stripe's, Shopify's and Adyen's frames, for a
+  Link-backed payment only. A checkout whose card fields sit in another processor's frame
+  (Braintree, say) can't be filled: the tool says so, and the user pays on the page themselves.
+  Each origin on the list is confirmed from a live checkout, with a test page, before it ships.
 - **Pay Token checks.** Check for `.AiAgentPaymentSteering` in Trek's own world, not in an agent's
   script: a page can fake the block in the top frame. Trek trusts it only inside a
   `js.stripe.com` frame.
@@ -1220,7 +1225,8 @@ None of these is applied for now. Once they exist:
   - `get_spend_request` without `include` is a pure read. With `include: "card"` it issues the
     card, which Trek requests once, never concurrently and never retried. In the CLI form that's
     `--output-file`, a 0600 file that refuses to overwrite.
-  - The card fill is Phase 2's `browser_fill_payment`, then `complete_spend_request` reports the
+  - The card fill is Phase 2's `browser_fill_payment`, into top-page card forms only (decision 8
+    keeps processors' frames for Link-backed payments), then `complete_spend_request` reports the
     outcome.
   - Turned off by Shop, the tools answer "This operation is currently unavailable and was not
     executed. Do not retry automatically."
@@ -1264,18 +1270,29 @@ Answered by the owner on 2026-12-10.
    prompt. Phase 0 builds the deny rule and the shared store's refusal of secret and provider-token
    prefixes.
 
-Open, from the research for Phases 2 to 4 (2026-12-10); not answered yet:
+Raised by the research for Phases 2 to 4, and answered by the owner on 2026-12-10:
 
-8. **Which payment processors' frames may Trek fill a card into?** The suggestion is a short
-   list of exact origins, kept in Trek's code and widened one origin at a time with a test page
-   for each:
-   - `https://js.stripe.com`;
-   - Shopify's card-field origin, read from a live checkout before it's listed;
-   - Adyen's and Braintree's hosted-field origins.
+8. **Card fills into processors' frames: Stripe, Shopify and Adyen only, and only for a
+   Link-backed payment.**
+   - `browser_fill_payment` may fill into a frame only when the top page is at the approved
+     merchant's origin and the frame's origin, as WebKit reports it, is one of three processors'
+     card-field origins:
+     - Stripe's (`https://js.stripe.com`);
+     - Shopify's checkout card fields;
+     - Adyen's hosted fields.
 
-   Without a list, virtual cards work only on checkouts whose card fields sit in the top page,
-   which most don't.
-9. **Shop step 1 needs no sign-in.** The proposal is that Shop's row has no sign-in at all until
-   step 2, so Trek never uses Shop's public client.
-10. **Link downloads 153 MB once.** The proposal is to download it when the user presses Connect,
-    with the size on the button, and to offer it only where the row shows (US or Canada).
+     The list is exact origins in Trek's code. Shopify's and Adyen's are each read from a live
+     checkout and given a test page before they're added.
+   - The credential must come from an approved Link spend request: a Link virtual card, or a Link
+     Pay Token (whose field is in a `js.stripe.com` frame). Nothing else is filled into a frame.
+     A Shop spend request's card (step 2) fills top-page card forms only.
+   - Any other processor's frame (Braintree, for one) is never filled. The tool says so, and the
+     user pays on the page themselves.
+9. **Shop's row has no sign-in until step 2.** Step 1 is anonymous: search, carts, checkouts and
+   the handoff to the merchant's page. Trek never uses the Shop CLI's public OAuth client. A
+   sign-in, with Trek's own registered client, comes only with step 2 (decision 5).
+10. **Link's binary downloads only on Connect, and only where the row shows.** Nothing is
+    fetched ahead of time. The pinned binary (153 MB on a Mac; npm under Trek's Node on an Intel
+    Mac) downloads when the user presses Connect, with its size on the button. That button exists
+    only where Link's row shows: the US or Canada, or where a Link session is already kept
+    (decision 6).
