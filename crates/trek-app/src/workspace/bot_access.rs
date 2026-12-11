@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 use trek_agents::Decision;
 use trek_core::bots::Platform;
-use trek_core::bots::access::{self, Access};
+use trek_core::bots::access::{self, Access, Conn};
 use trek_core::staff::{self, Class};
 
 /// How long a bot's card waits for the owner before the call is given up.
@@ -34,6 +34,12 @@ pub(super) const TOOL_TIMEOUT_SECS: u64 = 20 * 60;
 /// What the card says about why it asks every time.
 pub const EVERY_CALL_REASON: &str =
     "Bots ask you every time before they send, submit, delete, spend or share";
+
+/// Whether the card `request_id` sends something in the owner's name, so it's answered in Trek
+/// on the Mac or phone only, never from a bot's chat (docs/bot-staff-plan.md, D4).
+pub fn answered_on_mac_or_phone_only(request_id: &str) -> bool {
+    super::browser_use::mac_and_phone_only(request_id)
+}
 
 /// The bot a thread is working for.
 #[derive(Debug, Clone, PartialEq)]
@@ -49,7 +55,11 @@ pub enum BotRuling {
     /// It goes ahead, at the bot's level.
     Pass,
     /// It waits on the owner's card: title and detail.
-    Ask { title: String, detail: String },
+    Ask {
+        kind: staff::Outward,
+        title: String,
+        detail: String,
+    },
     /// No: why, for the agent.
     Refuse(String),
 }
@@ -70,10 +80,27 @@ pub fn card_detail(server: &str, tool: &str, arguments: &Value) -> String {
     )
 }
 
+/// A connection a bot can be given, as its settings show it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Offered {
+    /// Its server name.
+    pub name: String,
+    /// What the owner sees.
+    pub shown: String,
+    /// One of Trek's own tools.
+    pub trek: bool,
+    /// Its kind, a listed integration's id and name (`gmail`, "Gmail"): accounts of one kind are
+    /// shown together, and can be given all at once.
+    pub kind: Option<(&'static str, &'static str)>,
+    /// Who it's signed in as, where the sign-in said.
+    pub account: Option<String>,
+}
+
 /// Trek's ruling on `bot`'s call of `tool` on connection `server` (the owner's, by the name a
 /// session gives it).
-pub fn ruling(bot: &BotOfThread, server: &str, tool: &str, arguments: &Value) -> BotRuling {
-    if !bot.access.has(server) {
+pub fn ruling(bot: &BotOfThread, conn: Conn, tool: &str, arguments: &Value) -> BotRuling {
+    let server = conn.name;
+    if !bot.access.has(conn) {
         return BotRuling::Refuse(format!(
             "{} wasn't given {}. The owner can give it in the bot's settings › Access.",
             bot.name,
@@ -83,6 +110,7 @@ pub fn ruling(bot: &BotOfThread, server: &str, tool: &str, arguments: &Value) ->
     match staff::classify(server, tool, arguments) {
         Class::Read | Class::Change => BotRuling::Pass,
         Class::Ask(kind) => BotRuling::Ask {
+            kind,
             title: format!("{} wants to {}", bot.name, kind.doing()),
             detail: card_detail(server, tool, arguments),
         },
@@ -104,10 +132,30 @@ impl Workspace {
         })
     }
 
+    /// The kind of the owner's connection `name`, when it's a listed integration (each Gmail
+    /// account the owner adds is a connection of kind `gmail`): what a bot's grant of a kind
+    /// covers.
+    pub fn connection_kind(&self, name: &str) -> Option<&'static str> {
+        self.settings
+            .tools
+            .mcp_servers
+            .iter()
+            .find(|s| s.name == name)
+            .and_then(trek_core::mcp_catalog::of)
+            .map(|e| e.id)
+    }
+
+    /// Connection `name` as a bot's grants are checked against it.
+    pub fn conn<'a>(&self, name: &'a str) -> Conn<'a> {
+        Conn {
+            name,
+            kind: self.connection_kind(name),
+        }
+    }
+
     /// The connections a bot can be given here: Trek's own tools that are on, then the owner's
-    /// connections (Settings › Connections) that are on. Each: its name, what the owner sees,
-    /// and whether it's Trek's own.
-    pub fn bot_connections_offered(&self) -> Vec<(String, String, bool)> {
+    /// connections (Settings › Connections) that are on, each an account of its kind.
+    pub fn bot_connections_offered(&self) -> Vec<Offered> {
         let tools = &self.settings.tools;
         let on = |name: &str| match name {
             "trek-browser" => self.browser_tools(),
@@ -118,17 +166,29 @@ impl Workspace {
             n if n == trek_core::app_store_connect::SERVER => self.app_store_connect_tools(),
             _ => false,
         };
-        let mut out: Vec<(String, String, bool)> = access::TREK_TOOLS
+        let mut out: Vec<Offered> = access::TREK_TOOLS
             .iter()
             .filter(|(n, _)| on(n))
-            .map(|(n, shown)| (n.to_string(), shown.to_string(), true))
+            .map(|(n, shown)| Offered {
+                name: n.to_string(),
+                shown: shown.to_string(),
+                trek: true,
+                kind: None,
+                account: None,
+            })
             .collect();
         out.extend(
             tools
                 .mcp_servers
                 .iter()
                 .filter(|s| s.enabled && !super::mcp::is_reserved_server(&s.name))
-                .map(|s| (s.name.clone(), s.name.clone(), false)),
+                .map(|s| Offered {
+                    name: s.name.clone(),
+                    shown: s.name.clone(),
+                    trek: false,
+                    kind: trek_core::mcp_catalog::of(s).map(|e| (e.id, e.name)),
+                    account: Some(s.signed_in_as.clone()).filter(|a| !a.is_empty()),
+                }),
         );
         out
     }
@@ -139,7 +199,7 @@ impl Workspace {
         let then: Vec<String> = self
             .bot_connections_offered()
             .into_iter()
-            .map(|(n, _, _)| n)
+            .map(|o| o.name)
             .collect();
         let level = self.draft_prefs.hand_holding;
         let mut moved = vec![];
@@ -198,7 +258,7 @@ impl Workspace {
     /// Store Connect…), if it wasn't given it. `None` for any other thread.
     pub(super) fn bot_tool_refusal(&self, thread: &str, server: &str) -> Option<String> {
         let bot = self.thread_bot(thread)?;
-        (!bot.access.has(server)).then(|| {
+        (!bot.access.has(self.conn(server))).then(|| {
             format!(
                 "{} wasn't given {}. The owner can give it in the bot's settings › Access.",
                 bot.name,
@@ -247,11 +307,17 @@ impl Workspace {
     fn bot_ask(
         &mut self,
         thread: &str,
+        kind: staff::Outward,
         title: String,
         detail: String,
         cx: &mut Context<Self>,
     ) -> (String, async_channel::Receiver<Decision>) {
-        self.browser_ask_as(super::browser_use::BOT_PREFIX, thread, title, detail, cx)
+        // Sending in the owner's name is answered on the Mac or the phone only (D4).
+        let prefix = match kind {
+            staff::Outward::Send => super::browser_use::BOT_SEND_PREFIX,
+            _ => super::browser_use::BOT_PREFIX,
+        };
+        self.browser_ask_as(prefix, thread, title, detail, cx)
     }
 
     /// Rule on `bot`'s call, raising the card where it asks, then `go` with the outcome: `Ok`
@@ -266,7 +332,7 @@ impl Workspace {
         cx: &mut Context<Self>,
         go: impl FnOnce(Result<(), String>) + 'static,
     ) {
-        let (title, detail) = match ruling(bot, server, tool, arguments) {
+        let (kind, title, detail) = match ruling(bot, self.conn(server), tool, arguments) {
             BotRuling::Pass => return go(Ok(())),
             BotRuling::Refuse(why) => {
                 tracing::info!("bot {}: refused {server} {tool}", bot.id);
@@ -278,12 +344,16 @@ impl Workspace {
                 cx.notify();
                 return go(Err(why));
             }
-            BotRuling::Ask { title, detail } => (title, detail),
+            BotRuling::Ask {
+                kind,
+                title,
+                detail,
+            } => (kind, title, detail),
         };
         if self.thread(thread).is_none() {
             return go(Err("This thread isn't in Trek any more.".into()));
         }
-        let (request, rx) = self.bot_ask(thread, title.clone(), detail, cx);
+        let (request, rx) = self.bot_ask(thread, kind, title.clone(), detail, cx);
         let thread = thread.to_string();
         let (bot_id, tool) = (bot.id.clone(), tool.to_string());
         cx.spawn(async move |this, cx| {
@@ -347,12 +417,22 @@ mod tests {
 
     #[test]
     fn a_bot_uses_only_what_it_was_given() {
-        let r = ruling(&bot(&[]), "claude_ai_Gmail", "search_threads", &json!({}));
+        let r = ruling(
+            &bot(&[]),
+            Conn::named("claude_ai_Gmail"),
+            "search_threads",
+            &json!({}),
+        );
         assert!(
             matches!(&r, BotRuling::Refuse(why) if why.contains("wasn't given claude_ai_Gmail")),
             "{r:?}"
         );
-        let r = ruling(&bot(&["gmail"]), "gmail", "search_threads", &json!({}));
+        let r = ruling(
+            &bot(&["gmail"]),
+            Conn::named("gmail"),
+            "search_threads",
+            &json!({}),
+        );
         assert_eq!(r, BotRuling::Pass);
     }
 
@@ -360,11 +440,20 @@ mod tests {
     fn sending_asks_with_everything_it_would_send() {
         let args =
             json!({ "to": "recruiter@example.com", "subject": "Hello", "body": "The whole body" });
-        let BotRuling::Ask { title, detail } =
-            ruling(&bot(&["gmail"]), "gmail", "send_message", &args)
+        let BotRuling::Ask {
+            kind,
+            title,
+            detail,
+        } = ruling(
+            &bot(&["gmail"]),
+            Conn::named("gmail"),
+            "send_message",
+            &args,
+        )
         else {
             panic!("it should ask");
         };
+        assert_eq!(kind, staff::Outward::Send);
         assert_eq!(title, "Maple wants to send something another person gets");
         for part in [
             "gmail › send_message",
@@ -379,17 +468,33 @@ mod tests {
 
     #[test]
     fn what_trek_cant_read_and_school_work_are_refused() {
-        let r = ruling(&bot(&["cf"]), "cf", "execute", &json!({}));
+        let r = ruling(&bot(&["cf"]), Conn::named("cf"), "execute", &json!({}));
         assert!(
             matches!(&r, BotRuling::Refuse(w) if w.contains("can't tell what execute does")),
             "{r:?}"
         );
         let r = ruling(
             &bot(&["canvas_lms"]),
-            "canvas_lms",
+            Conn::named("canvas_lms"),
             "submit_assignment",
             &json!({}),
         );
         assert_eq!(r, BotRuling::Refuse(staff::SCHOOL.to_string()));
+    }
+
+    #[test]
+    fn a_grant_of_every_gmail_account_covers_one_added_later() {
+        let mut b = bot(&[]);
+        b.access.set_kind("gmail", true);
+        let later = Conn {
+            name: "gmail-3",
+            kind: Some("gmail"),
+        };
+        assert_eq!(
+            ruling(&b, later, "search_threads", &json!({})),
+            BotRuling::Pass
+        );
+        let r = ruling(&b, Conn::named("notes"), "search_threads", &json!({}));
+        assert!(matches!(r, BotRuling::Refuse(_)), "{r:?}");
     }
 }

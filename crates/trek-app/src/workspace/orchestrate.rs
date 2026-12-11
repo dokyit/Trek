@@ -193,7 +193,10 @@ impl Workspace {
         let bot = thread.and_then(|t| self.thread_bot(t)).map(|b| b.access);
         let mut servers = self.own_mcp_servers();
         if let Some(a) = &bot {
-            servers.retain(|s| trek_core::bots::access::is_trek_tool(&s.name) && a.has(&s.name));
+            servers.retain(|s| {
+                trek_core::bots::access::is_trek_tool(&s.name)
+                    && a.has(trek_core::bots::access::Conn::named(&s.name))
+            });
         }
         let own = servers.len();
         // The mock talks to Trek itself; a real agent needs the server binary.
@@ -208,7 +211,7 @@ impl Workspace {
         let mut theirs = self.session_user_servers(trek_mcp.as_deref());
         // A bot's are only those it was given, each with Trek in front of it to read its calls.
         if let Some(a) = &bot {
-            theirs.retain(|s| trek_mcp.is_some() && a.has(&s.name));
+            theirs.retain(|s| trek_mcp.is_some() && a.has(self.conn(&s.name)));
         }
         // The remote ones that go through Trek (signed in from it, or with tools off; all of a
         // bot's): each is swapped for `trek-mcp remote` below, once the session has a channel.
@@ -246,7 +249,10 @@ impl Workspace {
             && transcript
             && bot.is_none()
             && !google::personal(agent, cwd.as_deref());
-        let given = |server: &str| bot.as_ref().is_none_or(|a| a.has(server));
+        let given = |server: &str| {
+            bot.as_ref()
+                .is_none_or(|a| a.has(trek_core::bots::access::Conn::named(server)))
+        };
         let browser =
             self.browser_tools() && (mock || bin.is_some()) && given(trek_ipc::browser::SERVER);
         let phone = self.phone_tools() && bin.is_some() && given(trek_ipc::phone::SERVER);

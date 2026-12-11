@@ -511,6 +511,14 @@ pub mod words {
         format!("{bot} needs your OK in Trek: {what}")
     }
 
+    /// A card for sending in the owner's name: answered on the Mac or the phone only, never from
+    /// a chat's buttons (docs/bot-staff-plan.md, decision D4).
+    pub fn send_waits_on_mac_or_phone(bot: &str, what: &str) -> String {
+        format!(
+            "{bot} needs your OK to send something in your name: {what}. Answer it in Trek on your Mac or phone; sending can't be approved from this chat."
+        )
+    }
+
     /// A key is asked for: never over chat.
     pub fn secret(bot: &str, name: &str) -> String {
         format!(

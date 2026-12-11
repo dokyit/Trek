@@ -6,8 +6,9 @@
 //! account). Now:
 //!
 //! - its level is its own, `Ask` unless the owner picks another, and never Full access;
-//! - it gets only the connections in its list: Trek's own tools by name, and the owner's
-//!   connections from Settings › Connections, each through Trek, which reads every call
+//! - it gets only what it's given ([`Grant`]): Trek's own tools by name, and the owner's
+//!   connections from Settings › Connections, one account at a time or every account of a kind
+//!   (several Gmail accounts, say: decision D5), each through Trek, which reads every call
 //!   (`crate::staff::classify`): sending, submitting, deleting, spending and sharing wait on the
 //!   owner's card every time, and a tool Trek can't read is blocked;
 //! - the agent's own servers (Claude Code's claude.ai connectors and its config, Codex's) are
@@ -54,15 +55,56 @@ pub fn is_trek_tool(name: &str) -> bool {
     TREK_TOOLS.iter().any(|(n, _)| *n == name)
 }
 
+/// One thing a bot is given. Written as a plain name for one connection, so a list from before
+/// kinds and accounts reads as it was.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Grant {
+    /// One connection, by its server name: one of Trek's tools ([`TREK_TOOLS`]) or one of the
+    /// owner's connections. The owner's accounts are a connection each (every Gmail account
+    /// added is its own sign-in, `gmail`, `gmail-2`…), so this is one account.
+    Connection(String),
+    /// Every connection of one kind, a listed integration's id (`gmail`, `outlook`;
+    /// `crate::mcp_catalog::Entry::id`), the ones the owner adds later included.
+    Kind { kind: String },
+    /// Some accounts inside one connection that holds several (the calendars of Trek's Apple
+    /// bridge, docs/bot-staff-plan.md Phase 3). It gives nothing until that connection holds a
+    /// bot to them ([`Access::accounts_in`]): never the whole connection.
+    Accounts {
+        connection: String,
+        accounts: Vec<String>,
+    },
+}
+
+/// A connection as a grant is checked against: its server name, and its kind when it's a
+/// listed integration (`crate::mcp_catalog::of`).
+#[derive(Debug, Clone, Copy)]
+pub struct Conn<'a> {
+    pub name: &'a str,
+    pub kind: Option<&'a str>,
+}
+
+impl<'a> Conn<'a> {
+    /// A connection with no kind: one of Trek's tools, or one the owner added by hand.
+    pub fn named(name: &'a str) -> Self {
+        Conn { name, kind: None }
+    }
+}
+
+/// Whether names `a` and `b` are one server's, however an agent spells it.
+fn same_server(a: &str, b: &str) -> bool {
+    a == b || crate::staff::tool_spelling(a) == crate::staff::tool_spelling(b)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Access {
     /// How much it asks: one of [`LEVELS`].
     #[serde(default = "supervised")]
     pub level: HandHolding,
-    /// The connections it may use, by server name: Trek's own ([`TREK_TOOLS`]) and the owner's
-    /// (Settings › Connections). Anything else isn't in its sessions.
+    /// What it may use: Trek's own tools ([`TREK_TOOLS`]) and the owner's connections (Settings ›
+    /// Connections), by account or by kind. Anything else isn't in its sessions.
     #[serde(default)]
-    pub connections: Vec<String>,
+    pub connections: Vec<Grant>,
     /// Permission rules for its threads alone, tried before the owner's.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rules: Vec<PermissionRule>,
@@ -114,20 +156,61 @@ impl Access {
         }
     }
 
-    /// Whether it may use connection `name` (Trek's tool server or the owner's connection), as
-    /// a session or a tool name spells it.
-    pub fn has(&self, name: &str) -> bool {
-        let spelled = crate::staff::tool_spelling(name);
-        self.connections
-            .iter()
-            .any(|c| c == name || crate::staff::tool_spelling(c) == spelled)
+    /// Whether it may use connection `c` whole: given by name (as a session or a tool name
+    /// spells it) or by its kind.
+    pub fn has(&self, c: Conn) -> bool {
+        self.connections.iter().any(|g| match g {
+            Grant::Connection(name) => same_server(name, c.name),
+            Grant::Kind { kind } => c.kind.is_some_and(|k| k.eq_ignore_ascii_case(kind)),
+            Grant::Accounts { .. } => false,
+        })
     }
 
-    /// Give or take connection `name`.
+    /// The accounts it may use inside connection `name`, a connection that holds several:
+    /// none given, `None`; the whole connection, every account; else those named.
+    pub fn accounts_in(&self, c: Conn) -> Option<Vec<String>> {
+        if self.has(c) {
+            return Some(vec![]);
+        }
+        let named: Vec<String> = self
+            .connections
+            .iter()
+            .filter_map(|g| match g {
+                Grant::Accounts {
+                    connection,
+                    accounts,
+                } if same_server(connection, c.name) => Some(accounts.clone()),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        (!named.is_empty()).then_some(named)
+    }
+
+    /// Whether it's given every connection of kind `kind`.
+    pub fn has_kind(&self, kind: &str) -> bool {
+        self.connections
+            .iter()
+            .any(|g| matches!(g, Grant::Kind { kind: k } if k.eq_ignore_ascii_case(kind)))
+    }
+
+    /// Give or take connection `name` (one account, or one of Trek's tools).
     pub fn set(&mut self, name: &str, on: bool) {
-        self.connections.retain(|c| c != name);
+        self.connections
+            .retain(|g| !matches!(g, Grant::Connection(n) if n == name));
         if on {
-            self.connections.push(name.to_string());
+            self.connections.push(Grant::Connection(name.to_string()));
+        }
+    }
+
+    /// Give or take every connection of kind `kind`, the ones added later included.
+    pub fn set_kind(&mut self, kind: &str, on: bool) {
+        self.connections
+            .retain(|g| !matches!(g, Grant::Kind { kind: k } if k == kind));
+        if on {
+            self.connections.push(Grant::Kind {
+                kind: kind.to_string(),
+            });
         }
     }
 
@@ -157,7 +240,7 @@ impl Access {
         let gone: Vec<String> = before
             .connections
             .iter()
-            .filter(|c| !self.has(c))
+            .filter(|c| !self.has(Conn::named(c)))
             .map(|c| shown_name(c))
             .collect();
         if !gone.is_empty() {
@@ -195,10 +278,81 @@ mod tests {
     fn grants_match_however_the_agent_spells_the_server() {
         let mut a = Access::safe();
         a.set("My Linear", true);
-        assert!(a.has("My Linear") && a.has("My_Linear"));
-        assert!(!a.has("github"));
+        assert!(a.has(Conn::named("My Linear")) && a.has(Conn::named("My_Linear")));
+        assert!(!a.has(Conn::named("github")));
         a.set("My Linear", false);
-        assert!(!a.has("My Linear"));
+        assert!(!a.has(Conn::named("My Linear")));
+    }
+
+    #[test]
+    fn several_accounts_of_a_kind_are_given_one_by_one_or_all_at_once() {
+        let work = Conn {
+            name: "gmail",
+            kind: Some("gmail"),
+        };
+        let home = Conn {
+            name: "gmail-2",
+            kind: Some("gmail"),
+        };
+        let mut a = Access::safe();
+        a.set("gmail", true);
+        assert!(a.has(work) && !a.has(home));
+        // Every account of the kind: the one added later too, and no other kind.
+        a.set_kind("gmail", true);
+        assert!(a.has(work) && a.has(home) && a.has_kind("gmail"));
+        let later = Conn {
+            name: "gmail-3",
+            kind: Some("gmail"),
+        };
+        assert!(a.has(later));
+        let outlook = Conn {
+            name: "outlook",
+            kind: Some("outlook"),
+        };
+        assert!(!a.has(outlook));
+        a.set_kind("gmail", false);
+        assert!(a.has(work) && !a.has(home));
+    }
+
+    #[test]
+    fn accounts_inside_a_connection_never_give_all_of_it() {
+        let apple = Conn::named("trek-apple");
+        let mut a = Access::safe();
+        assert_eq!(a.accounts_in(apple), None);
+        a.connections.push(Grant::Accounts {
+            connection: "trek-apple".into(),
+            accounts: vec!["iCloud".into()],
+        });
+        assert!(!a.has(apple));
+        assert_eq!(a.accounts_in(apple), Some(vec!["iCloud".to_string()]));
+        a.set("trek-apple", true);
+        assert_eq!(a.accounts_in(apple), Some(vec![]));
+    }
+
+    #[test]
+    fn a_list_from_before_kinds_reads_as_it_was() {
+        let old: Access =
+            serde_json::from_str(r#"{"level":"auto","connections":["trek-browser","mail"]}"#)
+                .unwrap();
+        assert_eq!(
+            old.connections,
+            [
+                Grant::Connection("trek-browser".into()),
+                Grant::Connection("mail".into())
+            ]
+        );
+        let mut a = old.clone();
+        a.set_kind("gmail", true);
+        a.connections.push(Grant::Accounts {
+            connection: "trek-apple".into(),
+            accounts: vec!["iCloud".into()],
+        });
+        let text = serde_json::to_string(&a).unwrap();
+        assert!(
+            text.contains(r#""mail""#) && text.contains(r#"{"kind":"gmail"}"#),
+            "{text}"
+        );
+        assert_eq!(serde_json::from_str::<Access>(&text).unwrap(), a);
     }
 
     #[test]

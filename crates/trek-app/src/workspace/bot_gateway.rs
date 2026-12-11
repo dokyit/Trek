@@ -1440,6 +1440,16 @@ impl Workspace {
                 self.gateway_say(&bot.id, chat, Say::plain(words::secret(&name, key)), cx);
                 continue;
             }
+            // Sending in the owner's name is answered on the Mac or the phone only (D4).
+            if super::browser_use::mac_and_phone_only(&p.request_id) {
+                self.gateway_say(
+                    &bot.id,
+                    chat,
+                    Say::plain(words::send_waits_on_mac_or_phone(&name, &title)),
+                    cx,
+                );
+                continue;
+            }
             if !approve {
                 self.gateway_say(
                     &bot.id,

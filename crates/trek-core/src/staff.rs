@@ -5,7 +5,9 @@
 //! - **Ask**: sending what another person gets, submitting, deleting, spending and changing who
 //!   can see or do things wait on the owner's card every time, at every level, never "for the
 //!   session" (`Outward`).
-//! - **Refuse**: handing in school work, whoever asks (section 5).
+//! - **Refuse**, whoever asks: handing in school work (section 5, decision D12), submitting a job
+//!   application (D7: a bot prepares it, the owner submits it) and any change on LinkedIn (D6:
+//!   bots draft, the owner posts).
 //! - **Unknown**: a name Trek can't read is blocked until it's classified. It fails closed: a
 //!   wrong guess costs a question or a refusal the owner can see, never a message sent.
 //!
@@ -91,6 +93,38 @@ impl Class {
 
 /// Why school work is never handed in by a bot.
 pub const SCHOOL: &str = "Bots never hand in school work: assignments, quizzes, exams and graded posts are the owner's to submit.";
+
+/// Why a bot never submits a job application (decision D7).
+pub const JOBS: &str =
+    "Bots never submit a job application: a bot prepares it, and the owner submits it.";
+
+/// Why a bot changes nothing on LinkedIn (decision D6).
+pub const LINKEDIN: &str = "Bots don't change anything on LinkedIn: they draft, and the owner posts, edits and messages there.";
+
+/// Job boards and hiring systems, where handing something in is applying.
+const JOB_BOARDS: &[&str] = &[
+    "ziprecruiter",
+    "indeed",
+    "linkedin",
+    "glassdoor",
+    "greenhouse",
+    "lever",
+    "workday",
+    "wellfound",
+    "monster",
+    "dice",
+    "handshake",
+];
+
+/// Words that name an application for a job.
+const JOB_WORDS: &[&str] = &[
+    "job",
+    "jobs",
+    "application",
+    "applications",
+    "position",
+    "candidacy",
+];
 
 /// What Trek says when it can't tell what a tool does.
 pub fn unknown_words(tool: &str) -> String {
@@ -518,9 +552,29 @@ fn names_recipients(input: &Value) -> bool {
 pub fn classify(server: &str, tool: &str, input: &Value) -> Class {
     let w = words(tool);
     let server_words = words(server);
+    let class = classify_words(&w, &server_words, input);
+    // LinkedIn is the owner's own voice: reading is all a bot does there.
+    if any(&server_words, &["linkedin"]) || any(&w, &["linkedin"]) {
+        return match class {
+            Class::Read => Class::Read,
+            Class::Refuse(why) => Class::Refuse(why),
+            _ => Class::Refuse(LINKEDIN),
+        };
+    }
+    // Handing in an application: on a job board, or by name anywhere.
+    if class == Class::Ask(Outward::Submit)
+        && (any(&server_words, JOB_BOARDS) || any(&w, JOB_WORDS))
+    {
+        return Class::Refuse(JOBS);
+    }
+    class
+}
+
+fn classify_words(w: &[String], server_words: &[String], input: &Value) -> Class {
+    let w = w.to_vec();
     // Handing in school work: never, on a school's system or by name anywhere. Reading what's
     // due is the point, so a name that reads first is a read.
-    if hands_in_school_work(&w, &server_words) {
+    if hands_in_school_work(&w, server_words) {
         return Class::Refuse(SCHOOL);
     }
     // The first word that's a verb decides; nouns can make a change one that asks.
@@ -670,11 +724,6 @@ mod tests {
                 "respond_to_event",
                 Class::Ask(Send),
             ),
-            (
-                "claude_ai_ZipRecruiter",
-                "submit_application",
-                Class::Ask(Submit),
-            ),
             ("claude_ai_ZipRecruiter", "update_profile", Class::Ask(Send)),
             ("claude_ai_ZipRecruiter", "upload_resume", Class::Ask(Send)),
             ("claude_ai_Google_Drive", "share_file", Class::Ask(Share)),
@@ -780,6 +829,42 @@ mod tests {
         // Canva isn't Canvas.
         assert_eq!(c("claude_ai_Canva", "create-design"), Class::Change);
         assert!(!c("canvas_lms", "submit_assignment").offered());
+    }
+
+    #[test]
+    fn job_applications_are_prepared_never_submitted() {
+        let refused = Class::Refuse(JOBS);
+        assert_eq!(c("claude_ai_ZipRecruiter", "submit_application"), refused);
+        assert_eq!(c("indeed", "apply_to_job"), refused);
+        assert_eq!(c("anything", "submit_job_application"), refused);
+        assert_eq!(c("claude_ai_Greenhouse", "submit_application"), refused);
+        // Preparing one, and the profile and resume behind the card, as before.
+        assert_eq!(
+            c("claude_ai_ZipRecruiter", "create_application"),
+            Class::Change
+        );
+        assert_eq!(
+            c("claude_ai_ZipRecruiter", "update_profile"),
+            Class::Ask(Outward::Send)
+        );
+        // Handing in something else stays a question.
+        assert_eq!(
+            c("github", "merge_pull_request"),
+            Class::Ask(Outward::Submit)
+        );
+        assert!(!c("claude_ai_ZipRecruiter", "submit_application").offered());
+    }
+
+    #[test]
+    fn linkedin_is_read_only_for_bots() {
+        let refused = Class::Refuse(LINKEDIN);
+        assert_eq!(c("linkedin", "create_post"), refused);
+        assert_eq!(c("linkedin", "send_message"), refused);
+        assert_eq!(c("linkedin", "update_profile"), refused);
+        assert_eq!(c("linkedin", "frobnicate"), refused);
+        assert_eq!(c("linkedin", "apply_to_job"), refused);
+        assert_eq!(c("linkedin", "get_profile"), Class::Read);
+        assert_eq!(c("linkedin", "search_jobs"), Class::Read);
     }
 
     #[test]

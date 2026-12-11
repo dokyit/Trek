@@ -275,7 +275,7 @@ impl Workspace {
             ));
         };
         if let Some(b) = &bot
-            && !b.access.has(name)
+            && !b.access.has(self.conn(name))
         {
             return fail(format!(
                 "{} wasn't given {name}. The owner can give it in the bot's settings › Access.",

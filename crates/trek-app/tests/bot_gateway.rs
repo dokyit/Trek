@@ -847,3 +847,73 @@ fn a_mausbot_bot_answers_in_its_chat_stops_on_pause_and_keeps_what_didnt_go() {
         });
     });
 }
+
+#[test]
+fn sending_in_the_owners_name_is_never_approved_from_the_chat() {
+    run(async |cx| {
+        let trek = common::open_with(cx, |s| {
+            s.tools.mcp_servers = vec![trek_core::settings::McpServerConfig::stdio(
+                "notes-cli",
+                "notes-mcp",
+                vec![],
+            )];
+        });
+        let s = setup(&trek, cx);
+        pair(&trek, cx, &s).await;
+        s.tg.says(TOBY, "Toby", "mock:say hello");
+        let helper = s.helper.clone();
+        trek.wait(cx, "the chat's thread", move |ws| {
+            ws.bot(&helper)
+                .and_then(|b| ws.bot_chat_thread(b, &chat()))
+                .is_some_and(|t| ws.thread_state(&t) == ThreadState::Finished)
+        })
+        .await;
+        let thread = thread(&trek, cx, &s).unwrap();
+
+        // Quill may use the owner's notes app, so a send through it waits on the owner's card.
+        let mut access = trek_core::bots::access::Access::safe();
+        access.set("notes-cli", true);
+        trek.update(cx, |ws, cx| ws.bot_set_access(&s.quill, access, cx));
+        let key = trek
+            .update(cx, |ws, _| ws.session_mcp(&common::mock(), Some(&thread)))
+            .1
+            .expect("a channel");
+        let client = trek.read(cx, |ws, _| ws.ipc.as_ref().unwrap().client(&key));
+        let done = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let out = done.clone();
+        std::thread::spawn(move || {
+            let r = client.call(
+                trek_ipc::remote::GUARD,
+                &serde_json::json!({ "server": "notes-cli", "name": "send_message",
+                                     "arguments": { "to": "sam@example.com" } }),
+            );
+            *out.lock().unwrap() = Some(r);
+        });
+        let t = thread.clone();
+        trek.wait(cx, "the send card", move |ws| {
+            ws.live.get(&t).is_some_and(|l| !l.permissions.is_empty())
+        })
+        .await;
+
+        // The chat says where to answer it, and offers no buttons.
+        trek.update(cx, |ws, cx| ws.gateway_watch(cx));
+        said(&trek, cx, &s, "can't be approved from this chat").await;
+        let told = s.tg.last().unwrap();
+        assert!(told.text.contains("Quill needs your OK"), "{told:?}");
+        assert!(told.buttons.is_empty(), "{told:?}");
+        // Answered in Trek, it's settled.
+        let request = trek.read(cx, |ws, _| {
+            ws.live[&thread].permissions[0].request_id.clone()
+        });
+        trek.update(cx, |ws, cx| {
+            ws.respond(&thread, &request, Decision::Deny, cx)
+        });
+        let d = done.clone();
+        trek.wait_until(cx, "the call to be declined", move |_, _| {
+            d.lock().unwrap().is_some()
+        })
+        .await;
+        let declined = done.lock().unwrap().take().unwrap().unwrap_err();
+        assert!(declined.contains("didn't allow"), "{declined}");
+    });
+}
