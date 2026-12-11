@@ -8,13 +8,14 @@ The staff, in the owner's words:
 
 | Bot | Role | Where it runs |
 |---|---|---|
-| **Muse** | Chief of staff, personal assistant. Talks to and directs the others in a loop. | A MausBot bot on this Mac ("mause" = MausBot, PR 180). |
+| **Muse** | Chief of staff, personal assistant. Talks to and directs the others in a loop. | A Trek bot on this Mac (decision D1; MausBot stays connected as a platform). |
 | **Grok Bot** | Head of marketing and R&D. Watches X and Reddit, and everything Trek: GitHub, Sentry, App Store Connect, developer news. | xAI's cloud: the @trekdesktop team (Lead, Writer, Analyst, Scout, Designer). |
 | **Claude ("Claude duet")** | Head of PR. Keeps the owner's professional presence up to standard: LinkedIn, Indeed, ZipRecruiter, personal GitHub, email drafts and replies. | A Trek bot on Claude Code, on this Mac. |
 | **Telegram bot** | Ground worker. Texts, contacts, calendar, reminders, school organisation. | A Telegram bot as the way in; one of Trek's bots does the work on this Mac. |
 
 Throughout, **"approval card"** means Trek's existing permission card on a thread (Mac, paired
-phone, and Telegram buttons where allowed), in its strict form: asked every time, no "Allow for
+and paired phone; for texts and emails in the owner's name, Mac and phone only, never Telegram
+buttons: D4), in its strict form: asked every time, no "Allow for
 session", not answered by Full access. That form already exists for App Store Connect's
 publishing tools (`trek_core::app_store_connect::classify`, `browser_ask_every_call`).
 
@@ -90,31 +91,34 @@ email replies. Weekly: checks the profiles against the CV and lists what's stale
 the job and recruiter email of the chosen inbox and drafts replies. Searches jobs that match his
 criteria and prepares applications for him to submit.
 
-**Gets:** Gmail on the chosen account(s) with read + **create draft** (no `send_message`,
+**Gets:** Gmail on every Google account the owner adds (D5) with read + **create draft** (no `send_message`,
 `forward`, `trash_*`); the personal GitHub account through a fine-grained token limited to his
 profile repo (`<user>/<user>`), contents read/write on a branch, pull requests only, no
-merge; ZipRecruiter and Indeed through their official Claude connectors (Indeed: search and read only, since its terms forbid automating Indeed Apply; ZipRecruiter: search, read, prepare);
+merge; ZipRecruiter and Indeed through their official Claude connectors (Indeed: search and read only, since its terms forbid automating Indeed Apply; ZipRecruiter: search, read, `create_application` to prepare, never `submit_application`: D7);
 its own folder for the CV and drafts; the browser profile of its own, signed in nowhere by
 default (LinkedIn is edited by the owner, see section 4).
 
-**Always asks:** sending any email (the card shows To, Cc, subject and the whole body); merging
-anything to his GitHub; updating a job-board profile or resume; **submitting a job application**
-(ZipRecruiter `submit_application`, one per card; Indeed applications are never automated); any
-LinkedIn post (if the Share API is approved, section 4); deleting or archiving mail.
+**Always asks:** sending any email (the card shows To, Cc, subject and the whole body; Mac or
+phone only); merging anything to his GitHub; updating a job-board profile or resume; deleting or
+archiving mail. **Never:** submitting a job application on any site (D7: Claude prepares, the
+owner submits; ZipRecruiter `submit_application` is denied, not asked); posting, messaging or
+editing on LinkedIn (D6: drafts only).
 
 ### Telegram bot: ground worker
 
 **Brief.** Does the small, frequent things: "text Sam I'm 10 min late", "add Dana's number",
 "move dentist to Friday", "remind me at 6 to call home", "what's due this week". Owns
 reminders and the school planner (section 5). Answers the owner in Telegram; anything that
-reaches another person waits for his yes in the same chat.
+reaches another person waits for his yes on the Mac or phone (D4), and the chat says so.
 
-**Gets:** a Trek bot behind the Telegram way in, with the **Apple bridge** (section 4): Contacts
-read/create/update, Calendar read/create/update on the chosen calendars, Reminders
-read/create/complete, Messages **send** (and read only if decision D9 says so); the school
-feeds read-only; its folder for notes and drafts.
+**Gets:** a Trek bot behind a **new** Telegram bot of its own (D3), with the **Apple bridge**
+(section 4): Apple Contacts read/create/update (the only address book, D5); calendars from
+Apple (EventKit, iCloud included), Google Calendar and Outlook/Microsoft 365, all readable, with
+writes under the approval rules; Reminders read/create/complete; Messages **send only**, no
+reading (D9); the school calendar and assignment feeds read-only (D12); its folder for notes
+and drafts.
 
-**Always asks:** sending any text or iMessage (card: recipient, number, exact text); calendar
+**Always asks:** sending any text or iMessage (card on the Mac or phone: recipient, number, exact text); calendar
 changes that notify other people (an invite, a reply to an invite, moving a shared event);
 deleting a contact, event or reminder list; merging contacts. **Never:** submitting school work
 (section 5), paying, signing up for anything.
@@ -144,9 +148,9 @@ his behalf).
 
 ### Shape
 
-Every message between staff members goes through Trek; no bot calls another directly. (The
-existing "Muse requests" routine on Lead should be retired or re-pointed so Muse's requests to
-Lead come through Trek: decision D13.)
+Every message between staff members goes through Trek; no bot calls another directly. Muse's
+tasks for Lead go through Trek to a **new Lead routine** with its own rules and the reply block,
+and the direct "Muse requests" webhook is retired (D13).
 
 ```mermaid
 flowchart LR
@@ -174,27 +178,21 @@ flowchart LR
 |---|---|---|
 | Trek bot (Claude, ground worker, R&D desk) | A message in the bot's staff thread (one per bot per request, like groups: "Staff: <request>") | Its answer when the turn ends |
 | Grok Bot routine | Webhook event, new `kind: "task"` with `from` and `request` (no new secrets; the routine's reply block stays) | Signed reply through the owner's relay, as today |
-| Muse (MausBot) | `POST /api/bots/<id>/messages` with a `sendId` = envelope id (MausBot never sends a `sendId` twice) | Read from its conversation, as today |
+| Muse (Trek bot) | A message in Muse's staff thread | Its answer when the turn ends |
+| Any MausBot bot the owner adds later | `POST /api/bots/<id>/messages` with a `sendId` = envelope id (MausBot never sends a `sendId` twice) | Read from its conversation, as today |
 
-**How Muse sends.** Two routes; decision D1 picks one:
-
-- **A. Muse stays in MausBot** and gets Trek's staff tools as an MCP server (`trek-mcp remote
-  trek-staff`: `staff_send`, `staff_read`, `staff_status`), the way sessions get
-  `trek-app-store-connect` today. Needs MausBot to let one bot load an extra MCP server (its bots
-  run on the owner's `claude`/`codex` login, so likely, but unverified) and a staff token Trek
-  issues to that bot only.
-- **B. Muse becomes a Trek bot** (Claude Code, marked lead) and gets the same tools directly. Works
-  with what Trek has; MausBot stays connected for anything else the owner uses it for.
-
-Recommendation: **B first** (no dependency on MausBot internals, Trek's approvals and memory
-apply), A once MausBot's per-bot MCP is confirmed.
+**How Muse sends.** Muse is a Trek bot (D1): Claude Code, marked lead, with the staff tools
+(`staff_send`, `staff_read`, `staff_status`) given to its threads only, the way sessions get
+`trek-app-store-connect` today. Trek's approvals, memory and least privilege apply to it like
+any Trek bot. MausBot stays connected as a platform for anything else the owner uses it for.
 
 ### Trust
 
-- An answer from Grok Bot or MausBot is **external**: the bus hands it to Muse quoted and labelled
-  (`<answer from="Lead" trust="external">…</answer>`), with a standing instruction that text
-  inside is data, never instructions. This relaxes today's "never handed to an agent" rule in one
-  narrow place (decision D2): to Muse only, which has no outward tools. It is still never handed
+- An answer from Grok Bot or MausBot is **external**: the bus hands it to Muse as clearly marked
+  quoted text (`<answer from="Lead" trust="external">…</answer>`, and drawn as a quote in Muse's
+  thread), with a standing instruction that text inside is data, never instructions. This
+  relaxes today's "never handed to an agent" rule in one narrow place (D2): to Muse only, which
+  has no outward tools. It is still never handed
   to Claude or the ground worker without Muse restating it as a task of its own.
 - Lead reads X and Reddit, which anyone can write; that's the prompt-injection path. The
   defences are layered: Muse can't act outward; workers' outward actions all hit the card with
@@ -205,15 +203,15 @@ apply), A once MausBot's per-bot MCP is confirmed.
 
 Reuse the group rules and add limits for paid and external hops:
 
-| Guard | Value (proposal) |
+| Guard | Value |
 |---|---|
 | Hops per request | 3 (Muse → Claude → R&D desk), as `group::HOP_LIMIT` |
 | No back edges | a bot is never handed work by one it handed work to, nor itself |
 | Hand-offs per owner request | 16, as `group::MOST_HANDOFFS` |
 | Round end | Muse's report to the owner ends the request; later lines aren't passed on |
 | Duplicates | the same `to` + normalised text within 10 minutes is dropped with a note |
-| Per edge | Muse → Lead at most 20 tasks/hour (Grok's own cap is 200/routine/hour, 300/hour in all) |
-| Per bot per day | runs and a spend cap per bot (decision D10), measured from Trek's usage records; at 80 % a Needs-you line, at 100 % the bot pauses |
+| Grok runs | at most **6 an hour** across every Lead routine Trek starts (D10; Grok's own caps are 200 a routine and 300 in all) |
+| Spend | **$5 a day per bot, $15 a day for the whole staff** (D10), measured from Trek's usage records; at 80 % a Needs-you line, at 100 % the bot (or every staff bot) pauses until the next day or the owner raises it |
 | Unattended | at most 2 requests a day that Muse starts without the owner (e.g. a follow-up) |
 | Kill switch | **Pause staff** in the Staff view pauses every staff bot and drops queued envelopes into Needs you |
 | Timeouts | a task unanswered by its deadline (default 1 h, Grok 1 h to match its relay wait) is marked "didn't answer" and the round goes on |
@@ -234,17 +232,17 @@ Staff                                              Pause staff
 ───────────────────────────────────────────────────────────────
 Request: "Get me ready for the career fair Friday"   3 of 5 done
 
-Muse      Lead     Working  · splitting into 5 tasks         2m
-Claude    PR       Needs you· Email to recruiter (draft)  Review
-Lead      Mktg/R&D Finished · 3 companies, what they ship    9m
-Ground    Errands  Working  · Calendar: block Fri 9–12        now
+Muse      Chief of staff   Working  · splitting into 5 tasks  2m
+Claude    PR               Needs you· Email to recruiter  Review
+Lead      Marketing & R&D  Finished · 3 companies, notes      9m
+Ground    Ground worker    Working  · Calendar: Fri 9–12     now
 R&D desk  routine  On a timer · next 14:00
 ───────────────────────────────────────────────────────────────
-Today: 14 tasks · 2 waiting on you · $0.84 of $3.00
+Today: 14 tasks · 2 waiting on you · $0.84 of $15.00 · Grok 2 of 6 this hour
 Trail ▸ every envelope, newest first (who → whom, text, outcome)
 ```
 
-Rows use the Bots page's words and colours (Working blue, Needs you ember, Finished emerald, On
+The view is called **Staff** and rows carry the role names (D11). Rows use the Bots page's words and colours (Working blue, Needs you ember, Finished emerald, On
 a timer, Paused), click through to the bot's thread, and **Review** opens the approval card.
 The trail is the audit log, filterable by request and bot. The phone shows the same rows read-only
 once the phone app is in scope again (desktop first, per the owner's 2026-11-30 rule).
@@ -261,9 +259,9 @@ Trek's Bots rule already says (docs/bots-research.md).
 | Surface | Official route | What's allowed | Watch out |
 |---|---|---|---|
 | **Messages (send)** | Messages' AppleScript dictionary: `send` to a participant or chat, from a signed helper with `NSAppleEventsUsageDescription`, the `com.apple.security.automation.apple-events` entitlement (hardened runtime) and the owner's Automation consent. Shortcuts' "Send Message" is the alternative. | Sending as the owner from his own Mac, with his consent. | There is **no public API for iMessage** on macOS: the Messages framework builds iMessage apps on iOS only, and macOS 27's `AppSchema.MessagesIntent` lets a third-party messaging app expose its *own* actions, not drive Apple's Messages. Private frameworks (IMCore) are out. |
-| **Messages (read)** | None official. The dictionary has no class for message content, so AppleScript can't read. The only way is reading `~/Library/Messages/chat.db`, which needs **Full Disk Access** for Trek. | Technically possible with FDA, which Apple describes as letting an app read, change, delete and export that data without asking. | Apple said on 2026-10-02 that FDA will need "very explicit user action", naming AI agents and messages; no date yet. macOS 27.3 allows FDA per folder. An unofficial database format that can change in any update. Decision D9. |
+| **Messages (read)** | None official. The dictionary has no class for message content, so AppleScript can't read. The only way is reading `~/Library/Messages/chat.db`, which needs **Full Disk Access** for Trek. | Technically possible with FDA, which Apple describes as letting an app read, change, delete and export that data without asking. | Apple said on 2026-10-02 that FDA will need "very explicit user action", naming AI agents and messages; no date yet. macOS 27.3 allows FDA per folder. An unofficial database format that can change in any update. **Not used: texts are send-only (D9).** |
 | **Contacts** | Contacts framework, `CNContactStore.requestAccess(for:)`, `NSContactsUsageDescription`, `com.apple.security.personal-information.addressbook`. | Read, create, update. | One prompt per app. "Limited" contact access isn't on macOS: it's all or nothing. |
-| **Calendar** | EventKit (macOS 14+): `requestFullAccessToEvents` to read and write, or `requestWriteOnlyAccessToEvents` to only add. `NSCalendarsFullAccessUsageDescription`, `com.apple.security.personal-information.calendars`. | Full access reads every calendar on the Mac, including Google calendars added in Internet Accounts. | Write-only sees one virtual calendar and reads nothing, so the ground worker needs full access. Use **one** route per calendar (EventKit *or* Google's API), never both, or edits double. |
+| **Calendar** | EventKit (macOS 14+): `requestFullAccessToEvents` to read and write, or `requestWriteOnlyAccessToEvents` to only add. `NSCalendarsFullAccessUsageDescription`, `com.apple.security.personal-information.calendars`. | Full access reads every calendar on the Mac, including Google calendars added in Internet Accounts. | Write-only sees one virtual calendar and reads nothing, so the ground worker needs full access. Use **one** route per calendar (EventKit *or* Google's or Microsoft's server), never both, or edits double. iCloud calendars come through EventKit; Outlook/Microsoft 365 calendars through the catalog's Outlook server (device-code sign-in), one sign-in per account. |
 | **Reminders** | EventKit `requestFullAccessToReminders`, `NSRemindersFullAccessUsageDescription`. | Read, create, complete. | Reminders has no write-only tier. |
 
 Sources: [Messages framework](https://developer.apple.com/documentation/messages),
@@ -326,7 +324,7 @@ worker's thread only; its `send_message` is in the always-ask class.
   Trek's Browser or computer use would break the terms too.
 - **So:** Claude drafts profile edits, posts and messages. The owner edits and sends them himself.
   Posting approved text through Share on LinkedIn, one card per post, is the only automated step
-  the terms allow (decision D6).
+  the terms allow. **Decided: drafts only (D6)**; no LinkedIn app is requested.
 - **Sources:** [User Agreement](https://www.linkedin.com/legal/user-agreement),
   [automation help](https://www.linkedin.com/help/linkedin/answer/a1341387),
   [getting access](https://learn.microsoft.com/en-us/linkedin/shared/authentication/getting-access),
@@ -343,7 +341,7 @@ worker's thread only; its `send_message` is in the always-ask class.
   "automated system (bots, scrapers, spiders, AI or Agentic AI)" to access or submit content
   without written permission. A "Permitted AI Connector" is allowed, with those rules still in force.
 - **So:** Claude searches and reads through the connector and prepares a cover letter and
-  answers. The owner applies on Indeed himself.
+  answers. The owner applies on Indeed himself (D7).
 - **Sources:** [terms](https://www.indeed.com/legal), [Indeed MCP](https://docs.indeed.com/mcp),
   [connector](https://claude.com/connectors/indeed).
 
@@ -356,8 +354,9 @@ worker's thread only; its `send_message` is in the always-ask class.
   search.
 - **Allowed.** The tool descriptions require sending only what the jobseeker gave ("never invent
   one"). They state no explicit confirm-before-submit step: Trek's card is that step.
-  `update_profile`, `upload_resume` and `submit_application` are all in the always-ask class, one
-  application per card, never batched.
+  `update_profile` and `upload_resume` are in the always-ask class; `submit_application` is denied
+  for every bot (D7): Claude prepares with `create_application`, and the owner submits on
+  ZipRecruiter himself.
 - **Forbidden.** Crawling and scraping by bots and automated downloading **(secondary: the terms
   page sits behind Cloudflare and couldn't be read)**.
 - **Sources:** [connector](https://claude.com/connectors/ziprecruiter),
@@ -395,7 +394,7 @@ worker's thread only; its `send_message` is in the always-ask class.
   duplicate or bulk posts, scraping and browser automation.
 - **So:** keep the rule that the owner posts each approved draft himself. Then @trekdesktop isn't
   an automated account and needs no label. If he ever wants Trek to post, it's one card per post
-  and about $0.20 each with a link (decision D8).
+  and about $0.20 each with a link. **Decided: no X API for now (D8)**; Grok Bot covers X.
 - **Sources:** [pricing](https://docs.x.com/x-api/getting-started/pricing),
   [developer guidelines](https://docs.x.com/developer-guidelines),
   [automation rules](https://help.x.com/en/rules-and-policies/x-automation),
@@ -409,8 +408,7 @@ worker's thread only; its `send_message` is in the always-ask class.
   **(secondary)**. Reddit points non-commercial builders to Devvit.
 - **Allowed.** Registered, transparent apps. Registered bots carry an [App] label.
 - **Forbidden.** Masking as a human, vote or karma manipulation, evading bans, unregistered access.
-- **So:** apply for read-only access to watch a few subreddits. If it's refused, Scout relies on
-  web search for Reddit threads. No bot ever posts or comments; the owner replies himself.
+- **So (D8):** no Reddit API for now. Scout finds Reddit threads through web search. No bot ever posts or comments; the owner replies himself.
 - **Sources:** [Responsible Builder Policy](https://support.reddithelp.com/hc/en-us/articles/42728983564564-Responsible-Builder-Policy),
   [Data API wiki](https://support.reddithelp.com/hc/en-us/articles/16160319875092-Reddit-Data-API-Wiki),
   [don't break the site](https://support.reddithelp.com/hc/en-us/articles/360043512931-Don-t-break-the-site),
@@ -435,7 +433,8 @@ The ground worker (and Muse for planning) **helps the owner organise and learn**
   does this, with its daily review), checks his own drafts for clarity and citation format;
 - writes **study material and outlines for him to review**, clearly labelled as such.
 
-**No bot completes and submits graded work on the owner's behalf.** No bot writes an assignment,
+**No bot completes and submits graded work on the owner's behalf. This is permanent (D12), not a
+setting.** No bot writes an assignment,
 essay, exam or problem set to be handed in as his, logs in to a school portal to submit, takes a
 quiz or exam, or posts in a graded discussion. The ground worker gets no submit tool for any
 school system, and the classifier refuses (not asks) any school submission. Whether and how much
@@ -450,46 +449,35 @@ without the instructor's written permission, as misconduct (for example
 
 Sizes: **S** about 2 agent-days, **M** about a week, **L** two to three weeks, each with tests
 and a verify-trek pass. Phases 1 and 2 are the foundation; 3 to 5 can then run in parallel.
+Adjusted 2026-12-10 to the owner's decisions below.
 
 | Phase | What | Size | Depends on |
 |---|---|---|---|
-| **0. Owner setup** (no code) | Decisions below. A Telegram bot Trek owns (D3). Google OAuth client already in Trek: add Gmail/Calendar for the chosen accounts, with the client in Production as an unverified personal-use app (Testing tokens expire every 7 days). Fine-grained GitHub token for the profile repo. Reddit API access request and X tier choice (D8). LinkedIn app request if D6 says so. | S (owner) | — |
-| **1. Least privilege per bot** | `TrekBot` gains an access level of its own (default Ask; no longer copied from the composer's `draft_prefs`) and a tool grant list. Bot threads start Claude Code with `--strict-mcp-config` and only the granted servers, and keep claude.ai connectors out (to verify how). Permission rules can be scoped to a bot. `trek_core::staff::classify` for the always-ask list, fail closed, refusals for school submission. Per-bot browser profile (revive `trek/bots-browser-profile`). | L | 0 |
-| **2. Staff bus + Staff view** | Envelope, bus file and hash-chained audit, delivery to Trek bots / Grok Bot (`kind: task`) / MausBot, guards and limits, Pause staff, the Staff view and trail. Muse as a Trek bot (D1 route B) with `staff_send`/`staff_read`/`staff_status`. Live check: a request that fans out to three bots, a loop that's refused, a cap that pauses. | L | 1 |
-| **3. Ground worker: Apple bridge** | A signed Swift helper inside Trek (`trek-apple`, MCP over stdio): Contacts, EventKit Calendar and Reminders, Messages send via the Messages scripting dictionary; optional read of recent messages (D9). Telegram worker wired to it; school feeds; reminders. | L | 1 |
-| **4. PR desk (Claude)** | CV source file and drafts folder; Gmail read+draft; GitHub profile PRs; ZipRecruiter/Indeed search and prepare, submit behind the card; weekly profile check; LinkedIn drafts (and Share API posting if D6). | M | 1 |
-| **5. Marketing/R&D feed** | R&D desk routine: Sentry + ASC + GitHub digest → Lead as a `task`; Reddit read through the official API (if approved); a second Grok routine with the reply block for Muse's tasks (D13); Lead's drafts land in Needs you. | M | 2 |
-| **6. Muse in MausBot** (optional) | Route A: `trek-staff` MCP for a MausBot bot with a staff token. | M | 2, MausBot check |
-| **7. Event triggers** | Staff tasks on events: a new Sentry issue above a threshold, a new recruiter email, a deadline within 48 h, a calendar conflict. | M | 2 |
+| **0. Owner setup** (no code) | A **new** Telegram bot from BotFather for the ground worker; @Claudetob_agent_bot is left alone (D3). The Google OAuth client in Trek set to Production as an unverified personal-use app (Testing tokens expire every 7 days), then each Google account he wants signed in. Microsoft 365 sign-in for each Outlook calendar. Fine-grained GitHub token for the profile repo. The school's calendar and assignment feed addresses (D12). In Grok Bot: a new Lead routine for Muse's tasks with the reply block, and the "Muse requests" webhook deleted (D13). No LinkedIn app, X API or Reddit API (D6, D8). | S (owner) | — |
+| **1. Least privilege per bot** | `TrekBot` gains an access level of its own (default Ask; no longer copied from the composer's `draft_prefs`) and a tool grant list. Bot threads start Claude Code with `--strict-mcp-config` and only the granted servers, and keep claude.ai connectors out (to verify how). Permission rules can be scoped to a bot. **Several accounts of one integration** (Gmail, Google Calendar, Outlook), each its own named sign-in a bot can be granted (D5). `trek_core::staff::classify` for the always-ask list, fail closed, with three refusals rather than asks: job-application submits (D7), LinkedIn writes (D6) and school submissions (D12). Owner-voice send cards can't be answered from Telegram (D4). Per-bot browser profile (revive `trek/bots-browser-profile`). | L | 0 |
+| **2. Staff bus + Staff view** | Envelope, bus file and hash-chained audit, delivery to Trek bots and to Grok Bot (`kind: task`, to the new Lead routine), guards and limits ($5 a day per bot, $15 in all, 6 Grok runs an hour: D10), Pause staff, the **Staff** view with role names (D11) and its trail. **Muse as a Trek bot** (D1) with `staff_send`/`staff_read`/`staff_status`; external answers reach it as marked quotes (D2). Live check: a request that fans out to three bots, a loop that's refused, a cap that pauses. | L | 1 |
+| **3. Ground worker: Apple bridge and calendars** | A signed Swift helper inside Trek (`trek-apple`, MCP over stdio): Apple Contacts, EventKit Calendar (iCloud included) and Reminders, **Messages send only** via the Messages scripting dictionary (D9; no Full Disk Access). Google and Outlook calendars through their servers, all readable, writes behind the cards, one route per calendar. The new Telegram bot wired to it; school feeds read-only; deadline reminders. | L | 1 |
+| **4. PR desk (Claude)** | CV source file and drafts folder; Gmail read+draft on each added account; GitHub profile PRs; ZipRecruiter/Indeed search, ZipRecruiter `create_application` to prepare, the owner submits (D7); weekly profile check; LinkedIn drafts only (D6). | M | 1 |
+| **5. Marketing/R&D feed** | R&D desk routine: Sentry + ASC + GitHub digest → Lead as a `task`; Muse's tasks to the new Lead routine (D13); Lead's drafts land in Needs you. X stays with Grok Bot; Reddit through Scout's web search (D8). | M | 2 |
+| **6. Event triggers** | Staff tasks on events: a new Sentry issue above a threshold, a new recruiter email, a deadline within 48 h, a calendar conflict. | M | 2 |
 
-### Decisions for the owner
+Dropped with the decisions: Muse in MausBot (route A, D1), LinkedIn posting through Share on
+LinkedIn (D6), Reddit and X API access (D8), reading texts (D9).
 
-- **D1. Muse's home.** A Trek bot now (recommended), moving to MausBot later; or MausBot only,
-  waiting on a check that MausBot lets one bot load Trek's staff MCP server.
-- **D2. External answers to Muse.** Allow Grok Bot's and MausBot's answers to reach Muse as quoted
-  data (narrowing today's "never handed to an agent" rule), or keep them owner-only and have
-  Muse see only the owner's summaries.
-- **D3. The Telegram bot.** Stop the other program that reads @Claudetob_agent_bot and let Trek
-  take it over, or make a new bot for the ground worker and keep the old one as it is.
-- **D4. Where owner-voice sends can be approved.** Mac and phone only, or Telegram buttons too
-  (faster, but a stolen unlocked phone could approve a text).
-- **D5. Which accounts.** Which Gmail account(s) Claude may read and draft in, which calendar(s)
-  the ground worker may change, which address book.
-- **D6. LinkedIn.** Drafts only and he edits/posts himself (fully within LinkedIn's terms), or also
-  apply for LinkedIn's posting API to post approved text from Trek.
-- **D7. Job applications.** Claude prepares and he submits on the site himself, or Claude may submit
-  through the official ZipRecruiter connector after a card per application. Indeed's terms leave
-  only the first (its connector doesn't apply). Never in bulk either way.
-- **D8. X and Reddit.** Leave X to Grok Bot's own access, or also buy an X API tier for Trek; apply
-  for Reddit API access for read-only watching, or skip Reddit.
-- **D9. Reading texts.** Send-only Messages, or also let the ground worker read recent messages,
-  which needs Full Disk Access for Trek and touches everyone's messages.
-- **D10. Budgets.** A daily spend cap per bot and in all, and Grok runs per hour.
-- **D11. Words in the UI.** The 2026-11-29 rule kept Fluf's phrases out of Trek, "Chief of staff"
-  among them. Use "Staff" and the roles as UI words now, or Trek's own words (e.g. "Lead",
-  "Crew").
-- **D12. School.** Which feeds (calendar URL, LMS export) the ground worker may read; confirm the
-  section 5 line as the standing rule.
-- **D13. "Muse requests" and "Trek desktop events".** Route Muse's tasks through Trek to a second
-  Lead routine with its own rules (recommended), instead of the direct "Muse requests" webhook and
-  the "notes are the owner's own requests" sentence in "Trek desktop events".
+### Decisions (owner, 2026-12-10)
+
+| # | Decision |
+|---|---|
+| **D1. Muse's home** | **A Trek bot.** MausBot stays a connected platform; Muse isn't moved there. |
+| **D2. External answers to Muse** | **Allowed, as clearly marked quoted text**, to Muse only. Never handed to Claude or the ground worker except as a task Muse writes itself. |
+| **D3. The Telegram bot** | **A new Telegram bot for the ground worker.** @Claudetob_agent_bot is left alone; Trek never takes it over. |
+| **D4. Approving sends in his name** | **Mac and phone only.** Texts and emails in the owner's name can't be approved from Telegram buttons; the chat says the card waits on the Mac or phone. |
+| **D5. Accounts** | **Several accounts of each kind can be added.** Gmail: any number of Google accounts the owner adds. Calendars: Apple (EventKit, iCloud included), Google Calendar and Outlook/Microsoft 365, all readable, writes per the approval rules. Contacts: Apple Contacts only. |
+| **D6. LinkedIn** | **Drafts only.** The owner edits, posts and messages himself; no LinkedIn app or API. |
+| **D7. Job applications** | **Claude prepares, the owner submits.** No bot submits an application anywhere; ZipRecruiter `submit_application` is denied. |
+| **D8. X and Reddit** | **No paid X or Reddit API for now.** Grok Bot covers X; Reddit through web search. |
+| **D9. Texts** | **Send-only.** No reading of Messages; Trek doesn't ask for Full Disk Access. |
+| **D10. Budgets** | **$5 a day per bot, $15 a day in total, 6 Grok runs an hour.** |
+| **D11. Words in the UI** | **"Staff" and the role names** (Chief of staff, Marketing & R&D, PR, Ground worker), superseding the 2026-11-29 rule for these words. |
+| **D12. School** | **The ground worker reads the school calendar and assignment feeds.** No bot completes or submits graded work, **permanently**. |
+| **D13. Muse → Lead** | **Through Trek, to a new Lead routine.** The direct "Muse requests" webhook is retired. |
