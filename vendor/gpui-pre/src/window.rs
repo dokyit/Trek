@@ -1795,6 +1795,23 @@ impl Window {
                     deferred_force_render |= request_frame_options.force_render;
                     return;
                 }
+                // Trek: the same for a request that arrives while the App is
+                // being updated but nothing is drawing (TREK-DESKTOP-B). A
+                // nested message loop inside an update delivers WM_PAINT on
+                // Windows: WebView2 creation waits through one (wry's
+                // `create_controller`), as do COM modal loops; on macOS
+                // `makeKeyAndOrderFront:` calls `windowDidBecomeKey:`, which
+                // requests a frame, there and then. Every update below would
+                // fail ("RefCell already borrowed"), losing the frame and its
+                // forced render. Keep the force and re-arm the frame source:
+                // Windows re-invalidates every window each vsync anyway, and
+                // macOS restarts a paused display link on the wake.
+                if cx.is_app_borrowed() {
+                    log::debug!("deferring window draw request made during an app update");
+                    deferred_force_render |= request_frame_options.force_render;
+                    invalidator.wake_platform();
+                    return;
+                }
                 // Take the deferred flag first: `||` short-circuits, and leaving
                 // the flag set when this request already forces a render would
                 // force a second, redundant render on the next frame.
@@ -8364,6 +8381,56 @@ mod tests {
         assert!(
             test_window.frame_wake_count() > baseline || callback_ran.get(),
             "a frame request with pending next-frame callbacks must either run them or re-arm the frame source"
+        );
+    }
+
+    struct CountsRenders(Rc<Cell<usize>>);
+
+    impl Render for CountsRenders {
+        fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+            self.0.set(self.0.get() + 1);
+            div()
+        }
+    }
+
+    /// TREK-DESKTOP-B: a nested message loop inside an app update (WebView2
+    /// creation on Windows) delivers a frame request while the App is
+    /// borrowed. It must be put off, not attempted: attempting it fails every
+    /// update ("RefCell already borrowed") and loses the forced render.
+    #[gpui::test]
+    fn test_frame_request_during_app_update_is_deferred(cx: &mut TestAppContext) {
+        let renders = Rc::new(Cell::new(0));
+        let window = cx.add_window({
+            let renders = renders.clone();
+            move |_, _| CountsRenders(renders)
+        });
+        let test_window = cx.test_window(window.into());
+        // Serve the frame `add_window` asked for, then wait out the
+        // inactive-window throttle so the requests below aren't throttled.
+        test_window.simulate_frame_request(RequestFrameOptions::default());
+        std::thread::sleep(Duration::from_millis(50));
+        let rendered = renders.get();
+        let wakes = test_window.frame_wake_count();
+
+        cx.update(|_| {
+            test_window.simulate_frame_request(RequestFrameOptions {
+                force_render: true,
+                ..Default::default()
+            });
+        });
+        assert_eq!(renders.get(), rendered, "no draw while the app is borrowed");
+        assert!(
+            test_window.frame_wake_count() > wakes,
+            "a deferred request must re-arm the frame source"
+        );
+
+        // The next request, outside any update, draws with the kept force
+        // although the window itself isn't dirty.
+        test_window.simulate_frame_request(RequestFrameOptions::default());
+        assert_eq!(
+            renders.get(),
+            rendered + 1,
+            "the deferred forced render must run on the next frame"
         );
     }
 

@@ -26,6 +26,12 @@ pub struct AsyncApp {
 }
 
 impl AsyncApp {
+    /// Trek: whether the app is in the middle of an update on this thread, so
+    /// that updating it from here would fail (see `AppCell::is_borrowed`).
+    pub(crate) fn is_app_borrowed(&self) -> bool {
+        self.app.upgrade().is_some_and(|app| app.is_borrowed())
+    }
+
     fn app(&self) -> std::rc::Rc<AppCell> {
         self.app
             .upgrade()
