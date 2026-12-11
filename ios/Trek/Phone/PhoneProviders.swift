@@ -21,6 +21,8 @@ nonisolated struct PhoneMessage: Sendable {
     var call: PhoneToolCall? = nil
     /// A tool's answer failed (Anthropic's `is_error`).
     var failed = false
+    /// The reasoning an answer showed before its tool calls (DeepSeek wants it back with them).
+    var reasoning: String? = nil
 
     static func toolResult(_ call: PhoneToolCall, output: String, failed: Bool = false) -> PhoneMessage {
         PhoneMessage(role: .tool, text: output, call: call, failed: failed)
@@ -47,6 +49,9 @@ nonisolated protocol PhoneProvider: Sendable {
     func answer(model: String, effort: String?, system: String, messages: [PhoneMessage]) -> AsyncThrowingStream<PhoneEvent, Error>
     /// With tools the model may call (`PhoneTools`); a provider whose model takes none ignores them.
     func answer(model: String, effort: String?, system: String, messages: [PhoneMessage], tools: [PhoneToolSpec]) -> AsyncThrowingStream<PhoneEvent, Error>
+    /// The turn's last answer: the tools stay described (the conversation has their calls) but
+    /// none may be called, so the model answers with what they said.
+    func answer(model: String, effort: String?, system: String, messages: [PhoneMessage], tools: [PhoneToolSpec], final: Bool) -> AsyncThrowingStream<PhoneEvent, Error>
     /// The most a tool's answer may hold, in characters: small for small windows.
     var toolOutputLimit: Int { get }
 }
@@ -54,6 +59,9 @@ nonisolated protocol PhoneProvider: Sendable {
 nonisolated extension PhoneProvider {
     func answer(model: String, effort: String?, system: String, messages: [PhoneMessage], tools: [PhoneToolSpec]) -> AsyncThrowingStream<PhoneEvent, Error> {
         answer(model: model, effort: effort, system: system, messages: messages)
+    }
+    func answer(model: String, effort: String?, system: String, messages: [PhoneMessage], tools: [PhoneToolSpec], final: Bool) -> AsyncThrowingStream<PhoneEvent, Error> {
+        answer(model: model, effort: effort, system: system, messages: messages, tools: final ? [] : tools)
     }
     var toolOutputLimit: Int { 40_000 }
 }
@@ -144,7 +152,7 @@ nonisolated struct AnthropicProvider: PhoneProvider {
 
     static let fallbackBeta = "server-side-fallback-2026-07-01"
 
-    func request(model: String, effort: String?, system: String, messages: [PhoneMessage], tools: [PhoneToolSpec] = []) throws -> URLRequest {
+    func request(model: String, effort: String?, system: String, messages: [PhoneMessage], tools: [PhoneToolSpec] = [], final: Bool = false) throws -> URLRequest {
         var req = URLRequest(url: endpoint)
         req.httpMethod = "POST"
         req.timeoutInterval = 600
@@ -152,11 +160,11 @@ nonisolated struct AnthropicProvider: PhoneProvider {
         req.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
         req.setValue("application/json", forHTTPHeaderField: "content-type")
         req.setValue(Self.fallbackBeta, forHTTPHeaderField: "anthropic-beta")
-        req.httpBody = try JSONSerialization.data(withJSONObject: Self.body(model: model, effort: effort, system: system, messages: messages, tools: tools))
+        req.httpBody = try JSONSerialization.data(withJSONObject: Self.body(model: model, effort: effort, system: system, messages: messages, tools: tools, final: final))
         return req
     }
 
-    static func body(model: String, effort: String?, system: String, messages: [PhoneMessage], tools: [PhoneToolSpec] = []) -> [String: Any] {
+    static func body(model: String, effort: String?, system: String, messages: [PhoneMessage], tools: [PhoneToolSpec] = [], final: Bool = false) -> [String: Any] {
         // Each message as Anthropic's blocks; tool answers go in a user message, and messages of
         // the same role in a row (a tool's answer, then what the user typed after a stop) join.
         var msgs: [[String: Any]] = []
@@ -185,6 +193,7 @@ nonisolated struct AnthropicProvider: PhoneProvider {
         ]
         if !tools.isEmpty {
             body["tools"] = tools.map { ["name": $0.name, "description": $0.description, "input_schema": $0.schemaObject] }
+            if final { body["tool_choice"] = ["type": "none"] }
         }
         return body
     }
@@ -220,10 +229,14 @@ nonisolated struct AnthropicProvider: PhoneProvider {
     }
 
     func answer(model: String, effort: String?, system: String, messages: [PhoneMessage], tools: [PhoneToolSpec]) -> AsyncThrowingStream<PhoneEvent, Error> {
+        answer(model: model, effort: effort, system: system, messages: messages, tools: tools, final: false)
+    }
+
+    func answer(model: String, effort: String?, system: String, messages: [PhoneMessage], tools: [PhoneToolSpec], final: Bool) -> AsyncThrowingStream<PhoneEvent, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
-                    let req = try request(model: model, effort: effort, system: system, messages: messages, tools: tools)
+                    let req = try request(model: model, effort: effort, system: system, messages: messages, tools: tools, final: final)
                     let (bytes, response) = try await session.bytes(for: req)
                     let status = (response as? HTTPURLResponse)?.statusCode ?? 0
                     if status != 200 {

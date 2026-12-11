@@ -95,6 +95,22 @@ struct PhoneModelsTests {
         #expect((router["reasoning"] as? [String: Any])?["effort"] as? String == "low" && router["tools"] == nil)
         let mistral = OpenAIChatProvider.body(provider: PhoneCatalog.provider("mistral")!, model: "x", effort: nil, system: "", messages: [], tools: [])
         #expect(mistral["stream_options"] == nil, "Mistral is sent no stream_options")
+        #expect(body["tool_choice"] == nil)
+        let last = OpenAIChatProvider.body(provider: p, model: "gpt-5.5", effort: nil, system: "", messages: messages, tools: PhoneTools.all, final: true)
+        #expect(last["tool_choice"] as? String == "none" && last["tools"] != nil, "the last answer may call nothing")
+    }
+
+    @Test func deepSeekGetsItsReasoningBackWithItsToolCalls() throws {
+        let call = PhoneToolCall(id: "call_1", name: "web_fetch", arguments: "{}")
+        let p = try #require(PhoneCatalog.provider("deepseek"))
+        func assistant(_ m: PhoneMessage, _ provider: PhoneProviderInfo = p) throws -> [String: Any] {
+            let body = OpenAIChatProvider.body(provider: provider, model: "deepseek-reasoner", effort: nil, system: "", messages: [PhoneMessage(role: .user, text: "q"), m, .toolResult(call, output: "r")], tools: PhoneTools.all)
+            return try #require((body["messages"] as? [[String: Any]])?[2])
+        }
+        #expect(try assistant(PhoneMessage(role: .assistant, text: "", calls: [call], reasoning: "I should look."))["reasoning_content"] as? String == "I should look.")
+        #expect(try assistant(PhoneMessage(role: .assistant, text: "", calls: [call]))["reasoning_content"] as? String == " ", "any text where none was kept")
+        #expect(try assistant(PhoneMessage(role: .assistant, text: "", calls: [call], reasoning: "x"), PhoneCatalog.provider("openai")!)["reasoning_content"] == nil, "only DeepSeek")
+        #expect(try assistant(PhoneMessage(role: .assistant, text: "plain"))["reasoning_content"] == nil, "only with tool calls")
     }
 
     @Test func theChatStreamPutsToolCallsBackTogether() throws {
@@ -108,7 +124,7 @@ struct PhoneModelsTests {
                       #"{"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":7}}"#, "[DONE]"] {
             events += try s.take(chunk, provider: "OpenAI API")
         }
-        events += s.finish()
+        events += try s.finish(provider: "OpenAI API")
         #expect(s.sawFinish)
         guard events.count == 4, case .reasoning("hmm") = events[0], case .text("Let me look.") = events[1],
               case .toolCall(let call) = events[2], case .done(_, 12, 7, false) = events[3] else {
@@ -120,8 +136,31 @@ struct PhoneModelsTests {
         #expect(throws: PhoneProviderError.self) { try failing.take(#"{"error":{"message":"bad"}}"#, provider: "Groq") }
         let p = PhoneCatalog.provider("deepseek")!
         #expect(OpenAIChatProvider.explain(provider: p, status: 401, body: "").contains("DeepSeek refused the API key"))
+        #expect(OpenAIChatProvider.explain(provider: p, status: 400, body: #"[{"error":{"message":"no such model"}}]"#) == "no such model", "Google's array of errors")
         #expect(OpenAIChatProvider.explain(provider: p, status: 400, body: #"{"error":{"message":"no such model"}}"#) == "no such model")
         #expect(OpenAIChatProvider.explain(provider: p, status: 402, body: "").contains("out of credit"))
+    }
+
+    @Test func aToolCallFromACutOffOrNamelessAnswerIsNeverRun() throws {
+        var cut = OpenAIChatStream()
+        _ = try cut.take(#"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"web_fetch","arguments":"{\"url\":\"https://a"}}]}}]}"#, provider: "Groq")
+        _ = try cut.take(#"{"choices":[{"delta":{},"finish_reason":"length"}]}"#, provider: "Groq")
+        #expect(throws: PhoneProviderError.self) { try cut.finish(provider: "Groq") }
+
+        var nameless = OpenAIChatStream()
+        _ = try nameless.take(#"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"arguments":"{}"}}]},"finish_reason":"tool_calls"}]}"#, provider: "xAI")
+        #expect(throws: PhoneProviderError.self) { try nameless.finish(provider: "xAI") }
+
+        var short = OpenAIChatStream()
+        _ = try short.take(#"{"choices":[{"delta":{"content":"Long answ"},"finish_reason":"length"}]}"#, provider: "Groq")
+        let events = try short.finish(provider: "Groq")
+        #expect(events.count == 1, "a cut-off answer without calls just ends")
+    }
+
+    @Test func anthropicsLastAnswerMayCallNoTool() {
+        let body = AnthropicProvider.body(model: "claude-sonnet-5-5", effort: nil, system: "", messages: [PhoneMessage(role: .user, text: "q")], tools: PhoneTools.all, final: true)
+        #expect((body["tool_choice"] as? [String: Any])?["type"] as? String == "none" && body["tools"] != nil)
+        #expect(AnthropicProvider.body(model: "claude-sonnet-5-5", effort: nil, system: "", messages: [], tools: PhoneTools.all)["tool_choice"] == nil)
     }
 
     @Test func anthropicsStreamGivesToolCallsAndKeepsThemInTheAnswer() throws {
@@ -182,7 +221,7 @@ struct PhoneModelsTests {
     @Test func openRoutersSignInUsesPKCEAndChecksItsState() throws {
         // Worked out by Python's hashlib, not by the code under test.
         #expect(OpenRouterSignIn.challenge("trek-pkce-check-0123456789-abcdefghijklmnopqrstuvwxyz") == "f0tVSCl_69o9vkeUz_0267ae45M5O6coMzP_7es4YCs")
-        let r = OpenRouterSignIn.begin()
+        let r = try OpenRouterSignIn.begin()
         #expect(r.verifier.count >= 43 && r.verifier.allSatisfy { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" })
         let q = try #require(URLComponents(url: r.url, resolvingAgainstBaseURL: false)?.queryItems)
         #expect(r.url.host() == "openrouter.ai" && r.url.path() == "/auth")
@@ -215,6 +254,41 @@ struct PhoneModelsTests {
         #expect(file.failed)
         let unknown = await PhoneTools.run(PhoneToolCall(id: "c", name: "bash", arguments: "{}"), limit: 1000)
         #expect(unknown.failed && unknown.output.contains("web_fetch"))
+        #expect(PhoneTools.isPrivate("fe80::1%en0"))
+    }
+
+    @Test func aPublicNameThatPointsInsideIsntFetched() async {
+        let host = "inside-\(UUID().uuidString.prefix(6).lowercased()).example"
+        StubWeb.on(host) { _, _ in Issue.record("the page was requested") }
+        let out = await PhoneTools.fetch("https://\(host)/wiki", limit: 1000, session: StubWeb.session(), resolve: { _ in ["10.20.30.40"] })
+        #expect(out.failed && out.output.contains("10.20.30.40") && out.output.contains("private or local"))
+        let addresses = await PhoneTools.addresses(of: "localhost")
+        #expect(addresses.contains("127.0.0.1") || addresses.contains("::1"), "\(addresses)")
+    }
+
+    @Test func aRedirectInsideIsRefusedBeforeItsFollowed() async {
+        let outside = "out-\(UUID().uuidString.prefix(6).lowercased()).example"
+        let inside = "in-\(UUID().uuidString.prefix(6).lowercased()).example"
+        StubWeb.on(outside) { request, stub in stub.redirect(to: "http://\(inside)/admin") }
+        StubWeb.on(inside) { _, stub in
+            Issue.record("the private address was requested")
+            stub.respond(body: "secret")
+        }
+        let resolve: @Sendable (String) async -> [String] = { $0 == inside ? ["192.168.1.1"] : ["93.184.215.14"] }
+        let out = await PhoneTools.fetch("https://\(outside)/", limit: 1000, session: StubWeb.session(), resolve: resolve, deadline: .seconds(5))
+        #expect(out.failed && out.output.contains("redirected") && out.output.contains("192.168.1.1"), "\(out.output)")
+        #expect(!StubWeb.requested(inside))
+    }
+
+    @Test func aPageThatNeverEndsIsStoppedAtTheDeadline() async {
+        let host = "slow-\(UUID().uuidString.prefix(6).lowercased()).example"
+        StubWeb.on(host) { _, stub in stub.respond(body: "a little", finish: false) }
+        let started = Date()
+        let out = await PhoneTools.fetch("https://\(host)/", limit: 1000, session: StubWeb.session(), resolve: { _ in ["93.184.215.14"] }, deadline: .milliseconds(300))
+        #expect(out.failed && out.output.contains("took longer"))
+        // Stopped by the deadline, not by the request's own 20 s timeout (the suite runs in
+        // parallel, so a test can take a few seconds).
+        #expect(Date().timeIntervalSince(started) < 15)
     }
 
     @Test func aPageIsReadAsText() {
@@ -290,6 +364,47 @@ struct PhoneModelsTests {
         #expect(LocalModelProvider.trimmed([PhoneMessage(role: .user, text: long)]).count == 1, "the newest is always sent")
     }
 
+    @Test func aLongQuestionKeepsItsToolCallAndResult() {
+        let call = PhoneToolCall(id: "c1", name: "web_fetch", arguments: #"{"url":"https://a.b"}"#)
+        let window = LocalModelProvider.window
+        let turn = [PhoneMessage(role: .user, text: "old"), PhoneMessage(role: .assistant, text: "old answer"),
+                    PhoneMessage(role: .user, text: "Q" + String(repeating: "x", count: 20_000)),
+                    PhoneMessage(role: .assistant, text: "", calls: [call]),
+                    .toolResult(call, output: String(repeating: "r", count: 6_000))]
+        let kept = LocalModelProvider.trimmed(turn)
+        #expect(kept.map(\.role) == [.user, .assistant, .tool], "the question, its call and the result, not an orphan result")
+        #expect(kept[0].text.hasPrefix("Q") && kept[1].calls.map(\.id) == ["c1"] && kept[2].call?.id == "c1")
+        let size = kept.reduce(0) { $0 + $1.text.count + $1.calls.reduce(0) { $0 + $1.arguments.count } }
+        #expect(size <= window)
+
+        // Too long even alone: the question keeps half, the results share the rest.
+        let huge = [PhoneMessage(role: .user, text: String(repeating: "q", count: 40_000)),
+                    PhoneMessage(role: .assistant, text: "", calls: [call]),
+                    .toolResult(call, output: String(repeating: "r", count: 40_000))]
+        let fitted = LocalModelProvider.trimmed(huge)
+        #expect(fitted.count == 3 && fitted[0].text.hasSuffix(LocalModelProvider.cutNote) && fitted[2].text.hasSuffix(LocalModelProvider.cutNote))
+        #expect(fitted.reduce(0) { $0 + $1.text.count + $1.calls.reduce(0) { $0 + $1.arguments.count } } <= window)
+        #expect(fitted[0].text.count >= window / 2 - call.arguments.count)
+    }
+
+    @Test func aDownloadStoppedAndStartedAgainIsntUndoneByTheOldOne() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "models-\(UUID().uuidString)")
+        // Hugging Face never answers: each download waits at its file list until it's stopped.
+        StubWeb.on("huggingface.co") { _, _ in }
+        let store = LocalModelStore(root: root, session: { _ in StubWeb.session() })
+        let m = try #require(LocalModels.catalogue.min { $0.bytes < $1.bytes })
+        store.download(m)
+        try await Task.sleep(for: .milliseconds(200))
+        store.cancel(m)
+        store.download(m)
+        // The first winds down meanwhile; the second goes on.
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(store.state(m).isActive, "\(store.state(m))")
+        store.cancel(m)
+        #expect(store.state(m) == .idle)
+        try? FileManager.default.removeItem(at: root)
+    }
+
     // MARK: Picker
 
     @Test func aLongModelListNarrowsByEveryWord() {
@@ -300,5 +415,54 @@ struct PhoneModelsTests {
         #expect(ModelPickerSheet.filter(models, "claude opus").map(\.id) == ["anthropic/claude-opus-5-5"])
         #expect(ModelPickerSheet.filter(models, "OPENAI").map(\.id) == ["openai/gpt-5.5"])
         #expect(ModelPickerSheet.filter(models, "nothing").isEmpty)
+    }
+}
+
+/// A stand-in for the web, by host: each test answers for its own hosts.
+nonisolated final class StubWeb: URLProtocol, @unchecked Sendable {
+    typealias Handler = @Sendable (URLRequest, StubWeb) -> Void
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var handlers: [String: Handler] = [:]
+    nonisolated(unsafe) private static var seen: Set<String> = []
+
+    static func on(_ host: String, _ handler: @escaping Handler) { lock.withLock { handlers[host] = handler } }
+    static func requested(_ host: String) -> Bool { lock.withLock { seen.contains(host) } }
+
+    static func session() -> URLSession {
+        let c = URLSessionConfiguration.ephemeral
+        c.protocolClasses = [StubWeb.self]
+        return URLSession(configuration: c)
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let host = request.url?.host() ?? ""
+        let handler = Self.lock.withLock { () -> Handler? in
+            Self.seen.insert(host)
+            return Self.handlers[host]
+        }
+        guard let handler else {
+            client?.urlProtocol(self, didFailWithError: URLError(.cannotFindHost))
+            return
+        }
+        handler(request, self)
+    }
+
+    override func stopLoading() {}
+
+    func respond(status: Int = 200, body: String, finish: Bool = true) {
+        let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "text/plain"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        if finish { client?.urlProtocolDidFinishLoading(self) }
+    }
+
+    func redirect(to target: String) {
+        let response = HTTPURLResponse(url: request.url!, statusCode: 302, httpVersion: "HTTP/1.1", headerFields: ["Location": target])!
+        client?.urlProtocol(self, wasRedirectedTo: URLRequest(url: URL(string: target)!), redirectResponse: response)
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocolDidFinishLoading(self)
     }
 }

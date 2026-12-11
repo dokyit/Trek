@@ -34,6 +34,26 @@ private final class ScriptedProvider: PhoneProvider, @unchecked Sendable {
 
 private let agent = PhoneAgents.anthropicAgent()
 
+/// Each answer waits until it's let go, so messages can arrive while it runs.
+private final class GateProvider: PhoneProvider, @unchecked Sendable {
+    var calls = 0
+    var open: [AsyncThrowingStream<PhoneEvent, Error>.Continuation] = []
+    func answer(model: String, effort: String?, system: String, messages: [PhoneMessage]) -> AsyncThrowingStream<PhoneEvent, Error> {
+        calls += 1
+        let n = calls
+        return AsyncThrowingStream { c in
+            c.yield(.text("Answer \(n)"))
+            self.open.append(c)
+        }
+    }
+    func release() {
+        guard !open.isEmpty else { return }
+        let c = open.removeFirst()
+        c.yield(.done(raw: nil, input: 0, output: 0, refused: false))
+        c.finish()
+    }
+}
+
 @MainActor
 private final class Harness {
     let root: URL
@@ -455,12 +475,108 @@ struct PhoneSharingTests {
         let provider = ScriptedProvider([])
         provider.rounds = [[.toolCall(PhoneToolCall(id: PhoneToolCall.newId(), name: "web_fetch", arguments: "{}")), .done(raw: nil, input: 0, output: 0, refused: false)]]
         let h = Harness(provider: provider)
-        h.host.toolRunner = { _, _ in ("again", false) }
+        var ran = 0
+        h.host.toolRunner = { _, _ in ran += 1; return ("again", false) }
         let tid = try await h.start("loop")
-        #expect(provider.asked.count == PhoneHost.maxRounds)
+        // Its rounds of tools, then one answer without any, which still called one: not run.
+        #expect(provider.asked.count == PhoneHost.maxRounds + 1)
+        #expect(ran == PhoneHost.maxRounds)
+        #expect(provider.toolsAsked.last == [], "the last answer may call no tool")
         let items = try await h.transcript(tid)
         #expect(items.contains { if case .notice(let n) = $0.body { n.contains("Stopped after \(PhoneHost.maxRounds) rounds") } else { false } })
+        #expect(items.contains { if case .tool(let t) = $0.body { t.status == .failed && t.output.contains("used up") } else { false } })
         #expect(items.contains { if case .turnEnd = $0.body { true } else { false } })
+    }
+
+    @Test func theLastRoundsResultsAreReadInOneMoreAnswer() async throws {
+        let call: [PhoneEvent] = [.toolCall(PhoneToolCall(id: PhoneToolCall.newId(), name: "web_fetch", arguments: "{}")), .done(raw: nil, input: 0, output: 0, refused: false)]
+        let provider = ScriptedProvider([])
+        provider.rounds = Array(repeating: call, count: PhoneHost.maxRounds) + [[.text("From what I read: done."), .done(raw: nil, input: 0, output: 0, refused: false)]]
+        let h = Harness(provider: provider)
+        h.host.toolRunner = { _, _ in ("page", false) }
+        let tid = try await h.start("read a lot")
+        let items = try await h.transcript(tid)
+        let last = try #require(provider.asked.last)
+        #expect(last.last?.role == .tool && last.last?.text == "page", "the twelfth round's result was read")
+        #expect(items.contains { if case .assistant(let t, _) = $0.body { t == "From what I read: done." } else { false } })
+        #expect(!items.contains { if case .notice = $0.body { true } else { false } }, "nothing was cut short")
+    }
+
+    @Test func reasoningGoesBackWithItsRound() async throws {
+        let h = Harness()
+        let tid = try await h.start("hi")
+        h.host.send(.send(threadId: tid, text: "more", mode: nil, images: []), id: "s")
+        try await h.until("second turn") { h.provider.asked.count == 2 && h.rows.last { $0.id == tid }?.runState == .idle }
+        let asked = try #require(h.provider.asked.last)
+        #expect(asked[1].role == .assistant && asked[1].reasoning == "Let me see.")
+    }
+
+    @Test func undoingATurnDropsItsKeptAnswer() async throws {
+        let h = Harness()
+        let tid = try await h.start("hi")
+        let items = try await h.transcript(tid)
+        let first = try #require(items.first?.id)
+        h.host.send(.turnAction(threadId: tid, itemId: first, action: .undo), id: "u")
+        try await h.until("undone") { h.heard.contains { if case .ack("u", _, _, _) = $0 { true } else { false } } }
+        try await Task.sleep(for: .milliseconds(50))
+        let file = h.root.appendingPathComponent(tid).appendingPathComponent("thread.json")
+        let saved = try JSONDecoder().decode(PhoneThread.self, from: Data(contentsOf: file))
+        #expect(saved.items.isEmpty && saved.raw.isEmpty && saved.rounds.isEmpty, "nothing of the turn is left in the file")
+    }
+
+    @Test func aQueuedMessageGoesOnlyToTheAgentItWasSentFor() async throws {
+        let gate = GateProvider()
+        let h = Harness()
+        let other = AgentOption(key: "direct:openrouter", name: "OpenRouter", defaultModel: "x/chat", models: [ModelOption(id: "x/chat", label: "Chat")])
+        h.host.agents = { [agent, other] }
+        h.host.provider = { _ in gate }
+        var allowed = false
+        h.host.mayShare = { _ in allowed }
+        h.host.send(.newThread(projectId: "", agent: agent.key, model: nil, text: "one", worktree: false,
+                               effort: nil, access: nil, plan: false, images: []), id: "new")
+        try await h.until("writing") { h.rows.contains { $0.activity == "Writing" } }
+        let tid = try #require(h.rows.last?.id)
+        h.host.send(.send(threadId: tid, text: "two", mode: .queue, images: []), id: "q1")
+        // The thread moves to OpenRouter before "two" goes; the user agreed only to Anthropic.
+        h.host.send(.setPrefs(threadId: tid, agent: other.key, model: nil, effort: nil, access: nil, plan: nil), id: "p")
+        try await h.until("moved") { h.rows.last { $0.id == tid }?.agent.key == other.key }
+        gate.release()
+        try await h.until("idle") { h.rows.last { $0.id == tid }?.runState == .idle }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(gate.calls == 1, "two wasn't sent to OpenRouter")
+        let items = try await h.transcript(tid)
+        #expect(items.contains { if case .error(let e) = $0.body { e.contains("Not sent") && e.contains("two") } else { false } })
+
+        // Once it's agreed to, a message queued for another agent goes.
+        allowed = true
+        h.host.send(.send(threadId: tid, text: "three", mode: nil, images: []), id: "s")
+        try await h.until("three") { gate.calls == 2 }
+        h.host.send(.send(threadId: tid, text: "four", mode: .queue, images: []), id: "q2")
+        h.host.send(.setPrefs(threadId: tid, agent: agent.key, model: nil, effort: nil, access: nil, plan: nil), id: "p2")
+        try await h.until("back") { h.rows.last { $0.id == tid }?.agent.key == agent.key }
+        gate.release()
+        try await h.until("four") { gate.calls == 3 }
+        gate.release()
+    }
+
+    @Test func aQueuedPictureAModelCantSeeDoesntHoldUpWhatFollows() async throws {
+        let gate = GateProvider()
+        let h = Harness()
+        h.host.agents = { [PhoneAgents.onDeviceAgent()] }
+        h.host.provider = { _ in gate }
+        h.host.send(.newThread(projectId: "", agent: PhoneAgents.onDevice, model: nil, text: "one", worktree: false,
+                               effort: nil, access: nil, plan: false, images: []), id: "new")
+        try await h.until("writing") { h.rows.contains { $0.activity == "Writing" } }
+        let tid = try #require(h.rows.last?.id)
+        let png = ImageUpload(mime: "image/png", data: Data([1, 2, 3]).base64EncodedString())
+        h.host.send(.send(threadId: tid, text: "look", mode: .queue, images: [png]), id: "q1")
+        h.host.send(.send(threadId: tid, text: "three", mode: .queue, images: []), id: "q2")
+        gate.release()
+        try await h.until("three answered") { gate.calls == 2 }
+        gate.release()
+        let items = try await h.transcript(tid)
+        #expect(items.contains { if case .error(let e) = $0.body { e.contains("can't see pictures") } else { false } })
+        #expect(items.contains { if case .user("three", _, _) = $0.body { true } else { false } })
     }
 
     @Test func appleIntelligenceIsToldOfNoTools() async throws {

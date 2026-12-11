@@ -11,7 +11,7 @@ nonisolated struct OpenAIChatProvider: PhoneProvider {
 
     var endpoint: URL { URL(string: provider.baseURL + "/chat/completions")! }
 
-    func request(model: String, effort: String?, system: String, messages: [PhoneMessage], tools: [PhoneToolSpec]) throws -> URLRequest {
+    func request(model: String, effort: String?, system: String, messages: [PhoneMessage], tools: [PhoneToolSpec], final: Bool = false) throws -> URLRequest {
         var req = URLRequest(url: endpoint)
         req.httpMethod = "POST"
         req.timeoutInterval = 600
@@ -23,11 +23,11 @@ nonisolated struct OpenAIChatProvider: PhoneProvider {
             req.setValue("https://trekdesktop.com", forHTTPHeaderField: "HTTP-Referer")
             req.setValue("Trek", forHTTPHeaderField: "X-Title")
         }
-        req.httpBody = try JSONSerialization.data(withJSONObject: Self.body(provider: provider, model: model, effort: effort, system: system, messages: messages, tools: tools))
+        req.httpBody = try JSONSerialization.data(withJSONObject: Self.body(provider: provider, model: model, effort: effort, system: system, messages: messages, tools: tools, final: final))
         return req
     }
 
-    static func body(provider: PhoneProviderInfo, model: String, effort: String?, system: String, messages: [PhoneMessage], tools: [PhoneToolSpec]) -> [String: Any] {
+    static func body(provider: PhoneProviderInfo, model: String, effort: String?, system: String, messages: [PhoneMessage], tools: [PhoneToolSpec], final: Bool = false) -> [String: Any] {
         var msgs: [[String: Any]] = [["role": "system", "content": system]]
         for m in messages {
             switch m.role {
@@ -50,6 +50,11 @@ nonisolated struct OpenAIChatProvider: PhoneProvider {
                         return call
                     }
                     if m.text.isEmpty { a["content"] = NSNull() }
+                    // DeepSeek refuses a tool call sent back without the reasoning that led to it
+                    // while thinking is on; any text will do where none was kept (`direct.rs`).
+                    if provider.id == "deepseek" {
+                        a["reasoning_content"] = m.reasoning.flatMap { $0.isEmpty ? nil : $0 } ?? " "
+                    }
                 }
                 msgs.append(a)
             case .tool:
@@ -59,6 +64,7 @@ nonisolated struct OpenAIChatProvider: PhoneProvider {
         var body: [String: Any] = ["model": model, "messages": msgs, "stream": true]
         if provider.streamUsage { body["stream_options"] = ["include_usage": true] }
         if !tools.isEmpty { body["tools"] = tools.map(\.openAIFunction) }
+        if final, !tools.isEmpty { body["tool_choice"] = "none" }
         if let effort, !effort.isEmpty {
             switch provider.id {
             case "openrouter": body["reasoning"] = ["effort": effort]
@@ -74,17 +80,25 @@ nonisolated struct OpenAIChatProvider: PhoneProvider {
     }
 
     func answer(model: String, effort: String?, system: String, messages: [PhoneMessage], tools: [PhoneToolSpec]) -> AsyncThrowingStream<PhoneEvent, Error> {
+        answer(model: model, effort: effort, system: system, messages: messages, tools: tools, final: false)
+    }
+
+    func answer(model: String, effort: String?, system: String, messages: [PhoneMessage], tools: [PhoneToolSpec], final: Bool) -> AsyncThrowingStream<PhoneEvent, Error> {
         let name = provider.name
         return AsyncThrowingStream { continuation in
             let task = Task {
                 do {
-                    let req = try request(model: model, effort: effort, system: system, messages: messages, tools: tools)
+                    let req = try request(model: model, effort: effort, system: system, messages: messages, tools: tools, final: final)
                     let (bytes, response) = try await session.bytes(for: req)
                     let status = (response as? HTTPURLResponse)?.statusCode ?? 0
                     if status != 200 {
-                        var body = ""
-                        for try await line in bytes.lines { body += line; if body.count > 20_000 { break } }
-                        throw PhoneProviderError(message: Self.explain(provider: provider, status: status, body: body))
+                        // At most 20 kB of it, however it's split into lines.
+                        var body = Data()
+                        for try await byte in bytes {
+                            body.append(byte)
+                            if body.count >= Self.maxErrorBytes { break }
+                        }
+                        throw PhoneProviderError(message: Self.explain(provider: provider, status: status, body: String(decoding: body, as: UTF8.self)))
                     }
                     var parser = OpenAIChatStream()
                     for try await line in bytes.lines {
@@ -93,7 +107,7 @@ nonisolated struct OpenAIChatProvider: PhoneProvider {
                         for out in try parser.take(payload, provider: name) { continuation.yield(out) }
                         if parser.finished { break }
                     }
-                    for out in parser.finish() { continuation.yield(out) }
+                    for out in try parser.finish(provider: name) { continuation.yield(out) }
                     if !parser.sawFinish { throw PhoneProviderError(message: "The answer from \(name) stopped part way.") }
                     continuation.finish()
                 } catch is CancellationError {
@@ -110,13 +124,15 @@ nonisolated struct OpenAIChatProvider: PhoneProvider {
         }
     }
 
+    static let maxErrorBytes = 20_000
+
     /// An error answer in words (`direct/failure.rs`'s classes).
     static func explain(provider: PhoneProviderInfo, status: Int, body: String) -> String {
-        let obj = (try? JSONSerialization.jsonObject(with: Data(body.utf8))) as? [String: Any]
-        var detail = ((obj?["error"] as? [String: Any])?["message"] as? String) ?? (obj?["message"] as? String) ?? (obj?["detail"] as? String) ?? ""
-        if detail.isEmpty, let list = obj as Any as? [[String: Any]], let first = list.first?["error"] as? [String: Any] {
-            detail = first["message"] as? String ?? ""
-        }
+        let json = try? JSONSerialization.jsonObject(with: Data(body.utf8))
+        // `{"error":{"message":…}}`, `{"message":…}`, `{"detail":…}`, or Google's
+        // `[{"error":{"message":…}}]`.
+        let obj = (json as? [String: Any]) ?? (json as? [[String: Any]])?.first
+        let detail = ((obj?["error"] as? [String: Any])?["message"] as? String) ?? (obj?["message"] as? String) ?? (obj?["detail"] as? String) ?? ""
         let name = provider.name
         switch status {
         case 401: return "\(name) refused the API key. Check it in Settings › \(ThisDevice.name) › Models."
@@ -139,6 +155,8 @@ nonisolated struct OpenAIChatStream {
     private var calls: [Int: Partial] = [:]
     private var input = 0
     private var output = 0
+    /// The last `finish_reason` given (`stop`, `tool_calls`, `length`…).
+    private(set) var finishReason: String?
     private(set) var finished = false
     /// A `finish_reason` or `[DONE]` arrived: the answer is whole.
     private(set) var sawFinish = false
@@ -174,19 +192,29 @@ nonisolated struct OpenAIChatStream {
                 }
                 calls[i] = p
             }
-            if let reason = choice["finish_reason"] as? String, !reason.isEmpty { sawFinish = true }
+            if let reason = choice["finish_reason"] as? String, !reason.isEmpty {
+                sawFinish = true
+                finishReason = reason
+            }
         }
         return out
     }
 
-    /// The calls the answer made, then its end.
-    mutating func finish() -> [PhoneEvent] {
-        var out: [PhoneEvent] = calls.keys.sorted().compactMap { i in
-            guard let p = calls[i], !p.name.isEmpty else { return nil }
+    /// The calls the answer made, then its end. A call from an answer cut off at its length
+    /// limit, or one without a tool's name, is never run: the answer fails instead.
+    mutating func finish(provider: String) throws -> [PhoneEvent] {
+        let parts = calls.keys.sorted().compactMap { calls[$0] }
+        calls = [:]
+        if !parts.isEmpty, finishReason == "length" {
+            throw PhoneProviderError(message: "The answer from \(provider) reached its length limit in the middle of a tool call, so the tool wasn't run.")
+        }
+        if parts.contains(where: { $0.name.isEmpty }) {
+            throw PhoneProviderError(message: "\(provider) asked for a tool without naming it, so nothing was run.")
+        }
+        var out: [PhoneEvent] = parts.map { p in
             let args = p.arguments.trimmingCharacters(in: .whitespacesAndNewlines)
             return .toolCall(PhoneToolCall(id: p.id.isEmpty ? PhoneToolCall.newId() : p.id, name: p.name, arguments: args.isEmpty ? "{}" : args, extra: p.extra))
         }
-        calls = [:]
         out.append(.done(raw: nil, input: input, output: output, refused: false))
         return out
     }

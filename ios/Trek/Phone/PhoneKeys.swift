@@ -33,13 +33,15 @@ nonisolated enum PhoneKeys {
     }
 
     /// Saves `key` for `provider` (trimmed), replacing any; an empty one removes it. `synced` puts
-    /// it in iCloud Keychain, else it stays on this device only.
+    /// it in iCloud Keychain, else it stays on this device only. False when the Keychain didn't
+    /// take it, or didn't let the old one go (that one stays).
     @discardableResult
     static func save(_ key: String, for provider: String, synced: Bool = false) -> Bool {
         let key = key.trimmingCharacters(in: .whitespacesAndNewlines)
         var gone = base(provider)
         gone[kSecAttrSynchronizable as String] = kSecAttrSynchronizableAny
-        SecItemDelete(gone as CFDictionary)
+        let deleted = SecItemDelete(gone as CFDictionary)
+        guard deleted == errSecSuccess || deleted == errSecItemNotFound else { return false }
         defer { DispatchQueue.main.async { NotificationCenter.default.post(name: changed, object: provider) } }
         guard !key.isEmpty else { return true }
         var item = base(provider)
@@ -57,7 +59,9 @@ nonisolated enum PhoneKeys {
         return save(key, for: provider, synced: synced)
     }
 
-    static func remove(_ provider: String) { save("", for: provider) }
+    /// False when the Keychain kept it.
+    @discardableResult
+    static func remove(_ provider: String) -> Bool { save("", for: provider) }
 
     private static func base(_ provider: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,

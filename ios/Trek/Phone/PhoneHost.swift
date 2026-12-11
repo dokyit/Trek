@@ -19,8 +19,21 @@ final class PhoneHost: Backend {
     private var notes: [Note] = []
     /// Each thread's turn under way: at most one a thread.
     private var running: [String: Task<Void, Never>] = [:]
-    /// Messages waiting for a thread's turn to end, in order (queued, or steering one that's stopping).
-    private var pending: [String: [(text: String, images: [ImageUpload])]] = [:]
+    /// Messages waiting for a thread's turn to end, in order (queued, or steering one that's
+    /// stopping), each with the agent the thread had when it was sent: the one the user agreed
+    /// to send it to.
+    private var pending: [String: [Pending]] = [:]
+    private struct Pending { var text: String; var images: [ImageUpload]; var agent: String }
+    /// Whether the user has agreed to send to an agent of this phone's (`SharingConsent`; tests
+    /// give their own).
+    var mayShare: (_ agent: String) -> Bool = { key in
+        let recipient = SharingRecipient.onPhone(key: key, name: nil)
+        return recipient.onDevice || SharingConsent.load()?.covers(recipient) == true
+    }
+    /// Reads the model lists of providers that have a key but no list yet (a key synced from
+    /// another device): true when one was read (tests give their own).
+    var refreshLists: () async -> Bool = { await PhoneModelLists.refreshMissing() }
+    private var refreshing: Task<Void, Never>?
     /// Stopped: turns still wind down, but nothing more is written (a new host may own the store).
     private var retired = false
     private var keysObserver: NSObjectProtocol?
@@ -69,10 +82,24 @@ final class PhoneHost: Backend {
         onState?(.connected)
         deliver(.welcome(re: "auth", host: host, features: Self.features))
         sendSnapshot()
+        readMissingLists()
     }
 
-    /// Back in front: what's available may have changed meanwhile (Apple Intelligence turned on).
-    func wake() { sendSnapshot() }
+    /// Back in front: what's available may have changed meanwhile (Apple Intelligence turned on,
+    /// a key synced from another device).
+    func wake() {
+        sendSnapshot()
+        readMissingLists()
+    }
+
+    private func readMissingLists() {
+        guard refreshing == nil, !retired else { return }
+        refreshing = Task { [weak self] in
+            guard let read = await self?.refreshLists() else { return }
+            self?.refreshing = nil
+            if read, self?.retired == false { self?.sendSnapshot() }
+        }
+    }
     func stop() {
         retired = true
         pending = [:]
@@ -131,7 +158,7 @@ final class PhoneHost: Backend {
             guard let turn = running[tid] else { return begin(tid, text: text, images: images) }
             // Sent while it answers: it waits for the answer to end. Steering stops the answer where
             // it is, so the message is answered next with it in view (no tools to steer between).
-            pending[tid, default: []].append((text, images))
+            pending[tid, default: []].append(Pending(text: text, images: images, agent: threads[tid]?.summary.agent.key ?? ""))
             if mode != .queue { turn.cancel() }
         case .interrupt(let tid):
             ack(id)
@@ -290,12 +317,16 @@ final class PhoneHost: Backend {
     private func cut(_ tid: String, at i: Int) {
         edit(tid) { t in
             let gone = t.items[i...].map(\.id)
+            let goneRounds = Set(gone.compactMap { t.rounds[$0] })
             for g in gone {
                 t.raw[g] = nil
                 t.pictures[g] = nil
                 t.calls[g] = nil
                 t.rounds[g] = nil
             }
+            // A round's answer kept under the round goes with its last item.
+            let kept = Set(t.rounds.values)
+            for r in goneRounds where !kept.contains(r) { t.raw[r] = nil }
             t.items = Array(t.items.prefix(i))
             t.seq += 1
             t.rewritten = t.seq
@@ -333,7 +364,7 @@ final class PhoneHost: Backend {
     private func begin(_ tid: String, text: String, images: [ImageUpload] = [], keeping kept: [String] = []) {
         // One turn a thread: anything sent meanwhile waits its turn.
         if running[tid] != nil {
-            pending[tid, default: []].append((text, images))
+            pending[tid, default: []].append(Pending(text: text, images: images, agent: threads[tid]?.summary.agent.key ?? ""))
             return
         }
         var names = kept
@@ -355,6 +386,7 @@ final class PhoneHost: Backend {
             let who = agentKey == PhoneAgents.onDevice ? "Apple's on-device model" : (t.summary.modelLabel ?? "This model")
             appendItem(tid, .error("\(who) can't see pictures. Pick a model that can in the model menu, then send them again."))
             settle(tid, failed: true)
+            next(tid)
             return
         }
         guard let provider = provider(agentKey) else {
@@ -365,6 +397,7 @@ final class PhoneHost: Backend {
                 : "There's no key for \(t.summary.agent.name). Add one in Settings › \(ThisDevice.name) › Models."
             appendItem(tid, .error(words))
             settle(tid, failed: true)
+            next(tid)
             return
         }
         let messages = conversation(t)
@@ -387,6 +420,9 @@ final class PhoneHost: Backend {
         var capped = false
         rounds: while true {
             rounds += 1
+            // After the last round of tools, one more answer with none to call: it reads what
+            // they said.
+            let final = rounds > Self.maxRounds
             let round = "r-\(UUID().uuidString.prefix(8).lowercased())"
             var text = ""
             var thinking = ""
@@ -396,7 +432,7 @@ final class PhoneHost: Backend {
             var raw: String?
             var calls: [(call: PhoneToolCall, item: String)] = []
             do {
-                for try await event in provider.answer(model: model, effort: effort, system: Self.system, messages: conversation, tools: tools) {
+                for try await event in provider.answer(model: model, effort: effort, system: Self.system, messages: conversation, tools: tools, final: final) {
                     switch event {
                     case .reasoning(let delta):
                         thinking += delta
@@ -455,6 +491,11 @@ final class PhoneHost: Backend {
                 break rounds
             }
             guard !calls.isEmpty else { break rounds }
+            if final {
+                for c in calls { finishTool(tid, c.item, c.call, output: "Not run: the turn's tool rounds were used up.", status: .failed) }
+                capped = true
+                break rounds
+            }
             edit(tid) { $0.summary.activity = calls.count == 1 ? PhoneTools.title(calls[0].call).title : "Using \(calls.count) tools" }
             var results: [PhoneMessage] = []
             for c in calls {
@@ -468,14 +509,10 @@ final class PhoneHost: Backend {
                 finishTool(tid, c.item, c.call, output: out.output, status: out.failed ? .failed : .done)
                 results.append(.toolResult(c.call, output: out.output, failed: out.failed))
             }
-            conversation.append(PhoneMessage(role: .assistant, text: text, raw: raw, calls: calls.map(\.call)))
+            conversation.append(PhoneMessage(role: .assistant, text: text, raw: raw, calls: calls.map(\.call), reasoning: thinking.isEmpty ? nil : thinking))
             conversation.append(contentsOf: results)
             if Task.isCancelled {
                 failure = "Interrupted"
-                break rounds
-            }
-            if rounds >= Self.maxRounds {
-                capped = true
                 break rounds
             }
             edit(tid) { $0.summary.activity = "Thinking" }
@@ -489,15 +526,26 @@ final class PhoneHost: Backend {
         }
         running[tid] = nil
         settle(tid, failed: failure != nil && failure != "Interrupted")
-        // What was sent while it answered, next.
-        if var waiting = pending[tid], !waiting.isEmpty, !retired {
-            let next = waiting.removeFirst()
-            pending[tid] = waiting.isEmpty ? nil : waiting
-            begin(tid, text: next.text, images: next.images)
-        }
+        next(tid)
     }
 
-    /// The most rounds a turn takes (each one a provider answer that called tools).
+    /// What was sent while the thread answered, next. One sent to another agent than the thread
+    /// has now goes only if the user agreed to send to that one too; else it's handed back.
+    private func next(_ tid: String) {
+        guard running[tid] == nil, !retired, var waiting = pending[tid], !waiting.isEmpty else { return }
+        let message = waiting.removeFirst()
+        pending[tid] = waiting.isEmpty ? nil : waiting
+        let now = threads[tid]?.summary.agent
+        if let now, now.key != message.agent, !mayShare(now.key) {
+            let words = message.text.isEmpty ? "" : "\n\n\(message.text)"
+            appendItem(tid, .error("Not sent: this thread changed to \(now.name) after you wrote this, and you haven't agreed to send messages there. Send it again to be asked.\(words)"))
+            return next(tid)
+        }
+        begin(tid, text: message.text, images: message.images)
+    }
+
+    /// The rounds of tools a turn takes (each one a provider answer that called tools); then
+    /// one more answer, without tools, reads what the last said.
     static let maxRounds = 12
 
     private func finishTool(_ tid: String, _ item: String, _ call: PhoneToolCall, output: String, status: ToolStatus) {
@@ -526,6 +574,11 @@ final class PhoneHost: Backend {
         /// The round the last assistant message came from, and the tool answers owed after it.
         var openRound: String?
         var owed: [PhoneMessage] = []
+        /// What each round's answer reasoned (sent back to DeepSeek with its calls).
+        var reasoned: [String: String] = [:]
+        for item in t.items {
+            if case .reasoning(let text) = item.body, let r = t.rounds[item.id] { reasoned[r, default: ""] += text }
+        }
         func flush() {
             out.append(contentsOf: owed)
             owed = []
@@ -549,14 +602,14 @@ final class PhoneHost: Backend {
                 } else {
                     flush()
                     openRound = round
-                    out.append(PhoneMessage(role: .assistant, text: text, raw: t.raw[round ?? item.id] ?? t.raw[item.id]))
+                    out.append(PhoneMessage(role: .assistant, text: text, raw: t.raw[round ?? item.id] ?? t.raw[item.id], reasoning: round.flatMap { reasoned[$0] }))
                 }
             case .tool(let shown):
                 guard let call = t.calls[item.id] else { continue }
                 if round == nil || round != openRound {
                     flush()
                     openRound = round
-                    out.append(PhoneMessage(role: .assistant, text: "", raw: round.flatMap { t.raw[$0] }))
+                    out.append(PhoneMessage(role: .assistant, text: "", raw: round.flatMap { t.raw[$0] }, reasoning: round.flatMap { reasoned[$0] }))
                 }
                 out[out.count - 1].calls.append(call)
                 let output = shown.status == .running ? "Not run: the turn stopped." : shown.output

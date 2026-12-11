@@ -232,7 +232,8 @@ struct ModelPickerSheet: View {
                         .padding(.horizontal, 2)
                         .padding(.bottom, 4)
                     }
-                    ForEach(Self.filter(shown.models, query)) { m in
+                    // A search only narrows a list that shows its field.
+                    ForEach(Self.filter(shown.models, shown.models.count > Self.searchFrom ? query : "")) { m in
                         modelRow(m, of: shown)
                     }
                 }
@@ -242,7 +243,8 @@ struct ModelPickerSheet: View {
         }
         .id(shown?.key)
         .transition(.opacity)
-        .onChange(of: rail) { query = "" }
+        // Another provider's list (picked in the rail, or the thread's agent changed): its own search.
+        .onChange(of: shown?.key) { query = "" }
     }
 
     /// The models whose name or id has every word of `query`.

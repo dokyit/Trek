@@ -119,6 +119,7 @@ struct ProviderKeyView: View {
     @State private var check: PhoneKeyCheck?
     @State private var checking = false
     @State private var saveFailed = false
+    @State private var removeFailed = false
     @State private var signInError: String?
     @State private var signingIn = false
     @FocusState private var editing: Bool
@@ -155,10 +156,19 @@ struct ProviderKeyView: View {
                     }
                     .disabled(checking)
                     Button("Remove key", role: .destructive) {
-                        PhoneKeys.remove(provider.id)
+                        guard PhoneKeys.remove(provider.id) else {
+                            removeFailed = true
+                            return
+                        }
                         PhoneModelLists.forget(provider.id)
                         saved = false
                         check = nil
+                        checking = false
+                        removeFailed = false
+                    }
+                    if removeFailed {
+                        Label("The Keychain kept the key. Try again.", systemImage: "exclamationmark.triangle.fill")
+                            .font(.ui(.footnote)).foregroundStyle(Trek.failed)
                     }
                 } footer: {
                     Text(synced
@@ -256,8 +266,13 @@ struct ProviderKeyView: View {
     private func runCheck() {
         guard let key = PhoneKeys.key(provider.id) else { return }
         checking = true
+        let id = provider.id
+        // The answer counts only while this is still the saved key: one about a key removed or
+        // replaced meanwhile is dropped, its list with it.
+        let current: @Sendable () -> Bool = { PhoneKeys.key(id) == key }
         Task {
-            let result = await PhoneKeyCheck.run(provider, key: key)
+            let result = await PhoneKeyCheck.run(provider, key: key, keep: current)
+            guard current() else { return }
             check = result
             checking = false
             // A new model list: the model menu changes.
@@ -266,7 +281,13 @@ struct ProviderKeyView: View {
     }
 
     private func signIn() {
-        let request = OpenRouterSignIn.begin()
+        let request: OpenRouterSignIn.Request
+        do {
+            request = try OpenRouterSignIn.begin()
+        } catch {
+            signInError = error.localizedDescription
+            return
+        }
         signingIn = true
         signInError = nil
         Task {

@@ -28,7 +28,9 @@ final class LocalModelStore {
     private(set) var states: [String: State] = [:]
     /// Bytes on disk per downloaded model.
     private(set) var sizes: [String: Int64] = [:]
-    private var tasks: [String: Task<Void, Never>] = [:]
+    /// Each model's download under way, and the id that marks it: a download stopped and started
+    /// again is a new one, and the old one, still winding down, changes nothing of it.
+    private var tasks: [String: (id: UUID, task: Task<Void, Never>)] = [:]
 
     /// Cellular downloads allowed (off: Wi-Fi only, the default).
     var allowCellular: Bool {
@@ -121,16 +123,32 @@ final class LocalModelStore {
         }
         states[model.id] = .downloading(done: have, total: model.bytes)
         let cellular = allowCellular
-        tasks[model.id] = Task { [weak self] in
-            await self?.fetch(model, cellular: cellular)
-            self?.tasks[model.id] = nil
+        let id = UUID()
+        let task = Task { [weak self] in
+            await self?.fetch(model, cellular: cellular, id: id)
+            if self?.tasks[model.id]?.id == id { self?.tasks[model.id] = nil }
         }
+        tasks[model.id] = (id, task)
     }
 
     func cancel(_ model: LocalModel) {
-        tasks[model.id]?.cancel()
+        tasks[model.id]?.task.cancel()
         tasks[model.id] = nil
         states[model.id] = .idle
+    }
+
+    /// Whether download `id` is still `model`'s current one.
+    private func owns(_ model: LocalModel, _ id: UUID) -> Bool { tasks[model.id]?.id == id }
+
+    /// Sets `model`'s state for download `id`, unless another has taken over.
+    private func set(_ model: LocalModel, _ id: UUID, _ state: State) {
+        if owns(model, id) { states[model.id] = state }
+    }
+
+    /// Stops download `id` when it's no longer `model`'s current one: it writes nothing more.
+    private func check(_ model: LocalModel, _ id: UUID) throws {
+        try Task.checkCancellation()
+        if !owns(model, id) { throw CancellationError() }
     }
 
     func delete(_ model: LocalModel) {
@@ -152,7 +170,7 @@ final class LocalModelStore {
 
     private struct RemoteFile: Decodable { var type: String; var path: String; var size: Int64 }
 
-    private func fetch(_ model: LocalModel, cellular: Bool) async {
+    private func fetch(_ model: LocalModel, cellular: Bool, id: UUID) async {
         let session = session(cellular)
         let dir = Self.folder(model.id, root: root)
         let partial = dir.appendingPathComponent(".partial", isDirectory: true)
@@ -177,9 +195,10 @@ final class LocalModelStore {
                 let size = (try? FileManager.default.attributesOfItem(atPath: partial.appendingPathComponent(f.path).path)[.size] as? Int64) ?? 0
                 return sum + (size == f.size ? f.size : 0)
             }
-            states[model.id] = .downloading(done: done, total: total)
+            try check(model, id)
+            set(model, id, .downloading(done: done, total: total))
             for f in files {
-                try Task.checkCancellation()
+                try check(model, id)
                 let dest = partial.appendingPathComponent(f.path)
                 if let size = try? FileManager.default.attributesOfItem(atPath: dest.path)[.size] as? Int64, size == f.size { continue }
                 let url = URL(string: "https://huggingface.co/\(model.id)/resolve/\(model.revision)/\(f.path)")!
@@ -187,10 +206,10 @@ final class LocalModelStore {
                 let progress = DownloadProgress { [weak self] written in
                     Task { @MainActor in
                         guard let self, self.states[model.id]?.isActive == true else { return }
-                        self.states[model.id] = .downloading(done: base + written, total: total)
+                        self.set(model, id, .downloading(done: base + written, total: total))
                     }
                 } waiting: { [weak self] in
-                    Task { @MainActor in self?.states[model.id] = .waiting }
+                    Task { @MainActor in self?.set(model, id, .waiting) }
                 }
                 let (tmp, response) = try await session.download(for: URLRequest(url: url), delegate: progress)
                 guard (response as? HTTPURLResponse)?.statusCode == 200 else {
@@ -202,11 +221,16 @@ final class LocalModelStore {
                     try? FileManager.default.removeItem(at: tmp)
                     throw PhoneProviderError(message: "\(f.path) arrived incomplete. Try again.")
                 }
+                do { try check(model, id) } catch {
+                    try? FileManager.default.removeItem(at: tmp)
+                    throw error
+                }
                 try? FileManager.default.removeItem(at: dest)
                 try FileManager.default.moveItem(at: tmp, to: dest)
                 done += f.size
-                states[model.id] = .downloading(done: done, total: total)
+                set(model, id, .downloading(done: done, total: total))
             }
+            try check(model, id)
             // Whole: the files move up out of .partial and the marker names the revision.
             for f in files {
                 let to = dir.appendingPathComponent(f.path)
@@ -215,19 +239,19 @@ final class LocalModelStore {
             }
             try? FileManager.default.removeItem(at: partial)
             try model.revision.write(to: dir.appendingPathComponent(Self.marker), atomically: true, encoding: .utf8)
-            states[model.id] = .ready
+            set(model, id, .ready)
             sizes[model.id] = Self.size(of: dir)
             NotificationCenter.default.post(name: Self.changed, object: model.id)
         } catch is CancellationError {
-            if states[model.id]?.isActive == true { states[model.id] = .idle }
+            if states[model.id]?.isActive == true { set(model, id, .idle) }
         } catch let e as URLError where e.code == .cancelled {
-            if states[model.id]?.isActive == true { states[model.id] = .idle }
+            if states[model.id]?.isActive == true { set(model, id, .idle) }
         } catch let e as URLError {
-            states[model.id] = .failed(e.code == .notConnectedToInternet || e.code == .networkConnectionLost
+            set(model, id, .failed(e.code == .notConnectedToInternet || e.code == .networkConnectionLost
                 ? "The connection dropped. Download again to carry on where it stopped."
-                : "Hugging Face couldn't be reached: \(e.localizedDescription)")
+                : "Hugging Face couldn't be reached: \(e.localizedDescription)"))
         } catch {
-            states[model.id] = .failed(error.localizedDescription)
+            set(model, id, .failed(error.localizedDescription))
         }
     }
 

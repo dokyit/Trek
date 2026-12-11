@@ -173,6 +173,17 @@ nonisolated enum PhoneModelLists {
         return at == 0 || now.timeIntervalSince1970 - at > 6 * 3600
     }
 
+    /// Reads the list of each provider with a key whose list was never read (a key that came
+    /// from another device through iCloud Keychain): true when one was.
+    static func refreshMissing(session: URLSession = .shared) async -> Bool {
+        var read = false
+        for p in PhoneCatalog.providers where p.wire == .openAIChat && cached(p.id).isEmpty {
+            guard let key = PhoneKeys.key(p.id) else { continue }
+            if case .works(let n) = await PhoneKeyCheck.run(p, key: key, session: session), n > 0 { read = true }
+        }
+        return read
+    }
+
     /// The models to offer: the provider's list where it has been read, else the starters.
     static func models(for p: PhoneProviderInfo) -> [ModelOption] {
         let listed = cached(p.id)

@@ -21,9 +21,9 @@ nonisolated enum OpenRouterSignIn {
         var url: URL
     }
 
-    static func begin() -> Request {
-        let verifier = random(48)
-        let state = random(16)
+    static func begin() throws -> Request {
+        let verifier = try random(48)
+        let state = try random(16)
         return Request(verifier: verifier, state: state, url: authURL(challenge: challenge(verifier), state: state))
     }
 
@@ -73,9 +73,13 @@ nonisolated enum OpenRouterSignIn {
         return key
     }
 
-    static func random(_ bytes: Int) -> String {
+    /// `bytes` from the system's secure random source, base64url; throws when it gives none.
+    static func random(_ bytes: Int) throws -> String {
         var data = Data(count: bytes)
-        _ = data.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, bytes, $0.baseAddress!) }
+        let status = data.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, bytes, $0.baseAddress!) }
+        guard status == errSecSuccess else {
+            throw PhoneProviderError(message: "This \(ThisDevice.noun) couldn't make a secure sign-in code. Try again.")
+        }
         return base64url(data)
     }
 
@@ -92,7 +96,9 @@ nonisolated enum PhoneKeyCheck: Equatable, Sendable {
     case refused(String)
     case unchecked(String)
 
-    static func run(_ p: PhoneProviderInfo, key: String, session: URLSession = .shared) async -> PhoneKeyCheck {
+    /// `keep` says, when the answer comes, whether it still matters (the key wasn't replaced
+    /// meanwhile): if not, the list isn't kept.
+    static func run(_ p: PhoneProviderInfo, key: String, session: URLSession = .shared, keep: @Sendable () -> Bool = { true }) async -> PhoneKeyCheck {
         let url: URL
         var req: URLRequest
         switch p.wire {
@@ -116,16 +122,18 @@ nonisolated enum PhoneKeyCheck: Equatable, Sendable {
             // Anthropic's own list doesn't say which efforts a model takes: its models stay the
             // ones named in `PhoneAgents.anthropicAgent`.
             if p.wire == .anthropic { return .works(models: PhoneAgents.anthropicAgent().models.count) }
-            // OpenRouter's list answers anyone: its key endpoint says whether the key is good.
+            // OpenRouter's list answers anyone: its key endpoint says whether the key is good,
+            // and only its yes is one.
             if p.id == "openrouter" {
                 var keyReq = URLRequest(url: URL(string: p.baseURL + "/auth/key")!, timeoutInterval: 15)
                 keyReq.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
-                if let (_, r) = try? await session.data(for: keyReq), let s = (r as? HTTPURLResponse)?.statusCode, [401, 403].contains(s) {
-                    return .refused("OpenRouter refused this key.")
-                }
+                let (_, r) = try await session.data(for: keyReq)
+                let s = (r as? HTTPURLResponse)?.statusCode ?? 0
+                if [401, 403].contains(s) { return .refused("OpenRouter refused this key.") }
+                guard s == 200 else { return .unchecked("OpenRouter answered \(s) about the key; it's saved and will be tried when you send.") }
             }
             let models = PhoneCatalog.models(from: data, provider: p.id)
-            if !models.isEmpty { PhoneModelLists.store(models, for: p.id) }
+            if !models.isEmpty, keep() { PhoneModelLists.store(models, for: p.id) }
             return .works(models: models.count)
         } catch {
             return .unchecked("\(p.name) couldn't be reached; the key is saved and will be tried when you send.")
