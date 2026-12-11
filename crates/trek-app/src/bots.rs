@@ -15,6 +15,7 @@
 //! What Trek's own agents say (a Trek bot's answers, also those it gave in a chat app) is drawn
 //! as any thread's answer is.
 
+mod access;
 mod chat_app;
 mod group;
 mod memory;
@@ -142,6 +143,8 @@ struct Fields {
     group_name: Entity<InputState>,
     memory_add: Entity<InputState>,
     memory_edit: Entity<InputState>,
+    /// A rule for one bot alone, as typed in its Access.
+    bot_rule: Entity<InputState>,
 }
 
 pub struct BotsView {
@@ -252,6 +255,9 @@ impl BotsView {
                     .placeholder("Add a note, e.g. Release notes stay under 200 words")
             }),
             memory_edit: cx.new(|cx| InputState::new(window, cx)),
+            bot_rule: cx.new(|cx| {
+                InputState::new(window, cx).placeholder("tool mcp__github__* or command git push")
+            }),
         };
         let mut subs = vec![cx.observe(&workspace, |_, _, cx| cx.notify())];
         subs.push(cx.subscribe_in(
@@ -2474,6 +2480,8 @@ impl BotsView {
         }
         // Controls.
         if trek {
+            let access = self.access_section(bot, cx);
+            body.extend(access);
             let memory = self.memory_section(bot, cx);
             body.extend(memory);
             let reached = self.reached_section(bot, cx);
