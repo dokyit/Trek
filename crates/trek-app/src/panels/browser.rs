@@ -5398,6 +5398,7 @@ impl BrowserPanel {
                     el.child(
                         div()
                             .id(("browser-tab-bot", id as usize))
+                            .test_support()
                             .flex_none()
                             .tooltip({
                                 let tip = format!("{}'s browser profile", bot.name);
