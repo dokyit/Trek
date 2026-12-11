@@ -454,11 +454,13 @@ pub fn fetch(reference: &Reference, account: Option<&str>) -> Result<Zeroizing<S
             match crate::keychain::read(&keychain_account(name)) {
                 crate::keychain::Lookup::Found(v) => Ok(Zeroizing::new(v)),
                 crate::keychain::Lookup::Locked => Err(format!(
-                    "Another build of Trek saved {}: the user allows this one in Settings › Connections › Trek's Keychain.",
-                    reference.text
+                    "Another build of Trek saved {}: the user allows this one in Settings › Connections › {}.",
+                    reference.text,
+                    Provider::Trek.name()
                 )),
                 crate::keychain::Lookup::Missing => Err(format!(
-                    "Trek has no secret called {name}. The user adds it in Settings › Connections › Trek's Keychain."
+                    "Trek has no secret called {name}. The user adds it in Settings › Connections › {}.",
+                    Provider::Trek.name()
                 )),
             }
         }
