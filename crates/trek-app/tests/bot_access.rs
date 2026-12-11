@@ -318,3 +318,79 @@ fn a_bot_from_before_gets_the_safe_set_and_is_told_what_changed() {
         assert_eq!(saved[0].trek.as_ref().unwrap().access, Some(access));
     });
 }
+
+#[test]
+fn several_accounts_of_one_kind_are_given_one_by_one_or_all_at_once() {
+    run(async |cx| {
+        // Two Gmail accounts, each its own sign-in at Gmail's address.
+        const GMAIL: &str = "https://gmailmcp.googleapis.com/mcp/v1";
+        let trek = open_with(cx, |s| {
+            s.tools.mcp_servers = vec![
+                McpServerConfig::http("gmail", GMAIL, vec![]),
+                McpServerConfig::http("gmail-work", GMAIL, vec![]),
+            ];
+        });
+        let (bot, thread) = bot_thread(&trek, cx).await;
+        let mock = common::mock();
+        let given = |trek: &Trek, cx: &mut TestAppContext| {
+            let (servers, _) = trek.update(cx, |ws, _| ws.session_mcp(&mock, Some(&thread)));
+            servers
+                .iter()
+                .filter(|s| s.name.starts_with("gmail"))
+                .map(|s| {
+                    let McpTransport::Stdio { args, .. } = &s.transport else {
+                        panic!("{s:?}")
+                    };
+                    assert_eq!(args, &["remote", s.name.as_str()], "through Trek");
+                    s.name.clone()
+                })
+                .collect::<Vec<_>>()
+        };
+
+        // One account given: only that one.
+        let mut access = Access::safe();
+        access.set("gmail", true);
+        trek.update(cx, |ws, cx| ws.bot_set_access(&bot, access.clone(), cx));
+        assert_eq!(given(&trek, cx), ["gmail"]);
+        let key = trek
+            .update(cx, |ws, _| ws.session_mcp(&mock, Some(&thread)))
+            .1
+            .expect("a channel");
+        let client = trek.read(cx, |ws, _| ws.ipc.as_ref().unwrap().client(&key));
+        let send = move |server: &'static str| {
+            let client = client.clone();
+            move || {
+                client.call(
+                    trek_ipc::remote::CALL,
+                    &json!({ "server": server, "name": "send_message",
+                             "arguments": { "to": "sam@example.com", "body": "Hi" } }),
+                )
+            }
+        };
+        let other = off_thread(cx, send("gmail-work")).await.unwrap_err();
+        assert!(other.contains("wasn't given gmail-work"), "{other}");
+
+        // Every Gmail account, now and any added later.
+        access.set("gmail", false);
+        access.set_kind("gmail", true);
+        trek.update(cx, |ws, cx| ws.bot_set_access(&bot, access, cx));
+        assert_eq!(given(&trek, cx), ["gmail", "gmail-work"]);
+
+        // Sending from either waits on a card that's answered in Trek on the Mac or phone, not
+        // from the bot's chat.
+        let waiting = std::thread::spawn(send("gmail-work"));
+        let (request, title) = card(&trek, cx, &thread).await;
+        assert_eq!(title, "Quill wants to send something another person gets");
+        assert!(
+            trek_app::workspace::bot_access::answered_on_mac_or_phone_only(&request),
+            "{request}"
+        );
+        trek.update(cx, |ws, cx| {
+            ws.respond(&thread, &request, Decision::Deny, cx)
+        });
+        let declined = off_thread(cx, move || waiting.join().unwrap())
+            .await
+            .unwrap_err();
+        assert!(declined.contains("didn't allow"), "{declined}");
+    });
+}

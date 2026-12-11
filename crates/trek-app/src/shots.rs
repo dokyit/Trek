@@ -5233,6 +5233,37 @@ fn run(ws: &Entity<Workspace>, verb: &str, arg: &str, cx: &mut App) -> anyhow::R
                 *TELEGRAM.lock().unwrap() = ws.gateway_demo(cx);
                 *GROK.lock().unwrap() = ws.grok_demo(cx);
             }
+            // `bots accounts`: two sample Gmail sign-ins and a Google Calendar in Settings ›
+            // Connections (none reachable), for a bot's Access by account and by kind.
+            ("bots", "accounts") => {
+                use trek_core::settings::McpServerConfig;
+                for (name, url, who) in [
+                    (
+                        "gmail",
+                        "https://gmailmcp.googleapis.com/mcp/v1",
+                        "sam.work@example.com",
+                    ),
+                    (
+                        "gmail-home",
+                        "https://gmailmcp.googleapis.com/mcp/v1",
+                        "sam@example.com",
+                    ),
+                    (
+                        "google-calendar",
+                        "https://calendarmcp.googleapis.com/mcp/v1",
+                        "sam@example.com",
+                    ),
+                ] {
+                    if ws.settings.tools.mcp_servers.iter().any(|s| s.name == name) {
+                        continue;
+                    }
+                    let mut server = McpServerConfig::http(name, url, vec![]);
+                    server.signed_in = true;
+                    server.signed_in_as = who.into();
+                    ws.settings.tools.mcp_servers.push(server);
+                }
+                ws.save_settings(cx);
+            }
             ("bots", n) if n.starts_with("tg ") => bots_telegram(ws, n["tg ".len()..].trim(), cx)?,
             ("bots", n) if n.starts_with("grok ") => bots_grok(ws, n["grok ".len()..].trim(), cx)?,
             // `bots connect-telegram <file>`: connect a real Telegram bot whose token is the

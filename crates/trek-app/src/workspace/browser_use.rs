@@ -51,6 +51,15 @@ const NO_SESSION_PREFIX: &str = "trek-browser-ask-each-time-no-session-";
 /// session, with its own reason on the card.
 pub(super) const BOT_PREFIX: &str = "trek-browser-ask-each-time-no-session-bot-";
 
+/// A bot's call to send something in the owner's name: answered on the Mac or the phone only,
+/// never from a chat app's buttons (docs/bot-staff-plan.md, decision D4).
+pub(super) const BOT_SEND_PREFIX: &str = "trek-browser-ask-each-time-no-session-bot-send-";
+
+/// Whether approval `request_id` may be answered only on the Mac or the phone.
+pub(crate) fn mac_and_phone_only(request_id: &str) -> bool {
+    request_id.starts_with(BOT_SEND_PREFIX)
+}
+
 /// Whether approval `request_id` is a bot's call to send, submit, delete, spend or share.
 pub(super) fn is_bot_ask(request_id: &str) -> bool {
     request_id.starts_with(BOT_PREFIX)
@@ -274,6 +283,9 @@ mod tests {
         assert!(!never_for_session(&id));
         let every_call = format!("{NO_SESSION_PREFIX}8");
         assert!(is_ask(&every_call) && asks_each_time(&every_call));
+        let send = format!("{BOT_SEND_PREFIX}9");
+        assert!(is_bot_ask(&send) && never_for_session(&send) && mac_and_phone_only(&send));
+        assert!(!mac_and_phone_only(&format!("{BOT_PREFIX}9")));
         let bot = format!("{BOT_PREFIX}9");
         assert!(
             is_bot_ask(&bot) && never_for_session(&bot) && asks_each_time(&bot) && is_ask(&bot)

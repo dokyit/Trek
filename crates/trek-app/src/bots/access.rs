@@ -4,14 +4,15 @@
 
 use super::{BotsView, caption, section};
 use crate::scale::{radius, text};
+use crate::workspace::bot_access::Offered;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Input;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use trek_core::bots::Bot;
-use trek_core::bots::access::{self, Access};
+use trek_core::bots::access::{self, Access, Conn, Grant};
 use trek_core::permission_rules::{self as rules, PermissionRule, RuleAction, RuleKind};
 
 /// A rule as typed for one bot: `[command|edit|fetch|tool] <pattern>`, a tool unless it says.
@@ -113,35 +114,158 @@ impl BotsView {
                 ))
                 .into_any_element(),
         );
-        // Its connections.
-        let mut rows: Vec<AnyElement> = vec![];
-        let mut names: Vec<(String, String, bool)> = offered;
+        // Its connections: Trek's tools, then the owner's, accounts of one kind together.
+        let mut offered = offered;
         // One it was given that's off or gone now still shows, to take away.
-        for c in &a.connections {
-            if !names.iter().any(|(n, _, _)| n == c) {
-                names.push((c.clone(), access::shown_name(c), access::is_trek_tool(c)));
+        for g in &a.connections {
+            if let Grant::Connection(c) = g
+                && !offered.iter().any(|o| &o.name == c)
+            {
+                offered.push(Offered {
+                    name: c.clone(),
+                    shown: access::shown_name(c),
+                    trek: access::is_trek_tool(c),
+                    kind: None,
+                    account: None,
+                });
             }
         }
-        if names.is_empty() {
+        let mut specs: Vec<RowSpec> = vec![];
+        let was = |name: &str| {
+            a.before
+                .as_ref()
+                .is_some_and(|b| b.connections.iter().any(|c| c == name))
+        };
+        let account_row = |o: &Offered, grouped: bool, every: bool| {
+            let on = every || a.has(Conn::named(&o.name));
+            let note = if was(&o.name) && !on {
+                "It had this before. Give it back here.".to_string()
+            } else if o.trek {
+                "Trek's tool, with its own approvals".to_string()
+            } else if grouped {
+                format!("{}: every call is read first", o.name)
+            } else {
+                match &o.account {
+                    Some(acct) => format!("{acct} · through Trek: every call is read first"),
+                    None => "Your connection, through Trek: every call is read first".to_string(),
+                }
+            };
+            RowSpec {
+                title: match (&o.account, grouped) {
+                    (Some(acct), true) => acct.clone(),
+                    _ => o.shown.clone(),
+                },
+                note,
+                on,
+                locked: every,
+                indent: grouped,
+                toggle: Toggle::One(o.name.clone()),
+            }
+        };
+        for o in offered.iter().filter(|o| o.trek) {
+            specs.push(account_row(o, false, false));
+        }
+        let mut kinds: Vec<(&'static str, &'static str)> = vec![];
+        for o in offered.iter().filter(|o| !o.trek) {
+            if let Some(k) = o.kind
+                && !kinds.contains(&k)
+            {
+                kinds.push(k);
+            }
+        }
+        let mut done: Vec<String> = vec![];
+        for o in offered.iter().filter(|o| !o.trek) {
+            if done.contains(&o.name) {
+                continue;
+            }
+            let group: Vec<&Offered> = match o.kind {
+                Some(k) => offered
+                    .iter()
+                    .filter(|x| !x.trek && x.kind == Some(k))
+                    .collect(),
+                None => vec![o],
+            };
+            // Several accounts of a kind, or a kind given whole: a row for every account of it,
+            // the ones added later too, then each account.
+            match o.kind {
+                Some((id, kind_name)) if group.len() > 1 || a.has_kind(id) => {
+                    let every = a.has_kind(id);
+                    specs.push(RowSpec {
+                        title: format!("Every {kind_name} account"),
+                        note: format!(
+                            "{} now, and any you add later",
+                            match group.len() {
+                                1 => "1 account".to_string(),
+                                n => format!("{n} accounts"),
+                            }
+                        ),
+                        on: every,
+                        locked: false,
+                        indent: false,
+                        toggle: Toggle::Kind(id.to_string()),
+                    });
+                    for x in &group {
+                        specs.push(account_row(x, true, every));
+                        done.push(x.name.clone());
+                    }
+                }
+                _ => {
+                    specs.push(account_row(o, false, false));
+                    done.push(o.name.clone());
+                }
+            }
+        }
+        // A kind given whole that has no account here now.
+        for g in &a.connections {
+            if let Grant::Kind { kind } = g
+                && !kinds.iter().any(|(id, _)| id.eq_ignore_ascii_case(kind))
+            {
+                let shown = trek_core::mcp_catalog::by_id(kind).map_or(kind.as_str(), |e| e.name);
+                specs.push(RowSpec {
+                    title: format!("Every {shown} account"),
+                    note: "None added now; any you add later".to_string(),
+                    on: true,
+                    locked: false,
+                    indent: false,
+                    toggle: Toggle::Kind(kind.clone()),
+                });
+            }
+        }
+        let mut rows: Vec<AnyElement> = vec![];
+        if specs.is_empty() {
             rows.push(caption(
                 "No tools or connections are on in Trek yet (Settings › Connections).",
                 cx,
             ));
         }
-        for (i, (name, shown, own)) in names.iter().enumerate() {
-            let on = a.has(name);
-            let (bid, n) = (bot.id.clone(), name.clone());
-            let was = a
-                .before
-                .as_ref()
-                .is_some_and(|b| b.connections.contains(name));
+        let (mut one, mut whole) = (0usize, 0usize);
+        for (i, spec) in specs.into_iter().enumerate() {
+            let (row_id, switch_id): (ElementId, ElementId) = match &spec.toggle {
+                Toggle::One(_) => {
+                    one += 1;
+                    (
+                        ("bot-connection-row", one - 1).into(),
+                        ("bot-connection", one - 1).into(),
+                    )
+                }
+                Toggle::Kind(_) => {
+                    whole += 1;
+                    (
+                        ("bot-kind-row", whole - 1).into(),
+                        ("bot-kind", whole - 1).into(),
+                    )
+                }
+            };
+            let bid = bot.id.clone();
+            let toggle = spec.toggle.clone();
             rows.push(
                 h_flex()
-                    .id(("bot-connection-row", i))
+                    .id(row_id)
                     .test_support()
                     .gap(px(12.))
                     .px(px(10.))
                     .py(px(7.))
+                    .when(spec.indent, |el| el.pl(px(26.)))
                     .when(i > 0, |el| {
                         el.border_t_1().border_color(theme.foreground.opacity(0.06))
                     })
@@ -149,26 +273,26 @@ impl BotsView {
                         v_flex()
                             .flex_1()
                             .min_w_0()
-                            .child(div().text_size(px(text::BODY)).child(shown.clone()))
+                            .child(div().text_size(px(text::BODY)).child(spec.title))
                             .child(
                                 div()
                                     .text_size(px(text::LABEL))
                                     .text_color(theme.muted_foreground)
-                                    .child(match (own, was && !on) {
-                                        (_, true) => "It had this before. Give it back here.",
-                                        (true, _) => "Trek's tool, with its own approvals",
-                                        (false, _) => "Your connection, through Trek: every call is read first",
-                                    }),
+                                    .child(spec.note),
                             ),
                     )
                     .child(
-                        Switch::new(("bot-connection", i))
-                            .checked(on)
+                        Switch::new(switch_id)
+                            .checked(spec.on)
+                            .disabled(spec.locked)
                             .small()
                             .on_click(cx.listener(move |this, on: &bool, _, cx| {
                                 let on = *on;
-                                let n = n.clone();
-                                this.change_access(&bid, cx, move |a| a.set(&n, on));
+                                let toggle = toggle.clone();
+                                this.change_access(&bid, cx, move |a| match &toggle {
+                                    Toggle::One(n) => a.set(n, on),
+                                    Toggle::Kind(k) => a.set_kind(k, on),
+                                });
                             })),
                     )
                     .into_any_element(),
@@ -321,6 +445,25 @@ impl BotsView {
         self.workspace
             .update(cx, |ws, cx| ws.bot_set_access(id, a, cx));
     }
+}
+
+/// A row of a bot's connections.
+struct RowSpec {
+    title: String,
+    note: String,
+    on: bool,
+    /// On because its whole kind is given: changed from the kind's row.
+    locked: bool,
+    /// An account under its kind's row.
+    indent: bool,
+    toggle: Toggle,
+}
+
+/// What a row's switch gives or takes.
+#[derive(Clone)]
+enum Toggle {
+    One(String),
+    Kind(String),
 }
 
 #[cfg(test)]

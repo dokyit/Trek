@@ -2470,14 +2470,14 @@ tests = ["crates/trek-core/src/bots/telegram.rs", "crates/trek-core/src/bots/mau
 [[feature]]
 id = "bot-access"
 area = "Notes"
-what = "Each Trek bot has access of its own: a level (Supervised, Ask before edits or Auto; never Full access) that the composer doesn't change, only the Trek tools and connections the owner gave it, and rules for its threads alone; sending, submitting, deleting, spending and sharing ask the owner every time, a tool Trek can't classify is blocked, and handing in school work is refused"
+what = "Each Trek bot has access of its own: a level (Supervised, Ask before edits or Auto; never Full access) that the composer doesn't change, only the Trek tools and connections the owner gave it (one account at a time, or every account of a kind such as Gmail, including ones added later), and rules for its threads alone; sending, submitting, deleting, spending and sharing ask the owner every time, and a send in the owner's name is answered in Trek on the Mac or phone, never from the bot's chat; a tool Trek can't classify is blocked, and handing in school work, submitting a job application and changing anything on LinkedIn are refused"
 macos = "yes"
 windows = "yes"
 linux = "yes"
-live = ["route bots", "wait 300", "bots demo", "wait 600", "click bot-header", "wait 400", "count bot-settings 1", "reveal-in bot-settings bot-level", "count bot-level 1", "reveal-in bot-settings bot-connections", "count bot-connections 1", "reveal-in bot-settings bot-rule-input", "count bot-rule-input 1", "click bot-settings-close", "wait 300"]
+live = ["route bots", "wait 300", "bots demo", "wait 600", "bots accounts", "wait 300", "click bot-header", "wait 400", "count bot-settings 1", "reveal-in bot-settings bot-level", "count bot-level 1", "reveal-in bot-settings bot-connections", "count bot-connections 1", "reveal-in bot-settings bot-kind-row#0", "count bot-kind-row* 1", "reveal-in bot-settings bot-rule-input", "count bot-rule-input 1", "click bot-settings-close", "wait 300"]
 note = "On every platform: Claude Code starts a bot's thread with --strict-mcp-config and ENABLE_CLAUDEAI_MCP_SERVERS=false, and Codex with its own MCP servers, apps and plugins turned off, so only what Trek hands the thread is there; the owner's connections reach it through Trek (trek-mcp remote for a remote one, trek-mcp filter --guard for a command), which reads each call first. The bot's own rules are tried first on Claude Code and Codex; on ACP agents and Trek's own loop its threads use the owner's rules, and an ACP agent's own MCP config isn't cut (the always-ask card still holds for what Trek hands it). Link (paying) is never among what a bot can be given."
 code = ["crates/trek-core/src/staff.rs", "crates/trek-core/src/bots/access.rs", "crates/trek-app/src/bots/access.rs", "crates/trek-app/src/workspace/bot_access.rs", "crates/trek-mcp/src/filter.rs"]
-tests = ["crates/trek-core/src/staff.rs", "crates/trek-core/src/bots/access.rs", "crates/trek-app/src/workspace/bot_access.rs", "crates/trek-mcp/src/filter.rs", "crates/trek-app/tests/bot_access.rs"]
+tests = ["crates/trek-core/src/staff.rs", "crates/trek-core/src/bots/access.rs", "crates/trek-app/src/workspace/bot_access.rs", "crates/trek-mcp/src/filter.rs", "crates/trek-app/tests/bot_access.rs", "crates/trek-app/tests/bot_gateway.rs"]
 
 [[feature.promise]]
 what = "A bot's thread runs at the bot's own level, not the composer's Full access, and the composer can't change it"
@@ -2526,6 +2526,42 @@ what = "A bot's command-line server offers only what Trek can read and holds wha
 macos = "crates/trek-mcp/src/filter.rs::a_bots_server_offers_what_trek_can_read_and_holds_what_reaches_out"
 windows = "crates/trek-mcp/src/filter.rs::a_bots_server_offers_what_trek_can_read_and_holds_what_reaches_out"
 linux = "crates/trek-mcp/src/filter.rs::a_bots_server_offers_what_trek_can_read_and_holds_what_reaches_out"
+
+[[feature.promise]]
+what = "Several accounts of one kind are given one at a time, or all at once including ones added later"
+macos = "crates/trek-app/tests/bot_access.rs::several_accounts_of_one_kind_are_given_one_by_one_or_all_at_once"
+windows = "crates/trek-app/tests/bot_access.rs::several_accounts_of_one_kind_are_given_one_by_one_or_all_at_once"
+linux = "crates/trek-app/tests/bot_access.rs::several_accounts_of_one_kind_are_given_one_by_one_or_all_at_once"
+
+[[feature.promise]]
+what = "An account inside a connection never gives the whole connection"
+macos = "crates/trek-core/src/bots/access.rs::accounts_inside_a_connection_never_give_all_of_it"
+windows = "crates/trek-core/src/bots/access.rs::accounts_inside_a_connection_never_give_all_of_it"
+linux = "crates/trek-core/src/bots/access.rs::accounts_inside_a_connection_never_give_all_of_it"
+
+[[feature.promise]]
+what = "A bot's list of connections from before reads as it was"
+macos = "crates/trek-core/src/bots/access.rs::a_list_from_before_kinds_reads_as_it_was"
+windows = "crates/trek-core/src/bots/access.rs::a_list_from_before_kinds_reads_as_it_was"
+linux = "crates/trek-core/src/bots/access.rs::a_list_from_before_kinds_reads_as_it_was"
+
+[[feature.promise]]
+what = "Sending in the owner's name is never approved from a bot's chat"
+macos = "crates/trek-app/tests/bot_gateway.rs::sending_in_the_owners_name_is_never_approved_from_the_chat"
+windows = "crates/trek-app/tests/bot_gateway.rs::sending_in_the_owners_name_is_never_approved_from_the_chat"
+linux = "crates/trek-app/tests/bot_gateway.rs::sending_in_the_owners_name_is_never_approved_from_the_chat"
+
+[[feature.promise]]
+what = "A bot prepares a job application and never submits it"
+macos = "crates/trek-core/src/staff.rs::job_applications_are_prepared_never_submitted"
+windows = "crates/trek-core/src/staff.rs::job_applications_are_prepared_never_submitted"
+linux = "crates/trek-core/src/staff.rs::job_applications_are_prepared_never_submitted"
+
+[[feature.promise]]
+what = "A bot only reads LinkedIn"
+macos = "crates/trek-core/src/staff.rs::linkedin_is_read_only_for_bots"
+windows = "crates/trek-core/src/staff.rs::linkedin_is_read_only_for_bots"
+linux = "crates/trek-core/src/staff.rs::linkedin_is_read_only_for_bots"
 
 [[feature.promise]]
 what = "A bot from before gets the safe set, keeps what it had to give back, and is told what changed"
