@@ -41,7 +41,7 @@ fn message(l: &Limits) -> String {
 }
 
 fn seal_with(key: &[u8; 32], l: &Limits) -> String {
-    hex::encode(crate::plugins::grant::hmac(key, message(l).as_bytes()))
+    crate::secrets::grants::seal_bytes(key, message(l).as_bytes())
 }
 
 /// Limits the user set, sealed for settings. `Err` when they don't make sense, or the key can't

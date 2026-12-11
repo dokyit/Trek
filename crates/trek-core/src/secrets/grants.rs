@@ -171,6 +171,12 @@ pub fn seal(key: &[u8; 32], grant: &Grant) -> String {
     hex::encode(crate::plugins::grant::hmac(key, message(grant).as_bytes()))
 }
 
+/// The same seal over any bytes, under the same key: for other settings an agent mustn't be able to
+/// write (Link's spending limits). The caller frames `bytes` with its own versioned prefix.
+pub fn seal_bytes(key: &[u8; 32], bytes: &[u8]) -> String {
+    hex::encode(crate::plugins::grant::hmac(key, bytes))
+}
+
 /// The saved grants whose seal is good (compared without stopping at the first difference).
 pub fn verified(saved: &[Grant], key: Option<&[u8; 32]>) -> Vec<Grant> {
     let Some(key) = key else {
@@ -280,6 +286,15 @@ mod tests {
         let mut ended = grants.clone();
         ended[0].until = Some(now() - 1);
         assert!(covering(&ended, &use_(Some("p1"), Mode::Run, Some(&to_stripe))).is_none());
+    }
+
+    #[test]
+    fn seal_bytes_is_the_grant_seal_over_any_bytes() {
+        let key = [7u8; 32];
+        let g = grant("keychain://TOKEN", None);
+        assert_eq!(seal(&key, &g), seal_bytes(&key, message(&g).as_bytes()));
+        assert_ne!(seal_bytes(&key, b"a"), seal_bytes(&key, b"b"));
+        assert_ne!(seal_bytes(&key, b"a"), seal_bytes(&[8u8; 32], b"a"));
     }
 
     #[test]

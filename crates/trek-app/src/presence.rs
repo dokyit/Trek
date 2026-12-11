@@ -15,15 +15,9 @@ pub fn set_stand_in(allows: bool) {
     STAND_IN_ALLOWS.store(allows, Ordering::Relaxed);
 }
 
-/// How the approve button names the check here ("Approve with Touch ID").
+/// How the approve button names the check here ("Approve with ..."), in the platform's words.
 pub fn method() -> &'static str {
-    if cfg!(target_os = "macos") {
-        "Touch ID"
-    } else if cfg!(windows) {
-        "Windows Hello"
-    } else {
-        "your password"
-    }
+    crate::words::words().presence_check
 }
 
 /// Ask the system to confirm it's the user, for `reason` ("approve paying $12.00 to …"). Waits
@@ -43,7 +37,7 @@ pub fn confirm(reason: &str) -> Result<(), String> {
 fn system(reason: &str) -> Result<(), String> {
     let auth = trek_passkeys::platform().ok_or("This Mac can't check it's you.")?;
     auth.verify(reason).map_err(|e| match e {
-        trek_passkeys::KeyError::Cancelled => "You cancelled Touch ID.".to_string(),
+        trek_passkeys::KeyError::Cancelled => format!("You cancelled {}.", method()),
         trek_passkeys::KeyError::Failed(why) => format!("This Mac couldn't check it's you: {why}"),
     })
 }
@@ -55,21 +49,22 @@ fn system(reason: &str) -> Result<(), String> {
     };
     let available = UserConsentVerifier::CheckAvailabilityAsync()
         .and_then(|op| op.join())
-        .map_err(|e| format!("Windows Hello isn't available: {e}"))?;
+        .map_err(|e| format!("{} isn't available: {e}", method()))?;
     if available != UserConsentVerifierAvailability::Available {
-        return Err(
-            "Set up Windows Hello (a PIN, a face or a fingerprint) to approve purchases.".into(),
-        );
+        return Err(format!(
+            "Set up {} (a PIN, a face or a fingerprint) to approve purchases.",
+            method()
+        ));
     }
     let answer = UserConsentVerifier::RequestVerificationAsync(&windows::core::HSTRING::from(
         format!("Trek: {reason}"),
     ))
     .and_then(|op| op.join())
-    .map_err(|e| format!("Windows Hello couldn't check it's you: {e}"))?;
+    .map_err(|e| format!("{} couldn't check it's you: {e}", method()))?;
     match answer {
         UserConsentVerificationResult::Verified => Ok(()),
-        UserConsentVerificationResult::Canceled => Err("You cancelled Windows Hello.".into()),
-        _ => Err("Windows Hello didn't confirm it's you.".into()),
+        UserConsentVerificationResult::Canceled => Err(format!("You cancelled {}.", method())),
+        _ => Err(format!("{} didn't confirm it's you.", method())),
     }
 }
 
