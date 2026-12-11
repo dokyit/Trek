@@ -17,6 +17,29 @@ nonisolated struct PhoneThread: Codable, Sendable {
     /// The seq at which the transcript was last cut (undo, retry, rewind): a subscribe from before
     /// it gets the whole transcript again.
     var rewritten: Int64? = nil
+    /// The tool each tool row stands for (its id, name and input), by item id.
+    var calls: [String: PhoneToolCall] = [:]
+    /// Which round of a turn (one answer from the provider) each item came from, by item id: the
+    /// answer's words, thinking and calls go back together, its `raw` under the round's id.
+    var rounds: [String: String] = [:]
+
+    init(summary: ThreadSummary) { self.summary = summary }
+
+    private enum CodingKeys: String, CodingKey { case summary, items, seq, counter, raw, pictures, rewritten, calls, rounds }
+
+    /// A thread saved before tools (no `calls`, `rounds`) still reads.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        summary = try c.decode(ThreadSummary.self, forKey: .summary)
+        items = try c.decodeIfPresent([TItem].self, forKey: .items) ?? []
+        seq = try c.decodeIfPresent(Int64.self, forKey: .seq) ?? 0
+        counter = try c.decodeIfPresent(Int.self, forKey: .counter) ?? 0
+        raw = try c.decodeIfPresent([String: String].self, forKey: .raw) ?? [:]
+        pictures = try c.decodeIfPresent([String: [String]].self, forKey: .pictures) ?? [:]
+        rewritten = try c.decodeIfPresent(Int64.self, forKey: .rewritten)
+        calls = try c.decodeIfPresent([String: PhoneToolCall].self, forKey: .calls) ?? [:]
+        rounds = try c.decodeIfPresent([String: String].self, forKey: .rounds) ?? [:]
+    }
 }
 
 /// The phone's threads on disk: a folder each under Application Support/PhoneThreads, holding

@@ -7,6 +7,11 @@ enum SettingsRoute: Hashable {
     case storage
     /// The selected Mac's permission rules (`-TrekTab settings -TrekSheet rules`).
     case rules
+    /// This device's models, its local models, a provider's key page (`-TrekTab models`,
+    /// `local-models`, `provider:openrouter`), for screenshots.
+    case phoneModels
+    case localModels
+    case provider(String)
 
     /// Where `-TrekTab` opens Settings.
     static var launched: [SettingsRoute] {
@@ -15,6 +20,9 @@ enum SettingsRoute: Hashable {
         case "feedback": [.feedback]
         case "storage": [.storage]
         case "settings" where Launch.sheet == "rules": [.rules]
+        case "models": [.phoneModels]
+        case "local-models": [.phoneModels, .localModels]
+        case let tab? where tab.hasPrefix("provider:"): [.phoneModels, .provider(String(tab.dropFirst(9)))]
         default: []
         }
     }
@@ -84,6 +92,10 @@ struct SettingsView: View {
                 case .feedback: FeedbackView()
                 case .storage: StorageView()
                 case .rules: RulesView(link: model.selected)
+                case .phoneModels: PhoneModelsView()
+                case .localModels: LocalModelsView()
+                case .provider(let id):
+                    if let p = PhoneCatalog.provider(id) { ProviderKeyView(provider: p, saved: PhoneKeys.has(id)) }
                 }
             }
             // On an iPad Settings is a sheet: the paywall comes up over it.

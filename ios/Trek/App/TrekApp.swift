@@ -150,7 +150,7 @@ enum Launch {
     /// Seconds to wait before opening `open`, as if tapped once the app has settled (to measure).
     static var openDelay: Double { UserDefaults.standard.double(forKey: "TrekOpenDelay") }
     /// `basecamp`, `usage`, `notes`, `study`, `bots`, `connections` (Settings), `settings`,
-    /// `appearance`, `feedback` or `search`.
+    /// `appearance`, `feedback`, `search`, or this device's `models`, `local-models`, `provider:<id>`.
     static var tab: String? { UserDefaults.standard.string(forKey: "TrekTab") }
     /// A note to open on the Notes tab.
     static var note: String? { UserDefaults.standard.string(forKey: "TrekNote") }
@@ -477,7 +477,8 @@ struct MainView: View {
                 if sizeClass != .regular { basecampPath = [.study] }
             // In Settings, under "Bots and connections".
             case "connections": tab = .settings
-            case "settings", "appearance", "feedback": tab = .settings
+            case "settings", "appearance", "feedback", "models", "local-models": tab = .settings
+            case let t? where t.hasPrefix("provider:"): tab = .settings
             case "search": tab = .search
             default: break
             }
@@ -501,7 +502,7 @@ struct MainView: View {
                 tab = .notes
                 notesPath = [model.qualified(note)]
             }
-            if Launch.sheet == "new" { showNew = true }
+            if Launch.sheet == "new" || Launch.sheet == "new-model" { showNew = true }
             openRequested()
         }
         .onChange(of: model.openRequest) { openRequested() }

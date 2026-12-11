@@ -8,6 +8,11 @@
 // lock: the page checks again (`remote/js/platform.js`), which also catches an iPad's Safari, as
 // it says it's a Mac; anyone can still say they're something else.
 //
+// It also answers OpenRouter's sign-in callback (`/auth/openrouter`) for Trek on iPhone and iPad:
+// OpenRouter sends the user back to this https address with a one-time code, and the worker
+// passes it on to the app's sign-in sheet (`trek-openrouter://callback`). The code is useless
+// without the secret the app kept (PKCE), so nothing here stores or logs it.
+//
 // One file, importing nothing: Pages takes it as it is. Tested by script/site/test/iphone.test.mjs,
 // and `script/site/serve.mjs` runs it as Pages does.
 
@@ -37,13 +42,45 @@ function appleMobile(userAgent) {
   return !/Android/.test(ua) && /\b(iPhone|iPad|iPod)\b/.test(ua);
 }
 
+/** Where OpenRouter's sign-in comes back to, and where the app's sign-in sheet listens. */
+const OPENROUTER_CALLBACK = '/auth/openrouter';
+const OPENROUTER_APP = 'trek-openrouter://callback';
+
+/**
+ * OpenRouter's callback, passed to the app: only `code` and `state`, and only when they're plain
+ * (letters, digits, `-`, `_`, `.`, `~`), so nothing else rides along to the app.
+ */
+function openrouterRedirect(url) {
+  const out = new URLSearchParams();
+  for (const name of ['code', 'state']) {
+    const value = url.searchParams.get(name);
+    if (value && /^[A-Za-z0-9._~-]{1,512}$/.test(value)) out.set(name, value);
+  }
+  const query = out.toString();
+  return new Response(null, {
+    status: 302,
+    headers: {
+      Location: OPENROUTER_APP + (query ? `?${query}` : ''),
+      'Cache-Control': 'no-store',
+      'Referrer-Policy': 'no-referrer',
+      'X-Robots-Tag': 'noindex',
+      'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
+    },
+  });
+}
+
 function remotePage(path) {
   return path === '/remote/' || path === '/remote/index.html';
 }
 
+export { openrouterRedirect, OPENROUTER_APP, OPENROUTER_CALLBACK };
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if ((url.pathname === OPENROUTER_CALLBACK || url.pathname === OPENROUTER_CALLBACK + '/') && ['GET', 'HEAD'].includes(request.method)) {
+      return openrouterRedirect(url);
+    }
     if (!remotePage(url.pathname) || !['GET', 'HEAD'].includes(request.method)) return env.ASSETS.fetch(request);
     const iphone = appleMobile(request.headers.get('User-Agent'));
     // The iPhone page asked for afresh, without the remote's validators: a 304 would keep the remote.

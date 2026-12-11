@@ -8,19 +8,33 @@ import FoundationModels
 
 /// One message of the conversation sent to a provider.
 nonisolated struct PhoneMessage: Sendable {
-    enum Role: String, Sendable { case user, assistant }
+    enum Role: String, Sendable { case user, assistant, tool }
     var role: Role
     var text: String
     /// Pictures with a user message: their bytes and type.
     var pictures: [(data: Data, mime: String)] = []
     /// An answer's content as the provider sent it (JSON), to send back unchanged.
     var raw: String? = nil
+    /// The tools an answer called (its content when it has no `raw` of this provider's).
+    var calls: [PhoneToolCall] = []
+    /// A tool's answer: the call it answers.
+    var call: PhoneToolCall? = nil
+    /// A tool's answer failed (Anthropic's `is_error`).
+    var failed = false
+    /// The reasoning an answer showed before its tool calls (DeepSeek wants it back with them).
+    var reasoning: String? = nil
+
+    static func toolResult(_ call: PhoneToolCall, output: String, failed: Bool = false) -> PhoneMessage {
+        PhoneMessage(role: .tool, text: output, call: call, failed: failed)
+    }
 }
 
 /// What comes back while a provider answers.
 nonisolated enum PhoneEvent: Sendable {
     case text(String)
     case reasoning(String)
+    /// The model calls a tool; the host runs it and asks again with the result.
+    case toolCall(PhoneToolCall)
     /// The answer is complete: its content to keep (JSON, for the next turn), and its token counts.
     case done(raw: String?, input: Int, output: Int, refused: Bool)
 }
@@ -33,12 +47,31 @@ nonisolated struct PhoneProviderError: LocalizedError, Sendable {
 
 nonisolated protocol PhoneProvider: Sendable {
     func answer(model: String, effort: String?, system: String, messages: [PhoneMessage]) -> AsyncThrowingStream<PhoneEvent, Error>
+    /// With tools the model may call (`PhoneTools`); a provider whose model takes none ignores them.
+    func answer(model: String, effort: String?, system: String, messages: [PhoneMessage], tools: [PhoneToolSpec]) -> AsyncThrowingStream<PhoneEvent, Error>
+    /// The turn's last answer: the tools stay described (the conversation has their calls) but
+    /// none may be called, so the model answers with what they said.
+    func answer(model: String, effort: String?, system: String, messages: [PhoneMessage], tools: [PhoneToolSpec], final: Bool) -> AsyncThrowingStream<PhoneEvent, Error>
+    /// The most a tool's answer may hold, in characters: small for small windows.
+    var toolOutputLimit: Int { get }
+}
+
+nonisolated extension PhoneProvider {
+    func answer(model: String, effort: String?, system: String, messages: [PhoneMessage], tools: [PhoneToolSpec]) -> AsyncThrowingStream<PhoneEvent, Error> {
+        answer(model: model, effort: effort, system: system, messages: messages)
+    }
+    func answer(model: String, effort: String?, system: String, messages: [PhoneMessage], tools: [PhoneToolSpec], final: Bool) -> AsyncThrowingStream<PhoneEvent, Error> {
+        answer(model: model, effort: effort, system: system, messages: messages, tools: final ? [] : tools)
+    }
+    var toolOutputLimit: Int { 40_000 }
 }
 
 /// The agents this phone offers, as the new-thread sheet and model picker list them.
 nonisolated enum PhoneAgents {
     static let anthropic = "direct:anthropic"
     static let onDevice = "phone:apple"
+    /// Models from Hugging Face run in the app (`LocalModels`).
+    static let local = "phone:local"
 
     static let claudeEfforts = ["low", "medium", "high", "xhigh", "max"]
 
@@ -56,19 +89,55 @@ nonisolated enum PhoneAgents {
                     models: [ModelOption(id: "on-device", label: "On-device")])
     }
 
-    /// Those set up now: on-device where this phone has it, then each provider with a key.
+    /// A provider called with the user's key, offering the models its list names.
+    static func agent(for p: PhoneProviderInfo) -> AgentOption? {
+        if p.id == "anthropic" { return anthropicAgent() }
+        let models = PhoneModelLists.models(for: p)
+        guard !models.isEmpty else { return nil }
+        return AgentOption(key: p.agentKey, name: p.name, defaultModel: models.first?.id, models: models, logo: p.id)
+    }
+
+    /// The models downloaded to this phone that fit it, smallest first.
+    static func localAgent(_ downloaded: [LocalModel] = LocalModelStore.downloadedModels()) -> AgentOption? {
+        let ready = downloaded.filter { LocalModels.fits($0) }
+        guard !ready.isEmpty else { return nil }
+        return AgentOption(key: local, name: "On this \(ThisDevice.noun)", defaultModel: ready.first?.id,
+                           models: ready.map { ModelOption(id: $0.id, label: $0.name) })
+    }
+
+    /// Those set up now: Apple's on-device model where this phone has it, then models downloaded
+    /// to it, then each provider with a key, in the desktop's order. Apple's stays the default
+    /// (first) when it's there.
     static func available() -> [AgentOption] {
         var list: [AgentOption] = []
         if OnDeviceProvider.isAvailable { list.append(onDeviceAgent()) }
-        if PhoneKeys.has("anthropic") { list.append(anthropicAgent()) }
+        if let local = localAgent() { list.append(local) }
+        for p in PhoneCatalog.providers where PhoneKeys.has(p.id) {
+            if let a = agent(for: p) { list.append(a) }
+        }
         return list
     }
 
     static func provider(for agent: String) -> PhoneProvider? {
         switch agent {
-        case anthropic: PhoneKeys.key("anthropic").map { AnthropicProvider(key: $0) }
-        case onDevice: OnDeviceProvider.isAvailable ? OnDeviceProvider() : nil
-        default: nil
+        case onDevice: return OnDeviceProvider.isAvailable ? OnDeviceProvider() : nil
+        case local: return LocalModelProvider()
+        default:
+            guard let p = PhoneCatalog.provider(agent: agent), let key = PhoneKeys.key(p.id) else { return nil }
+            switch p.wire {
+            case .anthropic: return AnthropicProvider(key: key)
+            case .openAIChat: return OpenAIChatProvider(provider: p, key: key)
+            }
+        }
+    }
+
+    /// Whether `agent`'s `model` can look at pictures. Unknown models are let try (the provider
+    /// says no in words if it can't).
+    static func seesPictures(agent: String, model: String?) -> Bool {
+        switch agent {
+        case onDevice: return false
+        case local: return model.flatMap(LocalModels.entry)?.vision ?? false
+        default: return true
         }
     }
 }
@@ -83,7 +152,7 @@ nonisolated struct AnthropicProvider: PhoneProvider {
 
     static let fallbackBeta = "server-side-fallback-2026-07-01"
 
-    func request(model: String, effort: String?, system: String, messages: [PhoneMessage]) throws -> URLRequest {
+    func request(model: String, effort: String?, system: String, messages: [PhoneMessage], tools: [PhoneToolSpec] = [], final: Bool = false) throws -> URLRequest {
         var req = URLRequest(url: endpoint)
         req.httpMethod = "POST"
         req.timeoutInterval = 600
@@ -91,27 +160,27 @@ nonisolated struct AnthropicProvider: PhoneProvider {
         req.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
         req.setValue("application/json", forHTTPHeaderField: "content-type")
         req.setValue(Self.fallbackBeta, forHTTPHeaderField: "anthropic-beta")
-        req.httpBody = try JSONSerialization.data(withJSONObject: Self.body(model: model, effort: effort, system: system, messages: messages))
+        req.httpBody = try JSONSerialization.data(withJSONObject: Self.body(model: model, effort: effort, system: system, messages: messages, tools: tools, final: final))
         return req
     }
 
-    static func body(model: String, effort: String?, system: String, messages: [PhoneMessage]) -> [String: Any] {
-        let msgs: [[String: Any]] = messages.map { m in
-            if m.role == .assistant {
-                if let raw = m.raw, let data = raw.data(using: .utf8),
-                   let blocks = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]], !blocks.isEmpty {
-                    return ["role": "assistant", "content": blocks]
-                }
-                return ["role": "assistant", "content": [["type": "text", "text": m.text.isEmpty ? "…" : m.text]]]
+    static func body(model: String, effort: String?, system: String, messages: [PhoneMessage], tools: [PhoneToolSpec] = [], final: Bool = false) -> [String: Any] {
+        // Each message as Anthropic's blocks; tool answers go in a user message, and messages of
+        // the same role in a row (a tool's answer, then what the user typed after a stop) join.
+        var msgs: [[String: Any]] = []
+        for m in messages {
+            let role = m.role == .assistant ? "assistant" : "user"
+            let content = blocks(m)
+            if let last = msgs.last, last["role"] as? String == role, var joined = last["content"] as? [[String: Any]] {
+                // Tool answers first: Anthropic wants them at the start of the message.
+                joined.append(contentsOf: content)
+                msgs[msgs.count - 1]["content"] = joined.sorted { ($0["type"] as? String == "tool_result" ? 0 : 1) < ($1["type"] as? String == "tool_result" ? 0 : 1) }
+            } else {
+                msgs.append(["role": role, "content": content])
             }
-            var content: [[String: Any]] = m.pictures.map { p in
-                ["type": "image", "source": ["type": "base64", "media_type": p.mime, "data": p.data.base64EncodedString()]]
-            }
-            content.append(["type": "text", "text": m.text.isEmpty ? "(picture)" : m.text])
-            return ["role": "user", "content": content]
         }
         let efforts = PhoneAgents.claudeEfforts
-        return [
+        var body: [String: Any] = [
             "model": model,
             "max_tokens": 64000,
             "stream": true,
@@ -122,13 +191,52 @@ nonisolated struct AnthropicProvider: PhoneProvider {
             "output_config": ["effort": efforts.contains(effort ?? "") ? effort! : "high"],
             "fallbacks": "default",
         ]
+        if !tools.isEmpty {
+            body["tools"] = tools.map { ["name": $0.name, "description": $0.description, "input_schema": $0.schemaObject] }
+            if final { body["tool_choice"] = ["type": "none"] }
+        }
+        return body
+    }
+
+    /// One message's content blocks.
+    static func blocks(_ m: PhoneMessage) -> [[String: Any]] {
+        switch m.role {
+        case .assistant:
+            if let raw = m.raw, let data = raw.data(using: .utf8),
+               let blocks = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]], !blocks.isEmpty {
+                return blocks
+            }
+            // Another provider's answer (the thread changed model): its words and calls.
+            var out: [[String: Any]] = []
+            if !m.text.isEmpty || m.calls.isEmpty { out.append(["type": "text", "text": m.text.isEmpty ? "…" : m.text]) }
+            for c in m.calls { out.append(["type": "tool_use", "id": c.id, "name": c.name, "input": c.input]) }
+            return out
+        case .tool:
+            var block: [String: Any] = ["type": "tool_result", "tool_use_id": m.call?.id ?? "", "content": m.text.isEmpty ? "(empty)" : m.text]
+            if m.failed { block["is_error"] = true }
+            return [block]
+        case .user:
+            var content: [[String: Any]] = m.pictures.map { p in
+                ["type": "image", "source": ["type": "base64", "media_type": p.mime, "data": p.data.base64EncodedString()]]
+            }
+            content.append(["type": "text", "text": m.text.isEmpty ? "(picture)" : m.text])
+            return content
+        }
     }
 
     func answer(model: String, effort: String?, system: String, messages: [PhoneMessage]) -> AsyncThrowingStream<PhoneEvent, Error> {
+        answer(model: model, effort: effort, system: system, messages: messages, tools: [])
+    }
+
+    func answer(model: String, effort: String?, system: String, messages: [PhoneMessage], tools: [PhoneToolSpec]) -> AsyncThrowingStream<PhoneEvent, Error> {
+        answer(model: model, effort: effort, system: system, messages: messages, tools: tools, final: false)
+    }
+
+    func answer(model: String, effort: String?, system: String, messages: [PhoneMessage], tools: [PhoneToolSpec], final: Bool) -> AsyncThrowingStream<PhoneEvent, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
-                    let req = try request(model: model, effort: effort, system: system, messages: messages)
+                    let req = try request(model: model, effort: effort, system: system, messages: messages, tools: tools, final: final)
                     let (bytes, response) = try await session.bytes(for: req)
                     let status = (response as? HTTPURLResponse)?.statusCode ?? 0
                     if status != 200 {
@@ -184,6 +292,8 @@ nonisolated struct AnthropicStream {
     private var output = 0
     private var stop: String?
     private(set) var finished = false
+    /// A tool call's input as it arrives, by block.
+    private var partial: [Int: String] = [:]
 
     mutating func take(event: String, data: Data) throws -> [PhoneEvent] {
         guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [] }
@@ -209,8 +319,18 @@ nonisolated struct AnthropicStream {
                 return [.reasoning(t)]
             case "signature_delta":
                 blocks[i]["signature"] = (blocks[i]["signature"] as? String ?? "") + (d["signature"] as? String ?? "")
+            case "input_json_delta":
+                partial[i, default: ""] += d["partial_json"] as? String ?? ""
             default: break
             }
+        case "content_block_stop":
+            // A tool call is whole when its block ends: its input, read from the pieces.
+            guard let i = obj["index"] as? Int, i < blocks.count, blocks[i]["type"] as? String == "tool_use" else { return [] }
+            let json = partial[i].flatMap { $0.isEmpty ? nil : $0 } ?? "{}"
+            let input = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any] ?? [:]
+            blocks[i]["input"] = input
+            let args = (try? JSONSerialization.data(withJSONObject: input)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+            return [.toolCall(PhoneToolCall(id: blocks[i]["id"] as? String ?? PhoneToolCall.newId(), name: blocks[i]["name"] as? String ?? "", arguments: args))]
         case "message_delta":
             if let s = (obj["delta"] as? [String: Any])?["stop_reason"] as? String { stop = s }
             let usage = obj["usage"] as? [String: Any]
@@ -257,7 +377,7 @@ nonisolated struct OnDeviceProvider: PhoneProvider {
         var earlier: [String] = []
         var used = last.text.count
         for m in messages.dropLast().reversed() {
-            let line = "\(m.role == .user ? "User" : "Assistant"): \(m.text)"
+            let line = "\(m.role == .user ? "User" : m.role == .tool ? "Tool result" : "Assistant"): \(m.text)"
             if used + line.count > budget { break }
             used += line.count
             earlier.insert(line, at: 0)

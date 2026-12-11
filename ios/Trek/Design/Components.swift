@@ -23,6 +23,8 @@ struct AgentGlyph: View {
                     .clipShape(RoundedRectangle(cornerRadius: size * 0.22))
             } else if key == PhoneAgents.onDevice {
                 Image(systemName: "apple.intelligence").resizable().scaledToFit().foregroundStyle(Trek.foreground).padding(size * 0.08)
+            } else if key == PhoneAgents.local {
+                Image(systemName: "memorychip").resizable().scaledToFit().fontWeight(.light).foregroundStyle(Trek.foreground).padding(size * 0.1)
             } else if let hash = IconStore.shared.agentIcons[key] {
                 // An agent added on the Mac: its registry icon.
                 StoredIcon(hash: hash, agent: key, inset: size * 0.06)
@@ -45,6 +47,8 @@ struct AgentMenuIcon: View {
             Image(glyph)
         } else if agent.key == PhoneAgents.onDevice {
             Image(systemName: "apple.intelligence")
+        } else if agent.key == PhoneAgents.local {
+            Image(systemName: "memorychip")
         } else {
             Image(systemName: "cpu")
         }
