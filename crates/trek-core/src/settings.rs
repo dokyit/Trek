@@ -46,6 +46,8 @@ pub struct Settings {
     /// Password managers and Trek's own secrets, for agents to use by reference (Settings ›
     /// Connections, `crate::secrets`).
     pub secrets: Secrets,
+    /// Payment connections: Link (Settings › Connections, `crate::payments`).
+    pub payments: Payments,
     /// Keyboard shortcuts the user changed (Settings › Keyboard Shortcuts).
     #[serde(skip_serializing_if = "Keys::is_empty")]
     pub keys: Keys,
@@ -921,6 +923,7 @@ impl Default for Settings {
             terminal: Terminal::default(),
             browser: Browser::default(),
             secrets: Secrets::default(),
+            payments: Payments::default(),
             keys: Keys::default(),
             guard: SaveGuard::default(),
         }
@@ -969,6 +972,22 @@ impl Secrets {
             Provider::BitwardenSecrets => self.bitwarden_secrets = on,
         }
     }
+}
+
+/// Payment connections (`crate::payments`). Link's sign-in is in the Keychain; this holds
+/// whether agents get it, and Trek's own spending limits, sealed.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Payments {
+    /// Agents get Trek's Link tools (`trek-link`) while Link is signed in.
+    pub link: bool,
+    /// Trek's limits for Link; they count only with their seal (`payments::limits`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link_limits: Option<crate::payments::limits::Limits>,
+    /// The ask rules Trek added to Settings › Permissions for Link's CLI (decision 4), so it
+    /// takes away only its own when Link is disconnected.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub link_rules: Vec<String>,
 }
 
 /// The keyboard shortcuts the user changed, and only those: a shortcut not named here has Trek's

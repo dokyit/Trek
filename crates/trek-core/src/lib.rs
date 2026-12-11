@@ -37,6 +37,7 @@ pub mod open_in;
 pub mod orchestrate;
 pub mod paper;
 pub mod paths;
+pub mod payments;
 pub mod permission_rules;
 pub mod plugins;
 pub mod pricing;
