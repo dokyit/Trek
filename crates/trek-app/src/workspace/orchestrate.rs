@@ -190,9 +190,7 @@ impl Workspace {
         thread: Option<&str>,
     ) -> (Vec<McpServer>, Option<String>) {
         // A bot's thread has what its access gives it (`super::bot_access`), and no more.
-        let bot = thread
-            .and_then(|t| self.bot_of_thread(t))
-            .map(|b| b.access);
+        let bot = thread.and_then(|t| self.thread_bot(t)).map(|b| b.access);
         let mut servers = self.own_mcp_servers();
         if let Some(a) = &bot {
             servers.retain(|s| trek_core::bots::access::is_trek_tool(&s.name) && a.has(&s.name));
@@ -219,7 +217,9 @@ impl Workspace {
             .tools
             .mcp_servers
             .iter()
-            .filter(|s| trek_mcp.is_some() && s.is_http() && (bot.is_some() || s.goes_through_trek()))
+            .filter(|s| {
+                trek_mcp.is_some() && s.is_http() && (bot.is_some() || s.goes_through_trek())
+            })
             .map(|s| s.name.clone())
             .filter(|name| theirs.iter().any(|s| &s.name == name))
             .collect();
@@ -247,7 +247,8 @@ impl Workspace {
             && bot.is_none()
             && !google::personal(agent, cwd.as_deref());
         let given = |server: &str| bot.as_ref().is_none_or(|a| a.has(server));
-        let browser = self.browser_tools() && (mock || bin.is_some()) && given(trek_ipc::browser::SERVER);
+        let browser =
+            self.browser_tools() && (mock || bin.is_some()) && given(trek_ipc::browser::SERVER);
         let phone = self.phone_tools() && bin.is_some() && given(trek_ipc::phone::SERVER);
         let app_store = self.app_store_connect_tools()
             && (mock || bin.is_some())
@@ -475,7 +476,7 @@ impl Workspace {
             return self.transcript_call(call, cx);
         }
         let bot = (call.method != trek_ipc::COMPUTER_ACTIVITY)
-            .then(|| self.bot_of_thread(&call.thread))
+            .then(|| self.thread_bot(&call.thread))
             .flatten();
         let result = if self.thread(&call.thread).is_none() {
             Err("This thread isn't in Trek any more.".to_string())

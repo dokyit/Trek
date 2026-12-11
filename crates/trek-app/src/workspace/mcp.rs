@@ -251,7 +251,7 @@ impl Workspace {
             return self.bot_guard_call(call, cx);
         }
         let name = call.params["server"].as_str().unwrap_or_default();
-        let bot = self.bot_of_thread(&call.thread);
+        let bot = self.thread_bot(&call.thread);
         // App Store Connect, which Trek runs itself.
         if name == trek_core::app_store_connect::SERVER {
             if let Some(why) = self.bot_tool_refusal(&call.thread, name) {
@@ -299,17 +299,24 @@ impl Workspace {
             .unwrap_or_else(|| json!({}));
         // A bot's call: Trek reads it first, and the owner's card comes before one that reaches
         // outside (`super::bot_access`).
+        let guard = bot.as_ref().map(|_| name.to_string());
         if let Some(b) = bot.filter(|_| !listing) {
             let thread = call.thread.clone();
             let server = name.to_string();
-            return self.bot_ruled(&thread, &b, &server, &tool, &arguments.clone(), cx, move |ok| {
-                match ok {
+            let (asked, args) = (tool.clone(), arguments.clone());
+            return self.bot_ruled(
+                &thread,
+                &b,
+                &server,
+                &asked,
+                &args,
+                cx,
+                move |ok| match ok {
                     Ok(()) => ask_server(config, false, tool, arguments, reply, None),
                     Err(why) => fail(why),
-                }
-            });
+                },
+            );
         }
-        let guard = bot.map(|_| name.to_string());
         ask_server(config, listing, tool, arguments, reply, guard);
     }
 }

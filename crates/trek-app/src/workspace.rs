@@ -6245,7 +6245,7 @@ impl Workspace {
         // and its rules, whatever the composer or the thread say. Bots are read first, so a
         // bot's thread opened before the Bots page never runs as an ordinary one.
         self.bots_ensure(cx);
-        let bot = self.bot_of_thread(id);
+        let bot = self.thread_bot(id);
         let (mcp_servers, ipc) = self.session_mcp(&thread.agent, Some(id));
         // What the project's verification skill is now (made outside Trek, or since the last look).
         let project = self.project_dir(&thread);
@@ -11166,7 +11166,7 @@ impl Workspace {
             );
         }
         // A bot's thread runs at the bot's level, which only its settings change.
-        if let Some(bot) = id.and_then(|id| self.bot_of_thread(id))
+        if let Some(bot) = id.and_then(|id| self.thread_bot(id))
             && level != bot.access.level()
         {
             return Err(format!(

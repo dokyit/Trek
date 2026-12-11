@@ -54,6 +54,7 @@ fn trek_with_connections(cx: &mut TestAppContext) -> Trek {
     let trek = open_with(cx, |s| {
         s.tools.browser = true;
         s.permissions.full_access_unlocked = true;
+        s.general.hand_holding = HandHolding::FullAccess;
         s.tools.mcp_servers = vec![
             McpServerConfig::http("mail", "http://127.0.0.1:9/mcp", vec![]),
             McpServerConfig::stdio("notes-cli", "notes-mcp", vec!["--stdio".into()]),
@@ -152,9 +153,19 @@ fn a_bots_thread_runs_at_its_own_level_with_only_what_it_was_given() {
         };
         assert_eq!(
             args,
-            ["filter", "--guard", "notes-cli", "--", "notes-mcp", "--stdio"]
+            [
+                "filter",
+                "--guard",
+                "notes-cli",
+                "--",
+                "notes-mcp",
+                "--stdio"
+            ]
         );
-        assert!(env.iter().any(|(k, _)| k.starts_with("TREK_IPC")), "{env:?}");
+        assert!(
+            env.iter().any(|(k, _)| k.starts_with("TREK_IPC")),
+            "{env:?}"
+        );
 
         // A call that sends waits on the card, which shows all it would send.
         let client = trek.read(cx, |ws, _| ws.ipc.as_ref().unwrap().client(&key));
@@ -181,7 +192,9 @@ fn a_bots_thread_runs_at_its_own_level_with_only_what_it_was_given() {
             trek.read(cx, |ws, _| ws.rule_asking(&thread, &request)),
             Some(EVERY_CALL_REASON.to_string())
         );
-        trek.update(cx, |ws, cx| ws.respond(&thread, &request, Decision::Deny, cx));
+        trek.update(cx, |ws, cx| {
+            ws.respond(&thread, &request, Decision::Deny, cx)
+        });
         let declined = off_thread(cx, move || waiting.join().unwrap())
             .await
             .unwrap_err();
@@ -191,7 +204,9 @@ fn a_bots_thread_runs_at_its_own_level_with_only_what_it_was_given() {
         let waiting = std::thread::spawn(guard("delete_note", json!({ "id": "n1" })));
         let (request, title) = card(&trek, cx, &thread).await;
         assert_eq!(title, "Quill wants to delete something");
-        trek.update(cx, |ws, cx| ws.respond(&thread, &request, Decision::Allow, cx));
+        trek.update(cx, |ws, cx| {
+            ws.respond(&thread, &request, Decision::Allow, cx)
+        });
         off_thread(cx, move || waiting.join().unwrap())
             .await
             .expect("allowed");
@@ -204,16 +219,28 @@ fn a_bots_thread_runs_at_its_own_level_with_only_what_it_was_given() {
         let blocked = off_thread(cx, guard("frobnicate", json!({})))
             .await
             .unwrap_err();
-        assert!(blocked.contains("can't tell what frobnicate does"), "{blocked}");
+        assert!(
+            blocked.contains("can't tell what frobnicate does"),
+            "{blocked}"
+        );
         let activity = trek.read(cx, |ws, _| ws.bots.log(&bot).unwrap().activity.clone());
         assert!(
-            activity.iter().any(|e| e.text.contains("Blocked frobnicate")),
+            activity
+                .iter()
+                .any(|e| e.text.contains("Blocked frobnicate")),
             "{activity:?}"
         );
 
         // Taken away, a connection is refused at Trek whatever reaches the channel.
         let mut access = trek.read(cx, |ws, _| {
-            ws.bot(&bot).unwrap().trek.as_ref().unwrap().access.clone().unwrap()
+            ws.bot(&bot)
+                .unwrap()
+                .trek
+                .as_ref()
+                .unwrap()
+                .access
+                .clone()
+                .unwrap()
         });
         access.set("mail", false);
         access.set("trek-browser", false);

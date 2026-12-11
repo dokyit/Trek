@@ -5685,8 +5685,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         trek_core::runtime().block_on(async {
-            let m = Live::of(SessionConfig { cwd: dir.clone(), ..config(None, None, false, None),
- bot: None, });
+            let m = Live::of(SessionConfig { cwd: dir.clone(), ..config(None, None, false, None) });
             m.prompt("Set up a verification skill, following Trek's guide in `/x/skills/create-verification-skill/SKILL.md`.").await;
             let events = m.turn().await;
             assert!(matches!(events.last(), Some(AgentEvent::TurnComplete { error: None })), "{events:?}");
@@ -5715,8 +5714,7 @@ mod tests {
             &dir,
         );
         trek_core::runtime().block_on(async {
-            let m = Live::of(SessionConfig { cwd: dir.clone(), instructions: Some(notes), ..config(None, None, false, None),
- bot: None, });
+            let m = Live::of(SessionConfig { cwd: dir.clone(), instructions: Some(notes), ..config(None, None, false, None) });
             m.prompt("mock:verify the notes change").await;
             let events = m.turn().await;
             assert!(
@@ -5739,8 +5737,7 @@ mod tests {
             m.prompt("mock:verify").await;
             assert!(text(&m.turn().await).contains("no verification skill yet"));
             // Maintaining it adds what the Feature Map lacked.
-            let m = Live::of(SessionConfig { cwd: dir.clone(), ..config(None, None, false, None),
- bot: None, });
+            let m = Live::of(SessionConfig { cwd: dir.clone(), ..config(None, None, false, None) });
             m.prompt("Maintain it, following `/x/maintain-verification-skill/SKILL.md`.").await;
             m.turn().await;
         });
@@ -6329,8 +6326,7 @@ mod tests {
             set_pace(0.);
             let env = vec![(trek_ipc::ENV_SOCKET.to_string(), path.display().to_string()), (trek_ipc::ENV_TOKEN.into(), "tok".into()), (trek_ipc::ENV_SESSION.into(), "ses".into())];
             let server = crate::McpServer::stdio(ORCHESTRATE_SERVER, "trek-mcp", vec!["orchestrate".into()], env);
-            let h = crate::start(SessionConfig { mcp_servers: vec![server], ..config(None, None, false, None),
- bot: None, });
+            let h = crate::start(SessionConfig { mcp_servers: vec![server], ..config(None, None, false, None) });
             let m = Live { commands: h.commands, events: h.events };
             m.prompt("mock:consult check the cache").await;
             let events = m.turn().await;

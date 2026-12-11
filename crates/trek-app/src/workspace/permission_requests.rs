@@ -76,7 +76,7 @@ pub(super) fn a_rule_asks(ws: &Workspace, thread: &str, request: &PendingPermiss
 
 /// The rules for thread `thread`: a bot's own first (`super::bot_access`), then the user's.
 fn thread_rules(ws: &Workspace, thread: &str) -> Vec<permission_rules::PermissionRule> {
-    ws.bot_of_thread(thread)
+    ws.thread_bot(thread)
         .map(|b| b.access.rules)
         .unwrap_or_default()
         .into_iter()

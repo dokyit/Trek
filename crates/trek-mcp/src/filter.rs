@@ -98,19 +98,26 @@ fn inbound(msg: Value, held: &Held, listing: &Listing) -> (Option<Value>, Vec<Va
         }
         msg => {
             let name = msg["params"]["name"].as_str().unwrap_or_default();
-            let arguments = msg["params"].get("arguments").cloned().unwrap_or_else(|| json!({}));
+            let arguments = msg["params"]
+                .get("arguments")
+                .cloned()
+                .unwrap_or_else(|| json!({}));
             let refused = (msg["method"] == "tools/call")
                 .then(|| held.refused(name, &arguments))
                 .flatten();
             match (msg["method"].as_str(), msg.get("id")) {
-                (Some("tools/call"), Some(id)) if refused.is_some() => {
-                    (None, vec![tool_error(id, &refused.unwrap_or_default())], vec![])
-                }
+                (Some("tools/call"), Some(id)) if refused.is_some() => (
+                    None,
+                    vec![tool_error(id, &refused.unwrap_or_default())],
+                    vec![],
+                ),
                 // Turned down without an id, there's no one to tell.
                 (Some("tools/call"), None) if refused.is_some() => (None, vec![], vec![]),
-                (Some("tools/call"), _) if held.asks(name, &arguments) => {
-                    (None, vec![], vec![json!({ "call": msg, GUARD_KEY: held.guard })])
-                }
+                (Some("tools/call"), _) if held.asks(name, &arguments) => (
+                    None,
+                    vec![],
+                    vec![json!({ "call": msg, GUARD_KEY: held.guard })],
+                ),
                 (Some("tools/list"), Some(id)) => {
                     listing
                         .lock()
@@ -289,13 +296,20 @@ fn parse_args(args: &[String]) -> Result<(Held, &[String]), String> {
                 i += 2;
             }
             "--guard" => {
-                held.guard = Some(args.get(i + 1).ok_or("--guard needs the server's name")?.clone());
+                held.guard = Some(
+                    args.get(i + 1)
+                        .ok_or("--guard needs the server's name")?
+                        .clone(),
+                );
                 i += 2;
             }
             other => return Err(format!("unexpected {other:?}")),
         }
     }
-    Err("no command: trek-mcp filter [--guard <server>] [--off <tool>]… -- <command> [args…]".into())
+    Err(
+        "no command: trek-mcp filter [--guard <server>] [--off <tool>]… -- <command> [args…]"
+            .into(),
+    )
 }
 
 /// Run the filter; the process's exit code.
@@ -334,9 +348,10 @@ pub fn main(args: &[String]) -> i32 {
     // owner's card.
     let ask: Option<AskTrek> = held.guard.as_ref().and_then(|_| {
         let client = trek_ipc::Client::from_env()?;
-        Some(Arc::new(move |asked: &Value| {
-            client.call(trek_ipc::remote::GUARD, asked).map(|_| ())
-        }) as AskTrek)
+        Some(
+            Arc::new(move |asked: &Value| client.call(trek_ipc::remote::GUARD, asked).map(|_| ()))
+                as AskTrek,
+        )
     });
     relay(
         held,
@@ -372,8 +387,14 @@ mod tests {
         assert!(parse_args(&args[..4]).is_err(), "no command");
         assert!(parse_args(&args[..5]).is_err(), "nothing after --");
         assert!(parse_args(&["npx".to_string()]).is_err());
-        let guarded: Vec<String> = ["--guard", "gmail", "--", "npx"].iter().map(|s| s.to_string()).collect();
-        assert_eq!(parse_args(&guarded).unwrap().0.guard.as_deref(), Some("gmail"));
+        let guarded: Vec<String> = ["--guard", "gmail", "--", "npx"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        assert_eq!(
+            parse_args(&guarded).unwrap().0.guard.as_deref(),
+            Some("gmail")
+        );
     }
 
     fn off(names: &[&str]) -> Held {
@@ -393,7 +414,10 @@ mod tests {
         let call = |name: &str| json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": { "name": name, "arguments": { "to": "a@example.com" } } });
         // A read goes straight on.
         let (on, said, asks) = inbound(call("search_threads"), &held, &listing);
-        assert_eq!((on, said.len(), asks.len()), (Some(call("search_threads")), 0, 0));
+        assert_eq!(
+            (on, said.len(), asks.len()),
+            (Some(call("search_threads")), 0, 0)
+        );
         // A send waits on the card, carrying the server's name.
         let (on, said, asks) = inbound(call("send_message"), &held, &listing);
         assert_eq!((on, said.len()), (None, 0));
@@ -402,7 +426,12 @@ mod tests {
         // What Trek can't read is refused here, and never listed.
         let (on, said, asks) = inbound(call("frobnicate"), &held, &listing);
         assert_eq!((on, asks.len()), (None, 0));
-        assert!(said[0]["result"]["content"][0]["text"].as_str().unwrap().contains("can't tell what frobnicate does"));
+        assert!(
+            said[0]["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("can't tell what frobnicate does")
+        );
         let list = json!({ "jsonrpc": "2.0", "id": "l", "method": "tools/list" });
         inbound(list, &held, &listing);
         let tools = json!({ "jsonrpc": "2.0", "id": "l", "result": { "tools": [{ "name": "search_threads" }, { "name": "send_message" }, { "name": "frobnicate" }] } });
@@ -480,7 +509,13 @@ done"#;
         ]
         .join("\n");
         let (mut reader, writer) = std::io::pipe().unwrap();
-        let code = relay(off(&["write"]), None, child, std::io::Cursor::new(input), writer);
+        let code = relay(
+            off(&["write"]),
+            None,
+            child,
+            std::io::Cursor::new(input),
+            writer,
+        );
         assert_eq!(code, Some(0), "the server ended when the agent hung up");
         let mut out = String::new();
         reader.read_to_string(&mut out).unwrap();

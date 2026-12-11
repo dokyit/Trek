@@ -12,7 +12,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use tokio::io::{AsyncWriteExt, BufReader};
-use trek_core::permission_rules::{self, PermissionRule};
+use trek_core::permission_rules::PermissionRule;
 use trek_core::{Effort, TokenUsage, UsageCost, detect};
 
 fn tool_title(name: &str, input: &Value) -> (String, String) {
@@ -3529,9 +3529,14 @@ mod tests {
             "mcp__*",
             trek_core::permission_rules::RuleAction::Deny,
         );
-        c.bot = Some(crate::BotSession { rules: vec![own.clone()] });
+        c.bot = Some(crate::BotSession {
+            rules: vec![own.clone()],
+        });
         assert_eq!(c.rules()[0], own);
-        assert_eq!(c.rules().len(), trek_core::permission_rules::current().len() + 1);
+        assert_eq!(
+            c.rules().len(),
+            trek_core::permission_rules::current().len() + 1
+        );
     }
 
     #[test]

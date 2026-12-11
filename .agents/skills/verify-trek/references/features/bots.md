@@ -50,6 +50,14 @@ Bots is a screen under Study: a message page for bots, Trek's own and other plat
 
 **Browser profile** (a Trek bot's header, `bot-browser`): each of Trek's bots browses in a profile of its own, with its own sign-ins and cookies. The Browser button brings Trek's Browser forward on the bot's newest tab, or a new one, for the user to sign in for the bot or watch it work. **Stop** in the Browser's agent strip takes over, and **Hand back** returns it. Its tabs show its character. Its agent's browser tools stay in its profile, whatever thread of the bot's calls them. Removing the bot removes its profile. Details in browser.md, "Bots' profiles".
 
+**Access** (a Trek bot's settings, `bot-level`, `bot-connections`, `bot-rules`): what the bot may do, its own and not the composer's (docs/bot-staff-plan.md, Phase 1).
+
+- **Level** (`bot-level`, buttons `bot-level#<n>`): Supervised, Ask before edits or Auto. Full access isn't offered; a bot's thread runs at the bot's level, and the composer's level picker on it is refused ("This is <name>'s thread …").
+- **Connections** (`bot-connections`, rows `bot-connection-row#<n>`, switches `bot-connection#<n>`): Trek's own tools that are on (Browser, Computer use, iPhone, Simulator, Video, App Store Connect) and the owner's connections (Settings › Connections). A new bot has none. A bot's thread never gets the agent's own connectors (Claude Code starts with `--strict-mcp-config` and `ENABLE_CLAUDEAI_MCP_SERVERS=false`; Codex with its own servers, apps and plugins off) nor sub-agents or other threads (`trek-orchestrate` reads its transcript only).
+- **Every call is read first** (`trek_core::staff::classify`): reads and changes of the owner's own go ahead; sending, submitting, deleting, spending and sharing put a card in front of the owner every time, at any level ("<name> wants to send something another person gets", no "for this session"); a tool Trek can't tell the purpose of is blocked ("Trek can't tell what <tool> does …"), and handing in school work is refused. Each block, allow and decline is in the Activity ("Blocked <tool> on <server>: …").
+- **Rules for this bot only** (`bot-rules`, `bot-rule#<n>`, `bot-rule-remove#<n>`; type in `bot-rule-input`, then `bot-rule-deny` / `bot-rule-ask` / `bot-rule-allow`): `tool mcp__github__*`, `command git push`, `edit …`, `fetch …`; tried before the owner's rules, on Claude Code and Codex.
+- **A bot from before** (no access of its own yet) moves to Supervised with no connections on first load; what it had is kept (`before`), each connection it had says "It had this before. Give it back here.", and a card (`bot-access-changed`, **Got it** `bot-access-changed-ok`) and its Activity say what changed.
+
 **Columns** (`bot-board` in the list's header): the picked bot and the busiest others, up to four, as columns (`bot-column#<n>`). Each has its header and state chip (`bot-column-head#<n>`), its chat and its own composer. The list steps aside. A column's header opens that bot.
 
 **Settings** (`bot-settings`, a sheet over the chat; picking another bot closes it, from the list or from elsewhere: an alert, the palette, `bots pick`):
@@ -167,6 +175,7 @@ The evidence for each verdict is in `docs/bots-research.md`.
 ./.agents/skills/verify-trek/scripts/trek-dev control bots pick 2 // click bot-header // reveal-in bot-settings bot-memory   # Quill's memory
 ./.agents/skills/verify-trek/scripts/trek-dev control bots pick 8 // click bot-header // click bot-replies-off // click bot-replies-relay // key cmd-a // type 'https://trek-replies.<you>.workers.dev' // click bot-replies-on   # Lead: the hint refused, the error wrapping beside the button
 ./.agents/skills/verify-trek/scripts/trek-dev control bots pick 2 // click bot-new-chat // click bot-composer // type 'mock:say Done.\nRemember: the changelog link goes last' // key enter   # Quill learns a note
+./.agents/skills/verify-trek/scripts/trek-dev control bots pick 2 // click bot-header // reveal-in bot-settings bot-connections   # Quill's Access: level, connections, rules
 ./.agents/skills/verify-trek/scripts/trek-dev control bots pick 2 // click bot-browser   # Quill's browser profile: a tab with its character
 ./.agents/skills/verify-trek/scripts/trek-dev control bots group     # the demo's group chat: Launch notes
 ./.agents/skills/verify-trek/scripts/trek-dev screenshot bots-group
@@ -227,6 +236,7 @@ Then in the isolated app: `control click hire-connect // click add-platform-maus
   - `crates/trek-app/src/workspace/bots.rs`: state, sending, polling, schedules, alerts, and `bots_demo`.
   - `crates/trek-app/src/workspace/bot_gateway.rs`: reading a chat app's bot, pairing, a chat's thread, its answer when the turn ends (`gateway_turn_ended`, from the turn's end in `workspace.rs`), the typing and step line, approvals and questions in the chat, files, retries, and `gateway_demo`.
   - `crates/trek-app/src/bots.rs`: the page; `crates/trek-app/src/bots/group.rs`: group chats on it; `crates/trek-app/src/bots/chat_app.rs`: a chat app's bot on it (the pairing card, who answers, people, the line over a chat).
+  - `crates/trek-app/src/workspace/bot_access.rs`: which thread is a bot's (`thread_bot`), moving old bots to their own access, the ruling on each call (`bot_ruled`: pass, the owner's card, or refuse) and `trek-mcp filter --guard`'s question (`bot_guard_call`); `bots/access.rs` draws the Access section. `crates/trek-core/src/staff.rs` classifies a tool; `crates/trek-core/src/bots/access.rs` is a bot's `Access`.
   - `crates/trek-app/src/workspace/bot_memory.rs`: memory read once, changed from the screen, learned when a bot's turn ends (`bot_memory_turn_ended`); `bots/memory.rs` draws it.
   - `crates/trek-app/src/workspace/bot_groups.rs`: groups' threads: sending each bot its part, its answer back when its turn ends (`group_turn_ended`, from the turn's end in `workspace.rs`), and the demo group.
   - `sidebar.rs` (the row and its count), `root.rs` (the route, and a bot alert's click opens Bots), `command_palette.rs`, `shots.rs` (`route bots`, `bots demo|pick|conflict|group|tg …`).

@@ -275,7 +275,9 @@ mod tests {
         let every_call = format!("{NO_SESSION_PREFIX}8");
         assert!(is_ask(&every_call) && asks_each_time(&every_call));
         let bot = format!("{BOT_PREFIX}9");
-        assert!(is_bot_ask(&bot) && never_for_session(&bot) && asks_each_time(&bot) && is_ask(&bot));
+        assert!(
+            is_bot_ask(&bot) && never_for_session(&bot) && asks_each_time(&bot) && is_ask(&bot)
+        );
         assert!(!is_bot_ask(&every_call));
         assert!(never_for_session(&every_call));
     }

@@ -2,7 +2,7 @@
 //! level, only the connections in its list, and rules for its threads alone. This is the
 //! workspace's part:
 //!
-//! - which thread is a bot's ([`Workspace::bot_of_thread`]): its own conversations, its part in
+//! - which thread is a bot's ([`Workspace::thread_bot`]): its own conversations, its part in
 //!   a group, a chat app's thread it answers;
 //! - its sessions ([`Workspace::session_mcp`] with the bot's access): Trek's own tools it was
 //!   given, its transcript tools without sub-agents, and the owner's connections it was given,
@@ -21,8 +21,8 @@ use gpui_kit::Context;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 use trek_agents::Decision;
+use trek_core::bots::Platform;
 use trek_core::bots::access::{self, Access};
-use trek_core::bots::{Platform, TrekBot};
 use trek_core::staff::{self, Class};
 
 /// How long a bot's card waits for the owner before the call is given up.
@@ -94,26 +94,14 @@ pub fn ruling(bot: &BotOfThread, server: &str, tool: &str, arguments: &Value) ->
 impl Workspace {
     /// The Trek bot thread `thread` works for: one of its own conversations (its chat, a run of
     /// its routine, a chat app's), or its part in a group.
-    pub fn bot_of_thread(&self, thread: &str) -> Option<BotOfThread> {
-        let of = |b: &trek_core::bots::Bot, t: &TrekBot| BotOfThread {
+    pub fn thread_bot(&self, thread: &str) -> Option<BotOfThread> {
+        let b = self.bot(&self.bot_of_thread(thread)?)?;
+        let t = b.trek.as_ref()?;
+        Some(BotOfThread {
             id: b.id.clone(),
             name: b.name.clone(),
             access: t.access.clone().unwrap_or_default(),
-        };
-        for b in &self.bots.bots {
-            if let Some(t) = &b.trek
-                && t.threads.iter().any(|x| x == thread)
-            {
-                return Some(of(b, t));
-            }
-        }
-        let bot = self
-            .bots
-            .groups
-            .iter()
-            .find_map(|g| g.threads.iter().find(|(_, t)| *t == thread).map(|(b, _)| b))?;
-        let b = self.bot(bot)?;
-        Some(of(b, b.trek.as_ref()?))
+        })
     }
 
     /// The connections a bot can be given here: Trek's own tools that are on, then the owner's
@@ -209,7 +197,7 @@ impl Workspace {
     /// Why a bot's thread may not use Trek's tool server `server` (the Browser, the iPhone, App
     /// Store Connect…), if it wasn't given it. `None` for any other thread.
     pub(super) fn bot_tool_refusal(&self, thread: &str, server: &str) -> Option<String> {
-        let bot = self.bot_of_thread(thread)?;
+        let bot = self.thread_bot(thread)?;
         (!bot.access.has(server)).then(|| {
             format!(
                 "{} wasn't given {}. The owner can give it in the bot's settings › Access.",
@@ -224,13 +212,16 @@ impl Workspace {
     /// card, else why not.
     pub(super) fn bot_guard_call(&mut self, call: Call, cx: &mut Context<Self>) {
         let reply = call.reply.clone();
-        let Some(bot) = self.bot_of_thread(&call.thread) else {
+        let Some(bot) = self.thread_bot(&call.thread) else {
             let _ = reply.try_send(Reply::Done(Err(
                 "Only a bot's connections ask Trek this.".into()
             )));
             return;
         };
-        let server = call.params["server"].as_str().unwrap_or_default().to_string();
+        let server = call.params["server"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
         let tool = call.params["name"].as_str().unwrap_or_default().to_string();
         let arguments = call
             .params
@@ -238,9 +229,17 @@ impl Workspace {
             .cloned()
             .unwrap_or_else(|| json!({}));
         let thread = call.thread.clone();
-        self.bot_ruled(&thread, &bot, &server, &tool, &arguments, cx, move |allowed| {
-            let _ = reply.try_send(Reply::Done(allowed.map(|()| json!({}))));
-        });
+        self.bot_ruled(
+            &thread,
+            &bot,
+            &server,
+            &tool,
+            &arguments,
+            cx,
+            move |allowed| {
+                let _ = reply.try_send(Reply::Done(allowed.map(|()| json!({}))));
+            },
+        );
     }
 
     /// A card on `thread` for one of a bot's calls: every time, never for the session, not
@@ -271,7 +270,11 @@ impl Workspace {
             BotRuling::Pass => return go(Ok(())),
             BotRuling::Refuse(why) => {
                 tracing::info!("bot {}: refused {server} {tool}", bot.id);
-                self.bot_note(&bot.id, format!("Blocked {tool} on {}: {why}", access::shown_name(server)), true);
+                self.bot_note(
+                    &bot.id,
+                    format!("Blocked {tool} on {}: {why}", access::shown_name(server)),
+                    true,
+                );
                 cx.notify();
                 return go(Err(why));
             }
@@ -355,13 +358,21 @@ mod tests {
 
     #[test]
     fn sending_asks_with_everything_it_would_send() {
-        let args = json!({ "to": "recruiter@example.com", "subject": "Hello", "body": "The whole body" });
-        let BotRuling::Ask { title, detail } = ruling(&bot(&["gmail"]), "gmail", "send_message", &args)
+        let args =
+            json!({ "to": "recruiter@example.com", "subject": "Hello", "body": "The whole body" });
+        let BotRuling::Ask { title, detail } =
+            ruling(&bot(&["gmail"]), "gmail", "send_message", &args)
         else {
             panic!("it should ask");
         };
         assert_eq!(title, "Maple wants to send something another person gets");
-        for part in ["gmail › send_message", "recruiter@example.com", "Hello", "The whole body", EVERY_CALL_REASON] {
+        for part in [
+            "gmail › send_message",
+            "recruiter@example.com",
+            "Hello",
+            "The whole body",
+            EVERY_CALL_REASON,
+        ] {
             assert!(detail.contains(part), "{part} in {detail}");
         }
     }
@@ -369,8 +380,16 @@ mod tests {
     #[test]
     fn what_trek_cant_read_and_school_work_are_refused() {
         let r = ruling(&bot(&["cf"]), "cf", "execute", &json!({}));
-        assert!(matches!(&r, BotRuling::Refuse(w) if w.contains("can't tell what execute does")), "{r:?}");
-        let r = ruling(&bot(&["canvas_lms"]), "canvas_lms", "submit_assignment", &json!({}));
+        assert!(
+            matches!(&r, BotRuling::Refuse(w) if w.contains("can't tell what execute does")),
+            "{r:?}"
+        );
+        let r = ruling(
+            &bot(&["canvas_lms"]),
+            "canvas_lms",
+            "submit_assignment",
+            &json!({}),
+        );
         assert_eq!(r, BotRuling::Refuse(staff::SCHOOL.to_string()));
     }
 }

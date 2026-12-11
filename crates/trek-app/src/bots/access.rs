@@ -28,7 +28,9 @@ pub fn parse_rule(typed: &str, action: RuleAction) -> Result<PermissionRule, Str
         None => (RuleKind::Tool, typed),
     };
     if pattern.is_empty() {
-        return Err("Type what the rule is about, e.g. tool mcp__github__* or command git push".into());
+        return Err(
+            "Type what the rule is about, e.g. tool mcp__github__* or command git push".into(),
+        );
     }
     if let Some(problem) = rules::problem(kind, pattern) {
         return Err(problem.to_string());
@@ -318,14 +320,20 @@ impl BotsView {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{RuleAction, RuleKind, parse_rule};
 
     #[test]
     fn a_typed_rule_is_a_tool_unless_it_says() {
         let r = parse_rule("mcp__github__*", RuleAction::Deny).unwrap();
-        assert_eq!((r.kind, r.pattern.as_str()), (RuleKind::Tool, "mcp__github__*"));
+        assert_eq!(
+            (r.kind, r.pattern.as_str()),
+            (RuleKind::Tool, "mcp__github__*")
+        );
         let r = parse_rule("command git push", RuleAction::Ask).unwrap();
-        assert_eq!((r.kind, r.pattern.as_str()), (RuleKind::Command, "git push"));
+        assert_eq!(
+            (r.kind, r.pattern.as_str()),
+            (RuleKind::Command, "git push")
+        );
         assert!(parse_rule("  ", RuleAction::Allow).is_err());
         assert!(parse_rule("tool", RuleAction::Allow).is_ok_and(|r| r.pattern == "tool"));
     }

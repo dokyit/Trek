@@ -958,7 +958,11 @@ impl Session {
             asked: HashSet::new(),
             read_only: config.read_only,
             rules: None,
-            bot_rules: config.bot.as_ref().map(|b| b.rules.clone()).unwrap_or_default(),
+            bot_rules: config
+                .bot
+                .as_ref()
+                .map(|b| b.rules.clone())
+                .unwrap_or_default(),
             fast: config.fast.clone(),
             plan: config.plan,
             mode: opened["collaborationMode"]["mode"]
@@ -2728,14 +2732,24 @@ mod tests {
 
     #[test]
     fn a_bots_session_turns_off_codexs_own_servers_apps_and_plugins() {
-        let listed = r#"[{"name":"node_repl","enabled":true},{"name":"trek-orchestrate","enabled":true}]"#;
+        let listed =
+            r#"[{"name":"node_repl","enabled":true},{"name":"trek-orchestrate","enabled":true}]"#;
         let own = server_names(listed);
         assert_eq!(own, ["node_repl", "trek-orchestrate"]);
         let trek = json!({ "trek-orchestrate": { "command": "trek-mcp" } });
         let config = bot_config(trek, &own);
-        assert_eq!(config["mcp_servers"]["node_repl"], json!({ "enabled": false }));
-        assert_eq!(config["mcp_servers"]["trek-orchestrate"]["command"], "trek-mcp");
-        assert_eq!(config["features"], json!({ "apps": false, "plugins": false }));
+        assert_eq!(
+            config["mcp_servers"]["node_repl"],
+            json!({ "enabled": false })
+        );
+        assert_eq!(
+            config["mcp_servers"]["trek-orchestrate"]["command"],
+            "trek-mcp"
+        );
+        assert_eq!(
+            config["features"],
+            json!({ "apps": false, "plugins": false })
+        );
         assert!(server_names("not json").is_empty());
     }
 

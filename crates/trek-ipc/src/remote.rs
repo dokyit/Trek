@@ -104,7 +104,9 @@ mod tests {
         assert!(crate::encode(&packed).len() < 300);
         assert_eq!(answer(packed).unwrap(), long);
         assert!(!path.exists(), "read once, then gone");
-        assert!(is_method(TOOLS) && is_method(CALL) && is_method(GUARD) && !is_method("delegate_task"));
+        assert!(
+            is_method(TOOLS) && is_method(CALL) && is_method(GUARD) && !is_method("delegate_task")
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 }
