@@ -2853,10 +2853,12 @@ const OWN_CACHE: [&str; 3] = [
 pub fn account_dir(name: &str) -> std::path::PathBuf {
     let safe: String = name
         .chars()
-        .map(|c| match c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-            true => c,
-            false => '_',
-        })
+        .map(
+            |c| match c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                true => c,
+                false => '_',
+            },
+        )
         .collect();
     crate::paths::data_dir().join("mcp-accounts").join(safe)
 }
@@ -3030,13 +3032,23 @@ mod tests {
             .find(|e| e.name == "MS365_MCP_TOKEN_CACHE_PATH")
             .unwrap();
         assert!(cache.value.contains("outlook-2"));
-        assert!(second.env.iter().any(|e| e.name == "MS365_MCP_USE_KEYTAR" && e.value == "0"));
+        assert!(
+            second
+                .env
+                .iter()
+                .any(|e| e.name == "MS365_MCP_USE_KEYTAR" && e.value == "0")
+        );
     }
 
     #[test]
     fn only_servers_that_sign_in_take_more_accounts() {
         for e in ENTRIES {
-            if e.asks_address() || matches!(e.access, Access::Token { .. } | Access::Open | Access::Cli { .. }) {
+            if e.asks_address()
+                || matches!(
+                    e.access,
+                    Access::Token { .. } | Access::Open | Access::Cli { .. }
+                )
+            {
                 assert!(!e.takes_accounts(), "{}", e.id);
             }
         }

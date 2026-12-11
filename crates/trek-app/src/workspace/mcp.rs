@@ -996,7 +996,9 @@ impl Workspace {
         });
         let name = name.to_string();
         let task = cx.spawn(async move |this, cx| {
-            let Ok((found, who)) = rx.recv().await else { return };
+            let Ok((found, who)) = rx.recv().await else {
+                return;
+            };
             let _ = this.update(cx, |this, cx| {
                 // Only the latest check of a server that's still there counts.
                 if this.mcp_checks.get(&name) == Some(&McpCheck::Checking(id)) {

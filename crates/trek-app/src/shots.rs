@@ -5269,8 +5269,16 @@ fn run(ws: &Entity<Workspace>, verb: &str, arg: &str, cx: &mut App) -> anyhow::R
             // its row offers "Add another account". `connections signed-in <name> <email>` plays
             // the browser coming back for connection `name`: signed in as `email`, working.
             ("connections", "accounts") => {
-                ws.settings.tools.set_oauth_client("google", "demo-client.apps.googleusercontent.com");
-                if !ws.settings.tools.mcp_servers.iter().any(|s| s.name == "gmail") {
+                ws.settings
+                    .tools
+                    .set_oauth_client("google", "demo-client.apps.googleusercontent.com");
+                if !ws
+                    .settings
+                    .tools
+                    .mcp_servers
+                    .iter()
+                    .any(|s| s.name == "gmail")
+                {
                     let mut server = trek_core::settings::McpServerConfig::http(
                         "gmail",
                         "https://gmailmcp.googleapis.com/mcp/v1",
@@ -5289,7 +5297,12 @@ fn run(ws: &Entity<Workspace>, verb: &str, arg: &str, cx: &mut App) -> anyhow::R
                     anyhow::bail!("connections signed-in <name> <email>");
                 };
                 ws.cancel_mcp_sign_in(name, cx);
-                let Some(server) = ws.settings.tools.mcp_servers.iter_mut().find(|s| s.name == name)
+                let Some(server) = ws
+                    .settings
+                    .tools
+                    .mcp_servers
+                    .iter_mut()
+                    .find(|s| s.name == name)
                 else {
                     anyhow::bail!("connections signed-in: no connection named {name}");
                 };
