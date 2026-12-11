@@ -1716,7 +1716,8 @@ with no Mac connected at all.
 ### Siri, Shortcuts and Spotlight
 
 App Intents in the app itself (`ios/Trek/Intents/`: `Intents.swift` the intents and App
-Shortcuts, `Voice.swift` what they find and say, `Entities.swift` projects and threads). Each is
+Shortcuts, `Voice.swift` and `VoiceThreads.swift` what they find and say, `Entities.swift`
+projects, agents, models and threads). Each is
 a spoken phrase with the app's name, a Shortcuts action, a Spotlight result and an Action button
 choice:
 
@@ -1726,19 +1727,27 @@ choice:
 | Is My Agent Done | The latest thread (or one picked): still working and what it's doing, waiting on you, or finished and how much it changed | The thread (`done`, `needsYou`, `status`) |
 | Allow Waiting Request | Reads the request back ("Claude Code in “Migrate the schema” asks: Run ./migrate. Allow it?") and allows it on a yes | — |
 | Deny Waiting Request | Denies it | — |
-| Start a Thread | Asks which project and what to do; starts it with the machine's default agent, model and effort, in a worktree when the project is a repository (as the New thread sheet) | — |
+| Start a Thread | Asks which project and what to do; starts it with the agent and model named (optional Agent and Model, from each machine's catalog; a model alone means its agent), else the machine's default agent, model and effort, in a worktree when the project is a repository (as the New thread sheet) | — |
+| Answer the Agent | Reads the question out with its options ("Codex in “Rate limit the /login endpoint” asks: Where should the counters live? Options: Redis, Postgres or In memory."), takes the answer ("the second one" picks Postgres; other words go as typed), says it back and sends it on a yes. A secret question is left to the app | — |
+| What Did My Agent Do | The latest thread's (or one picked) last turn: what it ran, read and changed, and the start of what it said; still working, or now waiting on you | The thread |
+| Stop a Thread | Says which thread, for how long and what it's doing, and stops its turn on a yes (`interrupt`) | — |
+| Read Me the Plan | Reads the plan waiting (whole when short, its steps when long), then Approve or Reject; a rejection asks what should change | — |
+| What's Running | The threads at work on every paired machine (this phone's too), machine by machine, five read out | The threads |
 
 Allow and Deny answer an approval the machine sent with its row (`ask`, as the Live Activity's
-buttons do); with several waiting, voice asks which. A sub-agent's approval, a question or a plan
-is named and left to the app. Every intent asks a locked phone to unlock first
+buttons do); with several waiting, voice asks which. Answer the Agent, Read Me the Plan and What
+Did My Agent Do read the thread's transcript once (`subscribe` with a limit, every pending request
+included) and let go of it again unless the app has the thread open; a sub-agent's question or plan
+is answered in its own thread (`needs_thread`). A sub-agent's approval is named and left to the app. Every intent asks a locked phone to unlock first
 (`requiresAuthentication`): threads are private, and an Allow runs a command on a computer.
 
 iOS starts the app in the background for one when it isn't running: `Voice.current()` starts its
 machines, then `reach` waits for each to connect and list its threads, for at most 10 s; whatever
 answered is used and the rest is named in what's said (ios/docs/never-hangs.md). The sharing
 question asked before a first message is never raised behind a voice: Start a Thread says to open
-Trek once instead. Project names are kept from each machine's last list (`VoiceCatalog`), so a
-project can be named before its machine has connected, and voice relearns them when they change
+Trek once instead; an answer or a plan's feedback is the user's words too, and the same holds.
+Project, agent and model names are kept from each machine's last list (`VoiceCatalog`), so one
+can be named before its machine has connected, and voice relearns them when they change
 (`updateAppShortcutParameters`). No Siri entitlement is needed for App Intents.
 
 With no computer paired, This iPhone is the only machine and voice works with it alone: its

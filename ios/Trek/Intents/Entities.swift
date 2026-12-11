@@ -1,7 +1,8 @@
 import AppIntents
 import Foundation
 
-// What the intents (Intents.swift) take and give: a project to start a thread in, and threads.
+// What the intents (Intents.swift) take and give: a project to start a thread in, the agent and
+// model to start it with, and threads.
 // Their text is App Intent metadata: no product names of the phone's maker (ITMS-90626, checked by
 // scripts/testflight.sh).
 
@@ -62,10 +63,101 @@ enum VoiceCatalog {
         return true
     }
 
-    /// A machine that's no longer paired takes its projects along.
+    /// A machine that's no longer paired takes its projects and agents along.
     static func forget(host: String) {
         let kept = load().filter { $0.host != host }
         if let data = try? JSONEncoder().encode(kept) { defaults.set(data, forKey: key) }
+        let agents = loadAgents().filter { $0.host != host }
+        if let data = try? JSONEncoder().encode(agents) { defaults.set(data, forKey: agentsKey) }
+    }
+
+    // MARK: Agents and models
+
+    private static let agentsKey = "voiceAgents"
+
+    private struct KeptAgent: Codable, Equatable {
+        struct Model: Codable, Equatable {
+            var id: String
+            var label: String
+        }
+        var key: String
+        var name: String
+        var models: [Model]
+        var machine: String
+        var host: String
+    }
+
+    /// The machine's agents and their models, as it just listed them. True when they changed
+    /// (voice learns the names again). This phone's are read live, never kept.
+    @discardableResult
+    static func remember(_ agents: [AgentOption], on link: HostLink) -> Bool {
+        guard !link.isPhone else { return false }
+        let before = loadAgents()
+        let mine = agents.map {
+            KeptAgent(key: $0.key, name: $0.name, models: $0.models.map { KeptAgent.Model(id: $0.id, label: $0.label) },
+                      machine: link.name, host: link.id)
+        }
+        let after = before.filter { $0.host != link.id } + mine
+        guard after != before else { return false }
+        if let data = try? JSONEncoder().encode(after) { defaults.set(data, forKey: agentsKey) }
+        return true
+    }
+
+    private static func loadAgents() -> [KeptAgent] {
+        defaults.data(forKey: agentsKey).flatMap { try? JSONDecoder().decode([KeptAgent].self, from: $0) } ?? []
+    }
+
+    /// Every machine's agents: what the app has from those that listed theirs, then what was kept
+    /// of the rest.
+    private static func catalog() -> [KeptAgent] {
+        var out: [KeptAgent] = []
+        var listed = Set<String>()
+        for link in Voice.app?.links ?? [] where !link.agents.isEmpty {
+            listed.insert(link.id)
+            out += link.agents.map {
+                KeptAgent(key: $0.key, name: $0.name, models: $0.models.map { KeptAgent.Model(id: $0.id, label: $0.label) },
+                          machine: link.isPhone ? "This \(ThisDevice.noun)" : link.name, host: link.id)
+            }
+        }
+        return out + loadAgents().filter { !listed.contains($0.host) }
+    }
+
+    /// One entity per agent, whichever machines offer it.
+    static func agents() -> [AgentEntity] {
+        var order: [String] = []
+        var byKey: [String: (name: String, machines: [String])] = [:]
+        for a in catalog() {
+            if byKey[a.key] == nil { order.append(a.key); byKey[a.key] = (a.name, []) }
+            if !byKey[a.key]!.machines.contains(a.machine) { byKey[a.key]!.machines.append(a.machine) }
+        }
+        return order.map { AgentEntity(id: $0, name: byKey[$0]!.name, machines: Voice.list(byKey[$0]!.machines, or: false)) }
+    }
+
+    /// One entity per agent's model, whichever machines offer it.
+    static func models() -> [ModelEntity] {
+        var seen = Set<String>()
+        var out: [ModelEntity] = []
+        for a in catalog() {
+            for m in a.models {
+                let e = ModelEntity(agent: a.key, model: m.id, name: m.label, agentName: a.name)
+                if seen.insert(e.id).inserted { out.append(e) }
+            }
+        }
+        return out
+    }
+
+    /// An agent's name, from its key.
+    static func agentName(_ key: String) -> String? { catalog().first { $0.key == key }?.name }
+
+    /// `agents()` and `models()`, once this phone has said what it offers (`live()`).
+    static func liveAgents() async -> [AgentEntity] {
+        await settle()
+        return agents()
+    }
+
+    static func liveModels() async -> [ModelEntity] {
+        await settle()
+        return models()
     }
 
     private static func load() -> [Kept] {
@@ -75,6 +167,12 @@ enum VoiceCatalog {
     /// `projects()`, once this phone's own machine has said what it offers: iOS may have started
     /// the app just to ask, and the phone answers at once (computers' projects are kept).
     static func live() async -> [ProjectEntity] {
+        await settle()
+        return projects()
+    }
+
+    /// Gives this phone's own machine a moment to list what it offers: it answers at once.
+    private static func settle() async {
         if let voice = try? Voice.current() {
             let clock = ContinuousClock()
             let end = clock.now + .seconds(2)
@@ -82,7 +180,6 @@ enum VoiceCatalog {
                 try? await Task.sleep(for: .milliseconds(100))
             }
         }
-        return projects()
     }
 
     /// What the app lists now, and before that what was kept; one machine's name each.
@@ -112,16 +209,94 @@ enum VoiceCatalog {
     /// Names said aloud rarely match exactly: equal first, then a name that starts with or holds
     /// what was said, ignoring case, spaces and dashes.
     nonisolated static func matching(_ said: String, in all: [ProjectEntity]) -> [ProjectEntity] {
+        matching(said, in: all, name: \.name)
+    }
+
+    nonisolated static func matching<E>(_ said: String, in all: [E], name: (E) -> String) -> [E] {
         func fold(_ s: String) -> String {
             s.lowercased().filter { $0.isLetter || $0.isNumber }
         }
         let q = fold(said)
         guard !q.isEmpty else { return all }
-        let exact = all.filter { fold($0.name) == q }
+        let exact = all.filter { fold(name($0)) == q }
         if !exact.isEmpty { return exact }
-        let starts = all.filter { fold($0.name).hasPrefix(q) }
+        let starts = all.filter { fold(name($0)).hasPrefix(q) }
         if !starts.isEmpty { return starts }
-        return all.filter { fold($0.name).contains(q) || q.contains(fold($0.name)) && !fold($0.name).isEmpty }
+        return all.filter { fold(name($0)).contains(q) || q.contains(fold(name($0))) && !fold(name($0)).isEmpty }
+    }
+}
+
+/// An agent a paired machine offers (Claude Code, Codex…), by its key: the same agent on two
+/// machines is one. Known from the last list each machine sent, as projects are.
+nonisolated struct AgentEntity: AppEntity {
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Agent"
+    static let defaultQuery = AgentQuery()
+
+    let id: String
+    let name: String
+    /// The machines that offer it, for its subtitle.
+    let machines: String
+
+    var displayRepresentation: DisplayRepresentation {
+        DisplayRepresentation(title: "\(name)", subtitle: "\(machines)")
+    }
+}
+
+nonisolated struct AgentQuery: EntityStringQuery {
+    func entities(for identifiers: [String]) async throws -> [AgentEntity] {
+        let known = await VoiceCatalog.liveAgents()
+        return identifiers.compactMap { id in known.first { $0.id == id } }
+    }
+
+    func entities(matching string: String) async throws -> [AgentEntity] {
+        VoiceCatalog.matching(string, in: await VoiceCatalog.liveAgents(), name: \.name)
+    }
+
+    func suggestedEntities() async throws -> [AgentEntity] {
+        await VoiceCatalog.liveAgents()
+    }
+}
+
+/// A model an agent offers, as `<agent key>|<model id>`: naming one names its agent too.
+nonisolated struct ModelEntity: AppEntity {
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Model"
+    static let defaultQuery = ModelQuery()
+
+    let id: String
+    let name: String
+    let agentName: String
+
+    init(agent: String, model: String, name: String, agentName: String) {
+        id = "\(agent)|\(model)"
+        self.name = name
+        self.agentName = agentName
+    }
+
+    init?(id: String, name: String, agentName: String) {
+        guard let bar = id.firstIndex(of: "|") else { return nil }
+        self.init(agent: String(id[..<bar]), model: String(id[id.index(after: bar)...]), name: name, agentName: agentName)
+    }
+
+    var agent: String { String(id.prefix { $0 != "|" }) }
+    var model: String { String(id.drop { $0 != "|" }.dropFirst()) }
+
+    var displayRepresentation: DisplayRepresentation {
+        DisplayRepresentation(title: "\(name)", subtitle: "\(agentName)")
+    }
+}
+
+nonisolated struct ModelQuery: EntityStringQuery {
+    func entities(for identifiers: [String]) async throws -> [ModelEntity] {
+        let known = await VoiceCatalog.liveModels()
+        return identifiers.compactMap { id in known.first { $0.id == id } }
+    }
+
+    func entities(matching string: String) async throws -> [ModelEntity] {
+        VoiceCatalog.matching(string, in: await VoiceCatalog.liveModels(), name: \.name)
+    }
+
+    func suggestedEntities() async throws -> [ModelEntity] {
+        await VoiceCatalog.liveModels()
     }
 }
 

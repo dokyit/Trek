@@ -94,7 +94,7 @@ struct Voice {
     private static func waiting(_ link: HostLink) -> Bool { !ready(link) && !refuses(link) }
 
     /// The machines Trek knows of, or why none can be asked: nothing paired, or none answered.
-    private func reached() async throws -> Reach {
+    func reached() async throws -> Reach {
         let r = await reach()
         guard !model.links.isEmpty else {
             throw VoiceError("Trek isn't connected to a computer yet. Open Trek to pair one.")
@@ -284,7 +284,9 @@ struct Voice {
 
     // MARK: Start a thread
 
-    func startThread(project id: String, task: String) async throws -> String {
+    /// `agent` and `model`: what was named (an agent's key, a model's id), else what the machine's
+    /// own New thread starts with. A model alone means the agent it belongs to.
+    func startThread(project id: String, task: String, agent named: String? = nil, model chosen: String? = nil) async throws -> String {
         let words = task.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else { throw VoiceError("Say what the agent should do.") }
         let r = try await reached()
@@ -307,15 +309,14 @@ struct Voice {
             model.loadSettings(on: link)
             let end = time.now() + settingsPatience
             while link.macSettings == nil, time.now() < end { await time.sleep(.milliseconds(100)) }
-            // Never another agent than the one the machine starts with.
-            guard link.macSettings != nil else {
+            // Never another agent than the one the machine starts with, unless one was named.
+            guard link.macSettings != nil || named != nil else {
                 throw VoiceError("\(link.name) didn't say which agent it starts new threads with. Try again, or start it in Trek.")
             }
         }
-        let start = NewThreadStart.choice(agents: link.agents, settings: link.macSettings)
-        guard let agent = link.agents.first(where: { $0.key == start.agent }) else {
-            throw VoiceError("\(link.name) has no agent set up yet. Open Trek there to add one.")
-        }
+        let pick = try Self.startChoice(on: link, agent: named, model: chosen)
+        let start = pick.start
+        let agent = pick.agent
         // The question the composer asks before anything leaves the phone can't be asked by
         // voice: it's asked in the app, once.
         let recipient: SharingRecipient = link.isPhone ? .onPhone(key: agent.key, name: agent.name) : .of(agent.ref)
@@ -330,7 +331,43 @@ struct Voice {
         var where_ = project.map { " in \($0.name)" } ?? ""
         if link.isPhone { where_ += " on this \(ThisDevice.noun)" }
         else if model.links.count(where: { !$0.isPhone }) > 1 || projectless { where_ += " on \(link.name)" }
-        return "Started “\(Self.clip(words))”\(where_) with \(agent.name)."
+        let with = pick.named.map { "\(agent.name), \($0)" } ?? agent.name
+        return "Started “\(Self.clip(words))”\(where_) with \(with)."
+    }
+
+    /// What a thread starts with on `link`: the agent and model named, checked against what the
+    /// machine offers, or its own New thread's. `named`: the model's label, when one was named.
+    static func startChoice(on link: HostLink, agent key: String?, model id: String?) throws
+        -> (agent: AgentOption, start: NewThreadStart.Choice, named: String?) {
+        let defaults = NewThreadStart.choice(agents: link.agents, settings: link.macSettings)
+        // A model alone: the agent of this machine's that offers it.
+        let wanted = key ?? id.flatMap { id in link.agents.first { $0.models.contains { ModelNaming.same(id, $0.id) } }?.key }
+            ?? (id == nil ? nil : "")
+        guard let wanted else {
+            guard let agent = link.agents.first(where: { $0.key == defaults.agent }) else {
+                throw VoiceError("\(link.name) has no agent set up yet. Open Trek there to add one.")
+            }
+            return (agent, defaults, nil)
+        }
+        guard let agent = link.agents.first(where: { $0.key == wanted }) else {
+            if wanted.isEmpty { throw VoiceError("No agent on \(link.name) offers that model.") }
+            let name = VoiceCatalog.agentName(wanted) ?? "That agent"
+            let offered = list(link.agents.map(\.name), or: false)
+            throw VoiceError("\(name) isn't set up on \(link.name)." + (offered.isEmpty ? "" : " It has \(offered)."))
+        }
+        guard let id else {
+            // The machine's own defaults when it's the agent it starts with anyway.
+            if agent.key == defaults.agent { return (agent, defaults, nil) }
+            return (agent, NewThreadStart.Choice(agent: agent.key), nil)
+        }
+        guard let model = agent.models.first(where: { ModelNaming.same(id, $0.id) }) else {
+            throw VoiceError("\(agent.name) on \(link.name) doesn't offer that model.")
+        }
+        // The machine's effort, where the model takes it.
+        let effort = link.macSettings?.defaultEffort
+        let start = NewThreadStart.Choice(agent: agent.key, model: model.id,
+                                          effort: effort.flatMap { (model.efforts ?? []).contains($0) ? $0 : nil })
+        return (agent, start, model.label)
     }
 
     // MARK: Sending
@@ -344,28 +381,8 @@ struct Voice {
     /// Sends `message` and waits for the machine to take or refuse it: nil, or why it didn't go.
     /// Never longer than `replyPatience`, whatever the link does.
     func send(_ message: ClientMessage) async -> String? {
-        // The sharing question is the app's to ask, on screen: never raised behind a voice.
-        let link = model.route(message)
-        if let recipient = model.sharingRecipient(of: message, on: link), !model.sharingAllowed(recipient, on: link) {
-            return "Trek asks once before your words go to an agent. Open Trek and send a message there first."
-        }
-        final class Once { var done = false }
-        let once = Once()
-        let patience = replyPatience, time = time
-        return await withCheckedContinuation { (c: CheckedContinuation<String?, Never>) in
-            let finish = { (why: String?) in
-                guard !once.done else { return }
-                once.done = true
-                c.resume(returning: why)
-            }
-            Task { @MainActor in
-                await time.sleep(patience)
-                finish(Voice.lost)
-            }
-            model.request(message) { reply in
-                if case .error(_, _, let text) = reply { finish(text) } else { finish(nil) }
-            }
-        }
+        if case .failure(let why) = await call(message, take: { _ in true }) { return why.text }
+        return nil
     }
 
     // MARK: Words

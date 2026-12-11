@@ -213,7 +213,7 @@ extension PlusFeature {
         case .widgets: "Your threads at a glance on the Home Screen, as they come."
         case .newThreads: "On a computer, or on the \(ThisDevice.noun) itself, with the agent and model you pick."
         case .deviceModels: "Claude, GPT, Gemini and hundreds more with your own key or OpenRouter, and open models that run on the \(ThisDevice.noun) itself."
-        case .voice: "What needs me, is my agent done, allow it, start a thread: from Shortcuts or the Action button."
+        case .voice: "Hear what needs you, what's running and what your agent did. Answer it, allow it, approve its plan, stop it, or start a thread with any agent and model. From Shortcuts or the Action button."
         case .themes: "Trek's themes, the Lavender and Glass icons, and the background paintings."
         case .pets: "A companion on the trail, when they come to the \(ThisDevice.noun)."
         }

@@ -59,7 +59,7 @@ is empty. The contact is the one TestFlight's beta review uses.
 > 3. "Migrate settings to the v2 schema": a plan to approve or send back.
 > 4. Send a message in any thread: the demo agent answers.
 > 5. The Basecamp, Notes, Search and Settings tabs (on iPad, in the sidebar).
-> 6. Shortcuts > Library > Trek lists What Needs Me, Is My Agent Done, Allow Request, Deny Request and Start a Thread; or say "What needs me in Trek". On a locked phone each asks to unlock first.
+> 6. Shortcuts > Library > Trek lists What Needs Me, Is My Agent Done, Allow Request, Deny Request, Start a Thread, Answer the Agent, What Did My Agent Do, Stop a Thread, Read Me the Plan and What's Running; or say "What needs me in Trek". On a locked phone each asks to unlock first.
 > To leave the demo: Settings > Pair with a Mac.
 >
 > TREK PLUS (in-app purchases, new in this version)
