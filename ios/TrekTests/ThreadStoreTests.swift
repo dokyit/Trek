@@ -1,3 +1,4 @@
+import Observation
 import Testing
 @testable import Trek
 
@@ -252,6 +253,28 @@ struct WorkingLineTests {
         #expect(!store.showsWorking, "gone with the rows, in the same pass")
         #expect(store.footerEmpty)
         #expect(store.blocks.count == 1)
+    }
+
+    /// A transcript cell's hosting view draws again inside the change's announcement (Observation's
+    /// `willSet`): it reads the line's new state there, not the old one. Drawn from the old one, the
+    /// working line stayed up under a finished turn, nothing coming after to draw it again.
+    @Test func whatDrawsAsTheLineChangesSeesTheNewState() {
+        final class Seen: @unchecked Sendable { var values: [Bool] = [] }
+        let seen = Seen()
+        func watch(_ store: ThreadStore) {
+            withObservationTracking { _ = store.showsWorking } onChange: {
+                MainActor.assumeIsolated { seen.values.append(store.showsWorking) }
+            }
+        }
+        let store = ThreadStore(id: "h:t", host: "h", summary: row(.working))
+        watch(store)
+        store.setSummary(row(.idle))
+        store.enqueue(item("i1", 1))
+        store.flushQueued()
+        #expect(seen.values == [false], "read as it went: gone")
+        watch(store)
+        store.setSummary(row(.working))
+        #expect(seen.values == [false, true], "read as it came back: there")
     }
 
     @Test func aTurnEndingWithNoMoreRowsDoesntKeepItUp() async throws {
