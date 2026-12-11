@@ -372,12 +372,7 @@ fn the_rows_say_where_each_stands_and_the_catalog_finds_them() {
         })
         .await;
         let all = said(&trek, cx);
-        for name in [
-            "Trek's Keychain",
-            "1Password",
-            "Bitwarden",
-            "Bitwarden Secrets Manager",
-        ] {
+        for name in trek_core::secrets::reference::Provider::ALL.map(|p| p.name()) {
             assert!(all.iter().any(|t| t == name), "{name} in {all:?}");
         }
         assert!(!all.iter().any(|t| t.contains("Apple Passwords")));
