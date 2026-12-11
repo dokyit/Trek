@@ -18,6 +18,7 @@
 //! a log. What a bot says back is untrusted text: it's shown, never handed to an agent as
 //! instructions, and nothing is ever sent to a bot that the user didn't type.
 
+pub mod access;
 pub mod custom;
 pub mod fake;
 pub mod gateway;

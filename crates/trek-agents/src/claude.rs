@@ -683,8 +683,21 @@ fn cli_args(config: &SessionConfig) -> Vec<String> {
     for dir in config.read_dirs.iter().filter(|d| d.is_dir()) {
         flag(&mut args, "--add-dir", &dir.display().to_string());
     }
+    // A bot's session has the servers Trek hands it and no others: not the claude.ai connectors
+    // on the account (Gmail, Calendar…), the user's or the project's MCP config, nor a plugin's
+    // (checked against Claude Code 2.1.341). See `CLAUDEAI_SERVERS_VAR` too.
+    if config.only_given_servers() {
+        args.push("--strict-mcp-config".into());
+    }
     args
 }
+
+/// Claude Code's switch for the claude.ai connectors: off in a bot's session as well as
+/// `--strict-mcp-config`, in case a version loads them in spite of it.
+pub const CLAUDEAI_SERVERS_VAR: &str = "ENABLE_CLAUDEAI_MCP_SERVERS";
+
+/// `--mcp-config` with no servers, for a bot's session that's handed none.
+const NO_SERVERS: &str = r#"{"mcpServers":{}}"#;
 
 /// `mcpServers` for `--mcp-config`, with a per-server `timeout` (ms) where a server's calls may
 /// run long: it lifts both Claude Code's limit on one call and its idle limit (half an hour).
@@ -796,6 +809,8 @@ impl Cli {
         cmd.args(args);
         if let Some(file) = mcp_file {
             cmd.arg("--mcp-config").arg(&file.0);
+        } else if config.only_given_servers() {
+            cmd.arg("--mcp-config").arg(NO_SERVERS);
         }
         if let Some(problem) = detect::batch_args_problem(bin, cmd.as_std().get_args()) {
             anyhow::bail!("Claude Code can't start: {problem}");
@@ -807,6 +822,9 @@ impl Cli {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         crate::strip_channel_env(&mut cmd);
+        if config.only_given_servers() {
+            cmd.env(CLAUDEAI_SERVERS_VAR, "false");
+        }
         let settings: Vec<String> = settings_files(&config.cwd)
             .iter()
             .filter_map(|f| std::fs::read_to_string(f).ok())
@@ -1879,7 +1897,7 @@ pub async fn run(
                 // Every tool call, at every level: the user's rules go first.
                 if v["type"] == "control_request" && v["request"]["subtype"] == "hook_callback" {
                     let may_allow = !config.read_only && !planning;
-                    let (answer, note) = rules_hook_answer(&v, &permission_rules::current(), &config.cwd, may_allow);
+                    let (answer, note) = rules_hook_answer(&v, &config.rules(), &config.cwd, may_allow);
                     write_line(&mut cli.stdin, &answer).await?;
                     if let Some(note) = note
                         && events.send(AgentEvent::Notice(note)).await.is_err()
@@ -1889,7 +1907,7 @@ pub async fn run(
                     continue;
                 }
                 let may_allow = !config.read_only && !planning;
-                if let Some((answer, note)) = rules_prompt_answer(&v, &permission_rules::current(), &config.cwd, may_allow) {
+                if let Some((answer, note)) = rules_prompt_answer(&v, &config.rules(), &config.cwd, may_allow) {
                     write_line(&mut cli.stdin, &answer).await?;
                     if let Some(note) = note
                         && events.send(AgentEvent::Notice(note)).await.is_err()
@@ -1901,7 +1919,7 @@ pub async fn run(
                 // Trek's own sub-agent tools need no approval: what a sub-agent does is asked
                 // for in its own thread, at the level Trek gives it. A rule that asks about one
                 // still asks.
-                if !rule_asks(&v, &permission_rules::current(), &config.cwd)
+                if !rule_asks(&v, &config.rules(), &config.cwd)
                     && let Some(answer) = trek_tool_allowed(&v)
                 {
                     write_line(&mut cli.stdin, &answer).await?;
@@ -3486,6 +3504,7 @@ mod tests {
             compact_claude_at: None,
             script: false,
             transcript: None,
+            bot: None,
         }
     }
 
@@ -3493,6 +3512,26 @@ mod tests {
     fn has(args: &[String], want: &[&str]) -> bool {
         args.windows(want.len())
             .any(|w| w.iter().zip(want).all(|(a, b)| a == b))
+    }
+
+    #[test]
+    fn a_bots_session_has_only_the_servers_trek_hands_it() {
+        let args = cli_args(&config());
+        assert!(!args.iter().any(|a| a == "--strict-mcp-config"), "{args:?}");
+        let mut c = config();
+        c.bot = Some(crate::BotSession::default());
+        let args = cli_args(&c);
+        assert!(has(&args, &["--strict-mcp-config"]), "{args:?}");
+        assert_eq!(c.rules(), trek_core::permission_rules::current());
+        // Its own rules come first.
+        let own = trek_core::permission_rules::PermissionRule::new(
+            trek_core::permission_rules::RuleKind::Tool,
+            "mcp__*",
+            trek_core::permission_rules::RuleAction::Deny,
+        );
+        c.bot = Some(crate::BotSession { rules: vec![own.clone()] });
+        assert_eq!(c.rules()[0], own);
+        assert_eq!(c.rules().len(), trek_core::permission_rules::current().len() + 1);
     }
 
     #[test]

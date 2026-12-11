@@ -189,7 +189,14 @@ impl Workspace {
         agent: &AgentId,
         thread: Option<&str>,
     ) -> (Vec<McpServer>, Option<String>) {
+        // A bot's thread has what its access gives it (`super::bot_access`), and no more.
+        let bot = thread
+            .and_then(|t| self.bot_of_thread(t))
+            .map(|b| b.access);
         let mut servers = self.own_mcp_servers();
+        if let Some(a) = &bot {
+            servers.retain(|s| trek_core::bots::access::is_trek_tool(&s.name) && a.has(&s.name));
+        }
         let own = servers.len();
         // The mock talks to Trek itself; a real agent needs the server binary.
         let mock = matches!(agent, AgentId::Direct(p) if p == catalog::MOCK_PROVIDER);
@@ -200,18 +207,31 @@ impl Workspace {
             (None, true) => Some("trek-mcp".to_string()),
             (None, false) => None,
         };
-        let theirs = self.session_user_servers(trek_mcp.as_deref());
-        // The remote ones that go through Trek (signed in from it, or with tools off): each is
-        // swapped for `trek-mcp remote` below, once the session has a channel.
+        let mut theirs = self.session_user_servers(trek_mcp.as_deref());
+        // A bot's are only those it was given, each with Trek in front of it to read its calls.
+        if let Some(a) = &bot {
+            theirs.retain(|s| trek_mcp.is_some() && a.has(&s.name));
+        }
+        // The remote ones that go through Trek (signed in from it, or with tools off; all of a
+        // bot's): each is swapped for `trek-mcp remote` below, once the session has a channel.
         let through_trek: Vec<String> = self
             .settings
             .tools
             .mcp_servers
             .iter()
-            .filter(|s| trek_mcp.is_some() && s.is_http() && s.goes_through_trek())
+            .filter(|s| trek_mcp.is_some() && s.is_http() && (bot.is_some() || s.goes_through_trek()))
             .map(|s| s.name.clone())
             .filter(|name| theirs.iter().any(|s| &s.name == name))
             .collect();
+        // A bot's that run as a command: through `trek-mcp filter --guard`, which asks Trek.
+        let guarded: Vec<String> = match bot {
+            Some(_) => theirs
+                .iter()
+                .filter(|s| !through_trek.contains(&s.name))
+                .map(|s| s.name.clone())
+                .collect(),
+            None => vec![],
+        };
         servers.extend(theirs);
         // The server carries the transcript tools every session gets, and the sub-agent tools
         // when they're on.
@@ -221,13 +241,19 @@ impl Workspace {
         let cwd = thread
             .and_then(|t| self.thread(t))
             .and_then(|t| t.cwd.clone());
+        // Nor does a bot: a sub-agent or a thread it started wouldn't be held to its access.
         let orchestrate = self.settings.tools.orchestration
             && transcript
+            && bot.is_none()
             && !google::personal(agent, cwd.as_deref());
-        let browser = self.browser_tools() && (mock || bin.is_some());
-        let phone = self.phone_tools() && bin.is_some();
-        let app_store = self.app_store_connect_tools() && (mock || bin.is_some());
-        let link = self.link_tools() && (mock || bin.is_some());
+        let given = |server: &str| bot.as_ref().is_none_or(|a| a.has(server));
+        let browser = self.browser_tools() && (mock || bin.is_some()) && given(trek_ipc::browser::SERVER);
+        let phone = self.phone_tools() && bin.is_some() && given(trek_ipc::phone::SERVER);
+        let app_store = self.app_store_connect_tools()
+            && (mock || bin.is_some())
+            && given(trek_core::app_store_connect::SERVER);
+        // Paying is never a bot's: Link isn't among what a bot can be given.
+        let link = self.link_tools() && (mock || bin.is_some()) && bot.is_none();
         // Among Trek's own only: the user's come after them.
         let behind = servers[..own].iter().position(|s| {
             s.name == COMPUTER_SERVER
@@ -243,7 +269,12 @@ impl Workspace {
                 || link
                 || behind.is_some()
                 || !through_trek.is_empty()
+                || !guarded.is_empty()
         }) else {
+            // With no channel, Trek can't read a bot's calls: it gets none of the user's.
+            if bot.is_some() {
+                servers.truncate(own);
+            }
             return (servers, None);
         };
         let key = ipc.open_session(thread);
@@ -271,6 +302,24 @@ impl Workspace {
                 .filter(|s| through_trek.contains(&s.name))
             {
                 *server = super::mcp::remote_server(&server.name, trek_mcp, ipc.env(&key));
+                // Time for the owner's card on top of the call.
+                if bot.is_some() {
+                    server.tool_timeout_secs = Some(super::bot_access::TOOL_TIMEOUT_SECS);
+                }
+            }
+            for server in servers[own..]
+                .iter_mut()
+                .filter(|s| guarded.contains(&s.name))
+            {
+                if let Some(config) = self
+                    .settings
+                    .tools
+                    .mcp_servers
+                    .iter()
+                    .find(|c| c.name == server.name)
+                {
+                    *server = super::mcp::guarded_server(config, trek_mcp, ipc.env(&key));
+                }
             }
         }
         if let Some(McpTransport::Stdio { env, .. }) = behind.map(|i| &mut servers[i].transport) {
@@ -388,6 +437,19 @@ impl Workspace {
                 .unwrap_or_default()
                 .to_string()
         };
+        // A bot's thread uses only the tools it was given (`super::bot_access`), whatever reaches
+        // the channel.
+        let tool_server = if trek_ipc::browser::is_method(&call.method) {
+            Some(trek_ipc::browser::SERVER)
+        } else if trek_ipc::phone::is_method(&call.method) {
+            Some(trek_ipc::phone::SERVER)
+        } else {
+            None
+        };
+        if let Some(why) = tool_server.and_then(|s| self.bot_tool_refusal(&call.thread, s)) {
+            let _ = call.reply.try_send(crate::ipc::Reply::Done(Err(why)));
+            return;
+        }
         // Browser use comes the same way, for the Browser tool to answer.
         if trek_ipc::browser::is_method(&call.method) {
             return self.browser_call(call, cx);
@@ -412,8 +474,17 @@ impl Workspace {
         if trek_ipc::TRANSCRIPT_TOOLS.contains(&call.method.as_str()) {
             return self.transcript_call(call, cx);
         }
+        let bot = (call.method != trek_ipc::COMPUTER_ACTIVITY)
+            .then(|| self.bot_of_thread(&call.thread))
+            .flatten();
         let result = if self.thread(&call.thread).is_none() {
             Err("This thread isn't in Trek any more.".to_string())
+        } else if let Some(bot) = bot {
+            // A sub-agent or a thread a bot started wouldn't be held to its access.
+            Err(format!(
+                "{} can't start sub-agents or other threads: a bot works within its own access.",
+                bot.name
+            ))
         } else if call.method != trek_ipc::COMPUTER_ACTIVITY && !self.settings.tools.orchestration {
             // A session can hold a key for background computer use alone: the key doesn't
             // bring the sub-agent tools with it.

@@ -403,6 +403,7 @@ async fn session_with(
         compact_claude_at: None,
         script: false,
         transcript: None,
+        bot: None,
     });
     handle
         .commands

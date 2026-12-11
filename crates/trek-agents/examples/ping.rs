@@ -29,6 +29,7 @@ fn main() {
         compact_claude_at: None,
         script: false,
         transcript: None,
+        bot: None,
     });
     trek_core::runtime().block_on(async {
         let images: Vec<std::path::PathBuf> = std::env::args().skip(2).map(Into::into).collect();

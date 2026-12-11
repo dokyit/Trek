@@ -4,6 +4,13 @@
 //! through as it is, but for two: the server's list of tools loses the ones that are off, and a
 //! call to one of them is answered here, as a tool error that says so, without reaching the
 //! server.
+//!
+//! `--guard <server>`: the server is one a bot was given (`trek_core::bots::access`). Each call
+//! is read as Trek reads a bot's (`trek_core::staff::classify`): reads and changes of the
+//! owner's own pass; a tool Trek can't read, or one that hands in school work, is neither listed
+//! nor called; and one that sends, submits, deletes, spends or shares goes on only once Trek
+//! says the owner allowed it on their card (`trek_ipc::remote::GUARD`, over the session's
+//! channel; without one it's refused).
 
 use serde_json::{Value, json};
 use std::collections::HashSet;
@@ -19,41 +26,99 @@ fn off_words(tool: &str) -> String {
 /// trim.
 type Listing = Arc<Mutex<HashSet<String>>>;
 
-/// One message from the agent: what goes on to the server (`None`: nothing), and what's
-/// answered here.
-fn inbound(msg: Value, off: &HashSet<String>, listing: &Listing) -> (Option<Value>, Vec<Value>) {
+/// What's held back: tools switched off, and, for a bot's server, what Trek reads its calls as.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Held {
+    off: HashSet<String>,
+    /// The server's name, when it's a bot's (`--guard`).
+    guard: Option<String>,
+}
+
+impl Held {
+    /// Why `name` isn't offered at all, if it isn't.
+    fn refused(&self, name: &str, arguments: &Value) -> Option<String> {
+        if self.off.contains(name) {
+            return Some(off_words(name));
+        }
+        let server = self.guard.as_deref()?;
+        match trek_core::staff::classify(server, name, arguments) {
+            trek_core::staff::Class::Refuse(why) => Some(why.to_string()),
+            trek_core::staff::Class::Unknown => Some(trek_core::staff::unknown_words(name)),
+            _ => None,
+        }
+    }
+
+    /// Whether a call of `name` waits on the owner's card.
+    fn asks(&self, name: &str, arguments: &Value) -> bool {
+        self.guard.as_deref().is_some_and(|server| {
+            matches!(
+                trek_core::staff::classify(server, name, arguments),
+                trek_core::staff::Class::Ask(_)
+            )
+        })
+    }
+
+    /// Whether the list the agent sees has `name`.
+    fn listed(&self, name: &str) -> bool {
+        self.refused(name, &json!({})).is_none()
+    }
+}
+
+/// The guarded server's name, which `inbound` puts on a call that waits on the card.
+fn held_guard(call: &Value) -> Value {
+    call.get(GUARD_KEY).cloned().unwrap_or(Value::Null)
+}
+
+/// Where a call that waits on the card carries its server's name, taken off before it goes on.
+const GUARD_KEY: &str = "_trekGuard";
+
+/// A tool error for call `id`.
+fn tool_error(id: &Value, text: &str) -> Value {
+    json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "result": { "content": [{ "type": "text", "text": text }], "isError": true },
+    })
+}
+
+/// One message from the agent: what goes on to the server (`None`: nothing), what's answered
+/// here, and the calls that wait on the owner's card first.
+fn inbound(msg: Value, held: &Held, listing: &Listing) -> (Option<Value>, Vec<Value>, Vec<Value>) {
     match msg {
         // A batch (older protocol versions): each on its own merits.
         Value::Array(items) => {
-            let (mut on, mut answers) = (vec![], vec![]);
+            let (mut on, mut answers, mut asks) = (vec![], vec![], vec![]);
             for item in items {
-                let (passed, said) = inbound(item, off, listing);
+                let (passed, said, ask) = inbound(item, held, listing);
                 on.extend(passed);
                 answers.extend(said);
+                asks.extend(ask);
             }
-            ((!on.is_empty()).then_some(Value::Array(on)), answers)
+            ((!on.is_empty()).then_some(Value::Array(on)), answers, asks)
         }
         msg => {
             let name = msg["params"]["name"].as_str().unwrap_or_default();
+            let arguments = msg["params"].get("arguments").cloned().unwrap_or_else(|| json!({}));
+            let refused = (msg["method"] == "tools/call")
+                .then(|| held.refused(name, &arguments))
+                .flatten();
             match (msg["method"].as_str(), msg.get("id")) {
-                (Some("tools/call"), Some(id)) if off.contains(name) => (
-                    None,
-                    vec![json!({
-                        "jsonrpc": "2.0",
-                        "id": id,
-                        "result": { "content": [{ "type": "text", "text": off_words(name) }], "isError": true },
-                    })],
-                ),
+                (Some("tools/call"), Some(id)) if refused.is_some() => {
+                    (None, vec![tool_error(id, &refused.unwrap_or_default())], vec![])
+                }
                 // Turned down without an id, there's no one to tell.
-                (Some("tools/call"), None) if off.contains(name) => (None, vec![]),
+                (Some("tools/call"), None) if refused.is_some() => (None, vec![], vec![]),
+                (Some("tools/call"), _) if held.asks(name, &arguments) => {
+                    (None, vec![], vec![json!({ "call": msg, GUARD_KEY: held.guard })])
+                }
                 (Some("tools/list"), Some(id)) => {
                     listing
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
                         .insert(id.to_string());
-                    (Some(msg), vec![])
+                    (Some(msg), vec![], vec![])
                 }
-                _ => (Some(msg), vec![]),
+                _ => (Some(msg), vec![], vec![]),
             }
         }
     }
@@ -61,12 +126,12 @@ fn inbound(msg: Value, off: &HashSet<String>, listing: &Listing) -> (Option<Valu
 
 /// One message from the server, as the agent gets it: a list of tools without the ones that
 /// are off.
-fn outbound(mut msg: Value, off: &HashSet<String>, listing: &Listing) -> Value {
+fn outbound(mut msg: Value, held: &Held, listing: &Listing) -> Value {
     if let Value::Array(items) = msg {
         return Value::Array(
             items
                 .into_iter()
-                .map(|m| outbound(m, off, listing))
+                .map(|m| outbound(m, held, listing))
                 .collect(),
         );
     }
@@ -78,7 +143,7 @@ fn outbound(mut msg: Value, off: &HashSet<String>, listing: &Listing) -> Value {
                 .remove(&id.to_string())
         });
     if ours && let Some(tools) = msg["result"]["tools"].as_array_mut() {
-        tools.retain(|t| !t["name"].as_str().is_some_and(|n| off.contains(n)));
+        tools.retain(|t| t["name"].as_str().is_none_or(|n| held.listed(n)));
     }
     msg
 }
@@ -96,19 +161,34 @@ fn parse(line: &str) -> Option<Value> {
         .filter(|v| v.is_object() || v.is_array())
 }
 
+/// Ask Trek whether the owner allowed a call (`trek_ipc::remote::GUARD`): `Err` says why not.
+pub type AskTrek = Arc<dyn Fn(&Value) -> Result<(), String> + Send + Sync>;
+
+/// What a guarded call is refused with when there's no Trek to ask.
+const NO_TREK: &str = "This needs the owner's yes on Trek's card, and this server wasn't started by Trek, so it can't be asked. Nothing was done.";
+
 /// Pass messages between the agent (`from_agent`, `to_agent`) and the server `child`, until the
-/// agent hangs up or the server ends. The server's exit code, if it ended by itself.
+/// agent hangs up or the server ends. The server's exit code, if it ended by itself. A call that
+/// waits on the owner's card waits on a thread of its own (`ask`), and goes on, or is answered
+/// with why not, once Trek says.
 fn relay(
-    off: HashSet<String>,
+    held: Held,
+    ask: Option<AskTrek>,
     mut child: std::process::Child,
     from_agent: impl BufRead + Send + 'static,
     to_agent: impl Write + Send + 'static,
 ) -> Option<i32> {
-    let mut to_server = child.stdin.take().expect("piped");
+    let to_server = Arc::new(Mutex::new(Some(child.stdin.take().expect("piped"))));
     let from_server = std::io::BufReader::new(child.stdout.take().expect("piped"));
     let listing: Listing = Default::default();
     let to_agent = Arc::new(Mutex::new(to_agent));
-    let (off_in, listing_in, to_agent_in) = (off.clone(), listing.clone(), to_agent.clone());
+    let (held_in, listing_in, to_agent_in) = (held.clone(), listing.clone(), to_agent.clone());
+    let server_in = to_server.clone();
+    let send = |to: &Mutex<Option<std::process::ChildStdin>>, line: &str| -> bool {
+        let mut s = to.lock().unwrap_or_else(|e| e.into_inner());
+        s.as_mut()
+            .is_some_and(|s| writeln!(s, "{line}").and_then(|_| s.flush()).is_ok())
+    };
     // The agent's side, on a thread of its own: it ends when the agent hangs up, and with it
     // the server's stdin, which is how a stdio server is told to stop.
     std::thread::spawn(move || {
@@ -116,9 +196,35 @@ fn relay(
             let Ok(line) = line else { break };
             let forward = match parse(&line) {
                 Some(msg) => {
-                    let (on, answers) = inbound(msg, &off_in, &listing_in);
+                    let (on, answers, asks) = inbound(msg, &held_in, &listing_in);
                     for answer in answers {
                         say(&to_agent_in, &answer.to_string());
+                    }
+                    for wrapped in asks {
+                        let (ask, server, agent) =
+                            (ask.clone(), server_in.clone(), to_agent_in.clone());
+                        std::thread::spawn(move || {
+                            let call = wrapped["call"].clone();
+                            let asked = json!({
+                                "server": held_guard(&wrapped),
+                                "name": call["params"]["name"],
+                                "arguments": call["params"].get("arguments").cloned().unwrap_or_else(|| json!({})),
+                            });
+                            let allowed = match &ask {
+                                Some(ask) => ask(&asked),
+                                None => Err(NO_TREK.to_string()),
+                            };
+                            match allowed {
+                                Ok(()) => {
+                                    send(&server, &call.to_string());
+                                }
+                                Err(why) => {
+                                    if let Some(id) = call.get("id") {
+                                        say(&agent, &tool_error(id, &why).to_string());
+                                    }
+                                }
+                            }
+                        });
                     }
                     on.map(|v| v.to_string())
                 }
@@ -126,19 +232,17 @@ fn relay(
                 None => Some(line),
             };
             if let Some(line) = forward
-                && writeln!(to_server, "{line}")
-                    .and_then(|_| to_server.flush())
-                    .is_err()
+                && !send(&server_in, &line)
             {
                 break;
             }
         }
-        drop(to_server);
+        server_in.lock().unwrap_or_else(|e| e.into_inner()).take();
     });
     for line in from_server.lines() {
         let Ok(line) = line else { break };
         let out = match parse(&line) {
-            Some(msg) => outbound(msg, &off, &listing).to_string(),
+            Some(msg) => outbound(msg, &held, &listing).to_string(),
             None => line,
         };
         if !say(&to_agent, &out) {
@@ -165,9 +269,9 @@ fn program_for(command: &str) -> std::path::PathBuf {
     command.into()
 }
 
-/// `--off a --off b -- command args…` as the tools that are off and the command line.
-fn parse_args(args: &[String]) -> Result<(HashSet<String>, &[String]), String> {
-    let mut off = HashSet::new();
+/// `[--guard server] --off a --off b -- command args…` as what's held back and the command line.
+fn parse_args(args: &[String]) -> Result<(Held, &[String]), String> {
+    let mut held = Held::default();
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -176,22 +280,27 @@ fn parse_args(args: &[String]) -> Result<(HashSet<String>, &[String]), String> {
                 return if rest.is_empty() {
                     Err("no command after --".into())
                 } else {
-                    Ok((off, rest))
+                    Ok((held, rest))
                 };
             }
             "--off" => {
-                off.insert(args.get(i + 1).ok_or("--off needs a tool's name")?.clone());
+                held.off
+                    .insert(args.get(i + 1).ok_or("--off needs a tool's name")?.clone());
+                i += 2;
+            }
+            "--guard" => {
+                held.guard = Some(args.get(i + 1).ok_or("--guard needs the server's name")?.clone());
                 i += 2;
             }
             other => return Err(format!("unexpected {other:?}")),
         }
     }
-    Err("no command: trek-mcp filter [--off <tool>]… -- <command> [args…]".into())
+    Err("no command: trek-mcp filter [--guard <server>] [--off <tool>]… -- <command> [args…]".into())
 }
 
 /// Run the filter; the process's exit code.
 pub fn main(args: &[String]) -> i32 {
-    let (off, line) = match parse_args(args) {
+    let (held, line) = match parse_args(args) {
         Ok(parsed) => parsed,
         Err(e) => {
             eprintln!("trek-mcp filter: {e}");
@@ -221,8 +330,17 @@ pub fn main(args: &[String]) -> i32 {
             };
         }
     };
+    // A bot's server asks Trek, over the session's channel, before a call that waits on the
+    // owner's card.
+    let ask: Option<AskTrek> = held.guard.as_ref().and_then(|_| {
+        let client = trek_ipc::Client::from_env()?;
+        Some(Arc::new(move |asked: &Value| {
+            client.call(trek_ipc::remote::GUARD, asked).map(|_| ())
+        }) as AskTrek)
+    });
     relay(
-        off,
+        held,
+        ask,
         child,
         std::io::BufReader::new(std::io::stdin()),
         std::io::stdout(),
@@ -246,22 +364,61 @@ mod tests {
         .iter()
         .map(|s| s.to_string())
         .collect();
-        let (off, line) = parse_args(&args).unwrap();
-        assert_eq!(off, set(&["write", "delete"]));
+        let (held, line) = parse_args(&args).unwrap();
+        assert_eq!(held.off, set(&["write", "delete"]));
+        assert_eq!(held.guard, None);
         // What's after `--` is the server's, whatever it looks like.
         assert_eq!(line, ["npx", "-y", "--off"]);
         assert!(parse_args(&args[..4]).is_err(), "no command");
         assert!(parse_args(&args[..5]).is_err(), "nothing after --");
         assert!(parse_args(&["npx".to_string()]).is_err());
+        let guarded: Vec<String> = ["--guard", "gmail", "--", "npx"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(parse_args(&guarded).unwrap().0.guard.as_deref(), Some("gmail"));
+    }
+
+    fn off(names: &[&str]) -> Held {
+        Held {
+            off: set(names),
+            guard: None,
+        }
+    }
+
+    #[test]
+    fn a_bots_server_offers_what_trek_can_read_and_holds_what_reaches_out() {
+        let held = Held {
+            off: set(&[]),
+            guard: Some("gmail".into()),
+        };
+        let listing: Listing = Default::default();
+        let call = |name: &str| json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": { "name": name, "arguments": { "to": "a@example.com" } } });
+        // A read goes straight on.
+        let (on, said, asks) = inbound(call("search_threads"), &held, &listing);
+        assert_eq!((on, said.len(), asks.len()), (Some(call("search_threads")), 0, 0));
+        // A send waits on the card, carrying the server's name.
+        let (on, said, asks) = inbound(call("send_message"), &held, &listing);
+        assert_eq!((on, said.len()), (None, 0));
+        assert_eq!(asks[0]["call"], call("send_message"));
+        assert_eq!(held_guard(&asks[0]), "gmail");
+        // What Trek can't read is refused here, and never listed.
+        let (on, said, asks) = inbound(call("frobnicate"), &held, &listing);
+        assert_eq!((on, asks.len()), (None, 0));
+        assert!(said[0]["result"]["content"][0]["text"].as_str().unwrap().contains("can't tell what frobnicate does"));
+        let list = json!({ "jsonrpc": "2.0", "id": "l", "method": "tools/list" });
+        inbound(list, &held, &listing);
+        let tools = json!({ "jsonrpc": "2.0", "id": "l", "result": { "tools": [{ "name": "search_threads" }, { "name": "send_message" }, { "name": "frobnicate" }] } });
+        assert_eq!(
+            outbound(tools, &held, &listing)["result"]["tools"],
+            json!([{ "name": "search_threads" }, { "name": "send_message" }])
+        );
     }
 
     #[test]
     fn tools_that_are_off_are_neither_listed_nor_called() {
-        let off = set(&["write"]);
         let listing: Listing = Default::default();
         // A call to one that's off is answered here and goes no further.
         let call = |name: &str| json!({ "jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": { "name": name, "arguments": {} } });
-        let (on, said) = inbound(call("write"), &off, &listing);
+        let off = off(&["write"]);
+        let (on, said, _) = inbound(call("write"), &off, &listing);
         assert_eq!(on, None);
         assert_eq!(said[0]["id"], 7);
         assert_eq!(said[0]["result"]["isError"], true);
@@ -274,7 +431,7 @@ mod tests {
         // One that's on passes as it came.
         assert_eq!(
             inbound(call("read"), &off, &listing),
-            (Some(call("read")), vec![])
+            (Some(call("read")), vec![], vec![])
         );
         // The list asked for is the one trimmed; an answer with the same shape to something
         // else isn't touched.
@@ -291,7 +448,7 @@ mod tests {
         let ask = json!({ "jsonrpc": "2.0", "id": "l1", "method": "roots/list" });
         assert_eq!(outbound(ask.clone(), &off, &listing), ask);
         // In a batch, the call that's off is answered and the rest go on.
-        let (on, said) = inbound(json!([call("write"), call("read")]), &off, &listing);
+        let (on, said, _) = inbound(json!([call("write"), call("read")]), &off, &listing);
         assert_eq!(on, Some(json!([call("read")])));
         assert_eq!(said.len(), 1);
     }
@@ -323,7 +480,7 @@ done"#;
         ]
         .join("\n");
         let (mut reader, writer) = std::io::pipe().unwrap();
-        let code = relay(set(&["write"]), child, std::io::Cursor::new(input), writer);
+        let code = relay(off(&["write"]), None, child, std::io::Cursor::new(input), writer);
         assert_eq!(code, Some(0), "the server ended when the agent hung up");
         let mut out = String::new();
         reader.read_to_string(&mut out).unwrap();

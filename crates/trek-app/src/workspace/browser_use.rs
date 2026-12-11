@@ -47,6 +47,15 @@ pub(super) fn asks_each_time(request_id: &str) -> bool {
 /// session. They're asked every time too, so the id starts with `EACH_TIME_PREFIX`.
 const NO_SESSION_PREFIX: &str = "trek-browser-ask-each-time-no-session-";
 
+/// A bot's call that reaches outside (`super::bot_access`): asked every time, never for the
+/// session, with its own reason on the card.
+pub(super) const BOT_PREFIX: &str = "trek-browser-ask-each-time-no-session-bot-";
+
+/// Whether approval `request_id` is a bot's call to send, submit, delete, spend or share.
+pub(super) fn is_bot_ask(request_id: &str) -> bool {
+    request_id.starts_with(BOT_PREFIX)
+}
+
 /// Whether approval `request_id` may not be allowed for the rest of the session.
 pub(super) fn never_for_session(request_id: &str) -> bool {
     request_id.starts_with(NO_SESSION_PREFIX)
@@ -263,6 +272,9 @@ mod tests {
         assert!(!never_for_session(&id));
         let every_call = format!("{NO_SESSION_PREFIX}8");
         assert!(is_ask(&every_call) && asks_each_time(&every_call));
+        let bot = format!("{BOT_PREFIX}9");
+        assert!(is_bot_ask(&bot) && never_for_session(&bot) && asks_each_time(&bot) && is_ask(&bot));
+        assert!(!is_bot_ask(&every_call));
         assert!(never_for_session(&every_call));
     }
 

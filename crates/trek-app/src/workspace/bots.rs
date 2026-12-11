@@ -119,6 +119,8 @@ pub struct NewTrekBot {
     /// The folder it works in (none: a folder of its own for each conversation). The study
     /// folder makes its conversations study sessions (a Study partner, `bots::partner`).
     pub project: Option<PathBuf>,
+    /// Its access level and connections (`None`: the safe set).
+    pub access: Option<bots::access::Access>,
 }
 
 impl Workspace {
@@ -154,6 +156,8 @@ impl Workspace {
             if self.bots.selected.is_none() {
                 self.bots.selected = self.bots.bots.first().map(|b| b.id.clone());
             }
+            // Bots made before access was their own get the safe set, and are told what changed.
+            self.bots_move_to_own_access();
         }
         self.bots_ensure_ticker(cx);
     }
@@ -595,6 +599,8 @@ impl Workspace {
             schedule: new.schedule,
             routine: new.routine.trim().to_string(),
             project: new.project,
+            // Its own access, from the safe set: no connections until the owner gives some.
+            access: Some(new.access.unwrap_or_default()),
             ..Default::default()
         });
         bot.detail = bot
@@ -943,7 +949,8 @@ impl Workspace {
 
     /// The agent, model and effort a new thread of Trek bot `id` starts on: its own, else the
     /// default ones; never a Google agent on a personal plan, which no bot may drive
-    /// (`trek_core::google`): then it says why, and there's none.
+    /// (`trek_core::google`): then it says why, and there's none. Its access level is always its
+    /// own (`trek_core::bots::access`), never the composer's.
     pub(super) fn bot_thread_prefs(
         &mut self,
         id: &str,
@@ -962,6 +969,7 @@ impl Workspace {
         }
         prefs.worktree = false;
         prefs.plan = false;
+        prefs.hand_holding = trek.access.clone().unwrap_or_default().level();
         if let Some(why) = Self::bot_refusal(&prefs.agent, trek.project.as_deref()) {
             self.bot_failed(id, why, cx);
             return None;
@@ -1713,6 +1721,7 @@ impl Workspace {
             b.detail = role.into();
             b.trek = Some(TrekBot {
                 role: role.into(),
+                access: Some(Default::default()),
                 ..Default::default()
             });
             b

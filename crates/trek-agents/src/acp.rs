@@ -2534,6 +2534,7 @@ mod tests {
             compact_claude_at: None,
             script: false,
             transcript: None,
+            bot: None,
         };
         let h = crate::start(config);
         assert!(!h.reopens.get(), "not known before the agent says");
@@ -2634,6 +2635,7 @@ mod tests {
             compact_claude_at: None,
             script: false,
             transcript: None,
+            bot: None,
         };
         let h = crate::start(config);
         trek_core::runtime().block_on(async {
@@ -2765,6 +2767,7 @@ mod tests {
             compact_claude_at: None,
             script: false,
             transcript: None,
+            bot: None,
         };
         let h = crate::start(config);
         trek_core::runtime().block_on(async {
@@ -2813,6 +2816,7 @@ mod tests {
             compact_claude_at: None,
             script: false,
             transcript: None,
+            bot: None,
         };
         let h = crate::start(config);
         let seen = trek_core::runtime().block_on(async {
@@ -2893,6 +2897,7 @@ mod tests {
             compact_claude_at: None,
             script: false,
             transcript: None,
+            bot: None,
         };
         let h = crate::start(config);
         let notice = trek_core::runtime().block_on(async {
@@ -2942,6 +2947,7 @@ mod tests {
             compact_claude_at: None,
             script: false,
             transcript: None,
+            bot: None,
         };
         let h = crate::start(config);
         let efforts =
@@ -3068,6 +3074,7 @@ mod tests {
             compact_claude_at: None,
             script: false,
             transcript: None,
+            bot: None,
         };
         let h = crate::start(config);
         let seen = trek_core::runtime().block_on(async {

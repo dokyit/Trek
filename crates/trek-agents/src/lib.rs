@@ -107,6 +107,36 @@ pub struct SessionConfig {
     /// in. A Direct session searches it with its own `transcript_search` and `transcript_read`
     /// once it has started a fresh context (`direct::continue_fresh`) or from a recap.
     pub transcript: Option<PathBuf>,
+    /// A bot's session (`trek_core::bots::access`): only the servers in `mcp_servers`, and the
+    /// bot's own rules before the user's.
+    pub bot: Option<BotSession>,
+}
+
+/// What's different about a bot's session.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct BotSession {
+    /// Permission rules for this bot alone, tried before the user's.
+    pub rules: Vec<trek_core::permission_rules::PermissionRule>,
+}
+
+impl SessionConfig {
+    /// Whether the agent gets only the servers Trek hands it: its own (Claude Code's claude.ai
+    /// connectors and MCP config, Codex's config, apps and plugins) are left out. A bot's are.
+    pub fn only_given_servers(&self) -> bool {
+        self.bot.is_some()
+    }
+
+    /// The permission rules in force for this session: a bot's own first, then the user's and
+    /// Trek's (`permission_rules::current`), read afresh each time.
+    pub fn rules(&self) -> std::sync::Arc<Vec<trek_core::permission_rules::PermissionRule>> {
+        let current = trek_core::permission_rules::current();
+        match &self.bot {
+            Some(b) if !b.rules.is_empty() => {
+                std::sync::Arc::new(b.rules.iter().chain(current.iter()).cloned().collect())
+            }
+            _ => current,
+        }
+    }
 }
 
 /// An MCP server Trek adds to a session.
@@ -2909,6 +2939,7 @@ mod tests {
             compact_claude_at: None,
             script: false,
             transcript: None,
+            bot: None,
         });
         assert!(h.reopens.get());
         let _ = h.commands.try_send(Command::Shutdown);
@@ -2996,6 +3027,7 @@ mod live_usage {
             script: false,
             read_only: false,
             transcript: None,
+            bot: None,
         });
         trek_core::runtime().block_on(async {
             session
@@ -3121,6 +3153,7 @@ mod live_usage {
             script: false,
             read_only: false,
             transcript: None,
+            bot: None,
         });
         let prompt = "Use the Bash tool with run_in_background=true to run: echo started-bg; sleep 8; echo done-bg. Then immediately reply with just the word: started. When it completes, reply with just: finished.";
         let seen = trek_core::runtime().block_on(async {
@@ -3207,6 +3240,7 @@ mod live_usage {
             script: false,
             read_only: false,
             transcript: None,
+            bot: None,
         });
         let prompt = "Use the Agent tool with run_in_background=true and subagent_type general-purpose, description \"Wait a while\", prompt: \"Run the Bash command `sleep 45` and then reply with just: waited.\" Then immediately reply with just the word: started.";
         let seen = trek_core::runtime().block_on(async {

@@ -67,10 +67,21 @@ fn saved_message(name: &str, path: &std::path::Path) -> String {
 /// Whether the card `request` is up because one of the user's rules says to ask, every time.
 pub(super) fn a_rule_asks(ws: &Workspace, thread: &str, request: &PendingPermission) -> bool {
     let cwd = ws.thread(thread).and_then(|t| t.cwd.clone());
+    let rules = thread_rules(ws, thread);
     request.call.as_ref().is_some_and(|call| {
-        permission_rules::decide(&ws.settings.permissions.rules, call, cwd.as_deref())
+        permission_rules::decide(&rules, call, cwd.as_deref())
             .is_some_and(|v| v.action == RuleAction::Ask)
     })
+}
+
+/// The rules for thread `thread`: a bot's own first (`super::bot_access`), then the user's.
+fn thread_rules(ws: &Workspace, thread: &str) -> Vec<permission_rules::PermissionRule> {
+    ws.bot_of_thread(thread)
+        .map(|b| b.access.rules)
+        .unwrap_or_default()
+        .into_iter()
+        .chain(ws.settings.permissions.rules.iter().cloned())
+        .collect()
 }
 
 /// What Trek asks about on every call, as the card's "asks about this every time" line names it.
@@ -218,11 +229,14 @@ impl Workspace {
             .permissions
             .iter()
             .find(|p| p.request_id == request_id)?;
+        if super::browser_use::is_bot_ask(request_id) {
+            return Some(super::bot_access::EVERY_CALL_REASON.to_string());
+        }
         if super::browser_use::never_for_session(request_id) {
             return Some(EVERY_CALL_REASON.to_string());
         }
         let cwd = self.thread(id).and_then(|t| t.cwd.clone());
-        let rules = &self.settings.permissions.rules;
+        let rules = &thread_rules(self, id);
         let verdict = permission_rules::decide(rules, request.call.as_ref()?, cwd.as_deref())?;
         (verdict.action == RuleAction::Ask).then(|| rules[verdict.rule].shown())
     }

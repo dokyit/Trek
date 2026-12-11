@@ -874,6 +874,7 @@ impl BotsView {
             routine: self.fields.routine.value(cx),
             avatar: None,
             project: hiring.folder.clone(),
+            access: None,
         };
         let avatar = hiring.avatar.clone();
         let made = self.workspace.update(cx, |ws, cx| ws.bot_add_trek(new, cx));

@@ -172,6 +172,34 @@ pub fn session_server_of(s: &McpServerConfig, trek_mcp: Option<&str>) -> McpServ
     }
 }
 
+/// The user's server `s` that runs as a command, for a bot's session: through `trek-mcp filter
+/// --guard`, which reads each call as Trek reads a bot's and asks Trek, over the session's
+/// channel (`channel`), before one that sends, submits, deletes, spends or shares. The server
+/// itself is started without the channel.
+pub fn guarded_server(
+    s: &McpServerConfig,
+    trek_mcp: &str,
+    channel: Vec<(String, String)>,
+) -> McpServer {
+    let plain = mcp_server_of(s);
+    let McpTransport::Stdio { command, args, env } = &plain.transport else {
+        return plain;
+    };
+    let mut line = vec!["filter".to_string(), "--guard".into(), s.name.clone()];
+    for tool in &s.off_tools {
+        line.extend(["--off".to_string(), tool.clone()]);
+    }
+    line.push("--".into());
+    line.push(command.clone());
+    line.extend(args.iter().cloned());
+    let mut env = env.clone();
+    env.extend(channel);
+    McpServer {
+        tool_timeout_secs: Some(super::bot_access::TOOL_TIMEOUT_SECS),
+        ..McpServer::stdio(s.name.clone(), trek_mcp, line, env)
+    }
+}
+
 /// `trek-mcp remote` for the user's server `name`, with the session's channel (`env`).
 pub fn remote_server(name: &str, trek_mcp: &str, env: Vec<(String, String)>) -> McpServer {
     McpServer {
@@ -218,13 +246,27 @@ impl Workspace {
                 let _ = reply.try_send(Reply::Done(Err(e)));
             }
         };
+        // A bot's server that runs as a command asks whether a call may go on.
+        if call.method == trek_ipc::remote::GUARD {
+            return self.bot_guard_call(call, cx);
+        }
         let name = call.params["server"].as_str().unwrap_or_default();
+        let bot = self.bot_of_thread(&call.thread);
         // App Store Connect, which Trek runs itself.
         if name == trek_core::app_store_connect::SERVER {
+            if let Some(why) = self.bot_tool_refusal(&call.thread, name) {
+                return fail(why);
+            }
             return self.app_store_connect_call(call, cx);
         }
         // Link, whose CLI Trek runs itself behind its own tools.
         if name == trek_core::payments::link::SERVER {
+            if let Some(b) = &bot {
+                return fail(format!(
+                    "{} can't pay for anything: Link isn't among what a bot can be given.",
+                    b.name
+                ));
+            }
             return self.link_call(call, cx);
         }
         let Some(config) = self.user_server(name).filter(|s| s.is_http()).cloned() else {
@@ -232,6 +274,14 @@ impl Workspace {
                 "{name} isn't one of Trek's servers any more, or is switched off (Settings › Connections)."
             ));
         };
+        if let Some(b) = &bot
+            && !b.access.has(name)
+        {
+            return fail(format!(
+                "{} wasn't given {name}. The owner can give it in the bot's settings › Access.",
+                b.name
+            ));
+        }
         let listing = call.method == trek_ipc::remote::TOOLS;
         let tool = call.params["name"].as_str().unwrap_or_default().to_string();
         if !listing && tool.is_empty() {
@@ -247,6 +297,41 @@ impl Workspace {
             .get("arguments")
             .cloned()
             .unwrap_or_else(|| json!({}));
+        // A bot's call: Trek reads it first, and the owner's card comes before one that reaches
+        // outside (`super::bot_access`).
+        if let Some(b) = bot.filter(|_| !listing) {
+            let thread = call.thread.clone();
+            let server = name.to_string();
+            return self.bot_ruled(&thread, &b, &server, &tool, &arguments.clone(), cx, move |ok| {
+                match ok {
+                    Ok(()) => ask_server(config, false, tool, arguments, reply, None),
+                    Err(why) => fail(why),
+                }
+            });
+        }
+        let guard = bot.map(|_| name.to_string());
+        ask_server(config, listing, tool, arguments, reply, guard);
+    }
+}
+
+/// Ask the user's remote server `config` for its tools (`listing`) or to run `tool`, and reply
+/// with its answer. `guard`: a bot's session, whose list leaves out what Trek can't read and
+/// what's never a bot's (`trek_core::staff`).
+fn ask_server(
+    config: McpServerConfig,
+    listing: bool,
+    tool: String,
+    arguments: Value,
+    reply: async_channel::Sender<Reply>,
+    guard: Option<String>,
+) {
+    let fail = {
+        let reply = reply.clone();
+        move |e: String| {
+            let _ = reply.try_send(Reply::Done(Err(e)));
+        }
+    };
+    {
         trek_core::runtime().spawn(async move {
             let asked = config.clone();
             let Ok(Some(target)) = tokio::task::spawn_blocking(move || target_of(&asked)).await
@@ -255,9 +340,18 @@ impl Workspace {
             };
             let answer = if listing {
                 mcp_remote::tools(&target).await.map(|all| {
+                    let offered = |n: &str| {
+                        guard.as_deref().is_none_or(|server| {
+                            trek_core::staff::classify(server, n, &json!({})).offered()
+                        })
+                    };
                     let on: Vec<Value> = all
                         .into_iter()
-                        .filter(|t| t["name"].as_str().is_some_and(|n| config.tool_on(n)))
+                        .filter(|t| {
+                            t["name"]
+                                .as_str()
+                                .is_some_and(|n| config.tool_on(n) && offered(n))
+                        })
                         .collect();
                     json!({ "tools": on })
                 })
@@ -275,7 +369,9 @@ impl Workspace {
             let _ = reply.try_send(Reply::Done(answer));
         });
     }
+}
 
+impl Workspace {
     /// Add a listed server (`trek_core::mcp_catalog`), unless it's there: one that signs in
     /// opens its sign-in straight away; one that's open or takes a token is checked.
     pub fn add_listed_mcp_server(

@@ -5,6 +5,7 @@ mod added_agents;
 mod agent_updates;
 pub mod app_store_connect;
 pub mod attention;
+pub mod bot_access;
 pub mod bot_gateway;
 pub mod bot_groups;
 mod bot_memory;
@@ -6237,6 +6238,11 @@ impl Workspace {
             }
             None => (thread.native_id.clone(), None, false, None),
         };
+        // A bot's thread runs with the bot's own access (`bot_access`): its level, its servers
+        // and its rules, whatever the composer or the thread say. Bots are read first, so a
+        // bot's thread opened before the Bots page never runs as an ordinary one.
+        self.bots_ensure(cx);
+        let bot = self.bot_of_thread(id);
         let (mcp_servers, ipc) = self.session_mcp(&thread.agent, Some(id));
         // What the project's verification skill is now (made outside Trek, or since the last look).
         let project = self.project_dir(&thread);
@@ -6272,6 +6278,8 @@ impl Workspace {
             // Codex reads only in its Supervised sandbox: Ask mode holds it there.
             hand_holding: if asking && thread.agent == AgentId::Codex {
                 HandHolding::Supervised
+            } else if let Some(b) = &bot {
+                b.access.level()
             } else {
                 thread.hand_holding
             },
@@ -6290,6 +6298,9 @@ impl Workspace {
             compact_claude_at: self.settings.general.compact_claude_at(),
             script: false,
             transcript: log.map(|(path, _)| path),
+            bot: bot.map(|b| trek_agents::BotSession {
+                rules: b.access.rules.clone(),
+            }),
         });
         self.attach(id, handle, cx);
         self.adopt_ipc_session(id, ipc);
@@ -6441,6 +6452,7 @@ impl Workspace {
             compact_claude_at: self.settings.general.compact_claude_at(),
             script: false,
             transcript: None,
+            bot: None,
         });
         // Replacing the old one drops its command channel, which ends that process.
         self.warm = Some((key, handle, cx.background_executor().now()));
@@ -11149,6 +11161,16 @@ impl Workspace {
                 "Full access is off. Turn on “Allow Full access” in Settings → Permissions first."
                     .into(),
             );
+        }
+        // A bot's thread runs at the bot's level, which only its settings change.
+        if let Some(bot) = id.and_then(|id| self.bot_of_thread(id))
+            && level != bot.access.level()
+        {
+            return Err(format!(
+                "This is {}'s thread: it runs at the bot's own level ({}). Change it in the bot's settings › Access.",
+                bot.name,
+                bot.access.level().label()
+            ));
         }
         match id {
             Some(id) if self.route == Route::Thread(id.to_string()) => {
