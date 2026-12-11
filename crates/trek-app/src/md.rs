@@ -675,7 +675,7 @@ pub fn pdf_page(url: &str, cwd: Option<&Path>) -> Option<String> {
 
 /// `path` as a `file://` address: forward slashes, a slash before a Windows drive, and every
 /// byte but the safe ones percent-encoded.
-fn file_url(path: &Path) -> String {
+pub(crate) fn file_url(path: &Path) -> String {
     let text = path.to_string_lossy().replace('\\', "/");
     let lead = if text.starts_with('/') { "" } else { "/" };
     let encoded: String = text

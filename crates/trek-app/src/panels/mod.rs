@@ -12,6 +12,7 @@ pub mod ide_search;
 pub mod phone;
 // A PC's iPhone tool: its screen through CoreDevice's services, its apps and files through Apple
 // Mobile Device Service.
+pub mod android;
 #[cfg(windows)]
 #[path = "phone/windows.rs"]
 pub mod phone;
@@ -39,6 +40,7 @@ pub fn tool_icon(tool: PanelTool) -> Icon {
         PanelTool::SideChat => Icon::new(crate::assets::Lucide::MessageSquare),
         PanelTool::Git => Icon::new(crate::assets::Lucide::GitBranch),
         PanelTool::Simulator => Icon::new(crate::assets::Lucide::Smartphone),
+        PanelTool::Android => Icon::new(crate::assets::Lucide::Tablet),
         PanelTool::Phone => Icon::new(crate::assets::Lucide::Smartphone),
         PanelTool::Plugin => Icon::new(crate::assets::Lucide::Puzzle),
     }
@@ -50,6 +52,7 @@ pub fn tool_blurb(tool: PanelTool) -> &'static str {
         PanelTool::Terminal => "A shell in the project's folder",
         PanelTool::Browser => "Preview the app or any page",
         PanelTool::Simulator => "Run and drive an iOS simulator",
+        PanelTool::Android => "Run and drive an Android emulator or phone",
         PanelTool::Phone => "Your real iPhone, live, for you and agents",
         PanelTool::Explorer => "Browse the project's files",
         PanelTool::SideChat => "Ask on the side, off the thread",
@@ -79,6 +82,7 @@ enum View {
     /// The side chat: the editor's AI side bar, on `Scope::Side`.
     SideChat(Entity<crate::ide::ai::AiPane>),
     Simulator(Entity<simulator::SimulatorPanel>),
+    Android(Entity<android::AndroidPanel>),
     #[cfg(any(target_os = "macos", windows))]
     Phone(Entity<phone::PhonePanel>),
     /// A plugin's panel: its page in a fenced web view (`plugins::page`).
@@ -210,6 +214,9 @@ impl RightPanel {
             })),
             PanelTool::Simulator => {
                 View::Simulator(cx.new(|cx| simulator::SimulatorPanel::new(ws, window, cx)))
+            }
+            PanelTool::Android => {
+                View::Android(cx.new(|cx| android::AndroidPanel::new(ws, window, cx)))
             }
             #[cfg(any(target_os = "macos", windows))]
             PanelTool::Phone => View::Phone(cx.new(|cx| phone::PhonePanel::new(ws, window, cx))),
@@ -588,6 +595,7 @@ impl RightPanel {
                 b.set_shown(false, cx);
             }),
             Some(View::Simulator(s)) => s.update(cx, |s, cx| s.release(window, cx)),
+            Some(View::Android(a)) => a.update(cx, |a, cx| a.release(window, cx)),
             #[cfg(any(target_os = "macos", windows))]
             Some(View::Phone(p)) => p.update(cx, |p, cx| p.release(window, cx)),
             _ => {}
@@ -650,6 +658,10 @@ impl RightPanel {
                 View::Simulator(s) => {
                     let show = open && active == Some(t.id);
                     s.update(cx, |s, cx| s.set_visible(show, cx));
+                }
+                View::Android(a) => {
+                    let show = open && active == Some(t.id);
+                    a.update(cx, |a, cx| a.set_visible(show, cx));
                 }
                 // A web view: hidden under a menu, as the Browser's is.
                 View::Plugin(host) => {
@@ -1009,6 +1021,7 @@ impl Render for RightPanel {
                 View::Browser(v) => v.clone().into_any_element(),
                 View::SideChat(v) => v.clone().into_any_element(),
                 View::Simulator(v) => v.clone().into_any_element(),
+                View::Android(v) => v.clone().into_any_element(),
                 #[cfg(any(target_os = "macos", windows))]
                 View::Phone(v) => v.clone().into_any_element(),
                 View::Plugin(v) => v.clone().into_any_element(),

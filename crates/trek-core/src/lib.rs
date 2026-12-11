@@ -3,6 +3,7 @@
 
 pub mod accounts;
 pub mod agent_update;
+pub mod android;
 pub mod app_store_connect;
 pub mod approval_text;
 pub mod artifact;

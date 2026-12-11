@@ -3383,18 +3383,19 @@ fn run(ws: &Entity<Workspace>, verb: &str, arg: &str, cx: &mut App) -> anyhow::R
                 }),
                 // The terminal is the dock under the chat, not a tab of the panel.
                 "terminal" => trek.read(cx).terminal_dock.clone().update(cx, |d, cx| d.show(window, cx)),
-                "git" | "explorer" | "browser" | "sidechat" | "simulator" | "iphone" => {
+                "git" | "explorer" | "browser" | "sidechat" | "simulator" | "android" | "iphone" => {
                     let tool = match arg {
                         "git" => PanelTool::Git,
                         "explorer" => PanelTool::Explorer,
                         "browser" => PanelTool::Browser,
                         "sidechat" => PanelTool::SideChat,
                         "iphone" => PanelTool::Phone,
+                        "android" => PanelTool::Android,
                         _ => PanelTool::Simulator,
                     };
                     panel.update(cx, |p, cx| p.open_tool(tool, window, cx));
                 }
-                _ => anyhow::bail!("tools: unknown argument {arg:?} (on|off|git|explorer|terminal|browser|sidechat|simulator|iphone)"),
+                _ => anyhow::bail!("tools: unknown argument {arg:?} (on|off|git|explorer|terminal|browser|sidechat|simulator|android|iphone)"),
             }
             Ok(())
         })??;
@@ -4083,19 +4084,37 @@ fn run(ws: &Entity<Workspace>, verb: &str, arg: &str, cx: &mut App) -> anyhow::R
     }
     // `freeze <seconds>`: the main thread held that long (at most a minute), as a freeze holds it,
     // for the freeze watch (`trek_logging::freeze`) to tell; `freeze told [n]`: it told n (1) or
-    // more this run, and on a Mac a stacks file is in the log folder.
+    // more this run, and on a Mac and Windows a stacks file is in the log folder (on Windows, with
+    // the main thread's frames in Trek's executable).
     if verb == "freeze" {
         let arg = arg.trim();
         if let Some(n) = arg.strip_prefix("told") {
             let want: usize = n.trim().parse().unwrap_or(1);
             let told = crate::logging::freeze::told();
             anyhow::ensure!(told >= want, "freeze told: {told} freezes told, not {want}");
-            if cfg!(target_os = "macos") {
+            if cfg!(any(target_os = "macos", windows)) {
                 let file = crate::logging::freeze::newest_file(&crate::logging::log_dir());
                 anyhow::ensure!(
                     file.is_some(),
                     "freeze told: no freeze-*.txt in the log folder"
                 );
+                if cfg!(windows) {
+                    // Written once its two seconds of samples are in.
+                    let path = file.unwrap_or_default();
+                    let mut text = String::new();
+                    for _ in 0..40 {
+                        text = std::fs::read_to_string(&path).unwrap_or_default();
+                        if !text.is_empty() {
+                            break;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(100));
+                    }
+                    anyhow::ensure!(
+                        text.contains(".exe+0x") && text.contains("Trek: "),
+                        "freeze told: {} has no frames in Trek: {text:?}",
+                        path.display()
+                    );
+                }
             }
             return Ok(());
         }

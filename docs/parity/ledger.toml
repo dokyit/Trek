@@ -575,13 +575,15 @@ id = "quick-look"
 area = "Composer"
 what = "Preview files Trek doesn't draw itself (PDF, SVG, HEIC)"
 macos = "yes"
-windows = "partial"
+windows = "yes"
 linux = "partial"
 live_macos = ["route project:{project}", "attach {project}{/}preview.trekcheck", "wait 600", "click attachment-file#0", "wait 3000", "programs qlmanage 1", "programs-stop", "hover attachment-file#0", "wait 300", "click att-file-x#0"]
 live_windows = ["file-app trekcheck on", "route project:{project}", "attach {project}{/}preview.trekcheck", "wait 600", "click attachment-file#0", "wait 3000", "file opened.trekcheck", "file-app trekcheck off", "hover attachment-file#0", "wait 300", "click att-file-x#0"]
-note = "Quick Look on the Mac; Windows opens the file's default app. The editor's WebView2 preview could show PDFs and SVGs in place. Linux: the file's default app (xdg-open), as on Windows."
+note = "Quick Look on the Mac. Windows: PDFs and SVGs open in the Browser tool beside the chat, where WebView2 draws them (its PDF viewer has pages, search and zoom); HEIC and others open in the file's default app. Linux: the file's default app (xdg-open): WebKitGTK has no PDF viewer."
 live_skip = "Linux: not seen live yet: the default app opens through xdg-open, which the headless runs have no desktop for; `viewer` is tested on every platform."
+how = { macos = "qlmanage -p.", windows = "A file:// address in the Browser tool (`image_preview::viewer`), as a cited PDF page opens.", linux = "xdg-open." }
 code = ["crates/trek-app/src/image_preview.rs"]
+tests = ["crates/trek-app/src/image_preview.rs"]
 
 [[feature]]
 id = "sub-agents-in-thread"
@@ -873,9 +875,21 @@ macos = "yes"
 windows = "n/a"
 linux = "n/a"
 live_macos = ["route project:{project}", "tools simulator", "wait shown sim-devices 180000", "count sim-devices 1"]
-how = { macos = "simctl and AXe. Agents are handed its tools (trek-mcp simulator) only where Xcode's simctl is there (detect::has_simulator): with just the command line tools they'd be names in every request that do nothing.", windows = "The Simulator comes with Xcode, which is Mac-only: Settings says so. An Android emulator tool would be the Windows counterpart." }
+how = { macos = "simctl and AXe. Agents are handed its tools (trek-mcp simulator) only where Xcode's simctl is there (detect::has_simulator): with just the command line tools they'd be names in every request that do nothing.", windows = "The Simulator comes with Xcode, which is Mac-only: Settings says so. The Android tool (the android row) is the Windows counterpart." }
 code = ["crates/trek-app/src/workspace.rs", "crates/trek-app/src/panels/simulator.rs"]
 tests = ["crates/trek-app/tests/words.rs", "crates/trek-core/src/detect.rs"]
+
+[[feature]]
+id = "android"
+area = "Tools"
+what = "The Android tool: an emulator or a phone over USB, live, with touch, typing and Back, Home and Recents; Trek installs the SDK and a virtual device when there's none, and agents drive it (trek-mcp android)"
+macos = "yes"
+windows = "yes"
+linux = "yes"
+live = ["route project:{project}", "tools android", "wait shown android-devices 60000", "count android-setup 1"]
+how = { macos = "trek_core::android drives Google's adb and emulator, from the SDK Trek installs into its own folder (Google's repository, SHA-1 checked, after the user accepts the licence) or Android Studio's. Frames are adb screencap; input is adb shell input; agents read the screen through uiautomator's dump as an outline with refs.", windows = "The same code: the emulator runs on Windows Hypervisor Platform, and the tool says how to turn it on when it's off.", linux = "The same code: the emulator runs on KVM." }
+code = ["crates/trek-core/src/android.rs", "crates/trek-app/src/panels/android.rs", "crates/trek-mcp/src/android.rs", "crates/trek-app/src/workspace.rs"]
+tests = ["crates/trek-core/src/android.rs", "crates/trek-app/src/panels/android.rs", "crates/trek-mcp/src/android.rs", "crates/trek-app/src/workspace.rs"]
 
 [[feature]]
 id = "browser-popups"
@@ -1974,11 +1988,11 @@ id = "password-managers"
 area = "Agents"
 what = "Password managers in Settings › Connections (Trek's own secrets, 1Password, Bitwarden, Bitwarden Secrets Manager, also under Security & identity in the integrations sheet): agents use a secret by reference (list_secrets, run_with_secrets, use_secret) after the user's OK on the thread's card, and never see its value"
 macos = "yes"
-windows = "partial"
+windows = "yes"
 linux = "yes"
-note = "Windows: what Trek runs goes through cmd.exe, but the hosts a command sends a secret to are read with the POSIX shell's rules, so a cmd line that can't be read that way always asks on the card, whatever the grant (the card still works). The tests that run commands are Unix-only; on Windows only the settings rows, the catalog and the card have run. Bringing it level means reading cmd and PowerShell lines for their hosts."
+note = "Windows: what Trek runs goes through cmd.exe, and the hosts a command sends a secret to are read as cmd.exe reads the line (`hosts::of_cmd`: `'` quotes nothing, `^` escapes, `%NAME%` and `$env:NAME` in a PowerShell -Command are the secrets' own, any other variable asks); run_with_secrets tells agents to write %NAME% there. A command past its time limit ends with everything it started, through a job object (cmd.exe's program held the output open before, so the limit waited for it). The cmd.exe and PowerShell runs are tested on Windows as the sh ones are on the Mac and Linux."
 live = ["route settings:connections", "wait 400", "reveal secrets-1password-status", "count secrets-1password-status 1", "count secrets-keychain-status 1", "reveal secrets-bitwarden-status", "count secrets-bitwarden-status 1", "reveal secrets-bitwarden-secrets-status", "count secrets-bitwarden-secrets-status 1", "reveal secrets-keychain-setup", "click secrets-keychain-setup", "wait 400", "count secrets-sheet 1", "key escape", "wait 400", "count secrets-sheet 0"]
-how = { macos = "Trek's own secrets are Keychain items (`ref:NAME`) tied to the build that saved them; op, bw and bws are the vendors' CLIs, run by Trek with stdin closed and a time limit. A value is fetched only after the card's yes (or a grant), kept zeroed in memory, registered with every encoding a command might print (base64, percent, JSON, shell-quoted), and taken out of the command's output, Trek's logs and transcripts, and every tool result the Direct harness hands its model. Bitwarden's session key stays in Trek's memory until it quits.", windows = "Credential Manager in the Keychain's place; the CLIs and the card as on the Mac; commands run through cmd.exe (see the note).", linux = "The Secret Service in the Keychain's place; otherwise as on the Mac." }
+how = { macos = "Trek's own secrets are Keychain items (`ref:NAME`) tied to the build that saved them; op, bw and bws are the vendors' CLIs, run by Trek with stdin closed and a time limit. A value is fetched only after the card's yes (or a grant), kept zeroed in memory, registered with every encoding a command might print (base64, percent, JSON, shell-quoted), and taken out of the command's output, Trek's logs and transcripts, and every tool result the Direct harness hands its model. Bitwarden's session key stays in Trek's memory until it quits.", windows = "Credential Manager in the Keychain's place; the CLIs and the card as on the Mac; commands run through cmd.exe and are read as cmd.exe reads them (see the note).", linux = "The Secret Service in the Keychain's place; otherwise as on the Mac." }
 code = ["crates/trek-core/src/secrets.rs", "crates/trek-core/src/secrets/reference.rs", "crates/trek-core/src/secrets/providers.rs", "crates/trek-core/src/secrets/run.rs", "crates/trek-core/src/secrets/hosts.rs", "crates/trek-app/src/workspace/secret_use.rs", "crates/trek-app/src/settings_view/password_managers.rs", "crates/trek-app/src/settings_view/marketplace.rs", "crates/trek-app/src/thread_view.rs", "crates/trek-ipc/src/lib.rs", "crates/trek-mcp/src/orchestrate.rs", "crates/trek-agents/src/direct.rs"]
 tests = ["crates/trek-core/src/secrets.rs", "crates/trek-core/src/secrets/reference.rs", "crates/trek-core/src/secrets/providers.rs", "crates/trek-core/src/secrets/run.rs", "crates/trek-core/src/secrets/hosts.rs", "crates/trek-app/src/workspace/secret_use.rs", "crates/trek-app/src/settings_view/password_managers.rs", "crates/trek-app/tests/password_managers.rs", "crates/trek-agents/src/direct.rs"]
 
@@ -2237,13 +2251,13 @@ id = "freeze-evidence"
 area = "App"
 what = "A frozen Trek leaves evidence: when the main thread makes no progress for 5 seconds the log says so, and again with how long once it's back; nothing is sent anywhere"
 macos = "yes"
-windows = "partial"
+windows = "yes"
 linux = "partial"
 live = ["freeze 10", "wait 6000", "freeze told"]
-how = { macos = "Observers on the main run loop (its common modes, so a modal panel, a menu or a window drag keeps passing) mark each pass; a watcher thread sleeps while the loop is idle, so an idle Trek has nothing more ticking. A freeze runs /usr/bin/sample for 2 seconds into freeze-<time>.txt in ~/Library/Logs/Trek (three a run at most, the newest ten kept), and logs the main thread's heaviest stack.", windows = "The watcher asks the main thread to answer every 2 seconds, through GPUI's posted message, which the system's modal loops (a window moved or sized, a dialog) dispatch too. The WARN lines and how long, no stacks.", linux = "As on Windows, through GPUI's posted message: the WARN lines and how long, with the main thread's state and the kernel function it waits in (/proc/self/task/<pid>/stat and wchan), no stacks." }
-note = "Windows takes no stacks: the in-process way (suspend the main thread, walk it with dbghelp, as script/sampler does from outside) needs the PDB beside the executable to name anything, which a release doesn't ship, and hasn't been tried there. Linux adds the main thread's state and the kernel function it waits in to the WARN line. On both, the computer sleeping, a debugger, a quit and the launch are left out as on the Mac. A release build is stripped, so Trek's own frames are addresses in the binary and the system's and std's are named; the file ends with the build's version, architecture, UUID and load address, and `bin/agent-cli symbolicate` names Trek's frames from the dSYM each release keeps beside it (docs/RELEASING.md, Symbols): checked with a stripped release build, its saved dSYM and a freeze it sampled."
-code = ["crates/trek-logging/src/freeze.rs", "crates/trek-app/src/lib.rs"]
-tests = ["crates/trek-logging/src/freeze.rs"]
+how = { macos = "Observers on the main run loop (its common modes, so a modal panel, a menu or a window drag keeps passing) mark each pass; a watcher thread sleeps while the loop is idle, so an idle Trek has nothing more ticking. A freeze runs /usr/bin/sample for 2 seconds into freeze-<time>.txt in ~/Library/Logs/Trek (three a run at most, the newest ten kept), and logs the main thread's heaviest stack.", windows = "The watcher asks the main thread to answer every 2 seconds, through GPUI's posted message, which the system's modal loops (a window moved or sized, a dialog) dispatch too. A freeze takes the main thread's stack in the process (freeze/windows.rs): suspended for a moment, walked by the x64 unwind tables with nothing allocated meanwhile, ten times over 2 seconds, into freeze-<time>.txt as module+offset frames, the heaviest stack logged; the file ends with the executable's PDB GUID and age and its load address, which name the frames from the release's saved PDB.", linux = "As on Windows, through GPUI's posted message: the WARN lines and how long, with the main thread's state and the kernel function it waits in (/proc/self/task/<pid>/stat and wchan), no stacks." }
+note = "Windows names no frames in the process (a release ships no PDB beside it): they're named afterwards from the PDB the release saved. The walk is x64's; an ARM64 build (none is released) would take no stacks. Linux adds the main thread's state and the kernel function it waits in to the WARN line. On both, the computer sleeping, a debugger, a quit and the launch are left out as on the Mac. A release build is stripped, so Trek's own frames are addresses in the binary and the system's and std's are named; the file ends with the build's version, architecture, UUID and load address, and `bin/agent-cli symbolicate` names Trek's frames from the dSYM each release keeps beside it (docs/RELEASING.md, Symbols): checked with a stripped release build, its saved dSYM and a freeze it sampled."
+code = ["crates/trek-logging/src/freeze.rs", "crates/trek-logging/src/freeze/windows.rs", "crates/trek-app/src/lib.rs"]
+tests = ["crates/trek-logging/src/freeze.rs", "crates/trek-logging/src/freeze/windows.rs"]
 
 [[feature]]
 id = "basecamp"

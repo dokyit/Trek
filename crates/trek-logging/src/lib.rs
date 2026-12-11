@@ -344,8 +344,15 @@ fn executable_image() -> Option<(String, String, usize)> {
     }
 }
 
+/// Windows: the executable's name, its PDB's GUID and age (what the release's PDB is found by)
+/// and where it's loaded.
+#[cfg(windows)]
+fn executable_image() -> Option<(String, String, usize)> {
+    freeze::windows::executable_image()
+}
+
 /// Elsewhere the version and architecture alone, for now (docs/RELEASING.md, "Symbols").
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 fn executable_image() -> Option<(String, String, usize)> {
     None
 }

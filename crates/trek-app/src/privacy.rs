@@ -451,6 +451,7 @@ pub fn count_tool(tool: crate::workspace::PanelTool) {
         PanelTool::Browser => "browser",
         PanelTool::SideChat => "side-chat",
         PanelTool::Simulator => "simulator",
+        PanelTool::Android => "android",
         PanelTool::Phone => "iphone",
         PanelTool::Plugin => "plugin",
     };

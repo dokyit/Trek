@@ -116,9 +116,10 @@ fn is_trek_channel(name: &str) -> bool {
 /// (`mcp__trek-computer__click`) and Trek hands some of them a session's channel, so a server of
 /// the user's (pasted, or written into the settings by an agent) can't take one: it's left out of
 /// every session.
-pub const RESERVED_SERVERS: [&str; 8] = [
+pub const RESERVED_SERVERS: [&str; 9] = [
     super::orchestrate::COMPUTER_SERVER,
     "trek-simulator",
+    trek_core::android::SERVER,
     "trek-video",
     trek_ipc::browser::SERVER,
     trek_ipc::phone::SERVER,
