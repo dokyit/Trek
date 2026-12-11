@@ -778,7 +778,7 @@ impl Render for LinkSheet {
                             .rounded_md()
                             .bg(cx.theme().muted)
                             .font_family(cx.theme().mono_font_family.clone())
-                            .text_size(px(text::BODY + 2.))
+                            .text_size(px(text::HEADING))
                             .child(p.phrase.clone()),
                     )
                     .child(
