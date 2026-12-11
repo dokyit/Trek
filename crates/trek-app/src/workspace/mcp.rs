@@ -391,7 +391,29 @@ impl Workspace {
         }
         self.settings.tools.mcp_servers.push(entry.server());
         self.save_settings(cx);
-        self.after_listed_added(entry, cx);
+        self.after_listed_added(entry, entry.id, cx);
+    }
+
+    /// Add another account of listed server `entry` (a second Gmail, say): a connection of its
+    /// own at the same address (`gmail-2`), which signs in straight away. Bots' access gives it
+    /// on its own or with every account of its kind.
+    pub fn add_mcp_account(
+        &mut self,
+        entry: &'static trek_core::mcp_catalog::Entry,
+        cx: &mut Context<Self>,
+    ) {
+        if !entry.takes_accounts() {
+            return;
+        }
+        let server = entry.another_account(&self.settings.tools.mcp_servers);
+        let name = server.name.clone();
+        self.settings.tools.mcp_servers.push(server);
+        self.save_settings(cx);
+        match entry.access {
+            // Another account is added to sign in to it: no need to check it first.
+            trek_core::mcp_catalog::Access::DeviceCode => self.sign_in_mcp_server(&name, cx),
+            _ => self.after_listed_added(entry, &name, cx),
+        }
     }
 
     /// Add a listed server with what the user filled in for what it asks (`Entry::asks`, in
@@ -427,26 +449,27 @@ impl Workspace {
                 }
                 this.settings.tools.mcp_servers.push(server);
                 this.save_settings(cx);
-                this.after_listed_added(entry, cx);
+                this.after_listed_added(entry, entry.id, cx);
             });
         });
         self.keep(task);
     }
 
-    /// What follows a listed server's adding: its sign-in, or a check.
+    /// What follows a listed server's adding, as connection `name`: its sign-in, or a check.
     fn after_listed_added(
         &mut self,
         entry: &'static trek_core::mcp_catalog::Entry,
+        name: &str,
         cx: &mut Context<Self>,
     ) {
         use trek_core::mcp_catalog::Access;
         match entry.access {
-            Access::SignIn => self.sign_in_mcp_server(entry.id, cx),
+            Access::SignIn => self.sign_in_mcp_server(name, cx),
             // With the user's client in hand it signs in at once; without, it waits for one.
             Access::OwnClient { setup, .. }
                 if self.settings.tools.oauth_client(setup.vendor).is_some() =>
             {
-                self.sign_in_mcp_server(entry.id, cx)
+                self.sign_in_mcp_server(name, cx)
             }
             // A server that keeps its own sign-in may have one already (another of Microsoft's,
             // signed in before): the check says, and Sign in is offered if not.
@@ -454,7 +477,7 @@ impl Workspace {
             | Access::Token { .. }
             | Access::OwnClient { .. }
             | Access::DeviceCode
-            | Access::Cli { .. } => self.check_mcp_server(entry.id, cx),
+            | Access::Cli { .. } => self.check_mcp_server(name, cx),
         }
     }
 
@@ -728,6 +751,10 @@ impl Workspace {
         self.mcp_checks.remove(&gone.name);
         self.cancel_mcp_sign_in(&gone.name, cx);
         mcp_remote::forget(&gone.name);
+        // Another Microsoft account's own sign-in, kept in files of its own.
+        let files = gone.clone();
+        trek_core::runtime()
+            .spawn_blocking(move || trek_core::mcp_catalog::forget_account_files(&files));
         self.save_settings(cx);
     }
 
@@ -902,7 +929,7 @@ impl Workspace {
             // Google's servers list their tools to anyone and refuse only a call: one that isn't
             // signed in isn't working, whatever a list says.
             if matches!(listed, Some(Access::OwnClient { .. })) && !config.signed_in {
-                let _ = tx.send(Err(NOT_SIGNED_IN.to_string())).await;
+                let _ = tx.send((Err(NOT_SIGNED_IN.to_string()), None)).await;
                 return;
             }
             // The Keychain is read here, off the main thread, quietly: a token an earlier copy of
@@ -925,6 +952,7 @@ impl Workspace {
                     .flatten(),
                 false => None,
             };
+            let mut who_there: Option<String> = None;
             let found = match server {
                 Ok((_, locked)) if locked == ["sign-in"] => Err(
                     "Its sign-in is locked: an earlier copy of Trek saved it. Allow access above, or sign in again."
@@ -952,21 +980,39 @@ impl Workspace {
                     };
                     match signed_in {
                         Ok(None) => Err(NOT_SIGNED_IN.to_string()),
-                        // Signed in, or it couldn't say: the list says how it is.
-                        _ => trek_agents::mcp_check::list_tools(&server).await,
+                        // Signed in, or it couldn't say: the list says how it is. Who it is
+                        // names the account in Settings and in bots' access.
+                        Ok(Some(who)) => {
+                            who_there = Some(who).filter(|w| !w.trim().is_empty());
+                            trek_agents::mcp_check::list_tools(&server).await
+                        }
+                        Err(_) => trek_agents::mcp_check::list_tools(&server).await,
                     }
                 }
                 Ok((server, _)) => trek_agents::mcp_check::list_tools(&server).await,
                 Err(e) => Err(e.to_string()),
             };
-            let _ = tx.send(found).await;
+            let _ = tx.send((found, who_there)).await;
         });
         let name = name.to_string();
         let task = cx.spawn(async move |this, cx| {
-            let Ok(found) = rx.recv().await else { return };
+            let Ok((found, who)) = rx.recv().await else { return };
             let _ = this.update(cx, |this, cx| {
                 // Only the latest check of a server that's still there counts.
                 if this.mcp_checks.get(&name) == Some(&McpCheck::Checking(id)) {
+                    // One that keeps its own sign-in says who it is: kept, to name it by.
+                    if let Some(who) = who
+                        && let Some(s) = this
+                            .settings
+                            .tools
+                            .mcp_servers
+                            .iter_mut()
+                            .find(|s| s.name == name)
+                        && s.signed_in_as != who
+                    {
+                        s.signed_in_as = who;
+                        this.save_settings(cx);
+                    }
                     let found = match found {
                         Ok(tools) => McpCheck::Works(tools),
                         Err(why) if why == NOT_SIGNED_IN => {

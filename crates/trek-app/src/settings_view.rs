@@ -59,7 +59,7 @@ use crate::palette;
 use crate::scale::{radius, text, to_rems};
 use crate::ui;
 use crate::ui::KeyboardReachable as _;
-use crate::workspace::{Route, SettingsPage, Workspace, WorkspaceEvent};
+use crate::workspace::{McpCheck, Route, SettingsPage, Workspace, WorkspaceEvent};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
@@ -2760,8 +2760,31 @@ impl SettingsView {
                 let name = m.name.clone();
                 let (check, sign_in) = (checks.get(&m.name), sign_ins.get(&m.name));
                 let showing_tools = tools_open.as_deref() == Some(m.name.as_str());
+                let listed = trek_core::mcp_catalog::of(m);
+                // The last account of a kind that signs in, working, offers another.
+                let another = listed.filter(|e| {
+                    e.takes_accounts()
+                        && matches!(check, Some(McpCheck::Works(_)))
+                        && sign_in.is_none()
+                        && e.accounts(&s.tools.mcp_servers)
+                            .last()
+                            .is_some_and(|last| last.name == m.name)
+                });
                 let controls = h_flex()
                     .gap_1()
+                    .children(another.map(|entry| {
+                        div().pr_1().child(
+                            Button::new(SharedString::from(format!("mcp-another-{i}")))
+                                .small()
+                                .ghost()
+                                .icon(IconName::Plus)
+                                .label("Add account")
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.workspace
+                                        .update(cx, |ws, cx| ws.add_mcp_account(entry, cx))
+                                })),
+                        )
+                    }))
                     .children(
                         self.mcp_next_step(i, m, check, sign_in, cx)
                             .map(|step| div().pr_1().child(step)),
@@ -2820,17 +2843,9 @@ impl SettingsView {
                             if this.mcp_tools_open.as_deref() == Some(name.as_str()) {
                                 this.mcp_tools_open = None;
                             }
-                            this.workspace.update(cx, |ws, cx| {
-                                if i < ws.settings.tools.mcp_servers.len() {
-                                    let gone = ws.settings.tools.mcp_servers.remove(i);
-                                    // Its tokens go with it.
-                                    gone.forget_secrets(None);
-                                    ws.mcp_checks.remove(&gone.name);
-                                    ws.cancel_mcp_sign_in(&gone.name, cx);
-                                    trek_agents::mcp_remote::forget(&gone.name);
-                                }
-                                ws.save_settings(cx);
-                            })
+                            // Its tokens go with it; another account of its kind stays.
+                            this.workspace
+                                .update(cx, |ws, cx| ws.remove_mcp_server(&name, cx))
                         })),
                     )
                     .child(
@@ -2849,9 +2864,17 @@ impl SettingsView {
                         ),
                     );
                 let transport = if m.is_http() { "Remote" } else { "Command" };
+                // An account of a listed kind is named by who signed in (its kind is its logo
+                // and its line); before that, by its kind.
+                let who = m.signed_in_as.trim();
+                let shown = match listed {
+                    Some(entry) if entry.takes_accounts() && !who.is_empty() => who.to_string(),
+                    Some(entry) if entry.takes_accounts() => entry.name.to_string(),
+                    _ => m.name.clone(),
+                };
                 let title = h_flex()
                     .gap(px(8.))
-                    .child(m.name.clone())
+                    .child(shown)
                     .child(
                         div()
                             .id(SharedString::from(format!("mcp-transport-{i}")))
@@ -2873,7 +2896,12 @@ impl SettingsView {
                                 .child("Editing below"),
                         )
                     });
-                let mut line = m.summary();
+                let mut line = match listed {
+                    Some(entry) if entry.takes_accounts() && !who.is_empty() => {
+                        format!("{} · {}", entry.name, m.summary())
+                    }
+                    _ => m.summary(),
+                };
                 let headers: Vec<&str> = m.headers.iter().map(|h| h.name.as_str()).collect();
                 if !headers.is_empty() {
                     line = format!("{line} · sends {}", headers.join(", "));
