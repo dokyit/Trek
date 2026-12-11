@@ -162,6 +162,15 @@ fn security_command(words: &[Word]) -> Option<Caught> {
             .then_some(Some("Trek can't tell which Keychain command this runs."));
     }
     let command = command.text.to_lowercase();
+    // `add-generic-password`'s secret (`-w value`, `-X hex`) is data, not a name: what it is or
+    // where it comes from (`-w "$(cat …)"`) says nothing about which item it goes into.
+    let kept;
+    let args = if command == "add-generic-password" {
+        kept = without_secret_value(args);
+        &kept[..]
+    } else {
+        args
+    };
     let unreadable = args.iter().any(|w| w.kind != WordKind::Fixed);
     let flags = || {
         args.iter()
@@ -188,6 +197,46 @@ fn security_command(words: &[Word]) -> Option<Caught> {
     (command == "find-generic-password" && !chooses).then_some(Some(
         "It doesn't name an item, so it reads whichever comes first: one of Trek's, perhaps.",
     ))
+}
+
+/// `add-generic-password`'s words without the secret it stores: `-w value`, `-wvalue`,
+/// `-Uw value`, and the same for `-X` (hex). A bare `-w` last asks for it interactively and stays.
+fn without_secret_value(args: &[Word]) -> Vec<Word> {
+    let mut out = Vec::with_capacity(args.len());
+    let mut skip_next = false;
+    for word in args {
+        if skip_next {
+            skip_next = false;
+            continue;
+        }
+        // A flag may carry the value glued on (`-Uw"$TOKEN"`): only its letters up to `w`/`X`
+        // need to be plain.
+        let letters = word
+            .text
+            .strip_prefix('-')
+            .filter(|l| !l.is_empty() && !l.starts_with('-'));
+        let at = letters.and_then(|l| {
+            let i = l.find(['w', 'X'])?;
+            l[..i]
+                .chars()
+                .all(|c| c.is_ascii_alphabetic())
+                .then_some((l, i))
+        });
+        match at {
+            Some((l, i)) if i + 1 == l.len() && word.kind == WordKind::Fixed => {
+                skip_next = true;
+                out.push(word.clone());
+            }
+            Some((l, i)) => {
+                let mut flag = word.clone();
+                flag.text = format!("-{}", &l[..=i]);
+                flag.kind = WordKind::Fixed;
+                out.push(flag);
+            }
+            None => out.push(word.clone()),
+        }
+    }
+    out
 }
 
 /// Linux's `secret-tool lookup service dev.trek.Trek username …` (and `search`, `store`, `clear`).

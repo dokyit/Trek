@@ -839,6 +839,7 @@ fn an_agent_cant_read_treks_keychain_items_however_it_writes_the_command() {
         "python3 -c 'import keyring; print(keyring.get_password(\"dev.trek.Trek.shared\", \"mcp-oauth:github:0\"))'",
         // Changing Trek's items is as bad: a token swapped for the agent's own.
         "security add-generic-password -U -s dev.trek.Trek.shared -a mcp-oauth:github:0 -w x",
+        "security add-generic-password -U -s dev.trek.Trek.shared -a mcp-oauth:github:0 -w \"$(cat f)\"",
         "security delete-generic-password -s dev.trek.Trek.shared -a mcp-oauth:github:0",
         // Everything at once, or by a way Trek can't see.
         "security dump-keychain -d",
@@ -868,6 +869,7 @@ fn what_trek_cant_read_about_a_keychain_command_counts_against_it() {
         "\"$(which security)\" find-generic-password -s dev.trek.Trek.shared -w",
         "security find-generic-password -w",
         "security find-generic-password -s '' -w",
+        "security add-generic-password -U -s \"$SVC\" -a me -w x",
     ] {
         let v = own(line).unwrap_or_else(|| panic!("`{line}` got past Trek's rule"));
         assert_eq!(v.action, RuleAction::Deny, "{line}");
@@ -882,6 +884,10 @@ fn treks_rule_leaves_every_other_use_of_the_keychain_alone() {
         "security find-generic-password -a me -s my-app -w",
         "security find-generic-password -l 'My Wi-Fi' -w",
         "security add-generic-password -s my-app -a me -w hunter2",
+        // The value stored is data: where it comes from doesn't make the item Trek's.
+        "security add-generic-password -U -s my-feed -a school -w \"$(cat '/Users/me/Library/Application Support/dev.trek.Trek/session-secrets/x/FEED')\"",
+        "security add-generic-password -s my-app -a me -w \"$TOKEN\"",
+        "security add-generic-password -s my-app -a me -Uw\"$TOKEN\"",
         "security delete-generic-password -s my-app -a me",
         "security find-identity -v -p codesigning",
         "security find-certificate -c 'Apple Development' -p",
