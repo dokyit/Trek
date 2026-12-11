@@ -1102,6 +1102,33 @@ mod tests {
         });
     }
 
+    /// How Trek starts on macOS, Windows and Linux alike: `gpui_platform::application()` is
+    /// `Application::with_platform`, which sets no HTTP client. TREK-DESKTOP-9 (Windows) and
+    /// TREK-DESKTOP-A (macOS) were the same missing client.
+    #[gpui::test]
+    fn a_platform_app_starts_without_an_http_client(cx: &mut TestAppContext) {
+        let platform = crate::TestPlatform::new(cx.executor(), cx.foreground_executor().clone());
+        let app = crate::Application::with_platform(platform);
+        assert!(!app.has_http_client());
+        let app = app.with_http_client(http_client::FakeHttpClient::with_404_response());
+        assert!(app.has_http_client());
+    }
+
+    /// TREK-DESKTOP-A: a PR's screenshot on raw.githubusercontent.com, on a Mac with no client.
+    #[gpui::test]
+    fn a_github_screenshot_without_an_http_client_is_unavailable(cx: &mut TestAppContext) {
+        cx.update(|cx| cx.remove_http_client());
+        let shot = "https://raw.githubusercontent.com/dokyit/Trek/main/docs/assets/shot.png";
+        assert!(matches!(
+            ImageSource::from(shot),
+            ImageSource::Resource(Resource::Uri(_))
+        ));
+        assert!(matches!(
+            load_now(cx, &Resource::Uri(shot.into())),
+            Err(ImageCacheError::Unavailable { .. })
+        ));
+    }
+
     /// A Windows path is a file, not a web address with the scheme `C:`.
     #[test]
     fn a_drive_path_is_a_file_not_a_uri() {

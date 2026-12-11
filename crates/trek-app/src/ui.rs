@@ -1038,9 +1038,11 @@ pub fn releases_notes(
                                 .line_height(relative(1.5))
                                 .text_color(theme.foreground.opacity(0.85))
                                 .child(
-                                    gpui_kit::component::text::TextView::markdown(
-                                        (id, i),
-                                        quiet_headings(&r.notes),
+                                    crate::md::with_images(
+                                        gpui_kit::component::text::TextView::markdown(
+                                            (id, i),
+                                            quiet_headings(&r.notes),
+                                        ),
                                     )
                                     .selectable(true),
                                 ),
