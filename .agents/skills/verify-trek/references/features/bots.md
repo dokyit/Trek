@@ -57,6 +57,7 @@ Bots is a screen under Study: a message page for bots, Trek's own and other plat
 - A Trek bot's schedule and what it does then.
 - A Telegram bot's own section: how reading it goes (`bot-reading`), **Answered by** (`bot-answers`), **Approve from Telegram** (`bot-approve-chat`), the people paired (`bot-people`, `bot-person#<n>`, **Unpair** `bot-unpair#<n>`), and the pairing card (`bot-pair-card`; **Pair someone else** `bot-pair` opens it again).
 - A Trek bot's **Chat apps**: the chat app bots it answers for (`bot-reached#<n>`, **Open** `bot-reached-open#<n>`) and **Connect Telegram** (`bot-connect-telegram`), which opens Connect on Telegram and makes this bot the one that answers.
+- A Grok Bot routine's **Replies** (docs/bot-replies.md): the relay's address (`bot-replies-relay`), **Turn on replies** (`bot-replies-on`, with its error beside it, `bot-replies-error`), or once on, **Turn off** (`bot-replies-off`); and the instructions to paste into the routine (`bot-replies-instructions`, shown whole), with **Copy** (`bot-replies-copy`).
 - Controls: Run now (`bot-run-now`), Take over (`bot-take-over`), Pause/Resume (`bot-pause`), Open in Grok Bot (`bot-open-grok`), Remove (`bot-remove`, asks once).
 - The Activity (`bot-activity`).
 
@@ -162,6 +163,7 @@ The evidence for each verdict is in `docs/bots-research.md`.
 ./.agents/skills/verify-trek/scripts/trek-dev control click bot-board // click bot-header
 ./.agents/skills/verify-trek/scripts/trek-dev screenshot bots-settings
 ./.agents/skills/verify-trek/scripts/trek-dev control bots pick 2 // click bot-header // reveal-in bot-settings bot-memory   # Quill's memory
+./.agents/skills/verify-trek/scripts/trek-dev control bots pick 8 // click bot-header // click bot-replies-off // click bot-replies-relay // key cmd-a // type 'https://trek-replies.<you>.workers.dev' // click bot-replies-on   # Lead: the hint refused, the error wrapping beside the button
 ./.agents/skills/verify-trek/scripts/trek-dev control bots pick 2 // click bot-new-chat // click bot-composer // type 'mock:say Done.\nRemember: the changelog link goes last' // key enter   # Quill learns a note
 ./.agents/skills/verify-trek/scripts/trek-dev control bots group     # the demo's group chat: Launch notes
 ./.agents/skills/verify-trek/scripts/trek-dev screenshot bots-group

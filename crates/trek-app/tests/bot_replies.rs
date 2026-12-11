@@ -5,7 +5,8 @@
 mod common;
 
 use common::{Trek, open, run};
-use gpui_kit::TestAppContext;
+use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::{TestAppContext, px, size};
 use trek_core::bots::{self, Author, Control, Platform, Status, fake, reply};
 
 /// Where the user's routine is: Grok Bot's webhooks are on Cursor's servers.
@@ -512,5 +513,78 @@ fn starting_another_run_does_not_fail_an_earlier_pending_run() {
                 assert!(ws.bot_run_awaiting_reply(bot, &run.id, run.at));
             }
         });
+    });
+}
+
+/// The Replies settings stay inside the sheet at any window width: a relay's error wraps beside
+/// Turn on replies rather than running off the sheet's edge, and the instructions to paste show
+/// whole rather than cut off in a box of their own.
+#[test]
+fn replies_settings_fit_the_sheet() {
+    run(async |cx| {
+        let trek = open(cx);
+        let (_grok, id) = setup(&trek, cx);
+        trek.update(cx, |ws, cx| {
+            ws.open_bots(cx);
+            ws.select_bot(Some(id.clone()), cx);
+        });
+        trek.render(cx);
+        trek.click(cx, "bot-header");
+        trek.render(cx);
+        // The placeholder itself, as pressing Turn on with it left in gives.
+        trek.click(cx, "bot-replies-relay");
+        trek.type_text(cx, reply::RELAY_HINT);
+        trek.click(cx, "bot-replies-on");
+        assert!(
+            trek.read(cx, |ws, _| ws.bot(&id).unwrap().replies.is_none()),
+            "the hint left in the field is no relay"
+        );
+        assert!(
+            trek.window(cx, |window, _| window
+                .try_find(gpui_kit::ElementId::from("bot-replies-error"))
+                .is_some()),
+            "Turn on replies says why"
+        );
+        for width in [1280., 900., 700.] {
+            // Tall enough that the whole section is on screen without scrolling the sheet.
+            cx.simulate_window_resize(trek.window, size(px(width), px(2400.)));
+            trek.render(cx);
+            let sheet = trek
+                .bounds(cx, "bot-settings")
+                .unwrap_or_else(|| panic!("at {width}: the sheet is open"));
+            assert!(
+                sheet.left() >= px(0.) && sheet.right() <= px(width),
+                "at {width}: the sheet fits the window: {sheet:?}"
+            );
+            for part in [
+                "bot-replies-error",
+                "bot-replies-instructions",
+                "bot-replies-relay",
+            ] {
+                let b = trek.bounds(cx, part).unwrap_or_else(|| {
+                    let drawn = trek.window(cx, |w, _| {
+                        w.try_find(gpui_kit::ElementId::from(part))
+                            .map(|e| e.bounds())
+                    });
+                    panic!("at {width}: {part} is on screen (drawn at {drawn:?}, sheet {sheet:?})")
+                });
+                assert!(
+                    b.left() >= sheet.left() && b.right() <= sheet.right(),
+                    "at {width}: {part} stays inside the sheet: {b:?} in {sheet:?}"
+                );
+            }
+            let error = trek.bounds(cx, "bot-replies-error").unwrap();
+            let on = trek.bounds(cx, "bot-replies-on").unwrap();
+            assert!(
+                error.size.height > on.size.height,
+                "at {width}: the long error wraps onto more lines: {error:?}"
+            );
+            // The old box stopped at 180 px and cut the rest off; the text needs more.
+            let how = trek.bounds(cx, "bot-replies-instructions").unwrap();
+            assert!(
+                how.size.height > px(180.),
+                "at {width}: the instructions show whole: {how:?}"
+            );
+        }
     });
 }
