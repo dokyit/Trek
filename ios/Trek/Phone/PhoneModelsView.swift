@@ -8,6 +8,7 @@ import FoundationModels
 /// where the phone has it, models downloaded from Hugging Face, OpenRouter's sign-in, and each
 /// provider the desktop calls with a key (kept in the Keychain).
 struct PhoneModelsView: View {
+    @Environment(AppModel.self) private var model
     @State private var keys: Set<String> = Set(PhoneCatalog.providers.map(\.id).filter(PhoneKeys.has))
     private var store: LocalModelStore { .shared }
 
@@ -47,7 +48,7 @@ struct PhoneModelsView: View {
             } header: {
                 Text("On this \(ThisDevice.noun)")
             } footer: {
-                Text("Free, work offline, and the conversation stays on this \(ThisDevice.noun).")
+                Text("They work offline, and the conversation stays on this \(ThisDevice.noun).\(plusWords)")
                     .font(.ui(.footnote))
             }
 
@@ -94,6 +95,11 @@ struct PhoneModelsView: View {
         }
     }
 
+    /// Said to Free: what comes with Plus here. Everything is shown either way.
+    private var plusWords: String {
+        model.allows(.deviceModels) ? "" : " Local models and providers come with Trek Plus; Apple Intelligence doesn't need it."
+    }
+
     private var localWords: String {
         let ready = LocalModels.catalogue.filter { store.state($0) == .ready }
         if let busy = LocalModels.catalogue.first(where: { store.state($0).isActive }) { return "Downloading \(busy.name)…" }
@@ -124,6 +130,7 @@ struct ProviderKeyView: View {
     @State private var signingIn = false
     @FocusState private var editing: Bool
     @Environment(\.webAuthenticationSession) private var webAuth
+    @Environment(AppModel.self) private var model
 
     var body: some View {
         List {
@@ -254,6 +261,8 @@ struct ProviderKeyView: View {
 
     private func save() {
         guard !key.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        // Adding a key is Plus: the paywall, and what was typed stays in the field.
+        guard model.allows(.deviceModels) else { return model.askForPlus(.deviceModels) }
         saved = PhoneKeys.save(key, for: provider.id, synced: sync)
         saveFailed = !saved
         guard saved else { return }
@@ -281,6 +290,7 @@ struct ProviderKeyView: View {
     }
 
     private func signIn() {
+        guard model.allows(.deviceModels) else { return model.askForPlus(.deviceModels) }
         let request: OpenRouterSignIn.Request
         do {
             request = try OpenRouterSignIn.begin()

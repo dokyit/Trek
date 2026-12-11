@@ -939,6 +939,13 @@ final class AppModel {
             then?(.error(re: nil, code: .notSent, message: Self.notConnected))
             return ""
         }
+        // A model on this phone other than Apple's is Trek Plus (AppModel+Plus.swift): asked
+        // before anything else, so nobody agrees to share with a model they can't use yet.
+        if let agent = agentRun(by: message), !mayRun(agent, on: link) {
+            askForPlus(.deviceModels)
+            then?(.error(re: nil, code: .notSent, message: PlusFeature.deviceModels.reason))
+            return ""
+        }
         // The user's own words or files: never before they've been told where those go and said
         // yes (Sharing.swift). The composers ask before they clear; this holds every other way in.
         if let recipient = sharingRecipient(of: message, on: link),

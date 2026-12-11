@@ -58,13 +58,13 @@ is empty. The contact is the one TestFlight's beta review uses.
 > 2. "Rate limit the /login endpoint": the agent asks a question. Pick an answer.
 > 3. "Migrate settings to the v2 schema": a plan to approve or send back.
 > 4. Send a message in any thread: the demo agent answers.
-> 5. On iPhone, the Basecamp, Notes, Search and Settings tabs; on iPad the same places at the top of the sidebar, Settings at its foot.
+> 5. The Basecamp, Notes, Search and Settings tabs (on iPad, in the sidebar).
 > 6. Shortcuts > Library > Trek lists What Needs Me, Is My Agent Done, Allow Request, Deny Request and Start a Thread; or say "What needs me in Trek". On a locked phone each asks to unlock first.
 > To leave the demo: Settings > Pair with a Mac.
 >
 > TREK PLUS (in-app purchases, new in this version)
-> Free: one paired computer, its threads, answering approvals, questions and plans, notifications, dictation. Trek Plus adds more paired computers, a Live Activity row per working thread, starting threads (on a computer or on the device), voice and Shortcuts, and themes and app icons. Products: Trek Plus Yearly and Monthly (auto-renewable, group "Trek Plus", one-week free trial as Apple's introductory offer) and Trek Plus Lifetime (non-consumable).
-> Outside the demo, Settings > Trek Plus opens the paywall, as do New thread and Add a machine... when they need Plus. It shows each price and the trial's terms, Restore Purchases, Redeem Code (Apple's offer code sheet, also in Settings > Trek Plus), Terms of Use (Apple's standard EULA) and the privacy policy. A sandbox purchase turns Plus on at once. Purchases go only to Apple through StoreKit; the app sends nothing about them. People who got the app from the App Store at 0.4.80 or earlier keep everything free.
+> Free: one paired computer, its threads, answering approvals, questions and plans, notifications, dictation. Trek Plus adds more paired computers, a Live Activity row per working thread, starting threads (on a computer or the device), models other than Apple's on the device, voice and Shortcuts, themes and icons. Products: Trek Plus Yearly and Monthly (auto-renewable, group "Trek Plus", one-week free trial as Apple's introductory offer) and Trek Plus Lifetime (non-consumable).
+> Outside the demo, Settings > Trek Plus opens the paywall, as do New thread, Add a machine..., a key or model download when they need Plus. It shows each price and the trial's terms, Restore Purchases, Redeem Code (Apple's offer code sheet, also in Settings > Trek Plus), Terms of Use (Apple's standard EULA) and the privacy policy. A sandbox purchase turns Plus on at once. Purchases go only to Apple through StoreKit; the app sends nothing about them. People who got the app from the App Store at 0.4.80 or earlier keep everything free.
 >
 > THREADS ON THE DEVICE (no Mac needed, Trek Plus)
 > New thread runs on the device (Settings > This iPhone > Models): Apple's on-device model (the default), open models from Hugging Face run on the device, or a cloud provider with the user's own key (Keychain) or OpenRouter sign-in, sent straight to its API.
@@ -116,7 +116,7 @@ or keywords (guideline 2.3.7); the description names the agents it works with, a
   >
   > Pair it with Trek on a Mac, free from trekdesktop.com. No Mac yet? Start a thread on the device, or explore the demo.
   >
-  > Trek Plus adds more than one computer, a Live Activity row for each working thread, new threads and voice from your phone, and themes: monthly or yearly with a free week, or once for good. One computer and answering your agents stay free.
+  > Trek Plus adds more than one computer, a Live Activity row for each working thread, new threads and voice from your phone, any model on the device itself, and themes: monthly or yearly with a free week, or once for good. One computer and answering your agents stay free.
   >
   > Terms of Use: https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
   > Privacy Policy: https://trekdesktop.com/privacy/
@@ -230,7 +230,8 @@ it was run on 2026-12-10, so the products exist. Step 6 went with 0.4.81, submit
 even those its availability leaves out, so the script prices all 175 and sells in 147.
 
 Review note for the products: "Trek Plus unlocks more than one paired computer, a row for each
-working thread in the Live Activity, starting threads and voice from the phone, and themes.
+working thread in the Live Activity, starting threads and voice from the phone, models other than
+Apple Intelligence on the phone itself, and themes.
 Settings › Trek Plus opens the paywall; so does Add a machine… with one computer paired. Explore
 the demo has every feature without a purchase."
 

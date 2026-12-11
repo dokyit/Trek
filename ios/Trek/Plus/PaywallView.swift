@@ -183,7 +183,7 @@ struct PaywallView: View {
 
     /// The features listed, in order. Widgets and pets aren't on the phone yet: the line under
     /// the list says they're coming, rather than a row claiming them.
-    static let listed: [PlusFeature] = [.moreComputers, .newThreads, .liveActivityRows, .voice, .themes]
+    static let listed: [PlusFeature] = [.moreComputers, .newThreads, .deviceModels, .liveActivityRows, .voice, .themes]
 
     @ViewBuilder
     private var plans: some View {

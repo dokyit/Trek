@@ -20,6 +20,43 @@ extension AppModel {
         paywall = PaywallAsk(feature: feature)
     }
 
+    // MARK: Models on this phone
+
+    /// Whether `agent` run on `link` is a model on this phone other than Apple's on-device one
+    /// (`PlusFeature.deviceModels`). Agents on a computer never are.
+    nonisolated static func isDeviceModel(_ agent: String?, onPhone: Bool) -> Bool {
+        guard onPhone, let agent, !agent.isEmpty else { return false }
+        return agent != PhoneAgents.onDevice
+    }
+
+    /// Whether a thread on `link` may run `agent` now.
+    func mayRun(_ agent: String?, on link: HostLink?) -> Bool {
+        !Self.isDeviceModel(agent, onPhone: link?.isPhone == true) || allows(.deviceModels)
+    }
+
+    /// Whether `tid` may run with the agent it has now (a message sent to it, a retry).
+    func mayRun(thread tid: String) -> Bool {
+        mayRun(thread(tid)?.agent.key, on: link(for: tid))
+    }
+
+    /// The agent `message` would set running (a new thread, a message, a retry) or choose for a
+    /// thread (a new agent or model), when it has one: what `request` checks for Plus.
+    func agentRun(by message: ClientMessage) -> String? {
+        switch message {
+        case .newThread(_, let agent, _, _, _, _, _, _, _, _, _):
+            return agent
+        case .send(let tid, _, _, _, _), .sendConsult(let tid, _, _, _, _, _):
+            return thread(tid)?.agent.key
+        case .turnAction(let tid, _, .retry, _, _):
+            return thread(tid)?.agent.key
+        case .setPrefs(let tid, let agent, let model, _, _, _):
+            // An effort, access or plan alone chooses no model.
+            return agent ?? (model != nil ? thread(tid)?.agent.key : nil)
+        default:
+            return nil
+        }
+    }
+
     /// How many paired computers connect. Until StoreKit has ever answered, all of them: a phone
     /// updated from a version before Plus isn't cut off while the answer comes.
     var computerAllowance: Int { plus.known ? plus.entitlements.computers : .max }

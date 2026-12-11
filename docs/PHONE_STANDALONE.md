@@ -280,8 +280,13 @@ the app a companion; they need the standalone story (on-device first, then keys,
 - Settings › This iPhone: Apple Intelligence and Local models, then a page per provider (key,
   sync, check, remove; OpenRouter's sign-in). The model picker searches once a provider lists
   more than 12 models.
-- Trek Plus: models are free. Starting a thread was already Plus (`PlusFeature.newThreads`), on
-  the phone too; no model is held back further, since no split was decided.
+- Trek Plus (owner's decision, 2026-12-11): Apple Intelligence stays free; every other model on
+  the device, a provider (key or OpenRouter sign-in) or a local one, is `PlusFeature.deviceModels`
+  ("Any model on this iPhone"). All of them stay visible in the picker and in Settings; choosing
+  one to run a thread (a new thread, a message, a retry, a model change), adding a key, signing in
+  or downloading a model opens the paywall without Plus. `AppModel.request` holds every way in
+  (before the sharing question), and the picker, composer and Settings ask first. Starting a
+  thread is still `PlusFeature.newThreads` on its own.
 - Tests: `ios/TrekTests/PhoneModelsTests.swift` (catalogue parity with `catalog.rs`, model
   lists, both wires with tools, Keychain sync, PKCE, `web_fetch`'s address rules, the local
   catalogue and downloader rules, the picker's search) and new cases in `PhoneHostTests.swift`
