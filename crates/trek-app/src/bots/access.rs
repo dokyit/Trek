@@ -87,8 +87,13 @@ impl BotsView {
             levels = levels.child(
                 Button::new(("bot-level", i))
                     .small()
-                    .outline()
-                    .selected(a.level() == level)
+                    .map(|b| {
+                        if a.level() == level {
+                            b.primary()
+                        } else {
+                            b.outline()
+                        }
+                    })
                     .label(level.label())
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.change_access(&bid, cx, |a| a.level = level);
