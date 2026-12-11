@@ -62,7 +62,7 @@ on:
           - beta
           - nightly
       notes:
-        description: 'Release notes (Markdown); empty: the commit subjects since the last release. The install block (the Mac, Windows and Linux downloads) is added to the GitHub release body for you, unless the notes already have one'
+        description: 'Release notes for users (Markdown: ## New / ## Improved / ## Fixed of "- " lines; ./bin/agent-cli release notes drafts them). Stable and beta need them; empty: a nightly gets its own line. Never the commit log. The install block is added to the GitHub release body for you'
         required: false
         type: string
         default: ''
@@ -137,6 +137,33 @@ jobs:
         with:
           fetch-depth: 3
           persist-credentials: false
+
+      # The notes are what users read under "What's new" and atop the release (docs/RELEASING.md,
+      # "Release notes"): stable and beta need them, and any must pass script/lib/notes.sh's check
+      # (sections of plain lines; nothing internal, no prices). Checked here, before anything is
+      # built. A dry run only warns.
+      - name: Release notes
+        env:
+          CHANNEL: ${{ inputs.channel }}
+          NOTES: ${{ inputs.notes }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          . script/lib/notes.sh
+          file=""
+          if [[ -n ${NOTES//[[:space:]]/} ]]; then
+            file="$RUNNER_TEMP/notes.md"
+            printf '%s\n' "$NOTES" > "$file"
+            cat "$file"
+          fi
+          if trek_require_notes "$file" "$CHANNEL"; then
+            echo "• the notes pass"
+          elif [[ $DRY_RUN == true ]]; then
+            echo "::warning::A real $CHANNEL release would stop here for its notes (above)."
+          else
+            echo "::error::The release notes (above) won't do: draft them with ./bin/agent-cli release notes, read them over, and dispatch again with -F notes=@<file>."
+            exit 1
+          fi
 
       - name: CI's runs of this commit
         id: ci
@@ -246,7 +273,7 @@ jobs:
     timeout-minutes: 90
     steps:
       # Full history and tags: release.sh checks the version against earlier releases' tags and
-      # writes the notes from the commits since the last one. The checkout keeps its token, which
+      # records the commits since the last one (its log's commits.md). The checkout keeps its token, which
       # pushes release.sh's tags (and a stable release's commit).
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
@@ -535,6 +562,9 @@ jobs:
           # The GitHub release's body, as a real run publishes it (the Windows job adds only assets).
           echo "--- $out/release-notes.md"
           cat "$out/release-notes.md"
+          # The commits since the last release, for this log only: never published.
+          echo "--- $out/commits.md (not published)"
+          cat "$out/commits.md" 2>/dev/null || true
           {
             echo "### macOS ($what)"
             echo
@@ -888,7 +918,7 @@ jobs:
         run: git config --system core.longpaths true
 
       # The commit this run started from: the version tag doesn't exist yet (the macOS job is
-      # still building it). Full history for the notes' `git log`.
+      # still building it).
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           fetch-depth: 0
@@ -1075,7 +1105,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 30
     steps:
-      # release.ps1 lives here; full history for the notes' `git log` fallback.
+      # release.ps1 lives here.
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           fetch-depth: 0

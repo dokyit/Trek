@@ -94,12 +94,13 @@ never whatever `main` is that day: it is a beta that held up, built again from t
 | Step | When | From | How |
 |---|---|---|---|
 | Nightly | once a day, by itself | `main`'s head, when it has app code the last nightly lacks and CI passed on it | `.github/workflows/nightly.yml` dispatches `release.yml` |
-| Beta | when a batch of pull requests has merged | `main`'s head, CI passed | `./bin/agent-cli release beta` prints the line |
-| Stable | when the beta passed its gate | the beta's commit, not `main` as it is by then | `./bin/agent-cli release promote` prints the lines |
+| Beta | when a batch of pull requests has merged | `main`'s head, CI passed | `./bin/agent-cli release notes`, then `release beta` prints the line |
+| Stable | when the beta passed its gate | the beta's commit, not `main` as it is by then | `./bin/agent-cli release notes --version X.Y.Z`, then `release promote` prints the lines |
 
 ```sh
 ./bin/agent-cli release            # each channel's last version, runs going, the next line
-./bin/agent-cli release beta       # the batch is merged: gh workflow run release.yml … -f channel=beta
+./bin/agent-cli release notes      # draft the users' notes (dist/release-notes/<version>.md); read them over
+./bin/agent-cli release beta       # the batch is merged: gh workflow run release.yml … -f channel=beta -F notes=@…
 ./bin/agent-cli release verify     # in a checkout of the beta's tag: verify-trek's check, recorded on the tag
 ./bin/agent-cli release gate       # is the beta ready? one line per check
 ./bin/agent-cli release promote    # the gh lines that release it as stable; refused until the gate passes
@@ -123,17 +124,21 @@ days nothing merged, stops there (`script/release-flow.py nightly`). It dispatch
 - Today's nightly isn't out already.
 
 `gh workflow run nightly.yml` decides now; `-f dry_run=true` says what it would dispatch. A pull
-request that changes the workflow or the scripts it runs gets a dry run of it as a check. With more
-than a hundred commits since the last nightly, the notes are one line with a compare link instead of
-every subject.
+request that changes the workflow or the scripts it runs gets a dry run of it as a check. A nightly
+goes out without notes of its own: users see one line saying it's the newest changes before Beta
+("Release notes" below), and Settings → Updates links the comparison on GitHub.
 
 **Beta.** One per batch: `./bin/agent-cli release beta` names the next version (`0.4.76-beta.1`,
-then `.2` for a fix to the same batch), says whether CI has passed on `main`'s head and prints the
+then `.2` for a fix to the same batch; when a beta of a later version is already out, as
+`0.4.81-beta.1` with `0.4.78` stable, every channel follows that version), says whether CI has
+passed on `main`'s head and whether the notes are ready ("Release notes" below), and prints the
 dispatch. The beta's tag, `v0.4.76-beta.1`, is `main`'s head with only the version changed
 ("Channels" above); that head is the commit the stable release will be built from. A fix found in
 beta merges to `main` like anything else and goes out as the next beta, which starts the gate again.
 
-**Stable.** `./bin/agent-cli release promote` runs the gate below and prints:
+**Stable.** `./bin/agent-cli release notes --version 0.4.76` drafts the stable release's notes,
+from everything since the last stable release (the betas' together). `./bin/agent-cli release
+promote` runs the gate below and prints:
 
 - while `main` is still the beta's commit: `gh workflow run release.yml --ref main -f version=0.4.76
   -f channel=stable`, the release as it always was. Don't push to `main` until it ends.
@@ -188,6 +193,70 @@ Tests: `python3 script/tests/release-flow.py` (the next versions, when a nightly
 the gate; git and GitHub are stand-ins) and `bash script/tests/release-finish.sh` (the version
 brought back to a `main` that moved, on throwaway repositories). CI's script tests run both.
 
+## Release notes
+
+The notes are what people who use Trek read: under **What's new** in Settings → Updates (the
+manifest's `notes`), in the iPhone's update line, and at the top of the GitHub release. So they say
+what someone sees or gets, in plain words, grouped:
+
+```markdown
+## New
+- Bots answer back: reply to a bot's message and it carries on from there.
+
+## Improved
+- Study and Bots on iPhone and iPad use the same icons as on the Mac.
+
+## Fixed
+- Long threads with Anthropic's API no longer stop with an error.
+```
+
+Never in them: prices, plans and what the business is weighing; CI, tests and the scrubber; the
+feature map, the parity ledger and other docs; App Store Connect's setup and review; refactors, WIP
+and save-point commits. Releases used to publish every commit subject since the last tag, and
+0.4.81-beta.1 showed users all of those.
+
+**Where they come from.** Every pull request has a `## Release notes` section
+(`.github/PULL_REQUEST_TEMPLATE.md`): lines starting `New:`, `Improved:` or `Fixed:`, or `None` when
+users see no change. Before a beta or stable release:
+
+```sh
+./bin/agent-cli release notes                    # the next beta: dist/release-notes/0.4.76-beta.2.md
+./bin/agent-cli release notes --version 0.4.76   # a stable release: since the last stable
+```
+
+`script/release-notes.py` reads the pull requests merged since the channel's last release (as
+`release.sh` picks it), takes their sections and writes the draft, grouped and without duplicates;
+which pull request each line came from goes to the terminal, not the file. What it can't sort it
+marks, in a way the check refuses until someone settles it: lines with no section under
+`## Unsorted`, and pull requests with no section, and commits that came from no pull request, in a
+comment. Read the draft as a user would, write lines for what's marked, cut what users won't notice,
+and run `release notes` again: it checks the draft that's there (`--force` drafts it again).
+`release beta` and `release promote` print the dispatch with `-F notes=@dist/release-notes/<version>.md`
+and say whether the file passes.
+
+**The check** (`trek_check_notes` in `script/lib/notes.sh`, tests in `script/tests/release-notes.sh`;
+the drafter's in `script/tests/release-notes-draft.py`): `## New`, `## Improved` and `## Fixed`
+sections, each at most once and none empty, of `- ` lines (a line indented two spaces goes on with
+the one above); no comment left from the draft; no amount of money; none of the internal words in
+`TREK_NOTES_INTERNAL` (CI, tests, refactor, WIP, feature map, ledger, parity, scrubber, README,
+workflow, Sentry, PostHog, price, pricing, storefront, entitlement and the like) or paths and file
+names. It checks up to the install block, which `release.sh` adds itself. A word list can't judge a
+line's meaning, so passing it is the floor: someone still reads the notes over.
+
+**Where it's enforced.** `release.yml`'s first job checks the `notes` input before anything is built:
+a stable or beta release without notes, or any notes that fail the check, stops there (a dry run
+only warns). `release.sh` checks the same before its build. A nightly may go without notes, and gets
+`TREK_NIGHTLY_NOTE`. The commit subjects still go to the run's log (`commits.md`, beside `notes.md`),
+for whoever reads it, and nowhere users look.
+
+**Fixing a release's notes afterwards.** The notes of a published release can be put right without
+building again: edit the GitHub release's body (`gh release edit <tag> --notes-file …`, keeping its
+install block), and for the newest release on a channel, its manifest's `notes` too. Download
+`<channel>.json`, change `notes` (nothing else), upload it with `--clobber`, then do the same to the
+release's `SHA256SUMS` line for it (`shasum -a 256 <channel>.json`), since the checksums file lists the
+manifest. The manifest carries no signature of its own (each download's `.minisig` is checked), so
+Trek takes the new notes at its next update check.
+
 ## Publishing
 
 ```sh
@@ -195,12 +264,14 @@ script/release.sh 0.2.0 --dry-run           # build everything, publish nothing
 script/release.sh 0.2.0                      # stable
 script/release.sh 0.3.0-beta.1 --channel beta
 script/release.sh 0.3.0-nightly.20261002 --channel nightly
-script/release.sh 0.2.1 --notes notes.md     # hand-written notes instead of the git log
+script/release.sh 0.2.1 --notes notes.md     # the notes (stable and beta need them: "Release notes")
 ```
 
 What it does:
 
-1. For a real release, fetches tags from `origin`. Checks the version (semver; stable has no pre-release
+1. Checks the notes ("Release notes" above): a stable or beta release needs a `--notes` file, and any
+   notes must pass the check (a dry run only warns, and says none were given).
+   For a real release, fetches tags from `origin`. Checks the version (semver; stable has no pre-release
    suffix, beta / nightly carry theirs; newer than the channels' last releases as above), that the
    version tag doesn't exist, and — for a real release — a clean working tree, `gh` logged in and a stable
    code-signing identity (ad-hoc releases are refused).
@@ -230,9 +301,11 @@ What it does:
    a certificate macOS doesn't trust is assessed when opened and refused outright, while an unsigned one
    mounts, and the app inside carries the signature that matters. The updater never downloads the
    disk image, so it has no `.minisig` and isn't in the manifest.
-5. Writes `notes.md` (commit subjects since the most recent tag of the channel's line — the last stable
-   tag for stable, the last version tag for beta, the `nightly` tag for nightly — without merges and
-   release commits) and the manifest `<channel>.json`:
+5. Writes `notes.md` (the `--notes` file as it is; without one, a nightly's line, or for a dry run
+   a line saying none were given), `commits.md` for the log only (commit subjects since the most
+   recent tag of the channel's line — the last stable tag for stable, the last version tag for beta,
+   the `nightly` tag for nightly — without merges and release commits; never published) and the
+   manifest `<channel>.json`:
 
    ```json
    { "version": "0.2.0", "notes": "- …", "pub_date": "2026-10-02T20:47:56Z",
@@ -292,9 +365,10 @@ gh workflow run release.yml --ref windows-port -f version=0.4.1-beta.4 -f channe
 default branch, `--ref` can go for a release from there, and the **Run workflow** button on the Actions tab
 is the sure way to start it (GitHub documents `workflow_dispatch` as a default-branch feature).
 
-Inputs: `version`, `channel` (stable, beta or nightly; stable by default), optional `notes` (Markdown, used
-as `--notes`; empty means the commit subjects as usual; the install block is added to the release body
-either way), `dry_run`, and the two overrides for an emergency fix, `skip_ci_check` and
+Inputs: `version`, `channel` (stable, beta or nightly; stable by default), `notes` (Markdown, used as
+`--notes`: required for stable and beta, and checked before anything is built, "Release notes" above;
+empty for a nightly means its one line; the install block is added to the release body either way;
+`-F notes=@dist/release-notes/<version>.md` sends a file), `dry_run`, and the two overrides for an emergency fix, `skip_ci_check` and
 `skip_beta_check` ("The beta gate" above). Run it on the branch you release
 from: a stable release commits `Release v<version>` to that branch and pushes it (as the runner's
 `github-actions[bot]`, so CI doesn't run on that commit, and a protected branch would refuse the push

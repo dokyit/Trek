@@ -97,9 +97,14 @@ class Next(unittest.TestCase):
         refs = {'refs/tags/v0.4.99': 'a', 'refs/tags/v0.4.100': 'b', 'refs/tags/v0.4.101-beta.9': 'c',
                 'refs/tags/v0.4.101-beta.10': 'd'}
         self.assertEqual(flow.next_version('beta', refs), '0.4.101-beta.11')
-        # A beta past stable+1 (0.4.80-beta.1 while 0.4.78 is stable): nightlies follow the beta.
-        refs = {'refs/tags/v0.4.78': 'a', 'refs/tags/v0.4.80-beta.1': 'b'}
-        self.assertEqual(flow.next_version('nightly', refs, NOW), '0.4.80-nightly.20261204')
+        # A beta past stable+1 (0.4.81-beta.1 while 0.4.78 is stable, older betas of 0.4.79 and
+        # 0.4.80 about): every channel follows the newest beta's version.
+        refs = {'refs/tags/v0.4.78': 'a', 'refs/tags/v0.4.79-beta.2': 'b', 'refs/tags/v0.4.80-beta.1': 'c',
+                'refs/tags/v0.4.81-beta.1': 'd'}
+        self.assertEqual(flow.next_version('nightly', refs, NOW), '0.4.81-nightly.20261204')
+        self.assertEqual(flow.next_version('beta', refs), '0.4.81-beta.2')
+        self.assertEqual(flow.next_version('stable', refs), '0.4.81')
+        self.assertEqual(flow.newest_beta(refs), '0.4.81-beta.1')
 
 
 class Nightly(unittest.TestCase):
@@ -143,7 +148,7 @@ class Nightly(unittest.TestCase):
         repo.changed = (900, None)
         dispatched, _, _ = self.run_it(repo)
         self.assertTrue(dispatched)
-        self.assertIn('900 commits', repo.dispatched[0][2])   # its own notes, not 900 subjects
+        self.assertEqual(repo.dispatched[0][2], '')   # no notes: the nightly line, never 900 subjects
 
     def test_waits_for_ci_and_other_releases(self):
         repo = Fake()

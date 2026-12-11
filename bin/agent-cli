@@ -651,10 +651,59 @@ def release_flow():
     return flow, flow.Repo(repo_slug() or "dokyit/Trek", cwd=str(ROOT))
 
 
-RELEASE_FLOW = ["./bin/agent-cli release beta      # the batch is merged: the line that cuts a beta of main",
+RELEASE_FLOW = ["./bin/agent-cli release notes     # draft the users' notes from the merged pull requests; read them over, settle what's marked",
+                "./bin/agent-cli release beta      # the batch is merged: the line that cuts a beta of main, with those notes",
                 "./bin/agent-cli release verify    # in a checkout of the beta's tag: verify-trek's check, recorded on the tag",
                 "./bin/agent-cli release gate      # live checks, verify, soak, crash reports: is the beta ready?",
-                "./bin/agent-cli release promote   # the lines that release the beta's commit as stable"]
+                "./bin/agent-cli release promote   # the lines that release the beta's commit as stable (release notes --version X.Y.Z first)"]
+
+# Release notes for users (docs/RELEASING.md, "Release notes"): drafted here by script/release-notes.py,
+# read over and edited, checked by script/lib/notes.sh, and sent with the dispatch (-F notes=@FILE).
+NOTES_DIR = ROOT / "dist" / "release-notes"
+
+
+def notes_channel(version):
+    return "beta" if "-beta" in version else "nightly" if "-nightly" in version else "stable"
+
+
+def notes_state(version):
+    """(path from the checkout's root, passes, what's wrong) of a release's notes draft."""
+    path = NOTES_DIR / f"{version}.md"
+    rel = str(path.relative_to(ROOT))
+    if not path.exists():
+        return rel, False, f"no notes for {version} yet: ./bin/agent-cli release notes --version {version}"
+    p = subprocess.run(["sh", "-c", '. "$0"; trek_require_notes "$1" "$2"', str(ROOT / "script" / "lib" / "notes.sh"),
+                        str(path), notes_channel(version)], capture_output=True, text=True)
+    return rel, p.returncode == 0, p.stderr.strip().replace(str(path), rel)
+
+
+def release_notes(a):
+    """Draft a release's notes from its merged pull requests' "Release notes" sections, or say what's
+    left to settle in the draft already there."""
+    version = a.version
+    if not version:
+        flow, repo = release_flow()
+        version = flow.next_version("beta", repo.refs())
+    version = version.lstrip("v")
+    path = NOTES_DIR / f"{version}.md"
+    drafted, said = False, []
+    if a.force or not path.exists():
+        p = subprocess.run([sys.executable, str(ROOT / "script" / "release-notes.py"), notes_channel(version), "--out", str(path)]
+                           + (["--force"] if a.force else []), cwd=str(ROOT), capture_output=True, text=True)
+        said = [l for l in p.stderr.splitlines() if l.strip()]
+        if p.returncode != 0:
+            raise CliError("\n".join(said) or f"script/release-notes.py exited {p.returncode}")
+        drafted = True
+    rel, ok, problems = notes_state(version)
+    text = [("drafted " if drafted else "already drafted (--force drafts it again): ") + rel] + said
+    if ok:
+        text += [f"{rel} passes the check. Read it as someone who uses Trek would: plain words, nothing internal, no prices.",
+                 "then: ./bin/agent-cli release " + ("beta" if notes_channel(version) == "beta" else "promote")]
+    else:
+        text += ["to settle before it can go out (script/lib/notes.sh's check):"] + ["  " + l for l in problems.splitlines()]
+        text.append(f"edit {rel}, then run this again to check it")
+    return {"action": "notes", "version": version, "file": rel, "drafted": drafted, "passes": ok,
+            "problems": problems.splitlines() if problems else [], "_text": text}
 
 
 def release_going(repo):
@@ -676,9 +725,15 @@ def release_beta(a):
     last = flow.stable_versions(refs)
     last = "v{}.{}.{}".format(*last[-1]) if last else None
     nothing = bool(last) and repo.settled(refs[f"refs/tags/{last}"]) == code
-    ready = ci and not going and not nothing
-    cmd = f"gh workflow run release.yml --ref main -f version={version} -f channel=beta"
+    notes, notes_ok, problems = notes_state(version)
+    ready = ci and not going and not nothing and notes_ok
+    cmd = f"gh workflow run release.yml --ref main -f version={version} -f channel=beta -F notes=@{notes}"
     text = [f"next beta: {version}, of main at {head[:8]}"]
+    if notes_ok:
+        text.append(f"notes: {notes} passes the check (read it over once more: it's what users read)")
+    else:
+        text.append(f"notes: not ready. ./bin/agent-cli release notes --version {version}, then read it over and settle what it marks")
+        text += ["  " + l for l in problems.splitlines()]
     text.append(f"CI {'passed' if ci else 'has NOT passed'} on {code[:8]}" + ("" if ci else ": wait for it (./bin/agent-cli ci latest --branch main)"))
     if going:
         text.append(f"a release run is going ({', '.join(map(str, going))}): wait for it")
@@ -689,7 +744,7 @@ def release_beta(a):
              f"  git worktree add ../trek-v{version} v{version}, and there: ./bin/agent-cli release verify",
              "  ./bin/agent-cli release gate, then ./bin/agent-cli release promote"]
     return {"action": "beta", "version": version, "main": head, "commit": code, "ci_passed": ci, "release_runs_going": going,
-            "nothing_new": nothing, "ready": ready, "command": cmd, "_text": text}
+            "nothing_new": nothing, "notes": notes, "notes_pass": notes_ok, "ready": ready, "command": cmd, "_text": text}
 
 
 def release_gate(a):
@@ -724,6 +779,14 @@ def release_promote(a):
         # --untested: main's head, as it is, with the workflow's gate switched off.
         core, commit, skip = flow.next_version("stable", refs), repo.settled(head), " -f skip_beta_check=true"
         text.append(f"UNTESTED: {core} from main at {head[:8]}, past the beta gate")
+    notes, notes_ok, problems = notes_state(core)
+    if notes_ok:
+        text.append(f"notes: {notes} passes the check (read it over once more: it's what users read)")
+    else:
+        text.append(f"notes: not ready. First: ./bin/agent-cli release notes --version {core} (since the last stable), "
+                    "then read it over and settle what it marks")
+        text += ["  " + l for l in problems.splitlines()]
+    skip += f" -F notes=@{notes}"
     if repo.settled(head) == commit:
         cmds = [f"gh workflow run release.yml --ref main -f version={core} -f channel=stable{skip}"]
         text.append(f"main is still the commit to release ({commit[:8]}): release from main. No push to main until the run ends (it pushes its version there)")
@@ -737,6 +800,7 @@ def release_promote(a):
         text.append(f"a release run is going ({', '.join(map(str, going))}): wait for it first")
     text += ["run: " + c for c in cmds]
     return {"action": "promote", "version": core, "beta": found["beta"] if found["ready"] else None, "commit": commit,
+            "notes": notes, "notes_pass": notes_ok,
             "untested": not found["ready"], "release_runs_going": going, "commands": cmds, "checks": found["checks"], "_text": text}
 
 
@@ -783,7 +847,7 @@ def cmd_release(a):
             return {"action": action, "offline": True, "_text": [f"offline: release {action} reads GitHub"]}
         try:
             return {"beta": release_beta, "gate": release_gate, "promote": release_promote, "verify": release_verify,
-                    "crashes": release_crashes}[action](a)
+                    "crashes": release_crashes, "notes": release_notes}[action](a)
         except (subprocess.CalledProcessError, RuntimeError) as e:
             raise CliError(f"release {action}: {e}")
     tag = latest_tag()
@@ -808,7 +872,17 @@ def cmd_release(a):
     d["latest_nightly"] = (git("for-each-ref", "--format=%(contents:subject)", "refs/tags/nightly") or "none").replace("Trek ", "")
     d["nightly"] = "daily at 08:23 UTC from main when it has new app code and CI passed (nightly.yml); by hand: gh workflow run nightly.yml"
     d["flow"] = RELEASE_FLOW
-    d["command"] = f"gh workflow run release.yml --ref main -f version={nxt}-beta.{len(betas) + 1} -f channel=beta"
+    beta = f"{nxt}-beta.{len(betas) + 1}"
+    if gh_ok() and not OFFLINE:
+        # The version `release beta` will name (it follows a beta past stable+1); the guess above offline.
+        try:
+            flow, repo = release_flow()
+            beta = flow.next_version("beta", repo.refs())
+        except (subprocess.CalledProcessError, RuntimeError, OSError):
+            pass
+    d["notes"] = (f"./bin/agent-cli release notes --version {beta}: drafts {NOTES_DIR.relative_to(ROOT)}/{beta}.md from the merged "
+                  "pull requests' \"Release notes\" sections; read it over (users read it under What's new), settle what it marks")
+    d["command"] = f"gh workflow run release.yml --ref main -f version={beta} -f channel=beta -F notes=@{NOTES_DIR.relative_to(ROOT)}/{beta}.md"
     d["watch"] = "gh run list --workflow release.yml --limit 1  # then: agent-cli ci <id>"
     ab = git("rev-list", "--left-right", "--count", "main...origin/main")
     if ab:
@@ -2286,15 +2360,17 @@ def build_parser():
     s.add_argument("--fast", action="store_true", help="skip per-worktree git status and du")
     add("disk", cmd_disk, epilog="Prints levers; never deletes anything itself.")
     s = add("release", cmd_release, epilog="Prints the gh lines; never dispatches a release. No action: the state of each channel. "
-            "Examples: agent-cli release beta; agent-cli release gate; agent-cli release promote; "
+            "Examples: agent-cli release notes; agent-cli release beta; agent-cli release gate; agent-cli release promote; "
             "agent-cli release verify --dry-run. The flow: docs/RELEASING.md, \"Nightly, beta, then stable\".")
-    s.add_argument("action", nargs="?", choices=["beta", "verify", "gate", "promote", "crashes"],
-                   help="beta: the line that cuts the next beta of main. verify: run verify-trek's check in this checkout of the "
+    s.add_argument("action", nargs="?", choices=["notes", "beta", "verify", "gate", "promote", "crashes"],
+                   help="notes: draft the release's notes for users (dist/release-notes/<version>.md) from the merged pull "
+                        "requests' \"Release notes\" sections, or check the draft that's there. beta: the line that cuts the next beta of main. verify: run verify-trek's check in this checkout of the "
                         "beta's tag and record a pass on the tag. gate: is the beta ready for stable. promote: the lines that "
                         "release the beta's commit as stable (refused until the gate passes). crashes: the crash reports PostHog has "
                         "for --version (default: the latest stable release)")
-    s.add_argument("--version", help="the beta (0.4.76-beta.2); default: the next one for beta, the newest for the rest")
+    s.add_argument("--version", help="the beta (0.4.76-beta.2), or for notes a stable version too; default: the next beta for notes and beta, the newest for the rest")
     s.add_argument("--untested", action="store_true", help="promote: past a gate that hasn't passed (an emergency fix only)")
+    s.add_argument("--force", action="store_true", help="notes: draft again over the draft that's there")
     s.add_argument("--dry-run", action="store_true", help="verify: say what it would run and record")
     s = add("merge", cmd_merge, epilog="The way agents merge (AGENTS.md). Refuses, saying what to do, when CI or (for app code) Live hasn't passed on the head. "
             "Examples: agent-cli merge 99 --dry-run; agent-cli merge 99; agent-cli merge 99 -- --squash")
