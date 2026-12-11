@@ -25,6 +25,7 @@ use gpui_kit::*;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 use trek_core::mcp_catalog::{self, Access, Category, ENTRIES, Entry};
+use trek_core::secrets::Provider;
 use trek_core::settings::McpServerConfig;
 
 /// The sheet's size: filtering never resizes it.
@@ -355,14 +356,144 @@ enum Scope {
     Category(Category),
 }
 
-/// One line of the grid: a section's heading, or a row of up to two cards.
+/// One line of the grid: a section's heading, or a row of up to two cards: listed servers, or
+/// password managers (Settings › Connections › Password managers, set up there, not added as a
+/// server: agents get references through Trek, never a vault).
 enum Line {
     Heading(SharedString),
     Row(Vec<&'static Entry>),
+    Managers(Vec<Provider>),
+}
+
+/// The password managers a search finds: by name, by CLI, or by what they hold.
+pub(crate) fn managers_matching(query: &str) -> Vec<Provider> {
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        return Provider::ALL.to_vec();
+    }
+    const ABOUT: [&str; 6] = [
+        "password",
+        "secret",
+        "vault",
+        "credential",
+        "keychain",
+        "token",
+    ];
+    let general = ABOUT.iter().any(|w| w.starts_with(&q) || q.contains(w));
+    Provider::ALL
+        .into_iter()
+        .filter(|p| {
+            general
+                || p.name().to_lowercase().contains(&q)
+                || p.key().contains(&q)
+                || p.program().is_some_and(|c| c == q)
+        })
+        .collect()
+}
+
+/// A password manager's card: its logo, name and line, and an arrow to its sheet.
+fn manager_card(
+    provider: Provider,
+    on_open: impl Fn(&mut Window, &mut App) + 'static,
+    cx: &App,
+) -> AnyElement {
+    let theme = cx.theme();
+    let muted = theme.muted_foreground;
+    let key = provider.key();
+    let line = super::password_managers::about(provider);
+    #[cfg(any(test, feature = "test-support"))]
+    {
+        super::shown::text(provider.name());
+        super::shown::text(line);
+    }
+    let size: f32 = 40.;
+    // scale: ok, an app icon's squircle
+    let corner = px((size * 0.24).round());
+    let tile = div()
+        .flex_none()
+        .size(px(size))
+        .rounded(corner)
+        .overflow_hidden()
+        .border_1()
+        .border_color(theme.foreground.opacity(0.08));
+    let logo = match provider {
+        Provider::Trek => tile
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(theme.foreground.opacity(0.06))
+            .child(
+                Icon::new(crate::assets::Lucide::KeyRound)
+                    .size(px(18.))
+                    .text_color(muted),
+            ),
+        Provider::OnePassword => tile.child(img("integrations/1password.svg").size_full()),
+        Provider::Bitwarden | Provider::BitwardenSecrets => {
+            tile.child(img("integrations/bitwarden.svg").size_full())
+        }
+    };
+    h_flex()
+        .id(SharedString::from(format!("mkt-manager-{key}")))
+        .test_support()
+        .flex_1()
+        .min_w_0()
+        .h(px(78.))
+        .px(px(14.))
+        .gap(px(12.))
+        .rounded(px(radius::CARD))
+        .border_1()
+        .border_color(theme.foreground.opacity(0.08))
+        .hover(|el| el.bg(theme.foreground.opacity(0.04)))
+        .cursor_pointer()
+        .aria_label(SharedString::from(format!("{}: {line}", provider.name())))
+        .on_click(move |_, window, cx| on_open(window, cx))
+        .child(logo)
+        .child(
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .gap(px(2.))
+                .child(
+                    div()
+                        .text_size(px(text::TITLE))
+                        .font_medium()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .overflow_hidden()
+                        .child(provider.name()),
+                )
+                .child(
+                    div()
+                        .text_size(px(text::LABEL))
+                        .line_height(relative(1.4))
+                        .text_color(muted)
+                        .line_clamp(2)
+                        .text_ellipsis()
+                        .child(line),
+                ),
+        )
+        .child(
+            div()
+                .id(SharedString::from(format!("mkt-manager-open-{key}")))
+                .flex_none()
+                .size(px(28.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .tip("Set up in Settings › Connections")
+                .child(
+                    Icon::new(IconName::ChevronRight)
+                        .size(px(16.))
+                        .text_color(muted),
+                ),
+        )
+        .into_any_element()
 }
 
 pub struct IntegrationsSheet {
     workspace: Entity<Workspace>,
+    /// The page that opened it, whose sheets set up a password manager.
+    settings: WeakEntity<super::SettingsView>,
     search: Entity<InputState>,
     /// The OAuth client a server that takes one of the user's own (Google's) signs in as.
     client_id: Entity<InputState>,
@@ -385,11 +516,12 @@ pub struct IntegrationsSheet {
 /// Open the sheet, on `entry`'s page when one is given.
 pub fn open(
     workspace: Entity<Workspace>,
+    settings: WeakEntity<super::SettingsView>,
     entry: Option<&'static Entry>,
     window: &mut Window,
     cx: &mut App,
 ) {
-    let sheet = cx.new(|cx| IntegrationsSheet::new(workspace, entry, window, cx));
+    let sheet = cx.new(|cx| IntegrationsSheet::new(workspace, settings, entry, window, cx));
     let focus = sheet.clone();
     window.defer(cx, move |window, cx| {
         focus.update(cx, |s, cx| s.focus_first(window, cx))
@@ -416,6 +548,7 @@ fn left(sheet: &Entity<IntegrationsSheet>, window: &mut Window, cx: &mut App) {
 impl IntegrationsSheet {
     fn new(
         workspace: Entity<Workspace>,
+        settings: WeakEntity<super::SettingsView>,
         detail: Option<&'static Entry>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -446,6 +579,7 @@ impl IntegrationsSheet {
         ];
         let mut sheet = Self {
             workspace,
+            settings,
             search,
             client_id,
             client_secret,
@@ -581,13 +715,31 @@ impl IntegrationsSheet {
     fn lines(&self, cx: &App) -> (Vec<Line>, Vec<(usize, usize)>) {
         let mut lines = vec![];
         let mut places = vec![];
+        let query = self.query(cx);
+        let managers = |lines: &mut Vec<Line>, these: Vec<Provider>| {
+            for pair in these.chunks(2) {
+                lines.push(Line::Managers(pair.to_vec()));
+            }
+        };
         for (heading, entries) in self.sections(cx) {
+            let security = heading.as_ref() == Category::Security.name();
             lines.push(Line::Heading(heading));
+            // Password managers lead Security & identity: set up on their own page.
+            if security && query.is_empty() && self.scope != Scope::Added {
+                managers(&mut lines, Provider::ALL.to_vec());
+            }
             for pair in entries.chunks(2) {
                 for col in 0..pair.len() {
                     places.push((lines.len(), col));
                 }
                 lines.push(Line::Row(pair.to_vec()));
+            }
+        }
+        if !query.is_empty() {
+            let found = managers_matching(&query);
+            if !found.is_empty() {
+                lines.push(Line::Heading("Password managers".into()));
+                managers(&mut lines, found);
             }
         }
         (lines, places)
@@ -893,7 +1045,13 @@ impl IntegrationsSheet {
                 (
                     Scope::Category(*c),
                     SharedString::from(c.name()),
-                    c.entries().count(),
+                    // Security & identity leads with the password managers' cards.
+                    c.entries().count()
+                        + if *c == Category::Security {
+                            Provider::ALL.len()
+                        } else {
+                            0
+                        },
                     SharedString::from(format!("mkt-scope-{i}")),
                 )
             })
@@ -991,7 +1149,7 @@ impl IntegrationsSheet {
             .iter()
             .filter_map(|l| match l {
                 Line::Row(r) => Some(r.iter().map(|e| (e.id, standing(e, ws)))),
-                Line::Heading(_) => None,
+                Line::Heading(_) | Line::Managers(_) => None,
             })
             .flatten()
             .collect();
@@ -1012,6 +1170,31 @@ impl IntegrationsSheet {
                         .text_color(theme.muted_foreground)
                         .child(words)
                         .into_any_element()
+                }
+                Line::Managers(these) => {
+                    let mut row = h_flex().w_full().gap(px(10.)).pb(px(10.));
+                    let n = these.len();
+                    for provider in these {
+                        let settings = self.settings.clone();
+                        row = row.child(manager_card(
+                            provider,
+                            move |window, cx| {
+                                // This sheet gives way to the manager's own.
+                                window.close_dialog(cx);
+                                let settings = settings.clone();
+                                window.defer(cx, move |window, cx| {
+                                    let _ = settings.update(cx, |s, cx| {
+                                        s.open_manager_sheet(provider, window, cx)
+                                    });
+                                });
+                            },
+                            cx,
+                        ));
+                    }
+                    if n == 1 {
+                        row = row.child(card_spacer());
+                    }
+                    row.into_any_element()
                 }
                 Line::Row(entries) => {
                     let mut row = h_flex().w_full().gap(px(10.)).pb(px(10.));

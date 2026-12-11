@@ -657,28 +657,40 @@ mod tests {
         verify_assertion(&answer, "example.com", o, &key);
     }
 
-    /// A passkey imported from a Bitwarden export signs in as the site registered it there:
-    /// with the key from the file, the same credential id and user handle, the backup flags it
-    /// had, and its counter going on from where it was.
+    /// A passkey an earlier Trek imported from a password manager still signs in as the site
+    /// registered it there: the backup flags it had, and its counter going on from where it
+    /// was.
     #[test]
-    fn an_imported_passkey_signs_in_with_its_own_key() {
+    fn a_passkey_imported_earlier_signs_in_as_before() {
         let _guard = isolated();
         let store = temp_store("imported");
-        let key = crate::import::bitwarden::tests::new_key();
-        let file = crate::import::bitwarden::tests::export("pw", &key).to_string();
-        let read = crate::import::read(file.as_bytes(), None).unwrap();
-        let merged =
-            crate::import_passkeys(&read.passkeys, "Bitwarden", &StandIn, &store, 50).unwrap();
-        assert_eq!((merged.added, merged.already, merged.failed), (2, 0, 0));
-        // Again: nothing new, nothing replaced.
-        let again =
-            crate::import_passkeys(&read.passkeys, "Bitwarden", &StandIn, &store, 51).unwrap();
-        assert_eq!((again.added, again.already), (0, 2));
-        let point = crate::keys::point_of(&unb64(&key).unwrap()).unwrap();
-        let kept = store.for_site("example.com").unwrap();
-        assert_eq!(kept.len(), 1);
-        assert_eq!(kept[0].public_key, b64(&point));
-        assert_eq!(crate::kept_in(&kept[0]), "Test profile");
+        let kept = |rp_id: &str, id: &[u8], counter: u32| {
+            let key = StandIn.create("").unwrap();
+            store
+                .add(crate::Passkey {
+                    id: b64(id),
+                    rp_id: rp_id.into(),
+                    rp_name: String::new(),
+                    user_handle: b64(b"user-1"),
+                    user_name: "alice".into(),
+                    user_display_name: String::new(),
+                    public_key: b64(&key.point),
+                    key: key.handle,
+                    created: 50,
+                    last_used: None,
+                    counter,
+                    imported_from: Some("Bitwarden".into()),
+                    extra: Default::default(),
+                })
+                .unwrap();
+            key.point
+        };
+        let point = kept("example.com", b"imported-credential-1", 7);
+        kept("login.example.org", b"imported-credential-2", 0);
+        assert_eq!(
+            crate::kept_in(&store.for_site("example.com").unwrap()[0]),
+            "Test profile"
+        );
 
         let o = "https://www.example.com";
         let request = get(o, &get_body(Some("example.com"), &[]));
@@ -699,10 +711,7 @@ mod tests {
             &bytes(&answer["response"]["signature"])
         ));
         assert_eq!(bytes(&answer["response"]["userHandle"]), b"user-1");
-        assert_eq!(
-            bytes(&answer["rawId"]),
-            crate::wire::tests::unhex("6f3c1a2e8b4d4c5e9a7f0123456789ab")
-        );
+        assert_eq!(bytes(&answer["rawId"]), b"imported-credential-1");
         // The next use counts on.
         let answer = request
             .finish(&candidates[0], &StandIn, &store, 70)

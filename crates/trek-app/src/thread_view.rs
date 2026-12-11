@@ -4975,6 +4975,11 @@ impl ThreadView {
                 });
             }
             let hint = move |key: crate::keys::Id, cx: &App| keyed.then(|| key_cap(key, cx));
+            let secret_card = crate::workspace::secret_use::is_card(&p.request_id)
+                .then(|| crate::workspace::secret_use::card_info(&p.request_id))
+                .flatten();
+            let (ws_grant, id_grant, rid_grant) =
+                (ws_handle.clone(), id.clone(), p.request_id.clone());
             let respond = move |decision: Decision| {
                 let ws = ws_handle.clone();
                 let id = id.clone();
@@ -5086,7 +5091,33 @@ impl ThreadView {
                                             .children(hint(crate::keys::Id::DenyRequest, cx))
                                             .on_click(respond(Decision::Deny)),
                                     )
-                                    .when(asked_by.is_none(), |el| {
+                                    // A secret's card: allowed in this project for a while,
+                                    // as a grant, rather than for the session.
+                                    .when_some(secret_card.clone(), |el, info| {
+                                        let lengths = crate::workspace::secret_use::lengths(&info.references);
+                                        let (ws, thread, rid) = (ws_grant.clone(), id_grant.clone(), rid_grant.clone());
+                                        el.child(
+                                            Button::new("allow-project")
+                                                .small()
+                                                .map(|b| chip_button(b, cx))
+                                                .label("Allow in this project…")
+                                                .dropdown_menu_with_anchor(Anchor::BottomRight, move |mut menu, _, _| {
+                                                    menu = menu.min_w(px(200.)).label("Allow in this project");
+                                                    for length in lengths.clone() {
+                                                        let (ws, thread, rid) = (ws.clone(), thread.clone(), rid.clone());
+                                                        let label = match length {
+                                                            trek_core::secrets::grants::Length::Always => "Always, for this reference",
+                                                            l => l.label(),
+                                                        };
+                                                        menu = menu.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
+                                                            ws.update(cx, |ws, cx| ws.secret_allow_in_project(&thread, &rid, length, cx));
+                                                        }));
+                                                    }
+                                                    menu
+                                                }),
+                                        )
+                                    })
+                                    .when(asked_by.is_none() && secret_card.is_none(), |el| {
                                         el.child(
                                             Button::new("allow-session")
                                                 .small()
@@ -5134,7 +5165,7 @@ impl ThreadView {
                                                     go_button(b, false, cx)
                                                 }
                                             })
-                                            .label("Allow")
+                                            .label(if secret_card.is_some() { "Allow once" } else { "Allow" })
                                             .children(hint(crate::keys::Id::AllowRequest, cx))
                                             .on_click(respond(Decision::Allow)),
                                     )

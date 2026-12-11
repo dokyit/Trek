@@ -268,7 +268,9 @@ mod prompt_budget {
         // the tool descriptions and Trek's notes don't (567, 143, 836, 630 and 1,037 chars).
         ("simulator", 625, 6_670),
         ("video", 160, 1_250),
-        ("orchestrate", 920, 11_000),
+        // 13,600 since the password managers' list_secrets, run_with_secrets and use_secret
+        // (docs/PROMPT_BUDGET.md, "2026-12-10: secrets by reference").
+        ("orchestrate", 920, 13_600),
         ("browser", 700, 7_300),
         ("phone", 1_100, 8_150),
         // Before an iPhone has been connected: phone_status alone (docs/PROMPT_BUDGET.md,
@@ -276,8 +278,9 @@ mod prompt_budget {
         ("phone-setup", 300, 700),
     ];
     /// Everything on (computer use in the background and every default family) together
-    /// (43,800 measured after the cut of 2026-11-13; 44,883 before).
-    const ALL_CHARS: usize = 45_000;
+    /// (43,800 measured after the cut of 2026-11-13; 44,883 before; 46,062 with the secret
+    /// tools of 2026-12-10).
+    const ALL_CHARS: usize = 47_500;
 
     fn families() -> Vec<(&'static str, Box<dyn ToolSet>)> {
         vec![

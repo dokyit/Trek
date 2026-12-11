@@ -36,9 +36,6 @@ const status = (text) => {
 // What the "server" remembers: each account's credential id, public key and user handle.
 const accounts = () => JSON.parse(sessionStorage.getItem('accounts') || '[]');
 const remember = (account) => sessionStorage.setItem('accounts', JSON.stringify([...accounts(), account]));
-// An account whose passkey was made elsewhere and imported into Trek (passwords_check.py): the
-// server knows its public key, and the authenticator says it's backed up (BE and BS flags).
-window.trust = (account) => remember({ ...account, imported: true });
 
 window.__pk = {};
 
@@ -171,9 +168,8 @@ async function signIn(options = {}) {
       challenge: client.challenge === b64(challenge),
       origin: client.origin === location.origin,
       rpIdHash: same(data.slice(0, 32), await sha256(new TextEncoder().encode(rpId))),
-      flags: data[32] === (account.imported ? 0x1d : 0x05),
+      flags: data[32] === 0x05,
       length: data.length === 37,
-      ...(account.imported ? { counter: new DataView(data.buffer, data.byteOffset).getUint32(33) > (account.counter || 0) } : {}),
       userHandle: b64(r.userHandle) === account.userHandle,
       signature: await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, publicKeyObject, rawSignature(r.signature), signed),
     };

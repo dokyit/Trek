@@ -91,6 +91,18 @@ pub const TRANSCRIPT_TOOLS: [&str; 2] = ["transcript_search", "transcript_read"]
 /// about sub-agents, so that no agent has to ask for one in chat.
 pub const SECRET_TOOL: &str = "request_secret";
 
+/// Secrets by reference (`op://…`, `keychain://…`, `bw://…`, `bws://…`), which Trek fetches after
+/// the user's yes on a card and never hands back: every session has them, as `request_secret`.
+pub const LIST_SECRETS: &str = "list_secrets";
+pub const RUN_WITH_SECRETS: &str = "run_with_secrets";
+pub const USE_SECRET: &str = "use_secret";
+pub const REFERENCE_TOOLS: [&str; 3] = [LIST_SECRETS, RUN_WITH_SECRETS, USE_SECRET];
+
+/// Whether `name` is one of the secret tools every session has, whatever the settings say.
+pub fn always_offered(name: &str) -> bool {
+    name == SECRET_TOOL || REFERENCE_TOOLS.contains(&name) || TRANSCRIPT_TOOLS.contains(&name)
+}
+
 pub const VERSION: u64 = 1;
 
 /// How `trek-mcp computer` works: [`COMPUTER_BACKGROUND`] to act in the agent's own window behind
@@ -490,6 +502,41 @@ pub fn tools() -> Vec<(&'static str, &'static str, Value)> {
             }),
         ),
         (
+            LIST_SECRETS,
+            "The password managers the user connected in Trek and the secret references this project used (op://vault/item/field, keychain://NAME, bw://item/field, bws://<id>). Never values.",
+            json!({ "type": "object", "properties": {}, "additionalProperties": false }),
+        ),
+        (
+            RUN_WITH_SECRETS,
+            "Run a shell command with secrets in its environment, unseen: after the user's yes, Trek fetches each reference, runs the command and returns its output with the values taken out. Use it whenever a command needs a token or password; write $NAME in the command.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "command": { "type": "string", "description": "The shell command line." },
+                    "env": { "type": "object", "additionalProperties": { "type": "string" }, "description": "NAME → reference, e.g. {\"STRIPE_KEY\": \"op://Dev/Stripe/key\"}." },
+                    "why": { "type": "string", "description": "What it's for, for the user." },
+                    "cwd": { "type": "string" },
+                    "timeout_seconds": { "type": "integer", "minimum": 1, "maximum": 600 }
+                },
+                "required": ["command", "env", "why"],
+                "additionalProperties": false
+            }),
+        ),
+        (
+            USE_SECRET,
+            "Only where run_with_secrets can't work: after the user's yes, the secret's value in a private file, deleted when this turn ends. You get its path; never print it.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "reference": { "type": "string" },
+                    "why": { "type": "string", "description": "What it's for, for the user." },
+                    "as": { "type": "string", "enum": ["file"] }
+                },
+                "required": ["reference", "why"],
+                "additionalProperties": false
+            }),
+        ),
+        (
             "transcript_search",
             "Search this thread's whole transcript (messages, tool calls, full results, word for word) for lines matching query. Returns the latest matches with line numbers.",
             json!({
@@ -521,7 +568,7 @@ pub fn tools() -> Vec<(&'static str, &'static str, Value)> {
 }
 
 /// The tools' names, as `tools` lists them.
-pub const TOOL_NAMES: [&str; 14] = [
+pub const TOOL_NAMES: [&str; 17] = [
     "list_models",
     "delegate_task",
     "task_status",
@@ -534,6 +581,9 @@ pub const TOOL_NAMES: [&str; 14] = [
     "read_thread",
     "send_to_thread",
     SECRET_TOOL,
+    LIST_SECRETS,
+    RUN_WITH_SECRETS,
+    USE_SECRET,
     "transcript_search",
     "transcript_read",
 ];

@@ -2352,19 +2352,6 @@ pub const ENTRIES: &[Entry] = &[
         asks: &[],
     },
     Entry {
-        id: "bitwarden",
-        name: "Bitwarden",
-        url: "npx -y @bitwarden/mcp-server",
-        about: "Read and manage items in your Bitwarden vault.",
-        access: Access::Token {
-            from: "https://bitwarden.com/help/cli/",
-        },
-        docs: "https://github.com/bitwarden/mcp-server",
-        category: Category::Security,
-        note: Some("Needs the Bitwarden CLI (bw), logged in."),
-        asks: &[Ask::key("Session key (bw unlock --raw)", "BW_SESSION")],
-    },
-    Entry {
         id: "doppler",
         name: "Doppler",
         url: "npx -y @dopplerhq/mcp-server",

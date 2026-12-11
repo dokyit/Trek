@@ -394,6 +394,10 @@ impl Workspace {
         if call.method == trek_ipc::SECRET_TOOL {
             return self.secret_call(call, cx);
         }
+        // Secrets by reference, through a card each use: every agent may ask, as for the above.
+        if trek_ipc::REFERENCE_TOOLS.contains(&call.method.as_str()) {
+            return self.secret_reference_call(call, cx);
+        }
         // The thread's transcript, which every agent may read whatever the settings say.
         if trek_ipc::TRANSCRIPT_TOOLS.contains(&call.method.as_str()) {
             return self.transcript_call(call, cx);

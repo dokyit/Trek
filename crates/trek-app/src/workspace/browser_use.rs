@@ -164,7 +164,7 @@ impl Workspace {
             .is_some_and(|l| l.turn_started.is_some())
     }
 
-    fn browser_ask_as(
+    pub(super) fn browser_ask_as(
         &mut self,
         prefix: &str,
         thread: &str,

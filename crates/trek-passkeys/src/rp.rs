@@ -138,12 +138,6 @@ fn public_suffix(host: &str) -> &str {
         .unwrap_or(host)
 }
 
-/// Whether `host` (a domain) is a site of its own rather than a public suffix: `example.com`,
-/// `login.example.com`, not `com`, `co.uk` or `github.io`.
-pub(crate) fn registrable(host: &str) -> bool {
-    is_domain(host) && host != public_suffix(host) && site(host).is_some()
-}
-
 /// The site `host` belongs to, its registrable domain ("eTLD+1" by the Public Suffix List):
 /// `example.com` for `login.example.com`, `example.co.uk` for `www.example.co.uk`. `None` for an
 /// IP address, a public suffix itself, or a name the list can't place.
@@ -418,7 +412,5 @@ mod tests {
         for none in ["com", "co.uk", "github.io", "192.168.1.1", "", "localhost"] {
             assert_eq!(site(none), None, "{none}");
         }
-        assert!(registrable("example.com") && registrable("a.example.com"));
-        assert!(!registrable("co.uk") && !registrable("github.io") && !registrable("10.0.0.1"));
     }
 }

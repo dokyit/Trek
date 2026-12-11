@@ -240,9 +240,8 @@ pub(super) struct BarWords {
 /// Trek keeps a passkey for it.
 pub(super) const BAR_HEIGHT: f32 = 96.;
 
-/// The no-passkey bar's first button: Settings › Passwords & Passkeys, at its Import.
-const IMPORT: &str = "Import…";
-/// Its second, when Trek keeps a password the page could take: the saved-password bar.
+/// The no-passkey bar's button, when Trek keeps a password the page could take: the
+/// saved-password bar.
 const USE_PASSWORD: &str = "Use Saved Password";
 
 /// How long the bar's buttons ignore clicks after what it asks changes.
@@ -341,10 +340,10 @@ impl PasskeyAsk {
             },
             Request::Get(_) if self.candidates.is_empty() => BarWords {
                 no: Some("Cancel"),
-                yes: vec![IMPORT.into()],
+                yes: vec![],
                 ..just(
                     format!("On {site}: Trek has no passkey for this site"),
-                    "Import your passkeys and passwords from Bitwarden, Apple Passwords, 1Password, Chrome, Edge or Firefox. Or sign in another way and add a passkey in the account’s security settings: Trek keeps it for next time.",
+                    "Sign in another way and add a passkey in the account’s security settings: Trek keeps it for next time.",
                 )
             },
             Request::Get(g) => {
@@ -703,16 +702,7 @@ impl BrowserPanel {
             let (tab, empty) = (ask.tab, matches!(ask.request, Request::Get(_)));
             self.passkey_end(id, &error, cx);
             if empty && choice == 0 {
-                // Import…: Settings, at the page that imports them.
-                self.workspace.update(cx, |ws, cx| {
-                    ws.navigate(
-                        crate::workspace::Route::Settings(
-                            crate::workspace::SettingsPage::Passwords,
-                        ),
-                        cx,
-                    )
-                });
-            } else if empty && choice == 1 {
+                // Use Saved Password, the bar's one button (nothing opens when none is kept).
                 self.password_open_offer(tab, cx);
             }
             return;
@@ -1111,8 +1101,7 @@ mod tests {
             "On example.com: Trek has no passkey for this site"
         );
         assert!(words.note.contains("add a passkey"));
-        assert!(words.note.contains("Import your passkeys"));
-        assert_eq!(buttons(&words), (Some("Cancel"), vec!["Import…"]));
+        assert_eq!(buttons(&words), (Some("Cancel"), vec![]));
 
         one.candidates = vec![passkey("ada")];
         let words = one.words().unwrap();

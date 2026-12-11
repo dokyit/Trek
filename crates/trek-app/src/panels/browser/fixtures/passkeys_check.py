@@ -229,7 +229,7 @@ def run():
     ask = bar("Trek has no passkey for this site")
     heights["nothing"] = js("innerHeight")
     check("with none kept, a sign-in says so and how to get one", ask and "add a passkey" in (ask.get("note") or ""), asks())
-    check("…and offers to import them, or to cancel", ask and ask.get("yes") == ["Import…"] and ask.get("no") == "Cancel", asks())
+    check("…and offers only to cancel", ask and ask.get("yes") == [] and ask.get("no") == "Cancel", asks())
     control("passkey", "no")
     r = result("signin")
     check("…and the page gets NotAllowedError", r and r.get("error") == "NotAllowedError", r)

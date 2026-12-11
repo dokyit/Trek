@@ -5600,28 +5600,26 @@ impl BrowserPanel {
             // [n]|no` answers the bar (`n`: which account, from 0).
             #[cfg(target_os = "macos")]
             "password" => self.password_shots(arg, cx)?,
-            // `passwords-import <file>[ | <its password>]`: Settings › Passwords & Passkeys'
-            // Import with that file, as if picked in the open panel (`passwords` state follows it).
+            // `passwords-add <origin> <user name> <password>`: keep a password as a save in the
+            // Browser does, without the page and the bar (a check's seed).
             #[cfg(target_os = "macos")]
-            "passwords-import" => {
-                let (file, password) = match arg.split_once(" | ") {
-                    Some((f, p)) => (f, Some(zeroize::Zeroizing::new(p.to_string()))),
-                    None => (arg, None),
+            "passwords-add" => {
+                let mut parts = arg.splitn(3, ' ');
+                let (Some(origin), Some(username), Some(password)) =
+                    (parts.next(), parts.next(), parts.next())
+                else {
+                    anyhow::bail!("browser passwords-add <origin> <user name> <password>");
                 };
-                let file = std::path::PathBuf::from(file.trim());
-                anyhow::ensure!(
-                    file.is_file(),
-                    "browser passwords-import: no file at {file:?}"
-                );
-                std::thread::spawn(move || {
-                    crate::settings_view::passwords::import_blocking(file, password);
-                });
+                trek_passkeys::vault::Vault::default()
+                    .save(origin, username, password, trek_passkeys::now())
+                    .map_err(|e| anyhow::anyhow!("browser passwords-add: {e}"))?;
+                crate::settings_view::passwords::list_changed();
             }
             // `passwords-clear`: forget every saved password (a check's clean start).
             #[cfg(target_os = "macos")]
             "passwords-clear" => {
                 trek_passkeys::vault::Vault::default().destroy();
-                crate::settings_view::passwords::reset_stage();
+                crate::settings_view::passwords::list_changed();
                 for t in self.passwords.tabs.values_mut() {
                     t.offers.clear();
                 }

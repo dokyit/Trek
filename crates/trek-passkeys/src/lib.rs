@@ -14,10 +14,10 @@
 //! account from Trek's Browser, and takes it at sign-in from then on.
 //!
 //! The Browser also keeps passwords ([`vault`]: sealed in the data folder under a key in the
-//! system's secret store) and reads other managers' exports ([`import`]): passwords from all of
-//! them, passkeys with their private keys from Bitwarden's JSON, the one export that has them.
-//! An imported passkey's key can't go into the Secure Enclave (it holds only keys it made), so
-//! it is kept in the login Keychain, and Touch ID or the password comes before every use.
+//! system's secret store). Trek once read other managers' exports too; it no longer does, but a
+//! passkey imported then is still in the list ([`Passkey::imported_from`]) and signs as it did:
+//! its key is in the login Keychain (the Secure Enclave holds only keys it made), and Touch ID
+//! or the password comes before every use.
 //!
 //! What is here needs no web view and is tested against the specifications' own vectors: the
 //! rpId and origin rules ([`rp`]), CBOR and COSE ([`cbor`], [`wire`]), `clientDataJSON` and the
@@ -28,10 +28,10 @@ pub mod cbor;
 pub mod ceremony;
 #[cfg(target_os = "macos")]
 mod enclave;
-pub mod import;
 pub mod keys;
 pub mod rp;
 pub mod store;
+pub mod text;
 pub mod vault;
 pub mod wire;
 
@@ -59,71 +59,6 @@ pub fn delete(store: &Store, id: &str) -> Result<Option<Passkey>, String> {
         auth.forget(&passkey.key);
     }
     Ok(removed)
-}
-
-/// What importing passkeys did.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct PasskeysMerged {
-    pub added: usize,
-    /// Trek has a passkey with that credential, or one for that account on that site, already:
-    /// the one it has stays.
-    pub already: usize,
-    /// The key couldn't be kept (the Keychain refused it).
-    pub failed: usize,
-}
-
-/// Keep passkeys read from an export (`import::read`), from manager `source`. The user was
-/// verified for the import as a whole ([`Authenticator::verify`]); each key goes to `auth`'s
-/// keeping for imported keys ([`Authenticator::import`]).
-pub fn import_passkeys(
-    passkeys: &[import::Passkey],
-    source: &str,
-    auth: &dyn Authenticator,
-    store: &Store,
-    now: u64,
-) -> Result<PasskeysMerged, String> {
-    let mut merged = PasskeysMerged::default();
-    for p in passkeys {
-        let id = wire::b64(&p.credential_id);
-        let user_handle = wire::b64(&p.user_handle);
-        let kept = store.for_site(&p.rp_id)?;
-        if kept
-            .iter()
-            .any(|k| k.id == id || (!user_handle.is_empty() && k.user_handle == user_handle))
-        {
-            merged.already += 1;
-            continue;
-        }
-        let key = match auth.import(&p.pkcs8) {
-            Ok(key) => key,
-            Err(e) => {
-                tracing::warn!("passkeys: an imported key couldn't be kept: {e:?}");
-                merged.failed += 1;
-                continue;
-            }
-        };
-        let passkey = Passkey {
-            id,
-            rp_id: p.rp_id.clone(),
-            rp_name: p.rp_name.clone(),
-            user_handle,
-            user_name: p.user_name.clone(),
-            user_display_name: p.user_display_name.clone(),
-            public_key: wire::b64(&key.point),
-            key: key.handle.clone(),
-            created: p.created.unwrap_or(now),
-            last_used: None,
-            counter: p.counter,
-            imported_from: Some(source.to_string()),
-            extra: Default::default(),
-        };
-        if let Err(e) = store.add(passkey) {
-            auth.forget(&key.handle);
-            return Err(e);
-        }
-        merged.added += 1;
-    }
-    Ok(merged)
 }
 
 /// Seconds since 1970, now.

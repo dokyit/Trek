@@ -402,6 +402,27 @@ What it buys, measured with `computer-bench` on Claude Code (Sonnet 5.5, low eff
 opens an app, uses a menu, types in a field or fills a form makes 1, 2, 2 and 6 calls where it made
 2, 4, 4 and 9.
 
+## 2026-12-10: secrets by reference
+
+Password managers (docs/connections-secrets-payments.md, Phase 1) give trek-orchestrate three
+tools that are offered in every session, transcript-only ones included, as `request_secret` is:
+`list_secrets`, `run_with_secrets` and `use_secret`. Their descriptions were cut to what an agent
+needs to pick them (the card, the hosts and the grants are Trek's to explain, not the model's):
+294, 785 and 445 characters as MCP JSON. The instructions gain one clause after
+`request_secret`'s and lose three words elsewhere. In characters, as the budget test counts them:
+
+| trek-orchestrate | Before | After |
+| --- | ---: | ---: |
+| Instructions | 836 | 918 |
+| Tool schemas | 10,838 | 12,362 |
+| Everything on | 44,456 | 46,062 |
+
+About +400 o200k tokens a request for an agent that sends MCP schemas in full (not re-measured
+with the tokenizer: the characters at this doc's ratio); Claude Code defers MCP tools, so for it
+only the instructions' +82 characters count. The instructions stay inside their budget (920). The
+tool schemas' budget is raised to the new size plus about 10%: 13,600. The total for everything on
+goes to 47,500, a little headroom rather than 10%, so the next family to grow still has to look.
+
 ## The budget tests
 
 - `crates/trek-app/src/workspace/prompt_budget.rs` builds the notes with `agent_notes`, the function

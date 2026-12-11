@@ -43,6 +43,9 @@ pub struct Settings {
     pub terminal: Terminal,
     /// The tools panel's Browser.
     pub browser: Browser,
+    /// Password managers and Trek's own secrets, for agents to use by reference (Settings ›
+    /// Connections, `crate::secrets`).
+    pub secrets: Secrets,
     /// Keyboard shortcuts the user changed (Settings › Keyboard Shortcuts).
     #[serde(skip_serializing_if = "Keys::is_empty")]
     pub keys: Keys,
@@ -917,8 +920,53 @@ impl Default for Settings {
             usage: Usage::default(),
             terminal: Terminal::default(),
             browser: Browser::default(),
+            secrets: Secrets::default(),
             keys: Keys::default(),
             guard: SaveGuard::default(),
+        }
+    }
+}
+
+/// Password managers and Trek's own secrets (`crate::secrets`). Values and tokens are in the
+/// Keychain; this holds names, switches and the sealed "always" grants.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Secrets {
+    /// The names of Trek's own secrets (`keychain://NAME`); their values are Keychain items.
+    pub keychain: Vec<String>,
+    /// Agents may use 1Password references (`op://`).
+    pub one_password: bool,
+    /// The 1Password account `op` uses with the desktop app, when there's more than one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub one_password_account: Option<String>,
+    /// Agents may use Bitwarden Password Manager references (`bw://`).
+    pub bitwarden: bool,
+    /// Agents may use Bitwarden Secrets Manager references (`bws://`).
+    pub bitwarden_secrets: bool,
+    /// Grants that last always: each counts only with its seal (`secrets::grants`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub grants: Vec<crate::secrets::grants::Grant>,
+}
+
+impl Secrets {
+    /// Whether agents may use `provider`'s references. Trek's own are on once there's one.
+    pub fn on(&self, provider: crate::secrets::Provider) -> bool {
+        use crate::secrets::Provider;
+        match provider {
+            Provider::Trek => true,
+            Provider::OnePassword => self.one_password,
+            Provider::Bitwarden => self.bitwarden,
+            Provider::BitwardenSecrets => self.bitwarden_secrets,
+        }
+    }
+
+    pub fn set_on(&mut self, provider: crate::secrets::Provider, on: bool) {
+        use crate::secrets::Provider;
+        match provider {
+            Provider::Trek => {}
+            Provider::OnePassword => self.one_password = on,
+            Provider::Bitwarden => self.bitwarden = on,
+            Provider::BitwardenSecrets => self.bitwarden_secrets = on,
         }
     }
 }

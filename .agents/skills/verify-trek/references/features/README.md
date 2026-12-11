@@ -22,7 +22,7 @@ Start the isolated app before using a CLI route. Each page below describes the u
 - [Git and turn changes](git-and-turn-changes.md) — inspect working-tree or per-turn diffs, comment on lines and send the comments to the agent, review by keyboard, commit, push, and create pull requests.
 - [File Explorer and Terminal](explorer-and-terminal.md) — inspect project files and use a real shell under the chat (⌃`) or beside the thread.
 - [Editor and deep links](editor.md) — open and edit project files in-app, and reach them from `trek://` links and editor extensions; Editor mode, a code editor of its own whose AI side bar keeps editor chats apart from Agents threads.
-- [Browser](browser.md) — browse, inspect elements, take page screenshots, and open devtools; agents' browser use (`trek-browser`, `mock:browser`); passkeys, and saved passwords with import from other managers (Settings › Passwords & Passkeys, `passwords_check.py`).
+- [Browser](browser.md) — browse, inspect elements, take page screenshots, and open devtools; agents' browser use (`trek-browser`, `mock:browser`); passkeys, and saved passwords (Settings › Passwords & Passkeys, `passwords_check.py`).
 - [iOS Simulator](ios-simulator.md) — boot devices, mirror the screen, install apps, tap, type, and capture.
 - [iPhone tool](iphone-tool.md) — the user's real iPhone over USB: its screen (with its real clock, pushed as a stream by Trek Driver), taps over USB through Trek Driver, Bluetooth or iPhone Mirroring, the screen's elements with refs for agents, apps and files; `control phone <state>` for made-up situations.
 - [Side Chat](side-chat.md) — use a second conversation without leaving the main thread.
@@ -31,7 +31,7 @@ Start the isolated app before using a CLI route. Each page below describes the u
 
 - [Onboarding and setup](onboarding.md) — the first-run intro whose Get started opens a thread in one click; the setup checklist (Settings › Get Set Up and its card); installing and signing in to an agent without a terminal; permissions asked in context; the setup steps (appearance, agents, API keys, local models, approvals, phone).
 - [Agents, models, and permissions](agents-models-and-permissions.md) — configure CLI agents, API/local models, effort, hand-holding, and approval policy.
-- [Skills, MCP, and computer use](skills-mcp-and-computer-use.md) — discover skills and configure agent tools; Settings › Connections (Paper, Figma, App Store Connect, MCP servers of your own), Paper's connect sheet, its card in a thread and its selection in the composer; background computer use and its picture-in-picture window.
+- [Skills, MCP, and computer use](skills-mcp-and-computer-use.md) — discover skills and configure agent tools; Settings › Connections (Paper, Figma, App Store Connect, password managers and their secret cards, MCP servers of your own), Paper's connect sheet, its card in a thread and its selection in the composer; background computer use and its picture-in-picture window.
 - [Plugins](plugins.md) — install, turn on and check plugins: looks, slots, replacements, pages and panels, commands, logic.
 - [Appearance, notifications, and snapshots](appearance-notifications-and-snapshots.md) — theme Trek, choose alerts, and attach app screenshots.
 - [Phone companion](phone-companion.md) — pair an iPhone, follow threads, and answer agents remotely.
