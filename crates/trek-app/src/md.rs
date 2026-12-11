@@ -986,8 +986,86 @@ struct LocalImage {
     pixels: (u32, u32),
 }
 
-/// Images in answers that are files on disk: drawn at a sensible size and, clicked, previewed
-/// here. Remote ones, and files Trek can't draw, render as the markdown view does by default.
+/// An image in an answer Trek doesn't draw, and why: shown as a placeholder naming it.
+#[derive(Debug, Clone, PartialEq)]
+struct UnshownImage {
+    /// The link as written.
+    link: String,
+    /// The alt text, as written (empty when there's none).
+    alt: String,
+    why: Unshown,
+}
+
+/// Why an answer's image isn't drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Unshown {
+    /// On the web: an answer doesn't fetch pictures by itself (a note does, `note_images`).
+    Web,
+    /// Not on disk where it says (or on another computer, which isn't looked at).
+    Missing,
+    /// On disk, but not something Trek draws.
+    Unreadable,
+}
+
+/// What an answer does with an image linked as `url`.
+#[derive(Debug, Clone, PartialEq)]
+enum AnswerImage {
+    /// A file on disk that may be drawn (if its size can be read).
+    Local(PathBuf),
+    /// A placeholder, for why.
+    Unshown(Unshown),
+    /// The markdown view's own: a `data:` picture, decoded from the text itself.
+    Inline,
+}
+
+/// What an answer does with an image linked as `url` (`exists` and `showable` ask the disk).
+/// Nothing reaches GPUI's own loader as a web address: Trek gives it no HTTP client on any
+/// platform, so it failed there with "No HttpClient available" (TREK-DESKTOP-9).
+fn answer_image(
+    url: &str,
+    cwd: Option<&Path>,
+    exists: impl Fn(&Path) -> bool,
+    showable: impl Fn(&Path) -> bool,
+) -> AnswerImage {
+    let url = url.trim();
+    if url
+        .get(..5)
+        .is_some_and(|s| s.eq_ignore_ascii_case("data:"))
+    {
+        return AnswerImage::Inline;
+    }
+    if let Some(path) = link_path_by(url, cwd, exists) {
+        return if showable(&path) {
+            AnswerImage::Local(path)
+        } else {
+            AnswerImage::Unshown(Unshown::Unreadable)
+        };
+    }
+    let lower = url.to_ascii_lowercase();
+    if lower.starts_with("https://") || lower.starts_with("http://") {
+        AnswerImage::Unshown(Unshown::Web)
+    } else {
+        AnswerImage::Unshown(Unshown::Missing)
+    }
+}
+
+/// What a placeholder calls an image: the web site it's on, or its file's name.
+fn unshown_label(link: &str, why: Unshown) -> String {
+    let named = match why {
+        Unshown::Web => link
+            .split_once("://")
+            .map(|(_, rest)| rest.split(['/', '?', '#']).next().unwrap_or(rest)),
+        Unshown::Missing | Unshown::Unreadable => link
+            .trim_end_matches(['/', '\\'])
+            .rsplit(['/', '\\'])
+            .next(),
+    };
+    named.filter(|s| !s.is_empty()).unwrap_or(link).to_string()
+}
+
+/// Images in answers: a file on disk is drawn at a sensible size and, clicked, previewed here;
+/// one on the web, missing or that Trek can't draw is a placeholder saying so (a web one opens
+/// in the browser when clicked). A `data:` picture renders as the markdown view does.
 struct LocalImages {
     cwd: Option<PathBuf>,
     /// The column's width, when it may be narrower than `IMAGE_MAX` (a note's preview beside
@@ -1023,19 +1101,43 @@ impl MarkdownPlugin for LocalImages {
         let markdown_ast::Node::Image(image) = node else {
             return None;
         };
-        let path = link_path(&image.url, self.cwd.as_deref())
-            .filter(|p| crate::image_preview::showable(p))?;
-        let pixels = crate::image_preview::pixels(&path)?;
-        Some(MarkdownNode::new("trek-image", LocalImage { path, pixels }).text(image.alt.clone()))
+        let unshown = |why| {
+            let data = UnshownImage {
+                link: image.url.to_string(),
+                alt: image.alt.to_string(),
+                why,
+            };
+            // The plugin's own name: the view hands a node to the renderer named as it is.
+            Some(MarkdownNode::new("trek-image", data).text(image.alt.clone()))
+        };
+        match answer_image(
+            &image.url,
+            self.cwd.as_deref(),
+            Path::exists,
+            crate::image_preview::showable,
+        ) {
+            AnswerImage::Inline => None,
+            AnswerImage::Unshown(why) => unshown(why),
+            AnswerImage::Local(path) => match crate::image_preview::pixels(&path) {
+                Some(pixels) => Some(
+                    MarkdownNode::new("trek-image", LocalImage { path, pixels })
+                        .text(image.alt.clone()),
+                ),
+                None => unshown(Unshown::Unreadable),
+            },
+        }
     }
 
     fn render_inline(
         &self,
         node: &MarkdownNode,
-        _: &InlineRenderContext,
+        context: &InlineRenderContext,
         _: &mut Window,
         cx: &mut App,
     ) -> Option<InlineElement> {
+        if let Some(data) = node.data::<UnshownImage>() {
+            return Some(unshown_image(data, context, cx));
+        }
         let data = node.data::<LocalImage>()?;
         let theme = cx.theme();
         let path = data.path.clone();
@@ -1062,6 +1164,57 @@ impl MarkdownPlugin for LocalImages {
     }
 }
 
+/// A placeholder where an answer's image would be, saying why it isn't: its alt text and the
+/// site or file it names, the link in full as its tip.
+fn unshown_image(data: &UnshownImage, context: &InlineRenderContext, cx: &App) -> InlineElement {
+    let theme = cx.theme();
+    let headline = match data.why {
+        Unshown::Web => "Web image not loaded",
+        Unshown::Missing => "Image not found",
+        Unshown::Unreadable => "Can't show this image here",
+    };
+    let label = unshown_label(&data.link, data.why);
+    let name = match data.alt.trim() {
+        "" => label,
+        alt => format!("{alt} · {label}"),
+    };
+    let link = data.link.clone();
+    // scale: ok, in proportion to the answer's text
+    let size = context.font_size() * 0.88;
+    let el = h_flex()
+        .id(SharedString::from(format!("md-image-unshown-{link}")))
+        .test_support()
+        .my(px(4.))
+        .max_w(px(IMAGE_MAX.0))
+        .px(px(10.))
+        .py(px(6.))
+        .gap(px(8.))
+        .rounded(px(radius::BUTTON))
+        .border_1()
+        .border_dashed()
+        .border_color(theme.foreground.opacity(0.2))
+        .text_size(size)
+        .text_color(theme.muted_foreground)
+        .child(
+            Icon::new(crate::assets::Lucide::ImageOff)
+                .small()
+                .flex_none(),
+        )
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .child(format!("{headline} · {name}")),
+        )
+        .tip(link.clone())
+        .when(data.why == Unshown::Web, move |el| {
+            el.cursor_pointer()
+                .hover(|s| s.border_color(theme.foreground.opacity(0.35)))
+                .on_click(move |_, _, cx| cx.open_url(&link))
+        });
+    InlineElement::new(el)
+}
+
 use gpui_kit::prelude::FluentBuilder as _;
 
 #[cfg(test)]
@@ -1075,6 +1228,59 @@ mod tests {
     };
     use gpui_kit::{Hsla, px, rgb};
     use std::path::{Path, PathBuf};
+
+    /// TREK-DESKTOP-9: an answer's image that isn't a drawable file went to GPUI's own loader as
+    /// a web address, and Trek gives GPUI no HTTP client ("No HttpClient available", logged as
+    /// an error from a Windows path). Every such image is now a placeholder of Trek's own.
+    #[test]
+    fn answer_images_never_reach_gpuis_loader() {
+        use super::{AnswerImage, Unshown, answer_image, unshown_label};
+        let cwd = Path::new("/work/proj");
+        let on_disk = |p: &Path| {
+            p == Path::new("/work/proj/out/shot.png") || p == Path::new("/work/proj/notes.txt")
+        };
+        let any = |_: &Path| true;
+        let image = |p: &Path| p.extension().is_some_and(|e| e == "png");
+        let classify = |url: &str| answer_image(url, Some(cwd), on_disk, image);
+        assert_eq!(
+            classify("out/shot.png"),
+            AnswerImage::Local(PathBuf::from("/work/proj/out/shot.png"))
+        );
+        assert_eq!(
+            classify("notes.txt"),
+            AnswerImage::Unshown(Unshown::Unreadable)
+        );
+        for web in ["https://example.com/a.png", "HTTP://example.com/a.png?x=1"] {
+            assert_eq!(classify(web), AnswerImage::Unshown(Unshown::Web), "{web}");
+        }
+        // A file that isn't there, as the Sentry event's Windows path was, and other schemes.
+        for missing in [
+            r"C:\Users\me\Pictures\shot.png",
+            "out/gone.png",
+            "/elsewhere/shot.png",
+            "ftp://example.com/a.png",
+            r"\\server\share\a.png",
+        ] {
+            assert_eq!(
+                classify(missing),
+                AnswerImage::Unshown(Unshown::Missing),
+                "{missing}"
+            );
+        }
+        assert_eq!(
+            answer_image("data:image/png;base64,AAAA", Some(cwd), any, any),
+            AnswerImage::Inline
+        );
+        assert_eq!(
+            unshown_label("https://example.com/img/a.png?s=2", Unshown::Web),
+            "example.com"
+        );
+        assert_eq!(
+            unshown_label(r"C:\Users\me\shot.png", Unshown::Missing),
+            "shot.png"
+        );
+        assert_eq!(unshown_label("out/gone.png", Unshown::Missing), "gone.png");
+    }
 
     #[test]
     fn spacing_and_sizes_scale_with_the_text() {

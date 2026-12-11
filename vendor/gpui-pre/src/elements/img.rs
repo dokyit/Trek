@@ -35,7 +35,26 @@ pub const LOADING_DELAY: Duration = Duration::from_millis(200);
 ///
 /// Note: that this is only for Resources, like URLs or file paths.
 /// Custom loaders, or external images will not use this asset loader
-pub type ImgResourceLoader = AssetLogger<ImageAssetLoader>;
+///
+/// It logs a failed load, except an image that is only unavailable (a web address while the app
+/// has no HTTP client, a scheme nothing loads): that is drawn as the element's fallback, quietly.
+pub enum ImgResourceLoader {}
+
+impl Asset for ImgResourceLoader {
+    type Source = Resource;
+    type Output = Result<Arc<RenderImage>, ImageCacheError>;
+
+    fn load(
+        source: Self::Source,
+        cx: &mut App,
+    ) -> impl Future<Output = Self::Output> + Send + 'static {
+        use futures::TryFutureExt as _;
+        ImageAssetLoader::load(source, cx).inspect_err(|e| match e {
+            ImageCacheError::Unavailable { .. } => log::debug!("Image unavailable: {e}"),
+            e => log::error!("Failed to load asset: {e:?}"),
+        })
+    }
+}
 
 /// A source of image content.
 #[derive(Clone)]
@@ -51,7 +70,39 @@ pub enum ImageSource {
 }
 
 fn is_uri(uri: &str) -> bool {
-    url::Url::from_str(uri).is_ok()
+    !is_drive_path(uri) && url::Url::from_str(uri).is_ok()
+}
+
+/// A Windows path that starts with its drive (`C:\x.png`, `c:/x.png`): `C:` would otherwise
+/// read as a URL's scheme, and the file would be fetched as a web address.
+fn is_drive_path(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/')
+}
+
+/// Where an image at `uri` comes from, by its scheme.
+#[derive(Debug, PartialEq)]
+enum UriSource {
+    /// On the web: fetched with the app's HTTP client.
+    Web,
+    /// A file (`file:` or a Windows drive path), read from disk.
+    File(PathBuf),
+    /// Nothing that loads: an unknown scheme, or a `file:` URL that names no path or names one
+    /// on another computer (`file://server/share/x.png`), which reading would connect to.
+    Nowhere,
+}
+
+fn uri_source(uri: &str) -> UriSource {
+    if is_drive_path(uri) {
+        return UriSource::File(PathBuf::from(uri));
+    }
+    match url::Url::from_str(uri) {
+        Ok(url) if matches!(url.scheme(), "http" | "https") => UriSource::Web,
+        Ok(url) if url.scheme() == "file" && url.host().is_none() => url
+            .to_file_path()
+            .map_or(UriSource::Nowhere, UriSource::File),
+        _ => UriSource::Nowhere,
+    }
 }
 
 impl From<SharedUri> for ImageSource {
@@ -62,7 +113,9 @@ impl From<SharedUri> for ImageSource {
 
 impl<'a> From<&'a str> for ImageSource {
     fn from(s: &'a str) -> Self {
-        if is_uri(s) {
+        if is_drive_path(s) {
+            Self::Resource(Resource::Path(Path::new(s).into()))
+        } else if is_uri(s) {
             Self::Resource(Resource::Uri(s.to_string().into()))
         } else {
             Self::Resource(Resource::Embedded(s.to_string().into()))
@@ -72,7 +125,9 @@ impl<'a> From<&'a str> for ImageSource {
 
 impl From<String> for ImageSource {
     fn from(s: String) -> Self {
-        if is_uri(&s) {
+        if is_drive_path(&s) {
+            Self::Resource(Resource::Path(PathBuf::from(s).into()))
+        } else if is_uri(&s) {
             Self::Resource(Resource::Uri(s.into()))
         } else {
             Self::Resource(Resource::Embedded(s.into()))
@@ -625,6 +680,7 @@ impl Asset for ImageAssetLoader {
         cx: &mut App,
     ) -> impl Future<Output = Self::Output> + Send + 'static {
         let client = cx.http_client();
+        let has_client = cx.has_http_client();
         // TODO: Can we make SVGs always rescale?
         // let scale_factor = cx.scale_factor();
         let svg_renderer = cx.svg_renderer();
@@ -632,28 +688,43 @@ impl Asset for ImageAssetLoader {
         async move {
             let bytes = match source.clone() {
                 Resource::Path(uri) => fs::read(uri.as_ref())?,
-                Resource::Uri(uri) => {
-                    use anyhow::Context as _;
-                    use futures::AsyncReadExt as _;
-
-                    let mut response = client
-                        .get(uri.as_ref(), ().into(), true)
-                        .await
-                        .with_context(|| format!("loading image asset from {uri:?}"))?;
-                    let mut body = Vec::new();
-                    response.body_mut().read_to_end(&mut body).await?;
-                    if !response.status().is_success() {
-                        let mut body = String::from_utf8_lossy(&body).into_owned();
-                        let first_line = body.lines().next().unwrap_or("").trim_end();
-                        body.truncate(first_line.len());
-                        return Err(ImageCacheError::BadStatus {
+                Resource::Uri(uri) => match uri_source(uri.as_ref()) {
+                    UriSource::File(path) => fs::read(path)?,
+                    UriSource::Nowhere => {
+                        return Err(ImageCacheError::Unavailable {
                             uri,
-                            status: response.status(),
-                            body,
+                            reason: "nothing loads an image from it",
                         });
                     }
-                    body
-                }
+                    UriSource::Web if !has_client => {
+                        return Err(ImageCacheError::Unavailable {
+                            uri,
+                            reason: "the app has no HTTP client",
+                        });
+                    }
+                    UriSource::Web => {
+                        use anyhow::Context as _;
+                        use futures::AsyncReadExt as _;
+
+                        let mut response = client
+                            .get(uri.as_ref(), ().into(), true)
+                            .await
+                            .with_context(|| format!("loading image asset from {uri:?}"))?;
+                        let mut body = Vec::new();
+                        response.body_mut().read_to_end(&mut body).await?;
+                        if !response.status().is_success() {
+                            let mut body = String::from_utf8_lossy(&body).into_owned();
+                            let first_line = body.lines().next().unwrap_or("").trim_end();
+                            body.truncate(first_line.len());
+                            return Err(ImageCacheError::BadStatus {
+                                uri,
+                                status: response.status(),
+                                body,
+                            });
+                        }
+                        body
+                    }
+                },
                 Resource::Embedded(path) => {
                     let data = asset_source.load(&path).ok().flatten();
                     if let Some(data) = data {
@@ -763,6 +834,15 @@ pub enum ImageCacheError {
         status: http_client::StatusCode,
         /// The HTTP response body.
         body: String,
+    },
+    /// The image can't be loaded here: a web address while the app has no HTTP client, or a
+    /// scheme nothing loads. Drawn as the element's fallback, and not logged as an error.
+    #[error("{uri} is unavailable: {reason}")]
+    Unavailable {
+        /// The image's address.
+        uri: SharedUri,
+        /// Why it can't be loaded.
+        reason: &'static str,
     },
     /// An error that occurred while processing an asset.
     #[error("asset error: {0}")]
@@ -979,5 +1059,84 @@ mod tests {
                 .id(TEST_IMG_ID)
                 .into_any_element()
         });
+    }
+
+    fn load_now(
+        cx: &mut TestAppContext,
+        resource: &Resource,
+    ) -> Result<Arc<RenderImage>, ImageCacheError> {
+        let _ = cx.update(|cx| cx.fetch_asset::<ImgResourceLoader>(resource));
+        cx.run_until_parked();
+        cx.update(|cx| cx.fetch_asset::<ImgResourceLoader>(resource))
+            .expect("the load finished")
+    }
+
+    /// A real platform's app has no HTTP client (Trek sets none: TREK-DESKTOP-9). An image at a
+    /// web address is then unavailable, drawn as the fallback, not an error that says
+    /// "No HttpClient available".
+    #[gpui::test]
+    fn a_web_image_without_an_http_client_is_unavailable(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            assert!(cx.has_http_client(), "test apps have a fake client");
+            cx.remove_http_client();
+            assert!(!cx.has_http_client());
+        });
+        let web = Resource::Uri("https://example.com/logo.png".into());
+        match load_now(cx, &web) {
+            Err(ImageCacheError::Unavailable { uri, reason }) => {
+                assert_eq!(uri.as_ref(), "https://example.com/logo.png");
+                assert_eq!(reason, "the app has no HTTP client");
+            }
+            other => panic!("expected unavailable, got {:?}", other.map(|_| ())),
+        }
+        // A scheme nothing loads is unavailable too, with or without a client.
+        let odd = Resource::Uri("trek://thread/1".into());
+        assert!(matches!(
+            load_now(cx, &odd),
+            Err(ImageCacheError::Unavailable { .. })
+        ));
+        // Setting a client makes the app fetch again.
+        cx.update(|cx| {
+            cx.set_http_client(http_client::FakeHttpClient::with_404_response());
+            assert!(cx.has_http_client());
+        });
+    }
+
+    /// A Windows path is a file, not a web address with the scheme `C:`.
+    #[test]
+    fn a_drive_path_is_a_file_not_a_uri() {
+        for path in [r"C:\Users\me\shot.png", "d:/pictures/a.png"] {
+            match ImageSource::from(path) {
+                ImageSource::Resource(Resource::Uri(uri)) => panic!("{path} read as URI {uri:?}"),
+                ImageSource::Resource(Resource::Path(p)) => assert_eq!(&*p, Path::new(path)),
+                _ => panic!("{path}: not a path"),
+            }
+            assert_eq!(uri_source(path), UriSource::File(PathBuf::from(path)));
+        }
+        assert!(matches!(
+            ImageSource::from("https://example.com/a.png"),
+            ImageSource::Resource(Resource::Uri(_))
+        ));
+        assert_eq!(uri_source("https://example.com/a.png"), UriSource::Web);
+        assert_eq!(uri_source("HTTP://example.com/a.png"), UriSource::Web);
+        assert_eq!(uri_source("mailto:me@example.com"), UriSource::Nowhere);
+        assert_eq!(uri_source("file://server/share/a.png"), UriSource::Nowhere);
+        assert_eq!(uri_source("not a uri"), UriSource::Nowhere);
+    }
+
+    /// A `file:` address reads the file from disk, with no HTTP client involved.
+    #[gpui::test]
+    fn a_file_uri_loads_from_disk(cx: &mut TestAppContext) {
+        let dir = std::env::temp_dir().join(format!("gpui-img-file-uri-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("dot.png");
+        image::RgbaImage::from_pixel(2, 3, Rgba([255, 0, 0, 255]))
+            .save(&file)
+            .unwrap();
+        cx.update(|cx| cx.remove_http_client());
+        let url = url::Url::from_file_path(&file).unwrap().to_string();
+        let image = load_now(cx, &Resource::Uri(url.into())).expect("loads from disk");
+        assert_eq!(image.size(0).width.0, 2);
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

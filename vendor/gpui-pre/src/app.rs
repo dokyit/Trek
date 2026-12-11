@@ -181,6 +181,14 @@ impl Application {
             Arc::new(()),
             Arc::new(NullHttpClient),
         ))
+        .without_http_client()
+    }
+
+    /// Marks the app as having no HTTP client (the default for a real platform until
+    /// `with_http_client`): images at web addresses are then unavailable, not errors.
+    fn without_http_client(self) -> Self {
+        self.0.borrow_mut().has_http_client = false;
+        self
     }
 
     /// Builds an app with accessibility (AccessKit) integration forcibly
@@ -218,6 +226,7 @@ impl Application {
     pub fn with_http_client(self, http_client: Arc<dyn HttpClient>) -> Self {
         let mut context_lock = self.0.borrow_mut();
         context_lock.http_client = http_client;
+        context_lock.has_http_client = true;
         drop(context_lock);
         self
     }
@@ -800,6 +809,9 @@ pub struct App {
     asset_source: Arc<dyn AssetSource>,
     pub(crate) svg_renderer: SvgRenderer,
     http_client: Arc<dyn HttpClient>,
+    /// Whether `http_client` can fetch anything: false while it is the `NullHttpClient` a real
+    /// platform starts with.
+    has_http_client: bool,
 
     // below is plain data, the drop order is insignificant here
     pub(crate) pending_notifications: FxHashSet<EntityId>,
@@ -896,6 +908,7 @@ impl App {
                 loading_assets: Default::default(),
                 asset_source,
                 http_client,
+                has_http_client: true,
                 globals_by_type: Default::default(),
                 entities,
                 new_entity_observers: SubscriberSet::new(),
@@ -1771,6 +1784,20 @@ impl App {
     /// Sets the HTTP client for the application.
     pub fn set_http_client(&mut self, new_client: Arc<dyn HttpClient>) {
         self.http_client = new_client;
+        self.has_http_client = true;
+    }
+
+    /// Whether the app has an HTTP client that can fetch anything. A real platform's app has
+    /// none until one is set, and an image at a web address is then unavailable (drawn as its
+    /// fallback), not an error.
+    pub fn has_http_client(&self) -> bool {
+        self.has_http_client
+    }
+
+    /// Takes the HTTP client away, as a real platform's app starts without one.
+    pub fn remove_http_client(&mut self) {
+        self.http_client = Arc::new(NullHttpClient);
+        self.has_http_client = false;
     }
 
     /// Configures when the application should automatically quit.
