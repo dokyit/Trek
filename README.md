@@ -362,4 +362,6 @@ Found a security issue? Please report it privately: [SECURITY.md](SECURITY.md).
 
 [Apache-2.0](LICENSE). Third-party notices are in [NOTICE](NOTICE).
 
+The license covers the code, not the Trek name or logo. A fork must use its own name and logo, though it may say it's based on Trek. See [TRADEMARKS.md](TRADEMARKS.md).
+
 <sub>Trek isn't affiliated with or endorsed by Anthropic, OpenAI, Google, Microsoft or any other maker of the agents it runs. Their names and logos belong to their owners and are shown only to say which agent a thread uses. To have a mark changed or removed, open an issue.</sub>
