@@ -63,8 +63,12 @@ impl LinkProbe {
             }
             session = link::session();
         }
-        let (events, _) = trek_core::secrets::audit::read(trek_core::secrets::audit::MAX_READ);
-        let spent = limits::spent(&events, &currency, chrono::Utc::now().timestamp_millis());
+        // Trek's own record, as purchases are counted; the audit log's lines if it can't be read.
+        let spent = limits::spent_now(&currency).unwrap_or_else(|_| {
+            let now = chrono::Utc::now().timestamp_millis();
+            let (events, _) = trek_core::secrets::audit::since(now - 30 * 86_400_000);
+            limits::spent(&events, &currency, now)
+        });
         LinkProbe {
             installed,
             session,
