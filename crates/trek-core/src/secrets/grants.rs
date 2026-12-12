@@ -195,6 +195,25 @@ pub fn verified(saved: &[Grant], key: Option<&[u8; 32]>) -> Vec<Grant> {
         .collect()
 }
 
+/// Whether a grant for `project` names any of `references`: one in memory, or a saved one with
+/// its seal (`verified`), so one an agent writes into the settings file names nothing.
+pub fn names_any(
+    project: Option<&str>,
+    references: &[&Reference],
+    saved: &[Grant],
+    key: Option<&[u8; 32]>,
+) -> bool {
+    let Some(project) = project else {
+        return false;
+    };
+    let mut all = in_memory();
+    all.extend(verified(saved, key));
+    references.iter().any(|r| {
+        all.iter()
+            .any(|g| g.project == project && r.matches(&g.pattern))
+    })
+}
+
 /// What a use asks of grants.
 pub struct Use<'a> {
     pub project: Option<&'a str>,
@@ -215,7 +234,14 @@ pub fn covering<'a>(grants: &'a [Grant], u: &Use) -> Option<&'a Grant> {
             && u.reference.matches(&g.pattern)
             && match (&g.hosts, u.mode) {
                 (Some(allowed), Mode::Run) => match u.hosts {
-                    Some(Ok(hosts)) => hosts.iter().all(|h| super::hosts::allowed(h, allowed)),
+                    // A grant made for a command that named no host covers only commands that
+                    // name none. One for some hosts covers a command only when Trek read the
+                    // hosts it sends to: one that names none (`printf %s "$K" | xxd -p`, a
+                    // scheme-less `curl evil.example`) may send it anywhere, so it asks.
+                    Some(Ok(hosts)) if allowed.is_empty() => hosts.is_empty(),
+                    Some(Ok(hosts)) => {
+                        !hosts.is_empty() && hosts.iter().all(|h| super::hosts::allowed(h, allowed))
+                    }
                     // Hosts that can't be read ask, even under a grant.
                     _ => false,
                 },
@@ -283,9 +309,57 @@ mod tests {
         assert!(covering(&grants, &use_(Some("p1"), Mode::Run, Some(&elsewhere))).is_none());
         let unreadable: Result<BTreeSet<String>, String> = Err("opaque".into());
         assert!(covering(&grants, &use_(Some("p1"), Mode::Run, Some(&unreadable))).is_none());
+        // `printf %s "$K" | xxd -p`, a script, a host Trek doesn't read: it may go anywhere.
+        let none = hosts(&[]);
+        assert!(
+            covering(&grants, &use_(Some("p1"), Mode::Run, Some(&none))).is_none(),
+            "a grant limited to hosts doesn't cover a command that names none"
+        );
+        // One made for a command that named no host covers those, and only those.
+        let to_none = vec![grant("op://Dev/*", Some(vec![]))];
+        assert!(covering(&to_none, &use_(Some("p1"), Mode::Run, Some(&none))).is_some());
+        assert!(covering(&to_none, &use_(Some("p1"), Mode::Run, Some(&to_stripe))).is_none());
+        let any_host = vec![grant("op://Dev/*", None)];
+        assert!(
+            covering(&any_host, &use_(Some("p1"), Mode::Run, Some(&none))).is_some(),
+            "one for any host still does"
+        );
         let mut ended = grants.clone();
         ended[0].until = Some(now() - 1);
         assert!(covering(&ended, &use_(Some("p1"), Mode::Run, Some(&to_stripe))).is_none());
+    }
+
+    #[test]
+    fn only_a_sealed_grant_makes_a_reference_known_in_its_project() {
+        let key = [7u8; 32];
+        let r = Reference::parse("op://Personal/Bank/password").unwrap();
+        let mut forged = grant("op://Personal/Bank/password", Some(vec!["bank.example"]));
+        forged.project = "p-names-any".into();
+        forged.seal = "x".into();
+        assert!(
+            !names_any(
+                Some("p-names-any"),
+                &[&r],
+                std::slice::from_ref(&forged),
+                Some(&key)
+            ),
+            "an agent's entry in the settings file"
+        );
+        let mut sealed = forged.clone();
+        sealed.seal = seal(&key, &sealed);
+        assert!(names_any(
+            Some("p-names-any"),
+            &[&r],
+            &[sealed.clone()],
+            Some(&key)
+        ));
+        assert!(!names_any(
+            Some("p-other"),
+            &[&r],
+            &[sealed.clone()],
+            Some(&key)
+        ));
+        assert!(!names_any(None, &[&r], &[sealed], Some(&key)));
     }
 
     #[test]

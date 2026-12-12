@@ -53,19 +53,40 @@ impl Mode {
     }
 }
 
-/// The forms a command is likely to print `value` in: as it is, base64 (standard and URL-safe,
-/// with and without padding), percent-encoded, JSON-escaped and shell-quoted. Each one Trek
-/// takes out of what it shows or keeps.
+/// The shortest value whose pieces of base64 and hex Trek also looks for: a shorter one's would
+/// take ordinary text out.
+const MIN_PIECES: usize = 8;
+
+/// The forms a command is likely to print `value` in: as it is; base64 (standard and URL-safe,
+/// with and without padding), alone and inside a larger blob (HTTP Basic auth's `user:token`);
+/// hex, lower and upper case (`xxd -p`); percent-encoded, JSON-escaped and shell-quoted. Each one
+/// Trek takes out of what it shows or keeps.
 pub fn encodings(value: &str) -> Vec<String> {
+    use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD, URL_SAFE, URL_SAFE_NO_PAD};
     let mut out = vec![value.to_string()];
     let b = value.as_bytes();
     let engines = [
-        base64::engine::general_purpose::STANDARD.encode(b),
-        base64::engine::general_purpose::STANDARD_NO_PAD.encode(b),
-        base64::engine::general_purpose::URL_SAFE.encode(b),
-        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b),
+        STANDARD.encode(b),
+        STANDARD_NO_PAD.encode(b),
+        URL_SAFE.encode(b),
+        URL_SAFE_NO_PAD.encode(b),
     ];
     out.extend(engines);
+    if b.len() >= MIN_PIECES {
+        // Inside a blob the value starts 0, 1 or 2 bytes into a group of three, and each start
+        // encodes it differently. For each, the characters made of its bytes alone: not the first
+        // ones (part filler) nor a last one that the bytes after it share.
+        for filler in 0..3 {
+            let mut bytes = vec![0u8; filler];
+            bytes.extend_from_slice(b);
+            let (start, end) = ((filler * 8).div_ceil(6), bytes.len() * 8 / 6);
+            for engine in [STANDARD_NO_PAD, URL_SAFE_NO_PAD] {
+                out.push(engine.encode(&bytes)[start..end].to_string());
+            }
+        }
+        out.push(hex::encode(b));
+        out.push(hex::encode_upper(b));
+    }
     out.push(percent_encode(value));
     if let Ok(json) = serde_json::to_string(value) {
         out.push(json.trim_matches('"').to_string());
@@ -139,5 +160,42 @@ mod tests {
         let text = format!("raw {value} and b64 {b64}");
         let clean = crate::session_secrets::scrub(&text, &known);
         assert!(!clean.contains(value) && !clean.contains(&b64), "{clean}");
+    }
+
+    #[test]
+    fn a_value_inside_a_larger_blob_comes_out_too() {
+        use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+        let value = "Zq9-unit-test-value-7xY";
+        let known: Vec<(String, String)> = encodings(value)
+            .into_iter()
+            .map(|f| ("UNIT_VALUE".to_string(), f))
+            .collect();
+        // HTTP Basic auth (`curl -v -u bob:$K`, `-u $K:`), at each alignment.
+        for (before, after) in [
+            ("bob:", ""),
+            ("api:", ""),
+            ("a:", ""),
+            ("alice:", ""),
+            ("", ":"),
+            ("x", "\n"),
+        ] {
+            let blob = format!("{before}{value}{after}");
+            for encoded in [STANDARD.encode(&blob), URL_SAFE_NO_PAD.encode(&blob)] {
+                let text = format!("> Authorization: Basic {encoded}\r\n");
+                let clean = crate::session_secrets::scrub(&text, &known);
+                assert!(!clean.contains(&encoded), "{before:?}+{after:?}: {clean}");
+            }
+        }
+        // `xxd -p`, `od`, `hexdump`.
+        for hex in [hex::encode(value), hex::encode_upper(value)] {
+            let clean = crate::session_secrets::scrub(&hex, &known);
+            assert!(!clean.contains(&hex), "{clean}");
+        }
+        // A short value keeps to its own forms: its pieces would take ordinary text out.
+        assert!(
+            encodings("abc12").iter().all(|f| f.len() >= 5),
+            "{:?}",
+            encodings("abc12")
+        );
     }
 }

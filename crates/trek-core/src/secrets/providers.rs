@@ -5,6 +5,11 @@
 //! store under `provider-token:` and nowhere else; Bitwarden's session key, which unlocks the
 //! whole vault, lives in Trek's memory alone and goes when Trek quits or the user locks it.
 //!
+//! The CLIs take those as environment variables, which another program of the user's can read
+//! for as long as the CLI runs (`ps -E`; on Linux `/proc/<pid>/environ`). Trek's own rule
+//! refuses an agent's command that does (`permission_rules::own_secrets`); a script the agent
+//! writes and runs is out of its reach. The master password goes to `bw` in a file instead.
+//!
 //! Spike (2026-12-10, `op` 2.43.0 with no controlling terminal): `op` doesn't need a tty. With
 //! no 1Password app it fails at once (`[ERROR] <date> <time> connecting to desktop app: …`,
 //! exit 1), and with a service-account token it never talks to the app. What the app's
@@ -471,26 +476,55 @@ pub fn bitwarden_unlock(master_password: Zeroizing<String>) -> Result<(), String
     if master_password.is_empty() {
         return Err("Type your master password.".into());
     }
+    let key = bw_unlock(&bw, &master_password, &crate::paths::data_dir())?;
+    crate::session_secrets::remember("BW_SESSION", &key);
+    *BW_SESSION.lock().unwrap_or_else(|e| e.into_inner()) = Some(key);
+    Ok(())
+}
+
+/// `bw unlock` with `password`: the session key it hands over. `bw` reads the password from a
+/// file of the user's alone, in a new folder under `data`'s session secrets (which a launch
+/// sweeps), gone as soon as `bw` is done: not from its environment, which another program of the
+/// user's can read while `bw` runs (`ps -E`), nor its standard input, which it doesn't read
+/// without a terminal.
+fn bw_unlock(
+    bw: &std::path::Path,
+    password: &str,
+    data: &std::path::Path,
+) -> Result<Zeroizing<String>, String> {
+    struct Gone(PathBuf);
+    impl Drop for Gone {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let root = data.join("session-secrets");
+    let dir = Gone(root.join(format!("bitwarden-{}", uuid::Uuid::new_v4().simple())));
+    let file = dir.0.join("password");
+    trek_private::create_dir(&root)
+        .and_then(|()| trek_private::create_dir(&dir.0))
+        .and_then(|()| trek_private::write(&file, password.as_bytes()))
+        .map_err(|e| format!("Trek couldn't hand Bitwarden the password ({}).", e.kind()))?;
+    let path = file.to_string_lossy();
     let key = cli(
-        &bw,
+        bw,
         &[
             "unlock",
-            "--passwordenv",
-            "TREK_BW_PASSWORD",
+            "--passwordfile",
+            &path,
             "--raw",
             "--nointeraction",
         ],
-        &[("TREK_BW_PASSWORD", master_password.as_str())],
+        &[],
         STATUS_TIMEOUT,
     )
     .map_err(|e| format!("Bitwarden didn't unlock: {e}"))?;
+    drop(dir);
     let key = Zeroizing::new(key.trim().to_string());
     if key.is_empty() {
         return Err("Bitwarden didn't hand over a session.".into());
     }
-    crate::session_secrets::remember("BW_SESSION", &key);
-    *BW_SESSION.lock().unwrap_or_else(|e| e.into_inner()) = Some(key);
-    Ok(())
+    Ok(key)
 }
 
 /// Forget Bitwarden's session key: Trek can't read the vault again until it's unlocked.
@@ -700,6 +734,51 @@ mod tests {
             Some("Invalid master password.")
         );
         assert_eq!(said("", "").as_deref(), None);
+    }
+
+    /// `bw unlock` reads the master password from a private file, gone once it's read: never from
+    /// its environment, which another program of the user's can read (`ps -E`).
+    #[cfg(unix)]
+    #[test]
+    fn the_master_password_goes_to_bw_in_a_file_that_goes_after() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = std::env::temp_dir().join(format!("trek-bw-unlock-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let password = format!("unit-{}", uuid::Uuid::new_v4().simple());
+        let seen = dir.join("seen");
+        let bw = dir.join("bw");
+        std::fs::write(
+            &bw,
+            format!(
+                r#"#!/bin/sh
+[ -n "$TREK_BW_PASSWORD" ] && {{ echo "password in the environment" >&2; exit 2; }}
+file=""
+while [ $# -gt 0 ]; do case "$1" in --passwordfile) file="$2"; shift;; esac; shift; done
+[ -n "$file" ] || {{ echo "no password file" >&2; exit 3; }}
+ls -ld "$file" | cut -c1-10 > '{seen}'
+ls -ld "$(dirname "$file")" | cut -c1-10 >> '{seen}'
+echo "$file" >> '{seen}'
+[ "$(head -n 1 "$file")" = '{password}' ] || {{ echo "wrong password" >&2; exit 4; }}
+echo unit-session-key
+"#,
+                seen = seen.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&bw, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let data = dir.join("data");
+        let key = bw_unlock(&bw, &password, &data).unwrap();
+        assert_eq!(key.as_str(), "unit-session-key");
+        let seen = std::fs::read_to_string(&seen).unwrap();
+        let lines: Vec<&str> = seen.lines().collect();
+        assert_eq!(lines[0], "-rw-------", "{seen}");
+        assert_eq!(lines[1], "drwx------", "{seen}");
+        assert!(
+            !std::path::Path::new(lines[2]).exists()
+                && !std::path::Path::new(lines[2]).parent().unwrap().exists(),
+            "the file and its folder go: {seen}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

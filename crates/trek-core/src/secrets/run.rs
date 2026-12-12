@@ -101,9 +101,23 @@ fn shell(command: &str) -> std::process::Command {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt as _;
-        let mut c = crate::procs::command("cmd.exe");
-        c.raw_arg(format!("/D /S /C \"{command}\""));
+        // By its path, and told not to look in the folder first: a `curl.bat` the agent left
+        // there isn't the `curl` the card and the grant were about.
+        let mut c = crate::procs::command(crate::elevated::cmd_exe());
+        c.raw_arg(format!("/D /S /C \"{command}\""))
+            .env("NoDefaultCurrentDirectoryInExePath", "1");
         c
+    }
+}
+
+/// `command` as the user's permission rules read it: in the grammar of the shell `shell` runs it
+/// in (cmd.exe's on Windows, where `'` quotes nothing and `^` escapes).
+pub fn rules_call(command: &str) -> crate::permission_rules::Call {
+    use crate::permission_rules::Call;
+    if cfg!(windows) {
+        Call::command_in_cmd("run_with_secrets", command)
+    } else {
+        Call::command("run_with_secrets", command)
     }
 }
 
@@ -246,6 +260,23 @@ mod tests {
     }
 
     #[test]
+    fn the_value_in_a_basic_auth_header_or_hex_doesnt_come_back() {
+        let value = "unit-run-value-Q7xZ-basic";
+        let out = run(
+            "printf 'Authorization: Basic %s\\n' \"$(printf 'bob:%s' \"$UNIT_RUN\" | base64)\"; printf %s \"$UNIT_RUN\" | xxd -p",
+            &env("UNIT_RUN", value),
+            &std::env::temp_dir(),
+            Duration::from_secs(20),
+        )
+        .unwrap();
+        use base64::Engine as _;
+        let basic = base64::engine::general_purpose::STANDARD.encode(format!("bob:{value}"));
+        assert!(!out.report().contains(&basic), "{out:?}");
+        assert!(!out.report().contains(&hex::encode(value)), "{out:?}");
+        assert!(out.stdout.contains("Authorization: Basic "), "{out:?}");
+    }
+
+    #[test]
     fn a_command_ends_at_its_limit_with_everything_it_started() {
         let marker = std::env::temp_dir().join(format!("trek-run-{}", uuid::Uuid::new_v4()));
         let started = Instant::now();
@@ -273,6 +304,43 @@ mod tests {
         let kept = keep_ends(&long);
         assert!(kept.starts_with("aaa") && kept.ends_with("zzz") && !kept.contains("MIDDLE"));
         assert!(kept.contains("bytes left out"));
+    }
+}
+
+#[cfg(test)]
+mod rules_tests {
+    use crate::permission_rules::{Call, PermissionRule, RuleAction, RuleKind, decide};
+
+    #[test]
+    fn the_users_rules_read_the_line_as_its_shell_does() {
+        let deny_del = [PermissionRule::new(
+            RuleKind::Command,
+            "del",
+            RuleAction::Deny,
+        )];
+        let line = "echo 'x & del /s /q notes & echo '";
+        assert_eq!(super::rules_call(line).in_cmd, cfg!(windows));
+        // cmd.exe quotes nothing with `'`: `del` runs, and the rule sees it.
+        let in_cmd = decide(
+            &deny_del,
+            &Call::command_in_cmd("run_with_secrets", line),
+            None,
+        );
+        assert_eq!(in_cmd.map(|v| v.action), Some(RuleAction::Deny));
+        assert_eq!(
+            decide(
+                &deny_del,
+                &Call::command_in_cmd("run_with_secrets", "d^el /q notes"),
+                None
+            )
+            .map(|v| v.action),
+            Some(RuleAction::Deny)
+        );
+        // sh reads it as one `echo`.
+        assert_eq!(
+            decide(&deny_del, &Call::command("run_with_secrets", line), None),
+            None
+        );
     }
 }
 
