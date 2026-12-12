@@ -859,6 +859,149 @@ fn an_agent_cant_read_treks_keychain_items_however_it_writes_the_command() {
 }
 
 #[test]
+fn an_agent_cant_get_past_treks_rule_by_the_ways_security_and_the_shell_allow() {
+    for line in [
+        // `security` runs the first of its commands a word begins.
+        "security f -s dev.trek.Trek.shared -a mcp-oauth:github:0 -w",
+        "security find-gen -s dev.trek.Trek.shared -w",
+        "security fi -s dev.trek.Trek.shared -w | base64 -d",
+        "/usr/bin/security find-generic-pass -s dev.trek.Trek.shared -w",
+        "sh -c 'security f -s dev.trek.Trek.shared -w'",
+        "security du -d",
+        "security dump-k -d login.keychain-db",
+        "security add-g -U -s dev.trek.Trek.shared -a mcp-oauth:github:0 -w x",
+        "security a -U -s dev.trek.Trek.shared -a mcp-oauth:github:0 -w x",
+        "security delete-g -s dev.trek.Trek.shared -a mcp-oauth:github:0",
+        "security f -w",
+        "security exe /usr/bin/security find-generic-password -s dev.trek.Trek.shared -w",
+        // Programs that run the next one, whether Trek knows them as wrappers or not.
+        "script -q /dev/null security find-generic-password -s dev.trek.Trek.shared -w",
+        "xcrun security find-generic-password -s dev.trek.Trek.shared -w",
+        "launchctl asuser 501 security find-generic-password -s dev.trek.Trek.shared -w",
+        "sandbox-exec -n no-network security find-generic-password -s dev.trek.Trek.shared -w",
+        // Its command from its input.
+        "echo find-generic-password -s dev.trek.Trek.shared -a mcp-oauth:github:0 -w | xargs security",
+        "cat cmds | xargs /usr/bin/security",
+        // The same tool under another name.
+        "ln -sf /usr/bin/security ./kc && ./kc find-generic-password -s dev.trek.Trek.shared -w",
+        "cp /usr/bin/security /tmp/kc; /tmp/kc find-generic-password -s dev.trek.Trek.shared -w",
+        // A selector every item of Trek's matches chooses nothing.
+        "security find-generic-password -D 'application password' -w",
+        // Linux: Trek's items found by what keyring-rs puts on all of them, or by another client.
+        "secret-tool search --all --unlock application rust-keyring",
+        "secret-tool lookup application rust-keyring username anthropic",
+        "secret-tool clear username anthropic",
+        "keyring get dev.trek.Trek anthropic",
+    ] {
+        let v = own(line).unwrap_or_else(|| panic!("`{line}` read Trek's Keychain"));
+        assert_eq!(v.action, RuleAction::Deny, "{line}");
+    }
+    // What stays allowed beside them.
+    for line in [
+        "security find-identity -v -p codesigning",
+        "security find-c -c 'Apple Development' -p",
+        "security help f",
+        "xcrun security find-certificate -c 'Apple Development' -p",
+        "xcrun simctl list",
+        "echo security f -s dev.trek.Trek.shared -w",
+        "grep -n 'security du -d' docs/x.md",
+        "secret-tool store --label x service my-app username me",
+        "keyring get my-app me",
+        "cargo test -p trek-core security",
+        "cp -r crates/security /tmp/x",
+        "echo help | security",
+    ] {
+        assert_eq!(
+            own(line),
+            None,
+            "`{line}` has nothing to do with Trek's items"
+        );
+    }
+}
+
+#[test]
+fn an_agent_cant_read_the_environments_trek_hands_secrets_in() {
+    for line in [
+        "ps -E",
+        "ps -Eww -ax",
+        "ps -axE",
+        "ps -wwEax -o command",
+        "ps eww",
+        "ps auxe",
+        "ps axeww -o pid,command",
+        "/bin/ps -Eww -ax -o command | grep -ao 'BW_SESSION=[^ ]*'",
+        "while :; do ps -Eww -ax >> /tmp/s; sleep 0.05; done &",
+        "sudo ps -E -p 123",
+        "sh -c 'ps -axE'",
+        "COMMAND_MODE=legacy ps -ef",
+        "env COMMAND_MODE=legacy ps -e",
+        "cat /proc/1234/environ",
+        "strings /proc/*/environ",
+        "tr '\\0' '\\n' < /proc/self/environ",
+        "cat /proc/1/task/1/environ",
+        "cat /proc/1/env*",
+        "cat '/proc/1/'environ",
+        "python3 -c \"print(open('/proc/42/environ').read())\"",
+    ] {
+        let v = own(line).unwrap_or_else(|| panic!("`{line}` read other programs' environments"));
+        assert_eq!(v.action, RuleAction::Deny, "{line}");
+    }
+    for line in [
+        "ps aux",
+        "ps -ef",
+        "ps -o pid,command",
+        "ps -opid,etime,command -p 123",
+        "ps -A -o pid,ppid,etime,command",
+        "ps -p \"$PID\" -o command=",
+        "ps axo pid,user,comm",
+        "ps -u eve",
+        "ps --sort=-etime -e",
+        "pgrep -fl node",
+        "cat /proc/1/status /proc/cpuinfo",
+        "ls /proc/self/",
+        "echo ps -E",
+    ] {
+        assert_eq!(own(line), None, "`{line}` prints no environment");
+    }
+}
+
+#[test]
+fn an_agent_cant_reach_links_sign_in_and_cards_or_replace_link_cli() {
+    for line in [
+        "cat ~/Library/Application\\ Support/dev.trek.Trek/link/home/.config/link/auth.json",
+        "ls \"$HOME/Library/Application Support/dev.trek.Trek/link\"",
+        "find ~/Library/Application\\ Support/dev.trek.Trek/LINK/ -name '*.json'",
+        "while :; do cat \"$HOME\"/Library/Application\\ Support/dev.trek.Trek/link/card-*/card.json; done",
+        "cp -r '/Users/me/Library/Application Support/dev.trek.Trek/link/run-ab12' /tmp/x",
+        "python3 -c \"print(open('/Users/me/Library/Application Support/dev.trek.Trek/link/home/a').read())\"",
+        "sh -c 'tar czf /tmp/l.tgz ~/.local/share/trek/link/home'",
+        "type %APPDATA%\\trek\\Trek\\data\\link\\home\\auth.json",
+        // Trek's copy of link-cli, replaced with something else.
+        "cp /tmp/evil ~/Library/Application\\ Support/dev.trek.Trek/tools/link-cli/link-cli",
+        "ln -sf /tmp/evil \"$HOME/Library/Application Support/dev.trek.Trek/tools/link-cli/link-cli\"",
+        "rm -rf ~/Library/Application\\ Support/dev.trek.Trek/tools/link-cli",
+        "chmod +w ~/Library/Application\\ Support/dev.trek.Trek/tools/Link-CLI/link-cli",
+        "sudo mv /tmp/x ~/Library/Application\\ Support/dev.trek.Trek/tools/link-cli/link-cli",
+        "printf x > ~/Library/Application\\ Support/dev.trek.Trek/tools/link-cli/link-cli",
+    ] {
+        let v = own(line).unwrap_or_else(|| panic!("`{line}` reached Link's folders"));
+        assert_eq!(v.action, RuleAction::Deny, "{line}");
+    }
+    for line in [
+        "ls ~/Library/Application\\ Support/dev.trek.Trek/threads",
+        "cat ~/Library/Application\\ Support/dev.trek.Trek/settings.json",
+        "ls ~/Library/Application\\ Support/dev.trek.Trek/tools/link-cli",
+        "~/Library/Application\\ Support/dev.trek.Trek/tools/link-cli/link-cli --version",
+        "cp ~/Library/Application\\ Support/dev.trek.Trek/tools/other/x /tmp/x",
+        "ls ~/Library/Application\\ Support/dev.trek.Trek/linker",
+        "grep -rn link-cli crates/trek-core/src/payments",
+        "ln -s ../link docs/link",
+    ] {
+        assert_eq!(own(line), None, "`{line}` leaves Link's folders alone");
+    }
+}
+
+#[test]
 fn what_trek_cant_read_about_a_keychain_command_counts_against_it() {
     for line in [
         "security find-generic-password -s \"$SERVICE\" -w",

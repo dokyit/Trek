@@ -353,7 +353,7 @@ impl Workspace {
             if thread.agent == AgentId::Codex && level != HandHolding::FullAccess {
                 return None;
             }
-            let call = trek_core::permission_rules::Call::command("run_with_secrets", &ask.command);
+            let call = run::rules_call(&ask.command);
             let rules =
                 trek_core::permission_rules::with_built_in(&self.settings.permissions.rules);
             if trek_core::permission_rules::decide(&rules, &call, Some(&ask.cwd))
@@ -387,17 +387,14 @@ impl Workspace {
         Some(used.join(", "))
     }
 
-    /// Whether `ask` is new for its project: no grant names any of its references.
+    /// Whether `ask` is new for its project: no grant names any of its references. Saved grants
+    /// count only with their seal, as for `secret_granted`: one an agent wrote into the settings
+    /// file doesn't take "New for this project" off the card.
     fn secret_new_here(&self, ask: &Ask) -> bool {
-        let Some(project) = &ask.project else {
-            return true;
-        };
-        let mut all = grants::in_memory();
-        all.extend(self.settings.secrets.grants.iter().cloned());
-        !ask.secrets.iter().any(|(_, r)| {
-            all.iter()
-                .any(|g| &g.project == project && r.matches(&g.pattern))
-        })
+        let saved = &self.settings.secrets.grants;
+        let key = (!saved.is_empty()).then(grants::key).flatten();
+        let references: Vec<&Reference> = ask.secrets.iter().map(|(_, r)| r).collect();
+        !grants::names_any(ask.project.as_deref(), &references, saved, key.as_ref())
     }
 
     fn secret_use(
@@ -408,7 +405,7 @@ impl Workspace {
     ) {
         // The user's deny rules hold for what Trek runs, as for the agent's own commands.
         if ask.mode == Mode::Run {
-            let call = trek_core::permission_rules::Call::command("run_with_secrets", &ask.command);
+            let call = run::rules_call(&ask.command);
             let rules =
                 trek_core::permission_rules::with_built_in(&self.settings.permissions.rules);
             if let Some(v) = trek_core::permission_rules::decide(&rules, &call, Some(&ask.cwd))
