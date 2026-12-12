@@ -54,6 +54,8 @@ pub(crate) struct ManagersProbe {
     pub one_password: OnePassword,
     pub bitwarden: Bitwarden,
     pub bitwarden_secrets: BitwardenSecrets,
+    /// The CLIs Trek can install itself here (`providers::installer`), and with what.
+    pub installers: Vec<(Provider, providers::Installer)>,
     /// Each of Trek's own secrets: whether this build can read it (`None`: another build saved it).
     pub keychain: Vec<(String, Option<bool>)>,
 }
@@ -64,6 +66,10 @@ impl ManagersProbe {
             one_password: providers::one_password(),
             bitwarden: providers::bitwarden(),
             bitwarden_secrets: providers::bitwarden_secrets(),
+            installers: Provider::ALL
+                .into_iter()
+                .filter_map(|p| providers::installer(p).map(|i| (p, i)))
+                .collect(),
             keychain: names
                 .into_iter()
                 .map(|n| {
@@ -83,6 +89,30 @@ pub(crate) struct ManagersRow {
     busy: bool,
     /// Why the last step didn't go through, for the sheet.
     pub(crate) error: Option<String>,
+    /// A CLI being installed (`providers::install`).
+    pub(crate) installing: Option<Provider>,
+    /// Why the last install didn't go, for its row and sheet.
+    pub(crate) install_failed: Option<(Provider, String)>,
+}
+
+impl ManagersProbe {
+    /// How Trek installs `provider`'s CLI here, if it can.
+    pub(crate) fn installer(&self, provider: Provider) -> Option<providers::Installer> {
+        self.installers
+            .iter()
+            .find(|(p, _)| *p == provider)
+            .map(|(_, i)| *i)
+    }
+
+    /// Whether `provider`'s CLI is on this computer (Trek's own store needs none).
+    pub(crate) fn installed(&self, provider: Provider) -> bool {
+        match provider {
+            Provider::Trek => true,
+            Provider::OnePassword => self.one_password != OnePassword::NotInstalled,
+            Provider::Bitwarden => self.bitwarden != Bitwarden::NotInstalled,
+            Provider::BitwardenSecrets => self.bitwarden_secrets != BitwardenSecrets::NotInstalled,
+        }
+    }
 }
 
 /// A row's status line: its state in a word or two, then what else is known.
@@ -326,32 +356,82 @@ impl SettingsView {
         cx.notify();
     }
 
+    /// Install `provider`'s CLI with its package manager, off the main thread; its row says
+    /// so meanwhile, then every row is read again.
+    pub(crate) fn install_manager_cli(&mut self, provider: Provider, cx: &mut Context<Self>) {
+        if self.managers.installing.is_some() {
+            return;
+        }
+        self.managers.installing = Some(provider);
+        self.managers.install_failed = None;
+        let (tx, rx) = async_channel::bounded(1);
+        trek_core::runtime().spawn_blocking(move || {
+            let _ = tx.send_blocking(providers::install(provider));
+        });
+        cx.spawn(async move |this, cx| {
+            let done = rx
+                .recv()
+                .await
+                .unwrap_or_else(|_| Err("Trek stopped first.".into()));
+            let _ = this.update(cx, |this, cx| {
+                this.managers.installing = None;
+                if let Err(why) = done {
+                    this.managers.install_failed = Some((provider, why));
+                }
+                this.managers.probe.invalidate();
+                this.probe_password_managers(cx);
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
     fn manager_row(&mut self, provider: Provider, cx: &mut Context<Self>) -> AnyElement {
         let on = self.workspace.read(cx).settings.secrets.on(provider);
         let probe = self.managers.probe.value.clone();
-        let (tone, words, detail) = status(provider, probe.as_ref(), on);
-        let ready = probe.as_ref().is_some_and(|p| usable(provider, p));
-        let installed = match (&probe, provider) {
-            (None, _) => false,
-            (Some(_), Provider::Trek) => true,
-            (Some(p), Provider::OnePassword) => p.one_password != OnePassword::NotInstalled,
-            (Some(p), Provider::Bitwarden) => p.bitwarden != Bitwarden::NotInstalled,
-            (Some(p), Provider::BitwardenSecrets) => {
-                p.bitwarden_secrets != BitwardenSecrets::NotInstalled
+        let installed = probe.as_ref().is_some_and(|p| p.installed(provider));
+        let installer = probe.as_ref().and_then(|p| p.installer(provider));
+        let installing = self.managers.installing == Some(provider);
+        let (tone, words, detail) = match (&self.managers.install_failed, installer) {
+            _ if installing => (
+                Tone::Quiet,
+                "Installing…".to_string(),
+                installer.map(|i| format!("With {}", i.name)),
+            ),
+            (Some((p, why)), _) if *p == provider && !installed => {
+                (Tone::Bad, "Couldn't install".to_string(), Some(why.clone()))
             }
+            _ => status(provider, probe.as_ref(), on),
         };
+        let ready = probe.as_ref().is_some_and(|p| usable(provider, p));
         let key = provider.key();
+        let busy = self.managers.installing.is_some();
         let controls = h_flex()
             .gap_2()
-            .when(probe.is_some() && !installed, |el| {
-                el.child(
+            .when(probe.is_some() && !installed, |el| match installer {
+                // One click: its package manager installs it, and the row is read again.
+                Some(how) => el.child(
+                    Button::new(SharedString::from(format!("secrets-{key}-install")))
+                        .small()
+                        .outline()
+                        .icon(crate::assets::Lucide::Download)
+                        .label("Install")
+                        .tooltip(format!("{} {}", how.program, how.args.join(" ")))
+                        .loading(installing)
+                        .disabled(busy)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.install_manager_cli(provider, cx)
+                        })),
+                ),
+                None => el.child(
                     Button::new(SharedString::from(format!("secrets-{key}-get")))
                         .small()
                         .outline()
                         .icon(crate::assets::Lucide::Download)
                         .label("Get the CLI")
                         .on_click(move |_, _, cx| cx.open_url(install_page(provider))),
-                )
+                ),
             })
             .child(
                 Button::new(SharedString::from(format!("secrets-{key}-setup")))
@@ -685,21 +765,22 @@ impl ManagerSheet {
 
     fn step_rows(&self, probe: Option<&ManagersProbe>, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let provider = self.provider;
-        let (busy, error) = {
+        let (busy, error, installing, install_failed) = {
             let s = self.settings.read(cx);
-            (s.managers.busy, s.managers.error.clone())
+            (
+                s.managers.busy,
+                s.managers.error.clone(),
+                s.managers.installing,
+                s.managers.install_failed.clone(),
+            )
         };
         let on = self.workspace.read(cx).settings.secrets.on(provider);
         let muted = cx.theme().muted_foreground;
-        let installed = match (probe, provider) {
-            (_, Provider::Trek) => true,
-            (Some(p), Provider::OnePassword) => p.one_password != OnePassword::NotInstalled,
-            (Some(p), Provider::Bitwarden) => p.bitwarden != Bitwarden::NotInstalled,
-            (Some(p), Provider::BitwardenSecrets) => {
-                p.bitwarden_secrets != BitwardenSecrets::NotInstalled
-            }
-            (None, _) => false,
-        };
+        let installed = provider == Provider::Trek || probe.is_some_and(|p| p.installed(provider));
+        let installer = probe.and_then(|p| p.installer(provider));
+        let install_failed = install_failed
+            .filter(|(p, _)| *p == provider && !installed)
+            .map(|(_, why)| why);
         let ready = probe.is_some_and(|p| usable(provider, p));
         let error_line = error.map(|why| {
             #[cfg(any(test, feature = "test-support"))]
@@ -733,21 +814,49 @@ impl ManagerSheet {
                 Provider::Bitwarden => "Install Bitwarden's CLI",
                 _ => "Install Bitwarden's Secrets Manager CLI",
             },
-            if installed {
-                "It's on this computer.".to_string()
-            } else {
-                format!(
+            match (&install_failed, installer) {
+                _ if installed => "It's on this computer.".to_string(),
+                _ if installing == Some(provider) => format!(
+                    "Installing {} with {}…",
+                    provider.program().unwrap_or_default(),
+                    installer.map_or("its package manager", |i| i.name)
+                ),
+                (Some(why), _) => format!("Couldn't install it: {why}"),
+                (None, Some(how)) => format!(
+                    "Trek runs {} itself; agents never do. Install installs it with {} ({} {}).",
+                    provider.program().unwrap_or_default(),
+                    how.name,
+                    how.program,
+                    how.args.join(" ")
+                ),
+                (None, None) => format!(
                     "Trek runs {} itself; agents never do. Install it, then check again.",
                     provider.program().unwrap_or_default()
-                )
+                ),
             },
             (!installed).then(|| {
+                let settings = self.settings.clone();
                 h_flex()
                     .gap_2()
+                    .when_some(installer, |el, how| {
+                        el.child(
+                            Button::new("secrets-sheet-install")
+                                .small()
+                                .primary()
+                                .icon(crate::assets::Lucide::Download)
+                                .label(format!("Install with {}", how.name))
+                                .loading(installing == Some(provider))
+                                .disabled(installing.is_some())
+                                .on_click(move |_, _, cx| {
+                                    settings.update(cx, |s, cx| s.install_manager_cli(provider, cx))
+                                }),
+                        )
+                    })
                     .child(
                         Button::new("secrets-sheet-get")
                             .small()
-                            .outline()
+                            .when(installer.is_some(), |b| b.ghost())
+                            .when(installer.is_none(), |b| b.outline())
                             .label("How to install")
                             .on_click(move |_, _, cx| cx.open_url(install_page(provider))),
                     )
@@ -1418,6 +1527,7 @@ mod tests {
             one_password: OnePassword::NotInstalled,
             bitwarden: Bitwarden::NotInstalled,
             bitwarden_secrets: BitwardenSecrets::NotInstalled,
+            installers: vec![],
             keychain: vec![],
         }
     }
