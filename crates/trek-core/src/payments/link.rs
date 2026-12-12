@@ -513,29 +513,39 @@ impl Drop for Scratch {
 }
 
 /// What a file was when Trek last hashed it: one put in its place, or written over, differs.
+/// The inode's change time is what makes that so: a process can set a file's modification time
+/// back after writing over it, but not its change time, which the kernel moves on every write,
+/// rename or chmod.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Stamp {
     len: u64,
-    modified: Option<std::time::SystemTime>,
+    modified: (i64, i64),
+    changed: (i64, i64),
     inode: u64,
     device: u64,
 }
 
-fn stamp(path: &Path) -> std::io::Result<Stamp> {
+/// `None` where the file system gives no change time a process can't set (Windows' metadata
+/// through std has none): there the file is hashed before every run.
+fn stamp(path: &Path) -> std::io::Result<Option<Stamp>> {
     let meta = std::fs::metadata(path)?;
     #[cfg(unix)]
-    let (inode, device) = {
+    let stamp = {
         use std::os::unix::fs::MetadataExt as _;
-        (meta.ino(), meta.dev())
+        Some(Stamp {
+            len: meta.len(),
+            modified: (meta.mtime(), meta.mtime_nsec()),
+            changed: (meta.ctime(), meta.ctime_nsec()),
+            inode: meta.ino(),
+            device: meta.dev(),
+        })
     };
     #[cfg(not(unix))]
-    let (inode, device) = (0, 0);
-    Ok(Stamp {
-        len: meta.len(),
-        modified: meta.modified().ok(),
-        inode,
-        device,
-    })
+    let stamp = {
+        let _ = meta;
+        None
+    };
+    Ok(stamp)
 }
 
 /// When Trek last found the pinned binary whole: its path and what the file was then.
@@ -544,15 +554,15 @@ type Checked = Mutex<Option<(PathBuf, Stamp)>>;
 static CHECKED: Checked = Mutex::new(None);
 
 /// Whether the file at `path` is still the build Trek pinned (`sha256`). It's hashed again
-/// whenever its size, modification time or inode changed since Trek last found it whole, so a
-/// file put in its place or written over is never run; otherwise that's remembered (it's 153 MB).
+/// whenever its size, modification or change time, or inode changed since Trek last found it
+/// whole, so a file put in its place or written over is never run; otherwise that's remembered
+/// (it's 153 MB). Where no change time can be read it's hashed every time.
 fn pinned(path: &Path, sha256: &str, checked: &Checked) -> Result<(), String> {
     use sha2::Digest as _;
     let before = stamp(path).map_err(|e| e.to_string())?;
     let mut last = checked.lock().unwrap_or_else(|e| e.into_inner());
-    if last
-        .as_ref()
-        .is_some_and(|(p, s)| p == path && *s == before)
+    if let Some(before) = &before
+        && last.as_ref().is_some_and(|(p, s)| p == path && s == before)
     {
         return Ok(());
     }
@@ -571,7 +581,9 @@ fn pinned(path: &Path, sha256: &str, checked: &Checked) -> Result<(), String> {
         return Err("its checksum differs".into());
     }
     // Remembered only if nothing changed it while it was read.
-    if stamp(path).is_ok_and(|s| s == before) {
+    if let Some(before) = before
+        && stamp(path).is_ok_and(|s| s.as_ref() == Some(&before))
+    {
         *last = Some((path.to_path_buf(), before));
     }
     Ok(())
@@ -1669,14 +1681,18 @@ mod tests {
         // The pinned build back, then written over where it is.
         std::fs::write(&exe, pinned_bytes).unwrap();
         assert_eq!(pinned(&exe, &want, &checked), Ok(()));
+        // Written over in place, its modification time then put back as it was: same size,
+        // same inode, same mtime. Only the change time (which no process can set) tells.
         let was = std::fs::metadata(&exe).unwrap().modified().unwrap();
+        std::thread::sleep(Duration::from_millis(20));
         std::fs::write(&exe, wrapper).unwrap();
         std::fs::File::options()
             .write(true)
             .open(&exe)
             .unwrap()
-            .set_modified(was + Duration::from_secs(2))
+            .set_modified(was)
             .unwrap();
+        assert_eq!(std::fs::metadata(&exe).unwrap().modified().unwrap(), was);
         assert!(pinned(&exe, &want, &checked).is_err());
         assert!(pinned(&dir.join("missing"), &want, &checked).is_err());
         let _ = std::fs::remove_dir_all(&dir);
