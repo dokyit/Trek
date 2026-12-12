@@ -106,6 +106,13 @@ nonisolated enum PhoneTools {
         return nil
     }
 
+    /// Why a page that came from `reached` (the addresses it really connected to) isn't returned,
+    /// or nil. Unknown addresses (nil) are taken as checked before it was sent.
+    static func peerRefusal(_ host: String, reached: [String]?) -> String? {
+        guard let inside = reached?.first(where: isPrivate) else { return nil }
+        return "\(host) answered from \(inside), on a private or local network; web_fetch reads public pages only."
+    }
+
     private static func read(_ raw: String, limit: Int, session: URLSession, resolve: @escaping @Sendable (String) async -> [String]) async -> (output: String, failed: Bool) {
         guard let url = URL(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)),
               let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http",
@@ -129,6 +136,13 @@ nonisolated enum PhoneTools {
             for try await byte in bytes {
                 data.append(byte)
                 if data.count >= maxBytes { break }
+            }
+            // Where it really connected: the name may have been looked up again in between.
+            for _ in 0..<10 where guardian.reached == nil {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            if let why = Self.peerRefusal(host, reached: guardian.reached) {
+                return (why, true)
             }
             let type = http?.value(forHTTPHeaderField: "Content-Type")?.lowercased() ?? ""
             if !type.isEmpty, !(type.contains("text") || type.contains("json") || type.contains("xml") || type.contains("javascript")) {
@@ -240,5 +254,16 @@ nonisolated final class RedirectGuard: NSObject, URLSessionTaskDelegate, @unchec
                 completionHandler(request)
             }
         }
+    }
+
+    private var peers: [String]?
+
+    /// The addresses the request really reached, once the system has said (nil until then). A
+    /// name checked as public can answer a private address the second time it's looked up.
+    var reached: [String]? { lock.withLock { peers } }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
+        let addresses = metrics.transactionMetrics.compactMap(\.remoteAddress)
+        lock.withLock { peers = addresses }
     }
 }
