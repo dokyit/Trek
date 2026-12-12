@@ -266,6 +266,14 @@ struct PhoneModelsTests {
         #expect(addresses.contains("127.0.0.1") || addresses.contains("::1"), "\(addresses)")
     }
 
+    @Test func aPageThatCameFromInsideIsntReturned() {
+        // Checked as public, then looked up again by the system and reached inside (rebinding).
+        let why = PhoneTools.peerRefusal("rebind.example", reached: ["93.184.215.14", "192.168.1.1"])
+        #expect(why?.contains("192.168.1.1") == true && why?.contains("private or local") == true)
+        #expect(PhoneTools.peerRefusal("rebind.example", reached: ["93.184.215.14"]) == nil)
+        #expect(PhoneTools.peerRefusal("rebind.example", reached: nil) == nil)
+    }
+
     @Test func aRedirectInsideIsRefusedBeforeItsFollowed() async {
         let outside = "out-\(UUID().uuidString.prefix(6).lowercased()).example"
         let inside = "in-\(UUID().uuidString.prefix(6).lowercased()).example"

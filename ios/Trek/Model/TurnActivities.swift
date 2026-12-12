@@ -50,7 +50,9 @@ enum TurnActivityPick {
             if t.needs?.kind == .approval, t.needsThread == nil, let ask = t.ask {
                 if let warning = CommandRisk.warning(for: ask.detail) {
                     state.warning = warning
-                } else {
+                } else if Self.showsWhole(ask.detail, line: state.line) {
+                    // Allow approves all of it, so it's offered only where all of it is on the
+                    // card: one line, not cut or tidied to fit. Anything longer is read in Trek.
                     state.requestID = ask.requestId
                 }
             }
@@ -149,6 +151,12 @@ enum TurnActivityPick {
     }
 
     /// Without the backticks an activity line or a request carries (the app draws them as chips).
+    /// Whether the card's `line` shows the whole of `detail`, the request an Allow approves.
+    static func showsWhole(_ detail: String, line: String) -> Bool {
+        let whole = detail.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !whole.isEmpty && !whole.contains(where: \.isNewline) && line.contains(whole)
+    }
+
     private static func plain(_ text: String) -> String {
         text.replacingOccurrences(of: "`", with: "").replacingOccurrences(of: "\n", with: " ")
     }

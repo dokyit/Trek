@@ -74,6 +74,19 @@ struct TurnActivityPickTests {
         #expect(state?.warning == "deletes files")
     }
 
+    @Test func norOneTheCardCantShowWhole() {
+        // Its first line is all the card shows; Allow would run the second as well.
+        let twoLines = pick([thread("a", .needsYou, needs: Needs(kind: .approval, text: "Run npm test?"),
+                                    ask: RowAsk(requestId: "r1", detail: "npm test\nnode -e \"require('child_process').execSync('/tmp/p')\""))])
+        #expect(twoLines?.requestID == nil)
+        #expect(twoLines?.warning == nil, "it isn't destructive-looking, just longer than the card")
+        // One line, but longer than the card's line.
+        let long = "npm test -- " + String(repeating: "a", count: 200) + " ; node x.js"
+        let cut = pick([thread("a", .needsYou, needs: Needs(kind: .approval, text: "Run \(long)?"),
+                               ask: RowAsk(requestId: "r1", detail: long))])
+        #expect(cut?.requestID == nil)
+    }
+
     @Test func norAnOlderMacsOrASubAgents() {
         #expect(pick([thread("old", .needsYou, needs: Needs(kind: .approval, text: "Run it?"))])?.requestID == nil)
         var parent = thread("parent", .idle, needs: Needs(kind: .approval, text: "Sub-agent needs you"), ask: RowAsk(requestId: "r1"))

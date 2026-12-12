@@ -364,6 +364,88 @@ fn google_workspace_asks_for_your_own_client_then_signs_in_with_it() {
     });
 }
 
+/// A build with Trek's own Google client: Google's servers sign in with one click, as Trek, and
+/// the user's own client is folded away as the advanced way.
+#[test]
+fn google_workspace_signs_in_as_trek_with_one_click() {
+    run(async |cx| {
+        mcp_catalog::with_trek_clients_for_tests(true);
+        let trek = open(cx);
+        connections(&trek, cx);
+        browse(&trek, cx).await;
+        let google = Category::ALL
+            .iter()
+            .position(|c| *c == Category::Google)
+            .unwrap();
+        trek.click(
+            cx,
+            gpui_kit::SharedString::from(format!("mkt-scope-{google}")),
+        );
+        trek.render(cx);
+        // Its + adds it and opens Google's sign-in at once: no client asked for.
+        trek.click(cx, "mkt-add-gmail");
+        trek.render(cx);
+        let (added, signing_in, own) = trek.read(cx, |ws, _| {
+            (
+                ws.settings
+                    .tools
+                    .mcp_servers
+                    .iter()
+                    .any(|s| s.name == "gmail"),
+                ws.mcp_sign_ins.get("gmail").is_some_and(|s| s.busy()),
+                ws.settings.tools.oauth_client("google").map(str::to_string),
+            )
+        });
+        assert_eq!((added, signing_in, own), (true, true, None));
+        trek.update(cx, |ws, cx| ws.cancel_mcp_sign_in("gmail", cx));
+        // Drive's page: Sign in with Google first, the user's own client folded.
+        trek.click(cx, "mkt-card-googledrive");
+        trek.render(cx);
+        assert!(trek.visible(cx, "mkt-detail"));
+        assert!(trek.visible(cx, "mkt-detail-add"));
+        assert!(trek.visible(cx, "mkt-own-client"));
+        assert!(!trek.visible(cx, "mkt-client"), "the form is folded");
+        // Opened, the form is the one a build without Trek's client shows.
+        trek.click(cx, "mkt-own-client-open");
+        trek.render(cx);
+        assert!(trek.visible(cx, "mkt-client"));
+        trek.click(cx, "mkt-client-id");
+        trek.type_live(cx, "123-abc.apps.googleusercontent.com");
+        // Return in the field keeps it, the form being open.
+        trek.press_live(cx, "enter");
+        trek.wait_until(cx, "the user's client kept", |trek, cx| {
+            trek.read(cx, |ws, _| {
+                ws.settings.tools.oauth_client("google").is_some()
+            })
+        })
+        .await;
+        trek.update(cx, |ws, cx| ws.cancel_mcp_sign_in("googledrive", cx));
+        trek.render(cx);
+        // Kept, it can be given up for Trek's again.
+        assert!(trek.visible(cx, "mkt-own-client-forget"));
+        trek.click(cx, "mkt-own-client-forget");
+        trek.render(cx);
+        assert_eq!(
+            trek.read(cx, |ws, _| ws
+                .settings
+                .tools
+                .oauth_client("google")
+                .map(str::to_string)),
+            None
+        );
+        // Google Cloud's servers (the user's own project) still want the user's client.
+        trek.update(cx, |ws, _| {
+            assert!(
+                ws.settings
+                    .tools
+                    .sign_in_client(&mcp_catalog::GOOGLE_CLOUD)
+                    .is_none()
+            )
+        });
+        mcp_catalog::with_trek_clients_for_tests(false);
+    });
+}
+
 /// Microsoft 365's servers run on this computer (Softeria's, each with just its product's
 /// tools) and keep their own sign-in: one not signed in offers Sign in, and a sign-in under way
 /// says the code to enter.

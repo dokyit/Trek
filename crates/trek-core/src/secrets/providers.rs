@@ -52,7 +52,113 @@ pub fn program(provider: Provider) -> Option<PathBuf> {
         let path = PathBuf::from(dir).join(name);
         return path.is_file().then_some(path);
     }
-    crate::detect::which(name)
+    // Asked again as the system has it now: a CLI winget just installed is on the user's Path
+    // before Trek's own PATH has it.
+    crate::detect::which_now(name)
+}
+
+/// How long an install gets: Homebrew may bring itself up to date first.
+const INSTALL_TIMEOUT: Duration = Duration::from_secs(600);
+
+/// A package manager that installs a provider's CLI with no questions: Homebrew on a Mac
+/// (1Password's is a cask of the bare `op`, Bitwarden's a formula; neither asks for a password),
+/// winget on Windows. Bitwarden Secrets Manager's `bws` is in neither, and Linux's managers
+/// want a password in a terminal: those are installed by hand, from the provider's page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Installer {
+    /// The program, looked for on PATH.
+    pub program: &'static str,
+    /// As a button names it ("Install with Homebrew").
+    pub name: &'static str,
+    pub args: &'static [&'static str],
+}
+
+/// How `provider`'s CLI is installed on `os` (`std::env::consts::OS`), if Trek can do it.
+pub fn installer_on(os: &str, provider: Provider) -> Option<Installer> {
+    const BREW: &str = "brew";
+    const WINGET: &str = "winget";
+    let winget = |id: &'static [&'static str]| Installer {
+        program: WINGET,
+        name: "winget",
+        args: id,
+    };
+    match (os, provider) {
+        ("macos", Provider::OnePassword) => Some(Installer {
+            program: BREW,
+            name: "Homebrew",
+            args: &["install", "--cask", "1password-cli"],
+        }),
+        ("macos", Provider::Bitwarden) => Some(Installer {
+            program: BREW,
+            name: "Homebrew",
+            args: &["install", "bitwarden-cli"],
+        }),
+        ("windows", Provider::OnePassword) => Some(winget(&[
+            "install",
+            "--exact",
+            "--id",
+            "AgileBits.1Password.CLI",
+            "--accept-source-agreements",
+            "--accept-package-agreements",
+            "--disable-interactivity",
+        ])),
+        ("windows", Provider::Bitwarden) => Some(winget(&[
+            "install",
+            "--exact",
+            "--id",
+            "Bitwarden.CLI",
+            "--accept-source-agreements",
+            "--accept-package-agreements",
+            "--disable-interactivity",
+        ])),
+        _ => None,
+    }
+}
+
+/// How `provider`'s CLI is installed here, when its package manager is on this computer.
+pub fn installer(provider: Provider) -> Option<Installer> {
+    installer_on(std::env::consts::OS, provider)
+        .filter(|i| crate::detect::which_now(i.program).is_some())
+}
+
+/// Install `provider`'s CLI with its package manager ([`installer`]), and say why not when it
+/// didn't go: Homebrew's or winget's own last line.
+pub fn install(provider: Provider) -> Result<(), String> {
+    let Some(how) = installer_on(std::env::consts::OS, provider) else {
+        return Err(format!(
+            "Trek can't install {}'s CLI here: get it from {}'s page.",
+            provider.name(),
+            provider.name()
+        ));
+    };
+    let Some(program) = crate::detect::which_now(how.program) else {
+        return Err(format!("{} isn't on this computer.", how.name));
+    };
+    cli(
+        &program,
+        how.args,
+        &[
+            // Neither waits on a question nor stops to bring every formula up to date.
+            ("NONINTERACTIVE", "1"),
+            ("HOMEBREW_NO_AUTO_UPDATE", "1"),
+            ("HOMEBREW_NO_ENV_HINTS", "1"),
+        ],
+        INSTALL_TIMEOUT,
+    )
+    .map(|_| ())
+    .and_then(|()| match program_of(provider) {
+        Some(_) => Ok(()),
+        None => Err(format!(
+            "{} finished, but {} isn't on the PATH yet. Restart Trek, then check again.",
+            how.name,
+            provider.program().unwrap_or_default()
+        )),
+    })
+}
+
+/// [`program`], skipping the stand-in folder: whether the real CLI is there now.
+fn program_of(provider: Provider) -> Option<PathBuf> {
+    provider.program().and_then(crate::detect::which_now)
 }
 
 /// What a CLI said: its standard output, or why it failed (its own words, cleaned).
@@ -590,6 +696,29 @@ pub fn fetch(reference: &Reference, account: Option<&str>) -> Result<Zeroizing<S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_clis_a_package_manager_installs_without_a_question() {
+        let mac = installer_on("macos", Provider::OnePassword).unwrap();
+        assert_eq!(
+            (mac.program, mac.args),
+            ("brew", &["install", "--cask", "1password-cli"][..])
+        );
+        assert_eq!(
+            installer_on("macos", Provider::Bitwarden).unwrap().args,
+            ["install", "bitwarden-cli"]
+        );
+        let win = installer_on("windows", Provider::OnePassword).unwrap();
+        assert_eq!(win.program, "winget");
+        assert!(win.args.contains(&"AgileBits.1Password.CLI"));
+        assert!(win.args.contains(&"--accept-package-agreements"));
+        // Nothing for bws, Trek's own store, or Linux (its managers ask for a password).
+        for os in ["macos", "windows", "linux"] {
+            assert_eq!(installer_on(os, Provider::BitwardenSecrets), None);
+            assert_eq!(installer_on(os, Provider::Trek), None);
+        }
+        assert_eq!(installer_on("linux", Provider::OnePassword), None);
+    }
 
     #[test]
     fn a_clis_error_is_its_own_words_on_one_line() {
