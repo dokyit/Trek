@@ -2852,20 +2852,11 @@ mod tests {
 
     #[test]
     fn a_release_on_its_way_is_ordered_by_another_platforms_signature() {
-        let mut beta = built_manifest("0.4.81-beta.2", EVENING);
-        let mine = beta.platforms.remove(&platform_key()).unwrap();
-        let other = if cfg!(windows) {
-            "darwin-aarch64"
-        } else {
-            "windows-x86_64"
-        };
-        beta.platforms.insert(
-            other.into(),
-            Artifact {
-                signature: signature_saying(&format!("Trek 0.4.81-beta.2 {other} built={EVENING}")),
-                ..mine
-            },
-        );
+        let mut beta = elsewhere("0.4.81-beta.2");
+        for (platform, a) in &mut beta.platforms {
+            a.signature =
+                signature_saying(&format!("Trek 0.4.81-beta.2 {platform} built={EVENING}"));
+        }
         let on_nightly = build("0.4.81-nightly.20261211", Some(MORNING));
         assert_eq!(
             found(newer_than(beta.clone(), &on_nightly).unwrap()),
