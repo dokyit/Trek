@@ -217,6 +217,6 @@ less the gap between them. The phone and tablet an agent sketches have a device'
 
 ## Motion
 
-Motion says something is happening now: `working` breathes or turns, a dot pulses while it
-connects, a chart's placeholder has a soft light pass over it until the chart is drawn. Sheets rise
+Motion says something is happening now: `working` is a dot that breathes or a small ring that
+turns, a dot pulses while it connects, a chart's placeholder has a soft light pass over it until the chart is drawn. Sheets rise
 and fade in. Under Reduce Motion none of it moves.

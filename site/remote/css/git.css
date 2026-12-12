@@ -457,7 +457,7 @@
 }
 
 .diff-mark {
-  border-radius: 2px;
+  border-radius: 3px;
   background: color-mix(in srgb, var(--done) 34%, transparent);
   color: inherit;
 }

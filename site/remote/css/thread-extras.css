@@ -680,7 +680,7 @@ button.te-row-main[disabled] {
   width: 9px;
   height: 9px;
   flex: none;
-  border-radius: 2px;
+  border-radius: 3px;
 }
 
 .te-num {

@@ -157,10 +157,10 @@
 }
 
 .mac-badge-s .mono-badge {
-  width: 18px;
-  height: 18px;
-  border-radius: 5px;
-  font-size: 7.5px;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  font-size: 11px;
   letter-spacing: 0;
 }
 
@@ -510,7 +510,7 @@
 .mac-provider-head .mac-agent {
   width: 30px;
   height: 30px;
-  border-radius: 9px;
+  border-radius: 8px;
 }
 
 .mac-provider-head .mac-agent .icon.xs {
@@ -682,7 +682,7 @@
   max-width: 58%;
   min-height: 36px;
   padding: 6px 8px;
-  border-radius: 9px;
+  border-radius: 10px;
   border: 1px solid var(--border);
   background: var(--raised);
   color: var(--fg-strong);
@@ -692,7 +692,7 @@
 .mac-topic {
   display: block;
   padding: 8px 10px;
-  border-radius: 9px;
+  border-radius: 10px;
   background: color-mix(in srgb, var(--fg) 6%, transparent);
   font-family: var(--mono);
   font-size: 13px;

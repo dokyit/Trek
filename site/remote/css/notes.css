@@ -318,7 +318,7 @@ a.note-ph:active {
   height: 40px;
   display: grid;
   place-items: center;
-  border-radius: 9px;
+  border-radius: 10px;
   background: var(--raised);
   border: 1px solid var(--border-soft);
   color: var(--fg-strong);

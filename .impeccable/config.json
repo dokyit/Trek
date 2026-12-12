@@ -1,9 +1,7 @@
 {
   "detector": {
     "ignoreRules": [],
-    "ignoreFiles": [
-      "crates/trek-agents/src/mock_artifacts/report.html"
-    ],
+    "ignoreFiles": [],
     "ignoreValues": []
   }
 }

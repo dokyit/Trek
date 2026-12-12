@@ -449,9 +449,9 @@ const OWN = {
     steps: [
       { at: 0, kind: 'assistant', text: 'I’ll search the styles first, then the components.' },
       { at: 0, kind: 'tool', tool: 'search', title: 'Search', detail: '#[0-9a-fA-F]{3,8} in src/', output: 'src/components/Badge.tsx:14\nsrc/components/Chart.tsx:88\nsrc/styles/legacy.css:3' },
-      { at: 0, kind: 'tool', tool: 'read', title: 'Read', detail: 'src/styles/legacy.css', output: '.legacy-panel {\n  color: #6b6b6b;\n}' },
+      { at: 0, kind: 'tool', tool: 'read', title: 'Read', detail: 'src/styles/legacy.css', output: '.legacy-panel {\n  color: #000;\n}' },
       { at: 3, kind: 'tool', tool: 'search', title: 'Search', detail: 'rgb\\(|hsl\\( in src/', output: 'src/components/Chart.tsx:91\nsrc/components/Chart.tsx:92' },
-      { at: 6, kind: 'assistant', text: 'Three files hold colours of their own: `Badge.tsx`, `Chart.tsx` and `legacy.css`. The chart’s are its series colours; the others are a leftover grey.' },
+      { at: 6, kind: 'assistant', text: 'Three files hold colours of their own: `Badge.tsx`, `Chart.tsx` and `legacy.css`. The chart’s are its series colours; the others are a leftover black.' },
       { at: 9, kind: 'tool', tool: 'read', title: 'Read', detail: 'src/components/Chart.tsx', status: 'running' },
     ],
     stops: true,

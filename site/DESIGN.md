@@ -330,7 +330,8 @@ titles, the section answers and section headings. Only its 600 and 700 files shi
 headings are set at 700, upright, in lining figures. Everything else is the system's own face, as
 the app is a native app: SF on a Mac, Segoe UI on Windows, a named face on Linux (`--text`). Every
 heading under 28 px is set in it: h3s, card titles, table and matrix heads, chart titles, pick
-card titles and "Sources". Bricolage Grotesque is kept for the lowercase "trek" wordmark alone
+card titles. "Sources" is a section heading at that floor, 28 px, so it sits under the others. Bricolage
+Grotesque is kept for the lowercase "trek" wordmark alone
 (`--mark`). JetBrains Mono is for commands.
 
 Display tracking is the old grotesque's values times `--track` (0.35), so a Spectral line keeps
