@@ -377,7 +377,11 @@ fn the_rows_say_where_each_stands_and_the_catalog_finds_them() {
         }
         assert!(!all.iter().any(|t| t.contains("Apple Passwords")));
         assert!(trek.visible(cx, "secrets-1password-switch"));
-        assert!(trek.visible(cx, "secrets-bitwarden-get"));
+        // Install where a package manager can fetch the CLI (Homebrew, winget), else a link.
+        assert!(
+            trek.visible(cx, "secrets-bitwarden-install")
+                || trek.visible(cx, "secrets-bitwarden-get")
+        );
         trek.click(cx, "secrets-1password-switch");
         trek.wait(cx, "on", |ws| ws.settings.secrets.one_password)
             .await;
