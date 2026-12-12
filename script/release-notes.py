@@ -2,7 +2,7 @@
 """Draft a release's notes from the "Release notes" sections of the pull requests it brings.
 
     script/release-notes.py <stable|beta|nightly> [--out FILE] [--force] [--since TAG] [--head REF]
-                            [--repo OWNER/NAME] [--no-fetch]
+                            [--repo OWNER/NAME] [--no-fetch] [--settled]
 
 The notes are what Trek shows under "What's new" and atop the GitHub release: for the people who
 use Trek, never the commit log (docs/RELEASING.md, "Release notes"). Every pull request says what a
@@ -21,6 +21,11 @@ settled: lines that name no section go under "## Unsorted", and pull requests wi
 what their CodeRabbit summary says users get, as a suggestion to check against the change), and
 commits that came from no pull request, are listed in a comment. ./bin/agent-cli release notes runs
 this; the release is then dispatched with the file (-F notes=@FILE).
+
+A nightly has no one to read its draft over, so release.yml drafts it with --settled: only the lines
+pull requests sorted under New, Improved or Fixed themselves, nothing marked to settle. When that
+leaves nothing, or the lines don't pass the check, the nightly gets its plain line
+(script/lib/notes.sh's TREK_NIGHTLY_NOTE), never the commit log.
 
 Which lines came from which pull request goes to stderr, never into the notes.
 """
@@ -151,8 +156,9 @@ def notes(lines):
     return out
 
 
-def draft(prs, loose):
-    """The draft's Markdown. prs: dicts of number, title, body; loose: (sha, subject)."""
+def draft(prs, loose, settled=False):
+    """The draft's Markdown. prs: dicts of number, title, body; loose: (sha, subject). settled: only
+    the lines the pull requests sorted themselves, with nothing marked to settle (a nightly's)."""
     groups = {k: [] for k in SECTIONS + ["Unsorted"]}
     seen, missing, sources = set(), [], []
     for pr in prs:
@@ -170,6 +176,8 @@ def draft(prs, loose):
     for kind in SECTIONS:
         if groups[kind]:
             parts.append(f"## {kind}\n\n" + "\n".join(f"- {t}" for t in groups[kind]))
+    if settled:
+        return ("\n\n".join(parts) + "\n") if parts else "", sources, missing
     if groups["Unsorted"]:
         parts.append("## Unsorted\n\n<!-- These lines name no section: move each under New, Improved or Fixed, then delete\n"
                      "     this heading and this comment. -->\n" + "\n".join(f"- {t}" for t in groups["Unsorted"]))
@@ -207,6 +215,8 @@ def main(argv=None):
     ap.add_argument("--head", default="origin/main", help="what the release will be built from (default origin/main)")
     ap.add_argument("--repo", help="OWNER/NAME for gh (default: this checkout's)")
     ap.add_argument("--no-fetch", action="store_true", help="don't fetch origin's main and tags first")
+    ap.add_argument("--settled", action="store_true",
+                    help="only the lines pull requests sorted themselves, nothing to settle (a nightly's notes)")
     a = ap.parse_args(argv)
     if a.out and Path(a.out).exists() and not a.force:
         print(f"{a.out} is there already: read it over and edit it, or --force to draft it again", file=sys.stderr)
@@ -217,7 +227,7 @@ def main(argv=None):
         since = a.since or since_tag(a.channel, git("tag", "--list", "--sort=-creatordate").split())
         rng = f"{since}..{a.head}" if since else a.head
         prs, loose = entries(git("log", "--first-parent", "--format=%H%x1f%P%x1f%s", rng))
-        text, sources, missing = draft(fetch_prs(prs, a.repo), loose)
+        text, sources, missing = draft(fetch_prs(prs, a.repo), loose, settled=a.settled)
     except subprocess.CalledProcessError as e:
         print(f"{' '.join(e.cmd)}: {(e.stderr or '').strip() or f'exit {e.returncode}'}", file=sys.stderr)
         return 1

@@ -9,7 +9,7 @@
 #
 # Sets the workspace version for the build, builds trek.exe and trek-mcp.exe (release,
 # --locked), smokes trek-core, packs Trek-<version>-windows-x86_64.zip flat, signs it with
-# minisign (trusted comment "Trek <version> windows-x86_64"), builds the Inno installer, keeps
+# minisign (trusted comment "Trek <version> windows-x86_64 built=<seconds>"), builds the Inno installer, keeps
 # the executables' .pdb files in Trek-<version>-windows-x86_64.pdb.zip (their symbols, which the
 # release doesn't ship; docs/RELEASING.md, "Symbols") and writes the channel manifest to
 # dist/release/<version>/. With -Publish it uploads to the channel's EXISTING GitHub release -
@@ -278,6 +278,14 @@ try {
     }
 
     # ---------- build ----------
+    # When the code being released was committed: compiled in, and signed into the trusted comment
+    # below, for the updater to order releases by (script/lib/built.sh says the same in sh). Kept
+    # when release.yml set it; else the newest commit that isn't a "Release v<version>" bump.
+    if (-not $env:TREK_BUILT) {
+        $env:TREK_BUILT = (& git log -1 --format=%ct --invert-grep --grep='^Release v[0-9]' HEAD 2> $null)
+    }
+    if ("$env:TREK_BUILT" -notmatch '^\d+$') { Die "can't tell when HEAD's code was committed (TREK_BUILT='$env:TREK_BUILT')" }
+    Say " built from code committed at $env:TREK_BUILT (Unix seconds)"
     $packages = @('trek-app', 'trek-mcp')
     # TODO(wp/updater): add 'trek-update' once the helper crate exists on this base - the
     # updater worker adds it; the zip layout is fixed with it in mind.
@@ -379,7 +387,7 @@ try {
             Say " ! $Key has no password: anything running as you can read it and sign updates"
             Say '   every installed Trek accepts. Give it one: docs/RELEASING.md, "Update signing key".'
         }
-        $signArgs = @('-S', '-s', $Key, '-m', "$Out\$Name", '-x', "$Out\$Name.minisig", '-t', "Trek $Version $Platform")
+        $signArgs = @('-S', '-s', $Key, '-m', "$Out\$Name", '-x', "$Out\$Name.minisig", '-t', "Trek $Version $Platform built=$env:TREK_BUILT")
         if ($keyLocked -and $env:TREK_MINISIGN_PASSWORD) {
             $env:TREK_MINISIGN_PASSWORD | & $Minisign @signArgs | Out-Null
         } else {

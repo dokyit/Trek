@@ -8,7 +8,7 @@
 //!   "platforms": { "darwin-aarch64": { "url": "…/Trek-0.2.0-darwin-aarch64.app.tar.gz",
 //!                                      "sha256": "…", "signature": "<minisign .minisig file>" } } }
 //! ```
-//! The signature's trusted comment is `Trek <version> <platform>`; it must name the version the
+//! The signature's trusted comment is `Trek <version> <platform> built=<seconds>`; it must name the version the
 //! manifest offers, so an older signed archive can't be served as a newer one.
 //!
 //! Channels on GitHub Releases (see docs/RELEASING.md): stable is the latest non-prerelease
@@ -84,9 +84,20 @@ pub struct Artifact {
 #[derive(Debug, Clone)]
 pub struct AvailableUpdate {
     pub version: semver::Version,
+    /// When its code was committed, from its signature's trusted comment (`Build`).
+    pub built: Option<i64>,
     pub notes: String,
     pub pub_date: String,
     pub artifact: Artifact,
+}
+
+impl AvailableUpdate {
+    pub fn build(&self) -> Build {
+        Build {
+            version: self.version.clone(),
+            built: self.built,
+        }
+    }
 }
 
 /// The manifest's name for the build this Trek should update to: its own architecture's, so each
@@ -136,6 +147,90 @@ fn under_rosetta() -> bool {
 
 pub fn current_version() -> semver::Version {
     semver::Version::parse(crate::VERSION).expect("valid crate version")
+}
+
+/// When the code this Trek was built from was committed, in Unix seconds: `TREK_BUILT`, which the
+/// release scripts compile in (script/lib/built.sh). None in a build that isn't a release's.
+pub fn built() -> Option<i64> {
+    built_from(option_env!("TREK_BUILT"))
+}
+
+fn built_from(value: Option<&str>) -> Option<i64> {
+    value?.trim().parse().ok().filter(|&s: &i64| s > 0)
+}
+
+/// A release as the updater orders them (`Build::newer_than`): its version and, once releases
+/// record it, when the code it was built from was committed.
+///
+/// Versions alone can't order releases of different channels: a nightly's pre-release
+/// (`nightly.20261211`) sorts after every beta of its version (`beta.2`), so a nightly user was
+/// never offered a beta cut later the same day, and a beta could be offered a nightly older than
+/// itself. What a release contains orders them: a release's minisign trusted comment carries the
+/// commit time as `built=<seconds>` (signed, like the version it names, so a manifest can't claim
+/// an old archive is new), and each Trek has its own compiled in (`built`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Build {
+    pub version: semver::Version,
+    /// When the code it was built from was committed (Unix seconds); None for a release from
+    /// before this was recorded, or a build that isn't a release.
+    pub built: Option<i64>,
+}
+
+impl From<semver::Version> for Build {
+    fn from(version: semver::Version) -> Self {
+        Build {
+            version,
+            built: None,
+        }
+    }
+}
+
+impl Build {
+    /// Whether this release brings more than `other`: built from later code when both say when
+    /// theirs was committed; the version when they were built from the same code (a beta's
+    /// commit released as stable) or either doesn't say. A release that doesn't say is from
+    /// before releases did, so never newer than one that does.
+    pub fn newer_than(&self, other: &Build) -> bool {
+        match (self.built, other.built) {
+            (Some(a), Some(b)) if a != b => a > b,
+            (None, Some(_)) => false,
+            _ => self.version > other.version,
+        }
+    }
+}
+
+/// This Trek, as the updater orders it.
+pub fn this_build() -> Build {
+    Build {
+        version: current_version(),
+        built: built(),
+    }
+}
+
+/// The installed Trek of `version` (one updated while it's closed, `closed`): what's compiled in
+/// here says when it was built only if it's this very version.
+pub fn build_of(version: &semver::Version) -> Build {
+    let this = this_build();
+    if this.version == *version {
+        this
+    } else {
+        version.clone().into()
+    }
+}
+
+/// `built=<seconds>` in a release signature's trusted comment, if it has one.
+fn built_in_comment(comment: &str) -> Option<i64> {
+    comment
+        .split_whitespace()
+        .find_map(|w| w.strip_prefix("built="))
+        .and_then(|s| built_from(Some(s)))
+}
+
+/// `built_in_comment` of a minisign signature file's text (not verified here: `download` checks
+/// the signature, and that it says the same).
+fn built_in_signature(text: &str) -> Option<i64> {
+    let sig = minisign_verify::Signature::decode(text.trim()).ok()?;
+    built_in_comment(&sig.trusted_comment())
 }
 
 /// Why this copy of Trek can't replace itself.
@@ -1117,15 +1212,11 @@ pub enum Found {
 /// newer version whose build for this platform isn't out yet. Only versions `channel` offers count
 /// (`changelog::offers`). Feeds that fail are skipped unless all of them do.
 pub async fn check(urls: &[String], channel: Channel) -> Result<Found> {
-    check_against(urls, channel, &current_version()).await
+    check_against(urls, channel, &this_build()).await
 }
 
-/// `check`, for a Trek of version `current` (the installed app, while Trek is closed: `closed`).
-pub async fn check_against(
-    urls: &[String],
-    channel: Channel,
-    current: &semver::Version,
-) -> Result<Found> {
+/// `check`, for the Trek `current` (the installed app, while Trek is closed: `closed`).
+pub async fn check_against(urls: &[String], channel: Channel, current: &Build) -> Result<Found> {
     let client = http()?;
     let results = futures::future::join_all(urls.iter().map(|u| fetch_manifest(&client, u))).await;
     newest(
@@ -1151,7 +1242,7 @@ fn skipped_version(updates: &Path) -> Option<semver::Version> {
 /// the first error only if every feed failed.
 fn newest(
     results: Vec<Result<Manifest>>,
-    current: &semver::Version,
+    current: &Build,
     skipped: Option<&semver::Version>,
     channel: Channel,
 ) -> Result<Found> {
@@ -1179,7 +1270,9 @@ fn newest(
                 match found {
                     Found::Update(u)
                         if skipped != Some(&u.version)
-                            && best.as_ref().is_none_or(|b| u.version > b.version) =>
+                            && best
+                                .as_ref()
+                                .is_none_or(|b| u.build().newer_than(&b.build())) =>
                     {
                         best = Some(u)
                     }
@@ -1204,18 +1297,34 @@ fn newest(
     }
 }
 
-/// The manifest's build for this platform, if it's newer than `current`, or that version if it's
-/// newer but has no build for this platform yet. Never a downgrade.
-fn newer_than(manifest: Manifest, current: &semver::Version) -> Result<Found> {
+/// The manifest's build for this platform, if it's newer than `current` (`Build::newer_than`), or
+/// that version if it's newer but has no build for this platform yet. Never a downgrade.
+fn newer_than(manifest: Manifest, current: &Build) -> Result<Found> {
     let version = semver::Version::parse(manifest.version.trim().trim_start_matches('v'))?;
-    if version <= *current {
+    let artifact = manifest.platforms.get(&platform_key()).cloned();
+    // Without this platform's build yet, another's signature says when the release's code was
+    // committed (every platform's is built from the same commit).
+    let built = match &artifact {
+        Some(a) => built_in_signature(&a.signature),
+        None => {
+            let mut others: Vec<_> = manifest.platforms.iter().collect();
+            others.sort_by(|a, b| a.0.cmp(b.0));
+            others
+                .into_iter()
+                .find_map(|(_, a)| built_in_signature(&a.signature))
+        }
+    };
+    let offered = Build { version, built };
+    if !offered.newer_than(current) {
         return Ok(Found::Nothing);
     }
-    let Some(artifact) = manifest.platforms.get(&platform_key()).cloned() else {
+    let Build { version, built } = offered;
+    let Some(artifact) = artifact else {
         return Ok(Found::Coming(version));
     };
     Ok(Found::Update(AvailableUpdate {
         version,
+        built,
         notes: manifest.notes.trim().to_string(),
         pub_date: manifest.pub_date,
         artifact,
@@ -1241,6 +1350,11 @@ pub async fn download(
     let key = minisign_verify::PublicKey::from_base64(public_key())
         .context("this build's update key is invalid")?;
     let signature = signature_for(&update.artifact.signature, &update.version)?;
+    // What the check ordered the release by must be what its signature says (`newer_than` read it
+    // before the signature was checked).
+    if built_in_comment(&signature.trusted_comment()) != update.built {
+        bail!("the update's signature doesn't match what the feed offered; it was not downloaded");
+    }
     let mut verifier = key
         .verify_stream(&signature)
         .context("the update isn't signed with this build's release key")?;
@@ -1396,29 +1510,23 @@ pub fn discard(staged: &Path) {
 /// `.app`; the archive is removed, and on failure the whole download folder. Blocking.
 // Linux returns before the macOS half, which still compiles there (as Windows' halves do).
 #[cfg_attr(target_os = "linux", allow(unreachable_code))]
-pub fn stage(archive: &Path, expected: &semver::Version, cancel: &AtomicBool) -> Result<PathBuf> {
+pub fn stage(archive: &Path, expected: &Build, cancel: &AtomicBool) -> Result<PathBuf> {
     if cfg!(windows) {
-        return stage_zip(archive, expected, &current_version(), cancel, exe_version);
+        return stage_zip(archive, expected, &this_build(), cancel, exe_version);
     }
     // The signature `download` checked names `expected`: the AppImage is that version.
     #[cfg(target_os = "linux")]
     return linux::stage(archive);
-    stage_for(
-        archive,
-        expected,
-        running_bundle(),
-        &current_version(),
-        cancel,
-    )
+    stage_for(archive, expected, running_bundle(), &this_build(), cancel)
 }
 
 /// macOS: `stage`, for the app at `bundle` (the running one, or the installed one while Trek is
 /// closed: `closed`), whose version is `current`.
 fn stage_for(
     archive: &Path,
-    expected: &semver::Version,
+    expected: &Build,
     bundle: Option<PathBuf>,
-    current: &semver::Version,
+    current: &Build,
     cancel: &AtomicBool,
 ) -> Result<PathBuf> {
     let dir = archive.parent().context("the download has no folder")?;
@@ -1501,24 +1609,12 @@ fn bundle_version(app: &Path) -> Result<semver::Version> {
         .with_context(|| format!("the update has an unreadable version ({v})"))
 }
 
-fn check_bundle(
-    app: &Path,
-    id: &str,
-    expected: &semver::Version,
-    current: &semver::Version,
-) -> Result<()> {
+fn check_bundle(app: &Path, id: &str, expected: &Build, current: &Build) -> Result<()> {
     let found = bundle_id(app)?;
     if found != id {
         bail!("the update is a different app ({found})");
     }
-    let version = bundle_version(app)?;
-    if version != *expected {
-        bail!("the update contains version {version}, not {expected}");
-    }
-    if version <= *current {
-        bail!("the update ({version}) isn't newer than this version ({current})");
-    }
-    Ok(())
+    check_version(&bundle_version(app)?, expected, current)
 }
 
 /// The most a Windows release may unpack to.
@@ -1529,8 +1625,8 @@ const MAX_UNPACKED: u64 = 1 << 30;
 /// the archive is removed, and on failure the whole download folder.
 fn stage_zip(
     archive: &Path,
-    expected: &semver::Version,
-    current: &semver::Version,
+    expected: &Build,
+    current: &Build,
     cancel: &AtomicBool,
     version_of: impl Fn(&Path) -> Result<semver::Version>,
 ) -> Result<PathBuf> {
@@ -1596,16 +1692,20 @@ fn unpack_release_zip(archive: &Path, into: &Path, limit: u64) -> Result<()> {
     Ok(())
 }
 
-fn check_version(
-    found: &semver::Version,
-    expected: &semver::Version,
-    current: &semver::Version,
-) -> Result<()> {
-    if found != expected {
-        bail!("the update contains version {found}, not {expected}");
+/// The version an update holds is the one its signature named (`expected`), and it brings more
+/// than `current` (`Build::newer_than`, by what its signature says of its code).
+fn check_version(found: &semver::Version, expected: &Build, current: &Build) -> Result<()> {
+    if *found != expected.version {
+        bail!(
+            "the update contains version {found}, not {}",
+            expected.version
+        );
     }
-    if found <= current {
-        bail!("the update ({found}) isn't newer than this version ({current})");
+    if !expected.newer_than(current) {
+        bail!(
+            "the update ({found}) isn't newer than this version ({})",
+            current.version
+        );
     }
     Ok(())
 }
@@ -2306,7 +2406,7 @@ mod tests {
 
     #[test]
     fn only_newer_versions_for_this_platform_count() {
-        let current = semver::Version::parse("0.2.0").unwrap();
+        let current = Build::from(semver::Version::parse("0.2.0").unwrap());
         let newer = |m: Manifest| found(newer_than(m, &current).unwrap());
         assert_eq!(newer(manifest("0.1.9")).0, "nothing");
         assert_eq!(newer(manifest("0.2.0")).0, "nothing", "same version");
@@ -2367,7 +2467,7 @@ mod tests {
 
     #[test]
     fn a_manifest_with_both_mac_builds_offers_this_macs() {
-        let current = semver::Version::parse("0.2.0").unwrap();
+        let current = Build::from(semver::Version::parse("0.2.0").unwrap());
         let artifact = |url: &str| Artifact {
             url: url.into(),
             sha256: "s".into(),
@@ -2393,7 +2493,7 @@ mod tests {
     #[test]
     fn a_newer_version_without_this_platforms_build_is_on_its_way_not_up_to_date() {
         // The Mac's release.sh writes the manifest; the Windows build is added to it some minutes later.
-        let current = semver::Version::parse("0.4.1-beta.1").unwrap();
+        let current = Build::from(semver::Version::parse("0.4.1-beta.1").unwrap());
         assert_eq!(
             found(newer_than(elsewhere("0.4.1-beta.2"), &current).unwrap()),
             ("coming", "0.4.1-beta.2".into())
@@ -2583,6 +2683,7 @@ mod tests {
     async fn a_plain_http_download_is_refused_before_anything_is_written() {
         let update = AvailableUpdate {
             version: semver::Version::parse("99.0.0").unwrap(),
+            built: None,
             notes: String::new(),
             pub_date: String::new(),
             artifact: Artifact {
@@ -2595,6 +2696,243 @@ mod tests {
             .await
             .unwrap_err();
         assert!(err.to_string().contains("https"), "{err}");
+    }
+
+    /// A minisign signature file with this trusted comment (not a valid signature: what `newer_than`
+    /// reads before `download` checks it).
+    fn signature_saying(comment: &str) -> String {
+        use base64::Engine as _;
+        let b64 = base64::engine::general_purpose::STANDARD;
+        let mut sig = vec![0x45, 0x64];
+        sig.extend([0u8; 72]);
+        format!(
+            "untrusted comment: test\n{}\ntrusted comment: {comment}\n{}\n",
+            b64.encode(sig),
+            b64.encode([0u8; 64])
+        )
+    }
+
+    /// `manifest(v)`, its build signed as built at `built` (Unix seconds).
+    fn built_manifest(v: &str, built: i64) -> Manifest {
+        let mut m = manifest(v);
+        for (platform, a) in &mut m.platforms {
+            a.signature = signature_saying(&format!("Trek {v} {platform} built={built}"));
+        }
+        m
+    }
+
+    fn build(v: &str, built: Option<i64>) -> Build {
+        Build {
+            version: semver::Version::parse(v).unwrap(),
+            built,
+        }
+    }
+
+    // 2026-12-11 08:23 UTC, when that day's nightly was built, and 22:03, when beta.2 was.
+    const MORNING: i64 = 1_796_977_380;
+    const EVENING: i64 = 1_797_026_580;
+    const NEXT_MORNING: i64 = MORNING + 24 * 60 * 60;
+
+    #[test]
+    fn releases_are_ordered_by_the_code_they_were_built_from_not_their_pre_release_name() {
+        let nightly = build("0.4.81-nightly.20261211", Some(MORNING));
+        let beta = build("0.4.81-beta.2", Some(EVENING));
+        let next_nightly = build("0.4.81-nightly.20261212", Some(NEXT_MORNING));
+        // Nightly → a beta cut later: newer, though "beta.2" sorts before "nightly.20261211".
+        assert!(beta.version < nightly.version);
+        assert!(
+            beta.newer_than(&nightly),
+            "a later beta is newer than the nightly"
+        );
+        assert!(
+            !nightly.newer_than(&beta),
+            "an earlier nightly isn't newer than the beta"
+        );
+        // Beta → a later nightly: newer; the same day's earlier one isn't.
+        assert!(next_nightly.newer_than(&beta));
+        assert!(!beta.newer_than(&next_nightly));
+        // Same day, same code: a beta cut from the commit that day's nightly was built from brings
+        // nothing new to the nightly; by version the nightly stays ahead.
+        let same_code_beta = build("0.4.81-beta.2", Some(MORNING));
+        assert!(!same_code_beta.newer_than(&nightly));
+        assert!(!nightly.newer_than(&nightly), "never itself");
+        // Stable vs pre-release: the beta's commit released as stable is newer than the beta...
+        let stable = build("0.4.81", Some(EVENING));
+        assert!(stable.newer_than(&beta));
+        assert!(!beta.newer_than(&stable));
+        // ...and than the nightlies before it, but not a nightly of later code.
+        assert!(stable.newer_than(&nightly));
+        assert!(!stable.newer_than(&next_nightly));
+        assert!(next_nightly.newer_than(&stable));
+        // A stable release of later code than a beta of the next version is newer, whatever the
+        // versions say; and the next version's builds of later code are newer than it.
+        assert!(build("0.4.82-beta.1", Some(NEXT_MORNING)).newer_than(&stable));
+        assert!(
+            build("0.4.81", Some(NEXT_MORNING)).newer_than(&build("0.4.82-beta.1", Some(EVENING)))
+        );
+    }
+
+    #[test]
+    fn releases_from_before_build_times_were_recorded_go_by_version() {
+        let old = |v: &str| build(v, None);
+        // Neither says: the version, as every Trek before this did.
+        assert!(old("0.4.81").newer_than(&old("0.4.81-beta.2")));
+        assert!(old("0.4.81-nightly.20261211").newer_than(&old("0.4.81-beta.2")));
+        // This Trek doesn't say (a build that isn't a release's): the version.
+        assert!(build("0.4.81-beta.2", Some(EVENING)).newer_than(&old("0.4.80")));
+        assert!(!build("0.4.80", Some(EVENING)).newer_than(&old("0.4.81-beta.1")));
+        // A release that doesn't say is from before releases did: older than any that does, so an
+        // old signed archive with a higher version can't be served to a Trek that knows better.
+        assert!(!old("0.4.81-nightly.20261211").newer_than(&build("0.4.81-beta.2", Some(EVENING))));
+        assert!(!old("9.0.0").newer_than(&build("0.4.81-beta.2", Some(EVENING))));
+    }
+
+    #[test]
+    fn a_nightly_user_is_offered_the_beta_cut_later_that_day() {
+        // The feeds on the evening of 2026-12-11: that morning's nightly, the beta cut at 22:03
+        // from a later main, and the last stable.
+        let feeds = |nightly: Manifest| {
+            vec![
+                Ok(nightly),
+                Ok(built_manifest("0.4.81-beta.2", EVENING)),
+                Ok(built_manifest("0.4.80", MORNING - 7 * 24 * 60 * 60)),
+            ]
+        };
+        let pick = |current: &Build, nightly: Manifest| {
+            found(newest(feeds(nightly), current, None, Channel::Nightly).unwrap())
+        };
+        let this_mornings = || built_manifest("0.4.81-nightly.20261211", MORNING);
+        let on_nightly = build("0.4.81-nightly.20261211", Some(MORNING));
+        assert_eq!(
+            pick(&on_nightly, this_mornings()),
+            ("update", "0.4.81-beta.2".into())
+        );
+        // Once on the beta, that morning's nightly is older, whatever its version says...
+        let on_beta = build("0.4.81-beta.2", Some(EVENING));
+        assert_eq!(pick(&on_beta, this_mornings()).0, "nothing");
+        // ...and the next nightly, of later code, is newer.
+        assert_eq!(
+            pick(
+                &on_beta,
+                built_manifest("0.4.81-nightly.20261212", NEXT_MORNING)
+            ),
+            ("update", "0.4.81-nightly.20261212".into())
+        );
+        // Across feeds the release of the latest code wins, not the highest version.
+        let Found::Update(u) = newest(
+            vec![
+                Ok(built_manifest("0.4.81-nightly.20261211", MORNING)),
+                Ok(built_manifest("0.4.81-beta.2", EVENING)),
+            ],
+            &build("0.4.80", Some(MORNING - 1)),
+            None,
+            Channel::Nightly,
+        )
+        .unwrap() else {
+            panic!("both are newer than 0.4.80")
+        };
+        assert_eq!(
+            (u.version.to_string(), u.built),
+            ("0.4.81-beta.2".into(), Some(EVENING))
+        );
+        // A beta user never sees nightlies, whichever is newer.
+        assert_eq!(
+            found(
+                newest(
+                    feeds(built_manifest("0.4.81-nightly.20261212", NEXT_MORNING)),
+                    &build("0.4.81-beta.1", Some(MORNING)),
+                    None,
+                    Channel::Beta
+                )
+                .unwrap()
+            ),
+            ("update", "0.4.81-beta.2".into())
+        );
+    }
+
+    #[test]
+    fn a_release_on_its_way_is_ordered_by_another_platforms_signature() {
+        let mut beta = elsewhere("0.4.81-beta.2");
+        for (platform, a) in &mut beta.platforms {
+            a.signature =
+                signature_saying(&format!("Trek 0.4.81-beta.2 {platform} built={EVENING}"));
+        }
+        let on_nightly = build("0.4.81-nightly.20261211", Some(MORNING));
+        assert_eq!(
+            found(newer_than(beta.clone(), &on_nightly).unwrap()),
+            ("coming", "0.4.81-beta.2".into())
+        );
+        let on_next_nightly = build("0.4.81-nightly.20261212", Some(NEXT_MORNING));
+        assert_eq!(
+            found(newer_than(beta, &on_next_nightly).unwrap()).0,
+            "nothing"
+        );
+    }
+
+    #[test]
+    fn the_build_time_is_read_from_the_signed_comment() {
+        assert_eq!(
+            built_in_comment("Trek 0.4.81-beta.2 darwin-aarch64 built=1797026580"),
+            Some(1_797_026_580)
+        );
+        assert_eq!(built_in_comment("Trek 0.4.81-beta.2 darwin-aarch64"), None);
+        assert_eq!(built_in_comment("Trek 0.4.81 darwin-aarch64 built="), None);
+        assert_eq!(
+            built_in_comment("Trek 0.4.81 darwin-aarch64 built=soon"),
+            None
+        );
+        assert_eq!(
+            built_in_comment("Trek 0.4.81 darwin-aarch64 built=-5"),
+            None
+        );
+        assert_eq!(
+            built_in_signature(&signature_saying("Trek 1.0.0 linux-x86_64 built=42")),
+            Some(42)
+        );
+        assert_eq!(built_in_signature("not a signature"), None);
+        // The version and platform checks read past it, as every Trek before this one does.
+        let one = semver::Version::parse("1.0.0").unwrap();
+        assert!(comment_names("Trek 1.0.0 linux-x86_64 built=42", &one, "linux-x86_64").is_ok());
+        assert_eq!(built_from(Some(" 42\n")), Some(42));
+        assert_eq!(built_from(Some("")), None);
+        assert_eq!(built_from(None), None);
+    }
+
+    #[test]
+    fn an_update_of_later_code_stages_whatever_its_version() {
+        let nightly = build("0.4.81-nightly.20261211", Some(MORNING));
+        let beta = build("0.4.81-beta.2", Some(EVENING));
+        check_version(&beta.version, &beta, &nightly).unwrap();
+        let older = check_version(&nightly.version, &nightly, &beta).unwrap_err();
+        assert!(older.to_string().contains("isn't newer"), "{older}");
+        let other = check_version(&nightly.version, &beta, &nightly).unwrap_err();
+        assert!(other.to_string().contains("not 0.4.81-beta.2"), "{other}");
+    }
+
+    #[tokio::test]
+    async fn a_download_whose_signature_says_another_build_time_is_refused() {
+        let platform = platform_key();
+        let update = AvailableUpdate {
+            version: semver::Version::parse("99.0.0").unwrap(),
+            built: Some(EVENING),
+            notes: String::new(),
+            pub_date: String::new(),
+            artifact: Artifact {
+                url: "https://example.invalid/Trek.tar.gz".into(),
+                sha256: String::new(),
+                signature: signature_saying(&format!(
+                    "Trek 99.0.0 {platform} built={NEXT_MORNING}"
+                )),
+            },
+        };
+        let err = download(&update, &AtomicBool::new(false), |_| {})
+            .await
+            .unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("doesn't match what the feed offered"),
+            "{err}"
+        );
     }
 
     #[test]
@@ -2644,7 +2982,7 @@ mod tests {
 
     #[test]
     fn the_newest_feed_wins_and_failing_feeds_are_skipped() {
-        let current = semver::Version::parse("0.2.0").unwrap();
+        let current = Build::from(semver::Version::parse("0.2.0").unwrap());
         let picked = newest(
             vec![
                 Ok(manifest("0.3.0-beta.1")),
@@ -2701,7 +3039,7 @@ mod tests {
             ]
         };
         let pick = |current: &str, channel, feeds: Vec<Result<Manifest>>| {
-            let current = semver::Version::parse(current).unwrap();
+            let current = Build::from(semver::Version::parse(current).unwrap());
             found(newest(feeds, &current, None, channel).unwrap())
         };
         for channel in [Channel::Stable, Channel::Beta, Channel::Nightly] {
@@ -2858,21 +3196,51 @@ mod tests {
         let app = dir.join("Trek.app");
         let v = |s: &str| semver::Version::parse(s).unwrap();
         write_app(&app, "dev.trek.Trek", "0.2.1");
-        check_bundle(&app, "dev.trek.Trek", &v("0.2.1"), &v("0.2.0")).unwrap();
+        check_bundle(
+            &app,
+            "dev.trek.Trek",
+            &v("0.2.1").into(),
+            &v("0.2.0").into(),
+        )
+        .unwrap();
         assert!(
-            check_bundle(&app, "dev.trek.Trek", &v("0.2.2"), &v("0.2.0")).is_err(),
+            check_bundle(
+                &app,
+                "dev.trek.Trek",
+                &v("0.2.2").into(),
+                &v("0.2.0").into()
+            )
+            .is_err(),
             "not the advertised version"
         );
         assert!(
-            check_bundle(&app, "dev.trek.Trek", &v("0.2.1"), &v("0.2.1")).is_err(),
+            check_bundle(
+                &app,
+                "dev.trek.Trek",
+                &v("0.2.1").into(),
+                &v("0.2.1").into()
+            )
+            .is_err(),
             "not newer"
         );
         assert!(
-            check_bundle(&app, "com.example.Other", &v("0.2.1"), &v("0.2.0")).is_err(),
+            check_bundle(
+                &app,
+                "com.example.Other",
+                &v("0.2.1").into(),
+                &v("0.2.0").into()
+            )
+            .is_err(),
             "another app"
         );
         write_app(&app, "dev.trek.Trek", "0.3.0-beta.2");
-        check_bundle(&app, "dev.trek.Trek", &v("0.3.0-beta.2"), &v("0.2.1")).unwrap();
+        check_bundle(
+            &app,
+            "dev.trek.Trek",
+            &v("0.3.0-beta.2").into(),
+            &v("0.2.1").into(),
+        )
+        .unwrap();
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -3726,7 +4094,14 @@ mod tests {
         };
 
         let archive = download(RELEASE);
-        let staged = stage_zip(&archive, &v("0.4.1"), &v("0.4.0"), &nobody, version_of).unwrap();
+        let staged = stage_zip(
+            &archive,
+            &v("0.4.1").into(),
+            &v("0.4.0").into(),
+            &nobody,
+            version_of,
+        )
+        .unwrap();
         assert_eq!(staged, archive.with_file_name("stage"));
         assert!(!archive.exists(), "the archive is gone once unpacked");
         assert_eq!(
@@ -3742,8 +4117,14 @@ mod tests {
             ("0.4.1", "0.4.1", "isn't newer"),
         ] {
             let archive = download(RELEASE);
-            let e =
-                stage_zip(&archive, &v(expected), &v(current), &nobody, version_of).unwrap_err();
+            let e = stage_zip(
+                &archive,
+                &v(expected).into(),
+                &v(current).into(),
+                &nobody,
+                version_of,
+            )
+            .unwrap_err();
             assert!(e.to_string().contains(why), "{e}");
             assert!(
                 !archive.parent().unwrap().exists(),
@@ -3762,8 +4143,8 @@ mod tests {
         assert!(
             stage_zip(
                 &archive,
-                &v("0.4.1-beta.1"),
-                &v("0.4.0"),
+                &v("0.4.1-beta.1").into(),
+                &v("0.4.0").into(),
                 &nobody,
                 version_of
             )
@@ -3772,10 +4153,16 @@ mod tests {
         discard(&archive.with_file_name("stage"));
         let archive = download(&beta());
         assert!(
-            stage_zip(&archive, &v("0.4.1"), &v("0.4.0"), &nobody, version_of)
-                .unwrap_err()
-                .to_string()
-                .contains("not 0.4.1")
+            stage_zip(
+                &archive,
+                &v("0.4.1").into(),
+                &v("0.4.0").into(),
+                &nobody,
+                version_of
+            )
+            .unwrap_err()
+            .to_string()
+            .contains("not 0.4.1")
         );
         let archive = download(&[
             ("trek.exe", "0.4.1"),
@@ -3783,11 +4170,29 @@ mod tests {
             ("trek-update.exe", "x"),
             ("evil.dll", "x"),
         ]);
-        assert!(stage_zip(&archive, &v("0.4.1"), &v("0.4.0"), &nobody, version_of).is_err());
+        assert!(
+            stage_zip(
+                &archive,
+                &v("0.4.1").into(),
+                &v("0.4.0").into(),
+                &nobody,
+                version_of
+            )
+            .is_err()
+        );
         assert!(!archive.parent().unwrap().exists());
         let cancelled = AtomicBool::new(true);
         let archive = download(RELEASE);
-        assert!(stage_zip(&archive, &v("0.4.1"), &v("0.4.0"), &cancelled, version_of).is_err());
+        assert!(
+            stage_zip(
+                &archive,
+                &v("0.4.1").into(),
+                &v("0.4.0").into(),
+                &cancelled,
+                version_of
+            )
+            .is_err()
+        );
         assert_eq!(std::fs::read_dir(&updates).unwrap().count(), 0);
         let _ = std::fs::remove_dir_all(updates);
     }

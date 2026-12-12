@@ -11830,7 +11830,7 @@ impl Workspace {
                     let _ = ptx.try_send(p);
                 })
                 .await?;
-                let expected = update.version.clone();
+                let expected = update.build();
                 tokio::task::spawn_blocking(move || {
                     trek_core::update::stage(&archive, &expected, &cancel)
                 })

@@ -13,8 +13,8 @@
 //! would leave it on files of another version.
 
 use super::{
-    AvailableUpdate, Found, LOCAL_UPDATES_ENV, blocker_for, bundle_version, check_against,
-    download, install_over, is_release, manifest_urls, plist_value, stage_for,
+    AvailableUpdate, Found, LOCAL_UPDATES_ENV, blocker_for, build_of, bundle_version,
+    check_against, download, install_over, is_release, manifest_urls, plist_value, stage_for,
 };
 use anyhow::{Context as _, Result};
 use std::path::Path;
@@ -88,9 +88,13 @@ pub async fn update_windows(apply: bool) -> Result<String> {
         ));
     }
     let open = || !crate::procs::running_from(std::slice::from_ref(&exe)).is_empty();
-    let found = check_against(&manifest_urls(&settings), settings.channel, &installed)
-        .await
-        .context("couldn't check for updates")?;
+    let found = check_against(
+        &manifest_urls(&settings),
+        settings.channel,
+        &build_of(&installed),
+    )
+    .await
+    .context("couldn't check for updates")?;
     let update = match plan(found, open()) {
         Plan::UpToDate => return Ok(format!("Trek {installed} is up to date")),
         Plan::Coming(v) => {
@@ -116,8 +120,14 @@ pub async fn update_windows(apply: bool) -> Result<String> {
     let archive = download(&update, &cancel, |_| {})
         .await
         .with_context(|| format!("couldn't download Trek {version}"))?;
-    let staged = stage_for(&archive, &version, Some(root.clone()), &installed, &cancel)
-        .with_context(|| format!("Trek {version} didn't check out"))?;
+    let staged = stage_for(
+        &archive,
+        &update.build(),
+        Some(root.clone()),
+        &build_of(&installed),
+        &cancel,
+    )
+    .with_context(|| format!("Trek {version} didn't check out"))?;
     if open() {
         super::discard(&staged);
         return Ok(format!(
@@ -243,9 +253,13 @@ pub async fn update(app: &Path, apply: bool) -> Result<String> {
             "Trek {installed}: automatic updates are off in its settings"
         ));
     }
-    let found = check_against(&manifest_urls(&settings), settings.channel, &installed)
-        .await
-        .context("couldn't check for updates")?;
+    let found = check_against(
+        &manifest_urls(&settings),
+        settings.channel,
+        &build_of(&installed),
+    )
+    .await
+    .context("couldn't check for updates")?;
     let update = match plan(found, trek_running(app)) {
         Plan::UpToDate => return Ok(format!("Trek {installed} is up to date")),
         Plan::Coming(v) => {
@@ -274,9 +288,9 @@ pub async fn update(app: &Path, apply: bool) -> Result<String> {
     // Blocking (tar, codesign), on the one task a command-line run has.
     let staged = stage_for(
         &archive,
-        &version,
+        &update.build(),
         Some(app.to_path_buf()),
-        &installed,
+        &build_of(&installed),
         &cancel,
     )
     .with_context(|| format!("Trek {version} didn't check out"))?;
@@ -305,6 +319,7 @@ mod tests {
     fn release(v: &str) -> AvailableUpdate {
         AvailableUpdate {
             version: v.parse().unwrap(),
+            built: None,
             notes: String::new(),
             pub_date: String::new(),
             artifact: Artifact {

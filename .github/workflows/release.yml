@@ -131,6 +131,7 @@ jobs:
       statuses: read
     outputs:
       linux: ${{ steps.ci.outputs.linux }}
+      built: ${{ steps.built.outputs.built }}
     steps:
       # Three deep: the commit, its parents (the bump check) and theirs (a merge under a bump).
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -164,6 +165,18 @@ jobs:
             echo "::error::The release notes (above) won't do: draft them with ./bin/agent-cli release notes, read them over, and dispatch again with -F notes=@<file>."
             exit 1
           fi
+
+      # When the code being released was committed, worked out once here (this checkout has the
+      # bump commit's parent) and handed to every platform's build: compiled in and signed into each
+      # release signature, for the updater to order releases by (script/lib/built.sh).
+      - name: When this code was committed
+        id: built
+        run: |
+          set -euo pipefail
+          . script/lib/built.sh
+          built=$(trek_built)
+          echo "built=$built" >> "$GITHUB_OUTPUT"
+          echo "• built from code committed $(date -u -d "@$built" +%Y-%m-%dT%H:%M:%SZ) (TREK_BUILT=$built)"
 
       - name: CI's runs of this commit
         id: ci
@@ -269,6 +282,14 @@ jobs:
   macos:
     name: macOS app
     needs: ci-passed
+    permissions:
+      # release.sh pushes its tags (and a stable release's commit) and publishes the release.
+      contents: write
+      # A nightly's notes come from its pull requests' "Release notes" sections.
+      pull-requests: read
+    # When the code was committed (the ci-passed job's "When this code was committed").
+    env:
+      TREK_BUILT: ${{ needs.ci-passed.outputs.built }}
     runs-on: macos-15
     timeout-minutes: 90
     steps:
@@ -522,6 +543,20 @@ jobs:
           if [[ -n ${NOTES//[[:space:]]/} ]]; then
             printf '%s\n' "$NOTES" > "$RUNNER_TEMP/notes.md"
             args+=(--notes "$RUNNER_TEMP/notes.md")
+          elif [[ $CHANNEL == nightly ]]; then
+            # A nightly's notes, which no one reads over: the lines the pull requests since the last
+            # nightly sorted under New, Improved or Fixed in their "Release notes" sections, as a
+            # beta's draft has them. When they say nothing for users, or don't pass the check, the
+            # nightly's own line (script/lib/notes.sh). Never the commit log.
+            . script/lib/notes.sh
+            if python3 script/release-notes.py nightly --settled --no-fetch --head HEAD --out "$RUNNER_TEMP/notes.md" --force \
+              && [[ -s $RUNNER_TEMP/notes.md ]] && trek_check_notes "$RUNNER_TEMP/notes.md"; then
+              echo "• the nightly's notes, from its pull requests:"
+              cat "$RUNNER_TEMP/notes.md"
+              args+=(--notes "$RUNNER_TEMP/notes.md")
+            else
+              echo "• nothing for users from the pull requests since the last nightly that passes the check: the nightly's own line"
+            fi
           fi
           if [[ $DRY_RUN == true ]]; then args+=(--dry-run); fi
           script/release.sh "${args[@]}"
@@ -641,6 +676,9 @@ jobs:
   intel:
     name: macOS app (Intel)
     needs: ci-passed
+    # When the code was committed (the ci-passed job's "When this code was committed").
+    env:
+      TREK_BUILT: ${{ needs.ci-passed.outputs.built }}
     runs-on: macos-15
     timeout-minutes: 90
     steps:
@@ -910,6 +948,9 @@ jobs:
   build:
     name: Windows build
     needs: ci-passed
+    # When the code was committed (the ci-passed job's "When this code was committed").
+    env:
+      TREK_BUILT: ${{ needs.ci-passed.outputs.built }}
     runs-on: windows-2022
     timeout-minutes: 120
     steps:
@@ -1012,6 +1053,9 @@ jobs:
   linux:
     name: Linux build (${{ matrix.arch }})
     needs: ci-passed
+    # When the code was committed (the ci-passed job's "When this code was committed").
+    env:
+      TREK_BUILT: ${{ needs.ci-passed.outputs.built }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     strategy:
