@@ -610,6 +610,47 @@ pub fn attachments(answer: &str) -> (String, Vec<PathBuf>) {
     (text.trim().to_string(), files)
 }
 
+/// The file an `Attach:` line named, if the bot may send it: one in the bot's own folder
+/// (`folder`, its thread's), followed through links to where it really is, and not a hidden
+/// file or folder nor anything in Trek's data folder (`data`). Else why not, for the chat.
+pub fn attachable(
+    path: &std::path::Path,
+    folder: Option<&std::path::Path>,
+    data: &std::path::Path,
+) -> Result<PathBuf, String> {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| path.display().to_string());
+    let not_sent = || format!("{name} isn't in the bot's folder, so it wasn't sent.");
+    // Where it really is, past any link.
+    let Ok(real) = path.canonicalize() else {
+        return Err(format!("{name} isn't there to send."));
+    };
+    let folder = folder
+        .and_then(|f| f.canonicalize().ok())
+        .ok_or_else(not_sent)?;
+    let Ok(inside) = real.strip_prefix(&folder) else {
+        return Err(not_sent());
+    };
+    let hidden = inside
+        .components()
+        .any(|c| c.as_os_str().to_string_lossy().starts_with('.'));
+    // Trek's data folder, where the bot's folder holds it (a home folder): not a bot's to send.
+    // A bot's folder inside it (a thread's without a project, in `chats`) is its own.
+    let data = data.canonicalize().unwrap_or_else(|_| data.to_path_buf());
+    let trek = real.starts_with(&data) && !folder.starts_with(&data);
+    if hidden || trek {
+        return Err(format!(
+            "{name} is a hidden file or Trek's own, so it wasn't sent."
+        ));
+    }
+    if !real.is_file() {
+        return Err(format!("{name} isn't a file, so it wasn't sent."));
+    }
+    Ok(real)
+}
+
 fn attach_line(line: &str) -> Option<PathBuf> {
     let l = line
         .trim()
@@ -1426,6 +1467,57 @@ mod tests {
             "a relative path isn't a file to send"
         );
         assert!(!text.contains("chart.png"));
+    }
+
+    #[test]
+    fn only_files_in_the_bots_own_folder_are_sent() {
+        let root = std::env::temp_dir().join(format!("trek-attach-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let folder = root.join("bot");
+        let data = root.join("bot/trek-data");
+        let outside = root.join("elsewhere");
+        for d in [&folder, &data, &outside, &folder.join(".ssh")] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        let write = |p: &std::path::Path| std::fs::write(p, "x").unwrap();
+        write(&folder.join("report.txt"));
+        write(&folder.join(".env"));
+        write(&folder.join(".ssh/id_ed25519"));
+        write(&data.join("settings.toml"));
+        write(&outside.join("credentials"));
+        let ok = |p: &std::path::Path| attachable(p, Some(&folder), &data);
+        let sent = ok(&folder.join("report.txt")).unwrap();
+        assert_eq!(
+            sent,
+            folder.join("report.txt").canonicalize().unwrap(),
+            "the file itself"
+        );
+        // Outside the folder, by its path or by `..`.
+        let why = ok(&outside.join("credentials")).unwrap_err();
+        assert!(why.contains("isn't in the bot's folder"), "{why}");
+        assert!(ok(&folder.join("../elsewhere/credentials")).is_err());
+        // Hidden files and folders, and Trek's own data.
+        assert!(ok(&folder.join(".env")).is_err());
+        assert!(ok(&folder.join(".ssh/id_ed25519")).is_err());
+        assert!(ok(&data.join("settings.toml")).is_err());
+        // A link in the folder to a file outside it.
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(outside.join("credentials"), folder.join("notes.txt"))
+                .unwrap();
+            assert!(ok(&folder.join("notes.txt")).is_err());
+        }
+        // A bot's folder inside Trek's data folder (a thread's without a project) is its own.
+        let chats = data.join("chats/one");
+        std::fs::create_dir_all(&chats).unwrap();
+        write(&chats.join("answer.md"));
+        assert!(attachable(&chats.join("answer.md"), Some(&chats), &data).is_ok());
+        assert!(attachable(&data.join("settings.toml"), Some(&chats), &data).is_err());
+        // No folder: nothing goes. A file that isn't there says so.
+        assert!(attachable(&folder.join("report.txt"), None, &data).is_err());
+        let why = ok(&folder.join("gone.png")).unwrap_err();
+        assert!(why.contains("isn't there"), "{why}");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

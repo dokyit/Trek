@@ -2162,6 +2162,10 @@ impl SettingsView {
                 ws.mcp_checks.remove(&was);
                 ws.cancel_mcp_sign_in(&was, cx);
                 trek_agents::mcp_remote::forget(&was);
+                // Renamed: no bot keeps its grant of the old name, which is free again.
+                if server.name != was {
+                    ws.bots_forget_connection(&was);
+                }
                 if let Some(slot) = ws.settings.tools.mcp_servers.get_mut(at) {
                     *slot = server;
                 }

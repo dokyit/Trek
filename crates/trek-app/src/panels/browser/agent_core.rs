@@ -586,6 +586,35 @@ pub fn ask_for(tool: &str, args: &Value, probe: Option<&Value>) -> Option<Ask> {
     None
 }
 
+/// Why a bot's `tool` (with `args`, on the element `probe` found) is refused whatever its level:
+/// it would hand something in on LinkedIn, a job board or a school's system
+/// (`trek_core::staff::site_refusal`): a form sent there (a search aside), a button that
+/// applies, posts, sends or submits. Reading and moving about those sites is fine (a script
+/// asks at every bot's level: `needs_asking`).
+pub fn bot_refusal(tool: &str, args: &Value, probe: Option<&Value>) -> Option<String> {
+    let probe = probe?;
+    let page = probe["page"].as_str().unwrap_or_default();
+    let host = super::host_of(page)?;
+    let why = trek_core::staff::site_refusal(&host)?;
+    let enter = |key: &str| matches!(key, "Enter" | "Return" | " " | "Space");
+    let acts = tool == "browser_click"
+        || tool == "browser_press" && enter(args["key"].as_str().unwrap_or_default())
+        || tool == "browser_type" && args["submit"].as_bool() == Some(true);
+    let sends_form =
+        acts && probe["submits"].is_object() && probe["submits"]["method"].as_str() != Some("get");
+    // A button (not a link) whose name hands something in: pages send these by script.
+    const HANDS_IN: &[&str] = &[
+        "apply", "submit", "send", "post", "publish", "share", "repost", "connect", "message",
+        "follow", "comment", "endorse", "confirm", "finish", "upload", "attach", "turn", "hand",
+    ];
+    let describe = probe["describe"].as_str().unwrap_or_default();
+    let button = describe.starts_with("button")
+        && trek_core::staff::words(describe)
+            .iter()
+            .any(|w| HANDS_IN.contains(&w.as_str()));
+    (sends_form || (acts && button)).then(|| format!("{why} Nothing was done on {host}."))
+}
+
 /// Where `browser_wait` waits, as the agent asked: for text, an element, or a while.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Wait {
@@ -843,6 +872,21 @@ mod tests {
         );
         let v = in_a_page(named, true, &steps).unwrap();
         assert_eq!(v, json!([true, "function", true]));
+    }
+
+    #[test]
+    fn a_text_wait_leaves_field_values_out_while_a_filled_password_is_here() {
+        // A show-password toggle turned the filled field into a plain text one.
+        let page = "user.value = 'made-up-secret';";
+        let steps = "[JSON.parse(call('check', 'made-up-secret', null, false)).met, JSON.parse(call('check', 'made-up-secret', null, false, true)).met]";
+        let Some(v) = in_a_page(page, true, steps) else {
+            return;
+        };
+        assert_eq!(
+            v,
+            json!([true, false]),
+            "values count only without the guard"
+        );
     }
 
     /// The probe is taken, the user is asked (or isn't), and only then does the agent act: a
@@ -1291,6 +1335,77 @@ Focused: textbox \"Email\"
         assert!(
             v["two"]["describe"].as_str().unwrap().starts_with("group"),
             "two fields inside: none is guessed: {v}"
+        );
+    }
+
+    /// A bot never hands anything in on LinkedIn, a job board or a school's system, at any
+    /// level: a same-site form or an Apply button is refused; reading, links and searches go on.
+    #[test]
+    fn a_bot_never_submits_on_linkedin_job_boards_or_school_systems() {
+        let probe = |page: &str, describe: &str, method: Option<&str>| {
+            let mut p = json!({ "page": page, "describe": describe, "password": false });
+            if let Some(m) = method {
+                p["submits"] = json!({ "action": page, "method": m });
+            }
+            p
+        };
+        let board = "https://boards.greenhouse.io/acme/jobs/1";
+        let apply = probe(board, "button \"Submit application\"", Some("post"));
+        let r = bot_refusal("browser_click", &json!({}), Some(&apply)).unwrap();
+        assert!(
+            r.contains(trek_core::staff::JOBS) && r.contains("greenhouse.io"),
+            "{r}"
+        );
+        // Enter in the form's field sends it too.
+        let field = probe(board, "textbox \"Email\"", Some("post"));
+        assert!(bot_refusal("browser_press", &json!({ "key": "Enter" }), Some(&field)).is_some());
+        assert!(
+            bot_refusal(
+                "browser_type",
+                &json!({ "text": "a", "submit": true }),
+                Some(&field)
+            )
+            .is_some()
+        );
+        // Typing into it is preparing, not submitting.
+        assert_eq!(
+            bot_refusal("browser_type", &json!({ "text": "a" }), Some(&field)),
+            None
+        );
+        // A button that posts by script, on LinkedIn.
+        let post = probe("https://www.linkedin.com/feed/", "button \"Post\"", None);
+        let r = bot_refusal("browser_click", &json!({}), Some(&post)).unwrap();
+        assert!(r.contains(trek_core::staff::LINKEDIN), "{r}");
+        // On a school's system.
+        let quiz = probe(
+            "https://school.instructure.com/courses/1/quizzes/2",
+            "button \"Turn in\"",
+            None,
+        );
+        assert!(bot_refusal("browser_click", &json!({}), Some(&quiz)).is_some());
+        // Reading: a link, a search, a button that shows more.
+        let link = probe("https://www.linkedin.com/in/someone", "link \"Sam\"", None);
+        assert_eq!(bot_refusal("browser_click", &json!({}), Some(&link)), None);
+        let search = probe(
+            "https://www.indeed.com/",
+            "button \"Find jobs\"",
+            Some("get"),
+        );
+        assert_eq!(
+            bot_refusal("browser_click", &json!({}), Some(&search)),
+            None
+        );
+        let more = probe(
+            "https://www.linkedin.com/feed/",
+            "button \"Show more\"",
+            None,
+        );
+        assert_eq!(bot_refusal("browser_click", &json!({}), Some(&more)), None);
+        // Anywhere else, nothing is refused for the site.
+        let elsewhere = probe("https://github.com/new", "button \"Submit\"", Some("post"));
+        assert_eq!(
+            bot_refusal("browser_click", &json!({}), Some(&elsewhere)),
+            None
         );
     }
 }

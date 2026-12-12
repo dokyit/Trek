@@ -3873,11 +3873,20 @@ impl BrowserPanel {
                 // A file typed into the start page's box is asked about: an agent can type there
                 // too, and its `browser_open` of a file is the user's to allow.
                 let url = normalize(&str_of("q"));
-                if self.active == id && file_gate::is_file(&url) {
-                    self.handle(Msg::LocalFile { tab: id, url }, window, cx);
-                    return;
-                } else if self.active == id {
-                    self.navigate(url, cx);
+                if self.active == id {
+                    match start_page_go(&url) {
+                        StartGo::File => {
+                            self.handle(Msg::LocalFile { tab: id, url }, window, cx);
+                            return;
+                        }
+                        // An app's address is asked about as a link's is: an agent can type
+                        // here too, and `smb:` or `ssh:` isn't its to open.
+                        StartGo::App => {
+                            self.handle(Msg::External { tab: id, url }, window, cx);
+                            return;
+                        }
+                        StartGo::Page => self.navigate(url, cx),
+                    }
                 }
             }
             "servers" if internal => self.scan_servers(id, cx),
@@ -5640,6 +5649,26 @@ pub fn downloaded(path: Option<PathBuf>, ok: bool) -> (String, Option<UndoAction
     }
 }
 
+/// What the start page's "go" does with an address.
+#[derive(Debug, PartialEq)]
+enum StartGo {
+    File,
+    App,
+    Page,
+}
+
+/// Only the address bar's own Enter opens an app unasked; the start page's box may be typed in
+/// by an agent, so a file or an app's address there is asked about.
+fn start_page_go(url: &str) -> StartGo {
+    if file_gate::is_file(url) {
+        StartGo::File
+    } else if asks::link_kind(url) == asks::LinkKind::App {
+        StartGo::App
+    } else {
+        StartGo::Page
+    }
+}
+
 /// The folder `path` is in, by name (Downloads).
 fn folder_name(path: &std::path::Path) -> String {
     path.parent()
@@ -7009,6 +7038,23 @@ impl Render for BrowserPanel {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn the_start_pages_go_asks_about_apps_and_files() {
+        use super::{StartGo, start_page_go};
+        for url in [
+            "smb://nas/share",
+            "ssh://host",
+            "vscode://file/x",
+            "search-ms:query=a",
+            "mailto:a@b.c",
+        ] {
+            assert_eq!(start_page_go(url), StartGo::App, "{url}");
+        }
+        assert_eq!(start_page_go("https://example.com"), StartGo::Page);
+        assert_eq!(start_page_go("trek://newtab/"), StartGo::Page);
+        assert_eq!(start_page_go("file:///etc/hosts"), StartGo::File);
+    }
     // Named, not `super::*`: that would bring GPUI's `test` attribute over the standard one.
     #[cfg(windows)]
     use super::{Captures, Msg, PAGES_SCHEME, native, webview2};

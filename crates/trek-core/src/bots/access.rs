@@ -214,6 +214,18 @@ impl Access {
         }
     }
 
+    /// Take away every grant of connection `name` (one account, or accounts inside it): it was
+    /// removed or renamed, and the next account added may be given its name. Whether any went.
+    pub fn forget_connection(&mut self, name: &str) -> bool {
+        let before = self.connections.len();
+        self.connections.retain(|g| match g {
+            Grant::Connection(n) => !same_server(n, name),
+            Grant::Accounts { connection, .. } => !same_server(connection, name),
+            Grant::Kind { .. } => true,
+        });
+        before != self.connections.len()
+    }
+
     /// The safe set for a bot made before access existed, with what it had then in `before`.
     pub fn moved(level: HandHolding, connections: Vec<String>, agent_servers: bool) -> Self {
         Access {
@@ -282,6 +294,28 @@ mod tests {
         assert!(!a.has(Conn::named("github")));
         a.set("My Linear", false);
         assert!(!a.has(Conn::named("My Linear")));
+    }
+
+    #[test]
+    fn a_removed_connections_grants_go_with_it() {
+        let mut a = Access::safe();
+        a.set("gmail", true);
+        a.set("gmail-2", true);
+        a.set_kind("gmail", true);
+        a.connections.push(Grant::Accounts {
+            connection: "gmail-2".into(),
+            accounts: vec!["Work".into()],
+        });
+        assert!(a.forget_connection("gmail-2"));
+        let later = Conn {
+            name: "gmail-2",
+            kind: None,
+        };
+        assert!(!a.has(later), "the next account named gmail-2 isn't given");
+        assert_eq!(a.accounts_in(later), None);
+        // The rest stay: the other account, and every account of the kind.
+        assert!(a.has(Conn::named("gmail")) && a.has_kind("gmail"));
+        assert!(!a.forget_connection("gmail-2"), "nothing left to take");
     }
 
     #[test]

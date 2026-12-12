@@ -555,12 +555,25 @@ impl Workspace {
     }
 
     /// The agents a Trek bot can run on: those the user can pick, but Google's on a personal
-    /// plan, which no bot may drive (`trek_core::google`).
+    /// plan, which no bot may drive (`trek_core::google`), and those Trek can't keep to the
+    /// connections the bot was given ([`Self::keeps_to_given_servers`]).
     pub fn bot_agents(&self) -> Vec<AgentId> {
         self.ready_agents()
             .into_iter()
-            .filter(|a| !trek_core::google::personal(a, None))
+            .filter(|a| !trek_core::google::personal(a, None) && Self::keeps_to_given_servers(a))
             .collect()
+    }
+
+    /// Whether a session of `agent` can be held to the servers Trek hands it
+    /// (`SessionConfig::only_given_servers`): Claude Code and Codex leave their own config's
+    /// servers out, and Trek's own loop has none. An ACP agent (OpenCode, Droid, Gemini CLI…)
+    /// loads every server in its own config besides Trek's, and none of their calls would reach
+    /// Trek's card.
+    pub fn keeps_to_given_servers(agent: &AgentId) -> bool {
+        matches!(
+            agent,
+            AgentId::ClaudeCode | AgentId::Codex | AgentId::Direct(_)
+        )
     }
 
     /// Why no bot may run on `agent` in `project`: `None` when one may.
@@ -568,7 +581,16 @@ impl Workspace {
         agent: &AgentId,
         project: Option<&std::path::Path>,
     ) -> Option<String> {
-        trek_core::google::check(agent, project, trek_core::google::Driver::Bot).err()
+        trek_core::google::check(agent, project, trek_core::google::Driver::Bot)
+            .err()
+            .or_else(|| {
+                (!Self::keeps_to_given_servers(agent)).then(|| {
+                    format!(
+                        "Bots can't run on {}: it also uses the connections in its own settings, and Trek can't keep it to the ones the bot was given. Pick Claude Code or Codex for the bot.",
+                        agent.display_name()
+                    )
+                })
+            })
     }
 
     /// Make one of Trek's own bots.

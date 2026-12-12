@@ -918,6 +918,39 @@ fn turn(server: &str) -> Arc<tokio::sync::Mutex<()>> {
         .clone()
 }
 
+/// Run `work` (on a blocking thread) in server `name`'s turn: after any renewal of its sign-in
+/// under way, and before the next. Saving a new sign-in, signing out and removing a server
+/// take it, so a renewal that started before can't write its tokens over them. `None`: `work`
+/// panicked.
+pub fn in_turn<T: Send + 'static>(
+    name: &str,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> impl std::future::Future<Output = Option<T>> + Send + 'static {
+    let turn = turn(name);
+    async move {
+        let _mine = turn.lock().await;
+        tokio::task::spawn_blocking(work).await.ok()
+    }
+}
+
+/// What a renewal of `was` (`fresh`) does with what's saved for `server` now: kept, if the
+/// sign-in there is still the one renewed; else left as it is (signed out, removed or signed
+/// in again meanwhile). The access token to call with: the fresh one, or the sign-in saved
+/// since.
+fn keep_renewed(server: &str, was: &Saved, fresh: &Saved) -> Result<String, Refused> {
+    let now = trek_core::settings::secrets::mcp_sign_in(server).and_then(|t| Saved::parse(&t));
+    match now {
+        None => Err(Refused::SignInAgain("it was signed out".into())),
+        Some(now) if now.client_id != was.client_id || now.refresh != was.refresh => Ok(now.access),
+        Some(_) => {
+            if trek_core::settings::secrets::set_mcp_sign_in(server, &fresh.text()).is_err() {
+                tracing::warn!("couldn't keep the renewed sign-in of MCP server {server}");
+            }
+            Ok(fresh.access.clone())
+        }
+    }
+}
+
 /// The access token to call server `name` with, renewed first when it's at its end (or
 /// `renew`: the server just turned the saved one down). The Keychain is read and written here,
 /// off the caller's thread.
@@ -943,20 +976,56 @@ pub async fn token(name: &str, renew: bool) -> Result<String, Refused> {
         }
         Err(e) => return Err(e),
     };
-    let (server, text, access) = (name.to_string(), fresh.text(), fresh.access.clone());
-    let kept = tokio::task::spawn_blocking(move || {
-        trek_core::settings::secrets::set_mcp_sign_in(&server, &text)
-    })
-    .await;
-    if !matches!(kept, Ok(Ok(()))) {
-        tracing::warn!("couldn't keep the renewed sign-in of MCP server {name}");
-    }
-    Ok(access)
+    let server = name.to_string();
+    tokio::task::spawn_blocking(move || keep_renewed(&server, &saved, &fresh))
+        .await
+        .map_err(|e| Refused::Later(e.to_string()))?
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A renewal that lands after a sign-out, a removal or a new sign-in doesn't write its
+    /// tokens back over them.
+    #[test]
+    fn a_renewal_keeps_its_tokens_only_while_the_sign_in_is_the_one_it_renewed() {
+        use trek_core::settings::secrets::{delete_mcp_sign_in, mcp_sign_in, set_mcp_sign_in};
+        let server = "renewal-race";
+        let signed = |access: &str, refresh: &str| Saved {
+            issuer: "https://auth.example.com".into(),
+            token_endpoint: "https://auth.example.com/token".into(),
+            client_id: "trek".into(),
+            client_secret: None,
+            auth_method: "none".into(),
+            port: 0,
+            resource: "https://mcp.example.com".into(),
+            access: access.into(),
+            refresh: Some(refresh.into()),
+            expires_at: None,
+            scope: None,
+            who: None,
+        };
+        let saved = || mcp_sign_in(server).and_then(|t| Saved::parse(&t));
+        let (a, renewed) = (signed("a1", "ra"), signed("a2", "ra2"));
+        // Still the same sign-in: kept.
+        set_mcp_sign_in(server, &a.text()).unwrap();
+        assert_eq!(keep_renewed(server, &a, &renewed).unwrap(), "a2");
+        assert_eq!(saved(), Some(renewed.clone()));
+        // Signed out meanwhile: it stays signed out.
+        delete_mcp_sign_in(server);
+        assert!(keep_renewed(server, &renewed, &signed("a3", "ra3")).is_err());
+        assert_eq!(saved(), None);
+        // Signed in again (as someone else, maybe): that sign-in stays, and is what's used.
+        let b = signed("b1", "rb");
+        set_mcp_sign_in(server, &b.text()).unwrap();
+        assert_eq!(
+            keep_renewed(server, &renewed, &signed("a3", "ra3")).unwrap(),
+            "b1"
+        );
+        assert_eq!(saved(), Some(b));
+        delete_mcp_sign_in(server);
+    }
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[test]

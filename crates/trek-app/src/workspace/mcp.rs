@@ -637,17 +637,20 @@ impl Workspace {
                         Err(why) => Step::Failed(why),
                         Ok(saved) => {
                             let (who, text) = (saved.who.clone(), saved.text());
-                            let kept = tokio::task::spawn_blocking(move || {
+                            // After any renewal of the sign-in before it, which then can't
+                            // write over this one.
+                            let turn = server.clone();
+                            let kept = mcp_oauth::in_turn(&turn, move || {
                                 trek_core::settings::secrets::set_mcp_sign_in(&server, &text)
                             })
                             .await;
                             match kept {
-                                Ok(Ok(())) => Step::Done(who),
-                                Ok(Err(e)) => Step::Failed(format!(
+                                Some(Ok(())) => Step::Done(who),
+                                Some(Err(e)) => Step::Failed(format!(
                                     "Signed in, but it couldn't be kept in {}: {e}.",
                                     crate::words::words().your_credential_store
                                 )),
-                                Err(e) => Step::Failed(e.to_string()),
+                                None => Step::Failed("Signed in, but it couldn't be kept.".into()),
                             }
                         }
                     }
@@ -752,10 +755,33 @@ impl Workspace {
         self.mcp_checks.remove(&gone.name);
         self.cancel_mcp_sign_in(&gone.name, cx);
         mcp_remote::forget(&gone.name);
-        // Another Microsoft account's own sign-in, kept in files of its own.
+        // A sign-in being renewed right now doesn't come back once it lands: deleted again,
+        // after it (`mcp_oauth::in_turn`).
+        if gone.signed_in {
+            let name = gone.name.clone();
+            let deleted = mcp_oauth::in_turn(&gone.name, move || {
+                trek_core::settings::secrets::delete_mcp_sign_in(&name)
+            });
+            trek_core::runtime().spawn(deleted);
+        }
+        // Another Microsoft account's own sign-in, kept in files of its own; the last one on
+        // the sign-in Microsoft's servers share signs that out. Not from an isolated process
+        // (tests, the verify app): that sign-in is in the user's own Keychain.
+        let last =
+            trek_core::mcp_catalog::last_shared_sign_in(&gone, &self.settings.tools.mcp_servers)
+                && !trek_core::paths::isolated();
         let files = gone.clone();
-        trek_core::runtime()
-            .spawn_blocking(move || trek_core::mcp_catalog::forget_account_files(&files));
+        trek_core::runtime().spawn_blocking(move || {
+            trek_core::mcp_catalog::forget_account_files(&files);
+            if last && !trek_core::mcp_catalog::log_out_shared(&files) {
+                tracing::warn!(
+                    "couldn't sign {} out of Microsoft's shared sign-in",
+                    files.name
+                );
+            }
+        });
+        // No bot keeps it: the next account added may be given its name.
+        self.bots_forget_connection(&gone.name);
         self.save_settings(cx);
     }
 
@@ -882,10 +908,12 @@ impl Workspace {
         };
         (server.signed_in, server.signed_in_as) = (false, String::new());
         mcp_remote::forget(name);
+        // After a renewal under way, so it can't write the sign-in back (`mcp_oauth::in_turn`).
         let gone = name.to_string();
-        trek_core::runtime().spawn_blocking(move || {
-            trek_core::settings::secrets::delete_mcp_sign_in(&gone);
+        let deleted = mcp_oauth::in_turn(name, move || {
+            trek_core::settings::secrets::delete_mcp_sign_in(&gone)
         });
+        trek_core::runtime().spawn(deleted);
         self.save_settings(cx);
         self.check_mcp_server(name, cx);
     }

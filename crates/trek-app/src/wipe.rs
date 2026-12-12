@@ -275,13 +275,29 @@ fn secrets(ws: &Workspace) -> Secrets {
             "Its keys stay: this profile's data folder is elsewhere, and it shares the secret store with Trek's usual one.".into(),
         );
     }
+    let mut named = named_secrets(&ws.settings);
+    // Tests share one process's memory store: only what this profile's settings name.
+    if !cfg!(any(test, feature = "test-support")) {
+        named.extend(trek_core::keychain::accounts().unwrap_or_default());
+    }
+    Secrets::Delete(named)
+}
+
+/// The secret store's accounts settings `s` name: all that's deleted where the store can't list
+/// what it holds (Windows', Linux's).
+fn named_secrets(s: &trek_core::settings::Settings) -> Vec<String> {
     use trek_core::settings::secrets::{mcp_account, mcp_env_account};
-    let s = &ws.settings;
     let mut named: Vec<String> = trek_core::catalog::DIRECT_PROVIDERS
         .iter()
         .map(|p| p.id.to_string())
         .collect();
+    // What a sign-in gave, in parts (`secrets::set_mcp_sign_in`): more than any sign-in takes.
+    const SIGN_IN_PARTS: usize = 16;
     for server in &s.tools.mcp_servers {
+        named.extend(
+            (0..SIGN_IN_PARTS)
+                .map(|n| trek_core::settings::secrets::mcp_sign_in_account(&server.name, n)),
+        );
         named.extend(
             server
                 .headers
@@ -297,6 +313,13 @@ fn secrets(ws: &Workspace) -> Secrets {
                 .map(|e| mcp_env_account(&server.name, &e.name)),
         );
     }
+    // The secrets of the OAuth clients the user made (Google's), kept apart from their IDs.
+    named.extend(
+        s.tools
+            .oauth_clients
+            .iter()
+            .map(|c| trek_core::settings::secrets::oauth_client_account(&c.vendor)),
+    );
     for agent in &s.added_agents {
         named.extend(
             agent
@@ -323,6 +346,8 @@ fn secrets(ws: &Workspace) -> Secrets {
                 providers::BWS_TOKEN,
                 grants::KEY_ACCOUNT,
                 audit::HEAD_ACCOUNT,
+                trek_core::payments::limits::LEDGER_ACCOUNT,
+                trek_core::payments::limits::NEWEST_ACCOUNT,
             ]
             .map(String::from),
         );
@@ -330,11 +355,7 @@ fn secrets(ws: &Workspace) -> Secrets {
     // The key the Browser's saved passwords are sealed under (the list itself is in the data
     // folder): with it gone, a copy of the list left anywhere can't be opened.
     named.push(trek_core::keychain::BROWSER_PASSWORDS_KEY.to_string());
-    // Tests share one process's memory store: only what this profile's settings name.
-    if !cfg!(any(test, feature = "test-support")) {
-        named.extend(trek_core::keychain::accounts().unwrap_or_default());
-    }
-    Secrets::Delete(named)
+    named
 }
 
 #[cfg(target_os = "macos")]
@@ -658,7 +679,34 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     // Not `super::*`: GPUI's `test` attribute would come with it.
-    use super::{Job, Lines, PHONE_UPDATE_AGENT, jobs_of};
+    use super::{Job, Lines, PHONE_UPDATE_AGENT, jobs_of, named_secrets};
+
+    /// A store that can't list what it holds (Windows', Linux's) is told every account by name:
+    /// the sign-ins to connections (each in parts), the OAuth clients' secrets, and the payment
+    /// ledgers' seals, not only the keys typed in.
+    #[test]
+    fn a_store_that_cant_list_is_told_every_sign_in_by_name() {
+        use trek_core::settings::McpServerConfig;
+        use trek_core::settings::secrets::{mcp_sign_in_account, oauth_client_account};
+        let mut s = trek_core::settings::Settings::default();
+        s.tools.mcp_servers = vec![
+            McpServerConfig::http("gmail", "https://gmailmcp.googleapis.com/mcp/v1", vec![]),
+            McpServerConfig::http("gmail-2", "https://gmailmcp.googleapis.com/mcp/v1", vec![]),
+        ];
+        s.tools.set_oauth_client("google", "client-id");
+        let named = named_secrets(&s);
+        for want in [
+            mcp_sign_in_account("gmail", 0),
+            mcp_sign_in_account("gmail", 1),
+            mcp_sign_in_account("gmail-2", 0),
+            mcp_sign_in_account("gmail-2", 3),
+            oauth_client_account("google"),
+            trek_core::payments::limits::LEDGER_ACCOUNT.to_string(),
+            trek_core::payments::limits::NEWEST_ACCOUNT.to_string(),
+        ] {
+            assert!(named.contains(&want), "{want} in {named:?}");
+        }
+    }
 
     /// Deleting everything takes Trek's scheduled jobs off the system's schedule, not only
     /// their files: the Mac's iPhone updater, Windows' update task. Never another profile's.

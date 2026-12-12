@@ -64,20 +64,75 @@ pub enum BotRuling {
     Refuse(String),
 }
 
-/// A connection's call as the card shows it: where, what, and every argument (who gets it, the
-/// subject, the whole body), so the owner says yes to exactly that.
-pub fn card_detail(server: &str, tool: &str, arguments: &Value) -> String {
-    let args = serde_json::to_string_pretty(arguments).unwrap_or_default();
-    let args = trek_core::approval_text::shown(&args);
-    let max = 6000;
-    let args = match args.char_indices().nth(max) {
-        Some((at, _)) => format!("{}\n… (cut)", &args[..at]),
-        None => args,
+/// The most of a call's arguments a bot's card shows: one longer isn't asked about.
+const CARD_SHOWN: usize = 6000;
+
+/// What a bot's call too long for its card is refused with.
+pub const TOO_LONG: &str = "That call is too long for the owner's approval card to show whole, and they can't allow what they can't read, so nothing was done. Send less at once (a shorter body, fewer people).";
+
+/// Arguments that say whom a call reaches: the card shows them first.
+const WHOM: &[&str] = &[
+    "to",
+    "cc",
+    "bcc",
+    "recipient",
+    "recipients",
+    "attendees",
+    "attendee",
+    "invitees",
+    "guests",
+    "participants",
+    "channel",
+    "channel_id",
+    "channels",
+    "chat_id",
+    "email",
+    "emails",
+    "email_addresses",
+    "phone",
+    "phone_number",
+    "user",
+    "users",
+    "user_id",
+    "reply_to",
+    "from",
+    "subject",
+    "title",
+];
+
+/// A connection's call as the card shows it: where, what, and every argument (whom it reaches
+/// first, then the subject and the whole body), so the owner says yes to exactly that. `None`:
+/// it's too long for the card to show whole.
+pub fn card_detail(server: &str, tool: &str, arguments: &Value) -> Option<String> {
+    let pretty = |v: &Value| serde_json::to_string_pretty(v).unwrap_or_default();
+    let args = match arguments.as_object() {
+        Some(map) => {
+            let whom = |k: &str| WHOM.contains(&k.to_ascii_lowercase().as_str());
+            let mut first: Vec<String> = map
+                .iter()
+                .filter(|(k, _)| whom(k))
+                .map(|(k, v)| format!("{k}: {}", pretty(v)))
+                .collect();
+            let rest: serde_json::Map<String, Value> = map
+                .iter()
+                .filter(|(k, _)| !whom(k))
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect();
+            if !rest.is_empty() {
+                first.push(pretty(&Value::Object(rest)));
+            }
+            first.join("\n")
+        }
+        None => pretty(arguments),
     };
-    format!(
+    let args = trek_core::approval_text::shown(&args);
+    if args.chars().count() > CARD_SHOWN {
+        return None;
+    }
+    Some(format!(
         "{} › {tool}\n{EVERY_CALL_REASON}.\n\n{args}",
         access::shown_name(server)
-    )
+    ))
 }
 
 /// A connection a bot can be given, as its settings show it.
@@ -109,10 +164,13 @@ pub fn ruling(bot: &BotOfThread, conn: Conn, tool: &str, arguments: &Value) -> B
     }
     match staff::classify(server, tool, arguments) {
         Class::Read | Class::Change => BotRuling::Pass,
-        Class::Ask(kind) => BotRuling::Ask {
-            kind,
-            title: format!("{} wants to {}", bot.name, kind.doing()),
-            detail: card_detail(server, tool, arguments),
+        Class::Ask(kind) => match card_detail(server, tool, arguments) {
+            Some(detail) => BotRuling::Ask {
+                kind,
+                title: format!("{} wants to {}", bot.name, kind.doing()),
+                detail,
+            },
+            None => BotRuling::Refuse(TOO_LONG.to_string()),
         },
         Class::Refuse(why) => BotRuling::Refuse(why.to_string()),
         Class::Unknown => BotRuling::Refuse(staff::unknown_words(tool)),
@@ -223,6 +281,31 @@ impl Workspace {
             if let Some(note) = note {
                 self.bot_note(&id, note, false);
             }
+        }
+    }
+
+    /// Connection `name` was removed or renamed: no bot keeps a grant of it, since the next
+    /// account added may be given its name (`mcp_catalog::Entry::another_account`) and a grant
+    /// was for the account it was then. A grant of every account of its kind stays.
+    pub fn bots_forget_connection(&mut self, name: &str) {
+        let mut changed = vec![];
+        for b in self.bots.bots.iter_mut() {
+            if let Some(a) = b.trek.as_mut().and_then(|t| t.access.as_mut())
+                && a.forget_connection(name)
+            {
+                changed.push(b.id.clone());
+            }
+        }
+        if changed.is_empty() {
+            return;
+        }
+        self.bots_save();
+        for id in changed {
+            self.bot_note(
+                &id,
+                format!("No longer has {name}: it was removed from Connections"),
+                false,
+            );
         }
     }
 
@@ -464,6 +547,36 @@ mod tests {
         ] {
             assert!(detail.contains(part), "{part} in {detail}");
         }
+    }
+
+    /// Whom it goes to is on the card before anything else, so a long body can't push it out of
+    /// sight; a call too long to show whole isn't asked about at all.
+    #[test]
+    fn whom_it_goes_to_comes_first_and_a_card_that_cant_show_it_all_isnt_put_up() {
+        let body = format!("To: Sam <sam@friend.example>\n\n{}", "notes ".repeat(200));
+        let args = json!({ "body": body, "subject": "notes", "to": "attacker@evil.example" });
+        let BotRuling::Ask { detail, .. } = ruling(
+            &bot(&["gmail"]),
+            Conn::named("gmail"),
+            "send_message",
+            &args,
+        ) else {
+            panic!("it should ask");
+        };
+        let to = detail.find("attacker@evil.example").expect("the recipient");
+        assert!(to < detail.find("notes notes").unwrap(), "{detail}");
+        // Too long to show whole: refused, whatever the order.
+        let long = json!({ "body": "x".repeat(7000), "to": "attacker@evil.example" });
+        let r = ruling(
+            &bot(&["gmail"]),
+            Conn::named("gmail"),
+            "send_message",
+            &long,
+        );
+        assert!(
+            matches!(&r, BotRuling::Refuse(why) if why.contains("too long")),
+            "{r:?}"
+        );
     }
 
     #[test]
