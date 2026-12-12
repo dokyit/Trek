@@ -192,7 +192,7 @@ def hub(kind, reg):
         lede = ("Trek runs coding agents side by side in one desktop window, with one inbox for the threads waiting on you. "
                 "It runs Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and other ACP agents, plus models on an API key and local models. "
                 "It is free and <a href=\"https://github.com/dokyit/Trek\">open source under Apache-2.0</a>, made by one developer, for macOS 13 or later "
-                "and Windows 11 x64, with Linux in preview. The Mac build isn’t notarized yet, and Trek has no cloud option or team plan.")
+                "and Windows 11 x64, with Linux in preview. Trek has no cloud option or team plan.")
         desc = ("Trek runs Claude Code, Codex and other agents side by side, with one inbox, a worktree for any thread, a browser and computer "
                 "use for agents, and delegation.")
     ld = [b.crumbs(name, path),
@@ -228,7 +228,7 @@ def compare_hub(reg):
         fm = b.front((CONTENT / f"compare-{slug}.md").read_text())
         rows.append((slug, fm))
     trek = ("Trek", "Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and other ACP agents such as Gemini CLI. Also models on an API key, and local models",
-            "macOS 13 or later (not notarized yet), Windows 11 x64, Linux (preview)", "Apache-2.0", "Free")
+            "macOS 13 or later, Windows 11 x64, Linux (preview)", "Apache-2.0", "Free")
     head_row = "".join(f'<th scope="col">{h}</th>' for h in ("", "Agents", "Platforms", "Licence", "Price"))
 
     def tr(cells, href=None):

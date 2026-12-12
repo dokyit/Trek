@@ -273,7 +273,7 @@ Or download it yourself:
 **macOS** (13 or later, Apple silicon or Intel)
 
 1. Download the `.dmg` for your Mac from [the latest release](https://github.com/dokyit/Trek/releases/latest) (`darwin-aarch64` for Apple silicon, `darwin-x86_64` for Intel) and drag **Trek** to **Applications**.
-2. Releases from 0.4.80 on are signed and notarized by Apple, so Trek opens normally. (Only 0.4.78 and earlier need **System Settings › Privacy & Security › Open Anyway** on first launch.)
+2. Open it. Releases are signed with Trek's Developer ID and notarized by Apple, so macOS opens Trek the first time without asking.
 3. Install and log in to the agents you use (`claude`, `codex`, `opencode`, …). Trek finds them on your `PATH`.
 
 **Windows** (11, x64)

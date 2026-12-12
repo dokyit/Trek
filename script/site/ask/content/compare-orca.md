@@ -29,7 +29,7 @@ Orca is a free, open-source agent IDE from Stably AI for macOS, Windows and Linu
 | Made by | Toby Dokyi, one developer | [Stably AI, the trading name of Lovecast Inc.](https://orca.dev) |
 | Price | Free. Your agents’ own plans still apply | [Free and open source](https://orca.dev). [Cloud VMs bill to your own provider account](https://orca.dev/docs/ways-to-run). [Enterprise](https://orca.dev/enterprise) lists no price |
 | Licence | Open source, Apache-2.0 | [Open source, MIT](https://github.com/stablyai/orca/blob/main/LICENSE) |
-| Platforms | macOS 13 or later (not notarized yet), Windows 11 x64, Linux (preview) | [macOS 13.4 or later, and Linux as AppImage, .deb or .rpm](https://orca.dev/docs/install). [Windows 10 and 11 x64, Windows 11 ARM64](https://orca.dev/download). [A mobile companion for iOS and Android, in beta](https://orca.dev/docs/mobile) |
+| Platforms | macOS 13 or later, Windows 11 x64, Linux (preview) | [macOS 13.4 or later, and Linux as AppImage, .deb or .rpm](https://orca.dev/docs/install). [Windows 10 and 11 x64, Windows 11 ARM64](https://orca.dev/download). [A mobile companion for iOS and Android, in beta](https://orca.dev/docs/mobile) |
 | Account needed | No Trek account. Each agent uses its own login | None stated for the desktop app. [Agents run on your own subscriptions](https://orca.dev/llms.txt). An Orca sign-in for [bots in Slack, GitHub or Linear](https://orca.dev/docs/bots) and for [pairing a phone through Orca Relay](https://orca.dev/docs/mobile) |
 | Where agents run | Your computer, or another one running Trek | [On your computer, on an SSH host, on a Remote Orca Server, or in a cloud VM per workspace on your own provider account](https://orca.dev/docs/ways-to-run). [Remote Orca Servers are in beta](https://orca.dev/docs/remote-servers) |
 | Worktrees | [Local or a new worktree, per thread](/features/worktrees/). Copies in ignored `.env` and `.env.local` | [Every task gets its own git worktree](https://orca.dev/docs/model/worktrees), with [ignored files such as .env copied or shared into it](https://orca.dev/docs/model/worktrees) and [commands that run when a worktree is created](https://orca.dev/docs/settings) |
@@ -61,7 +61,7 @@ Orca can run agents over SSH, on remote Orca servers and in cloud VMs on your ow
 - [An `orca` command line that agents use to create worktrees, run terminals, drive the browser and schedule automations](https://orca.dev/docs/cli/overview).
 - [Community plugins](https://orca.dev/plugins) for themes, editors, languages and panels, and [a mobile companion for iOS and Android in beta](https://orca.dev/docs/mobile).
 - An Android emulator as well as an iOS Simulator. [Its site says](https://orca.dev) you can “run an iOS Simulator or Android emulator beside your agent”.
-- [Its install page says](https://orca.dev/docs/install) “Orca is signed and notarized”. It also has builds for Windows 10 and 11 x64 and Windows 11 ARM64, and .deb and .rpm packages for Linux.
+- [Its install page](https://orca.dev/docs/install) lists builds for Windows 10 and 11 x64 and Windows 11 ARM64, and .deb and .rpm packages for Linux.
 
 ## What Trek does better
 

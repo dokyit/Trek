@@ -225,7 +225,7 @@ def panes():
       <div class="get-pane" data-os="mac">
         <div class="get-main">{main("mac-arm", "Download for macOS")}
           <p class="get-meta"><span><span class="get-chip" data-chip data-a="Apple silicon" data-b="Intel">Apple silicon</span> · macOS 13 or later <span data-size></span></span><span>Other chip: <a class="text-link" data-build="mac-intel" data-alt data-label-a="Intel" data-label-b="Apple silicon" href="{LATEST}"><span data-alt-label>Intel</span></a></span></p></div>
-        <p class="get-note">The first time you open it, go to System Settings, Privacy &amp; Security and click Open Anyway.</p>
+        <p class="get-note">Signed and notarized by Apple: open it from Applications.</p>
       </div>
       <div class="get-pane" data-os="win">
         <div class="get-main">{main("win-setup", "Download for Windows")}

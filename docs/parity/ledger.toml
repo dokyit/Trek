@@ -310,11 +310,11 @@ code = ["crates/trek-core/src/update.rs"]
 id = "signed-builds"
 area = "Install"
 what = "Releases the system trusts on first launch"
-macos = "partial"
+macos = "yes"
 windows = "no"
 linux = "n/a"
 live_skip = "A release's signatures: the release workflow."
-note = "macOS builds are signed but not notarized; Windows builds are unsigned, so SmartScreen warns. Needs notarization and an Authenticode certificate (docs/RELEASING.md). Linux: nothing checks an app's signature at launch; downloads carry SHA-256 sums and the updater checks the minisign key."
+note = "macOS builds are signed with a Developer ID and notarized by Apple since 0.4.79-beta.2 (0.4.80 stable), so Gatekeeper opens them without asking (docs/RELEASING.md, \"Gatekeeper and notarization\"); Windows builds are unsigned, so SmartScreen warns: they need an Authenticode certificate. Linux: nothing checks an app's signature at launch; downloads carry SHA-256 sums and the updater checks the minisign key."
 
 # ---------- Composer ----------
 
