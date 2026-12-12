@@ -437,7 +437,11 @@ fn files_come_in_to_the_thread_and_go_out_to_the_chat() {
         assert_eq!(std::fs::read(path).unwrap(), b"ship on thursday");
 
         // The answer names a file: it's sent, and the line that named it isn't.
-        let report = trek.project.join("report.txt");
+        // It's in the bot's own folder (its thread's): only a file there is sent.
+        let folder = trek
+            .read(cx, |ws, _| ws.thread(&thread).and_then(|t| t.cwd.clone()))
+            .expect("the thread's folder");
+        let report = folder.join("report.txt");
         std::fs::write(&report, "all green").unwrap();
         s.tg.says(
             TOBY,
@@ -466,6 +470,23 @@ fn files_come_in_to_the_thread_and_go_out_to_the_chat() {
         // A file that isn't there is said in the chat, not swallowed.
         s.tg.says(TOBY, "Toby", "mock:say Done.\\nAttach: /nowhere/at/all.png");
         said(&trek, cx, &s, "isn't there").await;
+
+        // A file outside the bot's folder (Trek's own settings, a key in the home folder) isn't
+        // sent, and the chat is told.
+        let theirs = trek_core::paths::data_dir().join("private-notes.txt");
+        std::fs::write(&theirs, "not for the chat").unwrap();
+        s.tg.says(
+            TOBY,
+            "Toby",
+            &format!("mock:say Sure.\\nAttach: {}", theirs.display()),
+        );
+        said(&trek, cx, &s, "wasn't sent").await;
+        assert!(
+            !s.tg
+                .showing(&chat())
+                .iter()
+                .any(|o| o.file.as_deref() == Some("private-notes.txt"))
+        );
 
         // What Telegram won't hand a bot is said plainly; a voice note asks for text.
         s.tg.sends_huge(TOBY, "Toby", "video.mov");

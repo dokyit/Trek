@@ -342,9 +342,15 @@ fn no_trek_bot_runs_on_a_personal_plan_google_agent() {
             })
         };
         refused(add(&trek, cx, Some(antigravity())));
-        add(&trek, cx, Some(gemini())).expect("a bot on an API key");
+        // On an API key Google's rule allows it, but no bot runs on an ACP agent: it also
+        // loads its own config's servers, past the bot's (tests/bot_access.rs).
+        let why = add(&trek, cx, Some(gemini())).expect_err("no bot on an ACP agent");
+        assert!(
+            !why.contains(REFUSED) && why.contains("own settings"),
+            "{why}"
+        );
         let offered = trek.read(cx, |ws, _| ws.bot_agents());
-        assert!(!offered.contains(&antigravity()) && offered.contains(&gemini()));
+        assert!(!offered.contains(&antigravity()) && !offered.contains(&gemini()));
         // A bot with no agent of its own falls back to the default one: not when that's a Google
         // agent on a personal plan. Its conversation doesn't start, and the bot says why.
         let bot = add(&trek, cx, None).expect("a bot on the default agent");

@@ -1165,8 +1165,8 @@ impl Workspace {
         let (answer, error) = last_answer(&self.bot_transcript(thread));
         // A chat app draws no study cards: one in the answer goes as its question in text.
         let answer = trek_core::bots::partner::plain_cards(&without_memory(&answer));
-        let (text, files) = gateway::attachments(&answer);
-        if text.is_empty() && files.is_empty() {
+        let (text, files_named) = gateway::attachments(&answer);
+        if text.is_empty() && files_named.is_empty() {
             if let Some(why) = error {
                 let why = trek_core::scrub::redact_secrets(&line(&why, 300));
                 self.gateway_say(&bot.id, &chat, Say::plain(words::failed(&name, &why)), cx);
@@ -1177,6 +1177,17 @@ impl Workspace {
             return;
         };
         let text = trek_core::scrub::redact_secrets(&text);
+        // Only the files in the bot's own folder (its thread's) go: not one anywhere this
+        // computer can read, a hidden one or Trek's own.
+        let folder = self.thread(thread).and_then(|t| t.cwd.clone());
+        let data = trek_core::paths::data_dir();
+        let (mut files, mut refused) = (vec![], vec![]);
+        for path in files_named {
+            match gateway::attachable(&path, folder.as_deref(), &data) {
+                Ok(real) => files.push(real),
+                Err(why) => refused.push(why),
+            }
+        }
         // An answer too long for a few messages goes as a file, with how it starts.
         let pieces = gateway::chunks(&text, gateway::CHUNK);
         let as_file = (pieces.len() > gateway::MOST_CHUNKS).then(|| {
@@ -1189,7 +1200,7 @@ impl Workspace {
         cx.spawn(async move |this, cx| {
             let mut sent: Vec<String> = vec![];
             let mut names: Vec<String> = vec![];
-            let mut failed: Vec<String> = vec![];
+            let mut failed: Vec<String> = refused;
             match as_file {
                 Some((path, caption)) => {
                     let (to, body) = (path.clone(), text.clone());
@@ -1257,8 +1268,12 @@ impl Workspace {
                 }
                 for why in failed {
                     ws.bot_note(&id, format!("Couldn't answer in the chat: {why}"), true);
-                    // A file that isn't there is the person's to know; the rest is Trek's.
-                    if why.contains("isn't there") || why.contains("over 50 MB") {
+                    // A file that isn't there, or isn't the bot's to send, is the person's to
+                    // know; the rest is Trek's.
+                    if why.contains("isn't there")
+                        || why.contains("over 50 MB")
+                        || why.contains("wasn't sent")
+                    {
                         ws.gateway_say(&id, &chat, Say::plain(why), cx);
                     }
                 }

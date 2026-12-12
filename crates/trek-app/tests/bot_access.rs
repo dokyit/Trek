@@ -394,3 +394,84 @@ fn several_accounts_of_one_kind_are_given_one_by_one_or_all_at_once() {
         assert!(declined.contains("didn't allow"), "{declined}");
     });
 }
+
+/// No bot runs on an agent that also loads the servers in its own config (OpenCode, Droid, any
+/// ACP agent): their calls would never reach Trek's card. Claude Code, Codex and Trek's own loop
+/// are held to what the bot was given.
+#[test]
+fn no_bot_runs_on_an_agent_that_brings_its_own_connections() {
+    use trek_app::workspace::Workspace;
+    use trek_core::AgentId;
+    run(async |cx| {
+        let trek = trek_with_connections(cx);
+        for agent in [
+            AgentId::OpenCode,
+            AgentId::Droid,
+            AgentId::Acp("goose".into()),
+        ] {
+            let why = trek
+                .update(cx, |ws, cx| {
+                    ws.bot_add_trek(
+                        NewTrekBot {
+                            name: "Quill".into(),
+                            agent: Some(agent.clone()),
+                            ..Default::default()
+                        },
+                        cx,
+                    )
+                })
+                .unwrap_err()
+                .to_string();
+            assert!(why.contains("own settings"), "{agent:?}: {why}");
+        }
+        for agent in [AgentId::ClaudeCode, AgentId::Codex, common::mock()] {
+            assert!(Workspace::keeps_to_given_servers(&agent), "{agent:?}");
+        }
+        let offered = trek.read(cx, |ws, _| ws.bot_agents());
+        assert!(
+            offered.iter().all(Workspace::keeps_to_given_servers),
+            "{offered:?}"
+        );
+    });
+}
+
+/// A connection removed takes the bots' grants of it along: the next account added under its
+/// name (`gmail-2` again) isn't given to a bot that had the old one.
+#[test]
+fn a_removed_connections_name_doesnt_carry_its_grants_to_the_next_account() {
+    use trek_core::bots::access::Conn;
+    run(async |cx| {
+        let trek = trek_with_connections(cx);
+        let bot = trek.update(cx, |ws, cx| {
+            ws.bot_add_trek(
+                NewTrekBot {
+                    name: "Quill".into(),
+                    agent: Some(common::mock()),
+                    ..Default::default()
+                },
+                cx,
+            )
+            .expect("a bot")
+        });
+        let mut access = Access::safe();
+        access.set("mail", true);
+        access.set("notes-cli", true);
+        trek.update(cx, |ws, cx| ws.bot_set_access(&bot, access, cx));
+        trek.update(cx, |ws, cx| ws.remove_mcp_server("mail", cx));
+        trek.update(cx, |ws, _| {
+            ws.settings.tools.mcp_servers.push(McpServerConfig::http(
+                "mail",
+                "http://127.0.0.1:9/another",
+                vec![],
+            ))
+        });
+        let a = trek.read(cx, |ws, _| {
+            ws.bot(&bot)
+                .and_then(|b| b.trek.as_ref())
+                .and_then(|t| t.access.clone())
+                .unwrap()
+        });
+        assert!(!a.has(Conn::named("mail")), "{a:?}");
+        assert!(a.has(Conn::named("notes-cli")), "the other stays");
+    });
+}

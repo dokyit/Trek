@@ -426,6 +426,26 @@ const SEND_NOUNS: &[&str] = &[
     "cv",
     "dm",
     "dms",
+    // What others read once it's made: an issue on a public repository, a message in a channel
+    // or a chat, a discussion, a repository or a gist of the owner's.
+    "issue",
+    "issues",
+    "message",
+    "messages",
+    "chat",
+    "chats",
+    "discussion",
+    "discussions",
+    "repository",
+    "repositories",
+    "repo",
+    "gist",
+    "gists",
+];
+/// Verbs that only file what the owner already has (a message marked, labelled, moved or taken
+/// out of the trash): a noun above doesn't make them reach anyone.
+const FILING: &[&str] = &[
+    "mark", "unmark", "untrash", "restore", "move", "label", "unlabel", "tag", "untag", "snooze",
 ];
 /// A change that keeps something the owner's own, whatever else is in its name.
 const OWN_NOUNS: &[&str] = &[
@@ -490,6 +510,9 @@ const RECIPIENT_KEYS: &[&str] = &[
     "send_updates",
     "sendupdates",
     "notify",
+    "channel",
+    "channel_id",
+    "channels",
 ];
 
 /// The words of a name: `submit_application`, `send-message`, `createDraft`, `iap.update`.
@@ -529,32 +552,84 @@ fn verb_at(words: &[String], i: usize, set: &[&str]) -> bool {
             .is_some_and(|next| set.contains(&format!("{}_{next}", words[i]).as_str()))
 }
 
-/// Whether the arguments name someone else who'd get something.
+/// Whether the arguments name someone else who'd get something, at any depth (`{"event":
+/// {"attendees": [..]}}`, a batch of messages).
 fn names_recipients(input: &Value) -> bool {
-    let Some(map) = input.as_object() else {
-        return false;
-    };
-    map.iter().any(|(k, v)| {
-        let k = k.to_ascii_lowercase();
-        RECIPIENT_KEYS.contains(&k.as_str())
-            && match v {
-                Value::Null => false,
-                Value::Bool(b) => *b,
-                Value::String(s) => !s.trim().is_empty() && s != "none",
-                Value::Array(a) => !a.is_empty(),
-                Value::Object(o) => !o.is_empty(),
-                Value::Number(_) => true,
-            }
+    names_recipients_within(input, 0)
+}
+
+fn names_recipients_within(input: &Value, depth: usize) -> bool {
+    // Deeper than any real call nests; past it, assume it does name someone.
+    if depth > 64 {
+        return true;
+    }
+    match input {
+        Value::Object(map) => map.iter().any(|(k, v)| {
+            let k = k.to_ascii_lowercase();
+            let named = RECIPIENT_KEYS.contains(&k.as_str())
+                && match v {
+                    Value::Null => false,
+                    Value::Bool(b) => *b,
+                    Value::String(s) => !s.trim().is_empty() && s != "none",
+                    Value::Array(a) => !a.is_empty(),
+                    Value::Object(o) => !o.is_empty(),
+                    Value::Number(_) => true,
+                };
+            named || names_recipients_within(v, depth + 1)
+        }),
+        Value::Array(items) => items.iter().any(|v| names_recipients_within(v, depth + 1)),
+        _ => false,
+    }
+}
+
+/// `name` in lower case with everything but letters and digits taken out: `claude_ai_LinkedIn`
+/// is `claudeailinkedin`.
+fn squashed(name: &str) -> String {
+    name.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// Whether `name` names one of `set`, however it's written: a long name anywhere in it
+/// (`LinkedIn`, `claude_ai_ZipRecruiter`, `myworkdayjobs`), a short one (`lever`, `dice`) only
+/// as a word of its own, so it isn't found inside another.
+fn names_any(name: &str, set: &[&str]) -> bool {
+    let (whole, w) = (squashed(name), words(name));
+    set.iter().any(|s| match s.len() >= 6 {
+        true => whole.contains(s),
+        false => w.iter().any(|x| x == s),
     })
+}
+
+/// Why a bot never submits anything on the site at `host` (a page's host): LinkedIn, a job
+/// board or a school's system. `None`: nothing about the site itself.
+pub fn site_refusal(host: &str) -> Option<&'static str> {
+    if names_any(host, &["linkedin"]) {
+        Some(LINKEDIN)
+    } else if names_any(host, JOB_BOARDS) {
+        Some(JOBS)
+    } else if names_any(host, SCHOOL_SYSTEMS) {
+        Some(SCHOOL)
+    } else {
+        None
+    }
 }
 
 /// What `tool` of connection `server` does, called with `input`.
 pub fn classify(server: &str, tool: &str, input: &Value) -> Class {
     let w = words(tool);
     let server_words = words(server);
-    let class = classify_words(&w, &server_words, input);
+    let mut class = classify_words(&w, &server_words, input);
+    // A database's query that does more than read waits on the owner's card.
+    if class.passes()
+        && let Some(sql) = sql_of(&w, input)
+        && let Some(kind) = sql_changes(&sql)
+    {
+        class = Class::Ask(kind);
+    }
     // LinkedIn is the owner's own voice: reading is all a bot does there.
-    if any(&server_words, &["linkedin"]) || any(&w, &["linkedin"]) {
+    if names_any(server, &["linkedin"]) || names_any(tool, &["linkedin"]) {
         return match class {
             Class::Read => Class::Read,
             Class::Refuse(why) => Class::Refuse(why),
@@ -562,12 +637,90 @@ pub fn classify(server: &str, tool: &str, input: &Value) -> Class {
         };
     }
     // Handing in an application: on a job board, or by name anywhere.
-    if class == Class::Ask(Outward::Submit)
-        && (any(&server_words, JOB_BOARDS) || any(&w, JOB_WORDS))
+    if class == Class::Ask(Outward::Submit) && (names_any(server, JOB_BOARDS) || any(&w, JOB_WORDS))
     {
         return Class::Refuse(JOBS);
     }
     class
+}
+
+/// The SQL a database tool (`d1_database_query`, `execute_sql`) is called with, if it's one:
+/// its `sql` or `statement` argument, or a `query` that starts as SQL does.
+fn sql_of(w: &[String], input: &Value) -> Option<String> {
+    let tool_sql = any(w, &["sql", "sqlite", "postgres", "mysql"]);
+    if !tool_sql
+        && !any(
+            w,
+            &[
+                "query", "queries", "execute", "exec", "run", "database", "db",
+            ],
+        )
+    {
+        return None;
+    }
+    let text = |v: &Value| match v {
+        Value::String(s) => Some(s.clone()),
+        Value::Array(a) => Some(
+            a.iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join(";"),
+        ),
+        _ => None,
+    };
+    let map = input.as_object()?;
+    for key in ["sql", "statement", "statements"] {
+        if let Some(sql) = map.get(key).and_then(text) {
+            return Some(sql);
+        }
+    }
+    let query = map.get("query").and_then(text)?;
+    let first = query
+        .split_whitespace()
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    const SQL_START: &[&str] = &[
+        "select", "insert", "update", "delete", "drop", "create", "alter", "truncate", "replace",
+        "merge", "upsert", "grant", "revoke", "with", "pragma", "show", "explain", "attach",
+        "detach", "vacuum", "copy", "call", "exec", "execute", "set", "begin", "commit", "do",
+        "rename", "comment", "lock", "reindex", "analyze", "refresh", "load", "import",
+    ];
+    (tool_sql || SQL_START.contains(&first.trim_start_matches('('))).then_some(query)
+}
+
+/// What SQL `sql` does beyond reading, if it does: only statements that start with SELECT,
+/// SHOW, EXPLAIN or PRAGMA (reading a setting, not setting one) are plainly reads.
+fn sql_changes(sql: &str) -> Option<Outward> {
+    let mut kind = None;
+    for statement in sql.split(';') {
+        let s = statement.trim().to_ascii_lowercase();
+        let first = s.split_whitespace().next().unwrap_or_default();
+        let reads = match first {
+            "" => true,
+            "select" => !s.split_whitespace().any(|w| w == "into"),
+            "show" => true,
+            "explain" => !s
+                .split_whitespace()
+                .any(|w| w == "analyze" || w == "analyse"),
+            "pragma" => !s.contains('='),
+            _ => false,
+        };
+        if reads {
+            continue;
+        }
+        let deletes = s.split_whitespace().any(|w| {
+            matches!(
+                w,
+                "delete" | "drop" | "truncate" | "alter" | "replace" | "revoke"
+            )
+        });
+        if deletes {
+            return Some(Outward::Delete);
+        }
+        kind = Some(Outward::Submit);
+    }
+    kind
 }
 
 fn classify_words(w: &[String], server_words: &[String], input: &Value) -> Class {
@@ -598,20 +751,20 @@ fn classify_words(w: &[String], server_words: &[String], input: &Value) -> Class
             // and merging contacts loses one.
             "merge" if any(&w, &["contact", "contacts"]) => return Class::Ask(Outward::Delete),
             "merge" if !any(&w, &["pull", "pr", "request", "requests", "branch"]) => {
-                return change(&w, input);
+                return change(&w, &w[i], input);
             }
             // Applying a label is a change; applying for a job is handing something in.
             "apply" if any(&w, &["job", "jobs", "application", "position"]) => {
                 return Class::Ask(Outward::Submit);
             }
-            "apply" => return change(&w, input),
+            "apply" => return change(&w, "apply", input),
             // Text and message as a noun ("get_message", "mark_message_spam") aren't verbs.
             "message" | "text" | "mail" | "email" | "post" | "comment" | "request" if i > 0 => {
                 continue;
             }
             // Ordering a list, starting a trial or a plan.
             "order" if any(&w, &["by", "list", "items", "reorder"]) => continue,
-            "lock" if !any(&w, SPEND_NOUNS) => return change(&w, input),
+            "lock" if !any(&w, SPEND_NOUNS) => return change(&w, "lock", input),
             "start" if any(&w, &["trial"]) => return Class::Ask(Outward::Spend),
             "connect" if any(&w, &["status"]) => continue,
             "remove" if w.get(i + 1).is_some_and(|n| n == "background") => return Class::Change,
@@ -625,7 +778,7 @@ fn classify_words(w: &[String], server_words: &[String], input: &Value) -> Class
             return Class::Read;
         }
         if verb_at(&w, i, CHANGE) {
-            return change(&w, input);
+            return change(&w, &w[i], input);
         }
     }
     Class::Unknown
@@ -652,8 +805,8 @@ fn hands_in_school_work(w: &[String], server: &[String]) -> bool {
     false
 }
 
-/// A change, unless what it acts on or whom it names makes it reach outside.
-fn change(w: &[String], input: &Value) -> Class {
+/// A change (by `verb`), unless what it acts on or whom it names makes it reach outside.
+fn change(w: &[String], verb: &str, input: &Value) -> Class {
     if any(w, OWN_NOUNS) {
         return Class::Change;
     }
@@ -663,7 +816,9 @@ fn change(w: &[String], input: &Value) -> Class {
     if any(w, SHARE_NOUNS) {
         return Class::Ask(Outward::Share);
     }
-    if any(w, SEND_NOUNS) || names_recipients(input) {
+    // Filing a message of the owner's (marking it, moving it) sends it to no one.
+    let filing = FILING.contains(&verb);
+    if (!filing && any(w, SEND_NOUNS)) || names_recipients(input) {
         return Class::Ask(Outward::Send);
     }
     Class::Change
@@ -865,6 +1020,107 @@ mod tests {
         assert_eq!(c("linkedin", "apply_to_job"), refused);
         assert_eq!(c("linkedin", "get_profile"), Class::Read);
         assert_eq!(c("linkedin", "search_jobs"), Class::Read);
+    }
+
+    #[test]
+    fn linkedin_and_job_boards_are_known_however_they_are_spelled() {
+        let refused = Class::Refuse(LINKEDIN);
+        assert_eq!(c("LinkedIn", "create_post"), refused);
+        assert_eq!(c("claude_ai_LinkedIn", "create_post"), refused);
+        assert_eq!(c("LinkedIn MCP", "connect_with_member"), refused);
+        assert_eq!(c("claude_ai_LinkedIn", "get_profile"), Class::Read);
+        assert_eq!(c("ZipRecruiter", "finalize_candidacy"), Class::Refuse(JOBS));
+        assert_eq!(c("claude_ai_ZipRecruiter", "confirm"), Class::Refuse(JOBS));
+        // A long name is found inside another word only when it's a board's whole name.
+        assert_eq!(c("cleverbot", "confirm"), Class::Ask(Outward::Submit));
+    }
+
+    /// The cases from the audit: each reached outside with no card.
+    #[test]
+    fn outward_acts_that_looked_like_changes_ask() {
+        use Outward::*;
+        let issue = json!({ "owner": "someone", "repo": "public-repo", "title": "t", "body": "b" });
+        assert_eq!(classify("github", "issue_write", &issue), Class::Ask(Send));
+        assert_eq!(classify("github", "create_issue", &issue), Class::Ask(Send));
+        assert_eq!(c("github", "create_repository"), Class::Ask(Send));
+        assert_eq!(c("github", "create_gist"), Class::Ask(Send));
+        assert_eq!(c("github", "create_discussion"), Class::Ask(Send));
+        let channel = json!({ "channel_id": "C123", "text": "hi" });
+        assert_eq!(
+            classify("slack", "conversations_add_message", &channel),
+            Class::Ask(Send)
+        );
+        assert_eq!(
+            classify("teams", "create_chat_message", &json!({ "body": "hi" })),
+            Class::Ask(Send)
+        );
+        let nested = json!({ "event": { "summary": "Sync", "attendees": ["x@y.example"] } });
+        assert_eq!(
+            classify("calendar", "create_event", &nested),
+            Class::Ask(Send)
+        );
+        let deeper =
+            json!({ "requests": [{ "message": { "to": [{ "address": "x@y.example" }] } }] });
+        assert_eq!(classify("mail", "update_batch", &deeper), Class::Ask(Send));
+        // A query that changes things asks; one that only reads is a read.
+        let drop = json!({ "sql": "DROP TABLE users" });
+        assert_eq!(
+            classify("cloudflare", "d1_database_query", &drop),
+            Class::Ask(Delete)
+        );
+        let insert = json!({ "query": "INSERT INTO users VALUES (1)" });
+        assert!(matches!(
+            classify("supabase", "execute_sql", &insert),
+            Class::Ask(_) | Class::Unknown
+        ));
+        assert!(matches!(
+            classify(
+                "db",
+                "query",
+                &json!({ "sql": "select 1; delete from users" })
+            ),
+            Class::Ask(_)
+        ));
+        for sql in [
+            "SELECT * FROM users",
+            "  show tables",
+            "EXPLAIN SELECT 1",
+            "PRAGMA table_info(users)",
+        ] {
+            assert_eq!(
+                classify("cloudflare", "d1_database_query", &json!({ "sql": sql })),
+                Class::Read,
+                "{sql}"
+            );
+        }
+        // A search's query isn't SQL.
+        assert_eq!(
+            classify(
+                "sentry",
+                "query_issues",
+                &json!({ "query": "is:unresolved" })
+            ),
+            Class::Read
+        );
+        // The owner's own mailbox stays theirs.
+        assert_eq!(c("gmail", "mark_message_spam"), Class::Change);
+        assert_eq!(c("gmail", "untrash_message"), Class::Change);
+        assert_eq!(c("gmail", "label_message"), Class::Change);
+    }
+
+    #[test]
+    fn sites_where_bots_never_submit_are_known() {
+        assert_eq!(site_refusal("www.linkedin.com"), Some(LINKEDIN));
+        assert_eq!(site_refusal("boards.greenhouse.io"), Some(JOBS));
+        assert_eq!(site_refusal("wd5.myworkdayjobs.com"), Some(JOBS));
+        assert_eq!(site_refusal("www.ziprecruiter.com"), Some(JOBS));
+        assert_eq!(site_refusal("jobs.lever.co"), Some(JOBS));
+        assert_eq!(site_refusal("school.instructure.com"), Some(SCHOOL));
+        assert_eq!(site_refusal("classroom.google.com"), Some(SCHOOL));
+        assert_eq!(site_refusal("www.gradescope.com"), Some(SCHOOL));
+        assert_eq!(site_refusal("github.com"), None);
+        assert_eq!(site_refusal("www.canva.com"), None);
+        assert_eq!(site_refusal("clever.com"), None);
     }
 
     #[test]

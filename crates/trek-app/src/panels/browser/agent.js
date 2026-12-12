@@ -1057,7 +1057,7 @@
 
   A.scrollTo = (y) => { window.scrollTo({ left: scrollX, top: y, behavior: 'instant' }); return A.state(); };
 
-  A.check = (text, selector, gone) => {
+  A.check = (text, selector, gone, skipValues) => {
     let found = false;
     if (selector) {
       for (const root of roots()) {
@@ -1071,8 +1071,10 @@
         const body = root.body || root;
         const t = body && (body.innerText != null ? body.innerText : body.textContent);
         if (t && t.includes(want)) { found = true; break; }
-        // Field values aren't in the text.
-        for (const f of (root.querySelectorAll ? root.querySelectorAll('input, textarea') : [])) {
+        // Field values aren't in the text. Not at all while Trek's filled password is here
+        // (`skipValues`): a show-password toggle unmasks it, and a field's type says nothing of
+        // what Trek put in it.
+        for (const f of (root.querySelectorAll && !skipValues ? root.querySelectorAll('input, textarea') : [])) {
           if (f.type !== 'password' && f.value && f.value.includes(want)) { found = true; break; }
         }
         if (found) break;

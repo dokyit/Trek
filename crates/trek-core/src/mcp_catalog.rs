@@ -2946,6 +2946,59 @@ pub fn forget_account_files(server: &McpServerConfig) {
     }
 }
 
+/// Whether removing connection `gone` leaves the sign-in that Microsoft's servers share with no
+/// connection of its own: `gone` signed in there (a first account, with no files of its own),
+/// and none of `left` does.
+pub fn last_shared_sign_in(gone: &McpServerConfig, left: &[McpServerConfig]) -> bool {
+    let own = |s: &McpServerConfig| {
+        s.env
+            .iter()
+            .any(|e| e.name == OWN_CACHE[1] && !e.value.is_empty())
+    };
+    let listed = |s: &McpServerConfig| of(s).is_some_and(|e| e.access == Access::DeviceCode);
+    // One the owner added by hand may run the same server: it shares the sign-in too.
+    let shares = |s: &McpServerConfig| {
+        !own(s) && !s.is_http() && (listed(s) || s.summary().contains("ms-365-mcp-server"))
+    };
+    listed(gone) && !own(gone) && !left.iter().any(shares)
+}
+
+/// Sign the shared sign-in of Microsoft's servers out, by running `server`'s command with
+/// `--logout` (it deletes the tokens from its cache). Whether it said it did, within a minute.
+pub fn log_out_shared(server: &McpServerConfig) -> bool {
+    let program = match crate::detect::is_bare_name(&server.command) {
+        true => crate::detect::which_in(crate::detect::login_path(), &server.command)
+            .unwrap_or_else(|| server.command.clone().into()),
+        false => server.command.clone().into(),
+    };
+    let mut command = crate::procs::command(&program);
+    command
+        .args(&server.args)
+        .arg("--logout")
+        .env("PATH", crate::detect::login_path())
+        .envs(server.resolved_env())
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    let Ok(mut child) = command.spawn() else {
+        return false;
+    };
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return status.success(),
+            Ok(None) if std::time::Instant::now() < until => {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return false;
+            }
+        }
+    }
+}
+
 impl Entry {
     /// Whether the owner can add another account of it: it signs in, each connection as one
     /// account (Gmail, Google Calendar, Outlook…). One at an address of the user's own, or with
@@ -3109,6 +3162,55 @@ mod tests {
                 .iter()
                 .any(|e| e.name == "MS365_MCP_USE_KEYTAR" && e.value == "0")
         );
+    }
+
+    #[test]
+    fn removing_the_last_account_on_the_shared_microsoft_sign_in_signs_it_out() {
+        let outlook = by_id("outlook").unwrap();
+        let onedrive = by_id("onedrive").unwrap();
+        let first = outlook.another_account(&[]);
+        let second = outlook.another_account(std::slice::from_ref(&first));
+        let drive = onedrive.another_account(&[]);
+        // Another on the shared sign-in stays: it isn't signed out.
+        assert!(!last_shared_sign_in(
+            &first,
+            &[second.clone(), drive.clone()]
+        ));
+        // The last one on it goes: it is, whatever accounts with their own files are left.
+        assert!(last_shared_sign_in(&first, std::slice::from_ref(&second)));
+        assert!(last_shared_sign_in(&drive, &[]));
+        // One with files of its own leaves the shared sign-in alone (its files go instead).
+        assert!(!last_shared_sign_in(&second, &[]));
+        // Not Microsoft's.
+        let gmail = by_id("gmail").unwrap().another_account(&[]);
+        assert!(!last_shared_sign_in(&gmail, &[]));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_shared_sign_in_is_signed_out_by_the_servers_own_command() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("trek-logout-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let said = dir.join("said");
+        let script = dir.join("ms-365-mcp-server");
+        std::fs::write(
+            &script,
+            format!("#!/bin/sh\necho \"$*\" > '{}'\n", said.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let server = McpServerConfig::stdio(
+            "outlook",
+            &script.display().to_string(),
+            vec!["--preset".into(), "outlook".into()],
+        );
+        assert!(log_out_shared(&server));
+        assert_eq!(
+            std::fs::read_to_string(&said).unwrap().trim(),
+            "--preset outlook --logout"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

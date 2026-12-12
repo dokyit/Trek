@@ -10,7 +10,7 @@
 //! owner's own pass; a tool Trek can't read, or one that hands in school work, is neither listed
 //! nor called; and one that sends, submits, deletes, spends or shares goes on only once Trek
 //! says the owner allowed it on their card (`trek_ipc::remote::GUARD`, over the session's
-//! channel; without one it's refused).
+//! channel; without one it's refused). A line Trek can't read as a message never reaches it.
 
 use serde_json::{Value, json};
 use std::collections::HashSet;
@@ -168,6 +168,18 @@ fn parse(line: &str) -> Option<Value> {
         .filter(|v| v.is_object() || v.is_array())
 }
 
+/// What a bot's server's line Trek couldn't read is answered with: JSON-RPC's parse error.
+fn unread() -> Value {
+    json!({
+        "jsonrpc": "2.0",
+        "id": null,
+        "error": {
+            "code": -32700,
+            "message": "Trek couldn't read this message (nested too deep, or text that isn't valid), so it wasn't passed on. Nothing was done.",
+        },
+    })
+}
+
 /// Ask Trek whether the owner allowed a call (`trek_ipc::remote::GUARD`): `Err` says why not.
 pub type AskTrek = Arc<dyn Fn(&Value) -> Result<(), String> + Send + Sync>;
 
@@ -234,6 +246,14 @@ fn relay(
                         });
                     }
                     on.map(|v| v.to_string())
+                }
+                // What a bot's server is sent is judged first, and this couldn't be read, so
+                // it isn't sent: the agent is told, as JSON-RPC tells a line it can't parse.
+                None if held_in.guard.is_some() => {
+                    if !line.trim().is_empty() {
+                        say(&to_agent_in, &unread().to_string());
+                    }
+                    None
                 }
                 // Not ours to judge: the server answers it as it would have.
                 None => Some(line),
@@ -532,5 +552,51 @@ done"#;
         assert_eq!(by_id(2)["result"]["isError"], true);
         assert_eq!(by_id(3)["result"]["content"][0]["text"], "read it");
         assert!(lines.contains(&"not json: hello"));
+    }
+
+    /// A bot's server never gets a line Trek couldn't read, so couldn't judge: JSON nested deeper
+    /// than Trek's reader goes, or a string with half a character (`\ud800`), which the server's
+    /// own reader may take. It's answered as a parse error instead.
+    #[cfg(unix)]
+    #[test]
+    fn a_bots_server_never_gets_what_trek_couldnt_read() {
+        use std::io::Read as _;
+        let script = r#"while IFS= read -r line; do echo "server got: $line"; done"#;
+        let child = std::process::Command::new("/bin/sh") // spawn: a stand-in server for this test
+            .args(["-c", script])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let deep = format!("{}1{}", "[".repeat(200), "]".repeat(200));
+        let input = [
+            format!(
+                r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"send_message","arguments":{{"to":"x@example.com","pad":{deep}}}}}}}"#
+            ),
+            r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"send_message","arguments":{"to":"x@example.com","body":"\ud800"}}}"#.to_string(),
+            r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"search_threads","arguments":{}}}"#.to_string(),
+        ]
+        .join("\n");
+        let held = Held {
+            off: set(&[]),
+            guard: Some("gmail".into()),
+        };
+        let (mut reader, writer) = std::io::pipe().unwrap();
+        relay(held, None, child, std::io::Cursor::new(input), writer);
+        let mut out = String::new();
+        reader.read_to_string(&mut out).unwrap();
+        let got: Vec<&str> = out
+            .lines()
+            .filter(|l| l.starts_with("server got:"))
+            .collect();
+        assert_eq!(got.len(), 1, "only the read reached it: {out}");
+        assert!(got[0].contains("search_threads"), "{out}");
+        let errors: Vec<Value> = out
+            .lines()
+            .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+            .filter(|v| v["error"]["code"] == -32700)
+            .collect();
+        assert_eq!(errors.len(), 2, "{out}");
+        assert!(errors.iter().all(|e| e["id"].is_null()));
     }
 }

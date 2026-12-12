@@ -1097,6 +1097,13 @@ impl Run<'_> {
         probe: Option<&Value>,
     ) -> Result<(), String> {
         self.submit_ok = false;
+        // A bot (its own browser profile) never hands anything in on LinkedIn, a job board or a
+        // school's system, whatever its level (`trek_core::staff`).
+        if self.call.profile.is_some()
+            && let Some(why) = core::bot_refusal(tool, args, probe)
+        {
+            return Err(why);
+        }
         // A tab whose probe ran in the page's own world can't be trusted to say what an element
         // does: every click, type and press there asks, whatever the access level, and the card
         // says why.
@@ -1393,12 +1400,23 @@ impl Run<'_> {
         }
         let (args, what, gone) = match &wait {
             Wait::Text { text, gone } => (
-                [json!(text), Value::Null, json!(gone)],
+                // Whether a password Trek filled is here: the page side then leaves every
+                // field's value out of the text it matches (a show-password toggle unmasks one).
+                [
+                    json!(text),
+                    Value::Null,
+                    json!(gone),
+                    json!(
+                        self.this
+                            .update(self.cx, |p, _| p.filled_password_in_front())
+                            .unwrap_or(false)
+                    ),
+                ],
                 format!("the text {text:?}"),
                 *gone,
             ),
             Wait::Selector { selector, .. }
-                if selector.to_ascii_lowercase().contains("value")
+                if probes_field_values(selector)
                     && self
                         .this
                         .update(self.cx, |p, _| p.filled_password_in_front())
@@ -1407,7 +1425,7 @@ impl Run<'_> {
                 return Err("This page holds a password Trek filled in for the user, so a wait can't test what fields hold. Wait for text, or for an element by anything but its value.".into());
             }
             Wait::Selector { selector, gone } => (
-                [Value::Null, json!(selector), json!(gone)],
+                [Value::Null, json!(selector), json!(gone), Value::Null],
                 format!("an element matching {selector:?}"),
                 *gone,
             ),
@@ -1718,10 +1736,50 @@ fn page_picture(_: &wry::WebView) -> async_channel::Receiver<Result<Vec<u8>, Str
     rx
 }
 
+/// Whether a wait's selector could test what a field holds: it names "value", or uses an
+/// attribute selector or a `:has`-style pseudo-class. CSS escapes are undone first (`v\61lue` is
+/// `value`), so spelling it differently doesn't get past this.
+fn probes_field_values(selector: &str) -> bool {
+    let mut plain = String::new();
+    let mut chars = selector.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            plain.push(c);
+            continue;
+        }
+        let mut hex = String::new();
+        while hex.len() < 6 && chars.peek().is_some_and(char::is_ascii_hexdigit) {
+            hex.extend(chars.next());
+        }
+        if hex.is_empty() {
+            plain.extend(chars.next());
+            continue;
+        }
+        if chars.peek().is_some_and(|c| c.is_ascii_whitespace()) {
+            chars.next();
+        }
+        plain.push(
+            u32::from_str_radix(&hex, 16)
+                .ok()
+                .and_then(char::from_u32)
+                .unwrap_or('\u{fffd}'),
+        );
+    }
+    let plain = plain.to_ascii_lowercase();
+    plain.contains("value")
+        || plain.contains('[')
+        || [":has", ":is", ":where", ":not", ":matches"]
+            .iter()
+            .any(|p| plain.contains(p))
+}
+
 #[cfg(test)]
 mod tests {
     // Named, not `super::*`: that would bring GPUI's `test` attribute over the standard one.
-    use super::{AgentCall, Driver, HandHolding, Reply, TOOK_OVER, fit, lower_first, starting};
+    use super::{
+        AgentCall, Driver, HandHolding, Reply, TOOK_OVER, fit, lower_first, probes_field_values,
+        starting,
+    };
     use serde_json::json;
     use std::time::{Duration, Instant};
 
@@ -1794,5 +1852,23 @@ mod tests {
         assert_eq!(starting("browser_click"), "Clicking…");
         assert_eq!(starting("browser_switch"), "Working with tabs…");
         assert_eq!(lower_first("Clicked option \"B\""), "clicked option \"B\"");
+    }
+
+    #[test]
+    fn a_wait_selector_that_could_read_a_value_is_seen_through_escapes() {
+        for s in [
+            "input[value^=a]",
+            "input[v\\61lue^=a]",
+            "input[\\76 alue^=a]",
+            "form:has(input:checked)",
+            "form:IS(input)",
+            "#a:not(.b)",
+            ".v\\61lue",
+        ] {
+            assert!(probes_field_values(s), "{s}");
+        }
+        for s in ["#done", "button.primary", "div > p.note"] {
+            assert!(!probes_field_values(s), "{s}");
+        }
     }
 }
