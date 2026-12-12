@@ -4,6 +4,11 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+# What other crates' tests can reach: Trek's own OAuth clients, given or taken away by a test
+# (`mcp_catalog::with_trek_clients_for_tests`).
+test-support = []
+
 [dependencies]
 # Session secrets: the user's alone on both platforms.
 trek-private.workspace = true

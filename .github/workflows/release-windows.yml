@@ -47,6 +47,8 @@ env:
   # Incremental builds don't help a fresh runner and bloat the cache.
   CARGO_INCREMENTAL: 0
   RUSTFLAGS: -D warnings
+  # Trek's own Google OAuth client's secret, compiled in (release.yml says why).
+  TREK_GOOGLE_CLIENT_SECRET: ${{ secrets.TREK_GOOGLE_CLIENT_SECRET }}
 
 jobs:
   windows:

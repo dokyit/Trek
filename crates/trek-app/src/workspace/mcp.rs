@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use trek_agents::mcp_oauth::{self, Begun};
 use trek_agents::mcp_remote::{self, Target};
 use trek_agents::{McpServer, McpTransport};
-use trek_core::settings::McpServerConfig;
+use trek_core::settings::{McpServerConfig, SignInClient};
 
 /// What a check found of a server that signs in but hasn't.
 const NOT_SIGNED_IN: &str = "Not signed in yet.";
@@ -466,9 +466,10 @@ impl Workspace {
         use trek_core::mcp_catalog::Access;
         match entry.access {
             Access::SignIn => self.sign_in_mcp_server(name, cx),
-            // With the user's client in hand it signs in at once; without, it waits for one.
+            // With a client in hand (Trek's own, or the user's) it signs in at once; without,
+            // it waits for the user's.
             Access::OwnClient { setup, .. }
-                if self.settings.tools.oauth_client(setup.vendor).is_some() =>
+                if self.settings.tools.sign_in_client(setup).is_some() =>
             {
                 self.sign_in_mcp_server(name, cx)
             }
@@ -531,6 +532,22 @@ impl Workspace {
         self.keep(task);
     }
 
+    /// Forget the client the user made with `vendor` (its ID here, its secret in the Keychain):
+    /// sign-ins from then on are as Trek's own client. One already made keeps the client it
+    /// was made with (`mcp_oauth::Saved` holds it) until it's signed in again.
+    pub fn forget_oauth_client(&mut self, vendor: &str, cx: &mut Context<Self>) {
+        if self.settings.tools.oauth_client(vendor).is_none() {
+            return;
+        }
+        self.settings.tools.forget_oauth_client(vendor);
+        self.save_settings(cx);
+        let vendor = vendor.to_string();
+        trek_core::runtime().spawn_blocking(move || {
+            trek_core::settings::secrets::delete_oauth_client_secret(&vendor)
+        });
+        cx.notify();
+    }
+
     /// Sign in to remote server `name` in the user's browser: find its sign-in, register Trek
     /// with it, open the page, wait for the browser to come back, and keep what it gives in
     /// the Keychain. `mcp_sign_ins` says how far it's got; signed in, the server is checked.
@@ -551,11 +568,12 @@ impl Workspace {
         }
         use trek_core::mcp_catalog::{self, Access};
         let access = mcp_catalog::of(&config).map(|e| e.access);
-        // A server that signs in as a client of the user's own waits for that client.
+        // A server that signs in as a registered client: Trek's own with the vendor, or the
+        // user's when they made one; without either it waits for the user's.
         let own = match access {
             Some(Access::OwnClient { setup, scope }) => {
-                match self.settings.tools.oauth_client(setup.vendor) {
-                    Some(id) => Some((setup.vendor, id.to_string(), scope)),
+                match self.settings.tools.sign_in_client(setup) {
+                    Some(client) => Some((setup.vendor, client, scope)),
                     None => {
                         self.mcp_sign_ins.insert(
                             name.to_string(),
@@ -613,7 +631,11 @@ impl Workspace {
             }
             // Registered here before? The same client signs in again (while its port is free).
             let asked = server.clone();
-            let vendor = own.as_ref().map(|(v, _, _)| *v);
+            // The user's own client keeps its secret in the Keychain; Trek's has it built in.
+            let vendor = match &own {
+                Some((v, SignInClient::Own(_), _)) => Some(*v),
+                _ => None,
+            };
             let (was, secret) = tokio::task::spawn_blocking(move || {
                 (
                     trek_core::settings::secrets::mcp_sign_in(&asked)
@@ -623,10 +645,17 @@ impl Workspace {
             })
             .await
             .unwrap_or_default();
-            let own = own.map(|(_, id, scope)| mcp_oauth::OwnClient {
-                id,
-                secret,
-                scope: Some(scope.to_string()),
+            let own = own.map(|(_, client, scope)| match client {
+                SignInClient::Own(id) => mcp_oauth::OwnClient {
+                    id,
+                    secret,
+                    scope: Some(scope.to_string()),
+                },
+                SignInClient::Trek(trek) => mcp_oauth::OwnClient {
+                    id: trek.id.to_string(),
+                    secret: Some(trek.secret.to_string()),
+                    scope: Some(scope.to_string()),
+                },
             });
             let step = match mcp_oauth::begin_with(&url, was.as_ref(), own.as_ref()).await {
                 Err(why) => Step::Failed(why),

@@ -148,11 +148,24 @@ pub(crate) fn standing(entry: &Entry, ws: &Workspace) -> Standing {
     }
 }
 
-/// Whether `entry` signs in as a client of the user's own that they haven't given Trek yet: its
-/// page asks for it before anything else.
+/// Whether `entry` signs in as a registered client and has none to sign in as: no client of
+/// Trek's own with its vendor in this build, and none the user made. Its page asks for the
+/// user's before anything else.
 pub(crate) fn needs_client(entry: &Entry, ws: &Workspace) -> bool {
     match entry.access {
-        Access::OwnClient { setup, .. } => ws.settings.tools.oauth_client(setup.vendor).is_none(),
+        Access::OwnClient { setup, .. } => ws.settings.tools.sign_in_client(setup).is_none(),
+        _ => false,
+    }
+}
+
+/// Whether `entry` signs in as Trek's own client with its vendor (the user made none): one
+/// click, no setup.
+pub(crate) fn signs_in_as_trek(entry: &Entry, ws: &Workspace) -> bool {
+    match entry.access {
+        Access::OwnClient { setup, .. } => matches!(
+            ws.settings.tools.sign_in_client(setup),
+            Some(trek_core::settings::SignInClient::Trek(_))
+        ),
         _ => false,
     }
 }
@@ -498,6 +511,8 @@ pub struct IntegrationsSheet {
     /// The OAuth client a server that takes one of the user's own (Google's) signs in as.
     client_id: Entity<InputState>,
     client_secret: Entity<InputState>,
+    /// The user's own client's form is open on a page whose server can sign in as Trek's.
+    own_client_open: bool,
     /// What the open page's server asks for (`Entry::asks`), in order, and whose they are.
     asks: Vec<Entity<InputState>>,
     asks_for: Option<&'static str>,
@@ -583,6 +598,7 @@ impl IntegrationsSheet {
             search,
             client_id,
             client_secret,
+            own_client_open: false,
             asks: vec![],
             asks_for: None,
             _ask_subs: vec![],
@@ -762,6 +778,7 @@ impl IntegrationsSheet {
 
     fn open_detail(&mut self, entry: &'static Entry, window: &mut Window, cx: &mut Context<Self>) {
         self.detail = Some(entry);
+        self.own_client_open = false;
         self.make_asks(entry, window, cx);
         if let Some(ix) = self.shown(cx).iter().position(|e| e.id == entry.id) {
             self.selected = Some(ix);
@@ -865,7 +882,8 @@ impl IntegrationsSheet {
     fn search_enter(&mut self, _: &Enter, window: &mut Window, cx: &mut Context<Self>) {
         // Return in a client's fields keeps it and signs in.
         if let Some(entry) = self.detail {
-            if self.in_search(window, cx) && needs_client(entry, self.workspace.read(cx)) {
+            let wants = needs_client(entry, self.workspace.read(cx)) || self.own_client_open;
+            if self.in_search(window, cx) && wants {
                 cx.stop_propagation();
                 self.save_client(entry, cx);
             } else if self.in_search(window, cx)
@@ -1238,6 +1256,65 @@ impl IntegrationsSheet {
             .into_any_element()
     }
 
+    /// For a vendor Trek has a client with: the user's own, as an option. Folded, a line and
+    /// a button that opens the form; with one kept, which one, and a way back to Trek's.
+    fn own_client_fact(
+        &self,
+        entry: &'static Entry,
+        setup: &'static mcp_catalog::ClientSetup,
+        saved: Option<String>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let muted = cx.theme().muted_foreground;
+        let line = |s: String| div().line_height(relative(1.5)).child(s);
+        if saved.is_none() && !self.own_client_open {
+            return v_flex()
+                .id("mkt-own-client")
+                .test_support()
+                .gap(px(8.))
+                .child(line(format!(
+                    "Optional. Trek signs in as its own app. Use a client from your own {} Cloud project instead when your organisation lets in only its own apps.",
+                    setup.name
+                )).text_color(muted))
+                .child(
+                    h_flex().child(
+                        Button::new("mkt-own-client-open")
+                            .outline()
+                            .small()
+                            .label("Use your own client")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.own_client_open = true;
+                                cx.notify();
+                            })),
+                    ),
+                )
+                .into_any_element();
+        }
+        let vendor = setup.vendor;
+        let has_saved = saved.is_some();
+        let back = Button::new("mkt-own-client-forget")
+            .ghost()
+            .small()
+            .label(if has_saved {
+                "Sign in as Trek instead"
+            } else {
+                "Cancel"
+            })
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.own_client_open = false;
+                if has_saved {
+                    this.workspace
+                        .update(cx, |ws, cx| ws.forget_oauth_client(vendor, cx));
+                }
+                cx.notify();
+            }));
+        v_flex()
+            .gap(px(8.))
+            .child(h_flex().child(back))
+            .child(self.client_form(entry, setup, saved, cx))
+            .into_any_element()
+    }
+
     /// The client a server that takes one of the user's own signs in as: the steps that make
     /// one, and its ID and secret to paste. One already kept is named, and can be replaced.
     fn client_form(
@@ -1254,6 +1331,11 @@ impl IntegrationsSheet {
         if let Some(id) = &saved {
             form = form.child(line(format!(
                 "Trek signs in to {}'s servers as your client {id}. To use another, paste it below.",
+                setup.name
+            )));
+        } else if setup.trek_client().is_some() {
+            form = form.child(line(format!(
+                "Make a client in your own {} Cloud project, then give it to Trek:",
                 setup.name
             )));
         } else {
@@ -1456,6 +1538,10 @@ impl IntegrationsSheet {
                 "Make a token in your {} account and add it to the server here. Trek keeps it in {store} and sends it as Authorization: Bearer.",
                 entry.name
             ),
+            Access::OwnClient { setup, .. } if signs_in_as_trek(entry, ws) => format!(
+                "Trek opens {}'s sign-in in your browser, as Trek's own app, and keeps the sign-in in {store}. Agents reach the server through Trek, so none of them is handed the token.",
+                setup.name
+            ),
             Access::OwnClient { setup, .. } => format!(
                 "{} lets in only apps registered with it, so Trek signs in as an OAuth client you make in {} Cloud (once, for all of {}'s servers). Trek keeps its secret and the sign-in in {store}; agents reach the server through Trek, so none of them is handed the token.",
                 setup.name, setup.name, setup.name
@@ -1463,19 +1549,31 @@ impl IntegrationsSheet {
             Access::DeviceCode => "It runs on this computer (through npx, which comes with Node.js) and keeps its own sign-in. Sign in gives you a code to enter at Microsoft's page, in your browser, with a personal Microsoft account or a work or school one.".to_string(),
         };
         let wants_client = needs_client(entry, ws);
+        // Trek's own client makes it a plain browser sign-in.
+        let access_words = if signs_in_as_trek(entry, ws) {
+            Access::SignIn.words()
+        } else {
+            entry.access.words()
+        };
         let action: AnyElement = match &standing {
             // Its client, or what it asks for, first: the form below.
             Standing::Available if wants_client || needs_page(entry, ws) => {
                 div().into_any_element()
             }
             Standing::Available => {
+                let as_trek = signs_in_as_trek(entry, ws);
                 let ws = self.workspace.clone();
-                Button::new("mkt-detail-add")
-                    .primary()
-                    .icon(IconName::Plus)
-                    .label(format!("Add {}", entry.name))
-                    .on_click(move |_, _, cx| add(&ws, entry, cx))
-                    .into_any_element()
+                let button = Button::new("mkt-detail-add").primary();
+                match (as_trek, entry.access) {
+                    (true, Access::OwnClient { setup, .. }) => {
+                        button.label(format!("Sign in with {}", setup.name))
+                    }
+                    _ => button
+                        .icon(IconName::Plus)
+                        .label(format!("Add {}", entry.name)),
+                }
+                .on_click(move |_, _, cx| add(&ws, entry, cx))
+                .into_any_element()
             }
             Standing::Failed { .. } => {
                 let ws = self.workspace.clone();
@@ -1625,12 +1723,24 @@ impl IntegrationsSheet {
                 .tools
                 .oauth_client(setup.vendor)
                 .map(str::to_string);
-            // Wanted before anything else can happen: first. Kept: after how it signs in.
-            let at = if saved.is_none() { 0 } else { 1 };
-            facts.insert(
-                at,
-                fact("Your client", self.client_form(entry, setup, saved, cx)),
-            );
+            if setup.trek_client().is_some() {
+                // Trek's own client signs in; the user's is the advanced way, after how it
+                // signs in, folded until asked for.
+                facts.insert(
+                    1,
+                    fact(
+                        "Your own client",
+                        self.own_client_fact(entry, setup, saved, cx),
+                    ),
+                );
+            } else {
+                // Wanted before anything else can happen: first. Kept: after how it signs in.
+                let at = if saved.is_none() { 0 } else { 1 };
+                facts.insert(
+                    at,
+                    fact("Your client", self.client_form(entry, setup, saved, cx)),
+                );
+            }
         }
         if let Some(runtime) = entry.runtime() {
             facts.insert(1, fact("Needs", self.runtime_fact(runtime, cx)));
@@ -1698,7 +1808,7 @@ impl IntegrationsSheet {
                                 div()
                                     .text_size(px(text::BODY))
                                     .text_color(muted)
-                                    .child(format!("{} · {}", address_host, entry.access.words())),
+                                    .child(format!("{} · {}", address_host, access_words)),
                             ),
                     )
                     .child(div().flex_none().child(action)),

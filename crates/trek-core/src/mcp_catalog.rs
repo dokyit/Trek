@@ -12,8 +12,9 @@
 //!
 //! Google Workspace (2026-12-05): Google's own servers (`*mcp.googleapis.com/mcp/v1`, GA on
 //! 2026-11-24) for Gmail, Drive, Docs, Sheets, Slides and Calendar. Google registers no app by
-//! itself, so each signs in with an OAuth client the user makes in Google Cloud
-//! ([`Access::OwnClient`], one for all six, with the steps). Left out: Forms (Google has no
+//! itself, so each signs in as a registered OAuth client ([`Access::OwnClient`], one for all
+//! six): Trek's own (2026-12-11, [`GOOGLE_TREK_CLIENT_ID`], in builds given its secret), or one
+//! the user makes in Google Cloud, with the steps, as the advanced way. Left out: Forms (Google has no
 //! server for it; the open-source `workspace-mcp` calls Forms' API directly, which Google's AI
 //! tools terms of 2026-11-24 rule out for agents) and Meet (`meetmcp.googleapis.com` lists no
 //! tools).
@@ -94,7 +95,72 @@ pub struct ClientSetup {
     pub steps: &'static [&'static str],
     /// For an organisation's account, or anything the steps don't cover.
     pub otherwise: &'static str,
+    /// Trek's own client with the vendor, when this build has one: then a sign-in needs nothing
+    /// from the user, and their own client is the advanced way.
+    pub trek: Option<TrekClient>,
 }
+
+/// An OAuth client Trek registered with a vendor itself, for an app on this computer (Google's
+/// Desktop app type: it comes back to any port of the loopback, with PKCE). Its ID is public by
+/// design. Google still wants the secret at the token exchange, though for such a client it
+/// says the secret can't be kept and isn't treated as one; it isn't in the source: release
+/// builds get it from the repository's `TREK_GOOGLE_CLIENT_SECRET` (`.github/workflows`), and a
+/// build without it has no client of Trek's, only the user's own.
+#[derive(Debug, PartialEq, Eq)]
+pub struct TrekClient {
+    pub id: &'static str,
+    pub secret: &'static str,
+}
+
+impl ClientSetup {
+    /// Trek's own client with this vendor, when this build has one. In a test build there's
+    /// none unless the test asks for one ([`with_trek_clients_for_tests`]), whatever the build
+    /// was given.
+    #[cfg(not(any(test, feature = "test-support")))]
+    pub fn trek_client(&'static self) -> Option<&'static TrekClient> {
+        self.trek.as_ref()
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn trek_client(&'static self) -> Option<&'static TrekClient> {
+        static TEST: TrekClient = TrekClient {
+            id: "trek-test.apps.googleusercontent.com",
+            secret: "trek-test-secret",
+        };
+        TREK_CLIENTS_FOR_TESTS
+            .with(|on| on.get())
+            .then_some(&TEST)
+            .filter(|_| std::ptr::eq(self, &GOOGLE))
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+thread_local! {
+    static TREK_CLIENTS_FOR_TESTS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Test builds: give Google's Workspace servers a client of Trek's (a stand-in) on this
+/// thread, or take it away again.
+#[cfg(any(test, feature = "test-support"))]
+pub fn with_trek_clients_for_tests(on: bool) {
+    TREK_CLIENTS_FOR_TESTS.with(|c| c.set(on));
+}
+
+/// `id` with `secret`, when the build was given one.
+const fn built_in(id: &'static str, secret: Option<&'static str>) -> Option<TrekClient> {
+    match secret {
+        Some(secret) if !secret.is_empty() => Some(TrekClient { id, secret }),
+        _ => None,
+    }
+}
+
+/// Trek's Google client: the Desktop app client "Trek desktop app", marked for an AI-powered
+/// agent, in the Google Cloud project `trek-desktop-app` (Trek's development account). Its
+/// consent screen asks for Workspace's scopes alone, so it signs in to Gmail, Drive, Docs,
+/// Sheets, Slides and Calendar; Google Cloud's own servers ([`GOOGLE_CLOUD`]) work in the
+/// user's own project and keep their own client.
+pub const GOOGLE_TREK_CLIENT_ID: &str =
+    "794610601631-cqof5aqg1nvn7b8i5k082quns2ke8nf0.apps.googleusercontent.com";
 
 /// Google Cloud's OAuth clients, as Google's own guide to its Workspace MCP servers gives them
 /// (developers.google.com/workspace/guides/configure-mcp-servers): a Desktop app client, which
@@ -110,6 +176,10 @@ pub static GOOGLE: ClientSetup = ClientSetup {
         "Copy the client's ID and secret into the fields below.",
     ],
     otherwise: "For a Workspace organisation's account: make a Desktop app client at console.cloud.google.com/auth/clients/create, tick \u{201c}Use this client for an AI-powered agent\u{201d}, and turn on each server's two APIs (gmailmcp.googleapis.com and gmail.googleapis.com, and so on for Drive, Docs, Sheets, Slides and Calendar).",
+    trek: built_in(
+        GOOGLE_TREK_CLIENT_ID,
+        option_env!("TREK_GOOGLE_CLIENT_SECRET"),
+    ),
 };
 
 /// Google Cloud's OAuth clients, for its own MCP servers (BigQuery, Cloud Run, …; their
@@ -125,6 +195,7 @@ pub static GOOGLE_CLOUD: ClientSetup = ClientSetup {
         "Copy the client's ID and secret into the fields below.",
     ],
     otherwise: "Your Google account needs the MCP Tool User role (roles/mcp.toolUser) in the project, as well as a role for the product itself (BigQuery User, Cloud Run Viewer, and so on).",
+    trek: None,
 };
 
 impl Access {

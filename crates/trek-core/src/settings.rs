@@ -542,6 +542,32 @@ impl Tools {
             id: id.to_string(),
         });
     }
+
+    /// Forget the client the user made with `vendor` (its secret is deleted apart).
+    pub fn forget_oauth_client(&mut self, vendor: &str) {
+        self.oauth_clients.retain(|c| c.vendor != vendor);
+    }
+
+    /// Who a sign-in to `setup`'s servers signs in as: the client the user made, when they
+    /// made one (the advanced way), else Trek's own, when this build has it.
+    pub fn sign_in_client(
+        &self,
+        setup: &'static crate::mcp_catalog::ClientSetup,
+    ) -> Option<SignInClient> {
+        match self.oauth_client(setup.vendor) {
+            Some(id) => Some(SignInClient::Own(id.to_string())),
+            None => setup.trek_client().map(SignInClient::Trek),
+        }
+    }
+}
+
+/// The client a sign-in to a vendor's servers uses ([`Tools::sign_in_client`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SignInClient {
+    /// The user's own: its ID (its secret, if any, is in the Keychain).
+    Own(String),
+    /// Trek's own with the vendor.
+    Trek(&'static crate::mcp_catalog::TrekClient),
 }
 
 /// The Figma desktop app's MCP server (Dev Mode): local, no login.

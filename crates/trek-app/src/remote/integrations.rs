@@ -686,7 +686,8 @@ impl Workspace {
                         console: setup.console.to_string(),
                         steps: setup.steps.iter().map(|s| s.to_string()).collect(),
                         otherwise: setup.otherwise.to_string(),
-                        has_client: self.settings.tools.oauth_client(setup.vendor).is_some(),
+                        // Trek's own client counts: the phone then adds and signs in at once.
+                        has_client: self.settings.tools.sign_in_client(setup).is_some(),
                     },
                     Access::DeviceCode => tr::CatalogAccess::DeviceCode,
                     Access::Cli { login } => tr::CatalogAccess::Cli {

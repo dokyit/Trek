@@ -105,6 +105,12 @@ env:
   # Sentry's environment for the crash and error reports users say yes to (trek-telemetry's
   # `crashes`): the channel, compiled in. Any other build says `dev`.
   TREK_SENTRY_ENVIRONMENT: ${{ inputs.channel }}
+  # Trek's own Google OAuth client (trek_core::mcp_catalog::GOOGLE, the Desktop app client in the
+  # trek-desktop-app project): "Sign in with Google" for Gmail, Drive, Docs, Sheets, Slides and
+  # Calendar. Google wants the client's secret at the token exchange even for a desktop app, and
+  # says it can't be kept secret there; it's a repository secret only to keep it out of the
+  # source. Unset, a build has no client of Trek's and those servers take the user's own.
+  TREK_GOOGLE_CLIENT_SECRET: ${{ secrets.TREK_GOOGLE_CLIENT_SECRET }}
 
 jobs:
   # A release is built from a commit CI passed on: both platforms' tests and lints. v0.4.49 went out
