@@ -328,6 +328,7 @@ pub fn session() -> Session {
 
 /// Forget the session (Trek's copy).
 pub fn forget_session() {
+    forget_status();
     let _ = crate::keychain::delete(SESSION);
 }
 
@@ -480,6 +481,124 @@ fn private_root() -> PathBuf {
     crate::paths::data_dir().join("link")
 }
 
+/// A folder for one run (`<root>/<kind>-<random>`, 0700 in a 0700 root) that holds the session
+/// or a card only while the CLI runs: its files are overwritten, then it's deleted, however the
+/// run ends (done, an error, a timeout, a kill, a panic).
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(root: &Path, kind: &str) -> std::io::Result<Scratch> {
+        trek_private::create_dir(root)?;
+        let here = root.join(format!("{kind}-{}", uuid::Uuid::new_v4().simple()));
+        trek_private::create_dir(&here)?;
+        Ok(Scratch(here))
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        for entry in std::fs::read_dir(&self.0).into_iter().flatten().flatten() {
+            if let Ok(meta) = entry.metadata()
+                && meta.is_file()
+            {
+                let _ = std::fs::write(entry.path(), vec![0u8; meta.len() as usize]);
+            }
+        }
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// What a file was when Trek last hashed it: one put in its place, or written over, differs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Stamp {
+    len: u64,
+    modified: Option<std::time::SystemTime>,
+    inode: u64,
+    device: u64,
+}
+
+fn stamp(path: &Path) -> std::io::Result<Stamp> {
+    let meta = std::fs::metadata(path)?;
+    #[cfg(unix)]
+    let (inode, device) = {
+        use std::os::unix::fs::MetadataExt as _;
+        (meta.ino(), meta.dev())
+    };
+    #[cfg(not(unix))]
+    let (inode, device) = (0, 0);
+    Ok(Stamp {
+        len: meta.len(),
+        modified: meta.modified().ok(),
+        inode,
+        device,
+    })
+}
+
+/// When Trek last found the pinned binary whole: its path and what the file was then.
+type Checked = Mutex<Option<(PathBuf, Stamp)>>;
+
+static CHECKED: Checked = Mutex::new(None);
+
+/// Whether the file at `path` is still the build Trek pinned (`sha256`). It's hashed again
+/// whenever its size, modification time or inode changed since Trek last found it whole, so a
+/// file put in its place or written over is never run; otherwise that's remembered (it's 153 MB).
+fn pinned(path: &Path, sha256: &str, checked: &Checked) -> Result<(), String> {
+    use sha2::Digest as _;
+    let before = stamp(path).map_err(|e| e.to_string())?;
+    let mut last = checked.lock().unwrap_or_else(|e| e.into_inner());
+    if last
+        .as_ref()
+        .is_some_and(|(p, s)| p == path && *s == before)
+    {
+        return Ok(());
+    }
+    *last = None;
+    let mut file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut hasher = sha2::Sha256::new();
+    let mut buf = vec![0u8; 1 << 20];
+    loop {
+        let n = file.read(&mut buf).map_err(|e| e.to_string())?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    if hex::encode(hasher.finalize()) != sha256 {
+        return Err("its checksum differs".into());
+    }
+    // Remembered only if nothing changed it while it was read.
+    if stamp(path).is_ok_and(|s| s == before) {
+        *last = Some((path.to_path_buf(), before));
+    }
+    Ok(())
+}
+
+/// Refuse to run Trek's installed binary unless it's still the pinned build; one that isn't is
+/// removed, so Connect downloads it afresh.
+fn check_pinned(program: &Program) -> Result<(), LinkError> {
+    let binary = dir().join(exe_name());
+    if program.exe != binary {
+        return Ok(());
+    }
+    let pin = match asset_for(std::env::consts::OS, std::env::consts::ARCH) {
+        Some(Install::Binary(asset)) => Some(asset.sha256),
+        // No binary is pinned for this computer: one there wasn't put there by Trek.
+        _ => None,
+    };
+    if pin.is_some_and(|sha| pinned(&binary, sha, &CHECKED).is_ok()) {
+        return Ok(());
+    }
+    let _ = std::fs::remove_file(&binary);
+    Err(LinkError::trek(
+        "TAMPERED",
+        "Trek's copy of link-cli isn't the one it downloaded (its checksum differs), so Trek removed it without running it. The user connects Link again in Settings › Connections › Link to download it afresh.",
+    ))
+}
+
 /// What a run gave.
 struct Ran {
     stdout: Zeroizing<String>,
@@ -508,6 +627,14 @@ fn run(
         )
     })?;
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    check_pinned(&program)?;
+    // Anything but a read may change what `status` would say.
+    if !matches!(
+        (args.first().copied(), args.get(1).copied()),
+        (Some("user-info" | "payment-methods"), _) | (Some("spend-request"), Some("retrieve"))
+    ) {
+        forget_status();
+    }
     let signing_in = args.first() == Some(&"auth") && args.get(1) == Some(&"login");
     let session: Option<Zeroizing<String>> = match crate::keychain::read(SESSION) {
         crate::keychain::Lookup::Found(s) if !s.trim().is_empty() => Some(Zeroizing::new(s)),
@@ -526,12 +653,10 @@ fn run(
         }
     };
     let root = private_root();
-    trek_private::create_dir(&root).map_err(|e| LinkError::trek("FAILED", e.to_string()))?;
+    let here = Scratch::new(&root, "run").map_err(|e| LinkError::trek("FAILED", e.to_string()))?;
     let home = root.join("home");
     trek_private::create_dir(&home).map_err(|e| LinkError::trek("FAILED", e.to_string()))?;
-    let here = root.join(format!("run-{}", uuid::Uuid::new_v4().simple()));
-    trek_private::create_dir(&here).map_err(|e| LinkError::trek("FAILED", e.to_string()))?;
-    let auth_file = here.join("auth.json");
+    let auth_file = here.path().join("auth.json");
     let result = (|| {
         let auth: Value = match &session {
             Some(s) => serde_json::from_str(s).unwrap_or(Value::Null),
@@ -550,7 +675,7 @@ fn run(
             .arg("--auth")
             .arg(&auth_file)
             .args(["--format", format])
-            .current_dir(&here)
+            .current_dir(here.path())
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -580,7 +705,8 @@ fn run(
         }
         Ok(ran)
     })();
-    let _ = std::fs::remove_dir_all(&here);
+    // The session file goes the moment the CLI is done.
+    drop(here);
     result
 }
 
@@ -897,6 +1023,34 @@ pub fn methods() -> Result<Vec<Method>, LinkError> {
         return answer(ran).map(|_| vec![]);
     }
     Ok(methods_from(&v))
+}
+
+/// How long [`status`] keeps what Link said.
+pub const STATUS_FRESH: Duration = Duration::from_secs(60);
+
+type Status = (Instant, Account, Vec<Method>);
+
+static STATUS: Mutex<Option<Status>> = Mutex::new(None);
+
+fn forget_status() {
+    *STATUS.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+/// Link's limits and payment methods, for an agent's `link_status`: read from Link at most once
+/// a [`STATUS_FRESH`] (and again after anything that may change them), so an agent asking over
+/// and over doesn't make Trek run the CLI, and write its sign-in out, each time.
+pub fn status() -> (Result<Account, LinkError>, Result<Vec<Method>, LinkError>) {
+    if let Some((at, account, methods)) = STATUS.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        && at.elapsed() < STATUS_FRESH
+    {
+        return (Ok(account), Ok(methods));
+    }
+    let (account, methods) = (account(), methods());
+    if let (Ok(a), Ok(m)) = (&account, &methods) {
+        *STATUS.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some((Instant::now(), a.clone(), m.clone()));
+    }
+    (account, methods)
 }
 
 /// What a purchase is for: the credential the checkout takes.
@@ -1413,11 +1567,9 @@ impl Card {
 /// own), read into memory, the file deleted at once. Stdout keeps only the brand and last four.
 pub fn card(id: &str) -> Result<Card, LinkError> {
     check_id(id)?;
-    let folder = private_root().join(format!("card-{}", uuid::Uuid::new_v4().simple()));
-    trek_private::create_dir(&private_root())
+    let folder = Scratch::new(&private_root(), "card")
         .map_err(|e| LinkError::trek("FAILED", e.to_string()))?;
-    trek_private::create_dir(&folder).map_err(|e| LinkError::trek("FAILED", e.to_string()))?;
-    let file = folder.join("card.json");
+    let file = folder.path().join("card.json");
     let path = file.display().to_string();
     let result = (|| {
         let ran = run(
@@ -1456,11 +1608,8 @@ pub fn card(id: &str) -> Result<Card, LinkError> {
         }
         Ok(card)
     })();
-    // Overwrite, then delete: the number lives on only in Trek's memory.
-    if let Ok(meta) = std::fs::metadata(&file) {
-        let _ = std::fs::write(&file, vec![0u8; meta.len() as usize]);
-    }
-    let _ = std::fs::remove_dir_all(&folder);
+    // Overwritten, then deleted: the number lives on only in Trek's memory.
+    drop(folder);
     result
 }
 
@@ -1489,6 +1638,64 @@ pub fn pay_token(id: &str) -> Result<Zeroizing<String>, LinkError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn temp_folder(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "trek-link-{name}-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn the_pinned_binary_is_checked_before_each_run() {
+        use sha2::Digest as _;
+        let dir = temp_folder("pin");
+        let exe = dir.join("link-cli");
+        let pinned_bytes = b"the build Trek pinned";
+        let wrapper = b"a wrapper not pinned!";
+        assert_eq!(pinned_bytes.len(), wrapper.len());
+        std::fs::write(&exe, pinned_bytes).unwrap();
+        let want = hex::encode(sha2::Sha256::digest(pinned_bytes));
+        let checked = Checked::default();
+        assert_eq!(pinned(&exe, &want, &checked), Ok(()));
+        assert_eq!(pinned(&exe, &want, &checked), Ok(()), "remembered");
+        // Another file moved into its place, the same size.
+        let other = dir.join("other");
+        std::fs::write(&other, wrapper).unwrap();
+        std::fs::rename(&other, &exe).unwrap();
+        assert!(pinned(&exe, &want, &checked).is_err());
+        // The pinned build back, then written over where it is.
+        std::fs::write(&exe, pinned_bytes).unwrap();
+        assert_eq!(pinned(&exe, &want, &checked), Ok(()));
+        let was = std::fs::metadata(&exe).unwrap().modified().unwrap();
+        std::fs::write(&exe, wrapper).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&exe)
+            .unwrap()
+            .set_modified(was + Duration::from_secs(2))
+            .unwrap();
+        assert!(pinned(&exe, &want, &checked).is_err());
+        assert!(pinned(&dir.join("missing"), &want, &checked).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_run_s_folder_goes_however_the_run_ends() {
+        let root = temp_folder("scratch");
+        let made = std::panic::catch_unwind(|| {
+            let run = Scratch::new(&root, "run").unwrap();
+            std::fs::write(run.path().join("auth.json"), "{}").unwrap();
+            assert!(run.path().join("auth.json").exists());
+            panic!("link-cli was killed");
+        });
+        assert!(made.is_err());
+        let left: Vec<_> = std::fs::read_dir(&root).unwrap().flatten().collect();
+        assert!(left.is_empty(), "{left:?}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn trek_runs_only_what_keeps_the_user_in_charge() {

@@ -209,6 +209,21 @@ pub fn read(limit: usize) -> (Vec<Event>, Integrity) {
     (events, integrity)
 }
 
+/// Every event from `at` (Unix ms) on, oldest first, however many lines that is, and whether the
+/// log holds together: what Trek's record of spending starts from (`payments::limits`), which
+/// mustn't stop at [`MAX_READ`] lines.
+pub fn since(at: i64) -> (Vec<Event>, Integrity) {
+    let text = std::fs::read_to_string(file()).unwrap_or_default();
+    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    let integrity = check(&lines, &crate::keychain::read(HEAD_ACCOUNT));
+    let events = lines
+        .iter()
+        .filter_map(|l| serde_json::from_str::<Event>(l).ok())
+        .filter(|e| e.at >= at)
+        .collect();
+    (events, integrity)
+}
+
 fn check(lines: &[&str], head: &crate::keychain::Lookup) -> Integrity {
     for (i, pair) in lines.windows(2).enumerate() {
         let prev = serde_json::from_str::<Event>(pair[1]).ok().map(|e| e.prev);

@@ -157,6 +157,9 @@ struct Purchase {
     card: Option<Arc<link::Card>>,
     token: Option<Arc<Zeroizing<String>>>,
     done: bool,
+    /// Waiting on the user (its card, their presence): counted against Trek's limits until it's
+    /// approved (then Trek's record counts it) or ends.
+    held: bool,
 }
 
 impl Purchase {
@@ -250,6 +253,59 @@ fn update(id: &str, f: impl FnOnce(&mut Purchase)) {
 fn log(event: audit::Event) {
     if let Err(e) = audit::append(event) {
         tracing::warn!("couldn't write the connections audit log: {e}");
+    }
+}
+
+/// What purchases still waiting on the user would add in `currency`, but `except`: counted as
+/// though approved, so several cards up at once can't pass Trek's limits together.
+fn waiting(currency: &str, except: &str) -> i64 {
+    PURCHASES
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(id, p)| p.held && id.as_str() != except)
+        .map(|(id, p)| p.audit(id))
+        .filter(|a| a.currency.eq_ignore_ascii_case(currency))
+        .map(|a| a.amount)
+        .sum()
+}
+
+/// What counts against Trek's limits in `currency` (a day, 30 days): what it approved, from its
+/// own record, and what waits on the user, but purchase `except`.
+fn counted(currency: &str, except: &str) -> Result<(i64, i64), String> {
+    let (day, month) = limits::spent_now(currency)?;
+    let more = waiting(currency, except);
+    Ok((day + more, month + more))
+}
+
+/// Whether a purchase of `amount` fits Trek's `limits` now. What counts against them when it
+/// does, for the card.
+fn fits(
+    limits: Option<&limits::Limits>,
+    amount: i64,
+    currency: &str,
+    except: &str,
+) -> Result<(i64, i64), String> {
+    let Some(l) = limits else {
+        return limits::check(None, amount, currency, (0, 0)).map(|_| (0, 0));
+    };
+    let spent = counted(&l.currency, except)?;
+    limits::check(Some(l), amount, currency, spent).map(|_| spent)
+}
+
+/// A change to Trek's record of what's spent; one it couldn't keep is noted.
+fn record(change: impl FnOnce(&mut limits::Ledger)) {
+    if let Err(e) = limits::record(change) {
+        tracing::warn!("couldn't keep Trek's record of Link spending: {e}");
+    }
+}
+
+/// A purchase's hold on Trek's limits, let go when its task ends, however it ends.
+struct Hold(String);
+
+impl Drop for Hold {
+    fn drop(&mut self) {
+        update(&self.0, |p| p.held = false);
     }
 }
 
@@ -418,22 +474,20 @@ impl Workspace {
     fn link_status(&mut self, call: Call, cx: &mut Context<Self>) {
         let limits = self.link_limits();
         let reply = call.reply;
-        // Read where `purchase_request` reads it, so the two agree on what's spent.
-        let (events, _) = audit::read(audit::MAX_READ);
-        let now = chrono::Utc::now().timestamp_millis();
+        let currency = limits.as_ref().map(|l| l.currency.clone());
         let rx = off_main(move || {
-            let account = link::account();
-            let methods = link::methods();
-            (events, now, account, methods)
+            // Trek's own record, as `purchase_request` counts it.
+            let spent = currency.map(|c| limits::spent_now(&c));
+            let (account, methods) = link::status();
+            (spent, account, methods)
         });
         cx.spawn(async move |_, _| {
-            let Ok((events, now, account, methods)) = rx.recv().await else {
+            let Ok((spent, account, methods)) = rx.recv().await else {
                 return;
             };
             let mut out = String::from("Link is connected in Trek.\n");
-            match &limits {
-                Some(l) => {
-                    let spent = limits::spent(&events, &l.currency, now);
+            match (&limits, spent) {
+                (Some(l), Some(Ok(spent))) => {
                     let m = |n| payments::money(n, &l.currency);
                     out.push_str(&format!(
                         "Trek's limits: {} a purchase; {} of {} used today; {} of {} in 30 days.\n",
@@ -444,7 +498,11 @@ impl Workspace {
                         m(l.per_30_days)
                     ));
                 }
-                None => out.push_str("Trek's limits aren't set: no purchase can be made until the user sets them.\n"),
+                (Some(l), Some(Err(why))) => out.push_str(&format!(
+                    "Trek's limits: {} a purchase. {why}\n",
+                    payments::money(l.per_purchase, &l.currency)
+                )),
+                _ => out.push_str("Trek's limits aren't set: no purchase can be made until the user sets them.\n"),
             }
             match account {
                 Ok(a) => {
@@ -507,24 +565,20 @@ impl Workspace {
             card: None,
             token: None,
             done: false,
+            held: true,
         };
         log(purchase.event(&id, audit::Kind::PurchaseRequested, "", ask.why.clone()));
         let limits = self.link_limits();
-        // Trek's limits first: Link isn't asked about a purchase over them.
-        let (events, _) = audit::read(audit::MAX_READ);
-        let now = chrono::Utc::now().timestamp_millis();
-        let currency = limits
-            .as_ref()
-            .map(|l| l.currency.clone())
-            .unwrap_or_default();
-        let spent = limits::spent(&events, &currency, now);
-        if let Err(why) = limits::check(limits.as_ref(), ask.amount, &ask.currency, spent) {
+        // Trek's limits first, counting what waits on other cards: Link isn't asked about a
+        // purchase over them.
+        if let Err(why) = fits(limits.as_ref(), ask.amount, &ask.currency, &id) {
             log(purchase.event(&id, audit::Kind::Refused, "Trek's limits", why.clone()));
             return fail(why);
         }
         put(&id, purchase);
         let thread = call.thread.clone();
         cx.spawn(async move |this, cx| {
+            let _hold = Hold(id.clone());
             // Create it at Link (no approval asked yet), then read it back: the card shows that.
             let (create_id, create_ask) = (id.clone(), ask.clone());
             let made = off_main(move || {
@@ -549,15 +603,19 @@ impl Workspace {
             };
             update(&id, |p| p.request = request.clone());
             // Link's numbers may differ from the agent's (a buffer): the limits hold for Link's.
-            if let Err(why) = limits::check(limits.as_ref(), request.ceiling.max(request.amount), &request.currency, spent) {
-                let rid = request.id.clone();
-                let _ = off_main(move || link::cancel(&rid)).recv().await;
-                if let Some(p) = get(&id) {
-                    log(p.event(&id, audit::Kind::Refused, "Trek's limits", why.clone()));
+            let spent = match fits(limits.as_ref(), request.ceiling.max(request.amount), &request.currency, &id) {
+                Ok(spent) => spent,
+                Err(why) => {
+                    let rid = request.id.clone();
+                    let _ = off_main(move || link::cancel(&rid)).recv().await;
+                    update(&id, |p| p.done = true);
+                    if let Some(p) = get(&id) {
+                        log(p.event(&id, audit::Kind::Refused, "Trek's limits", why.clone()));
+                    }
+                    let _ = reply.try_send(Reply::Done(Err(why)));
+                    return;
                 }
-                let _ = reply.try_send(Reply::Done(Err(why)));
-                return;
-            }
+            };
             let method = methods.iter().find(|m| m.default).or(methods.first()).cloned();
             let (title, detail) = card_text(&request, &ask.why, limits.as_ref(), spent, account.as_ref(), method.as_ref());
             let Ok((request_id, rx)) = this.update(cx, |ws, cx| {
@@ -590,11 +648,11 @@ impl Workspace {
                     }
                 })
                 .unwrap_or_default();
-            let no = |kind: audit::Kind, why: String| {
+            let no = |kind: audit::Kind, by: &str, why: String| {
                 let rid = request.id.clone();
                 let _ = off_main(move || link::cancel(&rid));
                 if let Some(p) = get(&id) {
-                    log(p.event(&id, kind, &by, why.clone()));
+                    log(p.event(&id, kind, by, why.clone()));
                 }
                 update(&id, |p| p.done = true);
                 let _ = reply.try_send(Reply::Done(Err(why)));
@@ -602,10 +660,10 @@ impl Workspace {
             match decision {
                 Some(Decision::Allow | Decision::AllowForSession) => {}
                 Some(Decision::Deny) => {
-                    return no(audit::Kind::Denied, format!("The user didn't approve it ({title}). Don't try another way round; ask them what to do."));
+                    return no(audit::Kind::Denied, &by, format!("The user didn't approve it ({title}). Don't try another way round; ask them what to do."));
                 }
                 None => {
-                    return no(audit::Kind::Unanswered, format!("Nobody answered the purchase card ({title}), so Trek canceled the request at Link."));
+                    return no(audit::Kind::Unanswered, &by, format!("Nobody answered the purchase card ({title}), so Trek canceled the request at Link."));
                 }
             }
             // The user's presence, every time, on the computer that pays.
@@ -615,11 +673,22 @@ impl Workspace {
                 .await
                 .unwrap_or_else(|_| Err("Trek stopped first.".into()));
             if let Err(why) = present {
-                return no(audit::Kind::Denied, format!("The purchase wasn't approved: {why}"));
+                return no(audit::Kind::Denied, &by, format!("The purchase wasn't approved: {why}"));
             }
-            if let Some(p) = get(&id) {
-                log(p.event(&id, audit::Kind::PurchaseApproved, &by, format!("with {}", crate::presence::method())));
+            // Trek's limits again, as they stand now: the user may have changed them, or
+            // approved other purchases, while this card waited.
+            let now_limits = this.update(cx, |ws, _| ws.link_limits()).ok().flatten();
+            let Some(p) = get(&id) else { return };
+            let approved = p.audit(&id);
+            if let Err(why) = fits(now_limits.as_ref(), approved.amount, &approved.currency, &id) {
+                return no(audit::Kind::Refused, "Trek's limits", why);
             }
+            let at = chrono::Utc::now().timestamp_millis();
+            if let Err(why) = limits::record(|l| l.approve(&id, at, approved.amount, &approved.currency)) {
+                return no(audit::Kind::Failed, "Trek's limits", format!("Trek couldn't count the purchase against its limits, so it canceled it: {why}"));
+            }
+            update(&id, |p| p.held = false);
+            log(p.event(&id, audit::Kind::PurchaseApproved, &by, format!("with {}", crate::presence::method())));
             // Now Link's own approval, in its app.
             let rid = request.id.clone();
             let asked = off_main(move || link::request_approval(&rid))
@@ -635,7 +704,7 @@ impl Workspace {
                     let _ = this.update(cx, |ws, cx| ws.purchase_note(&thread, note, cx));
                 }
                 Err(e) => {
-                    return no(audit::Kind::Failed, format!("Link didn't ask for its approval: {e}"));
+                    return no(audit::Kind::Failed, &by, format!("Link didn't ask for its approval: {e}"));
                 }
             }
             let answer = wait_on_link(&id, LINK_WAIT, cx).await;
@@ -710,18 +779,30 @@ impl Workspace {
             let done = off_main(move || link::cancel(&rid))
                 .recv()
                 .await
-                .unwrap_or(Ok(()));
+                .unwrap_or_else(|_| {
+                    Err(link::LinkError {
+                        code: "FAILED".into(),
+                        message: "Trek stopped first.".into(),
+                    })
+                });
+            // Trek lets go of the card either way; what's logged is what Link said.
             update(&id, |p| {
                 p.card = None;
                 p.token = None;
-                p.done = true;
+                p.done |= done.is_ok();
             });
-            if let Some(p) = get(&id) {
-                log(p.event(&id, audit::Kind::PurchaseOutcome, "", "canceled"));
-            }
+            let Some(p) = get(&id) else { return };
             let _ = reply.try_send(Reply::Done(match done {
-                Ok(()) => text("Canceled at Link: its card no longer works."),
-                Err(e) => Err(format!("Link didn't cancel it: {e}")),
+                Ok(()) => {
+                    record(|l| l.ended(&id, "canceled"));
+                    log(p.event(&id, audit::Kind::PurchaseOutcome, "", "canceled"));
+                    text("Canceled at Link: its card no longer works.")
+                }
+                Err(e) => {
+                    let why = format!("Link didn't cancel it: {e}");
+                    log(p.event(&id, audit::Kind::Failed, "Link", why.clone()));
+                    Err(why)
+                }
             }));
         })
         .detach();
@@ -770,6 +851,8 @@ impl Workspace {
                         p.card = None;
                         p.token = None;
                     });
+                    // In a checkout now: it counts against the limits whatever Link says next.
+                    record(|l| l.filled(&id));
                     if let Some(p) = get(&id) {
                         log(p.event(&id, audit::Kind::Filled, "", said.clone()));
                     }
@@ -905,6 +988,7 @@ async fn wait_on_link(
         }
         if stage.finished() {
             update(id, |p| p.done = true);
+            record(|l| l.ended(id, &request.status));
             if let Some(p) = get(id) {
                 log(p.event(
                     id,

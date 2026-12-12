@@ -75,6 +75,19 @@ impl StandIn {
         std::fs::write(self.dir.join("buffer"), minor.to_string()).unwrap();
     }
 
+    /// Link refuses every cancel from now on (the request was used already).
+    fn refuse_cancels(&self) {
+        std::fs::write(self.dir.join("refuse-cancel"), "").unwrap();
+    }
+
+    /// How many calls started with `command`.
+    fn count(&self, command: &str) -> usize {
+        self.calls()
+            .lines()
+            .filter(|l| l.starts_with(command))
+            .count()
+    }
+
     /// The refresh token Link last issued.
     fn last_refresh(&self) -> String {
         std::fs::read_to_string(self.dir.join("refresh"))
@@ -161,7 +174,11 @@ case "$1 $2" in
     fi
     request "$3" ;;
   "spend-request request-approval") cp "$D/after" "$D/status-$3"; request "$3" ;;
-  "spend-request cancel") echo canceled > "$D/status-$3"; request "$3" ;;
+  "spend-request cancel")
+    if [ -f "$D/refuse-cancel" ]; then
+      echo '{{"code":"spend_request_not_cancelable","message":"This spend request was used already."}}'; finish 1
+    fi
+    echo canceled > "$D/status-$3"; request "$3" ;;
   *) echo '{{"code":"UNKNOWN_COMMAND","message":"unknown"}}'; finish 1 ;;
 esac
 finish
@@ -400,10 +417,18 @@ fn audit_text() -> String {
     format!("{:?}", audit::read(audit::MAX_READ).0)
 }
 
+/// A test's own books: the Keychain stand-in is the process's, and the audit log's last hash and
+/// Trek's record of what it approved would otherwise carry over from the test before.
+fn fresh_books() {
+    let _ = trek_core::keychain::delete(audit::HEAD_ACCOUNT);
+    let _ = trek_core::keychain::delete(limits::LEDGER_ACCOUNT);
+}
+
 #[test]
 fn a_purchase_needs_trek_s_limits_the_card_presence_and_link_and_the_number_never_shows() {
     let _one = one_at_a_time();
     run(async |cx| {
+        fresh_books();
         let stand_in = stand_in_link();
         link::forget_session();
         sign_in(&stand_in);
@@ -579,5 +604,213 @@ fn a_purchase_needs_trek_s_limits_the_card_presence_and_link_and_the_number_neve
         never_ran_what_trek_never_runs(&stand_in.calls());
         assert!(!stand_in.overlapped(), "two link-cli calls ran at once");
         assert!(kept().contains(&stand_in.last_refresh()));
+    });
+}
+
+/// Trek open with Link connected and `limits` set, a thread that has run once, and the channel its
+/// session reaches Trek's Link tools by.
+async fn connected(
+    cx: &mut TestAppContext,
+    limits: limits::Limits,
+) -> (Trek, String, trek_ipc::Client, StandIn) {
+    fresh_books();
+    let stand_in = stand_in_link();
+    link::forget_session();
+    sign_in(&stand_in);
+    trek_app::presence::set_stand_in(true);
+    let trek = open_with(cx, |s| {
+        s.payments.link = true;
+        s.payments.link_limits = Some(limits);
+        s.permissions.full_access_unlocked = true;
+    });
+    let id = trek.send(cx, "hello");
+    trek.wait_done(cx, &id, RunState::Idle).await;
+    let mock = common::mock();
+    let (_, key) = trek.update(cx, |ws, _| ws.session_mcp(&mock, Some(&id)));
+    let client = trek.read(cx, |ws, _| ws.ipc.as_ref().unwrap().client(&key.unwrap()));
+    (trek, id, client, stand_in)
+}
+
+/// A purchase of `amount` the user approves: Trek's id for it.
+async fn approved(
+    cx: &mut TestAppContext,
+    trek: &Trek,
+    id: &str,
+    client: &trek_ipc::Client,
+    amount: i64,
+) -> String {
+    let waiting = start_tool(client, "purchase_request", purchase(amount));
+    let (request, ..) = card(trek, cx, id).await;
+    trek.update(cx, |ws, cx| ws.respond(id, &request, Decision::Allow, cx));
+    let said = text_of(&finished(cx, waiting).await.unwrap());
+    let at = said.find("trek_").expect(&said);
+    said[at..]
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+        .collect()
+}
+
+#[test]
+fn what_trek_approved_counts_past_any_number_of_refused_requests() {
+    let _one = one_at_a_time();
+    run(async |cx| {
+        let limits = limits::make("USD", 5_000, 6_000, 30_000).unwrap();
+        let (trek, id, client, _stand_in) = connected(cx, limits).await;
+        approved(cx, &trek, &id, &client, 4_000).await;
+        // A thousand refused requests' worth of lines (each adds two), past what a read hands back.
+        for _ in 0..audit::MAX_READ + 100 {
+            audit::append(audit::Event {
+                kind: Some(audit::Kind::Refused),
+                detail: "over Trek's limit".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        }
+        let no = tool(cx, &client, "purchase_request", purchase(4_000))
+            .await
+            .unwrap_err();
+        assert!(no.contains("daily limit"), "{no}");
+        let status = text_of(&tool(cx, &client, "link_status", json!({})).await.unwrap());
+        assert!(status.contains("$40.00 of $60.00 used today"), "{status}");
+    });
+}
+
+#[test]
+fn a_deleted_or_edited_audit_log_gives_no_spend_back() {
+    let _one = one_at_a_time();
+    run(async |cx| {
+        let limits = limits::make("USD", 5_000, 6_000, 30_000).unwrap();
+        let (trek, id, client, _stand_in) = connected(cx, limits).await;
+        let purchase_id = approved(cx, &trek, &id, &client, 4_000).await;
+
+        // Deleted: Trek's limits still count the $40.00.
+        std::fs::remove_file(audit::file()).unwrap();
+        let no = tool(cx, &client, "purchase_request", purchase(4_000))
+            .await
+            .unwrap_err();
+        assert!(no.contains("daily limit"), "{no}");
+
+        // A line written outside Trek saying Link denied it: nothing given back either.
+        let forged = json!({ "at": chrono::Utc::now().timestamp_millis(), "kind": "purchase-outcome",
+            "detail": "denied", "purchase": { "id": purchase_id } });
+        let mut log = std::fs::OpenOptions::new()
+            .append(true)
+            .create(true)
+            .open(audit::file())
+            .unwrap();
+        std::io::Write::write_all(&mut log, format!("{forged}\n").as_bytes()).unwrap();
+        let no = tool(cx, &client, "purchase_request", purchase(4_000))
+            .await
+            .unwrap_err();
+        assert!(no.contains("daily limit"), "{no}");
+    });
+}
+
+#[test]
+fn purchases_waiting_on_their_card_count_and_the_limits_hold_when_the_user_approves() {
+    let _one = one_at_a_time();
+    run(async |cx| {
+        let limits = limits::make("USD", 5_000, 6_000, 30_000).unwrap();
+        let (trek, id, client, stand_in) = connected(cx, limits).await;
+
+        // One card up: a second purchase that would take the day over the limit isn't asked.
+        let first = start_tool(&client, "purchase_request", purchase(4_000));
+        let (request, ..) = card(&trek, cx, &id).await;
+        let creates = stand_in.count("spend-request create");
+        let no = tool(cx, &client, "purchase_request", purchase(4_000))
+            .await
+            .unwrap_err();
+        assert!(no.contains("daily limit"), "{no}");
+        assert_eq!(stand_in.count("spend-request create"), creates);
+
+        // The user lowers the limits while the card waits: approving it then doesn't spend.
+        let lower = limits::make("USD", 3_000, 3_000, 30_000).unwrap();
+        trek.update(cx, |ws, _| ws.settings.payments.link_limits = Some(lower));
+        let cancels = stand_in.count("spend-request cancel");
+        trek.update(cx, |ws, cx| ws.respond(&id, &request, Decision::Allow, cx));
+        let no = finished(cx, first).await.unwrap_err();
+        assert!(no.contains("Trek's limit"), "{no}");
+        assert!(!audit_kinds().contains(&audit::Kind::PurchaseApproved));
+        assert_eq!(stand_in.count("spend-request request-approval"), 0);
+        trek.wait(cx, "the cancel", |_| {
+            stand_in.count("spend-request cancel") > cancels
+        })
+        .await;
+
+        // Within them, it goes through.
+        approved(cx, &trek, &id, &client, 2_500).await;
+    });
+}
+
+#[test]
+fn a_cancel_link_refuses_gives_nothing_back() {
+    let _one = one_at_a_time();
+    run(async |cx| {
+        let limits = limits::make("USD", 5_000, 6_000, 30_000).unwrap();
+        let (trek, id, client, stand_in) = connected(cx, limits).await;
+        let purchase_id = approved(cx, &trek, &id, &client, 4_000).await;
+        stand_in.refuse_cancels();
+        let canceling = start_tool(
+            &client,
+            "purchase_cancel",
+            json!({ "purchase": purchase_id }),
+        );
+        let (request, title, _) = card(&trek, cx, &id).await;
+        assert!(title.starts_with("Cancel the purchase"), "{title}");
+        trek.update(cx, |ws, cx| ws.respond(&id, &request, Decision::Allow, cx));
+        let no = finished(cx, canceling).await.unwrap_err();
+        assert!(no.contains("didn't cancel"), "{no}");
+        let status = text_of(&tool(cx, &client, "link_status", json!({})).await.unwrap());
+        assert!(status.contains("$40.00 of $60.00 used today"), "{status}");
+        assert!(
+            !audit_text().contains("canceled"),
+            "no outcome Link didn't give"
+        );
+    });
+}
+
+#[test]
+fn limits_saved_before_count_for_nothing_once_newer_ones_are_saved() {
+    let _one = one_at_a_time();
+    run(async |_| {
+        let higher = limits::make("USD", 50_000, 100_000, 300_000).unwrap();
+        assert_eq!(limits::verified(Some(&higher)), Some(higher.clone()));
+        let lower = limits::make("USD", 5_000, 10_000, 30_000).unwrap();
+        assert_eq!(limits::verified(Some(&lower)), Some(lower.clone()));
+        assert!(lower.made > higher.made, "each save is newer than the last");
+        // The higher ones, copied back into the settings file: not Trek's any more.
+        assert_eq!(limits::verified(Some(&higher)), None);
+        assert_eq!(limits::verified(Some(&lower)), Some(lower.clone()));
+    });
+}
+
+#[test]
+fn link_runs_only_when_needed_in_a_folder_only_trek_reads() {
+    let _one = one_at_a_time();
+    run(async |cx| {
+        let limits = limits::make("USD", 5_000, 6_000, 30_000).unwrap();
+        let (_trek, _id, client, stand_in) = connected(cx, limits).await;
+
+        // Link's folder is Trek's alone, even if something opened it up.
+        let root = trek_core::paths::data_dir().join("link");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o755)).unwrap();
+        link::account().unwrap();
+        let mode = std::fs::metadata(&root).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o700, "{mode:o}");
+        assert!(
+            nothing_left_on_disk().is_empty(),
+            "{:?}",
+            nothing_left_on_disk()
+        );
+
+        // An agent asking again and again doesn't make Trek write its sign-in out each time.
+        let before = stand_in.count("user-info retrieve");
+        for _ in 0..3 {
+            let status = text_of(&tool(cx, &client, "link_status", json!({})).await.unwrap());
+            assert!(status.contains("visa ····4242"), "{status}");
+        }
+        assert_eq!(stand_in.count("user-info retrieve"), before + 1);
+        assert_eq!(stand_in.count("payment-methods list"), 1);
     });
 }
