@@ -2,12 +2,12 @@
 
 > Trek is a free, open-source (Apache-2.0) desktop app for macOS, Windows and Linux (a preview) that runs coding agents side by side, in one window with one inbox. Source: https://github.com/dokyit/Trek
 
-Each page below starts with its address and the date it was last changed. Built 2026-12-04.
+Each page below starts with its address and the date it was last changed. Built 2026-12-12.
 
 ---
 
 URL: https://trekdesktop.com/
-Updated: 2026-12-04
+Updated: 2026-12-12
 
 Can I run Claude Code and Codex side by side?
 
@@ -121,7 +121,7 @@ Grouped the way the app is. A tag marks what is Mac only, not on Linux, partial,
 
 ### Agents
 
-### 11
+### 14
 
 - Your CLI agents, with the logins you have
 
@@ -142,6 +142,12 @@ Grouped the way the app is. A tag marks what is Mac only, not on Linux, partial,
 - Rules that allow, ask or deny commands, edits and tools
 
 - Your MCP servers and skills, for every agent
+
+- Gmail, Notion, GitHub and over 180 more to connect
+
+- Secrets from 1Password or Bitwarden, used with your OK
+
+- Bots, with only the access you give them
 
 - Agent CLI updates, one click away
 
@@ -203,7 +209,7 @@ Grouped the way the app is. A tag marks what is Mac only, not on Linux, partial,
 
 ### Tools
 
-### 11
+### 12
 
 - A browser your agents can drive
 
@@ -212,6 +218,8 @@ Grouped the way the app is. A tag marks what is Mac only, not on Linux, partial,
 - Tracker blocking and extensions Mac and Windows
 
 - The iOS Simulator Mac
+
+- An Android emulator or phone
 
 - Your real iPhone, for you and your agents Not on Linux
 
@@ -605,17 +613,19 @@ Yes. It is free and open source under Apache-2.0, with no account. It runs on ma
 ---
 
 URL: https://trekdesktop.com/features/
-Updated: 2026-12-05
+Updated: 2026-12-12
 
 What does Trek do?
 
 # What Trek does
 
-Trek runs coding agents side by side in one desktop window, with one inbox for the threads waiting on you. It runs Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and other ACP agents, plus models on an API key and local models. It is free and [open source under Apache-2.0](https://github.com/dokyit/Trek), made by one developer, for macOS 13 or later and Windows 11 x64, with Linux in preview. Trek has no cloud option or team plan.
+Trek runs coding agents side by side in one desktop window, with one inbox for the threads waiting on you. It runs Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and other ACP agents, plus models on an API key and local models. It is free and [open source under Apache-2.0](https://github.com/dokyit/Trek), made by one developer, for macOS 13 or later and Windows 11 x64, with Linux in preview. Trek has no cloud option or team plan. [An iPhone and iPad app](https://trekdesktop.com/support/#iphone-and-ipad) goes with it.
 
-Updated 5 December 2026, for Trek 0.4.78
+Updated 12 December 2026, for Trek 0.4.81
 
-Each turn’s changes show in the thread, and line comments on them go back to the agent. Any turn can be undone, and in a git repository its files go back too. Trek also has an editor with language servers, a terminal, live cards for pull requests and CI, and your history from Claude Code, Codex and OpenCode. [The full list](https://trekdesktop.com/#every) is on the home page.
+Each turn’s changes show in the thread, and line comments on them go back to the agent. Any turn can be undone, and in a git repository its files go back too. Trek also has an editor with language servers, a terminal, live cards for pull requests and CI, an iOS Simulator on a Mac, an Android emulator or phone, and your history from Claude Code, Codex and OpenCode. [The full list](https://trekdesktop.com/#every) is on the home page.
+
+Settings › Connections gives your agents other services, more than 180 of them listed to add, such as Gmail, Google Calendar, Outlook, Notion and GitHub. Agents can use a secret from 1Password, Bitwarden or Trek’s own store once you allow it, and Trek puts it in place rather than handing it to them. On a Mac in the US or Canada, an agent can ask to pay with your Link wallet, within limits you set and with your Touch ID each time. A bot, which you can also reach from Telegram, gets only the tools and accounts you give it, and asks every time before it sends, deletes or spends.
 
 [Trek’s maker ranked 15 apps that run several agents](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/) on 4 December 2026. Orca scored 14 of 14. Trek scored 13, level with Emdash Classic, Pane and T3 Code.
 
@@ -969,7 +979,7 @@ Yes. On a Wayland desktop Trek runs through Xwayland, where the Browser works. I
 ---
 
 URL: https://trekdesktop.com/features/computer-use/
-Updated: 2026-12-04
+Updated: 2026-12-12
 
 Can a coding agent use other apps on my Mac without taking over my screen?
 
@@ -977,7 +987,7 @@ Can a coding agent use other apps on my Mac without taking over my screen?
 
 Yes. Trek, the ChatGPT desktop app and the Claude desktop app each let an agent work in the background on a Mac. Trek does it for every agent it runs. The agent works in one app window behind yours, reading its controls, clicking and typing, while you keep the pointer and keyboard. On Windows, and on Linux in an X11 session, it works in front.
 
-Updated 4 December 2026
+Updated 12 December 2026
 
 ## Turn it on
 
@@ -999,7 +1009,7 @@ A change applies to new sessions.
 
 Trek gives each agent an MCP server called `trek-computer`. The agent first picks a window: it opens an app, or picks one from the list of windows. It reads the window as an outline of its controls, and takes a screenshot when looks matter. The screenshot shows just that window, even when other windows cover it. Its clicks, keys and scrolls go only to that window.
 
-The tools are `list_windows`, `open_app`, `elements`, `screenshot`, `click`, `press`, `type_text`, `key`, `scroll`, `drag`, `move_mouse` and `wait`. If an app is already open, the agent uses it rather than opening a second copy.
+The tools are `list_windows`, `open_app`, `elements`, `screenshot`, `zoom`, `click`, `press`, `type_text`, `key`, `scroll`, `drag`, `move_mouse` and `wait`. If an app is already open, the agent uses it rather than opening a second copy.
 
 Each click, key and scroll is a tool call, so the thread’s [hand-holding level](https://trekdesktop.com/features/inbox/#how-much-each-agent-asks) decides whether it asks you first, as it does for the agent’s other tools. At Full access nothing asks.
 
@@ -1219,7 +1229,7 @@ Windows | Yes. Windows 11 x64 | Yes. Windows 10 or later | Yes. From the Microso
 
 Linux | Partly. Preview | Partly. Beta | Partly. Preview | No. macOS only | Partly. Experimental AppImage | Yes. Linux | Yes. Linux | Yes. AppImage, .deb, .rpm | No. Waitlist | Yes. And the BSDs | Yes. Linux
 
-Free to use | Yes. No paid plan | No. Pro from $20 a month | Yes. In ChatGPT Free | Yes. Cloud on paid plans | Yes. One user, local | Yes. Free for individuals | Yes. Free | Yes. Free | Yes. Cloud from $15 a month | Yes. Free | Yes. Paid plans ended
+Free to use | Yes. Desktop app, no paid plan | No. Pro from $20 a month | Yes. In ChatGPT Free | Yes. Cloud on paid plans | Yes. One user, local | Yes. Free for individuals | Yes. Free | Yes. Free | Yes. Cloud from $15 a month | Yes. Free | Yes. Paid plans ended
 
 A worktree per task | Yes. Per thread, when you choose | Yes. A switch per session | Yes. With setup scripts | Yes. Every workspace | Yes. Every task, by default | Yes. Optional, in Developer Mode | Yes. Checkout or new worktree | Yes. Every task | Partly. A command you write | Up to the agent | Yes. Every workspace
 
@@ -1243,7 +1253,7 @@ Runs with your computer off | No. Your own computers only | Yes. Cloud sessions 
 
 - Not stated
 
-Each mark restates a line of that app’s comparison page, where the reason and its source are. Trek’s column is for Trek 0.4.78, made by one developer, Toby Dokyi.
+Each mark restates a line of that app’s comparison page, where the reason and its source are. Trek’s column is for Trek 0.4.81, made by one developer, Toby Dokyi.
 
 ## In numbers
 
@@ -1309,7 +1319,7 @@ Trek and its agents’ processes once every thread had been quiet for more than 
 
 Agents | Platforms | Licence | Price
 
-[Trek](https://github.com/dokyit/Trek) | Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and other ACP agents such as Gemini CLI. Also models on an API key, and local models | macOS 13 or later, Windows 11 x64, Linux (preview) | Apache-2.0 | Free
+[Trek](https://github.com/dokyit/Trek) | Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and other ACP agents such as Gemini CLI. Also models on an API key, and local models | macOS 13 or later, Windows 11 x64, Linux (preview), with an iPhone and iPad app | Apache-2.0 | Free desktop app. Trek Plus in the iPhone app is optional, from $4.99 a month in the US
 
 [Claude desktop app and agent view](https://trekdesktop.com/compare/claude-code/) | Claude Code only | macOS, Windows, Linux (beta). Agent view in a terminal | Claude Code all rights reserved. App licence not stated | A paid Claude plan. Pro is $20 a month
 
@@ -1358,7 +1368,7 @@ Windows | Yes. Windows 11 x64 | Yes. Windows 10 or later
 
 Linux | Partly. Preview | Partly. Beta
 
-Free to use | Yes. No paid plan | No. Pro from $20 a month
+Free to use | Yes. Desktop app, no paid plan | No. Pro from $20 a month
 
 A worktree per task | Yes. Per thread, when you choose | Yes. A switch per session
 
@@ -1390,11 +1400,11 @@ Agents it runs | Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and
 
 Made by | Toby Dokyi, one developer | [Anthropic](https://github.com/anthropics/claude-code/blob/main/LICENSE.md)
 
-Price | Free. Your agents’ own plans still apply | [A Pro, Max, Ultra, Team or Enterprise plan](https://code.claude.com/docs/en/desktop-quickstart). [Pro is $20 a month, or $17 a month billed yearly. The Free plan has no Claude Code](https://claude.com/pricing)
+Price | The desktop app is free, with no paid plan. The iPhone and iPad app is free too, with [optional Trek Plus](https://trekdesktop.com/support/#trek-plus) at $4.99 a month or $29.99 a year, each with a 1-week free trial, or $79.99 once (US prices). Your agents’ own plans still apply | [A Pro, Max, Ultra, Team or Enterprise plan](https://code.claude.com/docs/en/desktop-quickstart). [Pro is $20 a month, or $17 a month billed yearly. The Free plan has no Claude Code](https://claude.com/pricing)
 
 Licence | Open source, Apache-2.0 | [Claude Code is all rights reserved, under Anthropic’s terms](https://github.com/anthropics/claude-code/blob/main/LICENSE.md). The desktop app’s licence is not stated
 
-Platforms | macOS 13 or later, Windows 11 x64, Linux (preview) | The desktop app on [macOS 13 or later, Windows 10 or later, and Linux in beta on Ubuntu 22.04+ or Debian 12+](https://support.claude.com/en/articles/10065433-install-claude-desktop), with [x64 and ARM64 installers for Windows](https://code.claude.com/docs/en/desktop). [Agent view runs in a terminal](https://code.claude.com/docs/en/agent-view)
+Platforms | macOS 13 or later, Windows 11 x64, Linux (preview). An iPhone and iPad app | The desktop app on [macOS 13 or later, Windows 10 or later, and Linux in beta on Ubuntu 22.04+ or Debian 12+](https://support.claude.com/en/articles/10065433-install-claude-desktop), with [x64 and ARM64 installers for Windows](https://code.claude.com/docs/en/desktop). [Agent view runs in a terminal](https://code.claude.com/docs/en/agent-view)
 
 Account needed | No Trek account. Each agent uses its own login | [An Anthropic account on a paid plan](https://code.claude.com/docs/en/desktop-quickstart), or [Amazon Bedrock, Google Cloud’s Agent Platform, Microsoft Foundry or an LLM gateway](https://code.claude.com/docs/en/desktop#feature-comparison). [Cloud sessions need a claude.ai account](https://code.claude.com/docs/en/mobile)
 
@@ -1567,7 +1577,7 @@ Windows | Yes. Windows 11 x64 | Yes. From the Microsoft Store
 
 Linux | Partly. Preview | Partly. Preview
 
-Free to use | Yes. No paid plan | Yes. In ChatGPT Free
+Free to use | Yes. Desktop app, no paid plan | Yes. In ChatGPT Free
 
 A worktree per task | Yes. Per thread, when you choose | Yes. With setup scripts
 
@@ -1599,11 +1609,11 @@ Agents it runs | Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and
 
 Made by | Toby Dokyi, one developer | [OpenAI](https://learn.chatgpt.com/docs/glossary)
 
-Price | Free. Your agents’ own plans still apply | [Included in ChatGPT Free, Go, Plus, Pro, Business, Edu and Enterprise. Free and Go get GPT-6 Luna, subject to rollout. Plus is $20 a month. Go is $8 a month, and Pro starts at $100 a month. An API key is billed at API prices](https://learn.chatgpt.com/docs/pricing)
+Price | The desktop app is free, with no paid plan. The iPhone and iPad app is free too, with [optional Trek Plus](https://trekdesktop.com/support/#trek-plus) at $4.99 a month or $29.99 a year, each with a 1-week free trial, or $79.99 once (US prices). Your agents’ own plans still apply | [Included in ChatGPT Free, Go, Plus, Pro, Business, Edu and Enterprise. Free and Go get GPT-6 Luna, subject to rollout. Plus is $20 a month. Go is $8 a month, and Pro starts at $100 a month. An API key is billed at API prices](https://learn.chatgpt.com/docs/pricing)
 
 Licence | Open source, Apache-2.0 | [The Codex CLI is open source](https://learn.chatgpt.com/docs/open-source), [under Apache-2.0](https://github.com/openai/codex). [The desktop app isn’t in OpenAI’s list of open-source parts](https://learn.chatgpt.com/docs/open-source)
 
-Platforms | macOS 13 or later, Windows 11 x64, Linux (preview) | [macOS, Windows and Linux](https://learn.chatgpt.com/docs/quickstart). [macOS 14 or later](https://help.openai.com/en/articles/9395554-what-are-the-system-requirements-for-the-chatgpt-macos-app). [Windows from the Microsoft Store](https://learn.chatgpt.com/docs/windows/windows-app). [Linux in preview, on Ubuntu, Debian, Fedora and Arch](https://learn.chatgpt.com/docs/linux/linux-app)
+Platforms | macOS 13 or later, Windows 11 x64, Linux (preview). An iPhone and iPad app | [macOS, Windows and Linux](https://learn.chatgpt.com/docs/quickstart). [macOS 14 or later](https://help.openai.com/en/articles/9395554-what-are-the-system-requirements-for-the-chatgpt-macos-app). [Windows from the Microsoft Store](https://learn.chatgpt.com/docs/windows/windows-app). [Linux in preview, on Ubuntu, Debian, Fedora and Arch](https://learn.chatgpt.com/docs/linux/linux-app)
 
 Account needed | No Trek account. Each agent uses its own login | [A ChatGPT account, or an OpenAI API key for local work. Codex cloud needs a ChatGPT sign-in](https://learn.chatgpt.com/docs/auth)
 
@@ -1804,7 +1814,7 @@ Windows | Yes. Windows 11 x64 | No. macOS only
 
 Linux | Partly. Preview | No. macOS only
 
-Free to use | Yes. No paid plan | Yes. Cloud on paid plans
+Free to use | Yes. Desktop app, no paid plan | Yes. Cloud on paid plans
 
 A worktree per task | Yes. Per thread, when you choose | Yes. Every workspace
 
@@ -1836,11 +1846,11 @@ Agents it runs | Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and
 
 Made by | Toby Dokyi, one developer | [Meta. Its site’s footer reads “Conductor from Meta”](https://www.conductor.build/announcement). [Conductor’s team joined Meta in November 2026](https://www.conductor.build/changelog/0.93.0-conductor-is-joining-meta)
 
-Price | Free. Your agents’ own plans still apply | [Free to use](https://www.conductor.build/docs/reference/harnesses). [Cloud workspaces need a Pro, Teams or Enterprise plan](https://www.conductor.build/docs/cloud/faq). Prices aren’t on its site. Its cloud FAQ says cloud workspaces cost nothing extra for now
+Price | The desktop app is free, with no paid plan. The iPhone and iPad app is free too, with [optional Trek Plus](https://trekdesktop.com/support/#trek-plus) at $4.99 a month or $29.99 a year, each with a 1-week free trial, or $79.99 once (US prices). Your agents’ own plans still apply | [Free to use](https://www.conductor.build/docs/reference/harnesses). [Cloud workspaces need a Pro, Teams or Enterprise plan](https://www.conductor.build/docs/cloud/faq). Prices aren’t on its site. Its cloud FAQ says cloud workspaces cost nothing extra for now
 
 Licence | Open source, Apache-2.0 | [Proprietary](https://www.conductor.build/terms), no public source
 
-Platforms | macOS 13 or later, Windows 11 x64, Linux (preview) | [macOS only, not Windows or Linux yet](https://www.conductor.build/docs/installation). An [iOS app](https://www.conductor.build/changelog/0.90.0-conductor-for-ios)
+Platforms | macOS 13 or later, Windows 11 x64, Linux (preview). An iPhone and iPad app | [macOS only, not Windows or Linux yet](https://www.conductor.build/docs/installation). An [iOS app](https://www.conductor.build/changelog/0.90.0-conductor-for-ios)
 
 Account needed | No Trek account. Each agent uses its own login | [GitHub and at least one agent provider](https://www.conductor.build/docs/installation). A [Conductor account for cloud and Remote Control](https://www.conductor.build/docs/reference/remote-control)
 
@@ -1880,7 +1890,7 @@ Agent CLIs each app names on its own pages, counted from the table on each compa
 
 - Cloud workspaces teammates can share
 
-- An iOS app, and a Checks tab before a merge
+- Stacked pull requests, and a Checks tab before a merge
 
 ### Why, with sources
 
@@ -1906,7 +1916,7 @@ Agent CLIs each app names on its own pages, counted from the table on each compa
 
 ### Why, with sources
 
-- It runs on Windows as well as macOS, with Linux in preview. [Conductor runs only on macOS](https://www.conductor.build/docs/installation), with an iOS app.
+- It runs on Windows as well as macOS, with Linux in preview. [Conductor’s desktop app runs only on macOS](https://www.conductor.build/docs/installation).
 
 - It is open source under Apache-2.0. [Conductor is proprietary](https://www.conductor.build/terms), with no public source.
 
@@ -1928,7 +1938,7 @@ In Conductor every task is a workspace with its own worktree, branch, terminal a
 
 [Conductor bundles Claude Code, Codex, OpenCode and Muse Code. Antigravity installs from its settings, and Cursor runs through the Cursor API](https://www.conductor.build/docs/reference/harnesses). [It can use your own Claude Code or Codex instead](https://www.conductor.build/docs/troubleshooting/issues). Trek starts the agent CLIs you have, and also runs API keys and local models.
 
-Trek has no cloud workspaces and no paid plan.
+Trek has no cloud workspaces, and its desktop app has no paid plan. Both have an iOS app. Trek’s is free with one computer, and [optional Trek Plus](https://trekdesktop.com/support/#trek-plus) adds more computers and phone features.
 
 ## FAQ
 
@@ -2027,7 +2037,7 @@ Windows | Yes. Windows 11 x64 | No. Planned, no date
 
 Linux | Partly. Preview | Partly. Experimental AppImage
 
-Free to use | Yes. No paid plan | Yes. One user, local
+Free to use | Yes. Desktop app, no paid plan | Yes. One user, local
 
 A worktree per task | Yes. Per thread, when you choose | Yes. Every task, by default
 
@@ -2059,11 +2069,11 @@ Agents it runs | Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and
 
 Made by | Toby Dokyi, one developer | [Superset Inc., the company behind Paradev](https://paradev.com/)
 
-Price | Free. Your agents’ own plans still apply | [Free for one user with local workspaces. Pro is $20 a user a month for up to 5 members, and adds remote access, automations and the phone apps. Team is $60 and adds cloud workspaces. Ultra is $200 a user a month, with more cloud hours](https://paradev.com/pricing)
+Price | The desktop app is free, with no paid plan. The iPhone and iPad app is free too, with [optional Trek Plus](https://trekdesktop.com/support/#trek-plus) at $4.99 a month or $29.99 a year, each with a 1-week free trial, or $79.99 once (US prices). Your agents’ own plans still apply | [Free for one user with local workspaces. Pro is $20 a user a month for up to 5 members, and adds remote access, automations and the phone apps. Team is $60 and adds cloud workspaces. Ultra is $200 a user a month, with more cloud hours](https://paradev.com/pricing)
 
 Licence | Open source, Apache-2.0 | [Open source, MIT, since 4 November 2026. Before that, Elastic License 2.0](https://paradev.com/blog/paradev-is-now-mit). [Source on GitHub](https://github.com/ParadevAI/Paradev)
 
-Platforms | macOS 13 or later, Windows 11 x64, Linux (preview) | [macOS, Apple Silicon or Intel](https://docs.paradev.com/install). [A Linux x64 AppImage that is experimental and untested. Windows is planned with no date](https://docs.paradev.com/faq). [iPhone, iPad and Android apps on Pro](https://paradev.com/)
+Platforms | macOS 13 or later, Windows 11 x64, Linux (preview). An iPhone and iPad app | [macOS, Apple Silicon or Intel](https://docs.paradev.com/install). [A Linux x64 AppImage that is experimental and untested. Windows is planned with no date](https://docs.paradev.com/faq). [iPhone, iPad and Android apps on Pro](https://paradev.com/)
 
 Account needed | No Trek account. Each agent uses its own login | [Its first-launch steps list no Paradev sign-in](https://docs.paradev.com/install). [A Paradev account for remote hosts and the phone apps](https://docs.paradev.com/remote-access). [Your own agent subscriptions and API keys](https://paradev.com/)
 
@@ -2256,7 +2266,7 @@ Windows | Yes. Windows 11 x64 | Yes. Windows
 
 Linux | Partly. Preview | Yes. Linux
 
-Free to use | Yes. No paid plan | Yes. Free for individuals
+Free to use | Yes. Desktop app, no paid plan | Yes. Free for individuals
 
 A worktree per task | Yes. Per thread, when you choose | Yes. Optional, in Developer Mode
 
@@ -2288,11 +2298,11 @@ Agents it runs | Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and
 
 Made by | Toby Dokyi, one developer | [Nimbalyst Inc., founded by Karl Wirth and Greg Hinkle](https://nimbalyst.com/llms.txt)
 
-Price | Free. Your agents’ own plans still apply | [Free for individuals, with no feature limits. Teams is $20 a user a month, free during its beta. You bring your own subscription, API key or LM Studio](https://nimbalyst.com/pricing/)
+Price | The desktop app is free, with no paid plan. The iPhone and iPad app is free too, with [optional Trek Plus](https://trekdesktop.com/support/#trek-plus) at $4.99 a month or $29.99 a year, each with a 1-week free trial, or $79.99 once (US prices). Your agents’ own plans still apply | [Free for individuals, with no feature limits. Teams is $20 a user a month, free during its beta. You bring your own subscription, API key or LM Studio](https://nimbalyst.com/pricing/)
 
 Licence | Open source, Apache-2.0 | [Open source, MIT](https://github.com/Nimbalyst/nimbalyst), [covering the desktop and iOS apps](https://nimbalyst.com/open-source/). Whether its Teams sync server is open is not stated
 
-Platforms | macOS 13 or later, Windows 11 x64, Linux (preview) | [macOS, Windows and Linux](https://nimbalyst.com/download/), [macOS 13 or later](https://github.com/Nimbalyst/nimbalyst/releases/tag/v0.84.5). [An iOS app](https://nimbalyst.com/docs/mobile/mobile-app/)
+Platforms | macOS 13 or later, Windows 11 x64, Linux (preview). An iPhone and iPad app | [macOS, Windows and Linux](https://nimbalyst.com/download/), [macOS 13 or later](https://github.com/Nimbalyst/nimbalyst/releases/tag/v0.84.5). [An iOS app](https://nimbalyst.com/docs/mobile/mobile-app/)
 
 Account needed | No Trek account. Each agent uses its own login | [No account needed](https://nimbalyst.com/pricing/). [A sign-in for the phone app](https://nimbalyst.com/docs/mobile/mobile-app/) and [for Teams](https://nimbalyst.com/docs/getting-started/quickstart/). [Claude Agent and Codex sign in with a Claude or ChatGPT plan, or an API key](https://nimbalyst.com/docs/getting-started/quickstart/)
 
@@ -2475,7 +2485,7 @@ Windows | Yes. Windows 11 x64 | Yes. Windows 10 and 11
 
 Linux | Partly. Preview | Yes. Linux
 
-Free to use | Yes. No paid plan | Yes. Free
+Free to use | Yes. Desktop app, no paid plan | Yes. Free
 
 A worktree per task | Yes. Per thread, when you choose | Yes. Checkout or new worktree
 
@@ -2507,11 +2517,11 @@ Agents it runs | Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and
 
 Made by | Toby Dokyi, one developer | [T3 Tools Inc.](https://github.com/pingdotgg/t3code/blob/main/LICENSE)
 
-Price | Free. Your agents’ own plans still apply | [Free. Its relay, T3 Connect, is free for up to 3 host machines](https://t3.codes/docs/faq). [A paid T3 Chat account raises that to 10 or 100](https://t3.codes/docs/remote-access)
+Price | The desktop app is free, with no paid plan. The iPhone and iPad app is free too, with [optional Trek Plus](https://trekdesktop.com/support/#trek-plus) at $4.99 a month or $29.99 a year, each with a 1-week free trial, or $79.99 once (US prices). Your agents’ own plans still apply | [Free. Its relay, T3 Connect, is free for up to 3 host machines](https://t3.codes/docs/faq). [A paid T3 Chat account raises that to 10 or 100](https://t3.codes/docs/remote-access)
 
 Licence | Open source, Apache-2.0 | [Open source, MIT](https://github.com/pingdotgg/t3code/blob/main/LICENSE)
 
-Platforms | macOS 13 or later, Windows 11 x64, Linux (preview) | [macOS, Windows 10 and 11, Linux, and apps for iPhone, iPad and Android](https://t3.codes/download). [A web app](https://t3.codes/docs)
+Platforms | macOS 13 or later, Windows 11 x64, Linux (preview). An iPhone and iPad app | [macOS, Windows 10 and 11, Linux, and apps for iPhone, iPad and Android](https://t3.codes/download). [A web app](https://t3.codes/docs)
 
 Account needed | No Trek account. Each agent uses its own login | [A signed-in agent on the host machine](https://t3.codes/docs). A T3 Connect account for [its relay](https://t3.codes/docs/remote-access), [the hosted web app](https://t3.codes/docs/welcome-page) and [phone push](https://t3.codes/docs/mobile-notifications). [Your local network and Tailscale work without it](https://t3.codes/docs/remote-access)
 
@@ -2559,15 +2569,13 @@ Agent CLIs each app names on its own pages, counted from the table on each compa
 
 - [One server that desktop, web and phone clients share](https://t3.codes/docs/faq), so agents can run on a server, a VPS, [an SSH host](https://t3.codes/docs/remote-access) or [WSL](https://t3.codes/docs/install).
 
-- [Phone apps in the App Store and Google Play](https://t3.codes/download).
+- [An Android app in Google Play as well as one in the App Store](https://t3.codes/download). Trek has no Android app, and an Android phone uses it [in the browser](https://trekdesktop.com/remote/).
 
 - [A desktop app for Windows 10 as well as 11](https://t3.codes/download).
 
 - [Source control on GitLab, Forgejo, Gitea, Bitbucket and Azure DevOps as well as GitHub](https://t3.codes/docs/source-control).
 
 - [The same prompt sent to several models at once, each in its own thread and worktree](https://t3.codes/docs/thread-sidebar).
-
-- [Android Emulators and Android phones beside a thread, as well as iOS Simulators, for agents to drive](https://t3.codes/docs/devices).
 
 - [Outside agents and MCP clients can read, start and message its threads over MCP](https://t3.codes/docs/outside-agents).
 
@@ -2589,13 +2597,13 @@ Agent CLIs each app names on its own pages, counted from the table on each compa
 
 ## Where they are alike
 
-Both are free and open source, with desktop builds for macOS, Windows and Linux, where Trek’s is a preview. Each drives the agent CLIs you have installed, and [neither resells model usage](https://t3.codes/docs). A thread can work in the project folder or in a new worktree in either app. Each shows the diff, takes line comments back to the agent, and commits and pushes from the app. You can change model in a thread in both, and each has a terminal and a browser that agents can drive.
+Both are free and open source, with desktop builds for macOS, Windows and Linux, where Trek’s is a preview. Each drives the agent CLIs you have installed, and [neither resells model usage](https://t3.codes/docs). A thread can work in the project folder or in a new worktree in either app. Each shows the diff, takes line comments back to the agent, and commits and pushes from the app. You can change model in a thread in both, and each has a terminal and a browser that agents can drive. Each also puts [an iOS Simulator, an Android emulator or an Android phone beside a thread](https://t3.codes/docs/devices) for agents to use. The Simulator needs a Mac with Xcode.
 
 ## Where they differ
 
 T3 Code runs one server that several clients share. There is a desktop app, a web app, and phone apps in the App Store and Google Play. You reach the server over your local network, Tailscale, SSH or T3 Connect. [Its desktop app is built on Electron](https://github.com/pingdotgg/t3code/blob/main/apps/desktop/package.json).
 
-Trek is one desktop app, written in Rust on GPUI. To use a second computer, you install Trek there too.
+Trek is one desktop app, written in Rust on GPUI, with an iPhone and iPad app that pairs with it. To use a second computer, you install Trek there too.
 
 [In T3 Code, a local server such as Ollama can write thread titles, branch names and commit messages](https://t3.codes/docs/text-generation), and [Edit from here reverts files only in a worktree thread that no other session shares](https://t3.codes/docs/composer).
 
@@ -2692,7 +2700,7 @@ Windows | Yes. Windows 11 x64 | Yes. Including ARM64
 
 Linux | Partly. Preview | Yes. AppImage, .deb, .rpm
 
-Free to use | Yes. No paid plan | Yes. Free
+Free to use | Yes. Desktop app, no paid plan | Yes. Free
 
 A worktree per task | Yes. Per thread, when you choose | Yes. Every task
 
@@ -2724,11 +2732,11 @@ Agents it runs | Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and
 
 Made by | Toby Dokyi, one developer | [Stably AI, the trading name of Lovecast Inc.](https://orca.dev)
 
-Price | Free. Your agents’ own plans still apply | [Free and open source](https://orca.dev). [Cloud VMs bill to your own provider account](https://orca.dev/docs/ways-to-run). [Enterprise](https://orca.dev/enterprise) lists no price
+Price | The desktop app is free, with no paid plan. The iPhone and iPad app is free too, with [optional Trek Plus](https://trekdesktop.com/support/#trek-plus) at $4.99 a month or $29.99 a year, each with a 1-week free trial, or $79.99 once (US prices). Your agents’ own plans still apply | [Free and open source](https://orca.dev). [Cloud VMs bill to your own provider account](https://orca.dev/docs/ways-to-run). [Enterprise](https://orca.dev/enterprise) lists no price
 
 Licence | Open source, Apache-2.0 | [Open source, MIT](https://github.com/stablyai/orca/blob/main/LICENSE)
 
-Platforms | macOS 13 or later, Windows 11 x64, Linux (preview) | [macOS 13.4 or later, and Linux as AppImage, .deb or .rpm](https://orca.dev/docs/install). [Windows 10 and 11 x64, Windows 11 ARM64](https://orca.dev/download). [A mobile companion for iOS and Android, in beta](https://orca.dev/docs/mobile)
+Platforms | macOS 13 or later, Windows 11 x64, Linux (preview). An iPhone and iPad app | [macOS 13.4 or later, and Linux as AppImage, .deb or .rpm](https://orca.dev/docs/install). [Windows 10 and 11 x64, Windows 11 ARM64](https://orca.dev/download). [A mobile companion for iOS and Android, in beta](https://orca.dev/docs/mobile)
 
 Account needed | No Trek account. Each agent uses its own login | None stated for the desktop app. [Agents run on your own subscriptions](https://orca.dev/llms.txt). An Orca sign-in for [bots in Slack, GitHub or Linear](https://orca.dev/docs/bots) and for [pairing a phone through Orca Relay](https://orca.dev/docs/mobile)
 
@@ -2770,7 +2778,7 @@ Agent CLIs each app names on its own pages, counted from the table on each compa
 
 - Bots in Slack, Linear and GitHub
 
-- An Android emulator
+- A phone app for Android and iOS, in beta
 
 ### Why, with sources
 
@@ -2784,9 +2792,7 @@ Agent CLIs each app names on its own pages, counted from the table on each compa
 
 - [An `orca` command line that agents use to create worktrees, run terminals, drive the browser and schedule automations](https://orca.dev/docs/cli/overview).
 
-- [Community plugins](https://orca.dev/plugins) for themes, editors, languages and panels, and [a mobile companion for iOS and Android in beta](https://orca.dev/docs/mobile).
-
-- An Android emulator as well as an iOS Simulator. [Its site says](https://orca.dev) you can “run an iOS Simulator or Android emulator beside your agent”.
+- [Community plugins](https://orca.dev/plugins) for themes, editors, languages and panels, and [a mobile companion for iOS and Android in beta](https://orca.dev/docs/mobile). Trek’s own phone app is for iPhone and iPad only.
 
 - [Its install page](https://orca.dev/docs/install) lists builds for Windows 10 and 11 x64 and Windows 11 ARM64, and .deb and .rpm packages for Linux.
 
@@ -2812,7 +2818,7 @@ Agent CLIs each app names on its own pages, counted from the table on each compa
 
 ## Where they are alike
 
-Both are free and open source, for macOS, Windows and Linux, with Trek’s Linux build in preview. Each drives the agent CLIs you already use with your own logins, and [neither resells model usage](https://orca.dev/docs). Either can put work in its own git worktree, show the diff, take line comments back to the agent and open a pull request. Each has a terminal and a browser that agents can drive. Agents can use desktop apps through computer use in both, [in beta in Orca](https://orca.dev/docs/cli/computer-use). Each can put an iOS Simulator beside the agent, which in Trek needs a Mac with Xcode.
+Both are free and open source, for macOS, Windows and Linux, with Trek’s Linux build in preview. Each drives the agent CLIs you already use with your own logins, and [neither resells model usage](https://orca.dev/docs). Either can put work in its own git worktree, show the diff, take line comments back to the agent and open a pull request. Each has a terminal and a browser that agents can drive. Agents can use desktop apps through computer use in both, [in beta in Orca](https://orca.dev/docs/cli/computer-use). [Each can put an iOS Simulator or an Android emulator beside the agent](https://orca.dev). In Trek the Simulator needs a Mac with Xcode.
 
 ## Where they differ
 
@@ -2931,7 +2937,7 @@ Windows | Yes. Windows 11 x64 | No. Waitlist | Not stated
 
 Linux | Partly. Preview | No. Waitlist | Yes. And the BSDs
 
-Free to use | Yes. No paid plan | Yes. Cloud from $15 a month | Yes. Free
+Free to use | Yes. Desktop app, no paid plan | Yes. Cloud from $15 a month | Yes. Free
 
 A worktree per task | Yes. Per thread, when you choose | Partly. A command you write | Up to the agent
 
@@ -2965,11 +2971,11 @@ Agents it runs | Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and
 
 Made by | Toby Dokyi, one developer | [Manaflow, Inc.](https://github.com/manaflow-ai/cmux/blob/main/LICENSE) | [Its contributors. Its licence names no company](https://github.com/tmux/tmux/blob/master/COPYING)
 
-Price | Free. Your agents’ own plans still apply | [The macOS app is free. Paid plans from $15 a month add cloud VMs](https://cmux.com/pricing) | [Free to use under its licence](https://github.com/tmux/tmux/blob/master/COPYING)
+Price | The desktop app is free, with no paid plan. The iPhone and iPad app is free too, with [optional Trek Plus](https://trekdesktop.com/support/#trek-plus) at $4.99 a month or $29.99 a year, each with a 1-week free trial, or $79.99 once (US prices). Your agents’ own plans still apply | [The macOS app is free. Paid plans from $15 a month add cloud VMs](https://cmux.com/pricing) | [Free to use under its licence](https://github.com/tmux/tmux/blob/master/COPYING)
 
 Licence | Open source, Apache-2.0 | [Open source, GPL-3.0-or-later. Its server parts are BUSL-1.1](https://github.com/manaflow-ai/cmux/blob/main/LICENSE) | [Open source, ISC](https://github.com/tmux/tmux/blob/master/COPYING)
 
-Platforms | macOS 13 or later, Windows 11 x64, Linux (preview) | [macOS 14 or later](https://cmux.com/docs/getting-started). [A waitlist for other platforms](https://cmux.com). [An iOS app in beta on TestFlight](https://cmux.com/docs/ios) | [OpenBSD, FreeBSD, NetBSD, Linux, macOS and Solaris](https://github.com/tmux/tmux). Windows is not stated
+Platforms | macOS 13 or later, Windows 11 x64, Linux (preview). An iPhone and iPad app | [macOS 14 or later](https://cmux.com/docs/getting-started). [A waitlist for other platforms](https://cmux.com). [An iOS app in beta on TestFlight](https://cmux.com/docs/ios) | [OpenBSD, FreeBSD, NetBSD, Linux, macOS and Solaris](https://github.com/tmux/tmux). Windows is not stated
 
 Account needed | No Trek account. Each agent uses its own login | [None to use the terminal](https://cmux.com/llms.txt). [A signed-in account and a paid plan for cloud machines](https://cmux.com/docs/cloud) | None
 
@@ -3128,7 +3134,7 @@ Windows | Yes. Windows 11 x64 | Yes. Windows
 
 Linux | Partly. Preview | Yes. Linux
 
-Free to use | Yes. No paid plan | Yes. Paid plans ended
+Free to use | Yes. Desktop app, no paid plan | Yes. Paid plans ended
 
 A worktree per task | Yes. Per thread, when you choose | Yes. Every workspace
 
@@ -3160,11 +3166,11 @@ Agents it runs | Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and
 
 Made by | Toby Dokyi, one developer | [Bloop, which shut down on 10 April 2026](https://www.vibekanban.com/blog/shutdown). [One maintainer keeps it going](https://github.com/BloopAI/vibe-kanban/issues/3444)
 
-Price | Free. Your agents’ own plans still apply | Free and [open source](https://github.com/BloopAI/vibe-kanban/blob/main/LICENSE). [Paid subscriptions ended when its company shut down](https://www.vibekanban.com/blog/shutdown), though [its pricing page still lists them](https://www.vibekanban.com/pricing)
+Price | The desktop app is free, with no paid plan. The iPhone and iPad app is free too, with [optional Trek Plus](https://trekdesktop.com/support/#trek-plus) at $4.99 a month or $29.99 a year, each with a 1-week free trial, or $79.99 once (US prices). Your agents’ own plans still apply | Free and [open source](https://github.com/BloopAI/vibe-kanban/blob/main/LICENSE). [Paid subscriptions ended when its company shut down](https://www.vibekanban.com/blog/shutdown), though [its pricing page still lists them](https://www.vibekanban.com/pricing)
 
 Licence | Open source, Apache-2.0 | [Open source, Apache-2.0](https://github.com/BloopAI/vibe-kanban/blob/main/LICENSE)
 
-Platforms | macOS 13 or later, Windows 11 x64, Linux (preview) | [macOS, Windows and Linux, on x64 and ARM64](https://github.com/BloopAI/vibe-kanban/releases/tag/v0.1.47.1795936102). [It runs with npx and opens in your browser](https://vibekanban.com/docs/getting-started), or in [a desktop window with the desktop flag](https://vibekanban.com/docs/self-hosting/overview)
+Platforms | macOS 13 or later, Windows 11 x64, Linux (preview). An iPhone and iPad app | [macOS, Windows and Linux, on x64 and ARM64](https://github.com/BloopAI/vibe-kanban/releases/tag/v0.1.47.1795936102). [It runs with npx and opens in your browser](https://vibekanban.com/docs/getting-started), or in [a desktop window with the desktop flag](https://vibekanban.com/docs/self-hosting/overview)
 
 Account needed | No Trek account. Each agent uses its own login | [None for local use](https://vibekanban.com/docs/getting-started). [The board, issues and remote access need a self-hosted Vibe Kanban Cloud server and a sign-in](https://vibekanban.com/docs/getting-started). [Pull requests need the GitHub CLI signed in](https://vibekanban.com/docs/integrations/github-integration)
 
@@ -3321,7 +3327,7 @@ How do I run Claude Code, Codex and other agents on my computer?
 
 Install each agent’s CLI, run each in its own terminal or app, and give each its own git worktree so their edits stay apart. Most guides below show the manual way first and then Trek, and [one ranks the apps](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/) that run several agents at once.
 
-Updated 4 December 2026, for Trek 0.4.78
+Updated 4 December 2026, for Trek 0.4.81
 
 [Features](https://trekdesktop.com/features/) · [Trek compared](https://trekdesktop.com/compare/) · [Blog](https://trekdesktop.com/blog/)
 
@@ -5392,7 +5398,7 @@ Now pair a phone.
 
 - An Android phone’s browser, at [trekdesktop.com/remote](https://trekdesktop.com/remote/). It works in Chrome, Edge and Samsung Internet. (On an iPhone, that address points to Trek for iPhone instead.) Add it to the home screen, then tap Turn on notifications in its Settings.
 
-- Trek for iPhone, free on the [App Store](https://apps.apple.com/app/trek-coding-agent-inbox/id6844135022). Its notifications come through the ntfy app. Turn on Also through the ntfy app in Trek and subscribe to the topic it shows. The ntfy server can read what is sent.
+- Trek for iPhone, free on the [App Store](https://apps.apple.com/app/trek-coding-agent-inbox/id6844135022). When the Mac and the iPhone use the same Apple Account, its notifications come through your own iCloud. Otherwise turn on Also through the ntfy app in Trek and subscribe to the topic it shows. The ntfy server can read what is sent.
 
 A notification says only that a thread needs you. Turn on Name the thread and its project to see which one.
 
@@ -5403,7 +5409,7 @@ Trek never answers for you.
 ---
 
 URL: https://trekdesktop.com/privacy/
-Updated: 2026-11-22
+Updated: 2026-12-12
 
 What does Trek send, and where?
 
@@ -5429,7 +5435,7 @@ Nothing is sent before you answer. Nothing is sent if the `DO_NOT_TRACK` environ
 
 Usage data, crash reports and feedback go to [PostHog](https://posthog.com), on its US cloud (`us.i.posthog.com`). The key built into Trek can only add events. It cannot read them.
 
-From the release after 0.4.78, the same yes also sends crash and error reports to [Sentry](https://sentry.io), on its US cloud. Error reports are scrubbed as described below. They carry no install id, user or computer name, and no IP address. With each goes the app version, the operating system and its version, the computer’s model and its architecture. Sentry also hears, once a run, whether Trek quit normally or crashed, which says how often a version crashes. A crash that stops Trek outright is sent as its stack traces only: what crashed, the addresses of the code each thread was running, and the names of the libraries that code is in. None of the app’s memory leaves your computer. Saying no stops these too.
+From version 0.4.81 (0.4.79 in the beta channel), the same yes also sends crash and error reports to [Sentry](https://sentry.io), on its US cloud. Error reports are scrubbed as described below. They carry no install id, user or computer name, and no IP address. With each goes the app version, the operating system and its version, the computer’s model and its architecture. Sentry also hears, once a run, whether Trek quit normally or crashed, which says how often a version crashes. A crash that stops Trek outright is sent as its stack traces only: what crashed, the addresses of the code each thread was running, and the names of the libraries that code is in. None of the app’s memory leaves your computer. Saying no stops these too.
 
 A report reaches Sentry from your IP address, as any request does, and the address isn’t kept with it. Until version 0.4.81, Sentry looked up the city the address was in and kept that with the report. From 0.4.81, each report tells Sentry not to.
 
@@ -5507,7 +5513,7 @@ Trek for iPhone and iPad sends no usage data and no crash reports. It has the sa
 
 ## Buying Trek Plus
 
-Trek Plus, coming to the iPhone app, is bought through Apple, in the App Store. Apple takes the payment under your Apple Account, and Apple’s own terms and privacy policy cover it. Trek gets no payment details: not your name, card or billing address. All Trek learns is whether Plus is active on your device, which the app asks Apple on the device itself. There is still no account to make and nothing to sign in to.
+Trek Plus is an optional purchase in [Trek for iPhone and iPad](https://apps.apple.com/app/trek-coding-agent-inbox/id6844135022), at $4.99 a month, $29.99 a year or $79.99 once in the US. [What it adds](https://trekdesktop.com/support/#trek-plus) is on the support page. The desktop app has no paid plan. You buy Plus through Apple, in the App Store. Apple takes the payment under your Apple Account, and Apple’s own terms and privacy policy cover it. Trek gets no payment details: not your name, card or billing address. All Trek learns is whether Plus is active on your device, which the app asks Apple on the device itself. There is still no account to make and nothing to sign in to.
 
 Buying Plus changes nothing else on this page. The app still sends no usage data and no crash reports. Apple’s sales reports give Trek totals, such as how many people subscribed in each country, and nothing that names you. To cancel or ask for a refund, use your Apple Account’s subscriptions or Apple’s refund page. Trek can’t see or change either.
 
@@ -5521,6 +5527,22 @@ To have what was sent deleted sooner, open Settings, Privacy in Trek, copy your 
 
 Trek is a tool for people who write software and isn’t made for children. It has no accounts, asks nobody’s age and can’t tell who is using it. If a child’s email address has reached us in feedback, write to the address above and it will be deleted.
 
+## Google and Microsoft accounts
+
+Trek has no account of its own and no server between you and Google or Microsoft. You can give your agents Gmail, Google Calendar, Drive, Docs, Sheets and Slides, or Outlook, OneDrive, Excel, Teams and SharePoint, in Settings, Connections. Nothing below happens until you add one there.
+
+- Signing in. Adding one of Google’s opens Google’s own sign-in page in your browser. From version 0.4.81, Trek signs in as its own Google app, named Trek. You can use an OAuth client you made in your own Google Cloud project instead. Google sends the sign-in back to Trek on your computer, and Trek keeps it in your system’s secret store, the Keychain on a Mac or Credential Manager on Windows. It is never sent to Trek or to anyone else.
+
+- What Trek asks Google for. Only what each tool needs. For Gmail: reading your messages and settings, writing drafts, and changing labels. For Calendar: your list of calendars, free and busy times, and reading and editing events. For Drive, Docs, Sheets and Slides: reading your files, and creating or editing the documents you work on with it. Google lists all of this on its sign-in page before you agree.
+
+- Where your data goes. When an agent you run uses one of these tools, Trek sends the request from your computer to Google’s own server for it, such as gmailmcp.googleapis.com, and hands the answer to that agent. The agent then sends it to its model provider, such as Anthropic for Claude Code or OpenAI for Codex, under your account and their terms, as it does with anything else in a thread. Trek keeps no copy apart from the thread on your computer, and has nowhere else to send it.
+
+- What Trek never does with it. Trek’s use and transfer of information received from Google APIs follows the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the Limited Use requirements. Trek uses Google user data only to carry out what you ask your agents to do. It doesn’t sell it, use it for advertising, or let anyone read it, and it doesn’t use it to train or improve AI or machine-learning models, its own or anyone else’s.
+
+- Removing access. Removing a connection in Settings, Connections deletes its sign-in from your computer. You can also take Trek’s access away from Google’s side at any time, at myaccount.google.com/permissions.
+
+- Microsoft 365. Outlook, OneDrive, Excel, Teams and SharePoint run an open-source server (Softeria’s ms-365-mcp-server) on your computer. It signs in with a code you enter on Microsoft’s page, and keeps that sign-in on your computer. Requests go from your computer to Microsoft Graph, and answers go to your agent as above.
+
 ## What else Trek connects to
 
 Requests Trek makes itself name the app and its version, and nothing else about you beyond what is said here. The hosts that see them also see your IP address, as any host does.
@@ -5529,7 +5551,13 @@ Requests Trek makes itself name the app and its version, and nothing else about 
 
 - Updates. Every 15 minutes while it runs, Trek checks its releases on GitHub for a new version of itself and gets it ready in the background. At launch and every 12 hours it checks the public sources of your agents’ command-line tools for new versions: npm, Homebrew, GitHub and the makers’ own download pages, and which of them it asks follows from which agents you have. Check automatically, in Settings, Updates, stops Trek’s own check. Check for agent updates, in Settings, Agents & Subscriptions, stops the agent checks.
 
-- Things you ask for. Add agent reads a public list of agents from `cdn.agentclientprotocol.com` when you open it. Setting up Node.js downloads it from nodejs.org, yt-dlp from its GitHub releases, and ffmpeg from a third-party build. Installing a browser extension downloads it from the Chrome or Edge store. Asking an agent to watch a video fetches it from the site it is on. The Windows dictation model comes from Hugging Face. Each of these starts when you click.
+- Things you ask for. Add agent reads a public list of agents from `cdn.agentclientprotocol.com` when you open it. Setting up Node.js downloads it from nodejs.org, yt-dlp from its GitHub releases, and ffmpeg from a third-party build. Installing a browser extension downloads it from the Chrome or Edge store. Asking an agent to watch a video fetches it from the site it is on. The Windows dictation model comes from Hugging Face. The Android tool’s SDK comes from Google (`dl.google.com`). Each of these starts when you click.
+
+- Connections. A service you add in Settings, Connections receives what your agents send it, from your computer, under the sign-in or key you gave it. Trek keeps the sign-ins it makes itself in your system’s secret store. A service that runs as a program of its own on your computer, as Microsoft 365’s does, keeps its own there, or in files in Trek’s data folder for a second account. If you connect Link, on a Mac, Trek downloads Stripe’s command-line tool from GitHub, or from npm on an Intel Mac. That tool then talks to Link and Stripe about your wallet and each purchase you approve.
+
+- Password managers. Trek asks 1Password, Bitwarden or Bitwarden Secrets Manager for a secret through that maker’s own command-line tool on your computer, and only once you allow it. Trek puts the secret in place itself and takes it out of what the command prints before the agent reads it. It can’t recognise a secret the command has changed first.
+
+- Bots. If you reach a bot from Telegram, your messages and its answers pass through Telegram.
 
 - In the background. Installed browser extensions are checked with their store once a day. On a Mac, the browser’s ad blocker fetches its filter lists.
 
@@ -5557,12 +5585,12 @@ Trek is made by one person, named in the footer of this page, who is responsible
 
 Trek isn’t affiliated with or endorsed by Anthropic, OpenAI, Google, Microsoft or any other maker of the agents it runs. Their names belong to their owners and are used only to say which agents Trek works with.
 
-Last updated 9 December 2026.
+Last updated 12 December 2026.
 
 ---
 
 URL: https://trekdesktop.com/terms/
-Updated: 2026-11-22
+Updated: 2026-12-12
 
 What are the terms?
 
@@ -5586,11 +5614,11 @@ Trek runs agents made by other companies, with your own logins or API keys. Thei
 
 ## Trek Plus
 
-The desktop app is free. On iPhone and iPad, Trek is free to use with one computer. Optional Trek Plus subscriptions or a one-time Lifetime purchase add more computers and phone features. The app shows the price and any eligible free trial before you buy. Apple handles payment, subscription management and refund requests. Subscriptions renew automatically until cancelled in Settings › your name › Subscriptions. Buying Lifetime does not cancel an existing subscription. Trek shows no advertising.
+The desktop app is free. On iPhone and iPad, Trek is free to use with one computer. Optional Trek Plus subscriptions or a one-time Lifetime purchase add more computers and phone features. In the US, Plus is $4.99 a month or $29.99 a year, each with a 1-week free trial, or $79.99 once. [The support page](https://trekdesktop.com/support/#trek-plus) lists what it adds. The app shows your own price and any free trial you can have before you buy. Apple handles payment, subscription management and refund requests. Subscriptions renew automatically until cancelled in Settings › your name › Subscriptions. Buying Lifetime does not cancel an existing subscription. Trek shows no advertising.
 
 ## The iPhone and iPad app
 
-Trek for iPhone and iPad is free to download on the App Store, with optional Trek Plus in-app purchases. Apple’s standard licence for apps (the [Licensed Application End User License Agreement](https://www.apple.com/legal/internet-services/itunes/dev/stdeula/)) applies to the app and its purchases as well as the Apache License, which still covers its source. Apple isn’t responsible for the app or for supporting it: write to the address below.
+Trek for iPhone and iPad is free to download [on the App Store](https://apps.apple.com/app/trek-coding-agent-inbox/id6844135022), with optional Trek Plus in-app purchases. Apple’s standard licence for apps (the [Licensed Application End User License Agreement](https://www.apple.com/legal/internet-services/itunes/dev/stdeula/)) applies to the app and its purchases as well as the Apache License, which still covers its source. Apple isn’t responsible for the app or for supporting it: write to the address below.
 
 ## Your data
 
@@ -5604,12 +5632,12 @@ Code and other work you contribute to the repository is licensed under the Apach
 
 If these terms change, this page changes with them and shows the date. Write to [support@trekdesktop.com](mailto:support@trekdesktop.com) with any question.
 
-Last updated 9 December 2026.
+Last updated 12 December 2026.
 
 ---
 
 URL: https://trekdesktop.com/support/
-Updated: 2026-12-08
+Updated: 2026-12-12
 
 How do I get help with Trek?
 
@@ -5627,7 +5655,23 @@ Write to [support@trekdesktop.com](mailto:support@trekdesktop.com). A person rea
 
 ## Trek for iPhone and iPad
 
-The app is Trek’s inbox for when you’re away from the desk: the threads from Trek on your Mac, with their approvals, questions and plans, and threads of its own that run on the device. It’s free on the App Store and needs iOS or iPadOS 26.
+The app is Trek’s inbox for when you’re away from the desk: the threads from Trek on your Mac, with their approvals, questions and plans, and threads of its own that run on the device. It’s a free download [on the App Store](https://apps.apple.com/app/trek-coding-agent-inbox/id6844135022) and needs iOS or iPadOS 26. The App Store doesn’t offer it in every country.
+
+## What’s free, and Trek Plus
+
+The app is free with one paired computer. That covers all of its threads, your answers to approvals, questions and plans, notifications, dictation, and one thread at a time in the Live Activity. Trek Plus is an optional purchase that adds:
+
+- More than one computer.
+
+- Starting threads from the phone, on a computer or on the device itself.
+
+- A row for every working thread in the Live Activity.
+
+- Asking Trek by voice, from Shortcuts or the Action button.
+
+- Trek’s themes, app icons and background art.
+
+In the US it costs $4.99 a month or $29.99 a year, each with a 1-week free trial, or $79.99 once. The app shows the price where you are before you buy. If you had Trek from the App Store before Plus came, you keep everything at no charge. To cancel a subscription, open Settings › your name › Subscriptions on the device. Apple handles refunds. The desktop app has no paid plan.
 
 ## Pair it with your Mac
 
@@ -5641,9 +5685,9 @@ The phone connects straight to the Mac, on the same Wi-Fi or over your own [Tail
 
 ## Without a Mac
 
-- Threads on the device. Tap New thread. They run on Apple’s on-device model (with Apple Intelligence turned on) or on Claude models with your own Anthropic API key, added in Settings, This iPhone (or This iPad), Models.
+- Threads on the device, with Trek Plus. Tap New thread. They run on Apple’s on-device model (with Apple Intelligence turned on) or on Claude models with your own Anthropic API key, added in Settings, This iPhone (or This iPad), Models.
 
-- The demo. Tap Explore the demo on the empty thread list, or in Settings. It plays a Mac with sample threads inside the app, so you can try approvals, questions, plans and replies. Settings, Pair with a Mac leaves it.
+- The demo, free. Tap Explore the demo on the empty thread list, or in Settings. It plays a Mac with sample threads inside the app, so you can try approvals, questions, plans and replies. Settings, Pair with a Mac leaves it.
 
 ## If it can’t connect
 
@@ -5665,4 +5709,4 @@ There’s no account to delete. Removing the app deletes the threads and files i
 
 ## The desktop app
 
-Trek runs on macOS 13 or later, Windows 11 and Linux (a preview). [Download it here](https://trekdesktop.com/#install); every version and its notes are on [GitHub](https://github.com/dokyit/Trek/releases). The [terms](https://trekdesktop.com/terms/) are the Apache License, in plain words.
+Trek is free on macOS 13 or later, Windows 11 and Linux (a preview), with no paid plan. [Download it here](https://trekdesktop.com/#install); every version and its notes are on [GitHub](https://github.com/dokyit/Trek/releases). The [terms](https://trekdesktop.com/terms/) are the Apache License, in plain words.

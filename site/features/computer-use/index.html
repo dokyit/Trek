@@ -20,7 +20,7 @@
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Can I run Claude Code and Codex side by side? Yes. In one window, with one inbox. Beside it, Trek on a Mac with Claude Code and Codex threads.">
 <meta property="article:published_time" content="2026-12-04">
-<meta property="article:modified_time" content="2026-12-04">
+<meta property="article:modified_time" content="2026-12-12">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Computer use in the background on a Mac · Trek features">
 <meta name="twitter:description" content="On a Mac, a Trek agent can use one app window behind yours while you keep the pointer and keyboard. Off by default. On Windows and Linux X11 it works in front.">
@@ -104,7 +104,7 @@
     "https://github.com/dokyit/Trek",
     "https://www.npmjs.com/package/trek-desktop"
   ],
-  "softwareVersion": "0.4.78"
+  "softwareVersion": "0.4.81"
 }
 </script>
 <script type="application/ld+json">
@@ -142,7 +142,7 @@
   "url": "https://trekdesktop.com/features/computer-use/",
   "inLanguage": "en",
   "datePublished": "2026-12-04",
-  "dateModified": "2026-12-04",
+  "dateModified": "2026-12-12",
   "image": "https://trekdesktop.com/assets/img/og.jpg?v=c62d9575",
   "author": {
     "@type": "Person",
@@ -229,7 +229,7 @@
   <p class="q q-first">Can a coding agent use other apps on my Mac without taking over my screen?</p>
   <header class="doc-head">
     <h1 id="doc-h">Background computer use on a Mac for coding agents</h1>
-    <div class="doc-intro"><p>Yes. Trek, the ChatGPT desktop app and the Claude desktop app each let an agent work in the background on a Mac. Trek does it for every agent it runs. The agent works in one app window behind yours, reading its controls, clicking and typing, while you keep the pointer and keyboard. On Windows, and on Linux in an X11 session, it works in front.</p><time class="read-date" datetime="2026-12-04">Updated 4 December 2026</time></div>
+    <div class="doc-intro"><p>Yes. Trek, the ChatGPT desktop app and the Claude desktop app each let an agent work in the background on a Mac. Trek does it for every agent it runs. The agent works in one app window behind yours, reading its controls, clicking and typing, while you keep the pointer and keyboard. On Windows, and on Linux in an X11 session, it works in front.</p><time class="read-date" datetime="2026-12-12">Updated 12 December 2026</time></div>
   </header>
   <div class="prose"><h2 id="turn-it-on">Turn it on</h2>
 <p>Open Settings › Tools &amp; MCP › Computer use. On a Mac it has these rows, in order:</p>
@@ -244,7 +244,7 @@
 
 <h2 id="how-it-works">How it works</h2>
 <p>Trek gives each agent an MCP server called <code>trek-computer</code>. The agent first picks a window: it opens an app, or picks one from the list of windows. It reads the window as an outline of its controls, and takes a screenshot when looks matter. The screenshot shows just that window, even when other windows cover it. Its clicks, keys and scrolls go only to that window.</p>
-<p>The tools are <code>list_windows</code>, <code>open_app</code>, <code>elements</code>, <code>screenshot</code>, <code>click</code>, <code>press</code>, <code>type_text</code>, <code>key</code>, <code>scroll</code>, <code>drag</code>, <code>move_mouse</code> and <code>wait</code>. If an app is already open, the agent uses it rather than opening a second copy.</p>
+<p>The tools are <code>list_windows</code>, <code>open_app</code>, <code>elements</code>, <code>screenshot</code>, <code>zoom</code>, <code>click</code>, <code>press</code>, <code>type_text</code>, <code>key</code>, <code>scroll</code>, <code>drag</code>, <code>move_mouse</code> and <code>wait</code>. If an app is already open, the agent uses it rather than opening a second copy.</p>
 <p>Each click, key and scroll is a tool call, so the thread’s <a href="/features/inbox/#how-much-each-agent-asks">hand-holding level</a> decides whether it asks you first, as it does for the agent’s other tools. At Full access nothing asks.</p>
 
 <h2 id="what-the-agent-cant-use">What the agent can’t use</h2>

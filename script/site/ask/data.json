@@ -3,7 +3,7 @@
  "rows": [
   {
    "name": "Agents",
-   "items": "<li>Your CLI agents, with the logins you have</li><li>Any ACP agent, from the registry or your own</li><li>API keys and local models</li><li>Several accounts for Claude Code, Codex or Grok</li><li>Agents ask agents for a second opinion</li><li>Sub-agents, shown in their thread</li><li>Hand work off to a fresh thread</li><li>Four hand-holding levels, plus Plan mode</li><li>Rules that allow, ask or deny commands, edits and tools</li><li>Your MCP servers and skills, for every agent</li><li>Agent CLI updates, one click away</li>"
+   "items": "<li>Your CLI agents, with the logins you have</li><li>Any ACP agent, from the registry or your own</li><li>API keys and local models</li><li>Several accounts for Claude Code, Codex or Grok</li><li>Agents ask agents for a second opinion</li><li>Sub-agents, shown in their thread</li><li>Hand work off to a fresh thread</li><li>Four hand-holding levels, plus Plan mode</li><li>Rules that allow, ask or deny commands, edits and tools</li><li>Your MCP servers and skills, for every agent</li><li>Gmail, Notion, GitHub and over 180 more to connect</li><li>Secrets from 1Password or Bitwarden, used with your OK</li><li>Bots, with only the access you give them</li><li>Agent CLI updates, one click away</li>"
   },
   {
    "name": "Inbox and threads",
@@ -15,11 +15,11 @@
   },
   {
    "name": "Tools",
-   "items": "<li>A browser your agents can drive</li><li>Devtools and element picking</li><li>Tracker blocking and extensions <em class=\"tag\">Mac and Windows</em></li><li>The iOS Simulator <em class=\"tag\">Mac</em></li><li>Your real iPhone, for you and your agents <em class=\"tag\">Not on Linux</em></li><li>Computer use, by element or screenshot <em class=\"tag\">X11 on Linux</em></li><li>Computer use in the background <em class=\"tag\">Mac</em></li><li>Agents watch videos, with a transcript <em class=\"tag\">Linux needs whisper</em></li><li>Charts, math and live pages in answers</li><li>Dictation <em class=\"tag\">Not on Linux</em></li><li>Snapshots of a window or the screen</li>"
+   "items": "<li>A browser your agents can drive</li><li>Devtools and element picking</li><li>Tracker blocking and extensions <em class=\"tag\">Mac and Windows</em></li><li>The iOS Simulator <em class=\"tag\">Mac</em></li><li>An Android emulator or phone</li><li>Your real iPhone, for you and your agents <em class=\"tag\">Not on Linux</em></li><li>Computer use, by element or screenshot <em class=\"tag\">X11 on Linux</em></li><li>Computer use in the background <em class=\"tag\">Mac</em></li><li>Agents watch videos, with a transcript <em class=\"tag\">Linux needs whisper</em></li><li>Charts, math and live pages in answers</li><li>Dictation <em class=\"tag\">Not on Linux</em></li><li>Snapshots of a window or the screen</li>"
   },
   {
    "name": "Away from your desk",
-   "items": "<li>Trek for iPhone <em class=\"tag\">Built from source</em></li><li>A remote in your phone\u2019s browser, such as Chrome</li><li>Notifications on your phone, if you want them</li><li>Threads on your other computers</li><li>Pairing over your network or Tailscale</li>"
+   "items": "<li>Trek for iPhone and iPad <em class=\"tag\">App Store</em></li><li>A remote in your phone\u2019s browser, such as Chrome</li><li>Notifications on your phone, if you want them</li><li>Threads on your other computers</li><li>Pairing over your network or Tailscale</li>"
   },
   {
    "name": "Make it yours",

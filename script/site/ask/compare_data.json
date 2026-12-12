@@ -60,7 +60,7 @@
     "open": "y|Apache-2.0",
     "windows": "y|Windows 11 x64",
     "linux": "p|Preview",
-    "free": "y|No paid plan",
+    "free": "y|Desktop app, no paid plan",
     "worktree": "y|Per thread, when you choose",
     "review": "y|On each turn’s diff",
     "undo": "y|Any turn, in a git repo",
@@ -174,7 +174,7 @@
       "pick_other": [
         "A setup script and 10 ports per workspace",
         "Cloud workspaces teammates can share",
-        "An iOS app, and a Checks tab before a merge"
+        "Stacked pull requests, and a Checks tab before a merge"
       ],
       "pick_trek": [
         "Windows and Linux as well as macOS",
@@ -249,7 +249,7 @@
         "The longest list of agents: 34 named",
         "SSH hosts and a cloud VM per workspace",
         "Bots in Slack, Linear and GitHub",
-        "An Android emulator"
+        "A phone app for Android and iOS, in beta"
       ],
       "pick_trek": [
         "Commands that ask first by default",

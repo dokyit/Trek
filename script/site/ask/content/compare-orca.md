@@ -27,9 +27,9 @@ Orca is a free, open-source agent IDE from Stably AI for macOS, Windows and Linu
 | --- | --- | --- |
 | Agents it runs | Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and other ACP agents such as Gemini CLI. Also models on an API key, and local models | [Any CLI agent](https://orca.dev/docs/agents/supported), with [34 named in its README](https://github.com/stablyai/orca). [A chat view for 19 of them](https://orca.dev/docs/agents/native-chat), among them Claude, Codex, Gemini CLI and GitHub Copilot. Local models are not stated on its site |
 | Made by | Toby Dokyi, one developer | [Stably AI, the trading name of Lovecast Inc.](https://orca.dev) |
-| Price | Free. Your agents’ own plans still apply | [Free and open source](https://orca.dev). [Cloud VMs bill to your own provider account](https://orca.dev/docs/ways-to-run). [Enterprise](https://orca.dev/enterprise) lists no price |
+| Price | The desktop app is free, with no paid plan. The iPhone and iPad app is free too, with [optional Trek Plus](/support/#trek-plus) at $4.99 a month or $29.99 a year, each with a 1-week free trial, or $79.99 once (US prices). Your agents’ own plans still apply | [Free and open source](https://orca.dev). [Cloud VMs bill to your own provider account](https://orca.dev/docs/ways-to-run). [Enterprise](https://orca.dev/enterprise) lists no price |
 | Licence | Open source, Apache-2.0 | [Open source, MIT](https://github.com/stablyai/orca/blob/main/LICENSE) |
-| Platforms | macOS 13 or later, Windows 11 x64, Linux (preview) | [macOS 13.4 or later, and Linux as AppImage, .deb or .rpm](https://orca.dev/docs/install). [Windows 10 and 11 x64, Windows 11 ARM64](https://orca.dev/download). [A mobile companion for iOS and Android, in beta](https://orca.dev/docs/mobile) |
+| Platforms | macOS 13 or later, Windows 11 x64, Linux (preview). An iPhone and iPad app | [macOS 13.4 or later, and Linux as AppImage, .deb or .rpm](https://orca.dev/docs/install). [Windows 10 and 11 x64, Windows 11 ARM64](https://orca.dev/download). [A mobile companion for iOS and Android, in beta](https://orca.dev/docs/mobile) |
 | Account needed | No Trek account. Each agent uses its own login | None stated for the desktop app. [Agents run on your own subscriptions](https://orca.dev/llms.txt). An Orca sign-in for [bots in Slack, GitHub or Linear](https://orca.dev/docs/bots) and for [pairing a phone through Orca Relay](https://orca.dev/docs/mobile) |
 | Where agents run | Your computer, or another one running Trek | [On your computer, on an SSH host, on a Remote Orca Server, or in a cloud VM per workspace on your own provider account](https://orca.dev/docs/ways-to-run). [Remote Orca Servers are in beta](https://orca.dev/docs/remote-servers) |
 | Worktrees | [Local or a new worktree, per thread](/features/worktrees/). Copies in ignored `.env` and `.env.local` | [Every task gets its own git worktree](https://orca.dev/docs/model/worktrees), with [ignored files such as .env copied or shared into it](https://orca.dev/docs/model/worktrees) and [commands that run when a worktree is created](https://orca.dev/docs/settings) |
@@ -40,7 +40,7 @@ Orca is a free, open-source agent IDE from Stably AI for macOS, Windows and Linu
 
 ## Where they are alike
 
-Both are free and open source, for macOS, Windows and Linux, with Trek’s Linux build in preview. Each drives the agent CLIs you already use with your own logins, and [neither resells model usage](https://orca.dev/docs). Either can put work in its own git worktree, show the diff, take line comments back to the agent and open a pull request. Each has a terminal and a browser that agents can drive. Agents can use desktop apps through computer use in both, [in beta in Orca](https://orca.dev/docs/cli/computer-use). Each can put an iOS Simulator beside the agent, which in Trek needs a Mac with Xcode.
+Both are free and open source, for macOS, Windows and Linux, with Trek’s Linux build in preview. Each drives the agent CLIs you already use with your own logins, and [neither resells model usage](https://orca.dev/docs). Either can put work in its own git worktree, show the diff, take line comments back to the agent and open a pull request. Each has a terminal and a browser that agents can drive. Agents can use desktop apps through computer use in both, [in beta in Orca](https://orca.dev/docs/cli/computer-use). [Each can put an iOS Simulator or an Android emulator beside the agent](https://orca.dev). In Trek the Simulator needs a Mac with Xcode.
 
 ## Where they differ
 
@@ -59,8 +59,7 @@ Orca can run agents over SSH, on remote Orca servers and in cloud VMs on your ow
 - [Worktree setup built in, with ignored files shared into each new worktree and commands that run on create](https://orca.dev/docs/model/worktrees).
 - [Bots in Slack, Linear and GitHub that take a task and come back with a tested pull request, on your own Claude Code or Codex](https://github.com/stablyai/orca#orca-bots).
 - [An `orca` command line that agents use to create worktrees, run terminals, drive the browser and schedule automations](https://orca.dev/docs/cli/overview).
-- [Community plugins](https://orca.dev/plugins) for themes, editors, languages and panels, and [a mobile companion for iOS and Android in beta](https://orca.dev/docs/mobile).
-- An Android emulator as well as an iOS Simulator. [Its site says](https://orca.dev) you can “run an iOS Simulator or Android emulator beside your agent”.
+- [Community plugins](https://orca.dev/plugins) for themes, editors, languages and panels, and [a mobile companion for iOS and Android in beta](https://orca.dev/docs/mobile). Trek’s own phone app is for iPhone and iPad only.
 - [Its install page](https://orca.dev/docs/install) lists builds for Windows 10 and 11 x64 and Windows 11 ARM64, and .deb and .rpm packages for Linux.
 
 ## What Trek does better

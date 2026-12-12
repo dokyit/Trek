@@ -83,9 +83,9 @@ Claude Code, Codex, OpenCode, Cursor, Copilot, API and local models. On macOS, W
 <table>
   <tr>
     <td colspan="3">
-      <img src="docs/assets/icons/platforms/iphone.svg" width="24" height="24" align="top" alt="">&nbsp; <b>iPhone</b> &nbsp;<sub>iOS 26 · SwiftUI</sub>
+      <img src="docs/assets/icons/platforms/iphone.svg" width="24" height="24" align="top" alt="">&nbsp; <b>iPhone and iPad</b> &nbsp;<sub>iOS 26 · SwiftUI</sub>
       <br>
-      <sub>The agents keep running on your computer; the phone is the inbox and the remote. Every thread and its status, approvals, questions and plans, steering, new threads, Notes and voice input, with a Live Activity on the Lock Screen while a thread works. A sub-agent opens to its own work, where you can stop it or message it. The four themes are there too, or it matches your Mac. Build it in Xcode from <a href="ios/README.md">ios/README.md</a>. On Android, the phone’s browser pairs from the same Settings page and gets the same remote at <a href="https://trekdesktop.com/remote/">trekdesktop.com/remote</a>, connected straight to your computer (<a href="docs/MOBILE.md#the-web-remote-siteremote">docs/MOBILE.md</a>). The web remote is for Android until Trek is on Google Play: an iPhone or iPad opening it is pointed to Trek for iPhone.</sub>
+      <sub>The agents keep running on your computer; the phone is the inbox and the remote. Every thread and its status, approvals, questions and plans, steering, Notes and dictation, with a Live Activity on the Lock Screen while a thread works. A sub-agent opens to its own work, where you can stop it or message it. It matches your Mac’s look. <a href="https://apps.apple.com/app/trek-coding-agent-inbox/id6844135022">Get it on the App Store</a>: free with one computer, and optional Trek Plus adds more (<a href="#iphone">what, and the price</a>). On Android, the phone’s browser pairs from the same Settings page and gets the same remote at <a href="https://trekdesktop.com/remote/">trekdesktop.com/remote</a>, connected straight to your computer (<a href="docs/MOBILE.md#the-web-remote-siteremote">docs/MOBILE.md</a>). The web remote is for Android until Trek is on Google Play: an iPhone or iPad opening it is pointed to Trek for iPhone.</sub>
     </td>
   </tr>
   <tr>
@@ -153,8 +153,15 @@ Claude Code, Codex, OpenCode, Cursor, Copilot, API and local models. On macOS, W
   <tr>
     <td valign="top"><img src="docs/assets/icons/features/square-terminal.svg" width="22" height="22" alt=""><br><b>Terminal</b><br><sub>A real one, next to every thread</sub></td>
     <td valign="top"><img src="docs/assets/icons/features/globe.svg" width="22" height="22" alt=""><br><b>Browser</b><br><sub>Element picking, devtools, agent-driven</sub></td>
-    <td valign="top"><img src="docs/assets/icons/features/tablet-smartphone.svg" width="22" height="22" alt=""><br><b>iOS Simulator</b><br><sub>A live mirror with touch (macOS)</sub></td>
-    <td valign="top"><img src="docs/assets/icons/features/mouse-pointer-click.svg" width="22" height="22" alt=""><br><b>Computer use and connections</b><br><sub>Opt-in, in the background on a Mac; Figma, Paper and your own MCP servers</sub></td>
+    <td valign="top"><img src="docs/assets/icons/features/tablet-smartphone.svg" width="22" height="22" alt=""><br><b>iOS Simulator and Android</b><br><sub>Live, with touch. The Simulator needs a Mac; Android takes an emulator or a phone</sub></td>
+    <td valign="top"><img src="docs/assets/icons/features/mouse-pointer-click.svg" width="22" height="22" alt=""><br><b>Computer use</b><br><sub>Opt-in, in the background on a Mac</sub></td>
+  </tr>
+  <tr><th colspan="4" align="left">Accounts and secrets</th></tr>
+  <tr>
+    <td valign="top"><img src="docs/assets/icons/features/puzzle.svg" width="22" height="22" alt=""><br><b>Connections</b><br><sub>Gmail, Notion, GitHub and over 180 more, or your own MCP servers</sub></td>
+    <td valign="top"><img src="docs/assets/icons/features/key-round.svg" width="22" height="22" alt=""><br><b>Password managers</b><br><sub>1Password and Bitwarden, used for the agent with your OK</sub></td>
+    <td valign="top"><img src="docs/assets/icons/features/lock.svg" width="22" height="22" alt=""><br><b>Link</b><br><sub>Agents ask to pay; you approve each one (macOS, US and Canada)</sub></td>
+    <td valign="top"><img src="docs/assets/icons/features/shield-check.svg" width="22" height="22" alt=""><br><b>A bot’s own access</b><br><sub>Only the tools and accounts you give it</sub></td>
   </tr>
   <tr><th colspan="4" align="left">Phone and machines</th></tr>
   <tr>
@@ -318,7 +325,12 @@ Or download it yourself:
 
 </details>
 
-**iPhone**: build it from source in Xcode ([ios/README.md](ios/README.md)), then pair it in **Settings › Phone & Machines**.
+<a id="iphone"></a>**iPhone and iPad** (iOS or iPadOS 26)
+
+1. Get [Trek: Coding Agent Inbox](https://apps.apple.com/app/trek-coding-agent-inbox/id6844135022) from the App Store. It's a free download, though not offered in every country.
+2. On your computer, open **Settings › Phone & Machines**, turn on **Let your phone connect** and scan the code with the phone.
+
+The app is free with one computer: its threads, approvals, questions and plans, notifications and dictation. Trek Plus is optional and adds more computers, starting threads from the phone (on a computer or on the device itself), every working thread in the Live Activity, asking Trek by voice, and themes, icons and background art. In the US it costs $4.99 a month or $29.99 a year, each with a 1-week free trial, or $79.99 once. The desktop app has no paid plan. To build the phone app yourself, see [ios/README.md](ios/README.md).
 
 **Updates**: Trek updates itself from **Settings › Updates** (Stable, Beta or Nightly). Each update is checked against a minisign signature and installed when you restart Trek, never while an agent is working.
 

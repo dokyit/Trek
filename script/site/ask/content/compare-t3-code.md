@@ -27,9 +27,9 @@ T3 Code is a free, open-source app from T3 Tools that runs the coding agents on 
 | --- | --- | --- |
 | Agents it runs | Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and other ACP agents such as Gemini CLI. Also models on an API key, and local models | [Claude Code, Codex, Grok Build, Antigravity, OpenCode, Kiro, Pi, Muse Code, fx and any ACP agent](https://t3.codes/docs), with [GitHub Copilot from the ACP Registry](https://t3.codes/docs/install). [Its Cursor integration is now Grok Build](https://t3.codes/docs/cursor). [API keys and OpenRouter, yes. Local models, no](https://t3.codes/docs/faq) |
 | Made by | Toby Dokyi, one developer | [T3 Tools Inc.](https://github.com/pingdotgg/t3code/blob/main/LICENSE) |
-| Price | Free. Your agents’ own plans still apply | [Free. Its relay, T3 Connect, is free for up to 3 host machines](https://t3.codes/docs/faq). [A paid T3 Chat account raises that to 10 or 100](https://t3.codes/docs/remote-access) |
+| Price | The desktop app is free, with no paid plan. The iPhone and iPad app is free too, with [optional Trek Plus](/support/#trek-plus) at $4.99 a month or $29.99 a year, each with a 1-week free trial, or $79.99 once (US prices). Your agents’ own plans still apply | [Free. Its relay, T3 Connect, is free for up to 3 host machines](https://t3.codes/docs/faq). [A paid T3 Chat account raises that to 10 or 100](https://t3.codes/docs/remote-access) |
 | Licence | Open source, Apache-2.0 | [Open source, MIT](https://github.com/pingdotgg/t3code/blob/main/LICENSE) |
-| Platforms | macOS 13 or later, Windows 11 x64, Linux (preview) | [macOS, Windows 10 and 11, Linux, and apps for iPhone, iPad and Android](https://t3.codes/download). [A web app](https://t3.codes/docs) |
+| Platforms | macOS 13 or later, Windows 11 x64, Linux (preview). An iPhone and iPad app | [macOS, Windows 10 and 11, Linux, and apps for iPhone, iPad and Android](https://t3.codes/download). [A web app](https://t3.codes/docs) |
 | Account needed | No Trek account. Each agent uses its own login | [A signed-in agent on the host machine](https://t3.codes/docs). A T3 Connect account for [its relay](https://t3.codes/docs/remote-access), [the hosted web app](https://t3.codes/docs/welcome-page) and [phone push](https://t3.codes/docs/mobile-notifications). [Your local network and Tailscale work without it](https://t3.codes/docs/remote-access) |
 | Where agents run | Your computer, or another one running Trek | [Wherever its server runs, on a desktop, a server or a VPS](https://t3.codes/docs/faq), including [SSH hosts](https://t3.codes/docs/remote-access) and [WSL](https://t3.codes/docs/install) |
 | Worktrees | [Local or a new worktree, per thread](/features/worktrees/). Copies in ignored `.env` and `.env.local` | [Run a thread in the project’s checkout, or in a new worktree](https://t3.codes/docs), with [scripts that run on worktree create](https://t3.codes/docs/t3-json) |
@@ -40,13 +40,13 @@ T3 Code is a free, open-source app from T3 Tools that runs the coding agents on 
 
 ## Where they are alike
 
-Both are free and open source, with desktop builds for macOS, Windows and Linux, where Trek’s is a preview. Each drives the agent CLIs you have installed, and [neither resells model usage](https://t3.codes/docs). A thread can work in the project folder or in a new worktree in either app. Each shows the diff, takes line comments back to the agent, and commits and pushes from the app. You can change model in a thread in both, and each has a terminal and a browser that agents can drive.
+Both are free and open source, with desktop builds for macOS, Windows and Linux, where Trek’s is a preview. Each drives the agent CLIs you have installed, and [neither resells model usage](https://t3.codes/docs). A thread can work in the project folder or in a new worktree in either app. Each shows the diff, takes line comments back to the agent, and commits and pushes from the app. You can change model in a thread in both, and each has a terminal and a browser that agents can drive. Each also puts [an iOS Simulator, an Android emulator or an Android phone beside a thread](https://t3.codes/docs/devices) for agents to use. The Simulator needs a Mac with Xcode.
 
 ## Where they differ
 
 T3 Code runs one server that several clients share. There is a desktop app, a web app, and phone apps in the App Store and Google Play. You reach the server over your local network, Tailscale, SSH or T3 Connect. [Its desktop app is built on Electron](https://github.com/pingdotgg/t3code/blob/main/apps/desktop/package.json).
 
-Trek is one desktop app, written in Rust on GPUI. To use a second computer, you install Trek there too.
+Trek is one desktop app, written in Rust on GPUI, with an iPhone and iPad app that pairs with it. To use a second computer, you install Trek there too.
 
 [In T3 Code, a local server such as Ollama can write thread titles, branch names and commit messages](https://t3.codes/docs/text-generation), and [Edit from here reverts files only in a worktree thread that no other session shares](https://t3.codes/docs/composer).
 
@@ -55,11 +55,10 @@ Trek is one desktop app, written in Rust on GPUI. To use a second computer, you 
 ## What T3 Code does better
 
 - [One server that desktop, web and phone clients share](https://t3.codes/docs/faq), so agents can run on a server, a VPS, [an SSH host](https://t3.codes/docs/remote-access) or [WSL](https://t3.codes/docs/install).
-- [Phone apps in the App Store and Google Play](https://t3.codes/download).
+- [An Android app in Google Play as well as one in the App Store](https://t3.codes/download). Trek has no Android app, and an Android phone uses it [in the browser](/remote/).
 - [A desktop app for Windows 10 as well as 11](https://t3.codes/download).
 - [Source control on GitLab, Forgejo, Gitea, Bitbucket and Azure DevOps as well as GitHub](https://t3.codes/docs/source-control).
 - [The same prompt sent to several models at once, each in its own thread and worktree](https://t3.codes/docs/thread-sidebar).
-- [Android Emulators and Android phones beside a thread, as well as iOS Simulators, for agents to drive](https://t3.codes/docs/devices).
 - [Outside agents and MCP clients can read, start and message its threads over MCP](https://t3.codes/docs/outside-agents).
 
 ## What Trek does better

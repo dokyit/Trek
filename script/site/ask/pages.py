@@ -28,7 +28,7 @@ import build as b
 import viz
 
 CONTENT = b.HERE / "content"
-UPDATED = "2026-12-04"  # the home page and the hubs, when their words last changed
+UPDATED = "2026-12-12"  # the home page and the hubs, when their words last changed
 
 # The captures a body may place: width, height, phone height, class, alt.
 PICS = {
@@ -192,7 +192,7 @@ def hub(kind, reg):
         lede = ("Trek runs coding agents side by side in one desktop window, with one inbox for the threads waiting on you. "
                 "It runs Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and other ACP agents, plus models on an API key and local models. "
                 "It is free and <a href=\"https://github.com/dokyit/Trek\">open source under Apache-2.0</a>, made by one developer, for macOS 13 or later "
-                "and Windows 11 x64, with Linux in preview. Trek has no cloud option or team plan.")
+                "and Windows 11 x64, with Linux in preview. Trek has no cloud option or team plan. <a href=\"/support/#iphone-and-ipad\">An iPhone and iPad app</a> goes with it.")
         desc = ("Trek runs Claude Code, Codex and other agents side by side, with one inbox, a worktree for any thread, a browser and computer "
                 "use for agents, and delegation.")
     ld = [b.crumbs(name, path),
@@ -204,10 +204,14 @@ def hub(kind, reg):
                                    else f'{reg[m["path"]][1]} Updated {b.long_date(m.get("modified", m["date"]))}.') for m in items}}
     listing = f'<nav class="vs read-list" aria-label="{name}"><ul class="vs-list">{vs_items([m["path"] for m in items], dated)}</ul></nav>'
     if kind == "features":
-        listing += ('<p>Each turn’s changes show in the thread, and line comments on them go back to the agent. Any turn can be undone, and in a git '
+        listing += ('<p class="hub-note">Each turn’s changes show in the thread, and line comments on them go back to the agent. Any turn can be undone, and in a git '
                     'repository its files go back too. Trek also has an editor with language servers, a terminal, live cards for pull requests and CI, '
-                    'and your history from Claude Code, Codex and OpenCode. <a href="/#every">The full list</a> is on the home page.</p>'
-                    '<p><a href="/guides/best-apps-to-run-coding-agents/">Trek’s maker ranked 15 apps that run several agents</a> on 4 December 2026. '
+                    'an iOS Simulator on a Mac, an Android emulator or phone, and your history from Claude Code, Codex and OpenCode. <a href="/#every">The full list</a> is on the home page.</p>'
+                    '<p class="hub-note">Settings › Connections gives your agents other services, more than 180 of them listed to add, such as Gmail, Google Calendar, Outlook, Notion and GitHub. '
+                    'Agents can use a secret from 1Password, Bitwarden or Trek’s own store once you allow it, and Trek puts it in place rather than handing it to them. '
+                    'On a Mac in the US or Canada, an agent can ask to pay with your Link wallet, within limits you set and with your Touch ID each time. '
+                    'A bot, which you can also reach from Telegram, gets only the tools and accounts you give it, and asks every time before it sends, deletes or spends.</p>'
+                    '<p class="hub-note"><a href="/guides/best-apps-to-run-coding-agents/">Trek’s maker ranked 15 apps that run several agents</a> on 4 December 2026. '
                     'Orca scored 14 of 14. Trek scored 13, level with Emdash Classic, Pane and T3 Code.</p>')
     other = ("features", "/features/") if kind == "guides" else ("guides", "/guides/")
     listing += (f'<p class="doc-hub"><a class="text-link" href="{other[1]}">{HUBS[other[0]][0]}</a> · '
@@ -228,7 +232,7 @@ def compare_hub(reg):
         fm = b.front((CONTENT / f"compare-{slug}.md").read_text())
         rows.append((slug, fm))
     trek = ("Trek", "Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and other ACP agents such as Gemini CLI. Also models on an API key, and local models",
-            "macOS 13 or later, Windows 11 x64, Linux (preview)", "Apache-2.0", "Free")
+            "macOS 13 or later, Windows 11 x64, Linux (preview), with an iPhone and iPad app", "Apache-2.0", "Free desktop app. Trek Plus in the iPhone app is optional, from $4.99 a month in the US")
     head_row = "".join(f'<th scope="col">{h}</th>' for h in ("", "Agents", "Platforms", "Licence", "Price"))
 
     def tr(cells, href=None):

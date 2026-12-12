@@ -1,6 +1,6 @@
 # trekdesktop.com
 
-Trek's website: the home page, four compare pages, a blog, a privacy page, a short terms page, a
+Trek's website: the home page, nine compare pages, a blog, a privacy page, a short terms page, a
 support page and a not-found page. Plain HTML, CSS and a little JavaScript. There is no framework and nothing to build
 before serving; the folder is served as it is.
 
@@ -134,10 +134,13 @@ the API doesn't answer, every link leads to the latest release page.
 These places say a state in words, and should be read again when it changes:
 
 - `script/site/ask/build.py`, the download card (`panes()`): the first launch. Today the Mac build
-  is signed but not notarized and the Windows build has no code signature. Change the words the day
+  is signed and notarized, and the Windows build has no code signature. Change the words the day
   that changes, and not before.
 - `build.py`, the card, the page's description and its structured data: the systems Trek needs
   (macOS 13 or later, Windows 11), and Linux as a preview, which the hero and the closing say too.
+- Trek Plus's price and what it adds: `content/support.html` (`#trek-plus`), `privacy.html`,
+  `terms.html` and the compare pages' Price row, and the README's Install. Go by the version live in
+  the App Store, not by `ios/` on main.
 - `assets/ask/ask.js`: the names of a release's files (`BUILDS`), which the card's buttons point at.
 
 ## Type

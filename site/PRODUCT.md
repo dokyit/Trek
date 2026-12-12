@@ -51,11 +51,13 @@ the iPhone app.
 
 - macOS 13 or later (Apple silicon and Intel), Windows 11 (x64), and Linux as a preview (Ubuntu
   22.04, Debian 12, Fedora 36 or later; x86_64 and Arm). The iPhone app needs iOS 26.
-- The iPhone app is built from source for now; there is no App Store or TestFlight build. The site
-  must not present it as something a visitor can install with a tap.
+- The iPhone and iPad app is in the App Store as "Trek: Coding Agent Inbox", a free download that isn't
+  offered in every country, so the site doesn't say it is available everywhere. Trek Plus is an optional
+  purchase in it ($4.99 a month or $29.99 a year, each with a 1-week free trial, or $79.99 once, in the
+  US). The site says what is free and what needs Plus as the version live in the App Store has it.
 - The Mac build is signed with a Developer ID and notarized by Apple: it opens the first time with
   no extra step. The Windows build is unsigned, so SmartScreen asks once.
-- Free. Apache-2.0. Source at github.com/dokyit/Trek.
+- The desktop app is free, with no paid plan. Apache-2.0. Source at github.com/dokyit/Trek.
 - Words the product uses: Inbox, thread, project, approval, question, plan, Paper, Night, Basecamp,
   Notes.
 
@@ -67,7 +69,7 @@ the iPhone app.
   sidebar lists the questions the page answers, each answered with a real capture. Ember marks only
   that waiting card and its button. The mark (the shipping one, in the sidebar and footer only) is
   never scenery, and nothing outdoors appears on the page. The lowercase "trek" wordmark in Bricolage Grotesque; headlines in Spectral, the app's own reading serif, and text in the system's face (December 2026, the owner's call to confirm).
-- Desktop leads. The iPhone app is built from source, so the phone is not the pitch.
+- Desktop leads. The iPhone app is a companion to it, so the phone is not the pitch.
 - The owner's standing requirements for the site: it should look official and professional; clean,
   modern and a little minimal; nothing that reads as AI-made (default typefaces, italic or bold
   lead-ins); nobody should be able to say it copies a competitor's site; few product pictures, each a

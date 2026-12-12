@@ -27,9 +27,9 @@ Conductor is a Mac app that runs coding agents in parallel, each task in its own
 | --- | --- | --- |
 | Agents it runs | Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and other ACP agents such as Gemini CLI. Also models on an API key, and local models | [Claude Code, Codex, Cursor, OpenCode, Muse Code and Antigravity](https://www.conductor.build/docs/reference/harnesses). Other CLIs in an [experimental terminal mode](https://www.conductor.build/docs/reference/big-terminal-mode) |
 | Made by | Toby Dokyi, one developer | [Meta. Its site’s footer reads “Conductor from Meta”](https://www.conductor.build/announcement). [Conductor’s team joined Meta in November 2026](https://www.conductor.build/changelog/0.93.0-conductor-is-joining-meta) |
-| Price | Free. Your agents’ own plans still apply | [Free to use](https://www.conductor.build/docs/reference/harnesses). [Cloud workspaces need a Pro, Teams or Enterprise plan](https://www.conductor.build/docs/cloud/faq). Prices aren’t on its site. Its cloud FAQ says cloud workspaces cost nothing extra for now |
+| Price | The desktop app is free, with no paid plan. The iPhone and iPad app is free too, with [optional Trek Plus](/support/#trek-plus) at $4.99 a month or $29.99 a year, each with a 1-week free trial, or $79.99 once (US prices). Your agents’ own plans still apply | [Free to use](https://www.conductor.build/docs/reference/harnesses). [Cloud workspaces need a Pro, Teams or Enterprise plan](https://www.conductor.build/docs/cloud/faq). Prices aren’t on its site. Its cloud FAQ says cloud workspaces cost nothing extra for now |
 | Licence | Open source, Apache-2.0 | [Proprietary](https://www.conductor.build/terms), no public source |
-| Platforms | macOS 13 or later, Windows 11 x64, Linux (preview) | [macOS only, not Windows or Linux yet](https://www.conductor.build/docs/installation). An [iOS app](https://www.conductor.build/changelog/0.90.0-conductor-for-ios) |
+| Platforms | macOS 13 or later, Windows 11 x64, Linux (preview). An iPhone and iPad app | [macOS only, not Windows or Linux yet](https://www.conductor.build/docs/installation). An [iOS app](https://www.conductor.build/changelog/0.90.0-conductor-for-ios) |
 | Account needed | No Trek account. Each agent uses its own login | [GitHub and at least one agent provider](https://www.conductor.build/docs/installation). A [Conductor account for cloud and Remote Control](https://www.conductor.build/docs/reference/remote-control) |
 | Where agents run | Your computer, or another one running Trek | On your Mac, or in [cloud workspaces that keep running with the app closed](https://www.conductor.build/docs/cloud/faq) |
 | Worktrees | [Local or a new worktree, per thread](/features/worktrees/). Copies in ignored `.env` and `.env.local` | [Every workspace is a git worktree on its own branch](https://www.conductor.build/docs/concepts/git-worktrees), with [setup scripts](https://www.conductor.build/docs/configure-your-project), [files to copy](https://www.conductor.build/docs/reference/files-to-copy) and [a port range per workspace](https://www.conductor.build/docs/reference/environment-variables) |
@@ -48,7 +48,7 @@ In Conductor every task is a workspace with its own worktree, branch, terminal a
 
 [Conductor bundles Claude Code, Codex, OpenCode and Muse Code. Antigravity installs from its settings, and Cursor runs through the Cursor API](https://www.conductor.build/docs/reference/harnesses). [It can use your own Claude Code or Codex instead](https://www.conductor.build/docs/troubleshooting/issues). Trek starts the agent CLIs you have, and also runs API keys and local models.
 
-Trek has no cloud workspaces and no paid plan.
+Trek has no cloud workspaces, and its desktop app has no paid plan. Both have an iOS app. Trek’s is free with one computer, and [optional Trek Plus](/support/#trek-plus) adds more computers and phone features.
 
 ## What Conductor does better
 
@@ -60,7 +60,7 @@ Trek has no cloud workspaces and no paid plan.
 
 ## What Trek does better
 
-- It runs on Windows as well as macOS, with Linux in preview. [Conductor runs only on macOS](https://www.conductor.build/docs/installation), with an iOS app.
+- It runs on Windows as well as macOS, with Linux in preview. [Conductor’s desktop app runs only on macOS](https://www.conductor.build/docs/installation).
 - It is open source under Apache-2.0. [Conductor is proprietary](https://www.conductor.build/terms), with no public source.
 - It runs Droid, and ACP agents such as Gemini CLI, Qwen Code and Goose, as chats. Conductor runs other CLIs only in [an experimental terminal mode](https://www.conductor.build/docs/reference/big-terminal-mode).
 - Models on your own API key run in it, and so do local ones from Ollama or LM Studio. [In Conductor, each model runs inside one of its six agent harnesses](https://www.conductor.build/docs/reference/harnesses).
