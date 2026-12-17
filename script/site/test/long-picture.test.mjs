@@ -73,6 +73,15 @@ const SET_UP = (older) => `(async () => {
   const added = await app.ask({ type: 'add_note_image', note_id: note.id, data: page.toDataURL('image/jpeg').split(',')[1] });
   await app.ask({ type: 'save_note', note_id: note.id, body: 'Pages\\n\\n![The page](' + added.path + ')' });
   window.noteId = note.id;
+  // Whether each long picture opened had the keyboard by the time it was in the page, before it was
+  // painted: a key pressed as soon as it shows is its own.
+  window.ready = [];
+  new MutationObserver((seen) => {
+    for (const el of seen.flatMap((m) => [...m.addedNodes])) {
+      const page = el.matches?.('.long-page') ? el : el.querySelector?.('.long-page');
+      if (page) ready.push(document.activeElement === page);
+    }
+  }).observe(document.body, { childList: true, subtree: true });
   asked.length = 0;
 })()`;
 
@@ -141,10 +150,13 @@ test('a long picture shows its top and opens to scroll; an older computer’s is
       await key('End', 35);
       await run(`until(() => { const e = document.querySelector('.long-page'); return e.scrollTop + e.clientHeight >= e.scrollHeight - 2; }, 'its end')`);
       await shoot(`opened-end-${width}-${scheme}`, width);
-      // Chrome drops a key pressed as the last one's scroll is ending, whatever the page.
-      await new Promise((r) => setTimeout(r, 300));
-      await key('Home', 36);
-      await run(`until(() => document.querySelector('.long-page').scrollTop === 0, 'its top')`);
+      // Chrome drops a key pressed as the last one's scroll is ending, whatever the page: pressed
+      // again until it's there. Only here: a first key that's missed is the viewer's fault.
+      for (let i = 0; i < 40 && (await scrolled()) !== 0; i++) {
+        await key('Home', 36);
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      assert.equal(await scrolled(), 0, `${at}: Home goes back to its top`);
 
       if (width < 700) {
         // A finger up scrolls, then a pull down goes back through it rather than closing.
@@ -191,6 +203,8 @@ test('a long picture shows its top and opens to scroll; an older computer’s is
       await run(`until(() => document.querySelector('.long-page').scrollTop > 400, 'the note’s end')`);
       await key('Escape', 27);
       await run(`until(() => !document.querySelector('.note-viewer'), 'the note’s closed')`);
+      assert.deepEqual(await run(`[...new Set(ready)]`), [true], `${at}: each had the keyboard as it showed`);
+      assert.ok(await run(`ready.length >= 2`), `${at}: the thread's and the note's were both seen`);
     }
 
     // One attached and not sent yet opens to scroll too.

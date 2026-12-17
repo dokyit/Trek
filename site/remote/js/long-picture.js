@@ -6,7 +6,7 @@
 // Only from a computer that sends the part asked for (`long_pictures`, Trek 0.4.82): an older one
 // is asked as before, and what it sends is drawn as before.
 
-import { useEffect, useRef } from '../vendor/hooks.mjs';
+import { useLayoutEffect, useRef } from '../vendor/hooks.mjs';
 import { html, Icon, addIcons } from './ui.js';
 import * as app from './model.js';
 
@@ -62,7 +62,9 @@ export function seeAllNode() {
 export function LongPage({ url, label, width, zoom = 1, box, style }) {
   const mine = useRef(null);
   const scroller = box || mine;
-  useEffect(() => {
+  // Before it's painted: a key pressed as soon as the picture shows is the picture's, not the page's
+  // behind it.
+  useLayoutEffect(() => {
     const before = document.activeElement;
     scroller.current?.focus({ preventScroll: true });
     return () => before?.isConnected && before.focus?.({ preventScroll: true });

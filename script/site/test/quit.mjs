@@ -14,6 +14,10 @@ export async function quit(child, profile) {
     await gone;
     clearTimeout(timer);
   }
+  // Google's updater, which Chrome starts after some twenty seconds, outlives it by minutes with
+  // Chrome's own output open: let go of it, or the test's process waits for the updater.
+  child.stdout?.destroy();
+  child.stderr?.destroy();
   // Its helper processes can outlive it by a moment: tried again for about five seconds.
   await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch((e) => {
     console.warn(`${profile} is left for the system to clear: ${e.message}`);
