@@ -6,7 +6,7 @@ Runs coding agents in a shared conversation UI. A draft chooses project, agent, 
 
 ## Reach it as a user
 
-Click **New thread** or press ⌘N, choose a project and agent options, type in the bottom composer, then press Return. Open the composer’s option controls for model, effort, plan, worktree, or access level. Use the **+** menu for files, photos, and snapshots.
+Click **New thread** or press ⌘N, choose a project and agent options, type in the bottom composer, then press Return. Open the composer’s option controls for model, effort, plan, worktree, or access level. Use the **+** menu for files, photos, and snapshots. A new line (Shift+Return, or Return where ⌘Return sends) on a `-`, `1.`, checklist or `>` line starts the next item, as in Notes; on an empty item it ends the list.
 
 The + menu's first group: on the Mac, **Photos & videos…** and **Files…**; on Windows, **Add photos & files** (its open panel reaches photos). Files… (and Windows' item) is the open panel.
 

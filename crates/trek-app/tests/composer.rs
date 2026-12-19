@@ -2248,6 +2248,29 @@ fn a_new_threads_chips_have_a_ground_of_their_own_over_art() {
     });
 }
 
+/// A new line carries a list on, as in Notes: the same bullet, the next number; on an empty item
+/// it ends the list. On any other line it's a plain new line.
+#[test]
+fn a_new_line_carries_a_list_on() {
+    run(async |cx| {
+        let trek = open(cx);
+        trek.type_text(cx, "- milk");
+        trek.press(cx, "shift-enter");
+        assert_eq!(trek.composer_text(cx), "- milk\n- ");
+        trek.type_text(cx, "eggs");
+        trek.press(cx, "shift-enter");
+        trek.press(cx, "shift-enter");
+        assert_eq!(trek.composer_text(cx), "- milk\n- eggs\n");
+        trek.type_text(cx, "9. nine");
+        trek.press(cx, "shift-enter");
+        assert_eq!(trek.composer_text(cx), "- milk\n- eggs\n9. nine\n10. ");
+        trek.press(cx, "shift-enter");
+        trek.type_text(cx, "plain");
+        trek.press(cx, "shift-enter");
+        assert_eq!(trek.composer_text(cx), "- milk\n- eggs\n9. nine\nplain\n");
+    });
+}
+
 // ---------- The predicted next message ----------
 
 /// Trek's window comes to the front: a model is asked only while someone is at the prompt.

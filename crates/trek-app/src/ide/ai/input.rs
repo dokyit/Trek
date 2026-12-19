@@ -687,6 +687,11 @@ impl AiInput {
             // ⌘⇧↩ steers when ⌘↩ is what sends.
             cx.stop_propagation();
             self.submit(FollowUp::Steer, window, cx);
+        } else if (self.cmd_enter || action.shift)
+            && crate::composer::continue_list(&self.input, window, cx)
+        {
+            // A new line, which the textarea would make: it carries a list on instead.
+            cx.stop_propagation();
         }
     }
 

@@ -3216,6 +3216,9 @@ impl Composer {
             cx.stop_propagation();
             let input = self.input.clone();
             self.submit(input, window, cx);
+        } else if (self.cmd_enter || action.shift) && continue_list(&self.input, window, cx) {
+            // A new line, which the textarea would make: it carries a list on instead.
+            cx.stop_propagation();
         }
     }
 
@@ -4743,6 +4746,55 @@ pub fn with_files(text: &str, files: &[PathBuf]) -> String {
     v.push_str(&refs.join(" "));
     v.push(' ');
     v
+}
+
+/// A new line typed on a `-`, `1.`, checklist or `>` line carries it on, as in Notes
+/// (`notes::newline`); typed on an empty item, it ends the list instead. Whether it did: on any
+/// other line the textarea makes the new line itself. Only the span that changes is replaced, so
+/// the tokens around it and the textarea's undo stay as they are.
+pub(crate) fn continue_list(
+    input: &Entity<TextareaState>,
+    window: &mut Window,
+    cx: &mut App,
+) -> bool {
+    input.update(cx, |s, cx| {
+        let text = s.value().to_string();
+        let sel = s.selected_range();
+        let edit = trek_core::notes::newline(&text, sel.clone());
+        if edit.text == format!("{}\n{}", &text[..sel.start], &text[sel.end..]) {
+            return false;
+        }
+        let (old, new) = changed_span(&text, &edit.text);
+        s.set_selected_range(old, cx);
+        s.replace(edit.text[new].to_string(), window, cx);
+        s.set_selected_range(edit.selection, cx);
+        true
+    })
+}
+
+/// Where `a` and `b` differ, as a range of each: what's between their common start and end.
+fn changed_span(a: &str, b: &str) -> (std::ops::Range<usize>, std::ops::Range<usize>) {
+    let start = a
+        .char_indices()
+        .zip(b.chars())
+        .find(|((_, x), y)| x != y)
+        .map(|((i, _), _)| i)
+        .unwrap_or(a.len().min(b.len()));
+    let room = a.len().min(b.len()) - start;
+    let end = a[start..]
+        .chars()
+        .rev()
+        .zip(b[start..].chars().rev())
+        .take_while(|(x, y)| x == y)
+        .map(|(x, _)| x.len_utf8())
+        .scan(0, |sum, n| {
+            *sum += n;
+            Some(*sum)
+        })
+        .take_while(|sum| *sum <= room)
+        .last()
+        .unwrap_or(0);
+    (start..a.len() - end, start..b.len() - end)
 }
 
 impl Attaching for Composer {
