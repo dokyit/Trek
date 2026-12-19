@@ -82,14 +82,14 @@ test('every picture in a page has width and height attributes in its own proport
     for (const m of html.matchAll(/<picture\b[^>]*>([\s\S]*?)<\/picture>|<img\b[^>]*>/g)) {
       const img = /<img\b[^>]*>/.exec(m[0])?.[0];
       assert.ok(img, `${page}: a <picture> without an <img>`);
-      const src = attr(img, 'src');
-      const w = Number(attr(img, 'width')), h = Number(attr(img, 'height'));
-      assert.ok(w > 0 && h > 0, `${page}: <img src="${src}"> needs width and height attributes, to hold its place while it loads`);
-      const files = [src, ...[...m[0].matchAll(/<source\b[^>]*>/g)].map((s) => attr(s[0], 'srcset'))];
-      for (const address of files) {
+      // A narrow viewport may select a different crop with its own aspect ratio.
+      for (const [tag] of m[0].matchAll(/<(?:img|source)\b[^>]*>/g)) {
+        const address = attr(tag, tag.startsWith('<img') ? 'src' : 'srcset');
+        const w = Number(attr(tag, 'width')), h = Number(attr(tag, 'height'));
+        assert.ok(w > 0 && h > 0, `${page}: ${address} needs width and height attributes to hold its place while it loads`);
         const own = naturalSize(fileOf(address));
         assert.ok(off(h / w, own.h / own.w) <= TOLERANCE,
-          `${page}: ${address} is ${own.w} by ${own.h}, but its <img> says ${w} by ${h}: ${(off(h / w, own.h / own.w) * 100).toFixed(1)}% out of proportion`);
+          `${page}: ${address} is ${own.w} by ${own.h}, but its tag says ${w} by ${h}: ${(off(h / w, own.h / own.w) * 100).toFixed(1)}% out of proportion`);
         seen++;
       }
     }

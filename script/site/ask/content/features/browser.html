@@ -22,7 +22,7 @@
 <li>Acting: <code>browser_click</code>, <code>browser_type</code>, <code>browser_press</code>, <code>browser_select</code>, <code>browser_hover</code>, <code>browser_scroll</code>, <code>browser_eval</code>.</li>
 </ul>
 <p>With Show the browser live on, which is the default, the Browser opens beside the chat as soon as the agent in the thread you’re watching starts to use it.</p>
-<p>Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and other ACP agents, and API and local models get these tools. Turn them off in Settings › Tools &amp; MCP › Browser › Browser tools. A change applies to new sessions.</p>
+<p>Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and other ACP agents, and API and local models get these tools. Turn them off in Settings › Tools › Browser › Browser tools. A change applies to new sessions.</p>
 
 <h2 id="what-asks-you-first">What asks you first</h2>
 <p>Opening and reading pages never asks. These do, on the thread’s usual approval card, depending on its <a href="/features/inbox/#how-much-each-agent-asks">hand-holding level</a>:</p>
@@ -52,5 +52,5 @@
 <p>Picking elements, screenshots, developer tools, tabs and the agent tools work on all three.</p>
 
 <h2 id="when-another-tool-fits">When another browser tool fits better</h2>
-<p>Trek’s Browser is one page that you and the agent share, in the system’s web view. For tests across several browser engines, a headless run, or Chrome’s own performance tools, Playwright MCP or Chrome DevTools MCP fits better. Add either in Settings › Tools &amp; MCP, under Your MCP servers, and Trek passes it to every new session. <a href="/guides/agent-checks-its-change-in-a-browser/">The browser guide</a> sets them side by side.</p>
+<p>Trek’s Browser is one page that you and the agent share, in the system’s web view. For tests across several browser engines, a headless run, or Chrome’s own performance tools, Playwright MCP or Chrome DevTools MCP fits better. Add either in Settings › Connections, and Trek passes it to every new session. <a href="/guides/agent-checks-its-change-in-a-browser/">The browser guide</a> sets them side by side.</p>
 <p>If Claude Code is your one agent, the Claude desktop app’s <a href="https://code.claude.com/docs/en/desktop">Browser pane</a> starts your dev server and lets Claude check its own change there, with screenshots, clicks and form filling. <a href="https://orca.dev/docs/browser/overview">Orca gives every worktree its own browser</a>, a Chromium window with devtools, which agents drive through the Orca CLI.</p>

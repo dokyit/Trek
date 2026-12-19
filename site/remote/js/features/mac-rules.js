@@ -1,7 +1,7 @@
 // The computer's permission rules (feature `rules`), as its Settings › Permissions page has them:
 // the list in order, a tester that says which rule decides a call at each level, and adding and
 // removing a rule. Reading and trying them is always open; writing one is the computer's to allow
-// (its Settings › Phone, `phone_rules`), since a rule lasts until it's removed. Until it does, the
+// (its Settings › Phone & Machines, `phone_rules`), since a rule lasts until it's removed. Until it does, the
 // list is read-only and says where to turn it on. Also an approval card's "Always allow…".
 
 import { useEffect, useState } from '../../vendor/hooks.mjs';
@@ -121,7 +121,7 @@ export function RulesScreen() {
             </div>
           </div>
           <${Foot}>${verdict === 'allow' ? 'An allow lasts until it’s removed.' : 'It applies from the next request, in sessions already running.'}<//>`
-      : html`<div class="banner mac-locked"><${Icon} name="mac-lock" size="s" /><span class="grow">Adding and removing rules from this phone is off on your computer. Turn it on there in Trek’s Settings › Phone, or change them on the computer.</span></div>`)}
+      : html`<div class="banner mac-locked"><${Icon} name="mac-lock" size="s" /><span class="grow">Adding and removing rules from this phone is off on your computer. Turn it on there in Trek’s Settings › Phone & Machines, or change them on the computer.</span></div>`)}
 
     <h2 class="group-title">Try a call</h2>
     <div class="group">

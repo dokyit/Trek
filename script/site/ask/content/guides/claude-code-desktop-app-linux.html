@@ -1,9 +1,35 @@
-{"slug": "claude-code-desktop-app-linux", "order": 7, "date": "2026-12-04", "title": "A desktop app for Claude Code on Linux · Trek", "h1": "A desktop app for Claude Code on Linux", "link": "A desktop app for Claude Code on Linux", "description": "Claude Code on Linux in a desktop window. Install the CLI on Ubuntu, Debian, Fedora or Alpine, then Anthropic’s Claude app (beta) and Trek (preview).", "lede": "Yes. Anthropic’s Claude desktop app runs on Ubuntu and Debian, in beta, and Trek runs where glibc is 2.35 or later, such as Ubuntu 22.04, Debian 12 and Fedora 36, as a preview. Other apps that run Claude Code beside other agents work on Linux too, such as Orca, T3 Code, Pane and Vibe Kanban, and <a href=\"/guides/best-apps-to-run-coding-agents/\">the ranking of those apps</a> compares them. Claude Code’s CLI supports Ubuntu 20.04, Debian 10 and Alpine 3.19 or later, with dnf packages for Fedora and RHEL. Here is how to install Claude Code and the two apps, and what each app doesn’t do on Linux yet.", "question": "Is there a desktop app for Claude Code on Linux?", "keywords": ["Claude Code Linux", "Claude Code desktop app Linux", "Claude Code GUI Linux", "Claude Code Fedora", "Codex Linux"], "faq": [["Does Anthropic’s Claude desktop app update itself on Linux?", "No. Anthropic says it doesn’t update itself on Linux. New versions come with your system’s package updates, through <code>apt</code> or your graphical software updater."], ["Can I dictate prompts on Linux?", "Not in Anthropic’s desktop app, where dictation isn’t in the Linux beta yet. Anthropic points to voice dictation in the Claude Code CLI instead."], ["Is Trek finished on Linux?", "No. Trek on Linux is a preview, and one part depends on your desktop. Trek keeps API keys in your desktop’s keyring, GNOME Keyring or KWallet, through the Secret Service. In a session with no keyring running, such as a bare window manager, it can’t save keys and says so rather than write them to a file. Keys exported in the shell Trek starts from still work."]], "sources": [["Set up Claude Code", "https://code.claude.com/docs/en/setup"], ["Claude desktop on Linux", "https://code.claude.com/docs/en/desktop-linux"], ["Codex CLI", "https://learn.chatgpt.com/docs/codex/cli"], ["Codex sandboxing", "https://learn.chatgpt.com/docs/sandboxing"], ["Claude Code’s Linux package repositories", "https://code.claude.com/docs/en/setup#install-with-linux-package-managers"], ["ChatGPT desktop app for Linux", "https://learn.chatgpt.com/docs/linux/linux-app"], ["Download Orca", "https://orca.dev/download"], ["Download T3 Code", "https://t3.codes/download"], ["Pane", "https://runpane.com/"], ["Vibe Kanban release 0.1.47", "https://github.com/BloopAI/vibe-kanban/releases/tag/v0.1.47.1795936102"], ["Getting started, Vibe Kanban docs", "https://vibekanban.com/docs/getting-started"], ["KDE Plasma 6 announcement", "https://kde.org/announcements/megarelease/6/"], ["GNOME 49 release notes for developers", "https://release.gnome.org/49/developers/"], ["Where Trek keeps keys (crates/trek-core/src/keychain.rs)", "https://github.com/dokyit/Trek/blob/main/crates/trek-core/src/keychain.rs"]], "related": ["/guides/best-apps-to-run-coding-agents/", "/guides/claude-code-desktop-app-windows/", "/guides/claude-code-and-codex-side-by-side/", "/compare/claude-code/", "/features/worktrees/"], "modified": "2026-12-04"}
-<h2 id="install-claude-code">Install Claude Code</h2>
-<p>Claude Code supports Ubuntu 20.04 or later, Debian 10 or later and Alpine Linux 3.19 or later, on x64 or ARM64, with 4 GB of memory or more. The install script works on all of them.</p>
+{"slug": "claude-code-desktop-app-linux", "order": 8, "date": "2026-12-04", "title": "Claude Code and Claude Desktop on Linux (Ubuntu, Fedora, Arch)", "h1": "Claude Code and Claude Desktop on Linux", "link": "Claude Code and Claude Desktop on Linux", "description": "Claude Code runs on Linux, and the Claude desktop app is an official beta for Ubuntu and Debian. Commands for Ubuntu, Debian, Fedora, RHEL and Arch.", "lede": "Yes, Claude runs on Linux. Claude Code installs with one command on Ubuntu, Debian, Fedora, Arch and others. Anthropic’s Claude desktop app is an official beta for Ubuntu 22.04 or later and Debian 12 or later. Claude Cowork is part of that app. There is no official desktop package for Fedora, RHEL or Arch, where Anthropic says to use Claude Code in the terminal.", "question": "Is there Claude Code or a Claude desktop app for Linux?", "keywords": ["Claude Code Linux", "Claude desktop Linux", "Claude desktop Ubuntu", "Claude desktop Fedora", "Claude desktop Debian", "Claude Code Arch Linux", "Claude Cowork Linux"], "faq": [["Is there an official Claude RPM for Fedora or RHEL?", "For Claude Code, yes. Anthropic has a dnf repository for it. For the Claude desktop app, no. Anthropic publishes that as a .deb for Ubuntu and Debian only."], ["Does Claude Cowork work on Linux?", "Yes, in the Claude desktop app’s beta on Ubuntu and Debian. Your computer also needs hardware virtualization turned on, because Cowork runs its tasks in a virtual machine."], ["Is Claude free on Linux?", "The desktop app’s Chat works on every plan, the free one included. Claude Code and Cowork need a paid plan. Claude Code in the terminal also works with a Console account."], ["Does the Claude desktop app update itself on Linux?", "No. New versions arrive with your system’s updates, through apt or your software updater."]], "sources": [["Set up Claude Code", "https://code.claude.com/docs/en/setup"], ["Claude Desktop on Linux", "https://code.claude.com/docs/en/desktop-linux"], ["Fix a Claude Code install", "https://code.claude.com/docs/en/troubleshoot-install"], ["Download Claude", "https://claude.com/download"], ["Claude Desktop on Fedora, Fedora Magazine", "https://fedoramagazine.org/installing-the-official-claude-desktop-linux-beta-on-fedora-linux/"], ["claude-code, Arch User Repository", "https://aur.archlinux.org/packages/claude-code"], ["claude-desktop, Arch User Repository", "https://aur.archlinux.org/packages/claude-desktop"], ["Codex CLI", "https://learn.chatgpt.com/docs/codex/cli"], ["ChatGPT desktop app for Linux", "https://learn.chatgpt.com/docs/linux/linux-app"], ["Download Orca", "https://orca.dev/download"], ["Pane README", "https://github.com/greenfield-inc/Pane"], ["Download Paseo", "https://paseo.sh/download"], ["Install T3 Code", "https://t3.codes/docs/install"], ["Trek README", "https://github.com/dokyit/Trek"]], "related": ["/guides/claude-code-desktop-app-windows/", "/guides/best-apps-to-run-coding-agents/", "/guides/t3-code-alternatives/", "/guides/claude-code-and-codex-side-by-side/", "/compare/claude-code/"], "modified": "2026-12-14"}
+<h2 id="what-exists">What exists today</h2>
+<div class="table"><table><thead><tr><th scope="col">System</th><th scope="col">Claude Code in the terminal</th><th scope="col">Claude desktop app</th></tr></thead><tbody>
+<tr><th scope="row">Ubuntu 22.04 or later, Debian 12 or later</th><td>Script or apt</td><td>Official beta, through apt</td></tr>
+<tr><th scope="row">Ubuntu 20.04, Debian 10 and 11</th><td>Script or apt</td><td>None</td></tr>
+<tr><th scope="row">Fedora, RHEL</th><td>Script or dnf</td><td>None from Anthropic</td></tr>
+<tr><th scope="row">Arch</th><td>Script</td><td>None from Anthropic</td></tr>
+<tr><th scope="row">Alpine 3.19 or later</th><td>Script or apk</td><td>None</td></tr>
+</tbody></table></div>
+<p>Checked against <a href="https://code.claude.com/docs/en/setup">Anthropic’s setup page</a> and <a href="https://code.claude.com/docs/en/desktop-linux">its Linux desktop page</a> on 14 December 2026. Both need an x64 or ARM64 computer.</p>
+
+<h2 id="install-claude-code">Install Claude Code on any distribution</h2>
+<p>Anthropic recommends its own script. This copy of Claude Code keeps itself up to date. On Alpine, run <code>apk add bash curl</code> first.</p>
 <pre><code>curl -fsSL https://claude.ai/install.sh | bash</code></pre>
-<p>On Alpine and other musl systems, install <code>bash</code> and <code>curl</code> first with <code>apk add bash curl</code>.</p>
-<p>Anthropic also publishes signed apt, dnf and apk repositories for Debian, Fedora, RHEL and Alpine. On Debian or Ubuntu:</p>
+<p>Open a new terminal, check the version, then run <code>claude</code> in your project folder and sign in.</p>
+<pre><code>claude --version
+claude</code></pre>
+<p>If the shell can’t find <code>claude</code>, add its folder to your <code>PATH</code>. In Bash on Linux:</p>
+<pre><code>echo 'export PATH="$HOME/.local/bin:$PATH"' &gt;&gt; ~/.bashrc
+source ~/.bashrc</code></pre>
+
+<h2 id="ubuntu-and-debian">Ubuntu and Debian</h2>
+<h3 id="ubuntu-claude-desktop">The Claude desktop app</h3>
+<p>The app has Chat, Cowork and Claude Code in one window. Add Anthropic’s key and repository, then install it.</p>
+<pre><code>sudo apt install curl gnupg
+sudo curl -fsSLo /usr/share/keyrings/claude-desktop-archive-keyring.asc https://downloads.claude.ai/claude-desktop/key.asc
+echo "deb [arch=amd64,arm64 signed-by=/usr/share/keyrings/claude-desktop-archive-keyring.asc] https://downloads.claude.ai/claude-desktop/apt/stable stable main" | sudo tee /etc/apt/sources.list.d/claude-desktop.list
+sudo apt update &amp;&amp; sudo apt install claude-desktop</code></pre>
+<p>Open Claude from your app launcher, or run <code>claude-desktop</code>. Before you trust the key, you can compare its fingerprint with the one on <a href="https://code.claude.com/docs/en/desktop-linux">Anthropic’s page</a>.</p>
+<p>Computer use and dictation aren’t in the Linux beta.</p>
+<h3 id="ubuntu-claude-code">Claude Code from apt</h3>
+<p>Use this instead of the script if you want Claude Code to update with the rest of your system. Anthropic’s apt and dnf commands use its stable channel, which is usually about a week behind. If <code>curl</code> is missing, run <code>sudo apt install curl</code> first.</p>
 <pre><code>sudo install -d -m 0755 /etc/apt/keyrings
 sudo curl -fsSL https://downloads.claude.ai/keys/claude-code.asc \
   -o /etc/apt/keyrings/claude-code.asc
@@ -11,7 +37,9 @@ echo "deb [signed-by=/etc/apt/keyrings/claude-code.asc] https://downloads.claude
   | sudo tee /etc/apt/sources.list.d/claude-code.list
 sudo apt update
 sudo apt install claude-code</code></pre>
-<p>On Fedora or RHEL, add the dnf repository instead:</p>
+
+<h2 id="fedora-and-rhel">Fedora and RHEL</h2>
+<p>Claude Code has an official dnf repository.</p>
 <pre><code>sudo tee /etc/yum.repos.d/claude-code.repo &lt;&lt;'EOF'
 [claude-code]
 name=Claude Code
@@ -21,33 +49,44 @@ gpgcheck=1
 gpgkey=https://downloads.claude.ai/keys/claude-code.asc
 EOF
 sudo dnf install claude-code</code></pre>
-<p>A package manager install doesn’t update itself through Claude Code. It updates with your system’s packages.</p>
+<p>The first time, dnf asks you to confirm Anthropic’s key. Compare its fingerprint with the one on <a href="https://code.claude.com/docs/en/setup">Anthropic’s setup page</a> before you accept.</p>
+<p>Update it later with <code>sudo dnf upgrade claude-code</code>.</p>
+<p>The Claude desktop app has no official RPM. Fedora Magazine describes <a href="https://fedoramagazine.org/installing-the-official-claude-desktop-linux-beta-on-fedora-linux/">a community script that installs Anthropic’s .deb on Fedora</a>. The article is by the script’s author, who tested it on Fedora 44. Anthropic doesn’t make or support it, so problems go to the script’s author. The other way to get a window is <a href="#a-window-on-fedora-or-arch">an app that runs Claude Code for you</a>.</p>
 
-<h2 id="the-claude-desktop-app">Anthropic’s Claude desktop app, in beta</h2>
-<p>Anthropic’s Claude desktop app runs on Linux in beta, with Chat, Cowork and Claude Code. Cowork is its part for longer agentic work, and on Linux it runs those tasks in a virtual machine that needs hardware virtualization (KVM). The app needs Ubuntu 22.04 or later or Debian 12 or later, on x86_64 or arm64. Add Anthropic’s signing key and repository, then install it with apt:</p>
-<pre><code>sudo apt install curl gnupg
-sudo curl -fsSLo /usr/share/keyrings/claude-desktop-archive-keyring.asc \
-  https://downloads.claude.ai/claude-desktop/key.asc
-echo "deb [arch=amd64,arm64 signed-by=/usr/share/keyrings/claude-desktop-archive-keyring.asc] https://downloads.claude.ai/claude-desktop/apt/stable stable main" \
-  | sudo tee /etc/apt/sources.list.d/claude-desktop.list
-sudo apt update &amp;&amp; sudo apt install claude-desktop</code></pre>
-<p>Anthropic’s Linux page also shows how to check the key’s fingerprint before you trust it.</p>
-<p>On Fedora, Arch and other distributions that aren’t Debian-based, Anthropic says to use the CLI instead. Computer use isn’t available on Linux.</p>
+<h2 id="arch">Arch</h2>
+<p>Use Anthropic’s script. Arch isn’t on its list of supported systems, but its Linux page sends Arch users to Claude Code in the terminal.</p>
+<pre><code>curl -fsSL https://claude.ai/install.sh | bash</code></pre>
+<p>Anthropic has no pacman repository. The Arch User Repository has <a href="https://aur.archlinux.org/packages/claude-code">claude-code</a>, and <a href="https://aur.archlinux.org/packages/claude-desktop">claude-desktop</a>, which repackages Anthropic’s .deb. Community members maintain both, so read the build files before you install one.</p>
 
-<h2 id="codex-too">If you also use Codex</h2>
-<p>The Codex CLI has its own install script. Codex uses bubblewrap for its sandbox, and without it falls back to a bundled helper that needs unprivileged user namespaces. Install it with <code>sudo apt install bubblewrap</code> on Debian or Ubuntu, or <code>sudo dnf install bubblewrap</code> on Fedora.</p>
-<pre><code>curl -fsSL https://chatgpt.com/codex/install.sh | sh</code></pre>
-<p>On Ubuntu 24.04, Codex may still warn that it can’t create a user namespace. OpenAI’s sandboxing page gives the fix, which loads AppArmor’s <code>bwrap-userns-restrict</code> profile.</p>
-<p>OpenAI’s ChatGPT desktop app, where Codex now lives, is in preview on Linux, on Ubuntu 24.04 and 26.04, Debian 13, Fedora 43 and 44, and Arch.</p>
+<h2 id="cowork">Claude Cowork on Linux</h2>
+<p>Cowork is the part of the desktop app for longer tasks. It works in the Ubuntu and Debian beta, inside a virtual machine on your computer. Turn on hardware virtualization in your firmware settings, then add yourself to the <code>kvm</code> group.</p>
+<pre><code>sudo usermod -aG kvm $USER</code></pre>
+<p>Log out and back in, and start Claude again. The other packages it needs come with <code>claude-desktop</code> unless you turned off apt’s recommended packages. If something is missing, Cowork names it.</p>
+
+<h2 id="a-window-on-fedora-or-arch">Claude Code in a window on Fedora or Arch</h2>
+<p>Several desktop apps run the official Claude Code for you, in their own window. These have Linux builds that aren’t tied to Debian.</p>
+<ul>
+<li><a href="https://paseo.sh/download">Paseo</a> has an RPM and an AppImage.</li>
+<li><a href="https://orca.dev/download">Orca</a> and <a href="https://github.com/greenfield-inc/Pane">Pane</a> have an AppImage.</li>
+<li><a href="https://t3.codes/docs/install">T3 Code</a> has an AppImage, and its docs give <code>yay -S t3code-bin</code> for Arch.</li>
+<li>Trek, which we make, has an AppImage. Its Linux build is a preview.</li>
+</ul>
+<p><a href="/guides/best-apps-to-run-coding-agents/">Our ranking</a> compares most of them, and <a href="/guides/t3-code-alternatives/">T3 Code alternatives</a> says which app suits which need.</p>
 
 <h2 id="with-trek">With Trek</h2>
-<p>Trek runs on Linux as a preview, on x86_64 and arm64, with glibc 2.35 or later: Ubuntu 22.04, Debian 12, Fedora 36 or newer. It comes as an AppImage, a .deb or a .tar.gz. The install script picks the AppImage:</p>
+<p>Trek runs Claude Code beside Codex, OpenCode and other agents, with one inbox for whatever waits on you. On Linux it is a preview. It needs glibc 2.35 or later, which Ubuntu 22.04, Debian 12 and Fedora 36 have, on x86_64 or Arm.</p>
 <pre><code>curl -fsSL https://trekdesktop.com/install.sh | sh</code></pre>
-<p>It puts Trek in <code>~/.local/bin/trek</code> and adds it to your app menu. To install the .deb through apt instead:</p>
+<p>That installs the AppImage, which updates itself. It needs GTK 3 and WebKitGTK 4.1 from your package manager, and names them if they’re missing. On Ubuntu or Debian, this installs the .deb instead:</p>
 <pre><code>curl -fsSL https://trekdesktop.com/install.sh | sh -s -- --deb</code></pre>
-<p>The AppImage updates itself. A .deb or tarball install tells you when a new version is out, for you to download. If GTK or WebKitGTK is missing, the AppImage names the library and the command that installs it.</p>
-<p>On Linux, Trek runs Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and other ACP agents, and API and local models in threads side by side, with the Inbox for approvals, git worktrees, each turn’s changes, line comments, the terminal and desktop notifications. <a href="https://kde.org/announcements/megarelease/6/">KDE Plasma 6</a> starts a Wayland session by default, and <a href="https://release.gnome.org/49/developers/">GNOME 49</a> turns its X11 session off by default. On a Wayland desktop Trek runs through Xwayland, where the Browser works. Computer use needs an X11 session, and there it works in front.</p>
-<p>Not on Linux yet: dictation, and browser extensions and ad blocking. Mac only: the iOS Simulator and computer use in the background.</p>
+<p>With the .deb, Trek tells you when there is a new version to download.</p>
+<p>Some parts are missing or limited on Linux.</p>
+<ul>
+<li>Dictation, browser extensions and the ad blocker aren’t there. The iOS Simulator needs a Mac.</li>
+<li>Computer use works only in an X11 session, and in front of your other windows.</li>
+<li>Trek saves API keys in GNOME Keyring or KWallet. Without a keyring running it can’t save them, and it says so.</li>
+</ul>
 
-<h2 id="which-fits">Which fits</h2>
-<p>Anthropic’s app suits you on Ubuntu or Debian if Claude is your one agent and you want Cowork. Trek suits you if you run Claude Code beside Codex or other agents, or your distribution isn’t Debian-based. Other apps run on Linux too, such as <a href="https://orca.dev/download">Orca</a>, <a href="https://t3.codes/download">T3 Code</a>, <a href="https://runpane.com/">Pane</a> and <a href="https://github.com/BloopAI/vibe-kanban/releases/tag/v0.1.47.1795936102">Vibe Kanban</a>, and <a href="/guides/best-apps-to-run-coding-agents/">the ranking</a> compares them. The CLIs on their own work everywhere listed above.</p>
+<h2 id="codex-too">If you also use Codex</h2>
+<p><a href="https://learn.chatgpt.com/docs/codex/cli">Codex’s CLI</a> has its own script.</p>
+<pre><code>curl -fsSL https://chatgpt.com/codex/install.sh | sh</code></pre>
+<p>OpenAI’s <a href="https://learn.chatgpt.com/docs/linux/linux-app">ChatGPT desktop app</a>, which has Codex in it, is in preview for Ubuntu 24.04 and 26.04, Debian 13, Fedora 43 and 44, and Arch.</p>

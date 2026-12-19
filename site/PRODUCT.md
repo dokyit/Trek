@@ -63,7 +63,7 @@ the iPhone app.
 
 ## Brand Commitments
 
-- The name Trek, and the line "Every agent. One trail." It closes the home page.
+- The name Trek, in full Trek ADE (agentic development environment: two words, ADE in capitals), and the line "Every agent. One trail." It closes the home page.
 - The home page is "Ask": the page is a Trek thread. The visitor's question is the prompt, the
   headline is the answer, and the download card is the one Inbox item waiting on the visitor. The
   sidebar lists the questions the page answers, each answered with a real capture. Ember marks only

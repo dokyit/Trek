@@ -8,3 +8,8 @@
 .get-iphone .note {
   font-size: 13px;
 }
+
+/* No paragraph ends on one short word. Where a browser can't do this, the page's own ties hold. */
+.get-iphone :is(p, li > span) {
+  text-wrap: pretty;
+}

@@ -3050,6 +3050,9 @@ fn run(ws: &Entity<Workspace>, verb: &str, arg: &str, cx: &mut App) -> anyhow::R
         google_agents_demo(ws, arg == "registry-only", cx);
         return Ok(());
     }
+    if verb == "models-demo" && arg == "site" {
+        return site_demo(ws, cx);
+    }
     if verb == "models-demo" {
         models_demo(ws, cx);
         return Ok(());
@@ -6438,6 +6441,65 @@ fn models_demo(ws: &Entity<Workspace>, cx: &mut App) {
         ws.direct_models.insert("openrouter".into(), openrouter);
         cx.notify();
     });
+}
+
+/// Give already scripted site fixtures their on-screen identities. No provider is
+/// launched. Only the mock-only shots profile and explicitly tagged threads qualify.
+fn site_demo(ws: &Entity<Workspace>, cx: &mut App) -> anyhow::Result<()> {
+    use trek_core::AgentId;
+    use trek_core::store::Item;
+    use trek_core::transcript::Transcript;
+
+    anyhow::ensure!(
+        trek_core::paths::isolated() && !trek_core::paths::real_agents(),
+        "site captures require a mock-only profile"
+    );
+    let store = ws.read(cx).store.clone();
+    let mut fixtures = store.threads()?;
+    fixtures.retain(|t| t.agent == AgentId::Direct("mock".into()) && t.title.starts_with("site:"));
+    for t in &mut fixtures {
+        let Some((agent, title)) = t.title[5..].split_once(':') else {
+            continue;
+        };
+        let (id, model) = match agent {
+            "codex" => (AgentId::Codex, "gpt-5.6-luna"),
+            "claude" => (AgentId::ClaudeCode, "claude-sonnet-5-5"),
+            _ => continue,
+        };
+        t.title = title.to_owned();
+        t.agent = id;
+        t.model = Some(model.to_owned());
+        t.native_id = None;
+        let mut items = Transcript::stored(store.items_with_ids(&t.id)?);
+        if let Some(Item::User { text, .. }) = items.get_mut(0)
+            && let Some((prompt, _)) = text.split_once(" mock:")
+        {
+            *text = prompt.to_owned();
+        }
+        store.save_transcript(&t.id, &mut items)?;
+        store.save_thread(t)?;
+        ws.update(cx, |ws, _| {
+            if let Some(live) = ws.live.get_mut(&t.id) {
+                live.items = items;
+            }
+        });
+    }
+    ws.update(cx, |ws, cx| {
+        ws.agents = [AgentId::ClaudeCode, AgentId::Codex]
+            .into_iter()
+            .map(|agent| trek_core::detect::DetectedAgent {
+                name: agent.display_name(),
+                agent,
+                path: None,
+                version: None,
+                availability: trek_core::detect::Availability::Ready,
+                models: Vec::new(),
+                install_hint: None,
+            })
+            .collect();
+        ws.reload(cx);
+    });
+    Ok(())
 }
 
 /// Five weeks of made-up work for Basecamp's analytics: three agents on five models across three

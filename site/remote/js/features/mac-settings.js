@@ -137,7 +137,7 @@ export function ComputerSettingsScreen() {
             <${Granted} label="Allow for a session" sub="Answer a request for the rest of its session" on=${s.session_approvals === true} />
             ${s.phone_rules != null && html`<${Granted} label="Write permission rules" sub="Add and remove rules, and Always allow from a request" on=${s.phone_rules === true} />`}
           </div>
-          <${Foot}>Only your computer changes these, in Trek’s Settings › Phone: anything that outlasts one request is its to grant, since it can’t tell who’s holding this phone.<//>
+          <${Foot}>Only your computer changes these, in Trek’s Settings › Phone & Machines: anything that outlasts one request is its to grant, since it can’t tell who’s holding this phone.<//>
           <${FailingChecks} s=${s} change=${change} />
           ${s.notifications &&
           html`<h2 class="group-title">Notifications on your computer</h2>

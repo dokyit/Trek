@@ -10,10 +10,10 @@ platforms: "macOS, with an iOS app"
 licence: "Proprietary"
 price: "Free. Cloud workspaces on paid plans"
 date: "2026-12-03"
-checked: "2026-12-04"
-checked_version: "0.4.75"
+checked: "2026-12-16"
+checked_version: "0.4.81"
 title: "Trek vs Conductor: parallel coding agents compared (2026)"
-description: "How Trek and Conductor differ in agents, platforms, licence, price, worktrees and review. Facts from each product’s own pages, checked 4 December 2026."
+description: "How Trek and Conductor differ in agents, platforms, licence, price, worktrees and review. Facts from each product’s own pages, checked 16 December 2026."
 slug: /compare/conductor/
 ---
 
@@ -32,31 +32,33 @@ Conductor is a Mac app that runs coding agents in parallel, each task in its own
 | Platforms | macOS 13 or later, Windows 11 x64, Linux (preview). An iPhone and iPad app | [macOS only, not Windows or Linux yet](https://www.conductor.build/docs/installation). An [iOS app](https://www.conductor.build/changelog/0.90.0-conductor-for-ios) |
 | Account needed | No Trek account. Each agent uses its own login | [GitHub and at least one agent provider](https://www.conductor.build/docs/installation). A [Conductor account for cloud and Remote Control](https://www.conductor.build/docs/reference/remote-control) |
 | Where agents run | Your computer, or another one running Trek | On your Mac, or in [cloud workspaces that keep running with the app closed](https://www.conductor.build/docs/cloud/faq) |
-| Worktrees | [Local or a new worktree, per thread](/features/worktrees/). Copies in ignored `.env` and `.env.local` | [Every workspace is a git worktree on its own branch](https://www.conductor.build/docs/concepts/git-worktrees), with [setup scripts](https://www.conductor.build/docs/configure-your-project), [files to copy](https://www.conductor.build/docs/reference/files-to-copy) and [a port range per workspace](https://www.conductor.build/docs/reference/environment-variables) |
-| Review and undo | Each turn’s diff, with line comments to the agent. Undo any turn. In a git repo, its file changes are undone too | [A diff viewer with line comments, and revert by file](https://www.conductor.build/docs/guides/review-and-merge). [Checkpoints per turn](https://www.conductor.build/docs/reference/checkpoints), and its changelog describes [reverting a chat to an earlier turn](https://www.conductor.build/changelog/0.19.0-checkpoints) |
-| Pull requests | Commit and push. Open a pull request or merge from a worktree thread. A card follows its checks | [Create PR, with a description the agent drafts](https://www.conductor.build/docs/guides/review-and-merge). [A Checks tab with CI, deployments, review threads and todos before a merge](https://www.conductor.build/docs/reference/checks) |
+| Worktrees | [Local or a new worktree, per thread](/features/worktrees/). Copies in ignored `.env` and `.env.local` | [A git worktree on its own branch for each workspace](https://www.conductor.build/docs/concepts/git-worktrees), with [setup scripts](https://www.conductor.build/docs/configure-your-project), [files to copy](https://www.conductor.build/docs/reference/files-to-copy) and [a port range per workspace](https://www.conductor.build/docs/reference/environment-variables) |
+| Review and undo | Each turn’s diff, with line comments to the agent. Undo any turn. In a git repo, its file changes are undone too | [A diff viewer with line comments, and revert by file](https://www.conductor.build/docs/guides/review-and-merge). [Checkpoints show what changed in each turn](https://www.conductor.build/docs/reference/checkpoints). Since 4 December [“Reset chat” is gone, and a chat can be forked from any turn](https://www.conductor.build/changelog/0.104.0-free-muse-ember-1-1-through-conductor) |
+| Pull requests | Commit and push. Open a pull request or merge from a worktree thread. A card follows its checks | [Ship it, in a local workspace: the agent opens the pull request, fixes CI failures and conflicts, and merges it when it’s ready. Cloud workspaces have Create PR](https://www.conductor.build/docs/guides/review-and-merge). [A Checks tab with CI, deployments, review threads and todos before a merge](https://www.conductor.build/docs/reference/checks) |
 | Waiting on you | [One inbox](/features/inbox/), each row saying what it needs | [A needs-input state in the sidebar](https://www.conductor.build/docs/troubleshooting/issues) and [a macOS notification for tool permission](https://www.conductor.build/changelog/0.45.0-file-previews-codex-personalities) |
 | Terminal, browser, editor | A terminal, an editor and a [browser agents can drive](/features/browser/) | [Terminal and browser tabs in each workspace](https://www.conductor.build/changelog/0.95.0-agents-that-manage-your-local-workspaces), and a file editor |
 
 ## Where they are alike
 
-Agents run on your own computer in either app, with the logins you already have, and [neither resells model usage](https://www.conductor.build/docs/reference/harnesses). Each keeps parallel work apart with git worktrees. You can see what an agent changed, send line comments back to it, and follow a pull request’s checks before a merge in both. Each has a terminal and a browser beside the chat.
+Agents run on your own computer in either app, with the logins you already have, and [neither resells model usage](https://www.conductor.build/docs/reference/harnesses). Each keeps parallel work apart with git worktrees. You can see what an agent changed, send line comments back to it, and follow a pull request’s checks before a merge in both. Each has a terminal and a browser beside the chat, and [can show an iOS Simulator](https://www.conductor.build/changelog/0.105.0-gpt-6-3-astra) on a Mac.
 
 ## Where they differ
 
-In Conductor every task is a workspace with its own worktree, branch, terminal and diff, set up by a script you write once. A Trek thread works in the project folder unless you start it in a new worktree.
+In Conductor each task gets a workspace with its own worktree, branch, terminal and diff, set up by a script you write once. A Trek thread works in the project folder unless you start it in a new worktree.
 
 [Conductor bundles Claude Code, Codex, OpenCode and Muse Code. Antigravity installs from its settings, and Cursor runs through the Cursor API](https://www.conductor.build/docs/reference/harnesses). [It can use your own Claude Code or Codex instead](https://www.conductor.build/docs/troubleshooting/issues). Trek starts the agent CLIs you have, and also runs API keys and local models.
 
-Trek has no cloud workspaces, and its desktop app has no paid plan. Both have an iOS app. Trek’s is free with one computer, and [optional Trek Plus](/support/#trek-plus) adds more computers and phone features.
+Trek has no cloud workspaces, and its desktop app has no paid plan. Both have an iOS app. Trek’s is free with one computer, and [optional Trek Plus](/support/#trek-plus) adds more computers and phone features. [Conductor alternatives](/guides/conductor-alternatives/) sets both phone apps beside those of Pane, Paseo, T3 Code and Orca.
 
 ## What Conductor does better
 
 - [A setup script](https://www.conductor.build/docs/configure-your-project) and [its own range of 10 ports](https://www.conductor.build/docs/reference/environment-variables) for each local workspace.
 - [Cloud workspaces that keep running with the app closed, and that teammates can share, on its paid plans](https://www.conductor.build/docs/cloud/faq).
-- [An iOS app](https://www.conductor.build/changelog/0.90.0-conductor-for-ios) for cloud workspaces, and for [the local workspaces on your Mac through Remote Control](https://www.conductor.build/docs/reference/remote-control).
+- [An iOS app](https://www.conductor.build/changelog/0.90.0-conductor-for-ios) for cloud workspaces, and for [the local workspaces on your Mac through Remote Control, which it calls experimental](https://www.conductor.build/docs/reference/remote-control).
 - [A Checks tab](https://www.conductor.build/docs/reference/checks) that gathers CI, deployments, review threads and todos before a merge, and [stacked pull requests](https://www.conductor.build/changelog/0.80.0-stacks).
-- [Multi-repo workspaces, an experimental setting since 0.101.0 on 25 November 2026](https://www.conductor.build/changelog).
+- [Ship it](https://www.conductor.build/docs/guides/review-and-merge), one button that has the agent open the pull request, fix its CI failures and conflicts, and merge it.
+- [Several repositories in one local workspace, on for everyone since 0.103.0 on 3 December 2026](https://www.conductor.build/changelog/0.103.0-antigravity-in-conductor).
+- [Muse Ember 1.1 at no charge in local workspaces, without a Meta subscription or API key](https://www.conductor.build/changelog/0.104.0-free-muse-ember-1-1-through-conductor).
 
 ## What Trek does better
 
@@ -65,13 +67,13 @@ Trek has no cloud workspaces, and its desktop app has no paid plan. Both have an
 - It runs Droid, and ACP agents such as Gemini CLI, Qwen Code and Goose, as chats. Conductor runs other CLIs only in [an experimental terminal mode](https://www.conductor.build/docs/reference/big-terminal-mode).
 - Models on your own API key run in it, and so do local ones from Ollama or LM Studio. [In Conductor, each model runs inside one of its six agent harnesses](https://www.conductor.build/docs/reference/harnesses).
 - Waiting threads from every agent rise to the top of one [inbox](/features/inbox/). [Conductor marks those sessions in its sidebar](https://www.conductor.build/docs/troubleshooting/issues).
-- Any agent can use other apps on your computer through [computer use](/features/computer-use/), and an iOS Simulator sits inside the window on a Mac with Xcode. Conductor’s pages describe [a remote desktop only in its cloud workspaces](https://www.conductor.build/changelog/0.84.0-edit-files-directly-in-diffs).
+- Any agent can use other apps on your computer through [computer use](/features/computer-use/). Conductor’s pages describe [a remote desktop only in its cloud workspaces](https://www.conductor.build/changelog/0.84.0-edit-files-directly-in-diffs).
 
 ## FAQ
 
 ### Is Conductor still being developed?
 
-Yes, by its own account. [Its 4 November changelog](https://www.conductor.build/changelog/0.93.0-conductor-is-joining-meta) first planned to make Conductor Cloud read-only on 13 November and shut it on 20 November. That plan is now struck through, and [a post on 13 November](https://www.conductor.build/changelog/0.94.2-conductor-is-back) says Conductor isn’t shutting down. [Its latest release was 0.103.0, on 3 December 2026](https://www.conductor.build/changelog).
+Yes, by its own account. [Its 4 November changelog](https://www.conductor.build/changelog/0.93.0-conductor-is-joining-meta) first planned to make Conductor Cloud read-only on 13 November and shut it on 20 November. That plan is now struck through, and [a post on 13 November](https://www.conductor.build/changelog/0.94.2-conductor-is-back) says Conductor isn’t shutting down. [Its latest release was 0.105.0, on 11 December 2026](https://www.conductor.build/changelog/0.105.0-gpt-6-3-astra).
 
 ### Can I move from Conductor to Trek?
 
@@ -108,5 +110,7 @@ Yes. Settings › Import Threads brings the worktrees Conductor left on your Mac
 - Troubleshooting: https://www.conductor.build/docs/troubleshooting/issues
 - File previews and Codex personalities: https://www.conductor.build/changelog/0.45.0-file-previews-codex-personalities
 - Agents that manage your local workspaces: https://www.conductor.build/changelog/0.95.0-agents-that-manage-your-local-workspaces
-- Checkpoints changelog: https://www.conductor.build/changelog/0.19.0-checkpoints
+- 0.103.0, multi-repo projects for everyone: https://www.conductor.build/changelog/0.103.0-antigravity-in-conductor
+- 0.104.0, free Muse Ember, and Reset chat removed: https://www.conductor.build/changelog/0.104.0-free-muse-ember-1-1-through-conductor
+- 0.105.0, the latest release, with a Simulator fix: https://www.conductor.build/changelog/0.105.0-gpt-6-3-astra
 - Edit files directly in diffs, and cloud desktops: https://www.conductor.build/changelog/0.84.0-edit-files-directly-in-diffs

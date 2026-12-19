@@ -1,49 +1,72 @@
-{"slug": "claude-code-desktop-app-windows", "order": 6, "date": "2026-12-04", "title": "A desktop app for Claude Code on Windows · Trek", "h1": "A desktop app for Claude Code on Windows", "link": "A desktop app for Claude Code on Windows", "description": "Claude Code on Windows in a desktop window. Install it natively or in WSL, Git Bash or PowerShell, then the desktop apps that run it, such as Claude and Trek.", "lede": "Yes. Anthropic’s Claude app has Claude Code in its Code tab. Apps such as Orca, Pane, T3 Code and Trek run Claude Code beside other agents, and <a href=\"/guides/best-apps-to-run-coding-agents/\">the ranking of those apps</a> compares them. Claude Code itself runs natively on Windows now, with no WSL needed. Here is how to install it, what changes with Git for Windows and WSL, and what Anthropic’s app and Trek add.", "question": "Is there a desktop app for Claude Code on Windows?", "keywords": ["Claude Code Windows", "Claude Code desktop app Windows", "Claude Code GUI Windows", "Claude Code WSL", "Codex Windows"], "faq": [["Does Claude Code need WSL on Windows?", "No. Use WSL when your repository lives in the Linux file system. Anthropic notes that working on those files from Windows goes through a network file system, which is slow and breaks file watching."], ["Do I need Git for Windows?", "Not to install Claude Code, and WSL setups don’t need it. On native Windows, Claude Code’s Monitor tool needs Git Bash, as its Bash tool does. With Git for Windows installed, the PowerShell tool is there beside Bash, on by default for claude.ai and Console accounts."], ["Does Trek run on Windows on Arm?", "Trek ships an x64 build only. On an Arm PC with Windows 11 it runs through Windows’ x64 emulation, which its install script points out."]], "sources": [["Set up Claude Code", "https://code.claude.com/docs/en/setup"], ["Claude Code desktop", "https://code.claude.com/docs/en/desktop"], ["Claude Code desktop quickstart", "https://code.claude.com/docs/en/desktop-quickstart"], ["Claude Code desktop and WSL", "https://code.claude.com/docs/en/desktop-wsl"], ["Codex CLI", "https://learn.chatgpt.com/docs/codex/cli"], ["Codex on Windows with WSL", "https://learn.chatgpt.com/docs/windows/wsl"], ["Windows sandbox, Codex docs", "https://learn.chatgpt.com/docs/windows/windows-sandbox"], ["Pane", "https://runpane.com/"], ["Download Orca", "https://orca.dev/download"], ["Download T3 Code", "https://t3.codes/download"]], "related": ["/guides/best-apps-to-run-coding-agents/", "/guides/claude-code-desktop-app-linux/", "/guides/claude-code-and-codex-side-by-side/", "/compare/claude-code/", "/features/inbox/"], "modified": "2026-12-04"}
-<h2 id="install-claude-code">Install Claude Code</h2>
-<p>Claude Code supports Windows 10 version 1809 or later and Windows Server 2019 or later, on x64 or ARM64. Open PowerShell and run Anthropic’s installer. You don’t need to run it as Administrator.</p>
+{"slug": "claude-code-desktop-app-windows", "order": 7, "date": "2026-12-04", "title": "Claude Code on Windows (install, WSL and the desktop app)", "h1": "Claude Code on Windows", "link": "Claude Code on Windows", "description": "Claude Code works on Windows 10 and 11 without WSL. The PowerShell install command, fixes for common errors, native or WSL, and the desktop apps that run it.", "lede": "Yes. Claude Code works on Windows without WSL. It runs on Windows 10 version 1809 or later and on Windows 11. Install it with one command in PowerShell. If you would rather not use a terminal, Anthropic’s Claude desktop app has Claude Code built in.", "question": "Does Claude Code work on Windows?", "keywords": ["Claude Code Windows", "does Claude Code work on Windows", "install Claude Code on Windows", "Claude Code desktop app Windows", "Claude Code WSL", "Claude Code PowerShell"], "faq": [["Does Claude Code need WSL on Windows?", "No. It runs on Windows itself. Use WSL 2 when your project lives in the Linux file system or needs Linux tools."], ["Do I need Git for Windows?", "No, though Anthropic recommends it. With it, Claude Code can run commands in Git Bash. Without it, Claude Code uses PowerShell."], ["Is there a Claude Code desktop app for Windows?", "Yes. It is the Code tab in Anthropic’s Claude app, for x64 and ARM64 PCs. It needs a paid Claude plan."], ["Does Claude Code run on Windows on Arm?", "Yes. Claude Code and the Claude desktop app both support ARM64. Trek has an x64 build only, which runs on Windows 11 on Arm through emulation."]], "sources": [["Set up Claude Code", "https://code.claude.com/docs/en/setup"], ["Fix a Claude Code install", "https://code.claude.com/docs/en/troubleshoot-install"], ["Use Claude Code Desktop", "https://code.claude.com/docs/en/desktop"], ["Claude Code Desktop quickstart", "https://code.claude.com/docs/en/desktop-quickstart"], ["Claude Code Desktop in WSL", "https://code.claude.com/docs/en/desktop-wsl"], ["Codex CLI", "https://learn.chatgpt.com/docs/codex/cli"], ["Windows sandbox, Codex docs", "https://learn.chatgpt.com/docs/windows/windows-sandbox"], ["Pane README", "https://github.com/greenfield-inc/Pane"], ["WSL hosts, Orca docs", "https://orca.dev/docs/wsl-hosts"], ["Download Orca", "https://orca.dev/download"], ["Download Paseo", "https://paseo.sh/download"], ["Install T3 Code", "https://t3.codes/docs/install"], ["Trek README", "https://github.com/dokyit/Trek"]], "related": ["/guides/claude-code-desktop-app-linux/", "/guides/best-apps-to-run-coding-agents/", "/guides/t3-code-alternatives/", "/guides/claude-code-and-codex-side-by-side/", "/compare/claude-code/"], "modified": "2026-12-14"}
+<h2 id="install-claude-code">Install Claude Code on Windows</h2>
+<p>Open PowerShell, not as Administrator, and run Anthropic’s installer. It shows no progress while it downloads.</p>
 <pre><code>irm https://claude.ai/install.ps1 | iex</code></pre>
-<p>From CMD, or with WinGet, it is one of these:</p>
-<pre><code>curl -fsSL https://claude.ai/install.cmd -o install.cmd &amp;&amp; install.cmd &amp;&amp; del install.cmd
-winget install Anthropic.ClaudeCode</code></pre>
-<p>Open a new terminal, run <code>claude --version</code>, then <code>claude</code> in your project folder and sign in. Claude Code needs a paid Claude plan (Pro, Max, Ultra, Team or Enterprise) or a Console account. The free plan doesn’t include it.</p>
+<p>Open a new terminal and check the version. Then run <code>claude</code> in your project folder and sign in.</p>
+<pre><code>claude --version
+claude</code></pre>
+<p>You need a paid Claude plan or a Console account. Claude’s free plan doesn’t include Claude Code.</p>
+<p>In Command Prompt, the command is different.</p>
+<pre><code>curl -fsSL https://claude.ai/install.cmd -o install.cmd &amp;&amp; install.cmd &amp;&amp; del install.cmd</code></pre>
+<p>WinGet works too. A copy from WinGet doesn’t update itself, so run <code>winget upgrade Anthropic.ClaudeCode</code> now and then.</p>
+<pre><code>winget install Anthropic.ClaudeCode</code></pre>
 
-<h2 id="git-bash-or-powershell">Git Bash or PowerShell</h2>
-<p>Git for Windows is optional, but it changes how Claude Code runs commands. With it installed, Claude Code uses Git Bash for its Bash tool. Without it, it runs commands through PowerShell. Anthropic recommends Git for Windows on native Windows.</p>
-<p>If Claude Code can’t find Git Bash, point it there in <code>settings.json</code>:</p>
+<h2 id="if-the-install-fails">If the install fails</h2>
+<div class="table"><table><thead><tr><th scope="col">What you see</th><th scope="col">What it means</th><th scope="col">What to do</th></tr></thead><tbody>
+<tr><th scope="row"><code>'irm' is not recognized</code></th><td>You are in Command Prompt</td><td>Open PowerShell, or use the Command Prompt command</td></tr>
+<tr><th scope="row"><code>The token '&amp;&amp;' is not a valid statement separator</code></th><td>You are in PowerShell</td><td>Use the PowerShell command</td></tr>
+<tr><th scope="row"><code>'claude' is not recognized</code></th><td>Its folder isn’t on your PATH</td><td>Open a new terminal, then try the fix below</td></tr>
+<tr><th scope="row"><code>Claude Code does not support 32-bit Windows</code></th><td>You may be in the x86 PowerShell</td><td>Open the Windows PowerShell entry without x86 in its name</td></tr>
+</tbody></table></div>
+<p>To put Claude Code on your PATH, run these two lines in PowerShell and open a new terminal.</p>
+<pre><code>$currentPath = [Environment]::GetEnvironmentVariable('PATH', 'User')
+[Environment]::SetEnvironmentVariable('PATH', "$currentPath;$env:USERPROFILE\.local\bin", 'User')</code></pre>
+<p>For any other message, <a href="https://code.claude.com/docs/en/troubleshoot-install">Anthropic’s list of install errors</a> matches it to a fix.</p>
+
+<h2 id="native-or-wsl">Native Windows or WSL</h2>
+<p>Choose by where your project lives. Stay native for Windows projects and tools. Use WSL 2 for Linux tools, or if you want Claude Code’s sandbox.</p>
+<div class="table"><table><thead><tr><th scope="col">Where it runs</th><th scope="col">Best for</th><th scope="col">Sandbox</th></tr></thead><tbody>
+<tr><th scope="row">Native Windows</th><td>Windows projects and tools</td><td>Not supported</td></tr>
+<tr><th scope="row">WSL 2</th><td>Linux tools, or commands run in a sandbox</td><td>Supported</td></tr>
+<tr><th scope="row">WSL 1</th><td>When WSL 2 isn’t available</td><td>Not supported</td></tr>
+</tbody></table></div>
+<p>For WSL, open your distribution’s own terminal and use the Linux installer there. Start <code>claude</code> there too, not from PowerShell.</p>
+<pre><code>curl -fsSL https://claude.ai/install.sh | bash</code></pre>
+
+<h2 id="git-bash-or-powershell">Git for Windows</h2>
+<p>It is optional, and Anthropic recommends it on native Windows. Claude Code’s Bash tool runs commands through the Git Bash that comes with it. Without it, Claude Code runs them in PowerShell.</p>
+<p>If Claude Code can’t find Git Bash, give it the path in <code>settings.json</code>.</p>
 <pre><code>{
   "env": {
     "CLAUDE_CODE_GIT_BASH_PATH": "C:\\Program Files\\Git\\bin\\bash.exe"
   }
 }</code></pre>
 
-<h2 id="native-or-wsl">Native or WSL</h2>
-<p>You can also run Claude Code inside WSL. Install it from the Linux installer inside your WSL distribution and start it there, not from PowerShell.</p>
+<h2 id="the-claude-desktop-app">The Claude Code desktop app for Windows</h2>
+<p>Claude Code is the Code tab of Anthropic’s Claude app. <a href="https://code.claude.com/docs/en/desktop-quickstart">Download the installer</a>, run it and open Claude from the Start menu. The app comes with Claude Code, so you don’t have to install anything from the sections above.</p>
+<p>You can run several sessions at once, turn on a git worktree for each, and review the changes beside the chat. A session can also run inside WSL 2, if the distribution has git. The app runs Claude only.</p>
+
+<h2 id="other-desktop-apps">Other desktop apps that run Claude Code</h2>
+<p>These run Claude Code next to Codex and other agents.</p>
 <ul>
-<li>Native Windows needs nothing else. Anthropic lists sandboxing as not supported there.</li>
-<li>WSL 2 supports sandboxing and suits Linux toolchains.</li>
-<li>WSL 1 works, without sandboxing, if WSL 2 isn’t available.</li>
+<li><a href="https://github.com/greenfield-inc/Pane">Pane</a>, <a href="https://orca.dev/download">Orca</a> and <a href="https://paseo.sh/download">Paseo</a> have x64 and ARM64 builds. Pane opens repositories inside WSL.</li>
+<li><a href="https://t3.codes/docs/install">T3 Code</a> can run its agents inside WSL.</li>
+<li>Trek, which we make, is below.</li>
 </ul>
-<p>Pick native for Windows projects and tools, and WSL 2 when your project builds on Linux.</p>
-
-<h2 id="the-claude-desktop-app">Anthropic’s Claude desktop app</h2>
-<p>Anthropic’s Claude app for Windows has Claude Code in its Code tab. It comes with its own copy of Claude Code, so you don’t need the CLI for it, and it has installers for x64 and ARM64. On Windows a session can run on Windows itself or inside a WSL 2 distribution.</p>
-<p>It runs Claude only. It is the right pick if Claude Code is the one agent you use, and it adds things Anthropic runs for you, such as cloud sessions that keep going with your computer off.</p>
-
-<h2 id="codex-too">If you also use Codex</h2>
-<p>The Codex CLI installs natively on Windows too.</p>
-<pre><code>powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"</code></pre>
+<p><a href="/guides/best-apps-to-run-coding-agents/">Our ranking</a> scores most of these on seven criteria. <a href="/guides/t3-code-alternatives/">T3 Code alternatives</a> says which app suits which need.</p>
 
 <h2 id="with-trek">With Trek</h2>
-<p>Trek is a desktop app for coding agents, built for Windows 11 on x64. Windows 10 22H2 runs it on a best-effort basis, without the translucent window. It runs Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and other ACP agents, and API and local models in one window, each in its own thread. The CLIs keep the logins they already have. Install it from PowerShell:</p>
+<p>Trek is a free desktop app that runs Claude Code, Codex, OpenCode and other agents in threads side by side. One inbox holds the approvals and questions that wait on you. It is built for Windows 11 on x64, and works on Windows 10 22H2 on a best-effort basis.</p>
 <pre><code>irm https://trekdesktop.com/install.ps1 | iex</code></pre>
-<p>Or download <a href="https://github.com/dokyit/Trek/releases/latest/download/Trek-Setup-x86_64.exe"><code>Trek-Setup-x86_64.exe</code></a>. It installs for your user only, without administrator rights, into <code>%LOCALAPPDATA%\Programs\Trek</code>. The installer isn’t signed with a Windows certificate yet, so SmartScreen asks once.</p>
+<p>Or run <a href="https://github.com/dokyit/Trek/releases/latest/download/Trek-Setup-x86_64.exe"><code>Trek-Setup-x86_64.exe</code></a>. The installer isn’t signed with a Windows certificate, so SmartScreen asks once. Click More info, then Run anyway.</p>
 <ul>
-<li>Trek runs Claude Code natively, not through WSL. It runs the <code>claude</code> your terminal would, and in one folder it takes <code>claude.exe</code> before <code>claude.cmd</code>.</li>
-<li>If no agent is signed in yet, the new-thread screen can install Claude Code and sign you in without a terminal.</li>
-<li>Codex runs natively too. Its <a href="https://learn.chatgpt.com/docs/windows/windows-sandbox">Windows sandbox</a> needs a one-time setup. If it hasn’t had it, the thread says so and offers Set up in Terminal.</li>
-<li>Approvals from every agent land in one Inbox. Alt+Shift+Y allows and Alt+Shift+N denies.</li>
-<li>Threads can run in git worktrees. The Git tool commits and pushes with git, and in a worktree thread it opens pull requests through the GitHub CLI.</li>
-<li>Agents get the built-in browser, and computer use if you turn it on. On Windows, computer use works in front, with the real pointer.</li>
+<li>Trek runs the same <code>claude</code> as your terminal, with the login you already have.</li>
+<li>If you have no agent yet, the new-thread screen can install Claude Code and sign you in.</li>
+<li>Computer use is off until you turn it on. On Windows it uses the real pointer, in front of your other windows.</li>
 </ul>
-<p>Mac only: computer use in the background and the iOS Simulator. In Trek’s Browser on Windows, extensions run without toolbar buttons or popups.</p>
-<p>Trek doesn’t start sessions inside WSL. If your project lives in WSL, Anthropic’s Claude app, <a href="https://runpane.com/">Pane</a> or Claude Code in a WSL terminal fits better. Pane opens repositories inside WSL and runs agents in the distribution.</p>
+<p>Trek doesn’t run sessions inside WSL. If your project lives there, use the Claude app, <a href="https://orca.dev/docs/wsl-hosts">Orca</a>, Pane, T3 Code or Claude Code in a WSL terminal.</p>
+
+<h2 id="codex-too">If you also use Codex</h2>
+<p>The Codex CLI installs natively too.</p>
+<pre><code>powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"</code></pre>
+<p>It can run commands in <a href="https://learn.chatgpt.com/docs/windows/windows-sandbox">a sandbox on Windows itself</a>, which needs an administrator’s approval to set up on some PCs.</p>

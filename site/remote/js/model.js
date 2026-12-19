@@ -29,7 +29,7 @@ export const state = {
   fullAccess: false,
   look: null,
   release: null,
-  /** The computer's Settings › Phone, as `settings` answers (`session_approvals`, `phone_rules`…). */
+  /** The computer's Settings › Phone & Machines, as `settings` answers (`session_approvals`, `phone_rules`…). */
   macSettings: null,
   haveSnapshot: false,
   /** Transcripts open here, by thread: `{ items, index, seq, more, loading, error }`. */

@@ -341,6 +341,12 @@ textarea.input {
   line-height: 1.45;
 }
 
+/* A browser's own grey is 3.7:1 on a box at night. Opacity is Firefox's, which fades it again. */
+::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
 .seg {
   display: flex;
   padding: 3px;
@@ -464,14 +470,13 @@ textarea.input {
   background: color-mix(in srgb, var(--working) 14%, transparent);
 }
 
-/* Working says so in blue, and with motion. */
+/* Working says so in blue, with the word and the time beside a still dot. */
 .badge.working::before {
   content: '';
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: currentColor;
-  animation: pulse 1.4s ease-in-out infinite;
 }
 
 .badge.sky {
@@ -559,8 +564,7 @@ textarea.input {
 @media (prefers-reduced-motion: reduce) {
   .spinner,
   .dot.connecting,
-  .dot.working,
-  .badge.working::before {
+  .dot.working {
     animation: none;
   }
 }
@@ -891,7 +895,9 @@ textarea.input {
 }
 
 .md blockquote {
-  padding: 8px 12px;
+  /* The last line's own margin is the space below, kept inside. */
+  display: flow-root;
+  padding: 0.7em 13px 0;
   border-radius: var(--radius-s);
   background: var(--surface);
   color: var(--muted);

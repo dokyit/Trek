@@ -8,12 +8,12 @@ about: "Nimbalyst = https://nimbalyst.com/"
 agents: "Claude Agent, Codex, Claude Code CLI (opt-in), and in alpha OpenCode, Copilot, Grok Build, Cursor Agent and Gemini. LM Studio for local models"
 platforms: "macOS 13 or later, Windows, Linux, an iOS app"
 licence: "MIT"
-price: "Free for individuals. Teams free in beta, then $20 a user a month"
+price: "Free. Teams is free in beta, then a paid plan"
 date: "2026-12-04"
-checked: "2026-12-04"
-checked_version: "0.4.75"
+checked: "2026-12-16"
+checked_version: "0.4.81"
 title: "Trek vs Nimbalyst: open-source apps for coding agents (2026)"
-description: "Trek and Nimbalyst compared on agents, platforms, price, worktrees and review. Facts from each product’s own pages, checked 4 December 2026."
+description: "Trek and Nimbalyst compared on agents, platforms, price, worktrees and review. Facts from each product’s own pages, checked 16 December 2026."
 slug: /compare/nimbalyst/
 ---
 
@@ -25,15 +25,15 @@ Nimbalyst is an open-source visual workspace for Claude Code, Codex and other ag
 
 | | Trek | Nimbalyst |
 | --- | --- | --- |
-| Agents it runs | Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and other ACP agents such as Gemini CLI. Also models on an API key, and local models | [Claude Agent, its own built-in Claude coding agent, and OpenAI Codex, with the Claude Code CLI as an opt-in. In alpha, OpenCode, GitHub Copilot, Grok Build, Cursor Agent, and Gemini, which it reaches through Antigravity](https://nimbalyst.com/docs/setup-nimbalyst/ai-provider-setup-and-notifications/). [Claude Agent and Codex are built in, with no CLI to install](https://nimbalyst.com/docs/getting-started/quickstart/). [Anthropic, OpenAI or LM Studio models too, which its docs say are not coding agents](https://nimbalyst.com/docs/setup-nimbalyst/ai-provider-setup-and-notifications/) |
+| Agents it runs | Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and other ACP agents such as Gemini CLI. Also models on an API key, and local models | [Claude Agent, its own built-in Claude coding agent, and OpenAI Codex, with the Claude Code CLI as an opt-in. In alpha, OpenCode, GitHub Copilot, Grok Build, Cursor Agent, and Gemini, which it reaches through Antigravity](https://nimbalyst.com/docs/setup-nimbalyst/ai-provider-setup-and-notifications/). [Claude Agent and Codex are built in, with no CLI to install](https://nimbalyst.com/docs/getting-started/quickstart/). [Anthropic, OpenAI or LM Studio models too, which its docs say are not coding agents](https://nimbalyst.com/docs/setup-nimbalyst/ai-provider-setup-and-notifications/), and [since 0.86.4 any OpenAI-compatible endpoint for chat](https://github.com/Nimbalyst/nimbalyst/releases/tag/v0.86.4) |
 | Made by | Toby Dokyi, one developer | [Nimbalyst Inc., founded by Karl Wirth and Greg Hinkle](https://nimbalyst.com/llms.txt) |
-| Price | The desktop app is free, with no paid plan. The iPhone and iPad app is free too, with [optional Trek Plus](/support/#trek-plus) at $4.99 a month or $29.99 a year, each with a 1-week free trial, or $79.99 once (US prices). Your agents’ own plans still apply | [Free for individuals, with no feature limits. Teams is $20 a user a month, free during its beta. You bring your own subscription, API key or LM Studio](https://nimbalyst.com/pricing/) |
+| Price | The desktop app is free, with no paid plan. The iPhone and iPad app is free too, with [optional Trek Plus](/support/#trek-plus) at $4.99 a month or $29.99 a year, each with a 1-week free trial, or $79.99 once (US prices). Your agents’ own plans still apply | [Free to download and use, with your own agent subscription or API key](https://nimbalyst.com/). [Teams is free during its beta, and will need a paid subscription after launch](https://nimbalyst.com/docs/team-collaboration/overview/) |
 | Licence | Open source, Apache-2.0 | [Open source, MIT](https://github.com/Nimbalyst/nimbalyst), [covering the desktop and iOS apps](https://nimbalyst.com/open-source/). Whether its Teams sync server is open is not stated |
 | Platforms | macOS 13 or later, Windows 11 x64, Linux (preview). An iPhone and iPad app | [macOS, Windows and Linux](https://nimbalyst.com/download/), [macOS 13 or later](https://github.com/Nimbalyst/nimbalyst/releases/tag/v0.84.5). [An iOS app](https://nimbalyst.com/docs/mobile/mobile-app/) |
-| Account needed | No Trek account. Each agent uses its own login | [No account needed](https://nimbalyst.com/pricing/). [A sign-in for the phone app](https://nimbalyst.com/docs/mobile/mobile-app/) and [for Teams](https://nimbalyst.com/docs/getting-started/quickstart/). [Claude Agent and Codex sign in with a Claude or ChatGPT plan, or an API key](https://nimbalyst.com/docs/getting-started/quickstart/) |
+| Account needed | No Trek account. Each agent uses its own login | [None for the desktop app](https://nimbalyst.com/). [A sign-in for the phone app](https://nimbalyst.com/docs/mobile/mobile-app/) and [for Teams](https://nimbalyst.com/docs/getting-started/quickstart/). [Claude Agent and Codex sign in with a Claude or ChatGPT plan, or an API key](https://nimbalyst.com/docs/getting-started/quickstart/) |
 | Where agents run | Your computer, or another one running Trek | [On your computer. The phone app runs sessions that execute on your desktop](https://nimbalyst.com/docs/mobile/mobile-app/). [Terminal processes stop when the app closes. Their scrollback comes back on restart](https://nimbalyst.com/docs/developer-features/terminal-window/). Cloud and remote hosts are not stated on its site |
 | Worktrees | [Local or a new worktree, per thread](/features/worktrees/). Copies in ignored `.env` and `.env.local` | [Optional per session, in Developer Mode, from New Worktree in the menu beside New session. Workstreams group sessions on one branch](https://nimbalyst.com/docs/developer-features/worktrees/). Setup scripts and copying `.env` into a worktree are not stated on its site |
-| Review and undo | Each turn’s diff, with line comments to the agent. Undo any turn. In a git repo, its file changes are undone too | [Red and green diffs, with keep or revert for each change or all at once](https://nimbalyst.com/docs/visual-editors-powered-by-ai/markdown-wysiwyg/ai-editing-red-green-diff-approval/), and [file history with a snapshot from just before each AI edit](https://nimbalyst.com/docs/file-management/file-history-and-restore/). Line comments to the agent and undo of a whole turn are not stated |
+| Review and undo | Each turn’s diff, with line comments to the agent. Undo any turn. In a git repo, its file changes are undone too | [Red and green diffs, with keep or revert for each change or all at once](https://nimbalyst.com/docs/visual-editors-powered-by-ai/markdown-wysiwyg/ai-editing-red-green-diff-approval/), and [file history with a snapshot from just before each AI edit](https://nimbalyst.com/docs/file-management/file-history-and-restore/). [A Claude Agent session can be forked from any of your messages](https://github.com/Nimbalyst/nimbalyst/releases/tag/v0.86.4). Line comments to the agent and undo of a whole turn are not stated |
 | Pull requests | Commit and push. Open a pull request or merge from a worktree thread. A card follows its checks | [A Pull Request mode that reviews, approves and merges, with checks grouped by status](https://nimbalyst.com/docs/developer-features/pull-request-reviews/). [Commit with AI proposes a commit for you to approve](https://nimbalyst.com/docs/developer-features/working-with-git/). Opening a new pull request from a session is not stated |
 | Waiting on you | [One inbox](/features/inbox/), each row saying what it needs | [An Awaiting input group for sessions blocked on a question, approval or permission, and a badge on the Agent icon](https://nimbalyst.com/docs/session-management/agent-window-and-session-management/). [A system notification when the app isn’t in front](https://nimbalyst.com/docs/setup-nimbalyst/ai-provider-setup-and-notifications/) |
 | Terminal, browser, editor | A terminal, an editor and a [browser agents can drive](/features/browser/) | [A Ghostty-powered terminal, in Developer Mode](https://nimbalyst.com/docs/developer-features/terminal-window/), [a Chromium browser agents can drive](https://nimbalyst.com/docs/visual-editors-powered-by-ai/browser/), [a Monaco code editor](https://nimbalyst.com/docs/llms.txt), and [editors for Markdown, mockups, diagrams and sheets](https://nimbalyst.com/) |
@@ -56,7 +56,7 @@ Nimbalyst runs Claude and Codex through its own integrations, so there is no CLI
 
 - [Visual editors that agents work in with you](https://nimbalyst.com/), for WYSIWYG Markdown, HTML mockups, Excalidraw, Mermaid, data models, CSV and spreadsheets.
 - [A built-in issue tracker for bugs, features, tasks and plans](https://nimbalyst.com/docs/task-management/overview/), and [a kanban of sessions by phase](https://nimbalyst.com/docs/session-management/agent-window-and-session-management/).
-- [Shared editing of docs, mockups and trackers with teammates](https://nimbalyst.com/docs/team-collaboration/overview/), [free while Teams is in beta](https://nimbalyst.com/pricing/).
+- [Shared editing of docs, mockups and trackers with teammates](https://nimbalyst.com/docs/team-collaboration/overview/), [free while Teams is in beta](https://nimbalyst.com/docs/team-collaboration/overview/).
 - [Any file can go back to its state before an AI edit](https://nimbalyst.com/docs/file-management/file-history-and-restore/), and [pull requests are reviewed and merged in the app](https://nimbalyst.com/docs/developer-features/pull-request-reviews/).
 - [An extension system and marketplace](https://nimbalyst.com/docs/extensions/extension-system-and-marketplace/). [Its diagram editor, mockups, data models and git panel are extensions on the same system you get](https://nimbalyst.com/).
 
@@ -76,7 +76,7 @@ Nimbalyst runs Claude and Codex through its own integrations, so there is no CLI
 
 ### Do I need an account for either one?
 
-Not for local use. Trek has no account of its own. [Nimbalyst needs none for one person](https://nimbalyst.com/pricing/), and [asks you to sign in for its phone app](https://nimbalyst.com/docs/mobile/mobile-app/) and for Teams.
+Not for local use. Trek has no account of its own. [Nimbalyst’s desktop app needs none](https://nimbalyst.com/), and [asks you to sign in for its phone app](https://nimbalyst.com/docs/mobile/mobile-app/) and for Teams.
 
 ### Can both run local models?
 
@@ -90,7 +90,7 @@ Yes, to either one. [Nimbalyst imports them from its File menu](https://nimbalys
 
 - Trek: https://github.com/dokyit/Trek
 - Nimbalyst: https://nimbalyst.com/
-- Pricing: https://nimbalyst.com/pricing/
+- Release v0.86.4: https://github.com/Nimbalyst/nimbalyst/releases/tag/v0.86.4
 - Download: https://nimbalyst.com/download/
 - Open source: https://nimbalyst.com/open-source/
 - Nimbalyst on GitHub: https://github.com/Nimbalyst/nimbalyst

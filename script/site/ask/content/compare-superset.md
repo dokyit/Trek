@@ -10,10 +10,10 @@ platforms: "macOS. Linux AppImage experimental. No Windows yet"
 licence: "MIT, since 4 November 2026"
 price: "Free for one user. Pro $20, Team $60 and Ultra $200 a user a month"
 date: "2026-12-04"
-checked: "2026-12-04"
-checked_version: "0.4.75"
+checked: "2026-12-16"
+checked_version: "0.4.81"
 title: "Trek vs Paradev (formerly Superset): coding agents compared (2026)"
-description: "Trek and Paradev, formerly Superset, compared on agents, platforms, price, worktrees and review. Facts from each product’s own pages, checked 4 December 2026."
+description: "Trek and Paradev, formerly Superset, compared on agents, platforms, price, worktrees and review. Facts from each product’s own pages, checked 16 December 2026."
 slug: /compare/superset/
 ---
 
@@ -25,15 +25,15 @@ slug: /compare/superset/
 
 | | Trek | Paradev |
 | --- | --- | --- |
-| Agents it runs | Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and other ACP agents such as Gemini CLI. Also models on an API key, and local models | [22 built-in CLI agents, including Claude Code, Codex, OpenCode, Gemini CLI, Copilot and Cursor Agent](https://docs.paradev.com/agent-integration), plus [custom ones](https://docs.paradev.com/supported-agents). [A chat view for Claude Code, Codex, OpenCode and Pi](https://docs.paradev.com/chat), and [a terminal for the rest](https://paradev.com/) |
+| Agents it runs | Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and other ACP agents such as Gemini CLI. Also models on an API key, and local models | [22 built-in CLI agents, including Claude Code, Codex, OpenCode, Gemini CLI, Copilot and Cursor Agent](https://docs.paradev.com/agent-integration), plus [custom ones](https://docs.paradev.com/supported-agents). [A chat view for Claude Code, Codex, OpenCode, Antigravity and Pi](https://docs.paradev.com/chat), and [a terminal for the rest](https://paradev.com/) |
 | Made by | Toby Dokyi, one developer | [Superset Inc., the company behind Paradev](https://paradev.com/) |
-| Price | The desktop app is free, with no paid plan. The iPhone and iPad app is free too, with [optional Trek Plus](/support/#trek-plus) at $4.99 a month or $29.99 a year, each with a 1-week free trial, or $79.99 once (US prices). Your agents’ own plans still apply | [Free for one user with local workspaces. Pro is $20 a user a month for up to 5 members, and adds remote access, automations and the phone apps. Team is $60 and adds cloud workspaces. Ultra is $200 a user a month, with more cloud hours](https://paradev.com/pricing) |
+| Price | The desktop app is free, with no paid plan. The iPhone and iPad app is free too, with [optional Trek Plus](/support/#trek-plus) at $4.99 a month or $29.99 a year, each with a 1-week free trial, or $79.99 once (US prices). Your agents’ own plans still apply | [Free for one user with local workspaces. Pro is $20 a user a month for up to 5 members, and adds cloud workspaces, remote access, automations and the phone apps. Team at $60 and Ultra at $200 have no member limit and more cloud hours](https://paradev.com/pricing) |
 | Licence | Open source, Apache-2.0 | [Open source, MIT, since 4 November 2026. Before that, Elastic License 2.0](https://paradev.com/blog/paradev-is-now-mit). [Source on GitHub](https://github.com/ParadevAI/Paradev) |
 | Platforms | macOS 13 or later, Windows 11 x64, Linux (preview). An iPhone and iPad app | [macOS, Apple Silicon or Intel](https://docs.paradev.com/install). [A Linux x64 AppImage that is experimental and untested. Windows is planned with no date](https://docs.paradev.com/faq). [iPhone, iPad and Android apps on Pro](https://paradev.com/) |
 | Account needed | No Trek account. Each agent uses its own login | [Its first-launch steps list no Paradev sign-in](https://docs.paradev.com/install). [A Paradev account for remote hosts and the phone apps](https://docs.paradev.com/remote-access). [Your own agent subscriptions and API keys](https://paradev.com/) |
 | Where agents run | Your computer, or another one running Trek | [On your machine by default](https://paradev.com/pricing), in [a background daemon that keeps agents running after you quit](https://docs.paradev.com/keep-agents-running). [On another machine, over SSH too](https://docs.paradev.com/remote-access), and [in cloud workspaces that keep working with your laptop closed](https://docs.paradev.com/cloud-workspaces), [on paid plans](https://paradev.com/pricing) |
 | Worktrees | [Local or a new worktree, per thread](/features/worktrees/). Copies in ignored `.env` and `.env.local` | [Every task gets its own worktree and branch by default](https://docs.paradev.com/overview), with [setup, teardown and run scripts](https://docs.paradev.com/setup-teardown-scripts). [Ignored files such as `.env` aren’t copied unless a setup command does it](https://docs.paradev.com/troubleshooting). [Ports are found, not assigned](https://docs.paradev.com/ports) |
-| Review and undo | Each turn’s diff, with line comments to the agent. Undo any turn. In a git repo, its file changes are undone too | [A changes pane to review, stage and commit](https://docs.paradev.com/diff-viewer). [Line comments to an agent from a pull request’s Code tab](https://docs.paradev.com/pull-requests). [Undo per turn in the experimental chat](https://paradev.com/changelog). Whether that rolls back files is not stated |
+| Review and undo | Each turn’s diff, with line comments to the agent. Undo any turn. In a git repo, its file changes are undone too | [A changes pane to review, stage and commit](https://docs.paradev.com/diff-viewer). [Line comments to an agent from a pull request’s Code tab](https://docs.paradev.com/pull-requests). [Undo per turn in its chat, from its 1 November release notes](https://paradev.com/changelog). Whether that rolls back files is not stated |
 | Pull requests | Commit and push. Open a pull request or merge from a worktree thread. A card follows its checks | [Push and open a pull request from the changes pane](https://docs.paradev.com/diff-viewer). [Every CI check, three merge methods, merge stacks and a merge queue](https://docs.paradev.com/pull-requests) |
 | Waiting on you | [One inbox](/features/inbox/), each row saying what it needs | [A notice when an agent finishes or pauses for input, a flag on the workspace and a dock badge](https://docs.paradev.com/agent-status). [A board with a Needs attention column](https://docs.paradev.com/workspaces). [Some agents send no waiting signal](https://docs.paradev.com/agent-status) |
 | Terminal, browser, editor | A terminal, an editor and a [browser agents can drive](/features/browser/) | [A terminal per workspace whose sessions survive restarts](https://docs.paradev.com/terminal-integration), [a browser pane agents can drive](https://docs.paradev.com/browser), and [a file explorer and editor](https://docs.paradev.com/editor) |
@@ -46,7 +46,7 @@ Trek and Paradev are open source. Trek is free, and Paradev is free for one pers
 
 By default, Paradev gives every task its own worktree and a branch named from the prompt, set up by scripts you write once. A Trek thread starts in the project folder or in a new worktree, whichever you pick when it starts.
 
-Paradev lists 22 agents and runs most of them in a terminal, with a chat view for Claude Code, Codex, OpenCode and Pi. Every Trek agent runs as a chat thread with its own model, and so do models on an API key and local ones from Ollama and LM Studio.
+Paradev lists 22 agents and runs most of them in a terminal, with a chat view for Claude Code, Codex, OpenCode, Antigravity and Pi. Every Trek agent runs as a chat thread with its own model, and so do models on an API key and local ones from Ollama and LM Studio.
 
 Paradev’s Linux AppImage is experimental and untested. Its paid plans add remote hosts, phone apps and cloud workspaces. Trek has no cloud option.
 
@@ -63,7 +63,7 @@ Paradev’s Linux AppImage is experimental and untested. Its paid plans add remo
 
 - It runs on Windows 11 x64, where Paradev has no build yet.
 - Approvals, questions and plans from every agent Trek runs land in one [inbox](/features/inbox/). [Paradev’s docs say some agents send it no waiting signal](https://docs.paradev.com/agent-status).
-- Undo any turn, and in a git repository its files go back too. [Paradev’s per-turn undo is in its experimental chat](https://paradev.com/changelog), and its docs don’t say it rolls back files.
+- Undo any turn, and in a git repository its files go back too. [Paradev’s chat has undo per turn](https://paradev.com/changelog), and its docs don’t say it rolls back files.
 - Agents can run on another computer of yours for free. [Paradev’s remote access is on its Pro plan](https://paradev.com/pricing).
 - Computer use is built in, on macOS, Windows and Linux X11 ([how it works](/features/computer-use/)). [Paradev’s computer skill needs a driver you install separately](https://docs.paradev.com/computer), such as Cua Driver.
 

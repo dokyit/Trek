@@ -471,7 +471,7 @@ function rulesList(m) {
 }
 
 function mayWrite(m) {
-  if (!m.settings.phone_rules) throw refuse('bad_request', 'Writing rules from a phone is off on this computer. Turn it on in Trek’s Settings › Phone.');
+  if (!m.settings.phone_rules) throw refuse('bad_request', 'Writing rules from a phone is off on this computer. Turn it on in Trek’s Settings › Phone & Machines.');
 }
 
 function ruleAction(msg, demo) {

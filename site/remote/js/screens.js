@@ -357,7 +357,7 @@ export function MachinesScreen() {
           icon: 'trash',
           danger: true,
           onClick: () => {
-            if (confirm(`Forget ${menu.name}? To use it from this phone again, pair it again. (Unpair this phone in Trek’s Settings › Phone to stop it there too.)`)) app.forget(menu.hostId);
+            if (confirm(`Forget ${menu.name}? To use it from this phone again, pair it again. (Unpair this phone in Trek’s Settings › Phone & Machines to stop it there too.)`)) app.forget(menu.hostId);
           },
         },
       ]}

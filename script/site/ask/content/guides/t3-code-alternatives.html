@@ -1,0 +1,67 @@
+{"slug": "t3-code-alternatives", "order": 2, "date": "2026-12-14", "title": "T3 Code alternatives (2026), by what you need · Trek", "h1": "T3 Code alternatives", "link": "T3 Code alternatives", "description": "Who should stay with T3 Code, and which app fits if you leave. Orca, Pane, Paseo, Trek and others, from their own docs on 14 December 2026.", "lede": "Stay with T3 Code if it already runs your agents on a server and you follow them from a browser or phone. Look at Orca for a cloud machine per task, Pane for real terminals, Paseo for talking to your agents, and Trek for local models. Trek is ours, so check what we say about it.", "question": "What can I use instead of T3 Code?", "keywords": ["T3 Code alternatives", "T3 Code alternative", "apps like T3 Code", "T3 Code vs Orca", "T3 Code local models"], "faq": [["What is the closest app to T3 Code?", "Paseo. It also runs a local server that desktop, web, iPhone and Android clients connect to, and it is open source too."], ["Is T3 Code free?", "Yes. You pay only the makers of the agents you run. Its relay, T3 Connect, is free for up to three host machines, and your own network or Tailscale works without it."], ["Can T3 Code use Ollama or LM Studio?", "T3 Code’s FAQ says it doesn’t support local models. It can use a local model server for small jobs such as thread titles."], ["Which of these run on Windows and Linux?", "T3 Code, Orca, Pane, Paseo and Trek run on both, with Trek’s Linux build a preview. The Claude and ChatGPT desktop apps do too, with Linux in beta and in preview. Conductor and cmux need a Mac."]], "sources": [["T3 Code README", "https://github.com/pingdotgg/t3code"], ["FAQ, T3 Code docs", "https://t3.codes/docs/faq"], ["Install, T3 Code docs", "https://t3.codes/docs/install"], ["Remote access, T3 Code docs", "https://t3.codes/docs/remote-access"], ["Source control, T3 Code docs", "https://t3.codes/docs/source-control"], ["Thread sidebar, T3 Code docs", "https://t3.codes/docs/thread-sidebar"], ["Text generation models, T3 Code docs", "https://t3.codes/docs/text-generation"], ["Voice input, T3 Code docs", "https://t3.codes/docs/voice-input"], ["Orca README", "https://github.com/stablyai/orca"], ["Ways to run, Orca docs", "https://orca.dev/docs/ways-to-run"], ["Supported agents, Orca docs", "https://orca.dev/docs/agents/supported"], ["Chat, Orca docs", "https://orca.dev/docs/agents/native-chat"], ["Download Orca", "https://orca.dev/download"], ["Pane", "https://runpane.com/"], ["Pane README", "https://github.com/greenfield-inc/Pane"], ["Paseo README", "https://github.com/getpaseo/paseo"], ["Voice, Paseo docs", "https://paseo.sh/docs/voice"], ["Supported providers, Paseo docs", "https://paseo.sh/docs/supported-providers"], ["Download Paseo", "https://paseo.sh/download"], ["Paseo licence", "https://github.com/getpaseo/paseo/blob/main/LICENSE"], ["Providers, OpenCode docs", "https://opencode.ai/docs/providers/"], ["Why the Affero GPL, GNU", "https://www.gnu.org/licenses/why-affero-gpl.html"], ["Trek README", "https://github.com/dokyit/Trek"], ["Use Claude Code Desktop", "https://code.claude.com/docs/en/desktop"], ["Desktop quickstart, Claude Code docs", "https://code.claude.com/docs/en/desktop-quickstart"], ["ChatGPT desktop app, OpenAI docs", "https://learn.chatgpt.com/docs/app"], ["Worktrees, Codex docs", "https://learn.chatgpt.com/docs/environments/git-worktrees"], ["Pricing, Codex docs", "https://learn.chatgpt.com/docs/pricing"], ["Linux app, Codex docs", "https://learn.chatgpt.com/docs/linux/linux-app"], ["Conductor Cloud, Conductor docs", "https://www.conductor.build/docs/cloud"], ["Cloud FAQ, Conductor docs", "https://www.conductor.build/docs/cloud/faq"], ["Harnesses, Conductor docs", "https://www.conductor.build/docs/reference/harnesses"], ["Install, Conductor docs", "https://www.conductor.build/docs/installation"], ["cmux README", "https://github.com/manaflow-ai/cmux"], ["Claude Squad README", "https://github.com/smtg-ai/claude-squad"], ["git worktree", "https://git-scm.com/docs/git-worktree"]], "related": ["/compare/t3-code/", "/guides/conductor-alternatives/", "/guides/best-apps-to-run-coding-agents/", "/guides/parallel-coding-agents-git-worktrees/", "/guides/claude-code-and-codex-side-by-side/"]}
+<h2 id="who-should-stay">Who should stay with T3 Code</h2>
+<p>T3 Code is free and <a href="https://github.com/pingdotgg/t3code">MIT-licensed</a>. If you need most of this list, stay.</p>
+<ul>
+<li>Your agents run <a href="https://t3.codes/docs/faq">on a server or a VPS</a>, <a href="https://t3.codes/docs/remote-access">on an SSH host</a> or <a href="https://t3.codes/docs/install">inside WSL</a>, and you follow them from somewhere else.</li>
+<li>You want the same threads on your desktop, in a browser and on an iPhone or Android phone.</li>
+<li>Your code is on <a href="https://t3.codes/docs/source-control">GitLab, Forgejo, Gitea, Bitbucket or Azure DevOps</a> and you want pull requests from the app.</li>
+<li>You like to <a href="https://t3.codes/docs/thread-sidebar">send one prompt to several models</a>, each in its own worktree.</li>
+</ul>
+<p><a href="https://orca.dev/docs/ways-to-run">Orca</a>, <a href="https://github.com/greenfield-inc/Pane">Pane</a> and <a href="https://github.com/getpaseo/paseo">Paseo</a> can also run agents on a server and show them in a browser or on a phone. If that is your only reason to stay, compare all four.</p>
+
+<h2 id="which-app-suits-which-need">Which app suits which need</h2>
+<div class="table"><table><thead><tr><th scope="col">What you want</th><th scope="col">Look at</th><th scope="col">Runs on</th></tr></thead><tbody>
+<tr><th scope="row">A cloud machine for each task</th><td><a href="#orca">Orca</a>, or <a href="#conductor">Conductor</a> on a Mac</td><td>macOS, Windows, Linux</td></tr>
+<tr><th scope="row">Each agent in its real terminal</th><td><a href="#pane">Pane</a></td><td>macOS, Windows, Linux</td></tr>
+<tr><th scope="row">To talk with your agents</th><td><a href="#paseo">Paseo</a></td><td>macOS, Windows, Linux</td></tr>
+<tr><th scope="row">Local models beside your agents</th><td><a href="#trek">Trek</a></td><td>macOS, Windows, Linux (preview)</td></tr>
+<tr><th scope="row">Teammates in the same workspace</th><td><a href="#conductor">Conductor</a></td><td>macOS</td></tr>
+<tr><th scope="row">Claude and nothing else</th><td><a href="#one-agent">Claude’s desktop app</a></td><td>macOS, Windows, Linux (beta)</td></tr>
+<tr><th scope="row">Codex and nothing else</th><td><a href="#one-agent">The ChatGPT desktop app</a></td><td>macOS, Windows, Linux (preview)</td></tr>
+<tr><th scope="row">To stay in a terminal</th><td><a href="#terminal">cmux or Claude Squad</a></td><td>macOS for cmux, any terminal with tmux for Claude Squad</td></tr>
+</tbody></table></div>
+<p>The facts here come from each maker’s own pages, read on 14 December 2026. Nothing is scored on this page. For scores, see <a href="/guides/best-apps-to-run-coding-agents/">our ranking of 15 apps</a> on seven stated criteria. Paseo isn’t in it.</p>
+
+<h2 id="orca">Orca, for a cloud machine per task</h2>
+<p><a href="https://github.com/stablyai/orca">Orca</a> is free, MIT-licensed and works with any command-line agent, as a chat or as the agent’s own terminal. It can run a worktree on your computer, an SSH host or a server of yours. It can also <a href="https://orca.dev/docs/ways-to-run">start a cloud VM for one worktree</a> and remove it afterwards. That part is experimental, and you bring and pay for the cloud provider.</p>
+<p>Orca’s bots take work from Slack, Linear or GitHub and answer with a pull request.</p>
+<p>Check one setting first. Orca <a href="https://orca.dev/docs/agents/supported">starts agents with their permission prompts bypassed</a>, and its docs say to choose Manual under Settings, Agents, Agent Permissions unless you trust the agent and the task.</p>
+
+<h2 id="pane">Pane, for real terminals</h2>
+<p><a href="https://runpane.com/">Pane</a> shows each agent in its own terminal, or as a chat if you prefer. Every pane gets a worktree, a branch and a block of ports. When an agent has a question, a card with the choices waits in Approvals, on your desktop or your phone.</p>
+<p>It has <a href="https://github.com/greenfield-inc/Pane">an ARM64 build for Windows and opens repositories inside WSL</a>. Orca and Paseo have ARM64 builds too.</p>
+<p>Pane is free with no account. The licence is AGPL-3.0. If you change Pane and offer it to others, even over a network, <a href="https://www.gnu.org/licenses/why-affero-gpl.html">you have to share your source</a>.</p>
+
+<h2 id="paseo">Paseo, for talking to your agents</h2>
+<p><a href="https://github.com/getpaseo/paseo">Paseo</a> is built most like T3 Code. A server runs on your computer, and desktop, web, iPhone and Android apps connect to it. You arrange chats, terminals and diffs in split panes.</p>
+<p>T3 Code has <a href="https://t3.codes/docs/voice-input">dictation</a>. Paseo adds <a href="https://paseo.sh/docs/voice">a voice mode</a> for a spoken conversation, off until you turn it on, and the speech can run on your own device. It comes as <a href="https://paseo.sh/download">an RPM as well as a .deb and an AppImage</a>, which suits Fedora. It is free under <a href="https://github.com/getpaseo/paseo/blob/main/LICENSE">Apache-2.0</a>.</p>
+
+<h2 id="trek">Trek, for local models</h2>
+<p>We make Trek. It runs Claude Code, Codex and other agent CLIs, and it also gives models from Ollama, LM Studio or llama.cpp the tools to work as agents in your project. T3 Code’s FAQ <a href="https://t3.codes/docs/faq">says no to local models</a>.</p>
+<p><a href="https://orca.dev/docs/agents/supported">Orca</a>, Pane and <a href="https://paseo.sh/docs/supported-providers">Paseo</a> can also run OpenCode, and <a href="https://opencode.ai/docs/providers/">OpenCode works with Ollama and LM Studio</a>. Trek does it without another agent.</p>
+<p>Threads that wait on you go to the top of <a href="/features/inbox/">one inbox</a>, and each row says what it needs, such as the command an agent wants to run. Trek is free, under Apache-2.0.</p>
+<p>You would give some things up.</p>
+<ul>
+<li>Trek is a desktop app with no server of its own for a VPS. A second computer needs Trek installed too.</li>
+<li>There is an iPhone and iPad app but no Android app. An Android phone uses its browser.</li>
+<li>Trek opens pull requests through the GitHub CLI, so only on GitHub.</li>
+<li>The Linux build is a preview, and dictation isn’t in it.</li>
+</ul>
+<p><a href="/compare/t3-code/">Trek and T3 Code, fact by fact</a>, has the rest with sources.</p>
+
+<h2 id="conductor">Conductor, for a team on Macs</h2>
+<p><a href="https://www.conductor.build/docs/cloud">Conductor’s cloud workspaces are shared</a>, so a teammate can open yours, follow the work and prompt the same agent. Each one is its own sandbox, and you don’t bring a cloud provider. Workspaces can stay on your Mac instead.</p>
+<p>Conductor is Meta’s. It is <a href="https://www.conductor.build/docs/reference/harnesses">free to use</a> on your own Mac, but <a href="https://www.conductor.build/docs/cloud/faq">cloud workspaces need its Pro, Teams or Enterprise plan</a>. Pro users can share workspaces with each other. Working in one live with teammates comes with the Team plan, which is by invitation for now. It is <a href="https://www.conductor.build/docs/installation">not available for Windows or Linux</a>.</p>
+
+<h2 id="one-agent">If you only use one agent</h2>
+<p>Its maker’s app may be enough. <a href="https://code.claude.com/docs/en/desktop">Claude’s desktop app</a> runs Claude Code sessions in parallel, with worktrees, and <a href="https://code.claude.com/docs/en/desktop-quickstart">needs a paid Claude plan</a>. <a href="https://learn.chatgpt.com/docs/app">The ChatGPT desktop app</a> does the same for Codex, <a href="https://learn.chatgpt.com/docs/environments/git-worktrees">worktrees included</a>. Codex is <a href="https://learn.chatgpt.com/docs/pricing">part of every ChatGPT plan, even the free one</a>.</p>
+
+<h2 id="terminal">If you would rather stay in a terminal</h2>
+<p><a href="https://github.com/manaflow-ai/cmux">cmux</a> is a Mac terminal with tabs down the side and a notification when an agent needs you. <a href="https://github.com/smtg-ai/claude-squad">Claude Squad</a> works inside the terminal you have. It manages several agents, each in its own workspace, and needs tmux and the GitHub CLI.</p>
+
+<h2 id="before-you-switch">Before you switch</h2>
+<p>You keep the agents you have. T3 Code runs the ones installed on your computer, and so do Pane, Paseo and Trek. Orca does too in its terminals, but <a href="https://orca.dev/docs/agents/native-chat">its Claude and Codex chats use a copy it downloads</a>.</p>
+<p>Work can be sitting in worktrees, though. Run this in each project to list them with their branches, then commit or push what you want to keep.</p>
+<pre><code>git worktree list</code></pre>
+<p>Trek can pick up the ones T3 Code made. Settings › Import Threads lists them, and bringing one over adds its project and agent session while the worktree stays where it is.</p>
+<p>You don’t have to remove T3 Code to try another app. Give each app its own worktree, so two agents never edit the same files.</p>

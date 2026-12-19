@@ -5,21 +5,15 @@
    1. The download card: picks the visitor's system, keeps every card on the page on the same key,
       slides the thumb, copies commands, points each file at the latest release once GitHub's API
       answers (version and sizes come from there, never from the page), and on a phone offers to
-      send the page to a computer. Saying yes to it clears the Inbox: "You said yes".
-   2. The explorable Trek window: one real capture per state, and the places in it that answer a
-      click. It opens in Night when the system is dark.
-   3. The page: things rise as they are scrolled to, the sidebar marks the question on screen, and
-      the first exchange plays once (on a first visit, as a live thread). Motion uses the Web Animations API and CSS; none of it runs
-      with reduced motion. */
+      send the page to a computer.
+   2. Explore native desktop captures and their controls.
+   3. Optional transitions respect reduced motion. */
 (() => {
   "use strict";
   const root = document.documentElement;
   const all = (s, el = document) => Array.from(el.querySelectorAll(s));
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const dark = matchMedia("(prefers-color-scheme: dark)");
-  const SPRING = CSS.supports("transition-timing-function", "linear(0, 1)")
-    ? "linear(0, 0.36 9%, 0.74 18%, 0.98 27%, 1.08 36%, 1.09 44%, 1.04 56%, 1 70%, 0.995 84%, 1)"
-    : "cubic-bezier(0.16, 1, 0.3, 1)";
   const OUT = "cubic-bezier(0.16, 1, 0.3, 1)";
   // Something that travels and should be followed by eye: a gentle start, a long settle, no bounce.
   const GLIDE = "cubic-bezier(0.3, 0, 0, 1)";
@@ -130,6 +124,23 @@
     }
   }
 
+  // Keep all commands readable without script. With script the opening shows
+  // one at a time, in the space occupied by the native installer.
+  const commands = document.querySelector("#get .get-cmds");
+  if (commands) {
+    const methods = ["Homebrew", "npm", "Shell", "PowerShell"];
+    const rows = all("li", commands);
+    const menu = document.createElement("select");
+    menu.setAttribute("aria-label", "Install method");
+    methods.forEach((name, index) => menu.add(new Option(name, String(index))));
+    const display = () => rows.forEach((row, i) => { row.hidden = i !== menu.selectedIndex; });
+    menu.onchange = display;
+    const platform = navigator.userAgentData?.platform || navigator.platform || "";
+    menu.selectedIndex = /Win/i.test(platform) ? 3 : /Linux|X11/i.test(platform) ? 2 : 0;
+    commands.before(menu);
+    display();
+  }
+
   const sets = all("[data-get]");
   function thumb(set) {
     const strip = set.querySelector(".get-os");
@@ -150,12 +161,13 @@
 
   // Saying yes: a download, a copied command or a sent link clears the one thing that waited.
   function yes() {
-    for (const el of all("[data-wait]")) el.textContent = "You said yes";
-    for (const el of all(".ask-card, .side-need")) el.classList.add("is-done");
+    for (const el of all("[data-wait]")) el.textContent = "Ready to install";
+    for (const el of all(".ask-card")) el.classList.add("is-done");
     for (const el of all("[data-inbox-n]")) el.textContent = "0";
   }
 
   for (const set of sets) {
+    void set.offsetWidth; // Draws the first pane before the card is live, so only a later pick fades in.
     set.classList.add("is-live");
     set.addEventListener("change", (e) => { if (e.target.matches(".get-os input")) choose(e.target.value); });
     const said = set.querySelector("[data-copied]");
@@ -204,166 +216,294 @@
     latest().then((rel) => { if (rel) paint(rel); });
   });
 
-  /* ---- 2. the explorable window ---- */
-  function windowOf(el) {
-    const states = JSON.parse(el.querySelector("[data-tw-states]").textContent);
-    const frame = el.querySelector(".tw-frame");
-    const spots = el.querySelector("[data-tw-spots]");
-    const say = el.querySelector("[data-tw-say]");
-    const sayBox = el.querySelector(".tw-say");
-    const hint = el.querySelector("[data-tw-hint]");
-    const ring = el.querySelector(".tw-ring");
-    const themeBtn = el.querySelector("[data-tw-theme]");
-    const themeSay = el.querySelector("[data-tw-theme-say]");
-    const resetBtn = el.querySelector("[data-tw-reset]");
-    const first = el.dataset.first;
-    const sys = () => (dark.matches ? "night" : "paper");
-    let theme = sys();
-    let now = first;
-    const imgs = new Map();
-    const src = (id, th, half) => `/assets/img/ask/${states[id].img}-${th}${half ? "@1x" : ""}.webp`;
-
-    // The first capture came as a <picture> that follows the system. From here this script picks
-    // the theme, so it becomes a plain picture of the theme it already shows (the same file).
-    const firstImg = el.querySelector(".tw-img");
-    const pictureEl = firstImg.closest("picture");
-    if (pictureEl) {
-      firstImg.srcset = `${src(first, theme, true)} 1360w, ${src(first, theme, false)} 2720w`;
-      firstImg.src = src(first, theme, false);
-      pictureEl.replaceWith(firstImg);
+  // Call attention to the control once, as it becomes visible. Never
+  // replace keyboard focus or leave a highlight on a selected thread.
+  const invited = new WeakSet();
+  const hints = !calm && "IntersectionObserver" in window && new IntersectionObserver(entries => {
+    for (const e of entries) {
+      if (!e.isIntersecting) continue;
+      const button = e.target;
+      hints.unobserve(button);
+      const panel = button.closest(".stage, .explorer");
+      if (invited.has(panel)) continue;
+      invited.add(panel);
+      button.classList.add("invite");
+      button.onanimationend = () => button.classList.remove("invite");
     }
-    imgs.set(`${first}|${theme}`, firstImg);
-    el.dataset.shot = theme;
-
-    function image(id, th) {
-      const k = `${id}|${th}`;
-      if (imgs.has(k)) return imgs.get(k);
-      const im = new Image(1360, 850);
-      im.className = "tw-img";
-      im.dataset.state = id;
-      im.alt = states[id].alt;
-      im.decoding = "async";
-      im.sizes = firstImg.sizes;
-      im.srcset = `${src(id, th, true)} 1360w, ${src(id, th, false)} 2720w`;
-      im.src = src(id, th, false);
-      frame.prepend(im);
-      imgs.set(k, im);
-      return im;
-    }
-    function warm(id) { for (const s of states[id].spots) if (states[s.to]) image(s.to, theme); }
-
-    // On a phone the rows in the capture are too small to tap: the same places as named buttons under it.
-    const list = document.createElement("div");
-    list.className = "tw-list";
-    list.setAttribute("role", "group");
-    list.setAttribute("aria-label", "Open in the window");
-    el.querySelector(".tw-cap").before(list);
-    list.addEventListener("click", (e) => {
-      const b = e.target.closest("button");
-      if (!b) return;
-      el.classList.remove("is-fresh");
-      show(b.dataset.to, { by: b.dataset.key || "row" });
-    });
-    function draw(id) {
-      spots.textContent = "";
-      list.textContent = "";
-      for (const s of states[id].spots) {
-        if (!states[s.to]) continue;
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = "tw-spot";
-        b.setAttribute("aria-label", s.label);
-        b.dataset.to = s.to;
-        if (s.key) b.dataset.key = s.key;
-        if (s.to === "migrate" || s.key === "allow") b.dataset.nudge = "";
-        for (const k of ["x", "y", "w", "h"]) b.style.setProperty(`--${k}`, s[k]);
-        spots.append(b);
-        const c = document.createElement("button");
-        c.type = "button";
-        c.className = "tw-chip";
-        c.dataset.to = s.to;
-        if (s.key) { c.dataset.key = s.key; c.classList.add("is-allow"); }
-        c.textContent = s.label.replace(/^Open /, "").split(",")[0];
-        if (s.key) list.prepend(c); else list.append(c);
-      }
-    }
-
-    async function show(id, opts = {}) {
-      if (!states[id] || (id === now && !opts.force)) return;
-      const next = image(id, theme);
-      try { await next.decode(); } catch (_) { /* shown when it arrives */ }
-      for (const im of imgs.values()) { im.classList.toggle("is-under", im.classList.contains("is-on") && im !== next); im.classList.remove("is-on"); }
-      next.classList.add("is-on");
-      setTimeout(() => { for (const im of imgs.values()) im.classList.remove("is-under"); }, 320);
-      now = id;
-      draw(id);
-      if (!opts.quiet) {
-        say.textContent = states[id].say;
-        if (hint) hint.hidden = true;
-        sayBox.classList.remove("is-new");
-        if (!calm) { void sayBox.offsetWidth; sayBox.classList.add("is-new"); }
-      }
-      if (resetBtn) resetBtn.hidden = !states[id].after;
-      el.classList.toggle("is-after", Boolean(states[id].after));
-      warm(id);
-    }
-
-    function press(e) {
-      const r = frame.getBoundingClientRect();
-      // On a phone the frame scrolls inside itself: the ring sits in what it scrolls.
-      ring.style.setProperty("--rx", `${e.clientX - r.left + frame.scrollLeft}px`);
-      ring.style.setProperty("--ry", `${e.clientY - r.top + frame.scrollTop}px`);
-      ring.classList.remove("is-go");
-      if (!calm) { void ring.offsetWidth; ring.classList.add("is-go"); }
-    }
-    spots.addEventListener("click", (e) => {
-      const b = e.target.closest(".tw-spot");
-      if (!b) return;
-      if (e.clientX || e.clientY) press(e);
-      el.classList.remove("is-fresh");
-      show(b.dataset.to, { by: b.dataset.key || "row" });
-    });
-
-    const label = () => { themeSay.textContent = theme === "night" ? "Paper" : "Night"; themeBtn.setAttribute("aria-pressed", String(theme !== sys())); };
-    async function setTheme(th) {
-      if (th === theme) return;
-      // The new theme's picture is ready before the frame changes with it, and replaces the old
-      // one outright (no crossfade through a mix of both). While the opening plays the window is
-      // faint, and a faint old picture on the new page reads as a grey slab, so for those few
-      // frames it stays out of sight.
-      const faint = root.classList.contains("op");
-      if (faint) el.classList.add("is-swapping");
-      const ready = image(now, th);
-      try { await ready.decode(); } catch (_) { /* shown when it arrives */ }
-      theme = th;
-      el.dataset.shot = th;
-      if (themeBtn) label();
-      el.classList.add("is-swap");
-      await show(now, { force: true, quiet: true });
-      requestAnimationFrame(() => requestAnimationFrame(() => el.classList.remove("is-swap", "is-swapping")));
-    }
-    if (themeBtn) {
-      label();
-      themeBtn.addEventListener("click", () => setTheme(theme === "night" ? "paper" : "night"));
-    }
-    // The system turning dark or light takes the window with it.
-    dark.addEventListener("change", () => setTheme(sys()));
-    if (resetBtn) resetBtn.addEventListener("click", () => show(first, { by: "reset" }));
-
-    el.classList.add("is-live", "is-fresh");
-    draw(first);
-    // Fetch the neighbours once the window is near the screen, not before.
-    new IntersectionObserver((es, io) => { if (es.some((x) => x.isIntersecting)) { warm(first); io.disconnect(); } }, { rootMargin: "400px" }).observe(el);
-    // On a computer, the other theme's first picture too, once the page is idle, so a change of
-    // system theme swaps it at once.
-    if (matchMedia("(min-width: 721px)").matches) {
-      addEventListener("load", () => (window.requestIdleCallback || setTimeout)(() => {
-        const other = image(first, theme === "night" ? "paper" : "night");
-        if (other.decode) other.decode().catch(() => {});
-      }), { once: true });
-    }
+  }, {threshold: 0.6});
+  function invite(button) {
+    if (hints) hints.observe(button);
   }
-  for (const el of all("[data-tw]")) windowOf(el);
+  for (const button of all(".stage .detail:first-of-type button:first-of-type")) invite(button);
+
+  const opening = document.querySelector(".summit");
+  if (opening) {
+    const motion = matchMedia("(prefers-reduced-motion: no-preference)");
+    const canvas = document.createElement("canvas");
+    canvas.className = "dot-trail";
+    canvas.setAttribute("aria-hidden", "true");
+    const ctx = canvas.getContext("2d");
+    opening.prepend(canvas);
+
+    // Only dots reached by a pointer or wave need to be drawn. Each has its
+    // own expiry so a quick sweep leaves a continuous, gently fading trail.
+    const dots = new Map();
+    const step = 16, fade = 1050;
+    let frame, pending, touch, width, height, color, intro;
+    // Keep the dots subdued behind the actual lines of text, including
+    // wrapped copy on phones. Measure once per gesture, never per frame.
+    let lines;
+    function measureText() {
+      const rect = opening.getBoundingClientRect();
+      const range = document.createRange();
+      lines = [];
+      for (const el of all(".intro h1, .intro > p, .get-meta, .get-os, .mobile-download, .views", opening)) {
+        range.selectNodeContents(el);
+        for (const box of range.getClientRects()) {
+          lines.push({ left: box.left - rect.left, right: box.right - rect.left,
+            top: box.top - rect.top, bottom: box.bottom - rect.top });
+        }
+      }
+    }
+    function light(cx, cy, wave = false) {
+      if (!motion.matches) return;
+      const w = opening.clientWidth, h = opening.clientHeight;
+      if (w !== width || h !== height) {
+        dots.clear();
+        lines = null;
+        width = w;
+        height = h;
+        const scale = Math.min(devicePixelRatio, 2);
+        canvas.width = Math.round(w * scale);
+        canvas.height = Math.round(h * scale);
+        ctx.scale(scale, scale);
+      }
+      if (!lines) measureText();
+      const now = performance.now();
+      const radius = wave ? Math.min(800, width * .8) : Math.min(270, width * .44);
+      const left = width / 2 + step * Math.ceil((Math.max(0, cx-radius) - width / 2) / step);
+      for (let y = 6 + step * Math.max(0, Math.ceil((cy-radius-6)/step)); y < Math.min(height, cy+radius); y += step) {
+        for (let x = left; x < Math.min(width, cx+radius); x += step) {
+          const distance = Math.hypot(x-cx, y-cy) / radius;
+          if (distance >= 1) continue;
+          const key = y * width + x;
+          let dot = dots.get(key);
+          if (!dot) {
+            const behindText = lines.some(box => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom);
+            dot = { x, y, until: 0, crest: 0, opacity: behindText ? .22 : .68 };
+            dots.set(key, dot);
+          }
+          if (wave) {
+            dot.crest = now + 100 + distance * 850;
+            dot.amplitude = .85 * (1 - distance ** 2);
+          } else {
+            dot.until = Math.max(dot.until, now + fade * (1 - distance ** 2));
+          }
+        }
+      }
+    }
+    function draw(now) {
+      if (pending) {
+        const rect = opening.getBoundingClientRect();
+        light(pending.clientX - rect.left, pending.clientY - rect.top);
+        pending = null;
+      }
+      ctx.fillStyle = color;
+      for (const [key, dot] of dots) {
+        const { x, y, until, crest } = dot;
+        ctx.clearRect(x-4, y-4, 8, 8);
+        const age = now - crest;
+        const ripple = crest ? dot.amplitude * Math.max(0, 1 - Math.abs(age) / (age < 0 ? 130 : 530)) : 0;
+        const power = Math.min(1, Math.max(ripple, (until-now)/fade, 0));
+        if (power === 0) {
+          if (age >= 0) dots.delete(key);
+          continue;
+        }
+        ctx.globalAlpha = dot.opacity * power;
+        ctx.beginPath();
+        ctx.arc(x, y, 1 + 1.75 * power, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (!dots.size) lines = null;
+      frame = dots.size ? requestAnimationFrame(draw) : null;
+    }
+    function schedule() {
+      if (frame || !motion.matches) return;
+      color = getComputedStyle(opening).getPropertyValue("--work");
+      frame = requestAnimationFrame(draw);
+    }
+    function follow(point) {
+      if (!motion.matches) return;
+      pending = point;
+      schedule();
+    }
+    const passive = { passive: true };
+    opening.addEventListener("pointerdown", e => {
+      if (!motion.matches || !e.isPrimary) return;
+      if (e.pointerType === "touch") touch = e;
+      follow(e);
+    }, passive);
+    opening.addEventListener("pointermove", e => {
+      if (e.isPrimary) follow(e);
+    }, passive);
+    // Native scrolling cancels pointer events. Keep tracking the finger
+    // without capturing it, changing touch-action or delaying the scroll.
+    opening.addEventListener("touchmove", e => {
+      if (e.touches.length === 1) follow(e.touches[0]);
+    }, passive);
+    opening.addEventListener("pointercancel", () => { touch = null; }, passive);
+    opening.addEventListener("pointerup", e => {
+      if (!touch || e.pointerId !== touch.pointerId) return;
+      if (Math.hypot(e.clientX-touch.clientX, e.clientY-touch.clientY) < 12 && e.timeStamp-touch.timeStamp < 500) {
+        const rect = opening.getBoundingClientRect();
+        light(e.clientX-rect.left, e.clientY-rect.top, true);
+        schedule();
+      }
+      touch = null;
+    }, passive);
+    if (motion.matches) {
+      intro = setTimeout(() => {
+        if (opening.getBoundingClientRect().top < 0 || document.hidden) return;
+        light(opening.clientWidth * .32, 125, true);
+        schedule();
+      }, 450);
+    }
+    motion.addEventListener("change", () => {
+      clearTimeout(intro);
+      cancelAnimationFrame(frame);
+      frame = pending = touch = lines = null;
+      dots.clear();
+      if (width) ctx.clearRect(0, 0, width, height);
+    });
+  }
+
+  for (const summary of all(".workspace summary")) {
+    summary.onclick = e => {
+      if (summary.parentElement.open) e.preventDefault();
+    };
+  }
+  // The preview may be a phone crop. Always open the full, stamped window.
+  const windowTheme = matchMedia("(prefers-color-scheme: dark)");
+  for (const link of all(".workspace [data-full-night]")) {
+    const paper = link.href;
+    const syncLink = () => { link.href = windowTheme.matches ? link.dataset.fullNight : paper; };
+    syncLink();
+    windowTheme.addEventListener("change", syncLink);
+  }
+  for (const app of all(".explorer")) {
+    const screen = app.querySelector(".screen");
+    const viewport = app.querySelector(".viewport");
+    const views = all("[data-view]", app);
+    const theme = app.querySelector(".theme");
+    const narrow = matchMedia("(max-width:640px)");
+    function syncTheme(night) {
+      theme.setAttribute("aria-pressed", night);
+      for (const source of all("[data-night]", screen)) source.media = night ? "all" : "not all";
+      for (const source of all("[data-phone-night]", screen)) source.media = night ? "(max-width: 640px)" : "not all";
+    }
+    theme.onclick = () => syncTheme(theme.getAttribute("aria-pressed") !== "true");
+    dark.addEventListener("change", () => syncTheme(dark.matches));
+    syncTheme(dark.matches);
+    function nameView() { views[0].textContent = narrow.matches ? "Chat" : "Split view"; }
+    narrow.addEventListener("change", nameView);
+    nameView();
+    // The two projects have different sets of tabs. Coordinates are in app points.
+    const rows = all("picture[data-shot]", screen).filter(p => p.dataset.shot !== "applied");
+    const tabs = {tour:[277,189], changes:[469,176], split:[648,206]};
+    const billing = {migrate:[277,181], working:[461,187]};
+    const offsets = {split:0, tour:365, changes:365, working:365, migrate:895, applied:365};
+    function frame(name) {
+      viewport.scrollLeft = !narrow.matches && viewport.clientWidth < 800 ? offsets[name] : 0;
+      viewport.scrollTop = 0;
+    }
+    function spot(name, x, y, width, height, label) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.setAttribute("aria-label", label);
+      const unit = (n, size) => narrow.matches ? 100 * n / size + "%" : n + "px";
+      Object.assign(button.style, {
+        left: unit(x, 359), top: unit(y, 487), width: unit(width, 359), height: unit(height, 487)
+      });
+      button.onclick = () => select(name, button.matches(":focus-visible"));
+      screen.append(button);
+      return button;
+    }
+    function select(name, keyboard = false) {
+      app.dataset.current = name;
+      for (const shot of all("picture", screen)) shot.setAttribute("aria-hidden", shot.dataset.shot !== name);
+      for (const key of views) key.setAttribute("aria-pressed", key.dataset.view === (name === "applied" ? "migrate" : name));
+      for (const b of all("button", screen)) {
+        if (hints) hints.unobserve(b);
+        b.remove();
+      }
+      const waiting = name === "migrate";
+      if (narrow.matches) {
+        if (name === "split") invite(spot("changes", 29, 274, 285, 28, "Show the two edited files"));
+        if (waiting) spot("applied", 241, 357, 86, 21, "Allow migration");
+      } else {
+        desktopControls(name, waiting);
+      }
+      frame(name);
+      if (keyboard) views.find(b => b.dataset.view === (name === "applied" ? "migrate" : name))?.focus({preventScroll:true});
+    }
+    function desktopControls(name, waiting) {
+      const label = key => screen.querySelector('[data-shot="'+key+'"] img').alt;
+      for (const picture of rows) {
+        const key = picture.dataset.shot;
+        const [x, y, width, height] = picture.dataset.row.split(",").map(Number);
+        if (name === key) continue;
+        const row = spot(key, x, waiting ? (key === "working" ? 351 : y+66) : y, width, height, label(key));
+        if (key === "changes" && name === "split") {
+          invite(row);
+        }
+      }
+      for (const [key, [x,w]] of Object.entries(name in billing || name === "applied" ? billing : tabs)) {
+        if (key !== name) spot(key, x, 37, w, 32, label(key));
+      }
+      if (waiting) spot("applied",1151,315,85,28,"Allow migration");
+      if (name === "split") {
+        spot("changes",300,291,248,32,"Show the two edited files");
+        spot("changes",279,74,210,28,"Open Add a verbose flag");
+      }
+    }
+    narrow.addEventListener("change", () => select(app.dataset.current));
+    for (const [index, key] of views.entries()) {
+      key.onclick = () => select(key.dataset.view);
+      key.onkeydown = event => {
+        const step = {ArrowLeft:-1, ArrowRight:1}[event.key];
+        if (!step) return;
+        event.preventDefault();
+        select(views[(index + step + views.length) % views.length].dataset.view, true);
+      };
+    }
+    select("split");
+    new ResizeObserver(() => frame(app.dataset.current)).observe(viewport);
+  }
+
+  for (const stage of all(".stage")) {
+    const states = all(".detail", stage);
+    states.forEach((state, i) => {
+      for (const button of all("button", state)) {
+        if (button.dataset.rect) {
+          const [x, y, w, h] = button.dataset.rect.split(",").map(Number);
+          const image = state.querySelector("img");
+          const horizontal = n => `calc(var(--full-w, 100%) * ${n / Number(image.getAttribute("width"))})`;
+          const vertical = n => `calc(var(--full-h, 100%) * ${n / Number(image.getAttribute("height"))})`;
+          Object.assign(button.style, {left:horizontal(x), top:vertical(y), width:horizontal(w), height:vertical(h)});
+        }
+        button.onclick = () => {
+          const keyboard = button.matches(":focus-visible");
+          const index = Number(button.dataset.next ?? (i === 0 ? 1 : 0));
+          const next = states[index];
+          state.hidden = true;
+          next.hidden = false;
+          stage.dataset.state = index;
+          stage.querySelector("[role=status]").textContent = next.querySelector("img").alt;
+          if (keyboard) next.querySelector(i === 2 ? ".send-request" : "button").focus({preventScroll:true});
+        };
+      }
+    });
+  }
 
   /* ---- 3. the page ---- */
   // A change of system theme repaints at once: nothing fades through a mix of both. Turning
@@ -389,239 +529,6 @@
     for (const ul of all("[data-names]")) all("li", ul).forEach((li, n) => li.style.setProperty("--n", String(n)));
     root.classList.add("is-armed");
     for (const el of all("[data-rise], .q")) io.observe(el);
-  }
-
-  // The sidebar of questions: the plate slides to the one on screen.
-  const qs = document.querySelector("[data-qs]");
-  if (qs) {
-    const links = all("a[data-spy]", qs);
-    const targets = links.map((a) => document.getElementById(a.dataset.spy)).filter(Boolean);
-    const mark = (a) => {
-      for (const l of links) l.classList.toggle("is-on", l === a);
-      if (!a) return;
-      qs.style.setProperty("--ty", `${a.offsetTop}px`);
-      qs.style.setProperty("--th", `${a.offsetHeight}px`);
-      qs.classList.add("is-live");
-    };
-    if (targets.length) {
-      const pick = () => {
-        let on = targets[0];
-        for (const t of targets) if (t.getBoundingClientRect().top < innerHeight * 0.42) on = t;
-        // At the foot of the page the last question is the one on screen, however short its answer.
-        if (innerHeight + scrollY >= document.documentElement.scrollHeight - 4) on = targets[targets.length - 1];
-        mark(links.find((l) => l.dataset.spy === on.id));
-      };
-      addEventListener("scroll", pick, { passive: true });
-      addEventListener("resize", pick);
-      if (document.fonts && document.fonts.ready) document.fonts.ready.then(pick);
-      pick();
-    }
-  }
-
-  // The first exchange. Usually the question and its answer are there from the first paint and
-  // the one thing that moves is the thing that waits: the card rises and its Inbox row rings.
-  const hero = document.querySelector(".hero");
-  const heroCard = hero && hero.querySelector(".ask-card");
-  if (hero) hero.classList.add("is-ready");
-  if (root.classList.contains("op")) opening();
-  else if (hero && heroCard && !calm && heroCard.animate) {
-    const q = hero.querySelector(".q-first");
-    if (q) q.animate([{ transform: "scale(0.94)" }, { transform: "none" }], { duration: 560, easing: SPRING });
-    heroCard.animate([{ opacity: 0, transform: "translateY(24px)" }, { opacity: 1, transform: "none" }], { duration: 820, delay: 140, easing: SPRING, fill: "backwards" });
-    const need = document.querySelector(".side-need");
-    if (need) setTimeout(() => { need.classList.add("is-ping"); setTimeout(() => need.classList.remove("is-ping"), 2000); }, 760);
-  }
-
-  /* The opening, on a first visit (pre.js decides): the page plays as a live Trek thread. The
-     composer types the question and sends it, the agent works, the answer streams in, the
-     download arrives as the thing waiting on you, then "Show me." brings the window up. Every
-     box is in place from the first paint; only opacity and transform move. Any click, key,
-     scroll or touch goes straight to the end, and so does anything that would leave it wrong
-     (a resize, a hidden tab, script that came too late). It never scrolls the page. */
-  function opening() {
-    const comp = hero && hero.querySelector(".op-comp");
-    const look = document.querySelector(".look");
-    const q2 = look && look.querySelector(".q");
-    const win = look && look.querySelector(".tw");
-    const parts = comp && {
-      text: comp.querySelector(".op-text"), line: comp.querySelector(".op-line"), send: comp.querySelector(".op-send"),
-      work: hero.querySelector(".op-work"), q1: hero.querySelector(".q-first"), answer: hero.querySelector(".answer"),
-      lede: hero.querySelector(".lede"),
-    };
-    root.classList.add("op-run");
-    const anims = [];
-    const timers = new Set();
-    const touched = new Set();
-    let done = false;
-    const STOP = ["pointerdown", "keydown", "wheel", "touchstart", "scroll", "resize"];
-    function finish() {
-      if (done) return;
-      done = true;
-      for (const t of timers) clearTimeout(t);
-      for (const ev of STOP) removeEventListener(ev, finish, true);
-      document.removeEventListener("visibilitychange", hidden);
-      root.classList.add("op-end");
-      root.classList.remove("op");
-      for (const a of anims) a.cancel();
-      for (const el of touched) { el.style.opacity = ""; el.style.position = ""; el.style.zIndex = ""; }
-      // The words go back to plain text inside the same elements, so nothing on the page is
-      // new (new elements would be painted again, as if they had just arrived).
-      if (parts) for (const el of [parts.answer, parts.lede]) {
-        for (const sp of el.querySelectorAll("span.op-t")) sp.replaceWith(sp.textContent);
-        el.normalize();
-      }
-      requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove("op-end", "op-run", "op-asked")));
-    }
-    function hidden() { if (document.hidden) finish(); }
-    if (!parts || !heroCard || !heroCard.animate || performance.now() > 2600 || scrollY > 40) { finish(); return; }
-    for (const ev of STOP) addEventListener(ev, finish, { capture: true, passive: true });
-    document.addEventListener("visibilitychange", hidden);
-
-    const wait = (ms) => new Promise((res) => { const t = setTimeout(() => { timers.delete(t); if (!done) res(); }, ms); timers.add(t); });
-    const play = (el, kf, o) => { const a = el.animate(kf, { fill: "both", easing: OUT, ...o }); anims.push(a); return a; };
-    const show = (el) => { touched.add(el); el.style.opacity = "1"; };
-    const jitter = (base, spread) => base + (Math.random() - 0.5) * spread;
-    // Words as spans, so they can arrive one by one; they go back to text at the end.
-    function words(el, cls) {
-      const out = [];
-      const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-      const nodes = [];
-      while (walk.nextNode()) nodes.push(walk.currentNode);
-      for (const n of nodes) {
-        const frag = document.createDocumentFragment();
-        for (const bit of n.textContent.split(/(\s+)/)) {
-          if (!bit) continue;
-          if (/^\s+$/.test(bit)) { frag.append(bit); continue; }
-          const sp = document.createElement("span");
-          if (cls) sp.className = cls;
-          sp.textContent = bit;
-          frag.append(sp);
-          out.push(sp);
-        }
-        n.replaceWith(frag);
-      }
-      return out;
-    }
-    async function type(str, pace) {
-      const { text } = parts;
-      comp.classList.add("is-typing");
-      for (let i = 1; i <= str.length; i++) {
-        text.textContent = str.slice(0, i);
-        if (i === 1) comp.classList.add("has-text");
-        const ch = str[i - 1];
-        await wait(Math.max(12, jitter(pace, pace * 0.9) + (ch === " " ? pace * 0.5 : 0) + (/[,.?]/.test(ch) ? pace * 2 : 0)));
-      }
-      comp.classList.remove("is-typing");
-    }
-    // Send: the words leave the composer and settle as the bubble, where it sits on the page.
-    // When the words take more than one line (a narrow screen) they may break differently, so they
-    // don't fly: the composer goes first and the bubble settles in its place.
-    function send(bubble) {
-      play(parts.send, [{ transform: "scale(1)" }, { transform: "scale(0.86)" }, { transform: "scale(1)" }], { duration: 260, easing: "ease-out", fill: "none" });
-      const from = parts.line.getBoundingClientRect();
-      const fs = getComputedStyle(parts.line);
-      const to = bubble.getBoundingClientRect();
-      const bs = getComputedStyle(bubble);
-      const lh = parseFloat(fs.lineHeight) || 26;
-      const lines = (h, st) => Math.round((h - parseFloat(st.paddingTop) - parseFloat(st.paddingBottom)) / lh);
-      // Only one line each side is sure to break the same way.
-      const fly = lines(from.height, fs) === 1 && lines(to.height, bs) === 1;
-      show(bubble);
-      bubble.style.position = "relative";
-      bubble.style.zIndex = "3";
-      // The composer stays blank (no placeholder, no caret) until it has landed or gone.
-      comp.classList.add("is-quiet");
-      if (!fly) return { fly, done: play(bubble, [{ opacity: 0, transform: "translateY(6px) scale(0.94)" }, { opacity: 1, transform: "none" }], { duration: 300, delay: 100 }).finished };
-      const dx = from.left + parseFloat(fs.paddingLeft) - (to.left + parseFloat(bs.paddingLeft));
-      const dy = from.top + parseFloat(fs.paddingTop) - (to.top + parseFloat(bs.paddingTop));
-      parts.text.textContent = "";
-      comp.classList.remove("has-text");
-      return { fly, done: play(bubble, [{ transform: `translate(${dx}px, ${dy}px)`, opacity: 0.55 }, { opacity: 1, offset: 0.2 }, { transform: "none", opacity: 1 }], { duration: 540, easing: GLIDE }).finished };
-    }
-
-    const phone = matchMedia("(max-width: 720px)").matches;
-    // The rest of the story plays only where it can be seen without scrolling.
-    const room = !phone && q2 && win && q2.getBoundingClientRect().bottom + 140 < innerHeight;
-    // Script that arrives late (a slow connection) plays it quicker, so the answer still lands
-    // near the two-second mark; later than 2.6s it doesn't play at all (above).
-    const late = performance.now() > 900;
-    const k = (phone ? 0.78 : 1) * (late ? 0.6 : 1);
-    const answerWords = words(parts.answer, "op-t");
-    const ledeWords = words(parts.lede, "op-t op-lw");
-    for (const w of answerWords) play(w, [{ opacity: 0 }, { opacity: 0 }], { duration: 1 });
-    for (const w of ledeWords) play(w, [{ opacity: 0 }, { opacity: 0 }], { duration: 1 });
-    for (const w of parts.answer.querySelectorAll(".w")) show(w);
-    show(parts.lede);
-    const needs = all(".side-need, .side-h [data-inbox-n]");
-
-    (async () => {
-      await wait(late ? 40 : phone ? 100 : 110);
-      await type(parts.q1.textContent.trim(), late ? 7 : phone ? 16 : 19);
-      await wait(100 * k);
-      const sent = send(parts.q1);
-      const settled = sent.done;
-      root.classList.add("op-asked");
-      // The composer goes down to where the next question will be, once the words have left
-      // it, or away.
-      const c = comp.getBoundingClientRect();
-      let down = "none";
-      if (room && sent.fly) {
-        const t = q2.getBoundingClientRect();
-        down = `translateY(${Math.round(t.top + t.height / 2 - (c.top + c.height / 2))}px)`;
-        play(comp, [{ transform: "none" }, { transform: down }], { duration: 560, delay: 80, easing: GLIDE }).finished.then(() => comp.classList.remove("is-quiet"), () => {});
-      } else {
-        play(comp, [{ opacity: 1 }, { opacity: 0, transform: "translateY(6px)" }], { duration: 110, easing: "ease-in" });
-      }
-      // The agent at work: Trek's trail word, one sweep of its shimmer, once the composer has
-      // cleared its row (or, where the bubble settles in place, once it has).
-      if (!sent.fly) await settled;
-      await wait((room && sent.fly ? 220 : sent.fly ? 120 : 40) * k);
-      parts.work.classList.add("is-on");
-      const work = play(parts.work, [{ opacity: 0 }, { opacity: 1 }], { duration: 140 });
-      await wait(400 * k);
-      work.cancel();
-      await play(parts.work, [{ opacity: 1 }, { opacity: 0 }], { duration: 100, easing: "ease-in" }).finished;
-      // The answer streams in as an agent's reply does, word by word: "Yes.", then the line,
-      // then the words under it.
-      play(answerWords[0], [{ opacity: 0 }, { opacity: 1 }], { duration: 240 });
-      await wait(150 * k);
-      answerWords.slice(1).forEach((w, i) => play(w, [{ opacity: 0 }, { opacity: 1 }], { duration: 220, delay: Math.max(0, i * 38 * k + jitter(0, 14)) }));
-      await wait((answerWords.length - 1) * 38 * k + 100);
-      ledeWords.forEach((w, i) => play(w, [{ opacity: 0 }, { opacity: 1 }], { duration: 260, delay: i * 19 * k }));
-      await wait(ledeWords.length * 19 * k * 0.6);
-      // The download arrives as the thing waiting on you, here and in the Inbox.
-      heroCard.classList.add("is-here");
-      play(heroCard, [{ opacity: 0, transform: "translateY(16px)" }, { opacity: 1, transform: "none" }], { duration: 620 });
-      for (const el of needs) play(el, [{ opacity: 0 }, { opacity: 1 }], { duration: 360, delay: 140 });
-      const need = document.querySelector(".side-need");
-      if (need) { need.classList.add("is-ping"); setTimeout(() => need.classList.remove("is-ping"), 2000); }
-      await settled;
-      if (!room) {
-        // A phone ends on the card's own action: send the page to a computer.
-        await wait(760);
-        const share = heroCard.querySelector(".get-share:not([hidden])");
-        if (share) share.classList.add("is-nudge");
-        await wait(500);
-        finish();
-        return;
-      }
-      await wait(780);
-      await type(q2.textContent.trim(), 58);
-      await wait(150);
-      const asked = send(q2);
-      play(comp, [{ opacity: 1, transform: down }, { opacity: 0, transform: `${down} translateY(8px)` }], { duration: 240, delay: asked.fly ? 60 : 0, easing: "ease-in" });
-      await wait(450);
-      // The window, which waited faint below (the page's style says how faint, per theme), comes
-      // up to full once the bubble has landed; from here the page is the visitor's.
-      const EASE = "cubic-bezier(0.3, 0, 0.2, 1)";
-      await Promise.all([asked.done,
-        play(win, [{ opacity: 1 }], { duration: 620, easing: EASE }).finished,
-        play(win, [{ transform: "none" }], { duration: 900, easing: EASE }).finished]);
-      finish();
-    })().catch(finish);
-    // Whatever happens, the page is never left half played.
-    const t = setTimeout(finish, 9000);
-    timers.add(t);
   }
 
   // The closing answer arrives word by word when it is reached.

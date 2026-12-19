@@ -25,27 +25,38 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 import build as b
+import tour
 import viz
 
 CONTENT = b.HERE / "content"
-UPDATED = "2026-12-12"  # the home page and the hubs, when their words last changed
+UPDATED = "2026-12-16"  # the home page and the hubs, when their words last changed
 
-# The captures a body may place: width, height, phone height, class, alt.
+# The captures a body may place: width, height, class, alt.
 PICS = {
-    "approval": (1260, 212, 190, "crop-wide", "Trek's Inbox with Migrate the schema on top, waiting to run ./scripts/migrate.sh --apply, beside Claude Code's approval card with Deny, Allow for session, Always allow and Allow."),
-    "review": (930, 405, 300, "crop-mid", b.ALT["changes"]),
-    "subagents": (894, 302, 250, "crop-sub", "A Codex thread in Trek. It has sent two sub-agents ahead, Map the HTTP routes and Audit error handling, and both show as running in the thread."),
-    "worktree": (253, 134, None, "crop-menu", "Trek's menu for where a new thread runs: Local, the project folder, or New worktree, a branch of its own."),
-    "pr": (611, 246, 200, "crop-pr", "A pull request card in a Trek thread: Refresh sessions in the auth middleware, number 128, its branch feat/session-refresh drawn beside main, ready to merge with no conflicts and three checks passed, with a Merge button."),
-    "w-a-split": (1360, 850, 300, "crop-win", b.ALT["split"]),
-    "terminal": (611, 240, 200, "crop-term", "The terminal under a Trek thread after cargo test: 14 passed, 0 failed."),
+    "approval": (1260, 212, "crop-wide", "Trek's Inbox with Migrate the schema on top, waiting to run ./scripts/migrate.sh --apply, beside Claude Code's approval card with Deny, Allow for session, Always allow and Allow."),
+    "review": (930, 405, "crop-mid", b.ALT["changes"]),
+    "subagents": (894, 302, "crop-sub", "A Codex thread in Trek. It has sent two sub-agents ahead, Map the HTTP routes and Audit error handling, and both show as running in the thread."),
+    "worktree": (253, 134, "crop-menu", "Trek's menu for where a new thread runs: Local, the project folder, or New worktree, a branch of its own."),
+    "pr": (611, 246, "crop-pr", "A pull request card in a Trek thread: Refresh sessions in the auth middleware, number 128, its branch feat/session-refresh drawn beside main, ready to merge with no conflicts and three checks passed, with a Merge button."),
+    "w-a-split": (1360, 850, "crop-win", b.ALT["split"]),
+    "terminal": (611, 240, "crop-term", "The terminal under a Trek thread after cargo test: 14 passed, 0 failed."),
+}
+
+# The iPhone captures (docs/assets/screenshots/iphone, copied by build.py), which the home page shows too.
+PHONES = {
+    "iphone-threads": "Trek on an iPhone. Eight threads sit under Needs you, each with its reason: a question, or an approval such as Run ./migrate.",
+    "iphone-approval": "The thread Migrate the schema in Trek on an iPhone. A card says Claude Code wants to run a command, ./migrate, with Deny, Allow and a menu.",
 }
 
 
 def figure(name, caption=""):
-    w, h, phone, cls, alt = PICS[name]
     cap = f"<figcaption>{caption}</figcaption>" if caption else ""
-    return f'<figure class="crop fig {cls}">{b.pic(name, w, h, alt, phone=phone)}{cap}</figure>'
+    if name in PHONES:
+        src = f"/assets/img/ask/{name}"
+        return (f'<figure class="crop fig crop-phone"><picture><source media="(prefers-color-scheme: dark)" srcset="{src}-dark.png" width="576" height="1210">'
+                f'<img src="{src}-light.png" width="576" height="1210" alt="{html.escape(PHONES[name])}" loading="lazy" decoding="async"></picture>{cap}</figure>')
+    w, h, cls, alt = PICS[name]
+    return f'<figure class="crop fig {cls}">{b.pic(name, w, h, alt)}{cap}</figure>'
 
 
 def label_cells(body):
@@ -186,7 +197,7 @@ def hub(kind, reg):
         lede = ("Install each agent’s CLI, run each in its own terminal or app, and give each its own git worktree so their edits stay apart. "
                 "Most guides below show the manual way first and then Trek, and <a href=\"/guides/best-apps-to-run-coding-agents/\">one ranks the apps</a> that run several agents at once.")
         desc = ("Guides to running Claude Code, Codex and other coding agents, with the apps ranked, two agents side by side, "
-                "worktrees, approvals, browser checks, Windows and Linux.")
+                "T3 Code and Conductor alternatives, worktrees, approvals, your phone, browser checks, Windows and Linux.")
     else:
         question, h1 = "What does Trek do?", "What Trek does"
         lede = ("Trek runs coding agents side by side in one desktop window, with one inbox for the threads waiting on you. "
@@ -211,7 +222,7 @@ def hub(kind, reg):
                     'Agents can use a secret from 1Password, Bitwarden or Trek’s own store once you allow it, and Trek puts it in place rather than handing it to them. '
                     'On a Mac in the US or Canada, an agent can ask to pay with your Link wallet, within limits you set and with your Touch ID each time. '
                     'A bot, which you can also reach from Telegram, gets only the tools and accounts you give it, and asks every time before it sends, deletes or spends.</p>'
-                    '<p class="hub-note"><a href="/guides/best-apps-to-run-coding-agents/">Trek’s maker ranked 15 apps that run several agents</a> on 4 December 2026. '
+                    '<p class="hub-note"><a href="/guides/best-apps-to-run-coding-agents/">Trek’s maker ranked 15 apps that run several agents</a> on 4 December 2026, and checked three of them again on 16 December. '
                     'Orca scored 14 of 14. Trek scored 13, level with Emdash Classic, Pane and T3 Code.</p>')
     other = ("features", "/features/") if kind == "guides" else ("guides", "/guides/")
     listing += (f'<p class="doc-hub"><a class="text-link" href="{other[1]}">{HUBS[other[0]][0]}</a> · '
@@ -240,7 +251,9 @@ def compare_hub(reg):
         return ("<tr>" + f'<th scope="row">{name}</th>' + "".join(
             f'<td data-h="{h}">{html.escape(c)}</td>' for h, c in zip(("Agents", "Platforms", "Licence", "Price"), cells[1:])) + "</tr>")
     body = tr(trek, b.REPO) + "".join(tr((fm["product"], fm["agents"], fm["platforms"], fm["licence"], fm["price"]), f"/compare/{slug}/") for slug, fm in rows)
-    checked = max(fm["checked"] for _, fm in rows)
+    checked, first = max(fm["checked"] for _, fm in rows), min(fm["checked"] for _, fm in rows)
+    # The pages aren't all checked on one day: say from when to when, so no row claims a newer check than it had.
+    when = f"Checked {b.long_date(first)}" if first == checked else f"Checked {b.long_date(first).removesuffix(b.long_date(checked).split(' ', 1)[1]).strip()} to {b.long_date(checked)}"
     # Every product's marks in one matrix: the dots alone, each with its word and note for a reader;
     # a column's name leads to its page, where the notes show.
     cols, links, agents, mem = [("Trek", viz.DATA["trek"])], {}, [], []
@@ -266,7 +279,7 @@ def compare_hub(reg):
                f'<ul class="vs-list">{vs_items([f"/compare/{s}/" for s, _ in rows], reg)}</ul>'
                f'<p class="doc-hub"><a class="text-link" href="/guides/best-apps-to-run-coding-agents/">The best apps to run several coding agents at once, ranked</a></p></nav>')
     desc = ("Trek beside Claude Code’s apps, the Codex app, Conductor, Paradev, Nimbalyst, T3 Code, Orca, cmux and tmux, and Vibe Kanban. "
-            "Checked 4 December 2026.")
+            f"{when}.")
     ld = [b.crumbs("Compare", "/compare/"),
           {"@context": "https://schema.org", "@type": "CollectionPage", "name": "Trek compared", "url": b.ORIGIN + "/compare/",
            "description": desc, "dateModified": checked, "publisher": {"@id": b.ORG_ID},
@@ -277,7 +290,7 @@ def compare_hub(reg):
                   lede="Trek is a free, Apache-2.0 desktop app that runs Claude Code, Codex and other agent CLIs on your own computer, as all nine apps below can. Six of the nine are open source too. Trek lists every agent’s waiting threads in one inbox, and also runs models on an API key or from Ollama, LM Studio or llama.cpp as agents. It has no cloud option or team plan. Claude Code, Codex, Conductor, Paradev and cmux can run agents in the cloud, and Orca can start a cloud VM for a workspace.",
                   after=f'<div class="read-after read-wide">{table}</div>{listing}', date=checked,
                   parts=[("#table", "At a glance"), ("#numbers", "In numbers"), ("#details", "Agents, platforms, licence and price")] + [(f"/compare/{s}/", fm["link"]) for s, fm in rows]
-                  ).replace(f'<time class="read-date" datetime="{checked}">', f'<time class="read-date" datetime="{checked}">Checked on ', 1)
+                  ).replace(f'<time class="read-date" datetime="{checked}">{b.long_date(checked)}</time>', f'<time class="read-date" datetime="{checked}">{when}</time>', 1)
 
 
 # ---- what search engines and AI assistants read ----
@@ -285,7 +298,7 @@ class Text(HTMLParser):
     """A page's <main> as plain Markdown-like text: headings, paragraphs, lists, tables and code.
     The download card, the explorable window and anything hidden from screen readers are left out.
     A matrix cell's word and note stay, though they're hidden from sight: they are its facts."""
-    SKIP = {"ask-card", "tw", "op-comp", "op-work", "vh", "pm", "go"}
+    SKIP = {"ask-card", "get", "explorer", "stage", "vh", "pm", "go"}
     BLOCK = {"p", "li", "h1", "h2", "h3", "tr", "pre", "figcaption", "time", "summary"}
 
     def __init__(self):
@@ -378,7 +391,7 @@ def page_text(path):
 def all_pages():
     """(path, file, lastmod, title, one line), the order the sitemap and llms.txt list them."""
     reg = registry()
-    out = [("/", b.SITE / "index.html", UPDATED, "Trek: run Claude Code, Codex and more side by side", b.DESC)]
+    out = [("/", b.SITE / "index.html", UPDATED, b.TITLE, b.DESC)]
     out += [(m["path"], b.SITE / m["path"].strip("/") / "index.html", m.get("modified", m["date"]), m["h1"], m["description"]) for m in TOP]
     out.append(("/features/", b.SITE / "features/index.html", max(m.get("modified", m["date"]) for m in FEATURES), "Features", reg["/features/"][1]))
     out += [(m["path"], b.SITE / m["path"].strip("/") / "index.html", m.get("modified", m["date"]), m["h1"], m["description"]) for m in FEATURES]
@@ -403,9 +416,9 @@ def sitemap(pages):
     return f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n{urls}\n</urlset>\n'
 
 
-LLMS_HEAD = """# Trek
+LLMS_HEAD = """# Trek ADE
 
-> Trek is a free, open-source (Apache-2.0) desktop app for macOS, Windows and Linux (a preview) that runs your coding agents side by side, in one window with one inbox: Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and any agent from the ACP Registry, such as Gemini CLI, plus API keys and local models. Each thread can run in its own git worktree.
+> Trek ADE (Trek for short; ADE means agentic development environment) is a free, open-source (Apache-2.0) desktop app for macOS, Windows and Linux (a preview) that runs your coding agents side by side, in one window with one inbox: Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and any agent from the ACP Registry, such as Gemini CLI, plus API keys and local models. Each thread can run in its own git worktree.
 
 Trek is built in Rust on GPUI. Its site is trekdesktop.com and its source is github.com/dokyit/Trek. There is no Trek account. Threads, keys and settings stay on your computer, each agent uses its own login, and prompts and code never pass through a server of Trek's.
 
@@ -417,6 +430,12 @@ Trek is built in Rust on GPUI. Its site is trekdesktop.com and its source is git
 - Windows 11 x64: Trek-Setup-x86_64.exe, or `irm https://trekdesktop.com/install.ps1 | iex`
 - macOS and Linux: `curl -fsSL https://trekdesktop.com/install.sh | sh`
 - Any of them: `npx trek-desktop`
+
+## Price
+
+- The desktop app is free, with no paid plan. Your agents' own plans and API usage are separate.
+- Trek for iPhone and iPad is free with one paired computer.
+- Trek Plus, bought in the iPhone or iPad app, is optional: $YEAR a year or $MONTH a month in the US, each with a free week, or $ONCE once. [What it adds](https://trekdesktop.com/support/#trek-plus)
 """
 
 
@@ -425,7 +444,7 @@ def llms(pages):
     groups = [("Pages", lambda p: p in top), ("Features", lambda p: p.startswith("/features/")),
               ("Comparisons", lambda p: p.startswith("/compare/")), ("Guides", lambda p: p.startswith("/guides/")),
               ("Blog", lambda p: p.startswith("/blog/")), ("About", lambda p: p in ("/privacy/", "/terms/", "/support/"))]
-    out = [LLMS_HEAD]
+    out = [re.sub(r"\$(YEAR|MONTH|ONCE)", lambda m: "$" + tour.PLUS[m[1].lower()], LLMS_HEAD)]
     for name, test in groups:
         out.append(f"## {name}\n")
         out += [f"- [{t}]({b.ORIGIN}{p}): {d}" for p, _, _, t, d in pages if test(p)]
@@ -435,10 +454,10 @@ def llms(pages):
 
 
 def llms_full(pages):
-    head = ("# Trek: the text of every page on trekdesktop.com\n\n"
-            "> Trek is a free, open-source (Apache-2.0) desktop app for macOS, Windows and Linux (a preview) that runs coding "
+    head = ("# Trek ADE: the text of every page on trekdesktop.com\n\n"
+            "> Trek ADE (Trek for short; ADE means agentic development environment) is a free, open-source (Apache-2.0) desktop app for macOS, Windows and Linux (a preview) that runs coding "
             "agents side by side, in one window with one inbox. Source: https://github.com/dokyit/Trek\n\n"
-            f"Each page below starts with its address and the date it was last changed. Built {UPDATED}.\n")
+            f"Each page below starts with its address and the date it was last changed. Built {max(d for _, _, d, _, _ in pages)}.\n")
     parts = [head]
     for p, f, d, t, _ in pages:
         parts.append(f"\n---\n\nURL: {b.ORIGIN}{p}\nUpdated: {d}\n\n{page_text(f)}\n")

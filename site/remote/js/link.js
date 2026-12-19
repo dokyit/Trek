@@ -1,4 +1,4 @@
-// The pairing link Trek's Settings › Phone shows for a phone's browser
+// The pairing link Trek's Settings › Phone & Machines shows for a phone's browser
 // (`https://trekdesktop.com/remote/#p=<base64url JSON>`, `trek_remote::web::pairing_link`), and the
 // addresses in it. Everything after `#` stays on the phone: a browser never sends it to the site.
 //

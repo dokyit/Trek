@@ -22,7 +22,7 @@ check = "--check" in sys.argv
 # address, with the stamp it may already carry.
 REF = re.compile(
     r"""(?:(?<=["'(\s,=])|(?<=https://trekdesktop\.com))"""
-    r"""(/(?:assets/[\w./-]+\.\w+|favicon\.ico|favicon\.svg|apple-touch-icon\.png|site\.webmanifest))"""
+    r"""(/(?:assets/[\w.@/-]+\.\w+|favicon\.ico|favicon\.svg|apple-touch-icon\.png|site\.webmanifest))"""
     r"""(?:\?v=[0-9a-f]{8})?"""
 )
 

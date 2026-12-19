@@ -10,10 +10,10 @@ platforms: "macOS, Windows, Linux (beta). Agent view in a terminal"
 licence: "Claude Code all rights reserved. App licence not stated"
 price: "A paid Claude plan. Pro is $20 a month"
 date: "2026-12-04"
-checked: "2026-12-04"
-checked_version: "0.4.75"
+checked: "2026-12-16"
+checked_version: "0.4.81"
 title: "Trek vs Claude Code’s desktop app and agent view (2026)"
-description: "Trek, the Claude desktop app and agent view compared on agents, price, worktrees and review. Facts from each product’s own pages, checked 4 December 2026."
+description: "Trek, the Claude desktop app and agent view compared on agents, price, worktrees and review. Facts from each product’s own pages, checked 16 December 2026."
 slug: /compare/claude-code/
 ---
 
@@ -31,7 +31,7 @@ Anthropic’s apps run only Claude, and the desktop app can also run it in Anthr
 | Made by | Toby Dokyi, one developer | [Anthropic](https://github.com/anthropics/claude-code/blob/main/LICENSE.md) |
 | Price | The desktop app is free, with no paid plan. The iPhone and iPad app is free too, with [optional Trek Plus](/support/#trek-plus) at $4.99 a month or $29.99 a year, each with a 1-week free trial, or $79.99 once (US prices). Your agents’ own plans still apply | [A Pro, Max, Ultra, Team or Enterprise plan](https://code.claude.com/docs/en/desktop-quickstart). [Pro is $20 a month, or $17 a month billed yearly. The Free plan has no Claude Code](https://claude.com/pricing) |
 | Licence | Open source, Apache-2.0 | [Claude Code is all rights reserved, under Anthropic’s terms](https://github.com/anthropics/claude-code/blob/main/LICENSE.md). The desktop app’s licence is not stated |
-| Platforms | macOS 13 or later, Windows 11 x64, Linux (preview). An iPhone and iPad app | The desktop app on [macOS 13 or later, Windows 10 or later, and Linux in beta on Ubuntu 22.04+ or Debian 12+](https://support.claude.com/en/articles/10065433-install-claude-desktop), with [x64 and ARM64 installers for Windows](https://code.claude.com/docs/en/desktop). [Agent view runs in a terminal](https://code.claude.com/docs/en/agent-view) |
+| Platforms | macOS 13 or later, Windows 11 x64, Linux (preview). An iPhone and iPad app | The desktop app on [macOS 13 or later, Windows 10 or later, and Linux in beta on Ubuntu 22.04+ or Debian 12+](https://support.claude.com/en/articles/10065433-install-claude-desktop), with [x64 and ARM64 installers for Windows](https://code.claude.com/docs/en/desktop). [Agent view runs in a terminal](https://code.claude.com/docs/en/agent-view). [The Claude app for iOS and Android reaches cloud sessions, and sessions on your computer through Remote Control](https://code.claude.com/docs/en/mobile) |
 | Account needed | No Trek account. Each agent uses its own login | [An Anthropic account on a paid plan](https://code.claude.com/docs/en/desktop-quickstart), or [Amazon Bedrock, Google Cloud’s Agent Platform, Microsoft Foundry or an LLM gateway](https://code.claude.com/docs/en/desktop#feature-comparison). [Cloud sessions need a claude.ai account](https://code.claude.com/docs/en/mobile) |
 | Where agents run | Your computer, or another one running Trek | The desktop app runs sessions [locally, in Anthropic’s cloud, over SSH, or in WSL 2 on Windows](https://code.claude.com/docs/en/desktop#environment-configuration). [Cloud sessions continue with the app closed or the computer off](https://code.claude.com/docs/en/desktop#run-long-running-tasks-in-the-cloud). [Agent view’s sessions are local and stop if the machine shuts down](https://code.claude.com/docs/en/agent-view) |
 | Worktrees | [Local or a new worktree, per thread](/features/worktrees/). Copies in ignored `.env` and `.env.local` | In the desktop app, [a Worktree switch per session, off by default, and a `.worktreeinclude` file that copies ignored files such as `.env`](https://code.claude.com/docs/en/desktop#run-a-session-in-its-own-worktree). [Agent view moves a session into its own worktree before it edits](https://code.claude.com/docs/en/agent-view#how-file-edits-are-isolated) |
@@ -52,12 +52,13 @@ Other tools reach a Claude Code session only as MCP servers. In Trek, Claude Cod
 
 The desktop app can run a session in Anthropic’s cloud, where it keeps going with your computer off. It can also run one over SSH on a remote machine, or in WSL 2 on Windows. Trek has no cloud. Its agents run on machines you own, and one Trek can drive another.
 
-[Computer use in the Code tab works on macOS 14 or later and on Windows, on Pro, Max and Ultra plans](https://code.claude.com/docs/en/desktop#let-claude-use-your-computer). It is not on Team or Enterprise plans. [Its iOS Simulator pane is in public beta](https://code.claude.com/docs/en/desktop-ios-simulator) and doesn’t need computer use. Trek offers [computer use](/features/computer-use/) to every agent it runs, on Linux X11 as well as macOS and Windows.
+[Computer use in the Code tab works on macOS 14 or later and on Windows, on Pro, Max and Ultra plans, and in public beta on Team and Enterprise](https://code.claude.com/docs/en/desktop#let-claude-use-your-computer). [Its iOS Simulator pane is in public beta](https://code.claude.com/docs/en/desktop-ios-simulator) and doesn’t need computer use. Trek offers [computer use](/features/computer-use/) to every agent it runs, on Linux X11 as well as macOS and Windows.
 
 ## What Claude Code does better
 
 - [Cloud sessions](https://code.claude.com/docs/en/desktop#run-long-running-tasks-in-the-cloud), and [scheduled tasks that can run in Anthropic’s cloud](https://code.claude.com/docs/en/desktop-scheduled-tasks), keep going with the app closed or the computer off.
 - [Projects, in public beta](https://code.claude.com/docs/en/claude-projects), where you hand Claude a stream of related tasks in one conversation and it runs them as parallel cloud sessions.
+- [The Claude app on your phone, Android included](https://code.claude.com/docs/en/mobile) starts cloud sessions, follows Projects and drives a session on your computer through Remote Control. Trek’s phone app is for iPhone and iPad.
 - [SSH sessions](https://code.claude.com/docs/en/desktop#ssh-sessions), where the desktop app installs Claude Code on the remote machine for you, and WSL 2 sessions on Windows.
 - [Merge when ready](https://code.claude.com/docs/en/desktop#monitor-pull-request-status), which turns on GitHub’s auto-merge for a pull request.
 - [Windows 10 as well as 11](https://support.claude.com/en/articles/10065433-install-claude-desktop), with [an ARM64 installer](https://code.claude.com/docs/en/desktop). Trek’s Windows build is for Windows 11 x64.

@@ -10,10 +10,10 @@ platforms: "macOS, Windows, Linux, web, iOS and Android"
 licence: "MIT"
 price: "Free"
 date: "2026-12-04"
-checked: "2026-12-04"
-checked_version: "0.4.75"
+checked: "2026-12-16"
+checked_version: "0.4.81"
 title: "Trek vs T3 Code: open-source apps for coding agents compared (2026)"
-description: "How Trek and T3 Code differ in agents, platforms, accounts, worktrees, review and undo. Facts from each product’s own pages, checked 4 December 2026."
+description: "How Trek and T3 Code differ in agents, platforms, accounts, worktrees, review and undo. Facts from each product’s own pages, checked 16 December 2026."
 slug: /compare/t3-code/
 ---
 
@@ -34,7 +34,7 @@ T3 Code is a free, open-source app from T3 Tools that runs the coding agents on 
 | Where agents run | Your computer, or another one running Trek | [Wherever its server runs, on a desktop, a server or a VPS](https://t3.codes/docs/faq), including [SSH hosts](https://t3.codes/docs/remote-access) and [WSL](https://t3.codes/docs/install) |
 | Worktrees | [Local or a new worktree, per thread](/features/worktrees/). Copies in ignored `.env` and `.env.local` | [Run a thread in the project’s checkout, or in a new worktree](https://t3.codes/docs), with [scripts that run on worktree create](https://t3.codes/docs/t3-json) |
 | Review and undo | Each turn’s diff, with line comments to the agent. Undo any turn. In a git repo, its file changes are undone too | [Turn, uncommitted and branch diffs, with line comments for the agent](https://t3.codes/docs/diffs). [Edit from here rewinds the chat, and can revert files in worktree threads that no other session shares](https://t3.codes/docs/composer) |
-| Pull requests | Commit and push. Open a pull request or merge from a worktree thread. A card follows its checks | [Commit, push and open a pull request with one button](https://github.com/pingdotgg/t3code). [GitHub, GitLab, Forgejo, Gitea, Bitbucket and Azure DevOps, and an agent that can watch a pull request and wake on failed checks](https://t3.codes/docs/source-control) |
+| Pull requests | Commit and push. Open a pull request or merge from a worktree thread. A card follows its checks | [Commit, push and open a pull request with one button](https://github.com/pingdotgg/t3code). [GitHub, GitLab, Forgejo, Gitea, Bitbucket, Azure DevOps, GitCafe, Cursor Origin and TanStack Source, and an agent that can watch a pull request and wake on failed checks](https://t3.codes/docs/source-control) |
 | Waiting on you | [One inbox](/features/inbox/), each row saying what it needs | [A thread returns to the top of Active when it finishes, fails or needs input](https://t3.codes/docs/thread-sidebar). [Push alerts on iOS and Android](https://t3.codes/docs/mobile-notifications) |
 | Terminal, browser, editor | A terminal, an editor and a [browser agents can drive](/features/browser/) | [Terminals on the host machine](https://t3.codes/docs/terminal), [a browser agents can drive](https://t3.codes/docs/browser), and [files you can edit beside the conversation](https://t3.codes/docs/diffs) |
 
@@ -50,14 +50,14 @@ Trek is one desktop app, written in Rust on GPUI, with an iPhone and iPad app th
 
 [In T3 Code, a local server such as Ollama can write thread titles, branch names and commit messages](https://t3.codes/docs/text-generation), and [Edit from here reverts files only in a worktree thread that no other session shares](https://t3.codes/docs/composer).
 
-[T3 Code commits, pushes and opens a pull request with one button](https://github.com/pingdotgg/t3code), on [GitHub, GitLab, Forgejo, Gitea, Bitbucket or Azure DevOps](https://t3.codes/docs/source-control). Trek opens a pull request from a worktree thread, through the GitHub CLI.
+[T3 Code commits, pushes and opens a pull request with one button](https://github.com/pingdotgg/t3code), on [GitHub or any of eight other git hosts](https://t3.codes/docs/source-control). Trek opens a pull request from a worktree thread, through the GitHub CLI.
 
 ## What T3 Code does better
 
 - [One server that desktop, web and phone clients share](https://t3.codes/docs/faq), so agents can run on a server, a VPS, [an SSH host](https://t3.codes/docs/remote-access) or [WSL](https://t3.codes/docs/install).
 - [An Android app in Google Play as well as one in the App Store](https://t3.codes/download). Trek has no Android app, and an Android phone uses it [in the browser](/remote/).
 - [A desktop app for Windows 10 as well as 11](https://t3.codes/download).
-- [Source control on GitLab, Forgejo, Gitea, Bitbucket and Azure DevOps as well as GitHub](https://t3.codes/docs/source-control).
+- [Source control on GitLab, Forgejo, Gitea, Bitbucket, Azure DevOps and three more hosts, as well as GitHub](https://t3.codes/docs/source-control).
 - [The same prompt sent to several models at once, each in its own thread and worktree](https://t3.codes/docs/thread-sidebar).
 - [Outside agents and MCP clients can read, start and message its threads over MCP](https://t3.codes/docs/outside-agents).
 
@@ -80,6 +80,10 @@ Through Grok Build, which [runs locally on the Cursor SDK bundled with T3 Code](
 ### Can I move from T3 Code to Trek?
 
 Yes. Settings › Import Threads lists the worktrees T3 Code left in ~/.t3/worktrees, and bringing them over makes each one a project and thread in Trek, with its agent session. The worktrees stay put ([details](/features/worktrees/)).
+
+### Are there other apps like these two?
+
+Yes. [T3 Code alternatives](/guides/t3-code-alternatives/) says who should stay with T3 Code and which app suits which need, and [a ranking](/guides/best-apps-to-run-coding-agents/) scores 15 apps on seven criteria.
 
 ## Sources
 

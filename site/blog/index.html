@@ -29,11 +29,10 @@
 <link rel="icon" href="/favicon.svg?v=acedc7a9" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=23e32ebb">
 <link rel="manifest" href="/site.webmanifest?v=02e339f4">
-<link rel="preload" href="/assets/fonts/Spectral-Bold.woff2?v=5276f202" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/BricolageGrotesque.woff2?v=a79fdb52" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/ask/ask.css?v=7d43b81d">
-<script src="/assets/ask/pre.js?v=dc3fceae"></script>
-<script src="/assets/ask/ask.js?v=43a8d08c" defer></script>
+<link rel="stylesheet" href="/assets/ask/ask.css?v=819a7525">
+<script src="/assets/ask/pre.js?v=61c7021e"></script>
+<script src="/assets/ask/ask.js?v=5ae0d0ca" defer></script>
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -41,6 +40,7 @@
   "@id": "https://trekdesktop.com/#org",
   "name": "Trek",
   "alternateName": [
+    "Trek ADE",
     "Trek Desktop",
     "trekdesktop.com"
   ],
@@ -65,6 +65,7 @@
   "@id": "https://trekdesktop.com/#app",
   "name": "Trek",
   "alternateName": [
+    "Trek ADE",
     "Trek Desktop",
     "Trek for coding agents"
   ],
@@ -166,22 +167,15 @@
 <symbol id="os-cli" viewBox="0 0 24 24"><path class="stroke" d="m4 7 5 5-5 5M12 18h8"/></symbol>
 </defs></svg>
 <div class="page-ask">
-<aside class="side-col"><div class="side" data-side>
+<header class="mast">
   <a class="lockup" href="/" aria-label="Trek, home"><svg class="mark" viewBox="13 13 70 70" aria-hidden="true"><use href="/assets/img/mark.svg?v=7cbb7d26#post"/><use href="/assets/img/mark.svg?v=7cbb7d26#board-a"/><use href="/assets/img/mark.svg?v=7cbb7d26#board-b"/></svg><span>trek</span></a>
-  <nav class="side-nav" aria-label="On this page">
-    <p class="side-h"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="stroke" d="M4 13h4l1.5 3h5L16 13h4M4 13l2.5-7h11L20 13v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/></svg>Inbox <span data-inbox-n>1</span></p>
-    <a class="side-need" href="#install"><i class="p-dot" aria-hidden="true"></i><span>Download Trek</span><small data-wait>Waiting on you</small></a>
-    <p class="side-h side-h2">On this page</p>
-    <ol class="side-qs" data-qs><li class="side-thumb" aria-hidden="true"></li><li><a href="#top" data-spy="top">Do you write about running agents?</a></li><li><a href="/blog/claude-code-phone-notifications/" data-spy="blog/claude-code-phone-notifications/">Get a phone notification when Claude Code needs approval</a></li><li><a href="/guides/parallel-coding-agents-git-worktrees/" data-spy="guides/parallel-coding-agents-git-worktrees/">Run coding agents in parallel with git worktrees</a></li><li><a href="/guides/claude-code-and-codex-side-by-side/" data-spy="guides/claude-code-and-codex-side-by-side/">Run Claude Code and Codex side by side</a></li></ol>
-    <a class="side-back" href="/">All questions</a>
-  </nav>
-  <nav class="side-links" aria-label="Site"><a href="/#features">Features</a><a href="/#compare">Compare</a><a href="https://github.com/dokyit/Trek">GitHub</a></nav>
-  <a class="side-gh text-link" href="https://github.com/dokyit/Trek">GitHub</a>
-</div></aside>
+  <nav aria-label="Main"><a href="/features/">Features</a><a href="/compare/">Compare</a><a href="/guides/">Guides</a><a href="/blog/">Blog</a><a href="/support/">Support</a></nav>
+  <a class="primary" href="#install">Download ↓</a>
+</header>
 <div class="thread">
 <main id="main">
 <article class="doc read" id="top" aria-labelledby="doc-h">
-  <p class="q q-first">Do you write about running agents?</p>
+  <p class="q q-first">Blog</p>
   <header class="doc-head">
     <h1 id="doc-h">Blog</h1>
     <div class="doc-intro"><p>Short posts about running coding agents. You don’t need Trek for any of them.</p></div>
@@ -196,10 +190,10 @@
   <div class="close-in">
     <div class="close-say">
       <h2 class="close-h" id="install-h"><span class="w">Every agent.</span> <span class="w">One trail.</span></h2>
-      <p class="close-lede">Free and open source, for macOS, Windows and Linux (a preview). No Trek account.</p>
+      <p class="close-lede">Free and open source for macOS, Windows and Linux (preview).</p>
     </div>
-    <div class="ask-card">
-    <p class="ask-card-h"><i class="p-dot" aria-hidden="true"></i><b>Download Trek</b><span data-wait>Waiting on you</span></p>
+    <div id="download"><div class="ask-card">
+    <p class="ask-card-h"><b>Download Trek</b><span data-wait>Choose your system</span></p>
     <div class="get" data-get>
     <fieldset class="get-os"><legend class="vh">Your system</legend><label class="os-k"><input type="radio" name="os-c" value="mac" checked><svg class="os" aria-hidden="true"><use href="#os-apple"/></svg><span>macOS</span></label><label class="os-k"><input type="radio" name="os-c" value="win"><svg class="os" aria-hidden="true"><use href="#os-windows"/></svg><span>Windows</span></label><label class="os-k"><input type="radio" name="os-c" value="linux"><svg class="os" aria-hidden="true"><use href="#os-linux"/></svg><span>Linux</span></label><label class="os-k"><input type="radio" name="os-c" value="cli"><svg class="os" aria-hidden="true"><use href="#os-cli"/></svg><span>Terminal</span></label></fieldset>
     <div class="get-panes">
@@ -210,12 +204,12 @@
       </div>
       <div class="get-pane" data-os="win">
         <div class="get-main"><a class="btn-get" data-build="win-setup" data-primary href="https://github.com/dokyit/Trek/releases/latest/download/Trek-Setup-x86_64.exe"><svg viewBox="0 0 24 24" aria-hidden="true"><g class="arr"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/></g><path class="tray" d="M5 20h14"/></svg><span>Download for Windows</span></a>
-          <p class="get-meta"><span><span class="get-chip">Installer, x64</span> · Windows 11 <span data-size></span></span><span>Other file: <a class="text-link" data-build="win-zip" href="https://github.com/dokyit/Trek/releases/latest">Zip, no installer</a></span></p></div>
+          <p class="get-meta"><span><span class="get-chip"><span class="get-extra">Installer, </span>x64</span> · Windows 11 <span data-size></span></span><span><span class="get-extra">Other file: </span><a class="text-link" data-build="win-zip" href="https://github.com/dokyit/Trek/releases/latest">Zip<span class="get-extra">, no installer</span></a></span></p></div>
         <p class="get-note">The first time, SmartScreen asks. Click More info, then Run anyway.</p>
       </div>
       <div class="get-pane" data-os="linux">
         <div class="get-main"><a class="btn-get" data-build="linux-appimage" data-primary href="https://github.com/dokyit/Trek/releases/latest"><svg viewBox="0 0 24 24" aria-hidden="true"><g class="arr"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/></g><path class="tray" d="M5 20h14"/></svg><span>Download for Linux</span></a>
-          <p class="get-meta"><span><span class="get-chip" data-chip data-a="x86_64 AppImage" data-b="Arm AppImage">x86_64 AppImage</span> · Preview <span data-size></span></span><span class="get-files">Other files: <a class="text-link" data-build="linux-deb" href="https://github.com/dokyit/Trek/releases/latest">.deb</a><a class="text-link" data-optional hidden data-build="linux-rpm" href="https://github.com/dokyit/Trek/releases/latest">.rpm</a><a class="text-link" data-build="linux-arm" data-alt data-label-a="Arm AppImage" data-label-b="x86_64 AppImage" href="https://github.com/dokyit/Trek/releases/latest"><span data-alt-label>Arm AppImage</span></a><a class="text-link" data-build="linux-deb-arm" href="https://github.com/dokyit/Trek/releases/latest">Arm .deb</a></span></p></div>
+          <p class="get-meta"><span><span class="get-chip" data-chip data-a="x86_64 AppImage" data-b="Arm AppImage">x86_64 AppImage</span> · Preview <span data-size></span></span><span class="get-files"><span class="get-extra">Other files: </span><a class="text-link" data-build="linux-deb" href="https://github.com/dokyit/Trek/releases/latest">.deb</a><a class="text-link" data-optional hidden data-build="linux-rpm" href="https://github.com/dokyit/Trek/releases/latest">.rpm</a><a class="text-link" data-build="linux-arm" data-alt data-label-a="Arm AppImage" data-label-b="x86_64 AppImage" href="https://github.com/dokyit/Trek/releases/latest"><span data-alt-label>Arm AppImage</span></a><a class="text-link" data-build="linux-deb-arm" href="https://github.com/dokyit/Trek/releases/latest">Arm .deb</a></span></p></div>
         <p class="get-note">Runs on Ubuntu 22.04, Debian 12, Fedora 36 or later. Make the AppImage executable, then run it.</p>
       </div>
       <div class="get-pane" data-os="cli">
@@ -223,11 +217,13 @@
       </div>
     </div>
     <p class="get-rel"><a class="text-link" href="https://github.com/dokyit/Trek/releases">Every release, on GitHub</a></p>
-    <p class="get-phone">Trek is a desktop app. Open this page on your computer to get it.</p>
+    <p class="get-phone">Open this page on your computer to download Trek for desktop.</p>
     <button type="button" class="btn-get get-share" data-share hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4"/><path d="m7 9 5-5 5 5"/><path d="M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></svg><span>Send this page to your computer</span></button>
     <p class="vh" aria-live="polite" data-copied></p>
     </div>
   </div>
+      <a class="mobile-download" href="https://apps.apple.com/us/app/trek-coding-agent-inbox/id6844135022">Trek for iPhone and iPad on the App Store ↗</a>
+    </div>
   </div>
   <footer class="foot"><div class="foot-in">
     <a class="lockup" href="/" aria-label="Trek, home"><svg class="mark" viewBox="13 13 70 70" aria-hidden="true"><use href="/assets/img/mark.svg?v=7cbb7d26#post"/><use href="/assets/img/mark.svg?v=7cbb7d26#board-a"/><use href="/assets/img/mark.svg?v=7cbb7d26#board-b"/></svg><span>trek</span></a>
@@ -240,11 +236,12 @@
       <a class="text-link" href="/blog/">Blog</a>
       <a class="text-link" href="/privacy/">Privacy</a>
       <a class="text-link" href="/terms/">Terms</a>
-      <a class="text-link" href="/support/">Support</a>
+      <a class="text-link" href="/support/">Support</a><a class="text-link" href="https://github.com/sponsors/dokyit">Sponsor Trek</a>
       <!--email_off--><a class="text-link" href="mailto:support@trekdesktop.com">support@trekdesktop.com</a><!--/email_off-->
     </nav>
     <span class="who">© 2026 Trek. Apache-2.0.</span>
-  </div></footer>
+  </div>
+  <p class="apple-credit">Apple, the Apple logo, iPhone, iPad, Mac and macOS are trademarks of Apple Inc., registered in the U.S. and other countries. App Store is a service mark of Apple Inc.</p></footer>
 </section>
 </body>
 </html>

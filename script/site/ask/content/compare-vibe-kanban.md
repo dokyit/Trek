@@ -10,10 +10,10 @@ platforms: "macOS, Windows, Linux, in a browser or a desktop window"
 licence: "Apache-2.0"
 price: "Free. Its hosted cloud is shutting down"
 date: "2026-12-04"
-checked: "2026-12-04"
-checked_version: "0.4.75"
+checked: "2026-12-16"
+checked_version: "0.4.81"
 title: "Trek vs Vibe Kanban: parallel coding agents compared (2026)"
-description: "How Trek and Vibe Kanban differ, and where Vibe Kanban stands since its company closed. Facts from each product’s own pages, checked 4 December 2026."
+description: "How Trek and Vibe Kanban differ, and where Vibe Kanban stands since its company closed. Facts from each product’s own pages, checked 16 December 2026."
 slug: /compare/vibe-kanban/
 ---
 
@@ -29,7 +29,7 @@ Vibe Kanban is a free, open-source app that runs coding agents in parallel, each
 | Made by | Toby Dokyi, one developer | [Bloop, which shut down on 10 April 2026](https://www.vibekanban.com/blog/shutdown). [One maintainer keeps it going](https://github.com/BloopAI/vibe-kanban/issues/3444) |
 | Price | The desktop app is free, with no paid plan. The iPhone and iPad app is free too, with [optional Trek Plus](/support/#trek-plus) at $4.99 a month or $29.99 a year, each with a 1-week free trial, or $79.99 once (US prices). Your agents’ own plans still apply | Free and [open source](https://github.com/BloopAI/vibe-kanban/blob/main/LICENSE). [Paid subscriptions ended when its company shut down](https://www.vibekanban.com/blog/shutdown), though [its pricing page still lists them](https://www.vibekanban.com/pricing) |
 | Licence | Open source, Apache-2.0 | [Open source, Apache-2.0](https://github.com/BloopAI/vibe-kanban/blob/main/LICENSE) |
-| Platforms | macOS 13 or later, Windows 11 x64, Linux (preview). An iPhone and iPad app | [macOS, Windows and Linux, on x64 and ARM64](https://github.com/BloopAI/vibe-kanban/releases/tag/v0.1.47.1795936102). [It runs with npx and opens in your browser](https://vibekanban.com/docs/getting-started), or in [a desktop window with the desktop flag](https://vibekanban.com/docs/self-hosting/overview) |
+| Platforms | macOS 13 or later, Windows 11 x64, Linux (preview). An iPhone and iPad app | [macOS, Windows and Linux, on x64 and ARM64](https://github.com/BloopAI/vibe-kanban/releases/tag/v0.1.48.1796459290). [It runs with npx and opens in your browser](https://vibekanban.com/docs/getting-started), or in [a desktop window with the desktop flag](https://vibekanban.com/docs/self-hosting/overview) |
 | Account needed | No Trek account. Each agent uses its own login | [None for local use](https://vibekanban.com/docs/getting-started). [The board, issues and remote access need a self-hosted Vibe Kanban Cloud server and a sign-in](https://vibekanban.com/docs/getting-started). [Pull requests need the GitHub CLI signed in](https://vibekanban.com/docs/integrations/github-integration) |
 | Where agents run | Your computer, or another one running Trek | [On your machine](https://www.vibekanban.com/docs), or on [a server you run it on, reached over a tunnel](https://github.com/BloopAI/vibe-kanban) |
 | Worktrees | [Local or a new worktree, per thread](/features/worktrees/). Copies in ignored `.env` and `.env.local` | [A git worktree for each workspace, made for you](https://vibekanban.com/docs/getting-started), with [several repos in one workspace](https://vibekanban.com/docs/workspaces/multi-repo-sessions), [setup and cleanup scripts](https://vibekanban.com/docs/settings/projects-repositories), and [a list of files such as .env to copy in](https://github.com/BloopAI/vibe-kanban/blob/main/packages/web-core/src/i18n/locales/en/settings.json) |
@@ -70,7 +70,7 @@ Vibe Kanban opens the editor you already use, and Trek has an editor inside the 
 
 ### Is Vibe Kanban still maintained?
 
-Yes, in a smaller form. [Its README now says Vibe Kanban is sunsetting](https://github.com/BloopAI/vibe-kanban), but [its maintainer wrote on 1 December 2026](https://github.com/BloopAI/vibe-kanban/issues/3444) that it is still maintained, by one person, as a local-first app. [Its latest release was 0.1.47, on 29 November 2026](https://github.com/BloopAI/vibe-kanban/releases/tag/v0.1.47.1795936102).
+Yes, in a smaller form. [Its README now says Vibe Kanban is sunsetting](https://github.com/BloopAI/vibe-kanban), but [its maintainer wrote on 1 December 2026](https://github.com/BloopAI/vibe-kanban/issues/3444) that it is still maintained, by one person, as a local-first app. [Its latest release was 0.1.48, on 5 December 2026](https://github.com/BloopAI/vibe-kanban/releases/tag/v0.1.48.1796459290), which fixed five security issues.
 
 ### Does Vibe Kanban still have a kanban board?
 
@@ -89,7 +89,7 @@ No. [Since release 0.1.46](https://github.com/BloopAI/vibe-kanban/releases/tag/v
 - Maintainer’s comment, 1 December 2026: https://github.com/BloopAI/vibe-kanban/issues/3444
 - Licence: https://github.com/BloopAI/vibe-kanban/blob/main/LICENSE
 - Pricing: https://www.vibekanban.com/pricing
-- Release 0.1.47: https://github.com/BloopAI/vibe-kanban/releases/tag/v0.1.47.1795936102
+- Release 0.1.48: https://github.com/BloopAI/vibe-kanban/releases/tag/v0.1.48.1796459290
 - Release 0.1.46: https://github.com/BloopAI/vibe-kanban/releases/tag/v0.1.46.1794744340
 - Docs: https://www.vibekanban.com/docs
 - Getting started: https://vibekanban.com/docs/getting-started

@@ -114,7 +114,7 @@
       "cols": {
         "Codex app": {
           "agents": "n|Codex only",
-          "models": "p|OpenAI key or Bedrock",
+          "models": "p|Others by its config file",
           "open": "p|The CLI is, the app isn’t",
           "windows": "y|From the Microsoft Store",
           "linux": "p|Preview",
@@ -159,8 +159,8 @@
           "free": "y|Cloud on paid plans",
           "worktree": "y|Every workspace",
           "review": "y|Line comments",
-          "undo": "y|Checkpoints per turn",
-          "pr": "y|A Checks tab",
+          "undo": "p|Reverts files one by one",
+          "pr": "y|Ship it, and a Checks tab",
           "inbox": "p|A needs-input state",
           "browser": "u|It has browser tabs",
           "cloud": "y|Paid cloud workspaces"
@@ -174,13 +174,14 @@
       "pick_other": [
         "A setup script and 10 ports per workspace",
         "Cloud workspaces teammates can share",
-        "Stacked pull requests, and a Checks tab before a merge"
+        "Several repositories in one workspace",
+        "Stacked pull requests, and an agent that ships them"
       ],
       "pick_trek": [
         "Windows and Linux as well as macOS",
         "Open source, Apache-2.0",
         "API-key and local models as agents",
-        "Computer use and an iOS Simulator"
+        "Computer use in other apps"
       ]
     },
     "nimbalyst": {
@@ -193,7 +194,7 @@
           "open": "y|MIT",
           "windows": "y|Windows",
           "linux": "y|Linux",
-          "free": "y|Free for individuals",
+          "free": "y|Free; Teams in beta",
           "worktree": "y|Optional, in Developer Mode",
           "review": "u|Keep or revert each change",
           "undo": "p|Per change, not per turn",
@@ -226,16 +227,16 @@
       "cols": {
         "Orca": {
           "agents": "y|34 named, any CLI agent",
-          "models": "u|Local models not stated",
+          "models": "p|Local by a community plugin",
           "open": "y|MIT",
           "windows": "y|Including ARM64",
           "linux": "y|AppImage, .deb, .rpm",
           "free": "y|Free",
           "worktree": "y|Every task",
           "review": "y|Line comments",
-          "undo": "p|Rewind; files not stated",
+          "undo": "y|Rewind, files too with a snapshot",
           "pr": "y|Fix broken checks",
-          "inbox": "p|An experimental view",
+          "inbox": "y|Its Activity Center",
           "browser": "y|One per worktree",
           "cloud": "y|A cloud VM on your account"
         }
@@ -253,9 +254,8 @@
       ],
       "pick_trek": [
         "Commands that ask first by default",
-        "API-key and local models",
-        "Undo of any turn, files too",
-        "An inbox that isn’t experimental"
+        "API-key and local models built in",
+        "An iPhone and iPad app out of beta"
       ]
     },
     "superset": {
@@ -271,7 +271,7 @@
           "free": "y|One user, local",
           "worktree": "y|Every task, by default",
           "review": "p|From a pull request’s Code tab",
-          "undo": "p|In its experimental chat",
+          "undo": "p|In its chat; files not stated",
           "pr": "y|Merge queue and stacks",
           "inbox": "p|Some agents send no signal",
           "browser": "y|With Design Mode",
@@ -309,7 +309,7 @@
           "worktree": "y|Checkout or new worktree",
           "review": "y|Line comments",
           "undo": "p|Files only in unshared worktrees",
-          "pr": "y|Six git hosts",
+          "pr": "y|Nine git hosts",
           "inbox": "p|Back to the top of Active",
           "browser": "y|Agents drive it",
           "cloud": "p|On a server you run"
@@ -323,7 +323,7 @@
       "pick_other": [
         "One server for desktop, web and phone",
         "Phone apps in the App Store and Google Play",
-        "GitLab, Forgejo and four more git hosts",
+        "GitLab, Forgejo and seven more git hosts",
         "One prompt to several models at once"
       ],
       "pick_trek": [
@@ -375,14 +375,14 @@
       "cols": {
         "cmux": {
           "agents": "y|Any terminal agent",
-          "models": "u|Up to the agent",
+          "models": "p|In cmux NEXT, via OpenCode",
           "open": "y|GPL-3.0; server parts BUSL",
-          "windows": "n|Waitlist",
-          "linux": "n|Waitlist",
+          "windows": "n|macOS only",
+          "linux": "n|macOS only",
           "free": "y|Cloud from $15 a month",
-          "worktree": "p|A command you write",
+          "worktree": "p|A NEXT setting, off at first",
           "review": "y|Line comments",
-          "undo": "u|Up to the agent",
+          "undo": "p|Per turn, in NEXT’s chats",
           "pr": "p|Shows its status",
           "inbox": "p|Rings and unread badges",
           "browser": "y|Agents drive it",
@@ -412,9 +412,9 @@
       ],
       "pick_trek": [
         "Approvals and questions from the agent itself",
-        "Undo of a turn, files included",
+        "One inbox that says what each agent needs",
         "Windows 11 and macOS 13",
-        "API-key and local models"
+        "Models that need no agent CLI"
       ]
     }
   },

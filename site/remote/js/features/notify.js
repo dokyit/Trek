@@ -105,7 +105,7 @@ export function NotificationsSection() {
     asking: ['Notifications', `Asking ${name}…`],
     offline: ['Notifications', `Connect to ${name} to turn them on.`],
     denied: ['Notifications', 'Blocked for this site. Allow notifications in the browser’s site settings, then come back.'],
-    'off-there': ['Notifications', `Off on ${name} for now: turn on “Tell my phone when a thread needs me” in its Settings › Phone & Machines.`],
+    'off-there': ['Notifications', `Off on ${name} for now: turn on “Tell my phone when a thread needs me” in its Settings.`],
     on: ['Notifications', `When a thread needs you, finishes or fails, and you’re away from ${name} (as its settings say).`],
     off: ['Notifications', `${name} sends them itself, straight to this phone’s browser: no account, no other app.`],
   }[row];

@@ -409,7 +409,7 @@ export function ConnectionBanner() {
     case 'permission':
       return html`<div class="banner warn"><${Icon} name="wifi" /><span class="grow">${state.detail === 'denied' ? 'This browser is blocking the page from your local network. Allow “Local network access” for this site in the browser’s site settings, then try again.' : `The browser asks before this page looks for ${name} on your network.`}</span><button class="btn small primary" type="button" onClick=${() => app.reconnect({ gesture: true })}>Connect</button></div>`;
     case 'unauthorized':
-      return html`<div class="banner bad"><${Icon} name="alert" /><span class="grow">${name} doesn’t know this phone any more. Pair it again from Trek’s Settings › Phone.</span></div>`;
+      return html`<div class="banner bad"><${Icon} name="alert" /><span class="grow">${name} doesn’t know this phone any more. Pair it again from Trek’s Settings › Phone & Machines.</span></div>`;
     case 'refused':
       return html`<div class="banner warn"><${Icon} name="alert" /><span class="grow">${state.detail}</span><button class="btn small" type="button" onClick=${() => app.reconnect({ gesture: true })}>Retry</button></div>`;
     case 'unsupported':
