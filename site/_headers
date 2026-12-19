@@ -37,6 +37,13 @@
   Content-Type: text/plain; charset=utf-8
   Cache-Control: public, max-age=300
 
+# What Trek on iPhone and iPad is to Hugging Face's sign-in: this file's address is its client id
+# (a Client ID Metadata Document), so the app needs no registration and no secret. Hugging Face
+# reads it each time someone signs in; moving or removing it stops them.
+/.well-known/oauth-cimd
+  Content-Type: application/json; charset=utf-8
+  Cache-Control: public, max-age=300
+
 # The web remote (remote/, a phone's browser driving Trek on the user's own computer). It connects
 # straight to that computer over WebTransport, at whatever address it has on the user's network
 # (connect-src https:), keeps a service worker to open without a connection, may use the

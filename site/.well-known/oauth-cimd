@@ -1,0 +1,10 @@
+{
+  "client_id": "https://trekdesktop.com/.well-known/oauth-cimd",
+  "client_name": "Trek",
+  "client_uri": "https://trekdesktop.com",
+  "logo_uri": "https://trekdesktop.com/assets/img/icon-512.png",
+  "redirect_uris": ["http://127.0.0.1/callback"],
+  "grant_types": ["authorization_code", "refresh_token"],
+  "response_types": ["code"],
+  "token_endpoint_auth_method": "none"
+}
