@@ -1249,6 +1249,23 @@ impl Element for Inline {
             });
         }
 
+        // The right button: what it went down on, for a context menu the same
+        // press opens before the link's own click, on release, would come.
+        window.on_mouse_event({
+            let hitbox = hitbox.clone();
+            let text_layout = text_layout.clone();
+            let links = self.links.clone();
+            move |event: &MouseDownEvent, phase, window, cx| {
+                if phase.capture() && event.button == MouseButton::Right && hitbox.is_hovered(window)
+                {
+                    let url = Self::link_for_position(&text_layout, &links, event.position)
+                        .filter(|link| link.identifier.is_none())
+                        .map(|link| link.url);
+                    GlobalState::note_right_press(event.position, url, cx);
+                }
+            }
+        });
+
         // Mouse move: repaint only when the pointer enters, leaves or moves
         // between links, so the link cursor follows it. Hovering plain text
         // changes nothing painted.

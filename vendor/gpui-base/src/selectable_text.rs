@@ -1,12 +1,15 @@
 use std::ops::Range;
 
 use gpui::{
-    App, BorderStyle, Bounds, Corners, Edges, Element, ElementId, GlobalElementId, Hitbox,
-    HitboxBehavior, Hsla, InspectorElementId, IntoElement, LayoutId, PaintQuad, Pixels, Point,
-    SharedString, StyledText, TextStyleRefinement, Window, transparent_black,
+    App, BorderStyle, Bounds, Corners, CursorStyle, Edges, Element, ElementId, GlobalElementId,
+    Hitbox, HitboxBehavior, Hsla, InspectorElementId, IntoElement, LayoutId, PaintQuad, Pixels,
+    Point, SharedString, StyledText, Subscription, TextStyleRefinement, Window, transparent_black,
 };
 
-use crate::{TextSelection, TextSelectionHandle, TextSelectionRegistration, TextSelectionRun};
+use crate::{
+    TextSelection, TextSelectionEvent, TextSelectionHandle, TextSelectionRegistration,
+    TextSelectionRun,
+};
 
 /// Plain text that participates in the window-scoped [`TextSelection`].
 ///
@@ -143,6 +146,19 @@ impl Element for SelectableText {
         Some(self.id.clone())
     }
 
+    // Trek: read by assistive technology as one label of its words, as `Inline` is. It draws its
+    // `StyledText` itself, so that one isn't in the tree on its own.
+    fn a11y_role(&self) -> Option<gpui::accesskit::Role> {
+        self.text
+            .chars()
+            .any(char::is_alphanumeric)
+            .then_some(gpui::accesskit::Role::Label)
+    }
+
+    fn write_a11y_info(&self, node: &mut gpui::accesskit::Node) {
+        node.set_value(self.text.to_string());
+    }
+
     fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
         None
     }
@@ -155,12 +171,25 @@ impl Element for SelectableText {
         cx: &mut App,
     ) -> (LayoutId, Self::RequestLayoutState) {
         let handle = self.handle.clone().unwrap_or_else(|| {
+            let view = window.current_view();
             window.with_element_state(
                 global_id.expect("SelectableText must have a stable element id"),
-                |retained: Option<TextSelectionHandle>, _| {
-                    let handle =
-                        retained.unwrap_or_else(|| TextSelectionHandle::new(self.text.clone(), cx));
-                    (handle.clone(), handle)
+                |retained: Option<(TextSelectionHandle, Subscription)>, _| {
+                    let retained = retained.unwrap_or_else(|| {
+                        let handle = TextSelectionHandle::new(self.text.clone(), cx);
+                        // The selection paints as it's dragged: the view this run is in draws
+                        // again each time its part of the selection changes.
+                        let redraw = handle.subscribe(
+                            move |event, cx| {
+                                if matches!(event, TextSelectionEvent::SelectionChanged(_)) {
+                                    cx.notify(view);
+                                }
+                            },
+                            cx,
+                        );
+                        (handle, redraw)
+                    });
+                    (retained.0.clone(), retained)
                 },
             )
         });
@@ -202,10 +231,11 @@ impl Element for SelectableText {
         inspector_id: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
         handle: &mut Self::RequestLayoutState,
-        _: &mut Self::PrepaintState,
+        hitbox: &mut Self::PrepaintState,
         window: &mut Window,
         cx: &mut App,
     ) {
+        window.set_cursor_style(CursorStyle::IBeam, hitbox);
         let layout = self.styled_text.layout().clone();
         let selected_text_before = TextSelection::selected_text(window, cx);
         let projection = handle.update_runs(

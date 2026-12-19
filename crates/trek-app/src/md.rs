@@ -389,7 +389,11 @@ fn dress(
         // TeX math: `$…$` and `\(…\)` inline, `$$…$$` and `\[…\]` on their own, typeset.
         .plugin(crate::math::InlineMath)
         .plugin(crate::math::DisplayMath { size, ink })
-        .on_link_click(move |url, _, window, cx| {
+        .on_link_click(move |url, event, window, cx| {
+            // The right button is the transcript's menu's, which copies the link.
+            if event.is_right_click() {
+                return;
+            }
             // A trek:// link is Trek's own to open (a thread an agent handed work to, a file);
             // a link to an image on disk previews it here; to another file or folder, opens it
             // with the system; a web or mail address opens in the browser or the mail app. What

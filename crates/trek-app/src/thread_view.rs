@@ -13,7 +13,7 @@ use gpui_kit::component::StyledExt as _;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::spinner::Spinner;
@@ -2523,6 +2523,10 @@ impl ThreadView {
                     && card_sent.is_none()
                     && (text.len() > 700 || text.lines().count() > 10);
                 let has_text = !text.trim().is_empty() || intro.is_some();
+                // Selectable as the answers are, in one selection with them.
+                let user_text =
+                    gpui_kit::base::SelectableText::new(("user-text-run", ix), text.clone())
+                        .selection_color(cx.theme().selection);
                 // Copy takes the message as sent, files and all.
                 let copy_text = SharedString::from(said.to_string());
                 let rewinding = asking
@@ -2770,7 +2774,7 @@ impl ThreadView {
                                                                 el.max_h(at.line * CLAMPED_LINES)
                                                                     .overflow_hidden()
                                                             })
-                                                            .child(text),
+                                                            .child(user_text),
                                                     ),
                                             ),
                                         })
@@ -5907,6 +5911,31 @@ impl Render for ThreadView {
                     .relative()
                     .flex_1()
                     .min_h_0()
+                    // The right button offers what can be done with the selected text and the
+                    // link under it, and nothing elsewhere. Both are read as the menu opens: the
+                    // press on an item clears the selection before the item acts.
+                    .context_menu(|menu, window, cx| {
+                        let text = gpui_kit::base::TextSelection::selected_text(window, cx)
+                            .trim()
+                            .to_string();
+                        let link = gpui_kit::base::GlobalState::right_pressed_link(window, cx);
+                        menu.when(!text.is_empty(), |menu| {
+                            menu.item(
+                                PopupMenuItem::new("Copy")
+                                    .action(Box::new(gpui_kit::base::input::Copy))
+                                    .on_click(move |_, _, cx| {
+                                        cx.write_to_clipboard(ClipboardItem::new_string(
+                                            text.clone(),
+                                        ))
+                                    }),
+                            )
+                        })
+                        .when_some(link, |menu, link| {
+                            menu.item(PopupMenuItem::new("Copy link").on_click(move |_, _, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(link.to_string()))
+                            }))
+                        })
+                    })
                     .child(
                         MessageScroller::new(
                             "transcript",

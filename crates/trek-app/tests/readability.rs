@@ -1,12 +1,15 @@
 //! How answers read: markdown in both themes (reasoning included), project colours on folders,
+//! the user's own words selectable as the answers are, the right button's menu on a selection or a link,
 //! and trail words where an agent is at work.
 
 mod common;
 
 use common::{Trek, open, run};
+use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{TestAppContext, px};
 use trek_agents::AgentEvent;
 use trek_app::workspace::{PanelTool, Route};
+use trek_core::RunState;
 use trek_core::settings::ThemeChoice;
 use trek_core::store::Item;
 
@@ -67,6 +70,190 @@ fn answers_and_reasoning_render_as_markdown_in_both_themes() {
         cx.update(|cx| trek_app::apply_theme(ThemeChoice::Paper, None, cx));
         trek.render(cx);
         assert!(trek.visible(cx, ("reasoning", thought)));
+    });
+}
+
+/// Presses `button` at `from` and lets it go at `to`, dragging between them.
+fn press(
+    trek: &Trek,
+    cx: &mut TestAppContext,
+    button: gpui_kit::MouseButton,
+    from: gpui_kit::Point<gpui_kit::Pixels>,
+    to: gpui_kit::Point<gpui_kit::Pixels>,
+) {
+    use gpui_kit::{MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput};
+    trek.window(cx, |window, cx| {
+        let modifiers = Default::default();
+        for input in [
+            PlatformInput::MouseDown(MouseDownEvent {
+                button,
+                position: from,
+                modifiers,
+                click_count: 1,
+                first_mouse: false,
+            }),
+            PlatformInput::MouseMove(MouseMoveEvent {
+                position: to,
+                pressed_button: Some(button),
+                modifiers,
+            }),
+            PlatformInput::MouseUp(MouseUpEvent {
+                button,
+                position: to,
+                modifiers,
+                click_count: 1,
+            }),
+        ] {
+            window.dispatch_event(input, cx);
+        }
+    });
+    trek.render(cx);
+}
+
+/// Selects the whole text of the thread's message, which it returns with where it lies.
+fn select_message(
+    trek: &Trek,
+    cx: &mut TestAppContext,
+    id: &str,
+) -> (String, gpui_kit::Bounds<gpui_kit::Pixels>) {
+    let ix = trek.item_ix(cx, id, |i| matches!(i, Item::User { .. }));
+    let text = trek
+        .bounds(cx, ("user-text", ix))
+        .expect("the message's text");
+    let y = text.origin.y + text.size.height / 2.;
+    press(
+        trek,
+        cx,
+        gpui_kit::MouseButton::Left,
+        gpui_kit::point(text.left() + px(1.), y),
+        gpui_kit::point(text.right() - px(1.), y),
+    );
+    let selected = trek.window(cx, |window, cx| {
+        gpui_kit::base::TextSelection::selected_text(window, cx)
+    });
+    (selected, text)
+}
+
+#[test]
+fn the_users_own_words_can_be_selected_as_answers_can() {
+    run(async |cx| {
+        let trek = open(cx);
+        let id = trek.send(cx, "mock:say Done.");
+        trek.wait_done(cx, &id, RunState::Idle).await;
+        trek.render(cx);
+
+        // The selection shows as the drag goes, before the button is up: the transcript draws
+        // again (the test platform draws as soon as anything is dirty).
+        use gpui_kit::{MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput};
+        let ix = trek.item_ix(cx, &id, |i| matches!(i, Item::User { .. }));
+        let text = trek
+            .bounds(cx, ("user-text", ix))
+            .expect("the message's text");
+        let y = text.origin.y + text.size.height / 2.;
+        let (from, to) = (
+            gpui_kit::point(text.left() + px(1.), y),
+            gpui_kit::point(text.right() - px(1.), y),
+        );
+        let modifiers = Default::default();
+        trek.window(cx, |window, cx| {
+            window.dispatch_event(
+                PlatformInput::MouseDown(MouseDownEvent {
+                    button: MouseButton::Left,
+                    position: from,
+                    modifiers,
+                    click_count: 1,
+                    first_mouse: false,
+                }),
+                cx,
+            );
+        });
+        cx.run_until_parked();
+        trek_app::test_support::take_renders();
+        trek.window(cx, |window, cx| {
+            window.dispatch_event(
+                PlatformInput::MouseMove(MouseMoveEvent {
+                    position: to,
+                    pressed_button: Some(MouseButton::Left),
+                    modifiers,
+                }),
+                cx,
+            );
+        });
+        cx.run_until_parked();
+        let renders = trek_app::test_support::take_renders();
+        assert!(
+            renders.get("ThreadView").is_some_and(|n| *n > 0),
+            "the drag left the transcript as it was: {renders:?}"
+        );
+        trek.window(cx, |window, cx| {
+            window.dispatch_event(
+                PlatformInput::MouseUp(MouseUpEvent {
+                    button: MouseButton::Left,
+                    position: to,
+                    modifiers,
+                    click_count: 1,
+                }),
+                cx,
+            );
+        });
+
+        assert_eq!(select_message(&trek, cx, &id).0, "mock:say Done.");
+    });
+}
+
+#[test]
+fn the_right_button_copies_a_selection_or_a_link_and_opens_none() {
+    run(async |cx| {
+        let trek = open(cx);
+        let said = "mock:say [the spec](https://toml.io)";
+        let id = trek.send(cx, said);
+        trek.wait_done(cx, &id, RunState::Idle).await;
+        trek.render(cx);
+        let right = gpui_kit::MouseButton::Right;
+
+        // On words with nothing selected: no menu.
+        let ix = trek.item_ix(cx, &id, |i| matches!(i, Item::User { .. }));
+        let words = trek
+            .bounds(cx, ("user-text", ix))
+            .expect("the message's text");
+        press(&trek, cx, right, words.center(), words.center());
+        assert!(!trek.visible(cx, "popup-menu"));
+
+        // On the answer's link: "Copy link", which copies its address, and the link stays shut.
+        let answer = trek.item_ix(cx, &id, |i| matches!(i, Item::Assistant { .. }));
+        let link = trek
+            .bounds(cx, ("answer-text", answer))
+            .expect("the answer's text");
+        let on_link = gpui_kit::point(link.left() + px(4.), link.origin.y + link.size.height / 2.);
+        press(&trek, cx, right, on_link, on_link);
+        assert!(trek.visible(cx, "popup-menu"));
+        assert_eq!(cx.opened_url(), None);
+        trek.window(cx, |window, cx| {
+            window.within("popup-menu").click(0usize, cx)
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            cx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
+            Some("https://toml.io")
+        );
+        trek.render(cx);
+        // The left button still opens it.
+        press(&trek, cx, gpui_kit::MouseButton::Left, on_link, on_link);
+        assert_eq!(cx.opened_url().as_deref(), Some("https://toml.io"));
+
+        // On selected text: "Copy", which copies it.
+        let (selected, text) = select_message(&trek, cx, &id);
+        assert_eq!(selected, said);
+        press(&trek, cx, right, text.center(), text.center());
+        assert!(trek.visible(cx, "popup-menu"));
+        trek.window(cx, |window, cx| {
+            window.within("popup-menu").click(0usize, cx)
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            cx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
+            Some(said)
+        );
     });
 }
 

@@ -1,6 +1,6 @@
 use std::rc::{Rc, Weak};
 
-use gpui::{App, Entity, Global, OwnedMenu};
+use gpui::{App, Entity, Global, OwnedMenu, Pixels, Point, SharedString, Window};
 
 use crate::text::TextViewState;
 
@@ -21,6 +21,9 @@ pub struct GlobalState {
     /// When a finger last went down. A tap reaches controls as a mouse press;
     /// this is how they tell it from one.
     last_touch: Option<std::time::Instant>,
+    /// Where the right button last went down on a link of read-only text, and
+    /// the link's address.
+    right_pressed_link: Option<(Point<Pixels>, SharedString)>,
 }
 
 impl Global for GlobalState {}
@@ -34,7 +37,25 @@ impl GlobalState {
             text_view_state_stack: Vec::new(),
             selection_document_order: 1,
             last_touch: None,
+            right_pressed_link: None,
         }
+    }
+
+    /// Records what the right button went down on in read-only text: a link's
+    /// address, or `None` off any link.
+    pub(crate) fn note_right_press(position: Point<Pixels>, url: Option<SharedString>, cx: &mut App) {
+        Self::global_mut(cx).right_pressed_link = url.map(|url| (position, url));
+    }
+
+    /// The address of the link the right button went down on, while the
+    /// pointer is still where it went down: what a context menu opened by
+    /// that press can offer to copy.
+    pub fn right_pressed_link(window: &Window, cx: &App) -> Option<SharedString> {
+        cx.try_global::<Self>()?
+            .right_pressed_link
+            .as_ref()
+            .filter(|(at, _)| *at == window.mouse_position())
+            .map(|(_, url)| url.clone())
     }
 
     /// Records that a finger went down. Called from the touch drag GPUI
