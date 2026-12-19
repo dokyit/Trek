@@ -605,33 +605,55 @@ impl BackgroundStrip {
 
 /// `file` in the user's text editor, as the Mac's `open -t` does. Output files have no extension
 /// Windows knows, so there it's opened as a `.txt` would be (whatever opens those: Notepad,
-/// Notepad++, VS Code), and in Notepad if the shell can't.
+/// Notepad++, VS Code), and in Notepad if the shell can't. There it's done on a thread of its
+/// own: the shell pumps window messages while it works, and a window procedure entered from the
+/// UI thread's click handler finds the app still borrowed and panics where it can't unwind.
 fn open_in_text_editor(file: &std::path::Path) {
     #[cfg(windows)]
     {
-        use std::os::windows::ffi::OsStrExt as _;
-        use windows_sys::Win32::UI::Shell::{
-            SEE_MASK_CLASSNAME, SHELLEXECUTEINFOW, ShellExecuteExW,
-        };
-        use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-        let wide = |s: &std::ffi::OsStr| s.encode_wide().chain([0]).collect::<Vec<u16>>();
-        let (path, class, verb) = (
-            wide(file.as_os_str()),
-            wide(".txt".as_ref()),
-            wide("open".as_ref()),
-        );
-        // SAFETY: all zeroes is a valid SHELLEXECUTEINFOW (integers, null pointers and handles).
-        let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
-        info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
-        info.fMask = SEE_MASK_CLASSNAME;
-        info.lpVerb = verb.as_ptr();
-        info.lpFile = path.as_ptr();
-        info.lpClass = class.as_ptr();
-        info.nShow = SW_SHOWNORMAL;
-        // SAFETY: the strings it points at outlive the call.
-        if unsafe { ShellExecuteExW(&mut info) } == 0 {
-            let _ = trek_core::procs::command("notepad.exe").arg(file).spawn();
-        }
+        let file = file.to_path_buf();
+        let _ = std::thread::Builder::new()
+            .name("trek-open-output".into())
+            .spawn(move || {
+                use std::os::windows::ffi::OsStrExt as _;
+                use windows::Win32::System::Com::{
+                    COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx,
+                    CoUninitialize,
+                };
+                use windows_sys::Win32::UI::Shell::{
+                    SEE_MASK_CLASSNAME, SHELLEXECUTEINFOW, ShellExecuteExW,
+                };
+                use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+                // SAFETY: the first COM call on this new thread (the shell's extensions want a
+                // single-threaded apartment), undone below once it's done.
+                let joined = unsafe {
+                    CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE)
+                }
+                .is_ok();
+                let wide = |s: &std::ffi::OsStr| s.encode_wide().chain([0]).collect::<Vec<u16>>();
+                let (path, class, verb) = (
+                    wide(file.as_os_str()),
+                    wide(".txt".as_ref()),
+                    wide("open".as_ref()),
+                );
+                // SAFETY: all zeroes is a valid SHELLEXECUTEINFOW (integers, null pointers and
+                // handles).
+                let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
+                info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
+                info.fMask = SEE_MASK_CLASSNAME;
+                info.lpVerb = verb.as_ptr();
+                info.lpFile = path.as_ptr();
+                info.lpClass = class.as_ptr();
+                info.nShow = SW_SHOWNORMAL;
+                // SAFETY: the strings it points at outlive the call.
+                if unsafe { ShellExecuteExW(&mut info) } == 0 {
+                    let _ = trek_core::procs::command("notepad.exe").arg(&file).spawn();
+                }
+                if joined {
+                    // SAFETY: balances the successful CoInitializeEx above, on the same thread.
+                    unsafe { CoUninitialize() };
+                }
+            });
     }
     #[cfg(not(windows))]
     {
