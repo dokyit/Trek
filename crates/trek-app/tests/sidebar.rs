@@ -258,6 +258,28 @@ fn folding_a_group_hides_its_rows_but_not_what_waits_on_you() {
     });
 }
 
+/// "New thread here" lies over its project's header: a click on it opens a draft in the project
+/// and leaves the project open.
+#[test]
+fn new_thread_here_leaves_its_project_open() {
+    run(async |cx| {
+        let trek = open(cx);
+        let id = quiet(&trek, cx, "Quiet", 0);
+        let pid = project_of(&trek, cx, &id);
+        trek.render(cx);
+        let head = trek.bounds(cx, format!("live-proj-head-{pid}")).unwrap();
+        move_pointer(&trek, cx, head.center());
+        trek.render(cx);
+        trek.click(cx, format!("live-proj-new-{pid}"));
+        trek.render(cx);
+        assert!(matches!(
+            trek.read(cx, |ws, _| ws.route.clone()),
+            Route::Draft { project: Some(_) }
+        ));
+        assert!(trek.visible(cx, format!("live-line-{id}")));
+    });
+}
+
 #[test]
 fn a_second_project_gets_its_own_group() {
     run(async |cx| {

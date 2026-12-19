@@ -1673,6 +1673,9 @@ impl Sidebar {
                             .xsmall()
                             .on_click(cx.listener(
                                 move |this, _, _, cx| {
+                                    // It lies over the header's fold area, which would take
+                                    // the click too.
+                                    cx.stop_propagation();
                                     let project = project.clone();
                                     this.workspace.update(cx, |ws, cx| {
                                         ws.navigate(Route::Draft { project }, cx)
