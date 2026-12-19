@@ -1,5 +1,5 @@
 //! How answers read: markdown in both themes (reasoning included), project colours on folders,
-//! and trail words where an agent is at work.
+//! the user's own words selectable as the answers are, and trail words where an agent is at work.
 
 mod common;
 
@@ -7,6 +7,7 @@ use common::{Trek, open, run};
 use gpui_kit::{TestAppContext, px};
 use trek_agents::AgentEvent;
 use trek_app::workspace::{PanelTool, Route};
+use trek_core::RunState;
 use trek_core::settings::ThemeChoice;
 use trek_core::store::Item;
 
@@ -67,6 +68,76 @@ fn answers_and_reasoning_render_as_markdown_in_both_themes() {
         cx.update(|cx| trek_app::apply_theme(ThemeChoice::Paper, None, cx));
         trek.render(cx);
         assert!(trek.visible(cx, ("reasoning", thought)));
+    });
+}
+
+#[test]
+fn the_users_own_words_can_be_selected_as_answers_can() {
+    use gpui_kit::{MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput};
+    run(async |cx| {
+        let trek = open(cx);
+        let id = trek.send(cx, "mock:say Done.");
+        trek.wait_done(cx, &id, RunState::Idle).await;
+        trek.render(cx);
+        let ix = trek.item_ix(cx, &id, |i| matches!(i, Item::User { .. }));
+        let text = trek
+            .bounds(cx, ("user-text", ix))
+            .expect("the message's text");
+        let y = text.origin.y + text.size.height / 2.;
+        let (from, to) = (
+            gpui_kit::point(text.left() + px(1.), y),
+            gpui_kit::point(text.right() - px(1.), y),
+        );
+        let (left, modifiers) = (MouseButton::Left, Default::default());
+        let input = |trek: &Trek, cx: &mut TestAppContext, input: PlatformInput| {
+            trek.window(cx, |window, cx| {
+                window.dispatch_event(input, cx);
+            });
+            cx.run_until_parked();
+        };
+        input(
+            &trek,
+            cx,
+            PlatformInput::MouseDown(MouseDownEvent {
+                button: left,
+                position: from,
+                modifiers,
+                click_count: 1,
+                first_mouse: false,
+            }),
+        );
+        // The selection shows as the drag goes, before the button is up: the transcript draws
+        // again (the test platform draws as soon as anything is dirty).
+        trek_app::test_support::take_renders();
+        input(
+            &trek,
+            cx,
+            PlatformInput::MouseMove(MouseMoveEvent {
+                position: to,
+                pressed_button: Some(left),
+                modifiers,
+            }),
+        );
+        let renders = trek_app::test_support::take_renders();
+        assert!(
+            renders.get("ThreadView").is_some_and(|n| *n > 0),
+            "the drag left the transcript as it was: {renders:?}"
+        );
+        input(
+            &trek,
+            cx,
+            PlatformInput::MouseUp(MouseUpEvent {
+                button: left,
+                position: to,
+                modifiers,
+                click_count: 1,
+            }),
+        );
+        trek.render(cx);
+        let selected = trek.window(cx, |window, cx| {
+            gpui_kit::base::TextSelection::selected_text(window, cx)
+        });
+        assert_eq!(selected, "mock:say Done.");
     });
 }
 

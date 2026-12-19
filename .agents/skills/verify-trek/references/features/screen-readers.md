@@ -36,6 +36,7 @@ To find a control that has no name, `trek-dev control a11y-dump tree.json` write
 - `vendor/gpui-pre/src/elements/text.rs`: strings and `StyledText` as labels.
 - `vendor/gpui-pre/src/view.rs`: no cached prepaint while a screen reader reads.
 - `vendor/gpui-base/src/text/inline.rs`: markdown paragraphs as labels.
+- `vendor/gpui-base/src/selectable_text.rs`: selectable plain text, such as the user's own messages, as labels.
 - `vendor/gpui-component/src/button/button.rs`: a Button's tooltip as its fallback name.
 - `crates/trek-app/src/ui.rs`: `Tip::tip`, `spoken` and `icon_button`.
 - `crates/trek-app/src/sidebar/look.rs`: `Mark::words`.

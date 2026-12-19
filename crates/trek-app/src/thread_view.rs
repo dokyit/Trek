@@ -2523,6 +2523,10 @@ impl ThreadView {
                     && card_sent.is_none()
                     && (text.len() > 700 || text.lines().count() > 10);
                 let has_text = !text.trim().is_empty() || intro.is_some();
+                // Selectable as the answers are, in one selection with them.
+                let user_text =
+                    gpui_kit::base::SelectableText::new(("user-text-run", ix), text.clone())
+                        .selection_color(cx.theme().selection);
                 // Copy takes the message as sent, files and all.
                 let copy_text = SharedString::from(said.to_string());
                 let rewinding = asking
@@ -2770,7 +2774,7 @@ impl ThreadView {
                                                                 el.max_h(at.line * CLAMPED_LINES)
                                                                     .overflow_hidden()
                                                             })
-                                                            .child(text),
+                                                            .child(user_text),
                                                     ),
                                             ),
                                         })
