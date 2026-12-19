@@ -232,9 +232,8 @@ fn expected(arg: &str, expect: Expect) -> Box<dyn Fn(&Outcome) -> bool + '_> {
             *o == Outcome::Arrived(vec!["before".into(), arg.into(), "after".into()])
         }),
         Expect::Refused => Box::new(|o| *o == Outcome::Refused),
-        Expect::TooLong => {
-            Box::new(|o| matches!(o, Outcome::CmdFailed(said) if said.contains("too long")))
-        }
+        // cmd.exe says so in the system's language: any complaint of its own will do.
+        Expect::TooLong => Box::new(|o| matches!(o, Outcome::CmdFailed(said) if !said.is_empty())),
     }
 }
 
