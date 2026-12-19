@@ -2591,6 +2591,8 @@ pub struct Workspace {
     pub at_turn_end: Option<Box<dyn FnOnce()>>,
     /// Where Basecamp goes back to (Esc): the screen it was opened from.
     basecamp_back: Option<Route>,
+    /// Where leaving Settings goes back to: the thread or draft it was opened from.
+    settings_back: Option<Route>,
     /// Where a file opened on its own (Agents mode, from the Explorer) goes back to when it's
     /// closed: the screen it was opened from.
     editor_back: Option<Route>,
@@ -3133,6 +3135,7 @@ impl Workspace {
             #[cfg(any(test, feature = "test-support"))]
             at_turn_end: None,
             basecamp_back: None,
+            settings_back: None,
             editor_back: None,
             applied_defaults,
             #[cfg(windows)]
@@ -4270,6 +4273,10 @@ impl Workspace {
         if route == Route::Settings(SettingsPage::Import) && self.route != route {
             self.scan_worktree_apps(cx);
         }
+        if matches!(route, Route::Settings(_)) && !matches!(self.route, Route::Settings(_)) {
+            self.settings_back = Some(self.route.clone())
+                .filter(|r| matches!(r, Route::Thread(_) | Route::Draft { .. }));
+        }
         if matches!(route, Route::Editor { .. }) && !matches!(self.route, Route::Editor { .. }) {
             self.editor_back = Some(self.route.clone()).filter(|r| !matches!(r, Route::Onboarding));
         }
@@ -4662,30 +4669,34 @@ impl Workspace {
 
     /// Leave Basecamp for the screen it was opened from (a thread that's gone since: a new one).
     pub fn leave_basecamp(&mut self, cx: &mut Context<Self>) {
-        match self.basecamp_back.take() {
-            Some(Route::Thread(id)) if self.thread(&id).is_none() => self.new_thread(cx),
-            Some(route) => self.navigate(route, cx),
-            None => self.new_thread(cx),
-        }
+        let back = self.basecamp_back.take();
+        self.go_back(back, cx);
+    }
+
+    /// Leave Settings for the thread or draft it was opened from (a thread that's gone since, or
+    /// another screen: a new one).
+    pub fn leave_settings(&mut self, cx: &mut Context<Self>) {
+        let back = self.settings_back.take();
+        self.go_back(back, cx);
     }
 
     /// A file shown on its own (Agents mode) is closed: back to the screen it was opened from (a
     /// thread that's gone since: a new one).
     pub fn leave_editor(&mut self, cx: &mut Context<Self>) {
-        match self.editor_back.take() {
+        let back = self
+            .editor_back
+            .take()
+            .filter(|r| !matches!(r, Route::Editor { .. } | Route::Onboarding));
+        self.go_back(back, cx);
+    }
+
+    /// Navigate to `back`, a screen left for another; a thread that's gone since, or none, opens
+    /// a new one.
+    fn go_back(&mut self, back: Option<Route>, cx: &mut Context<Self>) {
+        match back {
             Some(Route::Thread(id)) if self.thread(&id).is_none() => self.new_thread(cx),
-            Some(
-                route @ (Route::Thread(_)
-                | Route::Draft { .. }
-                | Route::Basecamp
-                | Route::Notes
-                | Route::Study
-                | Route::StudyPage(_)
-                | Route::Bots
-                | Route::Page { .. }
-                | Route::Settings(_)),
-            ) => self.navigate(route, cx),
-            _ => self.new_thread(cx),
+            Some(route) => self.navigate(route, cx),
+            None => self.new_thread(cx),
         }
     }
 

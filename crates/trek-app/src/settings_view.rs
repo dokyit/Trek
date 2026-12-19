@@ -321,8 +321,9 @@ impl Render for SettingsNav {
                     .child(Icon::new(IconName::ArrowLeft).size(px(15.)))
                     .child("Back to threads")
                     .on_click(cx.listener(|this, _, _, cx| {
-                        this.workspace.update(cx, |ws, cx| ws.new_thread(cx))
-                    })),
+                        this.workspace.update(cx, |ws, cx| ws.leave_settings(cx))
+                    }))
+                    .test_support(),
             )
             // The pages scroll under Back to threads: a short window (or a large text size) leaves
             // the last groups, Privacy and About among them, below the window's edge otherwise.
@@ -1418,11 +1419,7 @@ impl SettingsView {
             .on_click(move |_, _, cx| {
                 // Back to the threads, where the Browser is beside the chat.
                 ws.update(cx, |ws, cx| {
-                    let back = ws
-                        .focused_thread()
-                        .map(|id| Route::Thread(id.to_string()))
-                        .unwrap_or(Route::Draft { project: None });
-                    ws.navigate(back, cx);
+                    ws.leave_settings(cx);
                     cx.emit(WorkspaceEvent::OpenInBrowser(ext::PAGE_URL.to_string()))
                 })
             });

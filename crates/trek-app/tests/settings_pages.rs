@@ -381,6 +381,29 @@ fn paired_phones_are_listed_and_unpaired_with_the_phone_server_off() {
     });
 }
 
+/// Back to threads returns to the thread or draft Settings was opened from, whatever pages were
+/// visited in between.
+#[test]
+fn leaving_settings_returns_to_where_it_was_opened_from() {
+    run(async |cx| {
+        let trek = open(cx);
+        let id = trek.quiet_thread(cx);
+        let draft = Route::Draft {
+            project: Some(trek.project.clone()),
+        };
+        for from in [Route::Thread(id), draft] {
+            trek.update(cx, |ws, cx| {
+                ws.navigate(from.clone(), cx);
+                ws.navigate(Route::Settings(SettingsPage::General), cx);
+                ws.navigate(Route::Settings(SettingsPage::Agents), cx);
+            });
+            trek.render(cx);
+            trek.click(cx, "settings-back");
+            assert_eq!(trek.read(cx, |ws, _| ws.route.clone()), from);
+        }
+    });
+}
+
 #[test]
 fn the_settings_scroll_container_can_be_found_by_the_driver() {
     run(async |cx| {

@@ -205,17 +205,6 @@ fn toggle_sidebar(
 }
 
 impl TrekWindow {
-    /// Back from Settings to the thread that was there, or a new one.
-    fn leave_settings(&mut self, cx: &mut Context<Self>) {
-        let target = self
-            .workspace
-            .read(cx)
-            .focused_thread()
-            .map(|id| Route::Thread(id.to_string()))
-            .unwrap_or(Route::Draft { project: None });
-        self.workspace.update(cx, |ws, cx| ws.navigate(target, cx));
-    }
-
     pub fn new(workspace: Entity<Workspace>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         // Its close button asks about unsaved edits, and where the app ends with its main window
         // it's the Quit command, which asks about agents at work (`main_window_should_close`).
@@ -450,7 +439,7 @@ impl TrekWindow {
                             .update(cx, |ws, cx| ws.set_mode(crate::workspace::Mode::Agents, cx));
                         // Settings covers the Browser (the yes can come from the phone).
                         if matches!(this.workspace.read(cx).route, Route::Settings(_)) {
-                            this.leave_settings(cx);
+                            this.workspace.update(cx, |ws, cx| ws.leave_settings(cx));
                         }
                         this.right_panel
                             .update(cx, |p, cx| p.open_checkout(&page, window, cx));
@@ -490,7 +479,7 @@ impl TrekWindow {
                         };
                         let cwd = cwd.clone();
                         if matches!(this.workspace.read(cx).route, Route::Settings(_)) {
-                            this.leave_settings(cx);
+                            this.workspace.update(cx, |ws, cx| ws.leave_settings(cx));
                         }
                         if this.workspace.read(cx).ide() {
                             this.ide
