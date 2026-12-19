@@ -117,9 +117,12 @@ impl WindowsWindowInner {
             // Treat double click as a second single click, since we track the double clicks ourselves.
             // If you don't interact with any elements, this will fall through to the windows default
             // behavior of toggling whether the window is maximized.
-            WM_NCLBUTTONDBLCLK | WM_NCLBUTTONDOWN => {
+            WM_NCLBUTTONDBLCLK => {
                 self.handle_nc_mouse_down_msg(handle, MouseButton::Left, wparam, lparam)
             }
+            WM_NCLBUTTONDOWN => self
+                .handle_nc_mouse_down_msg(handle, MouseButton::Left, wparam, lparam)
+                .or_else(|| Some(self.handle_nc_left_press_by_default(handle, wparam, lparam))),
             WM_NCRBUTTONDOWN => {
                 self.handle_nc_mouse_down_msg(handle, MouseButton::Right, wparam, lparam)
             }
@@ -1105,6 +1108,32 @@ impl WindowsWindowInner {
         } else {
             None
         }
+    }
+
+    /// Trek: a left press on the title bar or an edge that GPUI left alone goes to
+    /// `DefWindowProc`, whose move or size loop takes the release for itself: no `WM_NCLBUTTONUP`
+    /// follows, even for a click that never moves. GPUI had the press, so it gets the release here
+    /// once the loop is over; otherwise what began on the press, such as a text selection, would
+    /// follow the pointer with the button up.
+    fn handle_nc_left_press_by_default(
+        &self,
+        handle: HWND,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> isize {
+        let result = unsafe { DefWindowProcW(handle, WM_NCLBUTTONDOWN, wparam, lparam) };
+        let mut cursor = POINT::default();
+        let released_at = match unsafe { GetCursorPos(&mut cursor) } {
+            Ok(()) => LPARAM(((cursor.y as u16 as isize) << 16) | cursor.x as u16 as isize),
+            Err(_) => lparam,
+        };
+        self.handle_nc_mouse_up_msg(
+            handle,
+            MouseButton::Left,
+            WPARAM(HTNOWHERE as usize),
+            released_at,
+        );
+        result.0
     }
 
     fn handle_nc_mouse_up_msg(
