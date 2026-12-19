@@ -23,6 +23,21 @@ fn main_window(trek: &Trek, cx: &TestAppContext) -> AnyWindowHandle {
 }
 
 #[test]
+fn every_window_has_a_title() {
+    run(async |cx| {
+        let trek = open(cx);
+        let id = trek.quiet_thread(cx);
+        let own = trek.open_thread_window(cx, &id);
+        let title = |window, cx: &TestAppContext| {
+            gpui_kit::VisualTestContext::from_window(window, cx).window_title()
+        };
+        assert_eq!(title(trek.window, cx).as_deref(), Some("Trek"));
+        let thread = trek.read(cx, |ws, _| ws.thread(&id).expect("thread").title.clone());
+        assert_eq!(title(own, cx), Some(thread));
+    });
+}
+
+#[test]
 fn command_k_in_a_thread_window_reopens_the_main_window_with_the_palette() {
     run(async |cx| {
         let trek = open(cx);

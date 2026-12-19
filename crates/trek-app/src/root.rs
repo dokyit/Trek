@@ -220,6 +220,8 @@ impl TrekWindow {
         // Its close button asks about unsaved edits, and where the app ends with its main window
         // it's the Quit command, which asks about agents at work (`main_window_should_close`).
         window.on_window_should_close(cx, main_window_should_close);
+        // What the taskbar and window switchers label it with.
+        window.set_window_title(trek_core::APP_NAME);
         let sidebar = cx.new(|cx| Sidebar::new(workspace.clone(), window, cx));
         let composer = cx.new(|cx| Composer::new(workspace.clone(), Scope::Main, window, cx));
         let thread_view = cx.new(|cx| ThreadView::new(workspace.clone(), Scope::Main, window, cx));
