@@ -3,11 +3,13 @@
 //!
 //! - The network: the thread pauses as at a usage limit, but offline (`Pause::offline`). Trek
 //!   tries again after growing waits (15 s up to 5 min): a look at the connection and, if it's
-//!   there, the agent is sent on its way. It also looks every few seconds for the connection
-//!   coming back, and goes at once when it does. Two hours of waits without getting through,
-//!   and it gives up: the turn fails as it would have. A server that answers it can't (a 5xx,
-//!   overloaded) is tried for about half an hour. A step finished ends the outage, so the next
-//!   one starts afresh.
+//!   there, the agent is sent on its way. Between tries it looks every 15 s, and goes at once
+//!   when it finds the connection back after finding it gone. A network wait that began with
+//!   the connection already there goes at the first of those looks too, but once only until a
+//!   look finds it gone again: after that it keeps its growing waits. Two hours of waits
+//!   without getting through, and it gives up: the turn fails as it would have. A server that
+//!   answers it can't (a 5xx, overloaded) is tried for about half an hour. A step finished
+//!   ends the outage, so the next one starts afresh.
 //! - What a retry sends: the message the agent showed no sign of having, else "continue" (or
 //!   what the user queued meanwhile, as their message). A retry adds no row to the transcript;
 //!   one note says what Trek is doing, and is updated in place.
@@ -35,6 +37,14 @@ pub type OnlineProbe = Rc<dyn Fn(&AgentId) -> async_channel::Receiver<bool>>;
 /// tries.
 const NETWORK_WATCH: Duration = Duration::from_secs(15);
 
+/// Which wait for the connection a thread is in (`Workspace::wait_key`): when its outage
+/// began, the tries so far and when the next is due.
+type Wait = (i64, u32, Option<i64>);
+
+/// One look of the watcher's: whose provider it asks, its answer to come, and the threads that
+/// were waiting as it went out, each with the wait it was in.
+type Look = (AgentId, async_channel::Receiver<bool>, Vec<(String, Wait)>);
+
 /// What a retry sends, with no row in the transcript.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Quiet {
@@ -60,6 +70,9 @@ pub struct Recovery {
     restarted: bool,
     /// The agent was told to go on past its output limit.
     continued: bool,
+    /// A wait was cut short on a look that found the connection there all along. Not again
+    /// until a look finds it gone: what fails with the Mac online would be tried every look.
+    went_early: bool,
 }
 
 impl Recovery {
@@ -69,6 +82,7 @@ impl Recovery {
         self.since = None;
         self.tries = 0;
         self.served = 0;
+        self.went_early = false;
     }
 }
 
@@ -352,7 +366,7 @@ impl Workspace {
                 if up {
                     this.resend(&id, pause, cx);
                 } else {
-                    this.network_down.insert(id.clone());
+                    this.found_down(&id);
                     let tries = pause.tries + 1;
                     match recover::next_try(this.now(), tries) {
                         Some(at) => this.update_pause(&id, cx, |p| {
@@ -368,9 +382,16 @@ impl Workspace {
         self.keep(task);
     }
 
-    /// Which wait for the connection `id` is in, to tell it from a later one: when its outage
-    /// began, the tries so far and when the next is due.
-    fn wait_key(&self, id: &str) -> Option<(i64, u32, Option<i64>)> {
+    /// A look found no connection for `id`: finding it again is news.
+    fn found_down(&mut self, id: &str) {
+        self.network_down.insert(id.to_string());
+        if let Some(r) = self.live.get_mut(id).and_then(|l| l.recovery.as_mut()) {
+            r.went_early = false;
+        }
+    }
+
+    /// Which wait for the connection `id` is in, to tell it from a later one.
+    fn wait_key(&self, id: &str) -> Option<Wait> {
         self.pause(id)
             .filter(|p| p.offline)
             .map(|p| (p.since, p.tries, p.resets_at))
@@ -385,8 +406,8 @@ impl Workspace {
             .collect()
     }
 
-    /// While a thread waits for the connection, look for it coming back between its tries: a
-    /// look that finds it, after one that didn't, goes at once.
+    /// While a thread waits for the connection, look for it between its tries, and act on what
+    /// each look finds (`network_looked`).
     pub(super) fn watch_network(&mut self, cx: &mut Context<Self>) {
         if self.network_watch.is_some() || self.waiting_offline().is_empty() {
             return;
@@ -394,47 +415,40 @@ impl Workspace {
         self.network_watch = Some(cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(NETWORK_WATCH).await;
-                // One look for each agent, however many of its threads wait.
-                let Ok((asked, looks)) = this.update(cx, |this, _| {
-                    let mut asked = Vec::new();
-                    let mut looks: Vec<(AgentId, async_channel::Receiver<bool>)> = vec![];
+                let Ok(looks) = this.update(cx, |this, cx| {
+                    // One look for each agent, however many of its threads wait.
+                    let mut looks: Vec<Look> = vec![];
                     for (id, agent) in this.waiting_offline() {
-                        asked.push((this.wait_key(&id), id));
-                        if !looks.iter().any(|(a, _)| *a == agent) {
-                            let rx = this.look_online(&agent);
-                            looks.push((agent, rx));
+                        let Some(wait) = this.wait_key(&id) else {
+                            continue;
+                        };
+                        match looks.iter_mut().find(|(a, _, _)| *a == agent) {
+                            Some((_, _, waits)) => waits.push((id, wait)),
+                            None => {
+                                let rx = this.look_online(&agent);
+                                looks.push((agent, rx, vec![(id, wait)]));
+                            }
                         }
                     }
-                    (asked, looks)
+                    // Each is acted on as it comes in: a provider slow to answer (5 s for
+                    // each host that says nothing) holds up no other's threads.
+                    looks
+                        .into_iter()
+                        .map(|(_, rx, waits)| {
+                            cx.spawn(async move |this, cx| {
+                                let up = rx.recv().await.unwrap_or(false);
+                                let _ =
+                                    this.update(cx, |this, cx| this.network_looked(&waits, up, cx));
+                            })
+                        })
+                        .collect::<Vec<Task<()>>>()
                 }) else {
                     return;
                 };
-                let mut found = Vec::new();
-                for (agent, rx) in looks {
-                    found.push((agent, rx.recv().await.unwrap_or(false)));
+                for look in looks {
+                    look.await;
                 }
-                let watching = this.update(cx, |this, cx| {
-                    for (id, agent) in this.waiting_offline() {
-                        // A wait that began while the look was out waits for the next one.
-                        let key = this.wait_key(&id);
-                        if !asked.iter().any(|(k, i)| *i == id && *k == key) {
-                            continue;
-                        }
-                        match found.iter().find(|(a, _)| *a == agent) {
-                            Some((_, false)) => {
-                                this.network_down.insert(id);
-                            }
-                            // Back: unless a try is looking at it this moment.
-                            Some((_, true))
-                                if !this.limit_checks.contains(&id)
-                                    && this.network_down.remove(&id)
-                                    && !this.staff_holds_back(&id, cx) =>
-                            {
-                                this.retry_offline_now(&id, cx);
-                            }
-                            _ => {}
-                        }
-                    }
+                let watching = this.update(cx, |this, _| {
                     let watching = !this.waiting_offline().is_empty();
                     if !watching {
                         this.network_watch = None;
@@ -447,6 +461,44 @@ impl Workspace {
                 }
             }
         }));
+    }
+
+    /// What a look of the watcher's found, for the waits that were on as it went out: one that
+    /// began since waits for the next look. A thread goes at once when the connection is back
+    /// after a look found it gone. One whose wait began with it already there goes too, once
+    /// (`Recovery::went_early`): not after a server's answer, which the connection says nothing
+    /// about, nor in a first wait, which is no longer than the time between looks.
+    fn network_looked(&mut self, waits: &[(String, Wait)], up: bool, cx: &mut Context<Self>) {
+        for (id, wait) in waits {
+            if self.wait_key(id) != Some(*wait) {
+                continue;
+            }
+            if !up {
+                self.found_down(id);
+                continue;
+            }
+            // Not while a try is looking at it this moment.
+            if self.limit_checks.contains(id) {
+                continue;
+            }
+            let back = self.network_down.contains(id);
+            let early = !back
+                && self.pause(id).is_some_and(|p| {
+                    p.tries > 0 && recover::classify(&p.message) == Failure::Network
+                })
+                && !(self.live.get(id))
+                    .and_then(|l| l.recovery.as_ref())
+                    .is_some_and(|r| r.went_early);
+            if !(back || early) || self.staff_holds_back(id, cx) {
+                continue;
+            }
+            self.retry_offline_now(id, cx);
+            // Gone, not put off for something else going on in the thread.
+            if early && self.pause(id).is_none() {
+                let live = self.live.entry(id.clone()).or_default();
+                live.recovery.get_or_insert_default().went_early = true;
+            }
+        }
     }
 
     /// "Try now" on an offline pause: the turn goes again at once, connection or not.

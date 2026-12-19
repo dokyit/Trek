@@ -16,9 +16,9 @@ use std::rc::Rc;
 use std::time::Duration;
 use trek_app::workspace::attention::Why;
 use trek_app::workspace::{Clock, Route};
-use trek_core::RunState;
 use trek_core::limit::{CONTINUE, Pause};
-use trek_core::store::{Activity, Item, now_ms};
+use trek_core::store::{Activity, Item, Thread, now_ms};
+use trek_core::{AgentId, RunState};
 
 /// Run Trek's clock on the test clock: wall time moves as the executor's does.
 fn test_clock(trek: &Trek, cx: &mut TestAppContext) {
@@ -130,6 +130,20 @@ async fn wait_offline(trek: &Trek, cx: &mut TestAppContext, id: &str) {
         ws.pause(&thread).is_some_and(|p| p.offline) && !ws.turn_running(&thread)
     })
     .await;
+}
+
+/// "Try now" until the wait is `tries` tries into its outage, without the clock moving: a long
+/// wait that began while the connection was there all along.
+async fn try_now_until(trek: &Trek, cx: &mut TestAppContext, id: &str, tries: u32) {
+    for n in 1..=tries {
+        trek.update(cx, |ws, cx| ws.retry_offline_now(id, cx));
+        let thread = id.to_string();
+        trek.wait(cx, "the try to fail", |ws| {
+            ws.pause(&thread).is_some_and(|p| p.offline && p.tries == n)
+                && !ws.turn_running(&thread)
+        })
+        .await;
+    }
 }
 
 #[test]
@@ -439,7 +453,7 @@ fn a_server_that_stays_overloaded_is_given_up_on_within_half_an_hour() {
         })
         .await;
         let waited = trek.read(cx, |ws, _| ws.now()) - began;
-        assert!(waited < 35 * 60_000, "{waited}");
+        assert!((27 * 60_000..35 * 60_000).contains(&waited), "{waited}");
         let tries = trek_core::recover::SERVER_TRIES as usize;
         assert_eq!(stops(&trek, cx, &id).len(), tries + 1);
         assert_eq!(said(&trek, cx, &id), ["mock:busy:100 fix the parser"]);
@@ -492,6 +506,142 @@ fn the_connection_coming_back_between_tries_goes_at_once() {
         })
         .await;
         assert_eq!(said(&trek, cx, &id), ["mock:offline fix the parser"]);
+    });
+}
+
+/// The connection came back before this wait began, so no look ever finds it gone and back.
+#[test]
+fn a_wait_that_begins_with_the_connection_back_goes_at_the_first_look() {
+    run(async |cx| {
+        let trek = open(cx);
+        test_clock(&trek, cx);
+        connection(&trek, cx, true);
+        let id = trek.send(cx, "mock:offline:4 fix the parser");
+        wait_offline(&trek, cx, &id).await;
+        try_now_until(&trek, cx, &id, 3).await;
+        let p = pause(&trek, cx, &id).unwrap();
+        let now = trek.read(cx, |ws, _| ws.now());
+        assert!(p.resets_at.unwrap() >= now + 100_000, "{p:?}");
+        skip(cx, 20);
+        assert!(pause(&trek, cx, &id).is_none());
+        let thread = id.clone();
+        trek.wait(cx, "the turn to go again and finish", |ws| {
+            finished(ws, &thread)
+        })
+        .await;
+    });
+}
+
+/// The Mac is online and the agent still can't get through: the first look isn't believed twice,
+/// or it would be tried every 15 s and given up on in minutes.
+#[test]
+fn a_try_that_went_early_and_failed_waits_its_turn() {
+    run(async |cx| {
+        let trek = open(cx);
+        test_clock(&trek, cx);
+        let up = connection(&trek, cx, true);
+        let id = trek.send(cx, "mock:offline fix the parser");
+        wait_offline(&trek, cx, &id).await;
+        try_now_until(&trek, cx, &id, 3).await;
+        skip(cx, 20);
+        let thread = id.clone();
+        trek.wait(cx, "the early try to fail", |ws| {
+            ws.pause(&thread).is_some_and(|p| p.offline && p.tries == 4)
+                && !ws.turn_running(&thread)
+        })
+        .await;
+        let sent = took(&trek, cx, &id).len();
+        skip(cx, 4 * 60);
+        assert_eq!(took(&trek, cx, &id).len(), sent);
+        assert_eq!(pause(&trek, cx, &id).unwrap().tries, 4);
+        // Seen gone and back, it goes at once; that try fails too, and the wait it leaves
+        // began online, so it has its one early go. Then it waits its turn again.
+        up.set(false);
+        skip(cx, 20);
+        up.set(true);
+        let thread = id.clone();
+        skip_until(&trek, cx, &id, "both tries to fail", |ws| {
+            ws.pause(&thread).is_some_and(|p| p.offline && p.tries == 6)
+                && !ws.turn_running(&thread)
+        })
+        .await;
+        skip(cx, 4 * 60);
+        assert_eq!(pause(&trek, cx, &id).unwrap().tries, 6);
+    });
+}
+
+/// The server answered: that the Mac can reach it says nothing about whether it can serve.
+#[test]
+fn a_server_wait_is_not_cut_short_by_the_connection() {
+    run(async |cx| {
+        let trek = open(cx);
+        test_clock(&trek, cx);
+        connection(&trek, cx, true);
+        let id = trek.send(cx, "mock:busy:100 fix the parser");
+        wait_offline(&trek, cx, &id).await;
+        try_now_until(&trek, cx, &id, 3).await;
+        skip(cx, 60);
+        assert_eq!(pause(&trek, cx, &id).unwrap().tries, 3);
+        assert_eq!(stops(&trek, cx, &id).len(), 4);
+    });
+}
+
+/// Two agents' threads wait, and one provider's look takes its time: the other's goes without it.
+#[test]
+fn a_look_that_is_slow_to_answer_holds_up_no_other() {
+    run(async |cx| {
+        let trek = open(cx);
+        test_clock(&trek, cx);
+        let (up, hang) = (Rc::new(Cell::new(false)), Rc::new(Cell::new(false)));
+        let (looks, slow) = (up.clone(), hang.clone());
+        // Looks that never come back: their senders are kept, so they don't read as "no".
+        let held = std::cell::RefCell::new(vec![]);
+        trek.update(cx, move |ws, _| {
+            ws.online_probe = Some(Rc::new(move |agent| {
+                let (tx, rx) = async_channel::bounded(1);
+                match *agent == AgentId::Codex {
+                    true if slow.get() => held.borrow_mut().push(tx),
+                    true => drop(tx.try_send(false)),
+                    false => drop(tx.try_send(looks.get())),
+                }
+                rx
+            }))
+        });
+        let one = trek.send(cx, "mock:offline fix the parser");
+        wait_offline(&trek, cx, &one).await;
+        trek.update(cx, |ws, cx| ws.new_thread(cx));
+        trek.render(cx);
+        let two = trek.send(cx, "mock:offline write the docs");
+        wait_offline(&trek, cx, &two).await;
+        // The one looked at first becomes another provider's, never run here.
+        let (first, second) = trek.update(cx, |ws, _| {
+            let mine = |t: &&mut Thread| t.id == one || t.id == two;
+            let first = ws.threads.iter_mut().find(mine).unwrap();
+            first.agent = AgentId::Codex;
+            let first = first.id.clone();
+            let second = [&one, &two].into_iter().find(|id| **id != first);
+            (first, second.unwrap().clone())
+        });
+        // Down long enough that the tries are five minutes apart, then just after one.
+        skip(cx, 20 * 60);
+        for _ in 0..60 {
+            let now = trek.read(cx, |ws, _| ws.now());
+            if pause(&trek, cx, &second).unwrap().resets_at.unwrap() > now + 4 * 60_000 {
+                break;
+            }
+            skip(cx, 5);
+        }
+        trek_agents::mock::reconnect(&session(&trek, cx, &second));
+        hang.set(true);
+        up.set(true);
+        skip(cx, 20);
+        assert!(pause(&trek, cx, &second).is_none());
+        assert!(pause(&trek, cx, &first).is_some_and(|p| p.offline));
+        let thread = second.clone();
+        trek.wait(cx, "the turn to go again and finish", |ws| {
+            finished(ws, &thread)
+        })
+        .await;
     });
 }
 
@@ -577,6 +727,7 @@ fn two_hours_of_resends_that_fail_give_up_as_one_failure() {
         test_clock(&trek, cx);
         // The Mac is online, but the agent's API stays out of reach.
         connection(&trek, cx, true);
+        let began = trek.read(cx, |ws, _| ws.now());
         let id = trek.send(cx, "mock:offline add the endpoint");
         wait_offline(&trek, cx, &id).await;
         let thread = id.clone();
@@ -592,6 +743,9 @@ fn two_hours_of_resends_that_fail_give_up_as_one_failure() {
         })
         .await;
         trek.wait_done(cx, &id, RunState::Failed).await;
+        // Two hours, all but the one wait the look cut short.
+        let waited = trek.read(cx, |ws, _| ws.now()) - began;
+        assert!(waited > 115 * 60_000, "{waited}");
         assert!(pause(&trek, cx, &id).is_none());
         assert_eq!(said(&trek, cx, &id), ["mock:offline add the endpoint"]);
         assert_eq!(took(&trek, cx, &id).len(), all_tries() + 1);

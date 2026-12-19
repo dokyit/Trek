@@ -683,6 +683,24 @@ windows = "crates/trek-app/tests/recover.rs::a_queued_message_the_agent_never_to
 linux = "crates/trek-app/tests/recover.rs::a_queued_message_the_agent_never_took_goes_again"
 
 [[feature.promise]]
+what = "A wait that begins with the connection already back doesn't sit out its time: it goes at the first look"
+macos = "crates/trek-app/tests/recover.rs::a_wait_that_begins_with_the_connection_back_goes_at_the_first_look"
+windows = "crates/trek-app/tests/recover.rs::a_wait_that_begins_with_the_connection_back_goes_at_the_first_look"
+linux = "crates/trek-app/tests/recover.rs::a_wait_that_begins_with_the_connection_back_goes_at_the_first_look"
+
+[[feature.promise]]
+what = "It goes early once only until the connection is seen gone again: an agent that keeps failing while online keeps its growing waits"
+macos = "crates/trek-app/tests/recover.rs::a_try_that_went_early_and_failed_waits_its_turn"
+windows = "crates/trek-app/tests/recover.rs::a_try_that_went_early_and_failed_waits_its_turn"
+linux = "crates/trek-app/tests/recover.rs::a_try_that_went_early_and_failed_waits_its_turn"
+
+[[feature.promise]]
+what = "A provider slow to answer a look holds up no other agent's threads"
+macos = "crates/trek-app/tests/recover.rs::a_look_that_is_slow_to_answer_holds_up_no_other"
+windows = "crates/trek-app/tests/recover.rs::a_look_that_is_slow_to_answer_holds_up_no_other"
+linux = "crates/trek-app/tests/recover.rs::a_look_that_is_slow_to_answer_holds_up_no_other"
+
+[[feature.promise]]
 what = "Stop ends the wait: nothing is sent after it"
 macos = "crates/trek-app/tests/recover.rs::stop_ends_the_wait_for_the_connection"
 windows = "crates/trek-app/tests/recover.rs::stop_ends_the_wait_for_the_connection"
