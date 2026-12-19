@@ -153,6 +153,10 @@ impl Skip {
 /// Recorded instead of a rule when a thread was archived because its session was deleted.
 pub const DELETED: &str = "deleted";
 
+/// Recorded when the user deleted the thread in Trek: no import brings it back, and the
+/// Archived list doesn't show it.
+pub const REMOVED: &str = "removed";
+
 /// What a scanner learned about a session, for [`classify`].
 #[derive(Debug, Default)]
 pub(crate) struct Evidence<'a> {

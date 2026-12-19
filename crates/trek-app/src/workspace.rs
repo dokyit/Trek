@@ -10508,7 +10508,8 @@ impl Workspace {
     }
 
     /// Delete a thread from Trek. A thread imported from another agent stays in that agent's own
-    /// history, so here it's archived and its copy of the transcript dropped (it won't come back).
+    /// history, so here its row stays, out of every list, for imports to leave it out, and its
+    /// copy of the transcript is dropped.
     pub fn delete_thread(&mut self, id: &str, cx: &mut Context<Self>) {
         // On another machine: asked for after its own confirmation (`machines::turns::
         // confirm_delete`), so it deletes now.
@@ -10638,7 +10639,7 @@ impl Workspace {
             self.store.delete_thread(id)
         } else {
             let items: Vec<String> = checkpoints.into_iter().map(|c| c.item_id).collect();
-            // It stays (archived); its sub-agents, Trek's own, don't.
+            // It stays (removed); its sub-agents, Trek's own, don't.
             direct
                 .iter()
                 .try_for_each(|c| self.store.delete_thread(c))
@@ -10646,7 +10647,10 @@ impl Workspace {
                 .and_then(|_| self.store.clear_items(id))
                 .and_then(|_| {
                     self.store
-                        .update_thread(id, |t| t.archived_at = Some(now_ms()))
+                        .update_thread(id, |t| {
+                            t.archived_at = Some(now_ms());
+                            t.import_hidden = Some(trek_core::import::REMOVED.into());
+                        })
                         .map(|_| ())
                 })
         };

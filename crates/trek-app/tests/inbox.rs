@@ -124,7 +124,8 @@ fn deleting_removes_trek_threads_and_hides_imported_ones() {
             "left the deleted thread"
         );
 
-        // An imported thread lives on in its agent's history: Trek archives it and drops its copy.
+        // An imported thread lives on in its agent's history: Trek keeps its row, for imports to
+        // leave it out, and drops its copy.
         let imported = trek.update(cx, |ws, cx| {
             let mut t = ws
                 .store
@@ -160,7 +161,9 @@ fn deleting_removes_trek_threads_and_hides_imported_ones() {
         assert!(stored.archived_at.is_some());
         assert!(
             trek.read(cx, |ws, _| ws.store.items(&imported).unwrap().is_empty()
-                && ws.thread(&imported).is_none())
+                && ws.thread(&imported).is_none()
+                && ws.archived.iter().all(|t| t.id != imported)),
+            "left every list, Archived included"
         );
     });
 }
