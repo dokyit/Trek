@@ -54,6 +54,11 @@ pub struct Sidebar {
     /// The Archived list at the foot is open (session state).
     archived_open: bool,
     filter_open: bool,
+    /// The project whose gear menu in the project filter is open. The menu is drawn outside the
+    /// filter, so the filter ignores presses outside it meanwhile: closing on one would take the
+    /// menu away before the press on its item became a click. By project: pressing another
+    /// project's gear opens its menu before the first one says it closed.
+    filter_gear_open: Option<String>,
     usage_open: bool,
     /// The Usage card lists every provider to pick the ones it shows.
     usage_picking: bool,
@@ -222,6 +227,7 @@ impl Sidebar {
             collapsed_settled: Default::default(),
             archived_open: false,
             filter_open: false,
+            filter_gear_open: None,
             // TREK_OPEN_USAGE=1 opens the Usage card at launch, for design review.
             usage_open: std::env::var_os("TREK_OPEN_USAGE").is_some(),
             usage_picking: false,
@@ -392,6 +398,22 @@ impl Sidebar {
         self.ghosts.iter().map(|g| g.id.clone()).collect()
     }
 
+    fn set_filter_open(&mut self, open: bool, cx: &mut Context<Self>) {
+        self.filter_open = open;
+        // Closing the filter takes its gear menu away without the menu saying so.
+        if !open {
+            self.filter_gear_open = None;
+        }
+        cx.notify();
+    }
+
+    /// The sidebar went out of sight: its filter goes with it, as its gear menu already has.
+    pub(crate) fn close_filter(&mut self, cx: &mut Context<Self>) {
+        if self.filter_open {
+            self.set_filter_open(false, cx);
+        }
+    }
+
     /// Let go of the held rows: what the user just did here shows at once.
     fn thaw(&mut self, cx: &mut Context<Self>) {
         self.shown = None;
@@ -431,10 +453,8 @@ impl Sidebar {
             .anchor(Anchor::TopLeft)
             .appearance(false)
             .open(filter_open)
-            .on_open_change(cx.listener(|this, open: &bool, _, cx| {
-                this.filter_open = *open;
-                cx.notify();
-            }))
+            .overlay_closable(self.filter_gear_open.is_none())
+            .on_open_change(cx.listener(|this, open: &bool, _, cx| this.set_filter_open(*open, cx)))
             .trigger(
                 ui::icon_button(
                     "filter-projects",
@@ -684,8 +704,20 @@ impl Sidebar {
                     ws.project_filter = id;
                     cx.notify();
                 });
-                this.filter_open = false;
+                this.set_filter_open(false, cx);
                 this.thaw(cx);
+            })
+        }
+        /// An item of a project's gear menu: it closes the filter, then does `act`.
+        fn gear_item(
+            sidebar: &WeakEntity<Sidebar>,
+            label: impl Into<SharedString>,
+            act: impl Fn(&mut App) + 'static,
+        ) -> PopupMenuItem {
+            let sidebar = sidebar.clone();
+            PopupMenuItem::new(label).on_click(move |_, _, cx| {
+                let _ = sidebar.update(cx, |this, cx| this.set_filter_open(false, cx));
+                act(cx)
             })
         }
         ui::menu_surface(cx)
@@ -730,8 +762,8 @@ impl Sidebar {
                     .overflow_y_scroll()
                     .children(projects.into_iter().map(|(id, name, remote, path)| {
                         let label = remote.clone().unwrap_or_else(|| name.clone());
-                        let ws = self.workspace.clone();
-                        let gear_id = id.clone();
+                        let (ws, sidebar, gear_id) =
+                            (self.workspace.clone(), cx.weak_entity(), id.clone());
                         ui::menu_row(
                             SharedString::from(format!("pf-{id}")),
                             current.as_ref() == Some(&id),
@@ -751,42 +783,45 @@ impl Sidebar {
                             .ghost()
                             .xsmall()
                             .icon(Icon::new(IconName::Settings).text_color(theme.muted_foreground))
-                            .dropdown_menu_with_anchor(
-                                Anchor::TopRight,
-                                move |menu, _, _| {
-                                    let (p1, p2, ws2, ws3, id3) = (
-                                        path.clone(),
-                                        path.clone(),
-                                        ws.clone(),
-                                        ws.clone(),
-                                        gear_id.clone(),
-                                    );
-                                    menu.item(PopupMenuItem::new("New thread here").on_click(
-                                        move |_, _, cx| {
-                                            let p = p2.clone();
-                                            ws2.update(cx, |ws, cx| {
-                                                ws.navigate(Route::Draft { project: Some(p) }, cx)
-                                            })
-                                        },
-                                    ))
-                                    .item(
-                                        PopupMenuItem::new(
-                                            crate::words::words().show_in_file_manager,
-                                        )
-                                        .on_click(move |_, _, cx| cx.reveal_path(&p1)),
-                                    )
-                                    .item(
-                                        PopupMenuItem::new("Project settings").on_click(
-                                            move |_, _, cx| {
-                                                let id = id3.clone();
-                                                ws3.update(cx, |ws, cx| {
-                                                    ws.open_project_settings(Some(id), cx)
-                                                })
-                                            },
-                                        ),
-                                    )
-                                },
-                            ),
+                            .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
+                                let (p1, p2, ws2, ws3, id) = (
+                                    path.clone(),
+                                    path.clone(),
+                                    ws.clone(),
+                                    ws.clone(),
+                                    gear_id.clone(),
+                                );
+                                menu.item(gear_item(&sidebar, "New thread here", move |cx| {
+                                    let project = Some(p2.clone());
+                                    ws2.update(cx, |ws, cx| {
+                                        ws.navigate(Route::Draft { project }, cx)
+                                    })
+                                }))
+                                .item(gear_item(
+                                    &sidebar,
+                                    crate::words::words().show_in_file_manager,
+                                    move |cx| cx.reveal_path(&p1),
+                                ))
+                                .item(gear_item(
+                                    &sidebar,
+                                    "Project settings",
+                                    move |cx| {
+                                        let id = Some(id.clone());
+                                        ws3.update(cx, |ws, cx| ws.open_project_settings(id, cx))
+                                    },
+                                ))
+                            })
+                            .on_open_change({
+                                let id = id.clone();
+                                cx.listener(move |this, open: &bool, _, cx| {
+                                    if *open {
+                                        this.filter_gear_open = Some(id.clone());
+                                    } else if this.filter_gear_open.as_ref() == Some(&id) {
+                                        this.filter_gear_open = None;
+                                    }
+                                    cx.notify();
+                                })
+                            }),
                         )
                         .on_click(pick(Some(id.clone()), cx))
                     })),

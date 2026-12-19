@@ -2713,6 +2713,12 @@ impl Render for TrekWindow {
                 self.right_panel.read(cx).open,
                 in_settings,
             );
+        // A gear menu doesn't outlive a frame it's missing from, so the filter closes with the
+        // sidebar rather than come back still waiting on that menu.
+        if collapsed || in_settings {
+            self.sidebar
+                .update(cx, |sidebar, cx| sidebar.close_filter(cx));
+        }
         if route == Route::Onboarding {
             // Glass shows on onboarding too, so its Appearance step changes the window live.
             let glass = self.workspace.read(cx).glass();
