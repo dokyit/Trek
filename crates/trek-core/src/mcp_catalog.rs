@@ -3060,6 +3060,17 @@ pub const ENTRIES: &[Entry] = &[
         asks: &[],
     },
     Entry {
+        id: "healthvietnam",
+        name: "Health Vietnam",
+        url: "https://healthvietnam.com/mcp",
+        about: "Read-only medical guides, ICD-10 codes and Asia-Pacific clinical tools.",
+        access: Access::Open,
+        docs: "https://github.com/healthvietnam/healthvietnam.com",
+        category: Category::Docs,
+        note: Some("Educational health reference only; not diagnostic and not for PHI."),
+        asks: &[],
+    },
+    Entry {
         id: "obsidian",
         name: "Obsidian",
         url: "uvx mcp-obsidian",
