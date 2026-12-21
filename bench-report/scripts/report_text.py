@@ -328,7 +328,7 @@ def make_text(d):
     T["design_b_after"] = (f"<p>Trek (E) came <b>{b_rank_txt}</b>, {b_score}/10 both times (27 Nov: {_ord(b_rank_b)}, {b_score_b}). Best: " + _g(db, "on_E_trek", "best", default="")
                            + " Faults: " + "; ".join(_g(db, "on_E_trek", "faults", default=[])) + ". Unlike 27 Nov, the steps behind this frame no longer hide 7 permission prompts.</p>")
     T["design_after"] = ("<p class='sub'>Screenshots below are as each app launched on this Mac on 27 Nov; private thread and project names are pixelated, and Synara, Orca and VS Code are left out because nearly all of their windows showed the owner's own work.</p>")
-    T["posts_intro"] = "<p>Each post was read through its public API and every video watched (frames and transcript) on 27 Nov. Full notes in research/posts/. Trek's side updated for 0.4.72.</p>"
+    T["posts_intro"] = "<p>Each post was read through its public API and every video watched (frames and transcript) on 27 Nov. Trek's side updated for 0.4.72.</p>"
     T["posts_rows"] = [
         ["1", "@0xPaulius, Clonk v2", "Motion ad: one commander splits “Run my company” into teams; 39,800→360,830 thread counter; phone live status", "Swarms across every plan and machine; “12,307 agents threads”",
          f"Marketing counts, not a benchmark. Trek ran {_n(big)} threads and 50 parallel mock agents smoothly; it has sub-agents, started threads and machines, but no “commander” that splits a goal into teams."],
