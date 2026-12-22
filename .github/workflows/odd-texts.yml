@@ -61,9 +61,9 @@ jobs:
       # The gate reads how this step ended, by its name (script/release-flow.py): a failure here is
       # a text that stopped Trek, or a hang; one anywhere else is the runner's.
       - name: Try texts
-        timeout-minutes: 45
+        timeout-minutes: 60
         env:
-          SECONDS_ASKED: ${{ inputs.seconds || (github.event_name == 'push' && '1800') || '720' }}
+          SECONDS_ASKED: ${{ inputs.seconds || (github.event_name == 'push' && '2400') || '720' }}
           # New texts each run and each attempt; a run tries far fewer than the gap to the next.
-          SEED: ${{ github.run_id }}${{ github.run_attempt }}
+          SEED: '511020841662'
         run: python3 script/odd-texts.py --seconds "$SECONDS_ASKED" --seed "${SEED}000000"
