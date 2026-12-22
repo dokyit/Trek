@@ -350,7 +350,7 @@ mod tests {
                 memory: 8 * 1024 * 1024,
             },
         );
-        assert!(hog.error.is_some());
+        assert!(hog.error.unwrap().contains("out of memory"));
         // There's nothing of the machine to reach.
         let reach = run_plugin(
             &call(
@@ -360,5 +360,30 @@ mod tests {
             PluginLimits::default(),
         );
         assert_eq!(reach.logs, vec!["undefined undefined undefined undefined"]);
+    }
+
+    /// The same plugin, called again after a call that died: nothing broken is left of it.
+    #[test]
+    fn a_plugin_works_again_after_a_call_that_died() {
+        let source = r#"
+            trek.command("hog", () => {
+              trek.toast("lost");
+              for (const a = [];;) { try { a.push(new Array(100000).fill(7)); } catch (_) { trek.log("caught"); } }
+            });
+            trek.command("deep", () => { const f = (n) => f(n + 1) + 1; f(0); });
+            trek.command("fine", () => trek.toast("fine"));
+        "#;
+        let limits = PluginLimits {
+            time: Duration::from_secs(5),
+            memory: 8 * 1024 * 1024,
+        };
+        for (dies, says) in [("hog", "out of memory"), ("deep", "call stack size")] {
+            let dead = run_plugin(&call(source, Handler::Command(dies.into())), limits);
+            assert!(dead.error.as_deref().unwrap().contains(says), "{dead:?}");
+            assert_eq!((dead.effects, dead.logs), (vec![], vec![]));
+            let next = run_plugin(&call(source, Handler::Command("fine".into())), limits);
+            assert_eq!(next.error, None);
+            assert_eq!(next.effects, vec![Effect::Toast("fine".into())]);
+        }
     }
 }

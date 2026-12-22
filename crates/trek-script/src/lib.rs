@@ -53,7 +53,7 @@ pub struct ScriptLimits {
     pub max_result_bytes: usize,
     /// Tool calls in flight at once; 0 is taken as 1.
     pub max_concurrency: usize,
-    /// QuickJS heap; past it the program gets an out-of-memory error.
+    /// QuickJS heap; past it the program ends with an out-of-memory error.
     pub max_memory_bytes: usize,
     /// Where the run's JSONL log goes (one file per run, the directory is created). `None` keeps
     /// no log.

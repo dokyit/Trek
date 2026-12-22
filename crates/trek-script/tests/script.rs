@@ -560,6 +560,68 @@ async fn unhandled_rejections_become_warnings() {
 }
 
 #[tokio::test]
+async fn a_microtask_that_throws_doesnt_end_the_program() {
+    let host = Arc::new(FakeHost::default());
+    let r = run(
+        "queueMicrotask(() => { throw new Error('early'); }); await sleep(10); print('ok'); queueMicrotask(() => { throw new Error('last'); }); setTimeout(() => print('after'), 20);",
+        &host,
+        ScriptLimits::default(),
+    )
+    .await;
+    assert_eq!(r.error, None);
+    assert_eq!(r.printed, "ok\nafter\n");
+    assert_eq!(r.warnings.len(), 2, "{:?}", r.warnings);
+}
+
+/// Steps that each queue the next and then spin: every one is interrupted, and none may keep the
+/// script's thread.
+#[tokio::test]
+async fn steps_left_spinning_end_with_the_run() {
+    let host = Arc::new(FakeHost::default());
+    let spin = "const f = () => { Promise.resolve().then(f); for (;;) {} }; print('ok'); ";
+    for (then, wall_clock) in [
+        // Left behind by a program that returned: the grace ends it, and so does the clock.
+        ("setTimeout(f, 5);", Duration::from_secs(60)),
+        ("setTimeout(f, 5);", Duration::from_millis(300)),
+        // With a program waiting on it, the clock.
+        (
+            "await Promise.resolve().then(f);",
+            Duration::from_millis(300),
+        ),
+    ] {
+        let limits = ScriptLimits {
+            wall_clock,
+            ..ScriptLimits::default()
+        };
+        let t = Instant::now();
+        let r = run(&format!("{spin}{then}"), &host, limits).await;
+        assert!(t.elapsed() < Duration::from_secs(4), "{:?}", t.elapsed());
+        assert_eq!(r.printed, "ok\n", "{then}");
+        assert_eq!(r.error, None, "{then}");
+        assert_eq!(r.timed_out, then.contains("await"), "{then}");
+    }
+}
+
+/// The clock runs out inside a promise's step, with the program waiting on it.
+#[tokio::test]
+async fn a_busy_loop_after_an_await_times_out_too() {
+    let host = Arc::new(FakeHost::default());
+    let limits = ScriptLimits {
+        wall_clock: Duration::from_millis(300),
+        ..ScriptLimits::default()
+    };
+    let r = run(
+        "print('start'); await Promise.resolve().then(() => { while (true) {} }); print('done');",
+        &host,
+        limits,
+    )
+    .await;
+    assert!(r.timed_out);
+    assert_eq!(r.error, None);
+    assert_eq!(r.printed, "start\n");
+}
+
+#[tokio::test]
 async fn a_polluted_prototype_doesnt_break_calls() {
     let host = Arc::new(FakeHost::default());
     host.files
@@ -654,21 +716,24 @@ async fn the_engine_holds_up_under_abuse() {
     assert!(r.error.unwrap().starts_with("ReferenceError"));
     assert!(t.elapsed() < Duration::from_secs(1));
 
-    // A huge allocation is a catchable error, not an abort.
-    let r = run(
-        "try { new ArrayBuffer(2 ** 30); print('allocated') } catch (e) { print('caught', e.name) } print('alive')",
-        &host,
-        ScriptLimits::default(),
-    )
-    .await;
-    assert_eq!(r.error, None);
-    assert!(
-        r.printed.starts_with("caught") && r.printed.ends_with("alive\n"),
-        "{}",
-        r.printed
-    );
+    // Running out of memory ends the program with an error that says so, at once: the script
+    // can't catch it, and Trek doesn't end with it.
+    let hogs = [
+        "print('start'); try { new ArrayBuffer(2 ** 30) } catch (e) { print('caught') } print('on')",
+        "print('start'); await sleep(1); try { new ArrayBuffer(2 ** 30) } catch (e) { print('caught') } print('on')",
+        "print('start'); const kept = []; for (;;) { try { kept.push(new Array(1e5).fill(1)) } catch (e) { print('caught') } }",
+    ];
+    for hog in hogs {
+        let t = Instant::now();
+        let r = run(hog, &host, ScriptLimits::default()).await;
+        let error = r.error.unwrap_or_default();
+        assert!(error.contains("out of memory"), "{hog}: {error}");
+        assert_eq!(r.printed, "start\n", "{hog}");
+        assert!(!r.timed_out, "{hog}");
+        assert!(t.elapsed() < Duration::from_secs(10), "{:?}", t.elapsed());
+    }
 
-    // Deep recursion is a catchable error.
+    // Deep recursion is an error a script can catch, and a clear one when it doesn't.
     let r = run(
         "const f = (n) => f(n + 1) + 1; try { f(0) } catch (e) { print('caught', e.name) }",
         &host,
@@ -677,6 +742,15 @@ async fn the_engine_holds_up_under_abuse() {
     .await;
     assert_eq!(r.error, None);
     assert!(r.printed.starts_with("caught"), "{}", r.printed);
+    let r = run(
+        "print('start'); const f = (n) => f(n + 1) + 1; f(0)",
+        &host,
+        ScriptLimits::default(),
+    )
+    .await;
+    let error = r.error.unwrap_or_default();
+    assert!(error.contains("Maximum call stack size"), "{error}");
+    assert_eq!(r.printed, "start\n");
 
     // Catastrophic backtracking still answers to the clock.
     let t = Instant::now();

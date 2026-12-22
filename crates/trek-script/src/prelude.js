@@ -58,6 +58,14 @@
     wake(Number(id) || 0);
   };
 
+  // As a promise's step: one that throws is an unhandled rejection, not the end of the program.
+  const queueMicrotask = (fn) => {
+    if (typeof fn !== "function") throw new TypeError("queueMicrotask: not a function");
+    Promise.resolve().then(() => {
+      fn();
+    });
+  };
+
   Object.assign(globalThis, {
     print,
     tool,
@@ -65,6 +73,7 @@
     sleep: (n) => nap(ms(n), nextId++).then(() => undefined),
     setTimeout,
     clearTimeout,
+    queueMicrotask,
     bash: (command, o = {}) => tool("bash", { command: String(command), timeout_s: o.timeout }),
     read: async (path, o = {}) => {
       const r = await tool("read", { path: String(path), start_line: o.start, end_line: o.end });

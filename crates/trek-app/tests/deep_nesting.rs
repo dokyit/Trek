@@ -1,5 +1,5 @@
 //! Answers nested far deeper than anyone writes, and HTML with pictures in it: drawn whole, by
-//! a window on a stack as small as the smallest a window's thread gets.
+//! a window on a small stack.
 
 mod common;
 
@@ -9,9 +9,11 @@ use gpui_kit::{MouseButton, TestAppContext, point, px};
 use trek_agents::AgentEvent;
 use trek_core::store::Item;
 
-/// What Windows gives a thread that asks for nothing (and iOS the main one), in a debug build,
-/// where a level takes several times the stack it takes in a release build.
-const STACK: usize = 1 << 20;
+/// A quarter of what the window's thread has, in a debug build, where a level takes several times
+/// the stack it takes in a release build. Not less: built without any optimization, as CI does,
+/// a window with one short answer takes over 1 MB. Without the limit on nesting most of these
+/// tests run out of 4 MB too.
+const STACK: usize = 2 << 20;
 
 fn on_a_small_stack(test: impl AsyncFnOnce(&mut TestAppContext) + Send + 'static) {
     std::thread::Builder::new()
