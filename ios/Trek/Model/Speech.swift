@@ -63,6 +63,13 @@ nonisolated private final class Weak<T: AnyObject>: @unchecked Sendable {
 nonisolated private final class RequestBox: @unchecked Sendable {
     private let lock = NSLock()
     private var request: SFSpeechAudioBufferRecognitionRequest?
+    private var transcript: Transcript?
+
+    func feed(_ transcript: Transcript) {
+        lock.lock()
+        self.transcript = transcript
+        lock.unlock()
+    }
 
     func feed(_ request: SFSpeechAudioBufferRecognitionRequest) {
         lock.lock()
@@ -73,6 +80,7 @@ nonisolated private final class RequestBox: @unchecked Sendable {
     func append(_ buffer: AVAudioPCMBuffer) {
         lock.lock()
         request?.append(buffer)
+        transcript?.add(buffer)
         lock.unlock()
     }
 
@@ -80,21 +88,138 @@ nonisolated private final class RequestBox: @unchecked Sendable {
         lock.lock()
         request?.endAudio()
         request = nil
+        transcript = nil
         lock.unlock()
     }
 }
 
-/// Voice input for the composer: the microphone through `AVAudioEngine`, the words from
-/// `SFSpeechRecognizer` (on this iPhone when it can), revised live until the user keeps or drops
+/// One take through Apple's newer recognizer (`SpeechAnalyzer`), which runs only on this device and
+/// hears far better than the older one: words as they're said, each stretch replaced by its final,
+/// punctuated text. Sound that comes while it gets ready is kept and heard in order.
+nonisolated final class Transcript: @unchecked Sendable {
+    private let sound: AsyncStream<AVAudioPCMBuffer>.Continuation
+    private var work: Task<Void, Never>?
+
+    /// The recognizer's own form of `locale`, when its model is on this device. When it isn't, the
+    /// system is asked to fetch it for the next take, and this one uses the older recognizer.
+    static func language(_ locale: Locale) async -> Locale? {
+        guard SpeechTranscriber.isAvailable,
+              let own = await SpeechTranscriber.supportedLocale(equivalentTo: locale) else { return nil }
+        let here = await SpeechTranscriber.installedLocales
+        if here.contains(where: { $0.identifier(.bcp47) == own.identifier(.bcp47) }) { return own }
+        Task.detached(priority: .utility) {
+            let request = try? await AssetInventory.assetInstallationRequest(supporting: [transcriber(own)])
+            try? await request?.downloadAndInstall()
+        }
+        return nil
+    }
+
+    private static func transcriber(_ locale: Locale) -> SpeechTranscriber {
+        SpeechTranscriber(locale: locale, transcriptionOptions: [],
+                          reportingOptions: [.volatileResults, .fastResults], attributeOptions: [])
+    }
+
+    /// `heard` gets each stretch's text as it's revised, and whether it's final; `ended` comes once,
+    /// after the last of them, true when it went well.
+    init(_ locale: Locale, format: AVAudioFormat,
+         heard: @escaping @Sendable (String, Bool) -> Void, ended: @escaping @Sendable (Bool) -> Void) {
+        let (stream, sound) = AsyncStream<AVAudioPCMBuffer>.makeStream()
+        self.sound = sound
+        work = Task.detached(priority: .userInitiated) {
+            do {
+                try await Self.run(locale, format, stream, heard)
+                ended(true)
+            } catch {
+                ended(false)
+            }
+        }
+    }
+
+    /// Sound from the tap, whose buffer is its own again once this returns.
+    func add(_ buffer: AVAudioPCMBuffer) {
+        guard let copy = AVAudioPCMBuffer(pcmFormat: buffer.format, frameCapacity: buffer.frameLength),
+              let from = buffer.floatChannelData, let to = copy.floatChannelData else { return }
+        copy.frameLength = buffer.frameLength
+        for channel in 0..<Int(buffer.format.channelCount) {
+            to[channel].update(from: from[channel], count: Int(buffer.frameLength))
+        }
+        // The copy is this call's alone, whatever it took its format from.
+        nonisolated(unsafe) let own = copy
+        sound.yield(own)
+    }
+
+    /// The sound is over: the rest of the text comes, then `ended`.
+    func finish() { sound.finish() }
+
+    func cancel() {
+        work?.cancel()
+        sound.finish()
+    }
+
+    private static func run(_ locale: Locale, _ given: AVAudioFormat, _ sound: AsyncStream<AVAudioPCMBuffer>,
+                            _ heard: @escaping @Sendable (String, Bool) -> Void) async throws {
+        let writer = transcriber(locale)
+        guard let wanted = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [writer], considering: given),
+              let converter = AVAudioConverter(from: given, to: wanted) else { throw CancellationError() }
+        let results = Task {
+            for try await result in writer.results {
+                heard(String(result.text.characters), result.isFinal)
+            }
+        }
+        defer { results.cancel() }
+        let analyzer = SpeechAnalyzer(modules: [writer], options: .init(priority: .userInitiated, modelRetention: .lingering))
+        let (input, feed) = AsyncStream<AnalyzerInput>.makeStream()
+        try await analyzer.start(inputSequence: input)
+        for await buffer in sound {
+            if Task.isCancelled { break }
+            if let ready = convert(buffer, wanted, converter) { feed.yield(AnalyzerInput(buffer: ready)) }
+        }
+        feed.finish()
+        if Task.isCancelled {
+            await analyzer.cancelAndFinishNow()
+            return
+        }
+        try await analyzer.finalizeAndFinishThroughEndOfInput()
+        try await results.value
+    }
+
+    private static func convert(_ from: AVAudioPCMBuffer, _ wanted: AVAudioFormat, _ converter: AVAudioConverter) -> AVAudioPCMBuffer? {
+        let room = AVAudioFrameCount(Double(from.frameLength) * wanted.sampleRate / from.format.sampleRate) + 32
+        guard from.frameLength > 0, let to = AVAudioPCMBuffer(pcmFormat: wanted, frameCapacity: room) else { return nil }
+        nonisolated(unsafe) var handed = false
+        nonisolated(unsafe) let given = from
+        converter.convert(to: to, error: nil) { _, state in
+            if handed {
+                state.pointee = .noDataNow
+                return nil
+            }
+            handed = true
+            state.pointee = .haveData
+            return given
+        }
+        return to.frameLength > 0 ? to : nil
+    }
+}
+
+/// Voice input for the composer: the microphone through `AVAudioEngine`, the words from Apple's
+/// on-device `SpeechAnalyzer` (`Transcript`), or from `SFSpeechRecognizer` (on this iPhone when it
+/// can) where that has no model for the language yet, revised live until the user keeps or drops
 /// them. Nothing here touches the Mac: dictation works whether or not one is connected.
 @MainActor @Observable final class Dictation {
-    enum Stage: Equatable { case off, listening }
+    /// `settling`: the microphone is off and the last words are being written.
+    enum Stage: Equatable { case off, listening, settling }
 
     private(set) var stage: Stage = .off
     private(set) var heard = Dictated()
     /// Loudness of the last couple of seconds, 0…1, newest last: the composer's waveform.
     private(set) var levels: [Float] = []
-    var listening: Bool { stage == .listening }
+    var listening: Bool { stage != .off }
+    var settling: Bool { stage == .settling }
+
+    private var transcript: Transcript?
+    private var settled: CheckedContinuation<Void, Never>?
+    /// How long the last words may take to settle before those on screen are kept as they are.
+    private static let grace = Duration.milliseconds(1200)
 
     private var recognizer: SFSpeechRecognizer?
     private var engine: AVAudioEngine?
@@ -117,11 +242,17 @@ nonisolated private final class RequestBox: @unchecked Sendable {
     /// benign error landing after its `isFinal`); without this stamp it would open another round on
     /// top of the live one and orphan its task.
     private var generation = 0
+    /// `start` is asking, and the answer is still wanted: a composer that left meanwhile opens no
+    /// microphone.
+    private var starting = false
+    private var wanted = false
 
     /// Ask for the microphone and for speech recognition, then listen until `keep()` or `drop()`.
     /// `failed` gets one plain sentence whenever it can't start or recognition breaks.
     func start(failed: @escaping (String) -> Void) async {
-        guard !listening else { return }
+        guard !listening, !starting else { return }
+        (starting, wanted) = (true, true)
+        defer { starting = false }
         onFailure = failed
 
         // Since iOS 18 an app's switches are under Settings › Apps, not at the top of Settings.
@@ -140,6 +271,9 @@ nonisolated private final class RequestBox: @unchecked Sendable {
             return fail("Speech recognition isn't available right now. Try again in a moment.")
         }
 
+        let language = await Transcript.language(.current)
+        guard wanted else { return }
+
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.record, mode: .measurement, options: .duckOthers)
@@ -149,10 +283,13 @@ nonisolated private final class RequestBox: @unchecked Sendable {
             self.engine = engine
             self.recognizer = recognizer
             stage = .listening
-            openRound()
-
             let input = engine.inputNode
             let format = input.outputFormat(forBus: 0)
+            if let language {
+                open(language, format)
+            } else {
+                openRound()
+            }
             let me = Weak(self)
             input.installTap(onBus: 0, bufferSize: 1024, format: format, block: Self.tap(box) { level in
                 Task { @MainActor in me.value?.push(level) }
@@ -171,8 +308,66 @@ nonisolated private final class RequestBox: @unchecked Sendable {
         return text
     }
 
+    /// Stop the microphone, let the last words settle, and hand back what was heard: `keep`, with
+    /// the text the recognizer ends on rather than its guess at the moment of the tap.
+    func finished() async -> Dictated {
+        guard stage == .listening, let transcript else {
+            let heard = heard
+            keep()
+            return heard
+        }
+        stage = .settling
+        engine?.inputNode.removeTap(onBus: 0)
+        engine?.stop()
+        transcript.finish()
+        let grace = Task { [weak self] in
+            guard (try? await Task.sleep(for: Self.grace)) != nil else { return }
+            self?.settle()
+        }
+        await withCheckedContinuation { settled = $0 }
+        grace.cancel()
+        // Kept or dropped meanwhile: there's nothing left to hand back.
+        guard stage == .settling else { return Dictated() }
+        let heard = heard
+        keep()
+        return heard
+    }
+
+    private func settle() {
+        settled?.resume()
+        settled = nil
+    }
+
+    /// The composer is going away: a start still asking comes to nothing.
+    func abandon() { wanted = false }
+
     /// Stop listening and throw the words away.
     func drop() { finish() }
+
+    /// Hear the take with the newer recognizer. If it gives up, the older one goes on from there.
+    private func open(_ language: Locale, _ format: AVAudioFormat) {
+        generation += 1
+        let round = generation
+        let me = Weak(self)
+        let transcript = Transcript(language, format: format, heard: { text, final in
+            Task { @MainActor in
+                guard let it = me.value, it.listening, round == it.generation else { return }
+                it.heard.revise(text)
+                if final { it.heard.settle() }
+            }
+        }, ended: { well in
+            Task { @MainActor in
+                guard let it = me.value, it.listening, round == it.generation else { return }
+                if it.settling || well { return it.settle() }
+                it.transcript = nil
+                it.box.end()
+                it.heard.settle()
+                it.openRound()
+            }
+        })
+        self.transcript = transcript
+        box.feed(transcript)
+    }
 
     // MARK: rounds
 
@@ -282,7 +477,7 @@ nonisolated private final class RequestBox: @unchecked Sendable {
 
     /// A bar for the strip, at most every ~70 ms; older than 64 bars have scrolled off the left.
     private func push(_ level: Float) {
-        guard listening else { return }
+        guard stage == .listening else { return }
         pendingLevel = max(pendingLevel, level)
         let now = Date()
         guard now.timeIntervalSince(lastLevelAt) >= 0.07 else { return }
@@ -316,6 +511,9 @@ nonisolated private final class RequestBox: @unchecked Sendable {
     private func finish() {
         engine?.inputNode.removeTap(onBus: 0)
         box.end()
+        transcript?.cancel()
+        transcript = nil
+        settle()
         task?.cancel()
         engine?.stop()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
