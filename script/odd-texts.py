@@ -14,6 +14,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 
 # The lines of a test's output that say nothing of a text.
 SAFE = re.compile(r'(\w+ failed at TREK_ODD_SEED=\d+|\d+ (threads drawn|answers parsed|answers with charts drawn|model streams read|texts cut|pieces of terminal output|pictures, \d+ drawn)'
@@ -22,7 +23,9 @@ SAFE = re.compile(r'(\w+ failed at TREK_ODD_SEED=\d+|\d+ (threads drawn|answers 
 APART = 200_000
 
 CARGO = ['cargo', 'test', '--config', '.github/ci-profile.toml', '--locked']
-APP = ['-p', 'trek-app', '--test', 'odd_texts', '--', '--nocapture']
+# Every test at once: each takes the whole time, and one that waited for another to end would
+# make the run twice as long.
+APP = ['-p', 'trek-app', '--test', 'odd_texts', '--', '--nocapture', '--test-threads', '16']
 # What a model's server streams is read in a crate of its own, by a test beside the code.
 MODELS = ['-p', 'trek-agents', '--lib', '--', '--nocapture', 'any_stream_ends_in_an_answer_or_an_error']
 
@@ -50,10 +53,12 @@ def main():
             env = dict(os.environ, TREK_ODD_SECONDS=str(a.seconds), TREK_ODD_SEED=str(a.seed + n * APART), TREK_ODD_AT=at)
             runs.append((at, out, subprocess.Popen(cmd, env=env, stdout=out, stderr=subprocess.STDOUT)))
         failed = False
+        # Ten minutes past its time is a hang. Said before the workflow's own limit ends the step
+        # (odd-texts.yml), which says nothing of where.
+        until = time.monotonic() + a.seconds + 600
         for at, out, run in runs:
             try:
-                # As much again as it was given: a text may come at the very end, and it isn't fast.
-                code = run.wait(timeout=2 * a.seconds + 300)
+                code = run.wait(timeout=max(1, until - time.monotonic()))
             except subprocess.TimeoutExpired:
                 run.kill()
                 code = 'none: it hung'
