@@ -731,7 +731,9 @@ mod tests {
 
         assert_eq!(disabled.role(), Role::Switch);
         assert_eq!(disabled.toggled(), Some(Toggled::False));
-        assert!(!disabled.supports_action(accesskit::Action::Click));
+        // Trek: a press is offered on every control with a role (gpui-pre's div.rs, `pressable`), a
+        // disabled one too, which does nothing with it.
+        assert!(disabled.supports_action(accesskit::Action::Click));
         // GPUI currently has no aria-disabled setter. Keep the limitation
         // explicit instead of claiming an AccessKit disabled state.
         assert!(!disabled.is_disabled());

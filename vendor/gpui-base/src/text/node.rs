@@ -3608,7 +3608,8 @@ mod tests {
             let InlineFlowItem::Object { style, link, .. } = &items[0] else {
                 panic!()
             };
-            assert_eq!(style.font_weight, Some(FontWeight::BOLD));
+            // Trek: strong text is semibold.
+            assert_eq!(style.font_weight, Some(FontWeight::SEMIBOLD));
             assert_eq!(style.font_style, Some(FontStyle::Italic));
             assert!(style.strikethrough.is_some());
             assert_eq!(link.as_ref().unwrap().url.as_ref(), "https://example.com");

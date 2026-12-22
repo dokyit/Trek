@@ -2618,7 +2618,11 @@ mod tests {
                             })
                         })
                         .render_with(|_, context, _, _| {
-                            assert_eq!(context.text_style().font_weight, gpui::FontWeight::BOLD);
+                            // Trek: strong text is semibold.
+                            assert_eq!(
+                                context.text_style().font_weight,
+                                gpui::FontWeight::SEMIBOLD
+                            );
                             Some(super::super::InlineElement::new(div().child("formula")))
                         }),
                 );

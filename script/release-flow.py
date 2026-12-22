@@ -24,13 +24,16 @@
                      run passed on it (the two checks above), or `./bin/agent-cli release verify`
                      recorded a pass as the commit status "verify-trek" on the beta's tag. A
                      recorded failure there holds it back whatever else passed
+          long run   a run of odd-texts.yml tried random texts on it for 10 minutes or more and
+                     nothing stopped Trek. One that failed holds it back whatever ran since
+          audit      none of its dependencies has a security notice, asked now (script/audit.py)
           soak       it has been out for TREK_BETA_SOAK_HOURS (default 24)
-          crashes    PostHog has no `$exception` event whose crashed_version is this beta
-                     (skipped, and said so, without a personal API key)
+          crashes    neither PostHog nor Sentry has a crash of this beta. Each is skipped, and said
+                     so, without its key. How many installs ran the beta is said, not asked for
     python3 script/release-flow.py crashes [VERSION] [--json]
         The gate's crash check alone, of any version (default: the latest stable release): how
-        many crash reports PostHog has for it, from how many of the installs that ran it. Exit 0
-        with none, 1 with some, 2 when PostHog couldn't be asked.
+        many crashes PostHog and Sentry have of it, and how many installs ran it. Exit 0 with
+        none, 1 with some, 2 when that says nothing (nobody ran it, or neither could be asked).
     python3 script/release-flow.py stable-ok COMMIT VERSION [--json]
         For the release workflow: may COMMIT be released as stable VERSION? Only when the newest
         beta of VERSION was built from COMMIT's code and passes the gate above.
@@ -39,7 +42,8 @@ Environment: GITHUB_REPOSITORY (default dokyit/Trek); `gh` with a token that rea
 contents, pull requests and commit statuses; TREK_BETA_SOAK_HOURS; for the crash check
 TREK_POSTHOG_PERSONAL_KEY (phx_…; the project key in the app can only add events),
 TREK_POSTHOG_PROJECT (default @current) and TREK_POSTHOG_HOST (the ingest host the app uses,
-default https://us.i.posthog.com). Tests: python3 script/tests/release-flow.py.
+default https://us.i.posthog.com), and TREK_SENTRY_READ_TOKEN (one that reads events; the
+workflow's own SENTRY_AUTH_TOKEN can only add releases); TREK_ACCEPTED_ADVISORIES. Tests: python3 script/tests/release-flow.py.
 """
 import datetime
 import importlib.util
@@ -49,15 +53,21 @@ import re
 import subprocess
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LIVE_JOBS = ('Live (macOS)', 'Live (Windows)', 'Live (Linux)')
 NEEDED_PLATFORMS = ('darwin-aarch64', 'windows-x86_64')
 VERIFY_CONTEXT = 'verify-trek'
+# The step of odd-texts.yml that tries the texts, and how long it has to have gone on for.
+ODD_TEXTS_STEP = 'Try texts'
+ODD_TEXTS_MINUTES = 10
+SENTRY = 'https://us.sentry.io/api/0/organizations/toby-dok/events/'
+SENTRY_PROJECT = '4512552640708608'
 # What answers `agent-cli release beta|gate|promote`: a checkout whose copy of these is behind main's
 # may answer wrongly (outdated()).
-TOOLS = ('bin/agent-cli', 'script/release-flow.py', 'script/ci-gate.py', 'script/live-plan.py',
+TOOLS = ('bin/agent-cli', 'script/release-flow.py', 'script/ci-gate.py', 'script/live-plan.py', 'script/audit.py',
          'script/lib/release-finish.sh', 'script/lib/notes.sh')
 STABLE = re.compile(r'v(\d+)\.(\d+)\.(\d+)')
 BETA = re.compile(r'v(\d+\.\d+\.\d+)-beta\.(\d+)')
@@ -72,6 +82,7 @@ def load(name, file):
 
 ci_gate = load('ci_gate', 'ci-gate.py')
 live_plan = load('live_plan', 'live-plan.py')
+audit = load('audit', 'audit.py')
 
 
 def log(*parts):
@@ -173,6 +184,32 @@ class Repo:
                     return run['id']
         return None
 
+    def odd_texts(self, commits):
+        """The long run of random texts on one of the commits, as (what, run id, minutes): what is
+        'failed' (a text stopped Trek, or held it: that stands whatever ran since), 'passed',
+        'short' or 'going'. None without one."""
+        found = {}
+        for sha in commits:
+            runs = self.api(f'repos/{self.slug}/actions/workflows/odd-texts.yml/runs?head_sha={sha}&per_page=50')
+            for run in runs['workflow_runs']:
+                if run.get('status') != 'completed':
+                    found.setdefault('going', (run['id'], 0))
+                # Every attempt: one run again after a failure would hide it.
+                for job in self.api(f'repos/{self.slug}/actions/runs/{run["id"]}/jobs?filter=all&per_page=100')['jobs']:
+                    for step in job.get('steps') or []:
+                        if step.get('name') != ODD_TEXTS_STEP or step.get('conclusion') not in ('success', 'failure'):
+                            continue
+                        minutes = 60 * (hours_since(step['started_at']) - hours_since(step['completed_at']))
+                        what = ('failed' if step['conclusion'] == 'failure' else
+                                'passed' if minutes >= ODD_TEXTS_MINUTES else 'short')
+                        found.setdefault(what, (run['id'], minutes))
+        return next(((what, *found[what]) for what in ('failed', 'passed', 'going', 'short') if what in found), None)
+
+    def audit(self, commit):
+        """script/audit.py's answer for <commit>: (ok, lines, accepted lines)."""
+        self.have(commit)
+        return audit.audit(audit.lock_of(commit, self.cwd), audit.accepted(os.environ.get('TREK_ACCEPTED_ADVISORIES')))
+
     def status(self, commit, context):
         """The newest commit status of that context on <commit>: (state, description) or None."""
         for s in self.api(f'repos/{self.slug}/commits/{commit}/statuses?per_page=100'):
@@ -206,6 +243,26 @@ class Repo:
         except (urllib.error.URLError, OSError, ValueError) as e:
             return f'PostHog: {e}'
         return int(row[0]), int(row[1]), int(row[2])
+
+    def sentry(self, version):
+        """How many crashes of <version> Sentry has, or a string saying why it can't be asked. It has
+        some PostHog never gets: a crash while quitting, or one with no next launch to report it."""
+        token = os.environ.get('TREK_SENTRY_READ_TOKEN', '').strip()
+        if not token:
+            return 'no token that reads events (TREK_SENTRY_READ_TOKEN)'
+        if not re.fullmatch(r'[0-9A-Za-z.+-]+', version):
+            return f'{version} is not a version'
+        # A crash is a fatal event (a panic, a signal); "error" is one Trek went on from.
+        query = urllib.parse.urlencode({'dataset': 'errors', 'field': 'count()', 'project': SENTRY_PROJECT,
+                                        'statsPeriod': '90d', 'query': f'release:{version} level:fatal'})
+        req = urllib.request.Request(f'{SENTRY}?{query}', headers={'Authorization': f'Bearer {token}'})
+        try:
+            with urllib.request.urlopen(req, timeout=40) as r:
+                return int(json.loads(r.read().decode())['data'][0]['count()'])
+        except urllib.error.HTTPError as e:
+            return f'Sentry answered {e.code}'
+        except (urllib.error.URLError, OSError, ValueError, LookupError, TypeError) as e:
+            return f'Sentry: {e!r}'
 
     def dispatch(self, version, channel, notes=''):
         cmd = ['gh', 'workflow', 'run', 'release.yml', '--repo', self.slug, '--ref', 'main',
@@ -409,6 +466,21 @@ def gate(repo, beta=None, now=None, soak_hours=None, resuming=False):
     else:
         check('verify', False, f'CI and a Live run have to pass (above), or run the check: {again}')
 
+    # Proof that asks for no users: texts nobody has tried yet, on this very code.
+    tried = repo.odd_texts([commit, tag_commit])
+    ask = f'gh workflow run odd-texts.yml --ref v{beta}'
+    what, run, minutes = tried or (None, None, 0)
+    check('long run', what == 'passed', {
+        None: f'no run has tried random texts on {commit[:8]} or v{beta}: {ask}',
+        'going': f'run {run} is trying random texts on it now',
+        'short': f'run {run} tried random texts for {minutes:.0f} minutes, and at least {ODD_TEXTS_MINUTES} are asked: {ask}',
+        'failed': f'a random text stopped Trek in run {run}: fix it and cut the next beta (its log has the seed)',
+        'passed': f'random texts for {minutes:.0f} minutes, and none stopped Trek (run {run})',
+    }[what])
+
+    ok, lines, taken = repo.audit(commit)
+    check('audit', ok is True, '; '.join(lines + [f'accepted: {line}' for line in taken]))
+
     if feed.get('version') == beta and feed.get('pub_date'):
         age = hours_since(feed['pub_date'], now)
         if age >= soak_hours:
@@ -418,20 +490,36 @@ def gate(repo, beta=None, now=None, soak_hours=None, resuming=False):
     else:
         check('soak', False, f"{beta} isn't out yet")
 
-    ok, why = crash_check(repo, beta)
-    check('crashes', ok, why + ('' if ok is not None else '. The soak is its age alone'))
+    check('crashes', *crash_check(repo, beta))
     return done()
 
 
 def crash_check(repo, version):
-    """(ok, why) of the crash reports PostHog has for <version>; ok is None when it couldn't be asked."""
-    found = repo.crashes(version)
-    if isinstance(found, str):
-        return None, f'not asked: {found}'
-    if found[0]:
-        return False, (f'{found[0]} crash reports from {found[1]} of the {found[2]} installs that ran {version} '
-                       f'(PostHog: event $exception, crashed_version {version})')
-    return True, f'no crash reports from the {found[2]} installs that ran {version} (PostHog asked)'
+    """(ok, why) of the crashes of <version> that PostHog and Sentry know: ok is False with one, and
+    None when their silence says nothing (nobody ran it, or neither could be asked)."""
+    posthog, sentry = repo.crashes(version), repo.sentry(version)
+    said, crashed, asked, ran = [], False, False, None
+    if isinstance(posthog, str):
+        said.append(f'PostHog not asked: {posthog}')
+    else:
+        asked, (events, hit, ran) = True, posthog
+        crashed = events > 0
+        if not ran:
+            said.append('0 installs ran it, so this proves nothing about real use')
+        elif not events:
+            said.append(f'PostHog has no crash from the {ran} installs that ran it')
+        if events:
+            said.append(f'PostHog has {events} crash reports from {hit} installs (event $exception, crashed_version {version})')
+        if ran:
+            said.append(f'crash-free: {100 * max(ran - hit, 0) / ran:.0f}% of installs')
+    if isinstance(sentry, str):
+        said.append(f'Sentry not asked: {sentry}')
+    else:
+        asked = True
+        crashed = crashed or sentry > 0
+        said.append(f"Sentry has {sentry or 'no'} crash{'' if sentry == 1 else 'es'} of it"
+                    + (f' (release:{version} level:fatal)' if sentry else ''))
+    return False if crashed else True if asked and ran != 0 else None, '. '.join(said)
 
 
 def stable_ok(repo, commit, version, **kw):
@@ -460,7 +548,9 @@ def show(found):
         mark = {True: 'ok  ', False: 'NO  ', None: '--  '}[c['ok']]
         lines.append(f"{mark}{c['name']:<10} {c['why']}")
     if found.get('beta'):
-        lines.append(f"{found['beta']} is {'ready' if found['ready'] else 'not ready'} for stable")
+        missing = ', '.join(c['name'] for c in found['checks'] if c['ok'] is False)
+        lines.append(f"{found['beta']} is ready for stable" if found['ready'] else
+                     f"{found['beta']} is not ready for stable. Missing: {missing}")
     return lines
 
 

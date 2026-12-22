@@ -49,6 +49,9 @@ class Fake(flow.Repo):
         self.live = {S: 77}
         self.statuses = {B: ('success', 'check passed')}
         self.crash = (0, 0, 4)
+        self.fatal = 0                      # Sentry's crashes
+        self.tried = ('passed', 91, 12.0)
+        self.notices = (True, ['no open security notice in 3 dependencies'], [])
         self.going = []
         self.changed = (3, ['crates/trek-app/src/main.rs'])
         self.dispatched = []
@@ -86,6 +89,15 @@ class Fake(flow.Repo):
 
     def crashes(self, version):
         return self.crash
+
+    def sentry(self, version):
+        return self.fatal
+
+    def odd_texts(self, commits):
+        return self.tried
+
+    def audit(self, commit):
+        return self.notices
 
     def dispatch(self, version, channel, notes=''):
         self.dispatched.append((version, channel, notes))
@@ -192,7 +204,8 @@ class Gate(unittest.TestCase):
         self.assertTrue(found['ready'], flow.show(found))
         self.assertEqual((found['beta'], found['commit'], found['tag_commit']), ('0.4.76-beta.1', S, B))
         self.assertEqual([c['name'] for c in found['checks']],
-                         ['beta', 'published', 'ci', 'live', 'verify', 'soak', 'crashes'])
+                         ['beta', 'published', 'ci', 'live', 'verify', 'long run', 'audit', 'soak', 'crashes'])
+        self.assertEqual(flow.show(found)[-1], '0.4.76-beta.1 is ready for stable')
 
     def test_each_check_holds_it_back(self):
         cases = {
@@ -201,6 +214,8 @@ class Gate(unittest.TestCase):
             'live': lambda r: r.live.clear(),
             'soak': lambda r: r.feeds['beta'].update(pub_date='2026-12-04T03:00:00Z'),
             'crashes': lambda r: setattr(r, 'crash', (2, 1, 4)),
+            'long run': lambda r: setattr(r, 'tried', None),
+            'audit': lambda r: setattr(r, 'notices', (False, ['x 1.0.0 has a security notice'], [])),
         }
         for name, change in cases.items():
             repo = Fake()
@@ -208,6 +223,7 @@ class Gate(unittest.TestCase):
             found = self.gate(repo)
             self.assertEqual(failed(found), [name])
             self.assertFalse(found['ready'])
+            self.assertEqual(flow.show(found)[-1], f'0.4.76-beta.1 is not ready for stable. Missing: {name}')
 
     def test_live_on_the_tag_counts(self):
         repo = Fake()
@@ -234,21 +250,57 @@ class Gate(unittest.TestCase):
             change(repo)
             self.assertEqual(failed(self.gate(repo)), [name, 'verify'])
 
-    def test_no_posthog_key_leaves_the_age(self):
+    def test_the_long_run_must_have_passed(self):
+        for tried in [('failed', 91, 3.0), ('going', 91, 0), ('short', 91, 2.0)]:
+            repo = Fake()
+            repo.tried = tried
+            self.assertEqual(failed(self.gate(repo)), ['long run'], tried)
+
+    def test_an_audit_nobody_could_ask_is_no_pass(self):
         repo = Fake()
-        repo.crash = 'no PostHog personal API key'
+        repo.notices = (None, ["couldn't be asked: no network"], [])
+        self.assertEqual(failed(self.gate(repo)), ['audit'])
+
+    def test_an_accepted_notice_is_said(self):
+        repo = Fake()
+        repo.notices = (True, ['no open security notice'], ['x 1.0.0 has a security notice (RUSTSEC-2026-0001)'])
+        found = self.gate(repo)
+        self.assertTrue(found['ready'])
+        self.assertIn('accepted: x 1.0.0', '\n'.join(flow.show(found)))
+
+    def test_nobody_ran_it_is_said_and_holds_nothing_back(self):
+        repo = Fake()
+        repo.crash = (0, 0, 0)
         found = self.gate(repo)
         self.assertTrue(found['ready'])
         self.assertIsNone(found['checks'][-1]['ok'])
+        self.assertIn('0 installs ran it, so this proves nothing about real use', found['checks'][-1]['why'])
+
+    def test_a_crash_only_sentry_has_holds_it_back(self):
+        repo = Fake()
+        repo.crash, repo.fatal = (0, 0, 0), 1
+        found = self.gate(repo)
+        self.assertEqual(failed(found), ['crashes'])
+        self.assertIn('Sentry has 1 crash of it', found['checks'][-1]['why'])
+
+    def test_no_keys_are_said_and_hold_nothing_back(self):
+        repo = Fake()
+        repo.crash, repo.fatal = 'no PostHog personal API key', 'no token'
+        found = self.gate(repo)
+        self.assertTrue(found['ready'])
+        self.assertIsNone(found['checks'][-1]['ok'])
+        self.assertIn('Sentry not asked: no token', found['checks'][-1]['why'])
 
     def test_the_crash_check_alone(self):
         repo = Fake()
-        self.assertEqual(flow.crash_check(repo, '0.4.75'), (True, 'no crash reports from the 4 installs that ran 0.4.75 (PostHog asked)'))
+        self.assertEqual(flow.crash_check(repo, '0.4.75'), (
+            True, 'PostHog has no crash from the 4 installs that ran it. crash-free: 100% of installs. Sentry has no crashes of it'))
         repo.crash = (3, 2, 4)
         ok, why = flow.crash_check(repo, '0.4.75')
         self.assertFalse(ok)
-        self.assertIn('3 crash reports from 2 of the 4 installs', why)
-        repo.crash = 'PostHog answered 401'
+        self.assertIn('3 crash reports from 2 installs', why)
+        self.assertIn('crash-free: 50%', why)
+        repo.crash, repo.fatal = 'PostHog answered 401', 'Sentry answered 401'
         self.assertIsNone(flow.crash_check(repo, '0.4.75')[0])
 
     def test_feed_still_on_the_last_beta(self):
@@ -271,6 +323,42 @@ class Gate(unittest.TestCase):
         repo.tags['refs/tags/v0.4.76'] = 'x' * 40
         self.assertIn('no beta of 0.4.77', self.gate(repo)['checks'][0]['why'])
         self.assertIn('already released', self.gate(repo, '0.4.76-beta.1')['checks'][0]['why'])
+
+
+class OddTexts(unittest.TestCase):
+    """Repo.odd_texts on what GitHub's API says of the runs."""
+
+    def ask(self, *runs):
+        """Each run: (status, [(step's name, conclusion, minutes)])."""
+        repo = flow.Repo('dokyit/Trek')
+
+        def api(path):
+            if 'odd-texts.yml' in path:
+                if f'head_sha={B}' in path:
+                    return {'workflow_runs': []}
+                return {'workflow_runs': [{'id': n, 'status': status} for n, (status, _) in enumerate(runs)]}
+            self.assertIn('filter=all', path)
+            steps = runs[int(path.split('/runs/')[1].split('/')[0])][1]
+            return {'jobs': [{'steps': [{
+                'name': name, 'conclusion': end, 'started_at': '2026-12-03T03:00:00Z',
+                'completed_at': f'2026-12-03T03:{minutes:02}:00Z'} for name, end, minutes in steps]}]}
+        repo.api = api
+        found = repo.odd_texts([S, B])
+        return found and (found[0], found[1], round(found[2]))
+
+    def test_each_end(self):
+        self.assertIsNone(self.ask())
+        self.assertEqual(self.ask(('completed', [('Build', 'success', 9), ('Try texts', 'success', 12)])), ('passed', 0, 12))
+        self.assertEqual(self.ask(('completed', [('Try texts', 'success', 2)])), ('short', 0, 2))
+        self.assertEqual(self.ask(('in_progress', [('Try texts', None, 0)])), ('going', 0, 0))
+
+    def test_a_runner_that_failed_says_nothing_of_the_texts(self):
+        self.assertIsNone(self.ask(('completed', [('Build', 'failure', 9), ('Try texts', 'skipped', 0)])))
+        self.assertIsNone(self.ask(('completed', [('Try texts', 'cancelled', 5)])))
+
+    def test_a_failure_stands_whatever_ran_since(self):
+        self.assertEqual(self.ask(('completed', [('Try texts', 'success', 12)]), ('completed', [('Try texts', 'failure', 3)])),
+                         ('failed', 1, 3))
 
 
 class StableOk(unittest.TestCase):

@@ -9,6 +9,9 @@ name: Nightly
 # account's five macOS runners for most of an hour, and a stable one pushes its version to main.
 # Nor when CI on main's head is still running or failed; the next day's run picks it up.
 #
+# Beside it, every day: do main's dependencies, or the latest stable release's, have a security
+# notice by now? One fails the run (docs/RELEASING.md, "Security notices").
+#
 #   gh workflow run nightly.yml                     decide now, and dispatch
 #   gh workflow run nightly.yml -f dry_run=true     decide, and say what it would dispatch
 #
@@ -39,6 +42,24 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  audit:
+    name: Security notices, main and stable
+    # Not for a pull request: what the stable release has isn't its doing (ci.yml audits its own).
+    if: github.repository == 'dokyit/Trek' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Audit both
+        run: |
+          set -euo pipefail
+          stable=$(git ls-remote --tags --refs origin 'v*' | sed 's|.*refs/tags/||' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          git fetch -q --depth 1 origin "refs/tags/$stable:refs/tags/$stable"
+          python3 script/audit.py --commit origin/main --commit "$stable"
+
   nightly:
     name: Nightly from main
     # Not on a fork: its schedule would dispatch a release of its own.

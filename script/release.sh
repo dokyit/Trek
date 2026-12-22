@@ -302,6 +302,11 @@ if (( DRY )); then
   exit 0
 fi
 
+# The last look before anyone gets it: a security notice may have come out while this was built. The
+# release workflow asks as it starts, too (docs/RELEASING.md, "Security notices").
+python3 script/audit.py || die "a dependency has a security notice, or nobody could be asked (above); nothing is published by this run. \
+Update the dependency, or name the notice: accepted_advisories on the workflow, TREK_ACCEPTED_ADVISORIES here"
+
 # ---------- publish ----------
 # Everything up to here can fail and leave nothing behind. From here on each step finds what an
 # earlier run already did and carries on from it (script/lib/release-finish.sh), so re-running a

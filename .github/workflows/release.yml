@@ -81,6 +81,11 @@ on:
         required: false
         type: boolean
         default: false
+      accepted_advisories:
+        description: 'Release although a dependency has these security notices: their numbers, by comma (RUSTSEC-2026-0001). Empty: any notice stops the release'
+        required: false
+        type: string
+        default: ''
 
 permissions:
   contents: write
@@ -241,9 +246,25 @@ jobs:
           fi
           verdict "CI hasn't passed on $GITHUB_SHA (macOS and Windows), nor on a pull request run that tested its tree. Release a commit it passed on, or run again with skip_ci_check for an emergency fix."
 
+      # A notice can come out after CI's look at this commit, so ask again now; release.sh asks once
+      # more right before it publishes (docs/RELEASING.md, "Security notices").
+      - name: No dependency has a security notice
+        env:
+          TREK_ACCEPTED_ADVISORIES: ${{ inputs.accepted_advisories }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          python3 script/audit.py && exit 0
+          if [[ $DRY_RUN == true ]]; then
+            echo "Not enforced: dry run. A real release would stop here."
+            exit 0
+          fi
+          echo "::error::A dependency has a security notice (above), or nobody could be asked. Update it and release that, or name the notice in accepted_advisories if this release can't wait."
+          exit 1
+
       # A stable release is a beta that held up: the newest beta of this version was built from this
       # commit's code, the live checks and verify-trek's check passed on it, and it has been out for
-      # its soak with no crash reports (script/release-flow.py; docs/RELEASING.md, "The beta gate").
+      # its soak with no crash reports, and random texts didn't stop it (script/release-flow.py;
+      # docs/RELEASING.md, "The beta gate").
       # 0.4.73 to 0.4.75 went out in two days, each straight from main. A dry run says what it
       # found and goes on; skip_beta_check is for a fix that can't wait.
       - name: Tested in beta
@@ -254,8 +275,10 @@ jobs:
           SKIP: ${{ inputs.skip_beta_check }}
           VERSION: ${{ inputs.version }}
           TREK_BETA_SOAK_HOURS: ${{ vars.TREK_BETA_SOAK_HOURS }}
-          # Optional: a PostHog personal API key (phx_…) that can read the project, for the crash
-          # check. Without it the soak is the beta's age alone, and the step says so.
+          TREK_ACCEPTED_ADVISORIES: ${{ inputs.accepted_advisories }}
+          # Optional: a PostHog personal API key (phx_…) that can read the project, and a Sentry
+          # token that can read events, for the crash check. It says which it couldn't ask.
+          TREK_SENTRY_READ_TOKEN: ${{ secrets.SENTRY_READ_TOKEN }}
           TREK_POSTHOG_PERSONAL_KEY: ${{ secrets.POSTHOG_PERSONAL_API_KEY }}
           TREK_POSTHOG_PROJECT: ${{ vars.TREK_POSTHOG_PROJECT }}
         run: |
@@ -540,6 +563,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TREK_MINISIGN_PASSWORD: ${{ secrets.TREK_MINISIGN_PASSWORD }}
+          TREK_ACCEPTED_ADVISORIES: ${{ inputs.accepted_advisories }}
           VERSION: ${{ inputs.version }}
           CHANNEL: ${{ inputs.channel }}
           NOTES: ${{ inputs.notes }}
@@ -1146,6 +1170,25 @@ jobs:
           retention-days: ${{ inputs.dry_run && 7 || 90 }}
           compression-level: 0
           if-no-files-found: warn
+
+  # A beta's long run of random texts, on its own tag: the gate of the stable release asks for it
+  # (docs/RELEASING.md, "The beta gate"). It has a Linux runner of its own and holds nothing here.
+  odd-texts:
+    name: Start the long run of random texts
+    needs: macos
+    if: inputs.channel == 'beta' && inputs.dry_run != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch odd-texts.yml
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          gh workflow run odd-texts.yml --repo "$GITHUB_REPOSITORY" --ref "v${VERSION#v}"
+          echo "Random texts: started on v${VERSION#v} (Actions, Odd texts)." >> "$GITHUB_STEP_SUMMARY"
 
   # Only the manifest merge needs the macOS release to exist (release.ps1 -PublishOnly downloads
   # the <channel>.json release.sh wrote), so this is a short tail after both builds.

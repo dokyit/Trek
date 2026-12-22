@@ -700,6 +700,8 @@ mod tests {
         assert_eq!(checked.toggled(), Some(Toggled::True));
         assert_eq!(mixed.toggled(), Some(Toggled::Mixed));
         assert!(unchecked.supports_action(accesskit::Action::Click));
-        assert!(!disabled.supports_action(accesskit::Action::Click));
+        // Trek: a press is offered on every control with a role (gpui-pre's div.rs, `pressable`), a
+        // disabled one too, which does nothing with it.
+        assert!(disabled.supports_action(accesskit::Action::Click));
     }
 }

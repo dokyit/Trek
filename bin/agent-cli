@@ -643,11 +643,13 @@ def release_flow():
     flow = importlib.util.module_from_spec(spec)
     loader.exec_module(flow)
     os.environ.setdefault("TREK_GATE_LOG", "0")
-    # The crash check's key, where `downloads` keeps it.
+    # The crash check's keys, where `downloads` keeps it.
     if POSTHOG_KEY_FILE.exists():
         os.environ.setdefault("TREK_POSTHOG_PERSONAL_KEY", POSTHOG_KEY_FILE.read_text().strip())
     if POSTHOG_PROJECT_FILE.exists():
         os.environ.setdefault("TREK_POSTHOG_PROJECT", POSTHOG_PROJECT_FILE.read_text().strip())
+    if SENTRY_TOKEN_FILE.exists():
+        os.environ.setdefault("TREK_SENTRY_READ_TOKEN", SENTRY_TOKEN_FILE.read_text().strip())
     return flow, flow.Repo(repo_slug() or "dokyit/Trek", cwd=str(ROOT))
 
 
@@ -664,7 +666,7 @@ def current_release_flow():
 RELEASE_FLOW = ["./bin/agent-cli release notes     # draft the users' notes from the merged pull requests; read them over, settle what's marked",
                 "./bin/agent-cli release beta      # the batch is merged: the line that cuts a beta of main, with those notes",
                 "./bin/agent-cli release verify    # optional: verify-trek's whole check in a checkout of the beta's tag (CI and Live cover it)",
-                "./bin/agent-cli release gate      # CI, live checks, soak, crash reports: is the beta ready?",
+                "./bin/agent-cli release gate      # CI, live checks, random texts, security notices, soak, crashes: is the beta ready?",
                 "./bin/agent-cli release promote   # the lines that release the beta's commit as stable (release notes --version X.Y.Z first)"]
 
 # Release notes for users (docs/RELEASING.md, "Release notes"): drafted here by script/release-notes.py,
@@ -764,7 +766,7 @@ def release_gate(a):
 
 
 def release_crashes(a):
-    """Crash reports PostHog has for a version (default: the latest stable release): the gate's crash check alone."""
+    """The crashes PostHog and Sentry have of a version (default: the latest stable release): the gate's crash check alone."""
     flow, repo = release_flow()
     version = (a.version or "{}.{}.{}".format(*flow.stable_versions(repo.refs())[-1])).lstrip("v")
     ok, why = flow.crash_check(repo, version)
@@ -918,6 +920,7 @@ def cmd_release(a):
 
 POSTHOG_KEY_FILE = HOME / ".trek-bench" / "posthog-personal.key"
 POSTHOG_PROJECT_FILE = HOME / ".trek-bench" / "posthog-project"
+SENTRY_TOKEN_FILE = HOME / ".trek-bench" / "sentry-read.token"
 
 
 def asset_kind(name):

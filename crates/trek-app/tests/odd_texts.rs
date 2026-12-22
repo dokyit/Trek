@@ -425,10 +425,10 @@ fn a_terminal_takes_any_output_at_any_size() {
                 }
                 let screen = terminal.screen();
                 let (rows, cols) = screen.size();
-                screen.contents_formatted();
-                screen.contents_between(0, 0, rows - 1, cols);
+                let _ = screen.contents_formatted();
+                let _ = screen.contents_between(0, 0, rows - 1, cols);
                 screen.rows(0, cols).for_each(drop);
-                screen.cell(rows - 1, cols - 1);
+                let _ = screen.cell(rows - 1, cols - 1);
                 assert!(
                     start.elapsed().as_secs() < 2,
                     "the screen was held {:?}",

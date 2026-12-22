@@ -546,7 +546,9 @@ mod tests {
         assert!(enabled.supports_action(accesskit::Action::Click));
 
         assert_eq!(disabled.role(), Role::Button);
-        assert!(!disabled.supports_action(accesskit::Action::Click));
+        // Trek: a press is offered on every control with a role (gpui-pre's div.rs, `pressable`), a
+        // disabled one too, which does nothing with it.
+        assert!(disabled.supports_action(accesskit::Action::Click));
 
         // GPUI's current StatefulInteractiveElement interface has no
         // aria-disabled setter even though AccessKit can represent it. This

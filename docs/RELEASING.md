@@ -192,8 +192,22 @@ from the commit being released, and:
 | `ci` | CI passed on that commit | |
 | `live` | a Live run passed on macOS, Windows and Linux, of that commit (every push to `main` starts one) or of the beta's tag | `gh workflow run live.yml --ref v<beta>` (a later push to `main` cancels an earlier one's run) |
 | `verify` | `ci` and `live` passed, or the tag's commit has the status `verify-trek`: success; never while that status is a failure | get `ci` and `live` to pass; for a recorded failure, fix it and cut the next beta, or if it was that machine's own, run `release verify` there again |
+| `long run` | a run of `odd-texts.yml` on that commit or the beta's tag tried random texts for 10 minutes or more, and none stopped Trek. `release.yml` starts one on each beta's tag | one that failed stands, whatever ran since: fix it, cut the next beta. None yet: `gh workflow run odd-texts.yml --ref v<beta>` |
+| `audit` | no dependency of that commit has a security notice, asked as the gate runs ("Security notices" below) | update it and cut the next beta, or name the notice |
 | `soak` | the beta has been out for 24 hours (the feed's `pub_date`; the repository variable `TREK_BETA_SOAK_HOURS` changes it) | wait; the line says how long |
-| `crashes` | PostHog has no `$exception` event whose `crashed_version` is the beta (Trek sends a crash that way at its next launch, from users who allow crash reports) | read the reports, fix, cut the next beta |
+| `crashes` | neither PostHog (an `$exception` event whose `crashed_version` is the beta) nor Sentry (a fatal event of that release) has a crash of it, from users who allow crash reports | read the reports, fix, cut the next beta |
+
+Its last line says what is missing, if anything.
+
+**The proof doesn't need users.** A beta can be out for a day and nobody runs it, and then no crash
+reports means nothing. The gate asks for no number of installs or hours of use, since a beta may have
+none, but it says how many there were: "0 installs ran it, so this proves nothing about real use". What it asks for is
+`crates/trek-app/tests/odd_texts.rs`: answers, tools, terminal output and pictures made at random,
+which must not stop Trek or hold its window. CI runs those tests for seconds with texts that never
+change; `odd-texts.yml` runs them for 12 minutes with new ones, on one Linux runner (about half an
+hour with the build), once a day on `main` and on each beta. Its log has the test and the seed of a
+failure and never the text; `TREK_ODD_SEED=<seed>` makes the text again. A new kind of text that
+Trek learns to read or draw belongs in that test.
 
 **Why CI and Live are enough for `verify`.** `trek-dev check --all` parses the shell scripts, runs
 `agent-cli --selftest`, tests the workspace, builds the capture build and opens two pages of it. CI's
@@ -204,12 +218,13 @@ GitHub runner's macOS, not the maintainer's. The beta's soak is what runs it the
 The crash check needs a PostHog *personal* API key that can read the project (the project key in the
 app can only add events): the secret `POSTHOG_PERSONAL_API_KEY` for the workflow, and
 `~/.trek-bench/posthog-personal.key` for `agent-cli` (where `agent-cli downloads` reads it), with
-the project id in the variable `TREK_POSTHOG_PROJECT` or `~/.trek-bench/posthog-project`. Without a
-key the check is skipped, its line says so, and the soak is the beta's age alone. It also says how
-many installs ran the beta: no crashes from no installs proves little, and the maintainer's own
-installs count. `./bin/agent-cli release crashes [--version 0.4.76-beta.1]` asks the same of any
-version (the latest stable release by default), to watch a beta while it soaks; a dry run of a stable
-release tries it too, so a key that stopped working is found before a promotion needs it.
+the project id in the variable `TREK_POSTHOG_PROJECT` or `~/.trek-bench/posthog-project`. For Sentry,
+which has crashes PostHog never gets (while quitting, or with no next launch), a token that reads
+events (an internal integration's, with Issue & Event: Read): the secret `SENTRY_READ_TOKEN`, and
+`~/.trek-bench/sentry-read.token`. `SENTRY_AUTH_TOKEN` can only add releases. Without a key its half
+is skipped and the line says so. `./bin/agent-cli release crashes [--version 0.4.76-beta.1]` asks the
+same of any version (the latest stable release by default), to watch a beta while it soaks; a dry run
+of a stable release tries it too, so a key that stopped working is found before a promotion needs it.
 
 A dry run reports what the gate found without enforcing it. **`-f skip_beta_check=true`** releases a
 commit past the gate, for a fix that can't wait a day (`./bin/agent-cli release promote --untested`
@@ -217,9 +232,26 @@ prints that line, from `main`'s head, for the version of the beta `--version` na
 one); the run's summary keeps what the gate said. It isn't the way
 to ship a batch.
 
-Tests: `python3 script/tests/release-flow.py` (the next versions, when a nightly goes, each check of
+Tests of the gate: `python3 script/tests/release-flow.py` (the next versions, when a nightly goes, each check of
 the gate; git and GitHub are stand-ins) and `bash script/tests/release-finish.sh` (the version
 brought back to a `main` that moved, on throwaway repositories). CI's script tests run both.
+
+### Security notices
+
+A dependency can get a security notice at any time, also in the hour between CI's look at a commit
+and its release. `script/audit.py` asks RustSec's list (`cargo audit`'s) about a `Cargo.lock` as of
+now, in seconds, and names the crate, the notice and the version that fixes it. It runs:
+
+- in CI, on each change to `Cargo.lock` and on full runs;
+- every day in `nightly.yml`, on `main` and on the latest stable release: a notice fails that run;
+- as `release.yml` starts, whatever the channel, and again in `release.sh` right before the first
+  thing is published: a notice stops the release there, with nothing pushed;
+- in the beta gate, so a promotion never rests on an older look.
+
+Not being able to ask (no network) is no pass either. For a release that can't wait for the update,
+**`-f accepted_advisories=RUSTSEC-2026-0001`** names the notice, or several by comma; only those are
+let through, nothing accepts them all, and the run's summary says which. A dry run says what it found
+and goes on. Tests: `python3 script/tests/audit.py`.
 
 ## Release notes
 

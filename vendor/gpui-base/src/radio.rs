@@ -409,6 +409,8 @@ mod tests {
         assert_eq!(node.role(), Role::RadioButton);
         assert_eq!(node.label(), Some("Choice"));
         assert_eq!(node.toggled(), Some(Toggled::True));
-        assert!(!node.supports_action(accesskit::Action::Click));
+        // Trek: a press is offered on every control with a role (gpui-pre's div.rs, `pressable`), a
+        // disabled one too, which does nothing with it.
+        assert!(node.supports_action(accesskit::Action::Click));
     }
 }
