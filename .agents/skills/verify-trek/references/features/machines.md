@@ -162,7 +162,7 @@ $T control pair-self leave
 
 A paired computer that doesn't answer and could be woken shows **Wake** (Wake-on-LAN): beside Forget in Settings (`machine-wake-<host>`; "Waking…" while it's tried, for 90 seconds) and beside its offline note in the sidebar (`machine-side-wake-<host>`). A message to it stays in the composer under a line, `machine-wake`: "<B> isn't answering. Wake it and send?", with `machine-wake-go` and `machine-wake-cancel`; once B is awake the message goes by itself, unless the draft changed. The note says "Went to sleep at 3:19 PM" only when B's last word was that it was going to sleep, else "Offline since…". Not woken in time, it says so, with what to turn on there. While B is connected and says it's set not to be woken, its row in Settings says what to turn on. Wake shows only when this computer is on B's network, or another connected one is and has met B there; the packet is sent by whichever is.
 
-`pair-self sleep` has the machine `pair-self` made say it's going to sleep and stop answering, `pair-self wake` has it answer again (its phone server starts: nothing really slept), `pair-self wont-wake` has it say it's set not to be woken.
+`pair-self sleep` has the machine `pair-self` made say it's going to sleep and stop answering, `pair-self wake` has it answer again (its phone server starts: nothing really slept), `pair-self wont-wake` has it say it's set not to be woken. Set the theme before `sleep`: any saved setting starts the phone server again. On a Mac shared with other agents, another isolated Trek may listen on 7431 too, and the sleeping one then answers with the wrong certificate ("Not connecting").
 
 ```sh
 $T open no-project

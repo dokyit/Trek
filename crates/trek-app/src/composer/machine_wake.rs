@@ -89,7 +89,7 @@ impl Composer {
             self.cancel_machine_wake(cx);
             return;
         };
-        // Woken from Settings or the sidebar, it goes as well. Not woken in time, it's asked again:
+        // Woken from the sidebar, it goes as well. Not woken in time, it's asked again:
         // a computer that's back tomorrow isn't sent what was meant for today.
         let go = m.waking() || (wake.go && m.wake.failed.is_none());
         if go != wake.go {

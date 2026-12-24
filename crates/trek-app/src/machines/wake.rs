@@ -197,7 +197,8 @@ impl Workspace {
             let failed = if sent {
                 while started.elapsed() < WAIT {
                     client.network_changed();
-                    cx.background_executor().timer(REDIAL).await;
+                    let left = WAIT.saturating_sub(started.elapsed());
+                    cx.background_executor().timer(REDIAL.min(left)).await;
                 }
                 format!(
                     "{name} didn't answer in 90 seconds. It may be off, not set to wake, or Trek may be closed there."
@@ -212,7 +213,8 @@ impl Workspace {
     }
 
     /// `pair-self sleep` and `wont-wake`: what the machine says of being woken. A runner's own
-    /// adapter may be a virtual one, which is never offered, so the loopback stands in there.
+    /// adapter may be a virtual one, which is never offered: there a made-up one stands in, on this
+    /// computer's own network (the loopback, when it's on none).
     #[cfg(feature = "shots")]
     pub fn shot_machine_wakes(
         &mut self,
@@ -220,14 +222,15 @@ impl Workspace {
         can: bool,
         cx: &mut Context<Self>,
     ) -> anyhow::Result<()> {
-        let here = self.wakes_from_here(host);
+        let known = self.wakes_from_here(host);
+        let here = self.machines.nets.first().copied();
         let m = (self.machines.get_mut(host))
             .ok_or_else(|| anyhow::anyhow!("pair-self first, and wait for it"))?;
-        let adapters = here.unwrap_or_else(|| {
+        let adapters = known.unwrap_or_else(|| {
             vec![tr::WakeAdapter {
                 mac: "a4:83:e7:00:11:22".into(),
-                ip: std::net::Ipv4Addr::LOCALHOST,
-                prefix: 8,
+                ip: here.map_or(std::net::Ipv4Addr::LOCALHOST, |h| h.ip),
+                prefix: here.map_or(8, |h| h.prefix),
                 wired: true,
             }]
         });

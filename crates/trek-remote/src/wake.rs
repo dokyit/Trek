@@ -26,7 +26,8 @@ const APART: Duration = Duration::from_millis(100);
 const MEET_WAIT: Duration = Duration::from_secs(3);
 
 /// An adapter's hardware address. Only one that names a single adapter reads as one: not all
-/// zeros, nor a multicast or broadcast address.
+/// zeros, nor a multicast or broadcast address, nor what Apple's systems tell an app in place of
+/// the real one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Mac(pub [u8; 6]);
 
@@ -48,7 +49,8 @@ impl Mac {
     }
 
     pub fn new(bytes: [u8; 6]) -> Option<Self> {
-        (bytes != [0; 6] && bytes[0] & 1 == 0).then_some(Self(bytes))
+        const HIDDEN: [u8; 6] = [2, 0, 0, 0, 0, 0];
+        (bytes != [0; 6] && bytes != HIDDEN && bytes[0] & 1 == 0).then_some(Self(bytes))
     }
 }
 

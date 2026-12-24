@@ -20,7 +20,7 @@ pub struct Adapter {
     pub mac: Option<Mac>,
     pub ip: Ipv4Addr,
     pub prefix: u8,
-    /// On a Mac `info` tells, as only a command does.
+    /// On a Mac `info` tells, as only a command does (and `mac`, when the system hides it).
     pub wired: bool,
     /// Real hardware, not a bridge.
     pub physical: bool,
@@ -42,15 +42,18 @@ pub fn here() -> Vec<Here> {
 /// How this computer can be woken. Asks the system: off the main thread.
 pub fn info() -> tr::WakeInfo {
     let mut mine: Vec<Adapter> = adapters();
-    mine.retain(|a| a.physical && a.mac.is_some());
     #[cfg(all(target_os = "macos", not(any(test, feature = "test-support"))))]
     {
         let ports = asked("/usr/sbin/networksetup", &["-listallhardwareports"]);
-        let wifi = wifi_devices(&ports.unwrap_or_default());
+        let ports = hardware_ports(&ports.unwrap_or_default());
         for a in &mut mine {
-            a.wired = !wifi.contains(&a.name);
+            let port = ports.iter().find(|p| p.device == a.name);
+            a.wired = !port.is_some_and(|p| p.wifi);
+            // The one built in is the one in use, but for a Wi-Fi network's private address.
+            a.mac = a.mac.or(port.and_then(|p| p.mac));
         }
     }
+    mine.retain(|a| a.physical && a.mac.is_some());
     // A cable first: it's what the setup is said of.
     mine.sort_by_key(|a| !a.wired);
     let (can, turn_on) = match mine.first() {
@@ -173,7 +176,8 @@ fn system_adapters() -> Vec<Adapter> {
                 #[cfg(target_os = "macos")]
                 libc::AF_LINK => {
                     let link = ifa.ifa_addr as *const libc::sockaddr_dl;
-                    // The address follows the interface's name in `sdl_data`.
+                    // The address follows the interface's name in `sdl_data`. From macOS 27 it's
+                    // hidden from apps, and what's there reads as no address (`Mac::new`).
                     if (*link).sdl_alen == 6 {
                         let at = std::ptr::addr_of!((*link).sdl_data)
                             .cast::<u8>()
@@ -219,7 +223,7 @@ fn system_adapters() -> Vec<Adapter> {
         .collect()
 }
 
-/// Whether an interface is Wi-Fi, as Linux lists it (a Mac's are told by `wifi_devices`).
+/// Whether an interface is Wi-Fi, as Linux lists it (a Mac's are told by `hardware_ports`).
 #[cfg(unix)]
 #[cfg_attr(any(test, feature = "test-support"), allow(dead_code))]
 fn wireless(name: &str) -> bool {
@@ -227,21 +231,39 @@ fn wireless(name: &str) -> bool {
     net.join("wireless").exists() || net.join("phy80211").exists()
 }
 
-/// The devices `networksetup -listallhardwareports` calls Wi-Fi.
+/// One of a Mac's network ports, as `networksetup -listallhardwareports` has it.
 #[cfg_attr(
     any(not(target_os = "macos"), feature = "test-support"),
     allow(dead_code)
 )]
-fn wifi_devices(ports: &str) -> Vec<String> {
+#[derive(Debug, PartialEq)]
+struct Port {
+    device: String,
+    wifi: bool,
+    /// The address built into it.
+    mac: Option<Mac>,
+}
+
+#[cfg_attr(
+    any(not(target_os = "macos"), feature = "test-support"),
+    allow(dead_code)
+)]
+fn hardware_ports(said: &str) -> Vec<Port> {
     let mut wifi = false;
-    let mut out = vec![];
-    for line in ports.lines() {
+    let mut out: Vec<Port> = vec![];
+    for line in said.lines() {
         if let Some(port) = line.strip_prefix("Hardware Port: ") {
             wifi = matches!(port.trim(), "Wi-Fi" | "AirPort");
-        } else if let Some(device) = line.strip_prefix("Device: ")
-            && wifi
+        } else if let Some(device) = line.strip_prefix("Device: ") {
+            out.push(Port {
+                device: device.trim().to_string(),
+                wifi,
+                mac: None,
+            });
+        } else if let Some(mac) = line.strip_prefix("Ethernet Address: ")
+            && let Some(port) = out.last_mut()
         {
-            out.push(device.trim().to_string());
+            port.mac = Mac::parse(mac.trim());
         }
     }
     out
@@ -625,9 +647,26 @@ mod tests {
     }
 
     #[test]
-    fn wifi_is_told_from_a_cable() {
-        let ports = "\nHardware Port: Ethernet\nDevice: en0\nEthernet Address: 00:00:00:00:00:01\n\nHardware Port: Wi-Fi\nDevice: en1\nEthernet Address: 00:00:00:00:00:02\n";
-        assert_eq!(wifi_devices(ports), ["en1"]);
+    fn a_macs_ports_say_wifi_and_their_own_address() {
+        let ports = "\nHardware Port: Ethernet\nDevice: en0\nEthernet Address: a4:83:e7:00:11:22\n\nHardware Port: Wi-Fi\nDevice: en1\nEthernet Address: a4:83:e7:00:11:23\n\nHardware Port: Tunnel\nDevice: en5\nEthernet Address: N/A\n\nVLAN Configurations\n===================\n";
+        let port = |device: &str, wifi, mac: Option<&str>| Port {
+            device: device.into(),
+            wifi,
+            mac: mac.and_then(Mac::parse),
+        };
+        assert_eq!(
+            hardware_ports(ports),
+            [
+                port("en0", false, Some("a4:83:e7:00:11:22")),
+                port("en1", true, Some("a4:83:e7:00:11:23")),
+                port("en5", false, None),
+            ]
+        );
+        assert_eq!(
+            Mac::parse("02:00:00:00:00:00"),
+            None,
+            "what macOS says in place of an address it hides"
+        );
     }
 
     #[test]

@@ -229,7 +229,10 @@ somebody can send the packet. A message to a computer that doesn't answer stays 
 which offers to wake it, and goes once it's awake. A computer that doesn't answer in time may be
 off, not set to wake, or have Trek closed, and that's what is said, with what to turn on there.
 
-**What each system needs.** Trek reads the setting and never changes it.
+**What each system needs.** Trek reads the setting and never changes it. From macOS 27
+an app isn't told the hardware address in use, so Trek takes the one built into the adapter from
+`networksetup`. On a cable they're the same. On Wi-Fi with Private Wi-Fi Address on they aren't, and
+the packet then wakes nothing.
 
 | | Read from | Says |
 |---|---|---|
