@@ -26,6 +26,7 @@ mod thread_parity;
 mod thread_truth;
 mod uploads;
 mod viewed;
+mod wake;
 pub use agent_threads::*;
 pub use bot_chats::*;
 pub use cards::*;
@@ -45,6 +46,7 @@ pub use thread_parity::*;
 pub use thread_truth::*;
 pub use uploads::*;
 pub use viewed::*;
+pub use wake::*;
 
 /// The protocol version this crate speaks (`hello`/`pair` carry the phone's, `welcome`/`paired`
 /// the Mac's).
@@ -126,6 +128,13 @@ pub enum ClientMessage {
         /// As in `Pair`.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         can: Vec<String>,
+    },
+    /// In place of `hello`, from a computer that isn't paired: what this one's adapters are, for
+    /// one that device `device_id`, which is paired, vouches for with its `ticket`
+    /// (`crate::wake::ticket`). Answered with `wake_card`, and the connection closes.
+    WakeCard {
+        device_id: String,
+        ticket: String,
     },
     /// Start receiving a thread's transcript.
     Subscribe {
@@ -345,6 +354,12 @@ pub enum ClientMessage {
     AgentThread(AgentThreadRequest),
     /// A message from an agent on the computer that asks (answered with `agent_sent`).
     AgentSend(AgentSendRequest),
+    /// How this computer can be woken over the network (feature `wake`).
+    WakeInfo,
+    /// The computers the sender is paired with, for this one to wake when asked (feature `wake`).
+    WakePeers(WakePeersRequest),
+    /// Wake one of them (feature `wake`).
+    Wake(WakeRequest),
     /// Start an agent's own sign-in on this computer, where its page or terminal opens and where
     /// what it gives stays (answered with `ack`; feature `agent_sign_in`).
     AgentSignIn {
@@ -458,6 +473,10 @@ impl ClientMessage {
             Self::PhoneSignIn(_) => "phone_sign_in",
             Self::AgentThread(_) => "agent_thread",
             Self::AgentSend(_) => "agent_send",
+            Self::WakeCard { .. } => "wake_card",
+            Self::WakeInfo => "wake_info",
+            Self::WakePeers(_) => "wake_peers",
+            Self::Wake(_) => "wake",
             Self::AgentSignIn { .. } => "agent_sign_in",
         }
     }
@@ -498,6 +517,9 @@ impl ClientMessage {
                 | Self::BotPage { .. }
                 | Self::Connections
                 | Self::ConnectionCatalog
+                | Self::WakeInfo
+                // Meeting computers that don't answer takes seconds.
+                | Self::WakePeers(_)
         )
     }
 }
@@ -884,6 +906,9 @@ pub mod feature {
     /// `tool_output`, and a tool item's `output_len`: a call's output beyond the end its item
     /// carries (`thread_truth.rs`).
     pub const TOOL_OUTPUT: &str = "tool_output";
+    /// `wake_info`, `wake_peers`, `wake`, `wake_card` and the push `going_to_sleep`: waking a
+    /// computer that's asleep over its local network (`wake.rs`).
+    pub const WAKE: &str = "wake";
 
     /// Every feature above, for a Mac that serves them all.
     pub const ALL: &[&str] = &[
@@ -933,6 +958,7 @@ pub mod feature {
         BOT_CHATS,
         TURN_DIFF,
         TOOL_OUTPUT,
+        WAKE,
     ];
 }
 
@@ -1368,6 +1394,17 @@ pub enum ServerMessage {
     PhoneSignIn(PhoneSignIn),
     /// The reply to `agent_send`.
     AgentSent(AgentSent),
+    /// The reply to `wake_info`.
+    WakeInfo(WakeInfo),
+    /// The reply to `wake_card`: this computer's host id and adapters.
+    WakeCard {
+        host_id: String,
+        adapters: Vec<WakeAdapter>,
+    },
+    /// The reply to `wake_peers`: the ids of the computers this one could wake now.
+    WakePeers { can: Vec<String> },
+    /// The system is about to sleep: the connection goes quiet because of that, not a network.
+    GoingToSleep,
 }
 
 /// The reply to `search`: title matches first (best first), then message matches.

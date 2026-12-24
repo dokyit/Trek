@@ -20,6 +20,8 @@ struct Host {
     calls: Mutex<Vec<String>>,
     /// Files sent with `upload_part`, put together, by upload id.
     uploads: Mutex<std::collections::HashMap<String, Kept>>,
+    /// Who may be woken from here, by the device that introduced them.
+    peers: Mutex<Vec<(String, String)>>,
 }
 
 impl Host {
@@ -98,6 +100,42 @@ impl RemoteHost for Host {
             trek_version: "0.4.7".into(),
             home: "/Users/me".into(),
         })
+    }
+    async fn wake_info(&self) -> HostResult<WakeInfo> {
+        Ok(WakeInfo {
+            adapters: vec![WakeAdapter {
+                mac: "a4:83:e7:00:11:22".into(),
+                ip: [127, 0, 0, 1].into(),
+                prefix: 8,
+                wired: true,
+            }],
+            can: WakeCan::PluggedIn,
+            turn_on: None,
+        })
+    }
+    /// Meets each, as Trek's own host does.
+    async fn wake_peers(&self, req: WakePeersRequest) -> HostResult<Vec<String>> {
+        let here = [wake::Here {
+            ip: [127, 0, 0, 1].into(),
+            prefix: 8,
+        }];
+        let mut can = Vec::new();
+        for peer in &req.peers {
+            if wake::meet(peer, &req.from, &here).await.is_some() {
+                can.push(peer.id.clone());
+            }
+        }
+        *self.peers.lock().unwrap() = (can.iter())
+            .map(|id| (req.from.clone(), id.clone()))
+            .collect();
+        Ok(can)
+    }
+    async fn wake(&self, req: WakeRequest) -> HostResult<()> {
+        self.record(format!("wake {} for {}", req.host_id, req.from));
+        match (self.peers.lock().unwrap()).contains(&(req.from, req.host_id)) {
+            true => Ok(()),
+            false => Err(HostError::not_found("Not introduced")),
+        }
     }
     async fn clone_project(
         &self,
@@ -1207,4 +1245,84 @@ async fn a_suggested_route_is_dialled_and_kept_once_it_answers_as_the_machine() 
         "the address it had is kept too: {:?}",
         kept.routes
     );
+}
+
+/// What `a` (paired with `b`) tells another computer about `b`.
+fn introduces(b: &Machine, a: &Paired) -> WakePeer {
+    WakePeer {
+        id: "studio-id".into(),
+        name: "Studio".into(),
+        fingerprint: b.identity.fingerprint.clone(),
+        routes: b.routes(),
+        ticket: a.wake_ticket(),
+    }
+}
+
+#[tokio::test]
+async fn a_computer_learns_from_another_how_to_wake_it_only_when_one_it_paired_vouches() {
+    let (b, c) = (machine().await, machine().await);
+    let (to_b, _events_b, with_b) = paired_client(&b, "machine-a").await;
+    let (to_c, _events_c, _) = paired_client(&c, "machine-a").await;
+    let info = to_b.wake_info().await.unwrap();
+    assert_eq!(info.adapters[0].mac, "a4:83:e7:00:11:22");
+    assert_eq!(info.can, WakeCan::PluggedIn);
+
+    // B isn't paired with C, and says how to wake it as A vouches for C.
+    let studio = introduces(&b, &with_b);
+    assert_eq!(
+        to_c.wake_peers(vec![studio.clone()]).await.unwrap(),
+        ["studio-id"]
+    );
+    to_c.wake("studio-id").await.unwrap();
+    assert_eq!(
+        c.host.calls().last().unwrap(),
+        "wake studio-id for machine-a",
+        "who asks is the server's word"
+    );
+
+    // Another device of C's didn't introduce it.
+    let (other, _events, _) = paired_client(&c, "machine-d").await;
+    assert!(other.wake("studio-id").await.is_err());
+
+    // A wrong ticket, another certificate, another computer's id, or a route off its networks.
+    let wrong = [
+        WakePeer {
+            ticket: wake::ticket("made up"),
+            ..studio.clone()
+        },
+        WakePeer {
+            fingerprint: c.identity.fingerprint.clone(),
+            ..studio.clone()
+        },
+        WakePeer {
+            id: "laptop-id".into(),
+            ..studio.clone()
+        },
+        WakePeer {
+            routes: vec!["192.0.2.1:7420".into()],
+            ..studio.clone()
+        },
+    ];
+    for peer in wrong {
+        let can = to_c.wake_peers(vec![peer.clone()]).await.unwrap();
+        assert_eq!(can, Vec::<String>::new(), "{peer:?}");
+    }
+
+    // Unpaired from B, A vouches for nobody there.
+    assert!(b.handle.revoke("machine-a"));
+    assert_eq!(
+        to_c.wake_peers(vec![studio]).await.unwrap(),
+        Vec::<String>::new()
+    );
+}
+
+#[tokio::test]
+async fn a_computer_says_it_is_going_to_sleep() {
+    let m = machine().await;
+    let (_client, mut events, _) = paired_client(&m, "machine-a").await;
+    m.handle.push(HostEvent::GoingToSleep);
+    next(&mut events, |e| {
+        matches!(e, Event::Message(ServerMessage::GoingToSleep)).then_some(())
+    })
+    .await;
 }

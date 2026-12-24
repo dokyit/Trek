@@ -58,6 +58,7 @@ use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use crate::protocol::{
     ClientEnvelope, ClientMessage, CloneProjectRequest, ErrorCode, FileUpload, HostInfo,
     MachineInfo, PROTOCOL_VERSION, PutFile, PutFilesRequest, ServerEnvelope, ServerMessage,
+    WakeInfo, WakePeer, WakePeersRequest, WakeRequest,
 };
 
 /// The largest message taken from the machine (above anything it sends; one over it ends the
@@ -171,6 +172,11 @@ impl Paired {
             device_id: self.device_id.clone(),
             token: self.token.clone(),
         }
+    }
+
+    /// What shows the machine that this computer vouches for another (`crate::wake::ticket`).
+    pub fn wake_ticket(&self) -> String {
+        crate::wake::ticket(&crate::pairing::hash_token(&self.token))
     }
 
     /// Whether the machine serves `feature`.
@@ -466,6 +472,38 @@ impl Client {
         }
     }
 
+    /// How the machine can be woken over the network (feature `wake`).
+    pub async fn wake_info(&self) -> Result<WakeInfo, ClientError> {
+        match self.request(ClientMessage::WakeInfo).await? {
+            ServerMessage::WakeInfo(info) => Ok(info),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Introduce computers this one is paired with, for the machine to wake when asked (feature
+    /// `wake`): the ids of those it could wake now.
+    pub async fn wake_peers(&self, peers: Vec<WakePeer>) -> Result<Vec<String>, ClientError> {
+        let from = String::new();
+        let req = ClientMessage::WakePeers(WakePeersRequest { peers, from });
+        match self.request(req).await? {
+            ServerMessage::WakePeers { can } => Ok(can),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Have the machine wake the computer `host_id`, which [`Client::wake_peers`]
+    /// introduced. Done once the packet has gone out.
+    pub async fn wake(&self, host_id: &str) -> Result<(), ClientError> {
+        let req = WakeRequest {
+            host_id: host_id.to_string(),
+            from: String::new(),
+        };
+        match self.request(ClientMessage::Wake(req)).await? {
+            ServerMessage::Ack { .. } => Ok(()),
+            other => Err(unexpected(&other)),
+        }
+    }
+
     /// `git clone` on the machine; the new project's id. Git's output comes meanwhile as
     /// `clone_progress` events.
     pub async fn clone_project(&self, req: CloneProjectRequest) -> Result<String, ClientError> {
@@ -723,7 +761,7 @@ fn connector(
     Ok(TlsConnector::from(Arc::new(config)))
 }
 
-type Ws = WebSocketStream<tokio_rustls::client::TlsStream<TcpStream>>;
+pub(crate) type Ws = WebSocketStream<tokio_rustls::client::TlsStream<TcpStream>>;
 
 /// Why a route didn't answer.
 enum Failure {
@@ -774,6 +812,12 @@ async fn open(route: &str, fingerprint: &str) -> Result<Ws, Failure> {
     .await
     .map_err(|e| Failure::Other(format!("WebSocket: {e}")))?;
     Ok(ws)
+}
+
+/// [`open`], for a computer met once (`crate::wake::meet`): `None` when it doesn't answer with that
+/// certificate.
+pub(crate) async fn open_pinned(route: &str, fingerprint: &str) -> Option<Ws> {
+    open(route, fingerprint).await.ok()
 }
 
 /// How one route did.

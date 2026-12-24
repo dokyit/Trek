@@ -36,6 +36,7 @@ use crate::protocol::{ContextCard, Media, MediaRequest, TurnPreview, TurnPreview
 use crate::protocol::{SideChat, SideChatRequest, UploadPart, UploadProgress};
 use crate::protocol::{SubAgentActionRequest, SubAgentRequest, SubAgentView};
 use crate::protocol::{ToolOutput, ToolOutputRequest, TurnDiffRequest};
+use crate::protocol::{WakeInfo, WakePeersRequest, WakeRequest};
 use crate::staff::{StaffActionRequest, StaffInfo};
 
 pub type HostResult<T> = Result<T, HostError>;
@@ -649,6 +650,27 @@ pub trait RemoteHost: Send + Sync + 'static {
         unsupported("sign in to an agent")
     }
 
+    /// How this computer can be woken over the network (feature `wake`).
+    fn wake_info(&self) -> impl Future<Output = HostResult<WakeInfo>> + Send {
+        unsupported("say how to wake it")
+    }
+
+    /// Meet the computers a paired device introduces, and keep how to wake each: the ids of those
+    /// this one could wake now (feature `wake`).
+    fn wake_peers(
+        &self,
+        req: WakePeersRequest,
+    ) -> impl Future<Output = HostResult<Vec<String>>> + Send {
+        let _ = req;
+        unsupported("wake other computers")
+    }
+
+    /// Send the packet that wakes a computer the device introduced (see [`WakeRequest`]).
+    fn wake(&self, req: WakeRequest) -> impl Future<Output = HostResult<()>> + Send {
+        let _ = req;
+        unsupported("wake other computers")
+    }
+
     /// No phone has `thread_id` open any more (its last subscriber unsubscribed or went away):
     /// the host can stop following its transcript. A `transcript` call for it after this starts
     /// following it again. Called as it happens, in order with the calls that follow.
@@ -682,6 +704,8 @@ pub enum HostEvent {
     TranscriptReset(String),
     /// How an iPhone update is going, as `phone_update` (to every authenticated phone).
     PhoneUpdate(PhoneUpdate),
+    /// The system is about to sleep, as `going_to_sleep` (to every authenticated phone).
+    GoingToSleep,
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1012,6 +1036,20 @@ pub enum HostRequest {
     },
     AgentSignIn {
         agent: String,
+        reply: Reply<()>,
+    },
+    /// See [`RemoteHost::wake_info`].
+    WakeInfo {
+        reply: Reply<WakeInfo>,
+    },
+    /// See [`RemoteHost::wake_peers`].
+    WakePeers {
+        req: WakePeersRequest,
+        reply: Reply<Vec<String>>,
+    },
+    /// See [`RemoteHost::wake`].
+    Wake {
+        req: WakeRequest,
         reply: Reply<()>,
     },
     /// No phone's: see [`crate::staff`].
@@ -1476,6 +1514,19 @@ impl RemoteHost for ChannelHost {
     async fn agent_send(&self, req: AgentSendRequest) -> HostResult<AgentSent> {
         self.call(|reply| HostRequest::AgentSend { req, reply })
             .await
+    }
+
+    async fn wake_info(&self) -> HostResult<WakeInfo> {
+        self.call(|reply| HostRequest::WakeInfo { reply }).await
+    }
+
+    async fn wake_peers(&self, req: WakePeersRequest) -> HostResult<Vec<String>> {
+        self.call(|reply| HostRequest::WakePeers { req, reply })
+            .await
+    }
+
+    async fn wake(&self, req: WakeRequest) -> HostResult<()> {
+        self.call(|reply| HostRequest::Wake { req, reply }).await
     }
 
     async fn agent_sign_in(&self, agent: String) -> HostResult<()> {

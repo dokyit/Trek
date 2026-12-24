@@ -592,6 +592,22 @@ fn what_leaves_the_computer_or_deletes_needs_a_tap() {
 }
 
 #[test]
+fn waking_computers_is_not_muses() {
+    let peers = WakePeersRequest::default();
+    let wake = WakeRequest {
+        host_id: "studio".into(),
+        from: String::new(),
+    };
+    for req in [
+        ask!(WakeInfo {}),
+        ask!(WakePeers { req: peers }),
+        ask!(Wake { req: wake }),
+    ] {
+        assert_eq!(class(req, HELD), Class::Never);
+    }
+}
+
+#[test]
 fn a_folder_is_one_threads_or_one_projects() {
     let both = GitTarget {
         thread_id: Some(t()),
