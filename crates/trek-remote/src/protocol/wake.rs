@@ -94,9 +94,9 @@ pub struct WakePeersRequest {
 }
 
 /// `wake`: send the packet that wakes the computer `host_id`. `ack` once it has gone out
-/// (whether it woke, only the computer can say). `not_found` when the sender hasn't introduced it
+/// (whether it woke, only the computer can say), or went out a moment ago for another asker. `not_found` when the sender hasn't introduced it
 /// or this computer hasn't met it, `conflict` when it isn't on its network now, `rate_limited`
-/// when it was just asked.
+/// when the sender asks too often. The message is a clause: "Couldn't wake Studio: …".
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WakeRequest {
     /// Not `id`: that's the request's own, in the envelope.

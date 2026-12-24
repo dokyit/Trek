@@ -169,6 +169,8 @@ used to be offered and change nothing).
 - `put_files {project_id, files: [{path, bytes_b64, mode}]}` → `ack`: writes under the project
   folder only (no `..`, no absolute paths, no symlink targets), total under the 8 MiB frame limit;
   A sends several messages for more.
+- `wake_info`, `wake_peers`, `wake`, `wake_card` and the push `going_to_sleep` (feature `wake`): see
+  "Waking a computer".
 - Bonjour TXT gains `name`. `welcome.features` gains `machines` so an old B is recognised.
 
 ## Rust client (`crates/trek-remote/src/client.rs`)
@@ -199,6 +201,50 @@ them running (no spinner, phrase or clock), under "Offline since 3:19 PM", and t
 Settings › Machines say why when Trek can tell: every route known for B is on a local network
 ("install Tailscale on it and on this Mac, signed in to the same account"), Tailscale is off here, or B
 is offline in the tailnet.
+
+## Waking a computer
+
+A paired computer that's asleep can be woken over its local network (Wake-on-LAN), feature `wake`.
+A is this computer (or a phone), B the sleeping one, and C another paired computer that's awake on
+B's network.
+
+**While B is awake** it says what its network adapters are (`wake_info`: hardware address, address
+and network of each, whether it's set to be woken, and one line on what to turn on). A keeps that in
+`machines.json`. A also introduces its computers to each other (`wake_peers`), and C then asks B
+itself, once, on the local network: a connection pinned to B's certificate whose first message is
+`wake_card`, with a ticket that only a device B has paired can make (`trek_remote::wake::ticket`).
+B answers with its adapters and closes. C keeps them in `mobile/wake.json` for the device that
+introduced B, until that device is unpaired, and never takes an address to send to from anyone. It
+dials only addresses on networks it's on itself.
+
+**To wake B**, A sends the packet itself when it's on B's network, and asks every connected
+computer that said it can (`wake`). The packet goes to the network's broadcast address,
+255.255.255.255 and B's last address, UDP port 9, three times, and again after 10 and 20 seconds.
+A dials B every 8 seconds for 90 seconds. A phone never sends the packet, it asks.
+
+**What's said.** Asleep, off and unreachable look the same from outside, so B is "Offline since
+3:19 PM" unless its last word was that its system was going to sleep (`going_to_sleep`): then it
+"Went to sleep at 3:19 PM". Wake shows in Settings › Phone & Machines and in the sidebar only while
+somebody can send the packet. A message to a computer that doesn't answer stays in the composer,
+which offers to wake it, and goes once it's awake. A computer that doesn't answer in time may be
+off, not set to wake, or have Trek closed, and that's what is said, with what to turn on there.
+
+**What each system needs.** Trek reads the setting and never changes it.
+
+| | Read from | Says |
+|---|---|---|
+| macOS | `pmset -g custom` (`womp`) | Wake for network access, in System Settings › Energy, or › Battery › Options on a laptop |
+| Windows | `powercfg /devicequery wake_armed` | The network adapter allowed to wake the PC in Device Manager, and Wake on LAN in the firmware (which can't be read) |
+| Linux | `/sys/class/net/<adapter>/device/power/wakeup` | Wake-on-LAN turned on with `ethtool` (which takes an administrator to read, so it's never sure) |
+
+On Wi-Fi a computer often can't be woken, and a laptop often only while it's plugged in. A computer
+that's shut down usually can't be. Only IPv4 networks are used. Two networks with the same private
+addresses can't be told apart, so Wake may show on the wrong one and do nothing.
+
+**Staying awake.** A computer the network woke may go back to sleep within a minute. Once a
+paired device connects after the wake, Trek holds that off for the first two minutes, and through a
+turn that runs then (`remote/wake.rs`). A connection from before the sleep doesn't count, so a Mac
+that wakes by itself for upkeep goes back to sleep as it would.
 
 ## The same components (0.4.84)
 

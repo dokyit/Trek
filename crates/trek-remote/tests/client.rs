@@ -121,7 +121,7 @@ impl RemoteHost for Host {
         }];
         let mut can = Vec::new();
         for peer in &req.peers {
-            if wake::meet(peer, &req.from, &here).await.is_some() {
+            if let wake::Met::Adapters(_) = wake::meet(peer, &req.from, &here).await {
                 can.push(peer.id.clone());
             }
         }

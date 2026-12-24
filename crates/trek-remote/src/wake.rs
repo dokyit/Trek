@@ -204,38 +204,37 @@ fn near(routes: &[String], here: &[Here]) -> Vec<String> {
         .collect()
 }
 
-/// Meet `peer`, which device `device_id` introduced: ask it, over a connection pinned to its
-/// certificate on a network this computer is on, what its adapters are. `None` when it isn't
-/// there, isn't who it's said to be, or doesn't know the device.
-pub async fn meet(peer: &WakePeer, device_id: &str, here: &[Here]) -> Option<Vec<WakeAdapter>> {
-    let fingerprint = peer.fingerprint.to_ascii_lowercase();
-    for route in near(&peer.routes, here) {
-        let asked = tokio::time::timeout(
-            MEET_WAIT,
-            ask(&route, &fingerprint, &peer.id, device_id, &peer.ticket),
-        )
-        .await;
-        match asked {
-            Ok(Some(adapters)) => return Some(adapters),
-            _ => tracing::info!(peer = peer.id, route, "wake: it didn't say how to wake it"),
-        }
-    }
-    None
+/// How meeting a computer went.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Met {
+    /// What it said its adapters are.
+    Adapters(Vec<WakeAdapter>),
+    /// It answered, and won't say: it doesn't know the device (any more), or how to be woken.
+    Refused,
+    /// Nobody answered with its certificate: asleep, off, or elsewhere.
+    Away,
 }
 
-async fn ask(
-    route: &str,
-    fingerprint: &str,
-    id: &str,
-    device_id: &str,
-    ticket: &str,
-) -> Option<Vec<WakeAdapter>> {
+/// Meet `peer`, which device `device_id` introduced: ask it, over a connection pinned to its
+/// certificate on a network this computer is on, what its adapters are.
+pub async fn meet(peer: &WakePeer, device_id: &str, here: &[Here]) -> Met {
+    let fingerprint = peer.fingerprint.to_ascii_lowercase();
+    for route in near(&peer.routes, here) {
+        let asked = tokio::time::timeout(MEET_WAIT, ask(&route, &fingerprint, peer, device_id));
+        if let Ok(Some(met)) = asked.await {
+            return met;
+        }
+    }
+    Met::Away
+}
+
+async fn ask(route: &str, fingerprint: &str, peer: &WakePeer, device_id: &str) -> Option<Met> {
     use futures_util::SinkExt as _;
     let mut ws = crate::client::open_pinned(route, fingerprint).await?;
     let ask = ClientEnvelope {
         msg: ClientMessage::WakeCard {
             device_id: device_id.to_string(),
-            ticket: ticket.to_string(),
+            ticket: peer.ticket.clone(),
         },
         id: Some("card".into()),
     };
@@ -247,17 +246,17 @@ async fn ask(
             continue;
         };
         let reply: ServerEnvelope = serde_json::from_str(&text).ok()?;
-        return match reply.msg {
+        return Some(match reply.msg {
             ServerMessage::WakeCard {
-                host_id: said,
+                host_id,
                 mut adapters,
-            } if said == id => {
+            } if host_id == peer.id => {
                 adapters.truncate(MAX_WAKE_ADAPTERS);
                 adapters.retain(|a| Mac::parse(&a.mac).is_some());
-                Some(adapters)
+                Met::Adapters(adapters)
             }
-            _ => None,
-        };
+            _ => Met::Refused,
+        });
     }
     None
 }

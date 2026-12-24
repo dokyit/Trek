@@ -638,6 +638,16 @@ fn machines_json_keeps_what_reconnecting_needs_and_survives_a_bad_entry() {
                 },
             )]
             .into(),
+            wake: Some(tr::WakeInfo {
+                adapters: vec![tr::WakeAdapter {
+                    mac: "a4:83:e7:00:11:22".into(),
+                    ip: [192, 168, 1, 20].into(),
+                    prefix: 24,
+                    wired: true,
+                }],
+                can: tr::WakeCan::PluggedIn,
+                turn_on: Some("Keep it plugged in.".into()),
+            }),
         };
         machines::save("this-mac", &[entry("a"), entry("b")]).unwrap();
         let (device, read) = machines::load();
@@ -681,6 +691,7 @@ fn trek_opens_with_its_machines_listed_whatever_their_addresses_hold() {
             projects: Default::default(),
             sent: vec![],
             started: Default::default(),
+            wake: None,
         };
         // Names of machines in other scripts, with the letter at each place near the start. The
         // port is one nobody answers on.
@@ -5317,6 +5328,264 @@ fn a_turns_changed_files_on_machine_b_open_their_diff_here() {
             let git = cx.read(|cx| panel.read(cx).git_panel()).unwrap();
             let shown = git.read_with(cx, |g, _| g.describe_diff());
             shown.iter().any(|l| l.starts_with('+'))
+        })
+        .await;
+    });
+}
+
+/// A way to machine B that can be cut, as its sleep cuts it: what's connected is dropped, and
+/// nobody answers until it's mended.
+struct Way {
+    route: String,
+    up: tokio::sync::watch::Sender<bool>,
+}
+
+fn way_to(target: String) -> Way {
+    let (up, mut seen) = tokio::sync::watch::channel(true);
+    let listener = trek_core::runtime()
+        .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
+        .unwrap();
+    let route = listener.local_addr().unwrap().to_string();
+    trek_core::runtime().spawn(async move {
+        while let Ok((mut from, _)) = listener.accept().await {
+            if !*seen.borrow_and_update() {
+                continue;
+            }
+            let (target, mut seen) = (target.clone(), seen.clone());
+            tokio::spawn(async move {
+                let Ok(mut to) = tokio::net::TcpStream::connect(target).await else {
+                    return;
+                };
+                tokio::select! {
+                    _ = tokio::io::copy_bidirectional(&mut from, &mut to) => {}
+                    _ = seen.wait_for(|up| !up) => {}
+                }
+            });
+        }
+    });
+    Way { route, up }
+}
+
+/// A and B are both this Trek, on the loopback, which in tests is the one network a computer is
+/// on (`wake::here`).
+#[test]
+fn a_computer_that_went_to_sleep_is_woken_and_the_message_waiting_for_it_goes() {
+    run(async |cx| {
+        let trek = open(cx);
+        let mut link = serve_as_machine_b(&trek, cx);
+        let way = way_to(link.routes[0].clone());
+        link.routes = vec![way.route.clone()];
+        pair(&trek, cx, link).await;
+        trek.wait(cx, "how to wake B", |ws| {
+            ws.machines
+                .get("machine-b")
+                .is_some_and(|m| m.entry.wake.is_some())
+        })
+        .await;
+        let kept = std::fs::read_to_string(machines::machines_file()).unwrap();
+        assert!(kept.contains("a4:83:e7:00:11:22"), "kept for when it's off");
+        machines_page(&trek, cx);
+        assert!(
+            !trek.visible(cx, "machine-wake-machine-b"),
+            "it's awake: nothing to wake"
+        );
+
+        // B says it's going to sleep, and is gone.
+        trek.update(cx, |ws, _| ws.system_sleeps());
+        trek.wait(cx, "B's word that it sleeps", |ws| {
+            let m = ws.machines.get("machine-b").unwrap();
+            m.wake.slept_at.is_some()
+        })
+        .await;
+        way.up.send(false).unwrap();
+        trek.wait(cx, "B gone", |ws| {
+            !ws.machines.get("machine-b").unwrap().reachable()
+        })
+        .await;
+        let note = |trek: &Trek, cx: &mut TestAppContext| {
+            trek.read(cx, |ws, _| {
+                let m = ws.machines.get("machine-b").unwrap();
+                machines::offline_note(m, &ws.machines.here, "this Mac").unwrap()
+            })
+        };
+        let said = note(&trek, cx);
+        assert!(said.starts_with("Went to sleep at "), "{said}");
+
+        // On no network of B's, this computer can't wake it.
+        trek.render(cx);
+        assert!(!trek.visible(cx, "machine-wake-machine-b"));
+        trek.update(cx, |ws, cx| {
+            ws.machines.nets = trek_app::wake::here();
+            cx.notify();
+        });
+        trek.render(cx);
+        assert!(trek.visible(cx, "machine-wake-machine-b"));
+
+        // A message to it asks first, and stays in the composer.
+        let project = trek.project.clone();
+        trek.update(cx, |ws, cx| {
+            ws.set_draft_machine(Some(&project), Some("machine-b".into()), cx);
+            ws.navigate(
+                Route::Draft {
+                    project: Some(project.clone()),
+                },
+                cx,
+            );
+        });
+        trek.render(cx);
+        trek.type_text(cx, "mock:say hello");
+        trek.press(cx, "enter");
+        trek.render(cx);
+        assert!(trek.visible(cx, "machine-wake"));
+        assert_eq!(trek.composer_text(cx), "mock:say hello");
+
+        // Changed, it's let go of; sent again, it asks again.
+        trek.type_text(cx, " there");
+        trek.render(cx);
+        assert!(!trek.visible(cx, "machine-wake"));
+        // So is one whose thread is to start here after all.
+        trek.press(cx, "enter");
+        trek.render(cx);
+        assert!(trek.visible(cx, "machine-wake"));
+        trek.update(cx, |ws, cx| ws.set_draft_machine(Some(&project), None, cx));
+        trek.render(cx);
+        assert!(!trek.visible(cx, "machine-wake"));
+        trek.update(cx, |ws, cx| {
+            ws.set_draft_machine(Some(&project), Some("machine-b".into()), cx)
+        });
+        trek.press(cx, "enter");
+        trek.render(cx);
+        trek.click(cx, "machine-wake-go");
+        assert_eq!(note(&trek, cx), "Waking Machine B…");
+        assert_eq!(trek.composer_text(cx), "mock:say hello there");
+
+        // It wakes: the message goes by itself, once.
+        way.up.send(true).unwrap();
+        trek.wait(
+            cx,
+            "the thread on B",
+            |ws| matches!(&ws.route, Route::Thread(id) if is_remote(id)),
+        )
+        .await;
+        trek.render(cx);
+        assert_eq!(trek.composer_text(cx), "");
+        assert!(!trek.visible(cx, "machine-wake"));
+        let there = trek.read(cx, |ws, _| {
+            ws.machines.get("machine-b").unwrap().threads.len()
+        });
+        assert_eq!(there, 1);
+    });
+}
+
+#[test]
+fn a_computer_that_cant_be_woken_says_what_to_turn_on_there() {
+    run(async |cx| {
+        let trek = open(cx);
+        let link = serve_as_machine_b(&trek, cx);
+        pair(&trek, cx, link).await;
+        trek.wait(cx, "how to wake B", |ws| {
+            ws.machines.get("machine-b").unwrap().never_wakes()
+        })
+        .await;
+        let advice = trek.read(cx, |ws, _| {
+            ws.machines.get("machine-b").unwrap().wake_advice()
+        });
+        assert_eq!(
+            advice.as_deref(),
+            Some("On Machine B, turn on Wake for network access in System Settings › Energy.")
+        );
+    });
+}
+
+/// This computer isn't on B's network, C is: B is introduced to C while both answer, and C sends
+/// the packet when asked. Woken from Settings, the message that waits goes too.
+#[test]
+fn another_computer_on_its_network_wakes_it() {
+    run(async |cx| {
+        let trek = open(cx);
+        let mut link = serve_as_machine_b(&trek, cx);
+        let way = way_to(link.routes[0].clone());
+        link.routes = vec![way.route.clone()];
+        pair(&trek, cx, link).await;
+
+        let met: Arc<Mutex<Option<Vec<tr::WakePeer>>>> = Default::default();
+        let asked: Arc<Mutex<Vec<String>>> = Default::default();
+        let (heard, up) = (met.clone(), way.up.clone());
+        let woken = asked.clone();
+        let (c, _server) = scripted_with(
+            "Machine C",
+            &[tr::feature::MACHINES, tr::feature::WAKE],
+            move |req, _| match req {
+                tr::HostRequest::WakePeers { req, reply } => {
+                    let can = req.peers.iter().map(|p| p.id.clone()).collect();
+                    *heard.lock().unwrap() = Some(req.peers);
+                    let _ = reply.send(Ok(can));
+                }
+                tr::HostRequest::Wake { req, reply } => {
+                    woken.lock().unwrap().push(req.host_id);
+                    let _ = reply.send(Ok(()));
+                    let _ = up.send(true);
+                }
+                _ => {}
+            },
+        );
+        trek.update(cx, |ws, cx| ws.pair_machine(c, cx));
+        let hears = met.clone();
+        trek.wait(cx, "B introduced to C", move |_| {
+            hears.lock().unwrap().as_ref().is_some_and(|p| p.len() == 1)
+        })
+        .await;
+        let token = trek.read(cx, |ws, _| {
+            (ws.machines.get("machine-b").unwrap().entry.paired.token).clone()
+        });
+        let peer = met.lock().unwrap().as_ref().unwrap()[0].clone();
+        assert_eq!(peer.id, "machine-b");
+        assert!(
+            !serde_json::to_string(&peer).unwrap().contains(&token),
+            "C never sees what lets this computer in"
+        );
+
+        trek.update(cx, |ws, _| ws.system_sleeps());
+        trek.wait(cx, "B's word that it sleeps", |ws| {
+            ws.machines
+                .get("machine-b")
+                .unwrap()
+                .wake
+                .slept_at
+                .is_some()
+        })
+        .await;
+        way.up.send(false).unwrap();
+        trek.wait(cx, "Wake offered", |ws| ws.can_wake("machine-b"))
+            .await;
+        let project = trek.project.clone();
+        trek.update(cx, |ws, cx| {
+            ws.set_draft_machine(Some(&project), Some("machine-b".into()), cx);
+            ws.navigate(
+                Route::Draft {
+                    project: Some(project.clone()),
+                },
+                cx,
+            );
+        });
+        trek.render(cx);
+        trek.type_text(cx, "mock:say hello");
+        trek.press(cx, "enter");
+        trek.render(cx);
+        assert!(trek.visible(cx, "machine-wake"));
+        trek.update(cx, |ws, cx| ws.wake_machine("machine-b", cx));
+        trek.wait(
+            cx,
+            "the thread on B",
+            |ws| matches!(&ws.route, Route::Thread(id) if is_remote(id)),
+        )
+        .await;
+        assert_eq!(*asked.lock().unwrap(), ["machine-b"]);
+
+        // Forgotten here, C hears that it's nobody's to wake.
+        trek.update(cx, |ws, cx| ws.forget_machine("machine-b", cx));
+        trek.wait(cx, "C told", move |_| {
+            met.lock().unwrap().as_ref().is_some_and(Vec::is_empty)
         })
         .await;
     });

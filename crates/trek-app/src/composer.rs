@@ -44,6 +44,7 @@ mod muse_chip;
 mod predict;
 pub use machine_chip::reach_dot;
 mod machine_upload;
+mod machine_wake;
 pub mod pickers;
 mod queue;
 mod switch_bar;
@@ -152,6 +153,8 @@ pub struct Composer {
     drafts: std::rc::Rc<std::cell::RefCell<std::collections::HashMap<String, Draft>>>,
     /// The attachments of a message to another machine, on their way there ahead of it.
     machine_upload: Option<machine_upload::MachineUpload>,
+    /// A message waiting for its computer to wake (`machine_wake`).
+    machine_wake: Option<machine_wake::MachineWake>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -389,6 +392,7 @@ impl Composer {
                         this.look_at_prediction_again(window, cx);
                     } else if matches!(event, InputEvent::Change) {
                         pickers::update_trigger(this, cx);
+                        this.follow_machine_wake(window, cx);
                         this.sync_prediction(window, cx);
                         this.note_unsent(cx);
                         // The user has started typing: get the agent process up before they hit Return.
@@ -427,6 +431,7 @@ impl Composer {
                 }
                 // Another thread or draft on screen: what was typed stays with the one it was typed for.
                 this.follow_route(window, cx);
+                this.follow_machine_wake(window, cx);
                 // Mid-turn the prompt says where a message goes; on Study, what to learn or
                 // practise; in a study session, that thinking out loud is welcome.
                 let placeholder = {
@@ -541,6 +546,7 @@ impl Composer {
             prediction: Default::default(),
             drafts: Default::default(),
             machine_upload: None,
+            machine_wake: None,
             _subscriptions: subscriptions,
         };
         this.draft_key = this.target(cx);
@@ -625,6 +631,10 @@ impl Composer {
                 self.toast(format!("{why} Turn Plan off to send this."), cx);
                 return;
             }
+        }
+        // To a computer that may be asleep, it waits for it to be woken (`machine_wake`).
+        if self.machine_wake_first(follow, cx) {
+            return;
         }
         // A file's path is this computer's: to a thread on another machine, the attachments go
         // there first, and the message waits for them as it is (`machine_upload`).
@@ -5982,6 +5992,7 @@ impl Render for Composer {
             .when(study, |el| el.child(self.study_kind_row(cx)))
             .when_some(missing, |el, (wt, id)| el.child(self.missing_worktree(&wt, id, cx)))
             .children(self.edit_banner(cx))
+            .children(self.machine_wake_line(cx))
             .children(self.attachment_strip(cx))
             .when(!self.quotes.is_empty(), |el| el.child(self.quote_strip(cx)))
             .child(div().id("composer-text").test_support().when(self.voice.phase == voice::Phase::Sending, |el| el.capture_any_mouse_down(cx.listener(|this, _, window, cx| this.voice_step(voice::Event::Cancel, window, cx)))).px(px(if self.voice.active() { look::PAD } else { look::PAD - look::INPUT_INSET })).pt(px(if is_draft || session || !self.outbox.is_empty() || self.editing.is_some() { look::PAD - 7. } else { 2. })).text_size(rems(look::TEXT)).when(self.voice.active(), |el| el.pb(px(6.))).when(self.voice.phase == voice::Phase::Sending, |el| el.pb(px(2.))).map(|el| if self.voice.active() { el.child(self.voice_preview(window, cx)) } else { el.relative().when_some(crate::themes::look(cx).prompt.clone(), |el, mark| el.pl(px(look::PROMPT)).child(look::prompt_mark(mark, if is_draft || session || !self.outbox.is_empty() || self.editing.is_some() { look::PAD - 7. } else { 2. }, cx))).child(Textarea::new(&self.input).aria_label("Message").appearance(false).text_size(rems(look::TEXT)).token(|token, _, cx| {

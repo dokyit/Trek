@@ -69,6 +69,7 @@ mod thread_parity;
 mod thread_truth;
 pub mod uploads;
 mod usage;
+pub mod wake;
 
 /// How often changes go out to phones.
 const TICK: Duration = Duration::from_millis(250);
@@ -130,6 +131,8 @@ pub struct Remote {
     /// Which connections the server takes; the server reads it as each one comes, and
     /// `follow_addresses` keeps the tailnet address in it current.
     pub policy: Arc<std::sync::Mutex<link::LinkPolicy>>,
+    /// Waking other computers for the paired devices, and staying up once woken (`wake`).
+    pub wake: wake::WakeHost,
     _tasks: Vec<Task<()>>,
 }
 
@@ -155,6 +158,7 @@ impl Remote {
         let devices = handle.devices();
         let held = handle.held_devices();
         let connected = handle.connected_devices().into_iter().collect();
+        let wake = wake::WakeHost::load(&devices);
         Remote {
             handle,
             offer: None,
@@ -180,6 +184,7 @@ impl Remote {
                 reach: started_with.1,
                 tailscale: None,
             })),
+            wake,
             _tasks: tasks,
         }
     }
@@ -457,7 +462,7 @@ fn is_tailscale(name: &str) -> bool {
 
 /// Interfaces whose private addresses belong to a tunnel, VM, or local virtual switch rather
 /// than the LAN a second physical computer shares. Friendly names vary by platform and client.
-fn is_virtual_or_tunnel(name: &str) -> bool {
+pub(crate) fn is_virtual_or_tunnel(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     let compact: String = lower
         .chars()
@@ -1185,6 +1190,19 @@ impl Workspace {
         Ok(())
     }
 
+    /// `pair-self sleep`: this Trek's phone server says its computer is going to sleep, and stops.
+    #[cfg(feature = "shots")]
+    pub fn loopback_sleeps(&mut self, cx: &mut Context<Self>) {
+        self.system_sleeps();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(500))
+                .await;
+            let _ = this.update(cx, |ws, cx| ws.stop_remote(cx));
+        })
+        .detach();
+    }
+
     fn stop_remote(&mut self, cx: &mut Context<Self>) {
         if let Some(remote) = self.remote.take() {
             remote.handle.shutdown();
@@ -1240,6 +1258,7 @@ impl Workspace {
             remote.handle.revoke(device_id);
             remote.read_devices();
             remote.connected.remove(device_id);
+            remote.wake.keep_paired(&remote.devices);
             cx.notify();
             return;
         }
@@ -1485,6 +1504,10 @@ impl Workspace {
             tr::HostRequest::NoteFile { req, reply } => notes::file(req, reply, cx),
             // Another Trek driving this one (`docs/MULTI-MACHINE.md`).
             tr::HostRequest::MachineInfo { reply } => machines::machine_info(reply, cx),
+            // Waking this one, and others for the devices paired here (`wake.rs`).
+            tr::HostRequest::WakeInfo { reply } => self.remote_wake_info(reply, cx),
+            tr::HostRequest::WakePeers { req, reply } => self.remote_wake_peers(req, reply, cx),
+            tr::HostRequest::Wake { req, reply } => self.remote_wake(req, reply, cx),
             tr::HostRequest::CloneProject {
                 req,
                 progress,
@@ -3496,9 +3519,11 @@ impl Workspace {
                 });
             }
             tr::ServerNotice::Connected { device_id } => {
+                remote.wake.device(&device_id, true);
                 remote.connected.insert(device_id);
             }
             tr::ServerNotice::Disconnected { device_id } => {
+                remote.wake.device(&device_id, false);
                 remote.connected.remove(&device_id);
             }
             tr::ServerNotice::PushChanged { device_id, on } => {
@@ -4280,7 +4305,10 @@ fn push_changes(ws: WeakEntity<Workspace>, cx: &mut Context<Workspace>) -> Task<
     cx.spawn(async move |_, cx: &mut AsyncApp| {
         loop {
             cx.background_executor().timer(TICK).await;
-            let pushed = ws.update(cx, |ws, cx| ws.push_remote_changes(cx));
+            let pushed = ws.update(cx, |ws, cx| {
+                ws.wake_tick(cx);
+                ws.push_remote_changes(cx)
+            });
             if pushed.is_err() {
                 break;
             }

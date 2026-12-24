@@ -158,9 +158,36 @@ $T send "mock:start-machine-thread-wait mock:long 2s"   # read_thread with wait:
 $T control pair-self leave
 ```
 
+### Waking a computer that's asleep
+
+A paired computer that doesn't answer and could be woken shows **Wake** (Wake-on-LAN): beside Forget in Settings (`machine-wake-<host>`; "Waking…" while it's tried, for 90 seconds) and beside its offline note in the sidebar (`machine-side-wake-<host>`). A message to it stays in the composer under a line, `machine-wake`: "<B> isn't answering. Wake it and send?", with `machine-wake-go` and `machine-wake-cancel`; once B is awake the message goes by itself, unless the draft changed. The note says "Went to sleep at 3:19 PM" only when B's last word was that it was going to sleep, else "Offline since…". Not woken in time, it says so, with what to turn on there. While B is connected and says it's set not to be woken, its row in Settings says what to turn on. Wake shows only when this computer is on B's network, or another connected one is and has met B there; the packet is sent by whichever is.
+
+`pair-self sleep` has the machine `pair-self` made say it's going to sleep and stop answering, `pair-self wake` has it answer again (its phone server starts: nothing really slept), `pair-self wont-wake` has it say it's set not to be woken.
+
+```sh
+$T open no-project
+$T control pair-self
+$T control wait 3000
+$T control machine-draft
+$T control pair-self wont-wake
+$T open settings:phone                         # "Connected now · …. On <B>, turn on Wake for network access…"
+$T open no-project
+$T control pair-self sleep
+$T control wait 7000                           # Wake is offered 5 seconds after it stops answering
+$T control type "Show a short streamed answer"
+$T control key enter                           # nothing goes: machine-wake asks
+$T control click machine-wake-go               # "Waking <B>…"; the packet really goes out, for this computer's own adapter
+$T control pair-self wake
+$T control wait 10000                          # dialled every 8 seconds: B answers and the message goes
+$T control elements                            # machine-head-<host>, user-msg#0; no machine-wake
+$T control pair-self leave
+```
+
+The packet is 102 bytes to UDP port 9 (six 0xFF, then the hardware address 16 times); a listener on that port on any computer of the network sees it.
+
 ## Code
 
-`crates/trek-app/src/machines.rs` (registry, `machines.json`, the client per machine, mapping B's rows and items to `Thread`/`Item`/`PendingPermission`, the actions), `machines/clone.rs` (origin URL, ignored files, uploads), `machines/files.rs` (what goes with a message, why it can't, the message shaped for B, B's copies shown as the files here), `machines/sheets.rs` (Add a machine…, Add to another machine…), `machines/turns.rs` (rewind, undo, retry, edit, fork, snooze, delete: `turn_action`, `turn_preview`, `thread_action`), `machines/earlier.rs` (the start of a long thread, in pages), `machines/prefs.rs` (B's agents, models and Full access lock for the composer), `machines/sub_agents.rs` (steering B's sub-agents and background commands; the rows are `SubAgentRow::of_machine` in `thread_view.rs`, the list `Workspace::machine_sub_agents` in `workspace/sub_agents.rs`), `composer/machine_chip.rs`, `composer/machine_upload.rs` (the attachments on their way, progress, Cancel), the Machines group in `settings_view/mobile.rs`, the machine groups in `sidebar.rs`, the `machines::is_remote` guards in `workspace.rs`. Client: `crates/trek-remote/src/client.rs` (`Client::upload_file`); host side: `remote.rs`, `remote/machines.rs`, `remote/uploads.rs`. Design: `docs/MULTI-MACHINE.md`; wire: `docs/MOBILE.md` (`uploads`, `machine_files`). Tests: `crates/trek-app/tests/machines.rs` (`cargo test -p trek-app --test machines`), `machines/files.rs`'s own, `crates/trek-remote/tests/client.rs` (`a_file_goes_up_in_pieces_and_comes_out_whole`), `crates/trek-app/tests/remote.rs` (`another_machines_files_…`); B's sub-agents and background work: `tests/machines.rs` (`a_thread_on_another_machine_shows_its_agents_sub_agents_at_work_as_it_does_at_home`, `trek_s_own_sub_agent_on_another_machine_opens_here_with_its_own_and_stops_from_here`, `background_work_of_a_thread_on_another_machine_shows_reads_and_stops_from_here`) and `crates/trek-remote/tests/protocol.rs` (`a_sub_agent_link_carries_its_steps_and_where_it_went_and_older_links_still_read`).
+`crates/trek-app/src/machines.rs` (registry, `machines.json`, the client per machine, mapping B's rows and items to `Thread`/`Item`/`PendingPermission`, the actions), `machines/clone.rs` (origin URL, ignored files, uploads), `machines/files.rs` (what goes with a message, why it can't, the message shaped for B, B's copies shown as the files here), `machines/sheets.rs` (Add a machine…, Add to another machine…), `machines/turns.rs` (rewind, undo, retry, edit, fork, snooze, delete: `turn_action`, `turn_preview`, `thread_action`), `machines/earlier.rs` (the start of a long thread, in pages), `machines/wake.rs` (Wake, waiting for B, introducing the machines to each other; `remote/wake.rs` is B's and the helper's side, `wake.rs` the system's adapters and settings), `composer/machine_wake.rs` (the message that waits), `machines/prefs.rs` (B's agents, models and Full access lock for the composer), `machines/sub_agents.rs` (steering B's sub-agents and background commands; the rows are `SubAgentRow::of_machine` in `thread_view.rs`, the list `Workspace::machine_sub_agents` in `workspace/sub_agents.rs`), `composer/machine_chip.rs`, `composer/machine_upload.rs` (the attachments on their way, progress, Cancel), the Machines group in `settings_view/mobile.rs`, the machine groups in `sidebar.rs`, the `machines::is_remote` guards in `workspace.rs`. Client: `crates/trek-remote/src/client.rs` (`Client::upload_file`); host side: `remote.rs`, `remote/machines.rs`, `remote/uploads.rs`. Design: `docs/MULTI-MACHINE.md`; wire: `docs/MOBILE.md` (`uploads`, `machine_files`). Tests: `crates/trek-app/tests/machines.rs` (`cargo test -p trek-app --test machines`), `machines/files.rs`'s own, `crates/trek-remote/tests/client.rs` (`a_file_goes_up_in_pieces_and_comes_out_whole`), `crates/trek-app/tests/remote.rs` (`another_machines_files_…`); B's sub-agents and background work: `tests/machines.rs` (`a_thread_on_another_machine_shows_its_agents_sub_agents_at_work_as_it_does_at_home`, `trek_s_own_sub_agent_on_another_machine_opens_here_with_its_own_and_stops_from_here`, `background_work_of_a_thread_on_another_machine_shows_reads_and_stops_from_here`) and `crates/trek-remote/tests/protocol.rs` (`a_sub_agent_link_carries_its_steps_and_where_it_went_and_older_links_still_read`).
 
 ## Verify
 

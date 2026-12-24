@@ -111,6 +111,7 @@ pub mod linux_gtk;
 pub mod linux_open_in;
 pub mod video;
 pub mod visualization;
+pub mod wake;
 pub use trek_window_place as window_place;
 pub use trek_winlook as winlook;
 #[cfg(any(windows, test, feature = "test-support"))]
