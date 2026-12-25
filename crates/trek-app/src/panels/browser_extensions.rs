@@ -1233,7 +1233,7 @@ impl ExtensionsPage {
                 .id("browser-extensions-ads")
                 .p(px(12.))
                 .gap(px(8.))
-                .rounded(px(radius::BUTTON))
+                .rounded(px(fluent::control(radius::BUTTON)))
                 .border_1()
                 .border_color(theme.border)
                 .bg(theme.secondary)
@@ -1643,7 +1643,7 @@ impl ExtensionsPage {
             .id("browser-extension-review")
             .p(px(12.))
             .gap(px(8.))
-            .rounded(px(radius::BUTTON))
+            .rounded(px(fluent::control(radius::BUTTON)))
             .border_1()
             .border_color(theme.border)
             .bg(theme.secondary)
@@ -1892,7 +1892,7 @@ impl Render for ExtensionsPage {
                 .child(heading("Installed"))
                 .child(
                     v_flex()
-                        .rounded(px(radius::BUTTON))
+                        .rounded(px(fluent::control(radius::BUTTON)))
                         .border_1()
                         .border_color(theme.border)
                         .when(installed.is_empty(), |el| {
@@ -1913,7 +1913,7 @@ impl Render for ExtensionsPage {
                 .child(heading("From the Chrome Web Store"))
                 .child(
                     v_flex()
-                        .rounded(px(radius::BUTTON))
+                        .rounded(px(fluent::control(radius::BUTTON)))
                         .border_1()
                         .border_color(theme.border)
                         .children(starters)

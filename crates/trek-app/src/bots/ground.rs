@@ -204,7 +204,7 @@ impl BotsView {
             v_flex()
                 .id("bot-day-list")
                 .test_support()
-                .rounded(px(radius::CARD))
+                .rounded(px(crate::fluent::surface(radius::CARD)))
                 .border_1()
                 .border_color(theme.foreground.opacity(0.08))
                 .children(rows)

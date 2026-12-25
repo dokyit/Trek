@@ -164,7 +164,7 @@ pub fn style(size: Pixels, tone: Tone, cx: &App) -> TextViewStyle {
     let table = StyleRefinement::default()
         .border_1()
         .border_color(line)
-        .rounded(px(radius::BUTTON));
+        .rounded(px(fluent::control(radius::BUTTON)));
     let table_head = StyleRefinement::default()
         .bg(theme.foreground.opacity(0.035))
         .text_color(ink.strong)
@@ -1493,7 +1493,7 @@ pub(crate) fn waiting_image(
         .h(room.height)
         .my(px(4.))
         .justify_center()
-        .rounded(px(radius::BUTTON))
+        .rounded(px(fluent::control(radius::BUTTON)))
         .border_1()
         .border_color(theme.border)
         .bg(theme.foreground.opacity(0.03))
@@ -1524,7 +1524,7 @@ pub(crate) fn drawn_image(
         .w(shown.width)
         .h(shown.height)
         .my(px(4.))
-        .rounded(px(radius::BUTTON))
+        .rounded(px(fluent::control(radius::BUTTON)))
         .overflow_hidden()
         .border_1()
         .border_color(theme.border)

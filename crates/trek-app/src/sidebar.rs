@@ -2757,7 +2757,7 @@ impl Sidebar {
                                     .test_support()
                                     .gap(px(8.))
                                     .p(px(12.))
-                                    .rounded(px(radius::CONTROL))
+                                    .rounded(px(fluent::control(radius::CONTROL)))
                                     .when(fluent::WINDOWS, |el| {
                                         el.rounded(px(fluent::SURFACE_RADIUS))
                                     })

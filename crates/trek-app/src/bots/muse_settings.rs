@@ -408,7 +408,7 @@ impl BotsView {
             .test_support()
             .w_full()
             .p(px(12.))
-            .rounded(px(radius::CARD))
+            .rounded(px(crate::fluent::surface(radius::CARD)))
             .border_1()
             .border_color(cx.theme().foreground.opacity(0.08))
             .child(control_row(name, about, on.into_any_element(), cx))

@@ -219,7 +219,7 @@ impl BotsView {
             v_flex()
                 .id("bot-desk-list")
                 .test_support()
-                .rounded(px(radius::CARD))
+                .rounded(px(crate::fluent::surface(radius::CARD)))
                 .border_1()
                 .border_color(theme.foreground.opacity(0.08))
                 .children(rows)
@@ -406,7 +406,7 @@ impl BotsView {
             .flex_none()
             .gap(px(8.))
             .p(px(12.))
-            .rounded(px(radius::CARD))
+            .rounded(px(crate::fluent::surface(radius::CARD)))
             .border_1()
             .border_color(cx.theme().foreground.opacity(0.08))
     }
@@ -608,7 +608,7 @@ impl BotsView {
                         .gap(px(2.))
                         .px(px(12.))
                         .py(px(8.))
-                        .rounded(px(radius::CONTROL))
+                        .rounded(px(crate::fluent::control(radius::CONTROL)))
                         .bg(theme.foreground.opacity(0.04))
                         .text_size(px(text::LABEL))
                         .child(

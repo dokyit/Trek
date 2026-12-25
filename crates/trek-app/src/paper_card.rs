@@ -347,7 +347,7 @@ pub(crate) fn card_missing(
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(radius::CONTROL))
+            .rounded(px(fluent::control(radius::CONTROL)))
             .border_1()
             .border_color(hair)
             .bg(band)

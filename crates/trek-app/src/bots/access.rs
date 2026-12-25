@@ -75,7 +75,7 @@ impl BotsView {
                     .test_support()
                     .gap(px(8.))
                     .p(px(12.))
-                    .rounded(px(radius::CARD))
+                    .rounded(px(crate::fluent::surface(radius::CARD)))
                     .bg(theme.foreground.opacity(0.04))
                     .child(div().text_size(px(text::LABEL)).child(note))
                     .child(
@@ -341,7 +341,7 @@ impl BotsView {
                     v_flex()
                         .id("bot-connections")
                         .test_support()
-                        .rounded(px(radius::CARD))
+                        .rounded(px(crate::fluent::surface(radius::CARD)))
                         .border_1()
                         .border_color(theme.foreground.opacity(0.08))
                         .children(rows),
@@ -448,7 +448,7 @@ impl BotsView {
                         v_flex()
                             .id("bot-rules")
                             .test_support()
-                            .rounded(px(radius::CARD))
+                            .rounded(px(crate::fluent::surface(radius::CARD)))
                             .border_1()
                             .border_color(theme.foreground.opacity(0.08))
                             .children(rule_rows),
@@ -522,7 +522,7 @@ impl BotsView {
                     v_flex()
                         .id("bot-secrets")
                         .test_support()
-                        .rounded(px(radius::CARD))
+                        .rounded(px(crate::fluent::surface(radius::CARD)))
                         .border_1()
                         .border_color(theme.foreground.opacity(0.08))
                         .children(rows),

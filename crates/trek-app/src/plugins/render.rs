@@ -459,9 +459,9 @@ fn styled<E: Styled + ParentElement + FluentBuilder>(el: E, n: &Node, cx: &App) 
         .when_some(s.border, |el, c| el.border_1().border_color(paint(c, cx)))
         .when_some(s.radius, |el, r| match r {
             // scale: ok, a plugin's own corner (the theme's corner scale still applies)
-            Radius::Control => el.rounded(px(radius::CONTROL)),
+            Radius::Control => el.rounded(px(crate::fluent::control(radius::CONTROL))),
             // scale: ok, a plugin's own corner
-            Radius::Card => el.rounded(px(radius::CARD)),
+            Radius::Card => el.rounded(px(crate::fluent::surface(radius::CARD))),
             Radius::Full => el.rounded_full(),
             // scale: ok, a plugin's own corner, in points
             Radius::Points(p) => el.rounded(px(p)),

@@ -88,7 +88,7 @@ impl Placeholder {
             .px(px(12.))
             .h(Self::height(self.size))
             .gap(px(8.))
-            .rounded(px(radius::BUTTON))
+            .rounded(px(crate::fluent::control(radius::BUTTON)))
             .border_1()
             .border_dashed()
             .border_color(theme.foreground.opacity(0.2))

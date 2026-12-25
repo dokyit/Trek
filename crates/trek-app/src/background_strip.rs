@@ -585,7 +585,7 @@ impl BackgroundStrip {
                         .max_h(px(300.))
                         .overflow_y_scroll()
                         .p(px(12.))
-                        .rounded(px(radius::BUTTON))
+                        .rounded(px(fluent::control(radius::BUTTON)))
                         .bg(theme.foreground.opacity(0.045))
                         .font_family(theme.mono_font_family.clone())
                         .text_size(to_rems(text::META))

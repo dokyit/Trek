@@ -1520,7 +1520,7 @@ fn expand_artifact(doc: &Arc<Doc>, window: &mut Window, cx: &mut App) {
                     .relative()
                     .w_full()
                     .h(h)
-                    .rounded(px(radius::BUTTON))
+                    .rounded(px(crate::fluent::control(radius::BUTTON)))
                     .overflow_hidden()
                     .child(status_layer(status, &look))
                     .child(SurfaceElement {

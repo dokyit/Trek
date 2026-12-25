@@ -415,7 +415,7 @@ impl BotsView {
                 .flex_none()
                 .px(px(8.))
                 .py(px(2.))
-                .rounded(px(radius::CONTROL))
+                .rounded(px(crate::fluent::control(radius::CONTROL)))
                 .border_1()
                 .border_color(theme.foreground.opacity(0.1))
                 .bg(theme.background)
@@ -451,7 +451,7 @@ impl BotsView {
             .px(px(12.))
             .py(px(4.))
             .gap(px(12.))
-            .rounded(px(radius::BUTTON))
+            .rounded(px(crate::fluent::control(radius::BUTTON)))
             .cursor_pointer()
             .when(on, |el| el.bg(crate::ui::chosen_place(cx)))
             .when(!on, |el| {
@@ -566,7 +566,7 @@ impl BotsView {
                                             .bottom(px(-4.))
                                             .left(px(-4.))
                                             .right(px(-4.))
-                                            .rounded(px(radius::CARD))
+                                            .rounded(px(crate::fluent::surface(radius::CARD)))
                                             .shadow(ui::focus_ring(cx)),
                                     )
                                 })

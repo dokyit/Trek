@@ -447,7 +447,7 @@ impl CloneSheet {
                     .test_support()
                     .max_h(px(150.))
                     .overflow_y_scroll()
-                    .rounded(px(radius::BUTTON))
+                    .rounded(px(fluent::control(radius::BUTTON)))
                     .border_1()
                     .border_color(theme.foreground.opacity(0.08))
                     .children(files.iter().enumerate().map(|(ix, f)| {

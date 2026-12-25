@@ -4808,7 +4808,7 @@ fn graph(card: &Card, clock: f32, motion: bool, cx: &App) -> AnyElement {
             .right(px(25.))
             .top(px(11.))
             .bottom(px(12.))
-            .rounded(px(radius::CONTROL))
+            .rounded(px(fluent::control(radius::CONTROL)))
             .shadow(vec![BoxShadow {
                 color: ink.band,
                 offset: point(px(0.), px(0.)),

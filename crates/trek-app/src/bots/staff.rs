@@ -773,7 +773,7 @@ impl BotsView {
             .px(px(16.))
             .py(px(12.))
             .gap(px(12.))
-            .rounded(px(radius::CARD))
+            .rounded(px(crate::fluent::surface(radius::CARD)))
             .border_1()
             .border_color(theme.foreground.opacity(0.09))
             .child(match r.muse {
@@ -908,7 +908,7 @@ impl BotsView {
                 .w_full()
                 .px(px(12.))
                 .py(px(8.))
-                .rounded(px(radius::CARD))
+                .rounded(px(crate::fluent::surface(radius::CARD)))
                 .bg(wash.opacity(0.11))
                 .child(crate::md::view(&md, None, None, px(text::BODY), cx))
                 .into_any_element()
@@ -1026,7 +1026,7 @@ impl BotsView {
                 .gap(px(2.))
                 .px(px(12.))
                 .py(px(8.))
-                .rounded(px(radius::BUTTON))
+                .rounded(px(crate::fluent::control(radius::BUTTON)))
                 .bg(theme.foreground.opacity(0.04))
                 .child(
                     div()
@@ -1192,7 +1192,7 @@ impl BotsView {
                     .max_w(px(CHAT_W))
                     .p(px(12.))
                     .gap(px(8.))
-                    .rounded(px(radius::CARD))
+                    .rounded(px(crate::fluent::surface(radius::CARD)))
                     .border_1()
                     .border_color(theme.foreground.opacity(0.09))
                     .bg(theme.background)
@@ -1462,7 +1462,7 @@ impl BotsView {
             .gap(px(8.))
             .px(px(8.))
             .py(px(6.))
-            .rounded(px(radius::BUTTON))
+            .rounded(px(crate::fluent::control(radius::BUTTON)))
             .cursor_pointer()
             .hover(|s| s.bg(theme.foreground.opacity(0.035)))
             .child(
@@ -1618,7 +1618,7 @@ impl BotsView {
                     .gap(px(8.))
                     .px(px(12.))
                     .py(px(8.))
-                    .rounded(px(radius::CARD))
+                    .rounded(px(crate::fluent::surface(radius::CARD)))
                     .border_1()
                     .border_color(theme.foreground.opacity(if on { 0.45 } else { 0.08 }))
                     .when(!blocked, |el| {

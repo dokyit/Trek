@@ -385,7 +385,7 @@ impl SettingsView {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(radius::CONTROL))
+            .rounded(px(crate::fluent::control(radius::CONTROL)))
             .overflow_hidden()
             .when(!filled, |el| el.bg(cx.theme().foreground.opacity(0.06)))
             .child(inner)
@@ -398,7 +398,7 @@ impl SettingsView {
         let picture = img(path.into())
             .size(px(28.))
             .flex_none()
-            .rounded(px(radius::CONTROL));
+            .rounded(px(crate::fluent::control(radius::CONTROL)));
         Self::mark(picture, true, cx)
     }
 
@@ -816,7 +816,7 @@ impl SettingsView {
                 .pl(px(12.))
                 .pr(px(6.))
                 .py(px(6.))
-                .rounded(px(radius::BUTTON))
+                .rounded(px(crate::fluent::control(radius::BUTTON)))
                 .bg(theme.foreground.opacity(0.04))
                 .child(
                     div()
@@ -1001,7 +1001,7 @@ impl SettingsView {
                                             div()
                                                 .px(px(8.))
                                                 .py(px(4.))
-                                                .rounded(px(radius::CONTROL))
+                                                .rounded(px(crate::fluent::control(radius::CONTROL)))
                                                 .bg(theme.foreground.opacity(0.05))
                                                 .font_family(theme.mono_font_family.clone())
                                                 .text_size(px(text::LABEL))
@@ -1322,7 +1322,7 @@ impl SettingsView {
         on_open: impl Fn(&mut Window, &mut App) + 'static,
         cx: &App,
     ) -> AnyElement {
-        let corner = px(radius::CONTROL);
+        let corner = px(crate::fluent::control(radius::CONTROL));
         let logo = match app {
             OwnApp::AppStoreConnect => div()
                 .size(px(24.))

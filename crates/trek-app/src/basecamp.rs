@@ -1935,7 +1935,7 @@ impl Basecamp {
                 .min_w(px(260.))
                 .p(px(12.))
                 .gap(px(8.))
-                .rounded(px(radius::CARD))
+                .rounded(px(crate::fluent::surface(radius::CARD)))
                 .border_1()
                 .border_color(line)
                 .child(
@@ -2002,7 +2002,7 @@ impl Basecamp {
         let cache = div()
             .flex_none()
             .min_w(px(180.))
-            .rounded(px(radius::CARD))
+            .rounded(px(crate::fluent::surface(radius::CARD)))
             .border_1()
             .border_color(line)
             .child(cache);

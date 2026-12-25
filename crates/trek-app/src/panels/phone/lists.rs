@@ -542,7 +542,7 @@ impl PhonePanel {
                 div()
                     .flex_shrink_0()
                     .size(px(26.))
-                    .rounded(px(radius::CONTROL))
+                    .rounded(px(fluent::control(radius::CONTROL)))
                     .bg(theme.foreground.opacity(0.08))
                     .flex()
                     .items_center()
