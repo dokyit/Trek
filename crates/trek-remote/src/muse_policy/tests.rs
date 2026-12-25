@@ -638,6 +638,7 @@ fn moving_threads_between_computers_is_not_muses() {
         message: "go".into(),
         rules: vec![],
         kept_from_muse: false,
+        stays: vec![],
         computer: "Laptop".into(),
         from: String::new(),
     };

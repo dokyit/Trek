@@ -3365,7 +3365,7 @@ impl Workspace {
         // before any of them, or a thread they started, can take a turn.
         this.load_machine_starts();
         // And which threads another computer has.
-        this.load_carried(cx);
+        this.load_carried(alone, cx);
         // The machines paired before connect again.
         this.start_machines(cx);
         // Agents the user added are known before any thread of theirs is shown or resumed.

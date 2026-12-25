@@ -1743,9 +1743,9 @@ macos = "yes"
 windows = "yes"
 linux = "yes"
 live = ["project {project}", "pace 0", "send Show a short answer", "wait idle 30000", "pair-self", "wait 4000", "click thread-menu", "wait 500", "click thread-to-machine-*", "wait 3000", "count carry-goes 1", "click carry-go", "wait 8000", "count carry-bring-back 1", "click carry-bring-back", "wait 8000", "count carry-bar 0", "pair-self leave", "wait 800", "count machine-head* 0"]
-how = { macos = "The work is a git commit that never joins a branch, sent as a bundle and checked out in a worktree with hooks off. A file's executable bit is read from the disk.", windows = "The same code. A file's executable bit, which Windows files lack, comes from git's index, so a script that passes through a PC comes back executable." }
-note = "Shared code, tested against a loopback machine (tests/machines/carrying.rs) and between two copies of Trek on one Mac. The two platform gates in carry.rs are tests that need Unix permission bits: hooks among the files don't run, and a new script stays executable. No run between two real computers yet."
-code = ["crates/trek-core/src/carry.rs", "crates/trek-app/src/workspace/carry.rs", "crates/trek-app/src/workspace/carry/here.rs", "crates/trek-remote/src/protocol/carry.rs"]
+how = { macos = "The work is a git commit that never joins a branch, sent as a bundle and checked out in a worktree. On the way back the folder as it was is kept until the thread is saved, as links to the files. A file's executable bit is read from the disk.", windows = "The same code. A file's executable bit, which Windows files lack, comes from git's index, so a script that passes through a PC comes back executable. A file another program holds, or a name Windows can't write, takes the whole return back." }
+note = "Shared code, tested against a loopback machine (tests/machines/carrying.rs) and between two copies of Trek on one Mac. The platform gates in carry.rs are tests: three need Unix permission bits (a new script stays executable, hooks among the files aren't run), two need Windows (a held file, a name it can't write). No run between two real computers yet."
+code = ["crates/trek-core/src/carry.rs", "crates/trek-core/src/carry/before.rs", "crates/trek-core/src/carry/stays.rs", "crates/trek-app/src/workspace/carry.rs", "crates/trek-app/src/workspace/carry/here.rs", "crates/trek-remote/src/protocol/carry.rs"]
 tests = ["crates/trek-core/src/carry.rs", "crates/trek-app/tests/machines/carrying.rs", "crates/trek-remote/tests/client.rs"]
 
 [[feature]]

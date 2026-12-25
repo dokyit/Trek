@@ -660,6 +660,13 @@ impl Inner {
     fn notice(&self, notice: ServerNotice) {
         let _ = self.notices.send(notice);
     }
+
+    /// Whether a paired device said it's a phone, or never said what it is.
+    fn is_phone(&self, device_id: &str) -> bool {
+        (self.lock().registry.list().iter())
+            .find(|d| d.device_id == device_id)
+            .is_none_or(|d| d.is_phone())
+    }
 }
 
 struct State {
@@ -2547,6 +2554,20 @@ fn signs_in_on_the_phone(inner: &Inner, web: bool) -> bool {
     inner.tls.is_some() && !web
 }
 
+/// Whether `msg` is one of the feature `carry`.
+fn moves_a_thread(msg: &ClientMessage) -> bool {
+    matches!(
+        msg,
+        ClientMessage::CarryAsk(_)
+            | ClientMessage::CarryTake(_)
+            | ClientMessage::CarryState(_)
+            | ClientMessage::CarryBack(_)
+            | ClientMessage::CarryPiece(_)
+            | ClientMessage::CarryDone(_)
+            | ClientMessage::CarryStay(_)
+    )
+}
+
 /// `msg` with who asks filled in, where the host has to know.
 fn from_device(mut msg: ClientMessage, device_id: &str) -> ClientMessage {
     match &mut msg {
@@ -2614,6 +2635,10 @@ async fn session_loop<H: RemoteHost>(
                                 false => "This link isn't encrypted. Pair again to sign in from here.",
                             };
                             vec![error(re, ErrorCode::BadRequest, why)]
+                        }
+                        // Between two computers: the person starts it at the one the thread is on.
+                        (re, Ok(msg)) if moves_a_thread(&msg) && inner.is_phone(&device_id) => {
+                            vec![error(re, ErrorCode::BadRequest, "Only a computer can do this.")]
                         }
                         (re, Ok(msg)) => {
                             tracing::trace!(device_id, kind = msg.kind(), "request");

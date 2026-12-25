@@ -2334,6 +2334,15 @@ impl Workspace {
         })
     }
 
+    /// What else someone is to know who has thread `id` archived or deleted (`verb`).
+    pub fn leave_note(&self, id: &str, verb: &str) -> Option<String> {
+        let away = (self.carry_delete_note(id)).filter(|_| verb == "deleted");
+        let notes: Vec<String> = (self.sub_agents_note(id, verb).into_iter())
+            .chain(away)
+            .collect();
+        (!notes.is_empty()).then(|| notes.join(" "))
+    }
+
     /// What archiving or deleting `id` does to its sub-agents, for the confirmation: `None`
     /// without any.
     pub fn sub_agents_note(&self, id: &str, verb: &str) -> Option<String> {

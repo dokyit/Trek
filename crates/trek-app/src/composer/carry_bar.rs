@@ -22,11 +22,13 @@ fn words(bar: &CarryBar) -> (String, String) {
                 Stage::Packing => format!("Getting it ready for {name}…"),
                 Stage::Sending(p) => format!("Sending it to {name}… {p}%"),
                 Stage::Asking => format!("Starting it on {name}…"),
+                // Until something comes, that computer is still packing it.
+                Stage::Fetching(0) | Stage::Placing => format!("Bringing it back from {name}…"),
                 Stage::Fetching(p) => format!("Bringing it back from {name}… {p}%"),
-                Stage::Placing => format!("Bringing it back from {name}…"),
+                Stage::Opening => "Opening it here…".into(),
             },
             match stage {
-                Stage::Fetching(_) | Stage::Placing => none,
+                Stage::Fetching(_) | Stage::Placing | Stage::Opening => none,
                 _ => format!("Keep {} on", crate::words::words().this_computer),
             },
         ),
@@ -115,6 +117,9 @@ impl Composer {
                 .into_any_element()
         };
         match &bar {
+            CarryBar::Moving {
+                name, long: true, ..
+            } => actions.push(without(name)),
             CarryBar::Moving { cancel: true, .. } => {
                 let (ws, id) = (ws.clone(), id.to_string());
                 actions.push(
@@ -128,8 +133,9 @@ impl Composer {
                 open,
                 reachable,
                 lost,
+                silent,
             } => {
-                if lost.is_some() || !reachable {
+                if lost.is_some() || !reachable || *silent {
                     actions.push(without(name));
                 }
                 if let Some(remote) = open.clone() {

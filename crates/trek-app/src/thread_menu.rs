@@ -74,7 +74,7 @@ impl Facts {
                 .snoozed_until
                 .is_some_and(|u| u > trek_core::store::now_ms()),
             imported: t.source != trek_core::ThreadSource::Trek,
-            delete_note: ws.sub_agents_note(&t.id, "deleted"),
+            delete_note: ws.leave_note(&t.id, "deleted"),
         })
     }
 }

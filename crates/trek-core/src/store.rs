@@ -2118,17 +2118,20 @@ impl Store {
         })
     }
 
-    /// Keep which computer has thread `thread_id`'s work, or forget it with `None`.
+    /// Keep which computer has thread `thread_id`'s work, or forget it with `None`. It's on the
+    /// disk when this returns: another computer acts on it, so losing power mustn't undo it.
     pub fn set_carried(&self, thread_id: &str, data: Option<&str>) -> Result<()> {
         self.with(|c| {
-            match data {
+            c.execute_batch("PRAGMA synchronous = FULL; PRAGMA fullfsync = ON;")?;
+            let kept = match data {
                 Some(d) => c.execute(
                     "INSERT OR REPLACE INTO carried (thread_id, data) VALUES (?1, ?2)",
                     params![thread_id, d],
-                )?,
-                None => c.execute("DELETE FROM carried WHERE thread_id = ?1", [thread_id])?,
+                ),
+                None => c.execute("DELETE FROM carried WHERE thread_id = ?1", [thread_id]),
             };
-            Ok(())
+            let _ = c.execute_batch("PRAGMA fullfsync = OFF; PRAGMA synchronous = NORMAL;");
+            kept.map(drop)
         })
     }
 

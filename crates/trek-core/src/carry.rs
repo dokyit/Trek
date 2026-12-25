@@ -12,17 +12,26 @@
 //! staged is uncommitted on the other side, no longer staged.
 //!
 //! The way back goes into the folder it left only while that folder is exactly as it was
-//! ([`landing`]); otherwise nothing there is touched, and it gets a worktree of its own.
+//! ([`landing`]); otherwise nothing there is touched, and it gets a worktree of its own. What it
+//! writes over is kept beside the repository first (`before`): the folder ends with all of the
+//! work in it, or as it was, even when Trek stops halfway. Whoever calls [`put_back`] says which,
+//! once the thread is saved as back ([`settled`]) or isn't ([`undo`]).
 //!
-//! Git runs with the repository's hooks off here: some projects keep them among their files, and
-//! checking out another computer's files would run them. Everything blocks on git: run it off the
-//! main thread.
+//! Git runs none of the repository's hooks here (`checkpoint`'s own way of calling it). Everything
+//! blocks on git: run it off the main thread.
+
+mod before;
+mod stays;
+pub use before::{settled, undo};
+pub use stays::{Made, made_since, refs_now};
 
 use crate::checkpoint::{RESTORE_LIMIT, Repo, TempIndex};
 use crate::worktree::{self, Worktree};
 use anyhow::{Context as _, Result, bail};
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 const ROOT: &str = "refs/trek/carry";
 
@@ -78,7 +87,11 @@ pub struct Work {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pack {
     pub work: Work,
-    /// New files that stay here: too big, or there to hold keys or passwords.
+    /// What was staged as it went, as a tree: [`landing`] looks whether that's still so.
+    pub staged: Option<String>,
+    /// What stays here, by path: new files that are too big or there to hold keys, changes git
+    /// was told not to look at, repositories inside this one with work only they have, and
+    /// staged versions unlike the file.
     pub stays: Vec<String>,
 }
 
@@ -88,6 +101,10 @@ pub struct Preview {
     pub branch: Option<String>,
     /// Files changed since the last commit that would go.
     pub changed: usize,
+    /// Commits no remote has, when there is a remote to compare with.
+    pub unpushed: usize,
+    /// Files in those commits that are there to hold keys or passwords: they go.
+    pub keys: Vec<String>,
     pub stays: Vec<String>,
 }
 
@@ -104,16 +121,6 @@ pub enum Blocked {
 /// The working tree `dir` is in, given long enough to read it.
 fn repo(dir: &Path) -> Option<Repo> {
     Repo::find(dir).map(|r| r.with_limit(RESTORE_LIMIT))
-}
-
-fn no_hooks(repo: &Repo) -> Result<String> {
-    let common = repo.run(
-        None,
-        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
-        None,
-    )?;
-    // A folder that isn't there has no hooks in it.
-    Ok(format!("core.hooksPath={common}/trek-no-hooks"))
 }
 
 /// Why the work in `dir` can't go, if it can't.
@@ -213,15 +220,91 @@ fn files_now(repo: &Repo, seed: Option<&str>) -> Result<(String, Vec<String>)> {
             .filter(|p| !p.is_empty())
             .map(str::to_string),
     );
+    Ok((tree, stays))
+}
+
+/// What of the work in `repo` isn't in `tree`, its files as [`files_now`] read them, which left
+/// out `left` already.
+fn staying(repo: &Repo, tree: &str, left: Vec<String>) -> Result<Vec<String>> {
+    let mut stays = left;
+    stays.extend(stays::hidden(repo)?);
+    stays.extend(stays::inside(repo, tree)?);
+    stays.extend(
+        (stays::only_staged(repo)?.into_iter()).map(|p| format!("{p} (the staged version)")),
+    );
     stays.sort();
     stays.dedup();
-    Ok((tree, stays))
+    Ok(stays)
+}
+
+/// What's staged in `repo`, as a tree.
+fn staged(repo: &Repo) -> Result<String> {
+    // From a copy: git writes what it worked out into the index it's given.
+    let index = TempIndex::new();
+    repo.copy_index(&index)?;
+    repo.run(Some(&index), &["write-tree"], None)
+}
+
+/// A path two trees differ in.
+struct Differs {
+    path: String,
+    /// What it is in each, as git writes it: `000000` where it isn't, `160000` for a repository.
+    from: String,
+    to: String,
+}
+
+impl Differs {
+    fn new(&self) -> bool {
+        self.from == "000000"
+    }
+    fn gone(&self) -> bool {
+        self.to == "000000"
+    }
+    fn is_repository(&self) -> bool {
+        self.from == "160000" || self.to == "160000"
+    }
+}
+
+fn differs(repo: &Repo, from: &str, to: &str) -> Result<Vec<Differs>> {
+    let out = repo.run_raw(
+        None,
+        &["diff-tree", "-r", "-z", "--no-renames", "--raw", from, to],
+        None,
+    )?;
+    Ok(read_differs(&out))
+}
+
+/// `--raw -z`: ":<mode> <mode> <object> <object> <status>", then the path.
+fn read_differs(out: &str) -> Vec<Differs> {
+    let mut fields = out.split('\0').filter(|f| !f.is_empty());
+    let mut all = vec![];
+    while let (Some(meta), Some(path)) = (fields.next(), fields.next()) {
+        let mut meta = meta.trim_start_matches(':').split(' ');
+        if let (Some(from), Some(to)) = (meta.next(), meta.next()) {
+            all.push(Differs {
+                path: path.to_string(),
+                from: from.to_string(),
+                to: to.to_string(),
+            });
+        }
+    }
+    all
+}
+
+/// `paths` as git reads them with `-z --stdin`.
+fn listed<'a>(paths: impl IntoIterator<Item = &'a str>) -> Vec<u8> {
+    paths
+        .into_iter()
+        .flat_map(|p| p.bytes().chain([0]))
+        .collect()
 }
 
 /// What a move of the work in `dir` would take.
 pub fn preview(dir: &Path) -> Result<Preview> {
     let repo = repo(dir).context("not a git repository")?;
-    let (tree, stays) = files_now(&repo, None)?;
+    let (tree, left) = files_now(&repo, None)?;
+    let stays = staying(&repo, &tree, left)?;
+    let (unpushed, keys) = stays::unpushed(&repo)?;
     let changed = repo.run_raw(
         None,
         &["diff-tree", "-r", "--name-only", "-z", "HEAD", &tree],
@@ -230,6 +313,8 @@ pub fn preview(dir: &Path) -> Result<Preview> {
     Ok(Preview {
         branch: repo.branch(),
         changed: changed.split('\0').filter(|p| !p.is_empty()).count(),
+        unpushed,
+        keys,
         stays,
     })
 }
@@ -331,7 +416,8 @@ pub fn pack(dir: &Path, id: &str, way: Way, known: &[String], into: &Path) -> Re
     }
     let head = head(&repo)?;
     let seed = (way == Way::Back).then(|| ref_name(id, Way::Out));
-    let (tree, stays) = files_now(&repo, seed.as_deref())?;
+    let (tree, left) = files_now(&repo, seed.as_deref())?;
+    let stays = staying(&repo, &tree, left)?;
     let files = repo.commit(&tree)?;
     // The files are of the commit read above: a commit made meanwhile would leave them on another.
     if repo.run(None, &["rev-parse", &format!("{files}^")], None)? != head {
@@ -353,6 +439,7 @@ pub fn pack(dir: &Path, id: &str, way: Way, known: &[String], into: &Path) -> Re
             files,
             branch: repo.branch(),
         },
+        staged: staged(&repo).ok(),
         stays,
     })
 }
@@ -367,12 +454,9 @@ pub fn receive(dir: &Path, id: &str, way: Way, bundle: &Path, work: &Work) -> Re
     let repo = repo(dir).context("not a git repository")?;
     let name = ref_name(id, way);
     let bundle = bundle.to_string_lossy();
-    let hooks = no_hooks(&repo)?;
     repo.run(
         None,
         &[
-            "-c",
-            &hooks,
             "-c",
             "gc.auto=0",
             "-c",
@@ -404,47 +488,69 @@ pub fn check_out(project: &Path, wt: &Worktree, work: &Work, copy: &[String]) ->
         bail!("not a move's work");
     }
     let main = repo(project).context("not a git repository")?;
-    let hooks = no_hooks(&main)?;
     if let Some(parent) = wt.path.parent() {
         std::fs::create_dir_all(parent)
             .with_context(|| format!("couldn't create {}", parent.display()))?;
     }
     let path = wt.path.to_string_lossy();
     main.run(None, &["worktree", "prune"], None)?;
-    // `-b` refuses a branch that's there: another's work is never moved.
-    let made = main.run(
-        None,
-        &[
-            "-c", &hooks, "worktree", "add", "-q", "-b", &wt.branch, &path, &work.head,
-        ],
-        None,
-    );
-    // Nothing was made: whatever is at that path is another thread's.
-    made?;
+    // Another's work is never moved, nor taken away because this went wrong.
+    let branch = format!("refs/heads/{}", wt.branch);
+    if main
+        .run(None, &["rev-parse", "--verify", "-q", &branch], None)
+        .is_ok()
+    {
+        bail!("there's a branch {} already", wt.branch);
+    }
+    if std::fs::symlink_metadata(&wt.path).is_ok() {
+        bail!("there's something at {} already", wt.path.display());
+    }
     let done = (|| {
-        let there = repo(&wt.path).context("the new worktree can't be opened")?;
-        there.run(
+        main.run(
             None,
-            &[
-                "-c",
-                &hooks,
-                "read-tree",
-                "-m",
-                "-u",
-                &work.head,
-                &work.files,
-            ],
+            &["worktree", "add", "-q", "-b", &wt.branch, &path, &work.head],
             None,
         )?;
-        there.run(None, &["-c", &hooks, "reset", "-q"], None)
+        let there = repo(&wt.path).context("the new worktree can't be opened")?;
+        lay_out(&there, work)
     })();
     if let Err(e) = done {
         let _ = main.run(None, &["worktree", "remove", "--force", &path], None);
-        let _ = main.run(None, &["branch", "-D", "-q", &wt.branch], None);
+        let _ = main.run(None, &["worktree", "prune"], None);
+        // Only where this put it.
+        let _ = main.run(None, &["update-ref", "-d", &branch, &work.head], None);
         return Err(e);
     }
     worktree::copy_files(project, &wt.path, copy);
     Ok(())
+}
+
+/// Put `work`'s uncommitted files in a new worktree that has its last commit checked out.
+fn lay_out(there: &Repo, work: &Work) -> Result<()> {
+    let differs = differs(there, &work.head, &work.files)?;
+    // In a project that shows only some of its folders (a sparse checkout), what isn't committed
+    // in the others would be nowhere to be seen, and gone with the next commit.
+    let known: Vec<u8> = listed(
+        (differs.iter())
+            .filter(|d| !d.new())
+            .map(|d| d.path.as_str()),
+    );
+    let show = || -> Result<()> {
+        if !known.is_empty() {
+            there.run(
+                None,
+                &["update-index", "--no-skip-worktree", "-z", "--stdin"],
+                Some(&known),
+            )?;
+        }
+        Ok(())
+    };
+    show()?;
+    let all = "core.sparseCheckout=false";
+    let args = ["-c", all, "read-tree", "-m", "-u", &work.head, &work.files];
+    there.run(None, &args, None)?;
+    there.run(None, &["reset", "-q"], None)?;
+    show()
 }
 
 /// Where work that comes back lands.
@@ -460,8 +566,9 @@ pub enum Landing {
     Changed,
 }
 
-/// How the folder `dir` stands, `sent` having left it and `back` coming.
-pub fn landing(dir: &Path, sent: &Work, back: &Work) -> Result<Landing> {
+/// How the folder `dir` stands, `sent` having left it with `staged` in its index
+/// ([`Pack::staged`]), and `back` coming. After [`undo`], when an earlier try was cut off.
+pub fn landing(dir: &Path, sent: &Work, staged: Option<&str>, back: &Work) -> Result<Landing> {
     let Some(repo) = repo(dir) else {
         return Ok(Landing::Changed);
     };
@@ -474,12 +581,22 @@ pub fn landing(dir: &Path, sent: &Work, back: &Work) -> Result<Landing> {
         return Ok(Landing::Changed);
     };
     let (left, came) = (repo.tree_of(&sent.files)?, repo.tree_of(&back.files)?);
-    Ok(if head == back.head && tree == came {
-        Landing::Done
-    } else if head != sent.head || !goes_on_from(&repo, &sent.head, &back.head) {
-        Landing::Changed
-    } else if tree == left {
-        if in_the_way(&repo, sent, back)? {
+    if head == back.head && tree == came {
+        return Ok(Landing::Done);
+    }
+    if head != sent.head || !goes_on_from(&repo, &sent.head, &back.head) {
+        return Ok(Landing::Changed);
+    }
+    // Staged since, or staged and nowhere else: moving the branch on would drop it.
+    let now = self::staged(&repo).ok();
+    if now.is_none()
+        || staged.is_some_and(|s| Some(s) != now.as_deref())
+        || !stays::only_staged(&repo)?.is_empty()
+    {
+        return Ok(Landing::Changed);
+    }
+    Ok(if tree == left {
+        if in_the_way(&repo, &differs(&repo, &sent.files, &back.files)?)? {
             Landing::Changed
         } else {
             Landing::Same
@@ -498,93 +615,118 @@ fn goes_on_from(repo: &Repo, from: &str, to: &str) -> bool {
         .is_ok()
 }
 
-/// Whether a file that's new in `back` would go over one that's here and never went (one git
-/// ignores, or one that stayed).
-fn in_the_way(repo: &Repo, sent: &Work, back: &Work) -> Result<bool> {
-    let new = repo.run_raw(
-        None,
-        &[
-            "diff-tree",
-            "-r",
-            "--no-renames",
-            "--diff-filter=A",
-            "--name-only",
-            "-z",
-            &sent.files,
-            &back.files,
-        ],
-        None,
-    )?;
-    Ok(new
-        .split('\0')
-        .filter(|p| !p.is_empty())
-        .any(|p| std::fs::symlink_metadata(repo.top.join(p)).is_ok()))
+/// Whether what comes would go over something here that never went: a file git ignores or that
+/// stayed, one that stands where a folder comes in, or one git was told not to look at.
+fn in_the_way(repo: &Repo, coming: &[Differs]) -> Result<bool> {
+    let marked = stays::marked(repo)?;
+    let gone: HashSet<&str> = (coming.iter().filter(|d| d.gone()))
+        .map(|d| d.path.as_str())
+        .collect();
+    let there = |p: &Path| std::fs::symlink_metadata(repo.top.join(p));
+    Ok(coming.iter().any(|d| {
+        let path = Path::new(&d.path);
+        marked.contains(&d.path)
+            || d.new()
+                && (there(path).is_ok()
+                    || (path.ancestors().skip(1))
+                        .filter(|a| !a.as_os_str().is_empty())
+                        .any(|a| {
+                            there(a).is_ok_and(|m| !m.is_dir())
+                                && !gone.contains(a.to_string_lossy().as_ref())
+                        }))
+    }))
 }
 
 /// Put `back` (received already) into `dir`, which stands as `landing` says ([`Landing::Same`],
 /// `Files` or `Done`): its files, its branch moved on to the last commit, and what wasn't
-/// committed left uncommitted. It ends as it began if it can't be finished.
-pub fn put_back(dir: &Path, landing: Landing, sent: &Work, back: &Work) -> Result<()> {
-    let repo = repo(dir).context("not a git repository")?;
-    let hooks = no_hooks(&repo)?;
-    let turn = |from: &str, to: &str| -> Result<()> {
-        // The index as the files are, so git sees nothing changed under it and takes away what
-        // `to` hasn't.
-        repo.run(None, &["-c", &hooks, "read-tree", from], None)?;
-        let _ = repo.run(
-            None,
-            &["-c", &hooks, "update-index", "-q", "--refresh"],
-            None,
-        );
-        repo.run(
-            None,
-            &["-c", &hooks, "read-tree", "-m", "-u", from, to],
-            None,
-        )?;
-        Ok(())
-    };
+/// committed left uncommitted. If it can't be finished, `dir` is as it was before. When it is,
+/// what was there is kept until [`settled`], and [`undo`] puts it back.
+pub fn put_back(dir: &Path, id: &str, landing: Landing, sent: &Work, back: &Work) -> Result<()> {
+    if !valid_id(id) {
+        bail!("not a move's id");
+    }
     match landing {
         Landing::Changed => bail!("the folder changed since the work left"),
-        Landing::Done => {}
-        Landing::Same | Landing::Files => {
-            // The user's own index comes back if this can't be finished: what was staged is in it.
-            let index = std::fs::read(repo.index_file()).ok();
-            let restore = || {
-                if let Some(bytes) = &index {
-                    let _ = std::fs::write(repo.index_file(), bytes);
-                }
-            };
-            if landing == Landing::Same
-                && let Err(e) = turn(&sent.files, &back.files)
-            {
-                restore();
-                return Err(e);
-            }
-            // Only from the commit it left on: anything else moved it meanwhile.
-            let moved = repo.run(
-                None,
-                &[
-                    "-c",
-                    &hooks,
-                    "update-ref",
-                    "-m",
-                    "trek: back from another computer",
-                    "HEAD",
-                    &back.head,
-                    &sent.head,
-                ],
-                None,
+        Landing::Done => return Ok(()),
+        Landing::Same | Landing::Files => {}
+    }
+    let repo = repo(dir).context("not a git repository")?;
+    let _one = before::one_at_a_time();
+    let coming = differs(&repo, &sent.files, &back.files)?;
+    before::keep(&repo, id, &coming, sent, back)?;
+    let done = (|| {
+        if landing == Landing::Same {
+            bring_in(&repo, &coming, sent, back)?;
+        }
+        // Only from the commit it left on: anything else moved it meanwhile.
+        repo.run(
+            None,
+            &[
+                "update-ref",
+                "-m",
+                "trek: back from another computer",
+                "HEAD",
+                &back.head,
+                &sent.head,
+            ],
+            None,
+        )?;
+        // The index still says what was staged on the old commit: left so, the next commit would
+        // take the new ones back.
+        unstage(&repo)
+    })();
+    let Err(e) = done else {
+        return Ok(());
+    };
+    match before::roll_back(&repo, id, true) {
+        Ok(()) => Err(e),
+        Err(left) => Err(anyhow::anyhow!("{e:#}. {left:#}")),
+    }
+}
+
+/// Write the files `coming` changes. The user's index isn't touched.
+fn bring_in(repo: &Repo, coming: &[Differs], sent: &Work, back: &Work) -> Result<()> {
+    // Two names this computer takes for one: the second would go over the first.
+    let mut names = HashSet::new();
+    let written = coming.iter().filter(|d| !d.gone() && !d.is_repository());
+    for d in written {
+        if !names.insert(d.path.to_lowercase()) && same_file_by_case(repo) {
+            bail!(
+                "{} and another file there have the same name but for capital letters",
+                d.path
             );
-            if let Err(e) = moved {
-                if turn(&back.files, &sent.files).is_ok() {
-                    restore();
-                }
-                return Err(e);
-            }
         }
     }
-    repo.run(None, &["-c", &hooks, "reset", "-q"], None)?;
+    // An index as the files are, so git sees nothing changed under it and takes away what `back`
+    // hasn't.
+    let index = TempIndex::new();
+    repo.run(Some(&index), &["read-tree", &sent.files], None)?;
+    let _ = repo.run(Some(&index), &["update-index", "-q", "--refresh"], None);
+    // All of it, in a project that shows only some of its folders too.
+    let all = "core.sparseCheckout=false";
+    let args = ["-c", all, "read-tree", "-m", "-u", &sent.files, &back.files];
+    repo.run(Some(&index), &args, None)?;
     Ok(())
+}
+
+/// Whether `A` and `a` are one file in this repository's folder, as git found when it was made.
+fn same_file_by_case(repo: &Repo) -> bool {
+    repo.run(None, &["config", "--bool", "core.ignoreCase"], None)
+        .is_ok_and(|v| v == "true")
+}
+
+/// Have the index say what the last commit does. The user's own git may be holding it.
+fn unstage(repo: &Repo) -> Result<()> {
+    let mut tries = 0;
+    loop {
+        match repo.run(None, &["reset", "-q"], None) {
+            Err(e) if tries < 20 && e.to_string().contains("index.lock") => {
+                tries += 1;
+                std::thread::sleep(Duration::from_millis(250));
+            }
+            other => return other.map(drop),
+        }
+    }
 }
 
 /// Forget move `id`'s work in the repository at `dir`: its refs, not what they came to.
@@ -631,6 +773,14 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.root);
         }
+    }
+
+    fn landing(dir: &Path, sent: &Work, back: &Work) -> Result<Landing> {
+        super::landing(dir, sent, None, back)
+    }
+
+    fn put_back(dir: &Path, landing: Landing, sent: &Work, back: &Work) -> Result<()> {
+        super::put_back(dir, ID, landing, sent, back)
     }
 
     fn git(dir: &Path, args: &[&str]) -> String {
@@ -973,28 +1123,29 @@ mod tests {
         assert!(ran.exists());
     }
 
+    fn feed(dir: &Path, args: &[&str], input: &str) -> String {
+        use std::io::Write as _;
+        let mut child = Command::new("git")
+            .args(args)
+            .current_dir(dir)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        stdin.write_all(input.as_bytes()).unwrap();
+        drop(stdin);
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success(), "git {args:?}");
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    }
+
     /// A commit on `parent` whose tree has `text` at `path`, however git feels about the path.
     fn crafted(dir: &Path, parent: &str, path: &[&str], text: &str) -> String {
-        let feed = |args: &[&str], input: &str| {
-            use std::io::Write as _;
-            let mut child = Command::new("git")
-                .args(args)
-                .current_dir(dir)
-                .stdin(std::process::Stdio::piped())
-                .stdout(std::process::Stdio::piped())
-                .spawn()
-                .unwrap();
-            let mut stdin = child.stdin.take().unwrap();
-            stdin.write_all(input.as_bytes()).unwrap();
-            drop(stdin);
-            let out = child.wait_with_output().unwrap();
-            assert!(out.status.success(), "git {args:?}");
-            String::from_utf8_lossy(&out.stdout).trim().to_string()
-        };
-        let mut object = feed(&["hash-object", "-w", "--stdin"], text);
+        let mut object = feed(dir, &["hash-object", "-w", "--stdin"], text);
         let mut entry = "100755 blob";
         for part in path.iter().rev() {
-            object = feed(&["mktree"], &format!("{entry} {object}\t{part}\n"));
+            object = feed(dir, &["mktree"], &format!("{entry} {object}\t{part}\n"));
             entry = "040000 tree";
         }
         git(
@@ -1156,6 +1307,460 @@ mod tests {
             read(&t.a, "lib/lib.txt").as_deref(),
             Some("changed inside\n")
         );
+    }
+
+    /// Everything in `dir` but what git keeps for itself: each file with its bytes and what kind
+    /// it is, each folder; the index with its marks; the commit and the branches.
+    fn everything(dir: &Path) -> Vec<String> {
+        let mut out = vec![];
+        let mut dirs = vec![dir.to_path_buf()];
+        while let Some(d) = dirs.pop() {
+            for e in std::fs::read_dir(&d).unwrap().flatten() {
+                let (at, kind) = (e.path(), e.file_type().unwrap());
+                let name = at.strip_prefix(dir).unwrap().display().to_string();
+                if name == ".git" {
+                    continue;
+                }
+                if kind.is_dir() {
+                    out.push(format!("{name}/"));
+                    dirs.push(at);
+                } else if kind.is_symlink() {
+                    out.push(format!("{name} -> {:?}", std::fs::read_link(&at).unwrap()));
+                } else {
+                    let read_only = at.metadata().unwrap().permissions();
+                    out.push(format!(
+                        "{name} {read_only:?} {:?}",
+                        std::fs::read(&at).unwrap()
+                    ));
+                }
+            }
+        }
+        out.sort();
+        out.push(git(dir, &["ls-files", "-s", "-v"]));
+        out.push(git(dir, &["rev-parse", "HEAD"]));
+        out.push(git(dir, &["for-each-ref", "refs/heads"]));
+        out
+    }
+
+    /// A's folder has files a filter keeps elsewhere (as Git LFS does), and the filter stops
+    /// working there.
+    fn with_a_broken_filter() -> (Two, Work, Work) {
+        let t = Two::new();
+        for dir in [&t.a, &t.b] {
+            git(dir, &["config", "filter.far.clean", "cat"]);
+            git(dir, &["config", "filter.far.smudge", "cat"]);
+            git(dir, &["config", "filter.far.required", "true"]);
+        }
+        write(&t.a, ".gitattributes", "*.far filter=far\n");
+        write(&t.a, "m.far", "here\n");
+        git(&t.a, &["add", ".gitattributes", "m.far"]);
+        git(&t.a, &["commit", "-qm", "far"]);
+        let sent = t.go().work;
+        let there = t.wt().path;
+        write(&there, "a/first.txt", "made there\n");
+        write(&there, "changed.txt", "newer\n");
+        std::fs::remove_file(there.join("dir/new.txt")).unwrap();
+        write(&there, "m.far", "there\n");
+        git(&there, &["add", "-A"]);
+        git(&there, &["commit", "-qm", "there"]);
+        write(&there, "z.txt", "last\n");
+        let back = t.come(&sent);
+        git(&t.a, &["config", "filter.far.smudge", "false"]);
+        (t, sent, back)
+    }
+
+    #[test]
+    fn a_return_that_fails_halfway_leaves_everything_as_it_was() {
+        let (t, sent, back) = with_a_broken_filter();
+        let before = everything(&t.a);
+        let at = landing(&t.a, &sent, &back).unwrap();
+        assert_eq!(at, Landing::Same);
+        assert!(put_back(&t.a, at, &sent, &back).is_err());
+        assert_eq!(everything(&t.a), before);
+        // Working again, it comes back whole.
+        git(&t.a, &["config", "filter.far.smudge", "cat"]);
+        let at = landing(&t.a, &sent, &back).unwrap();
+        assert_eq!(at, Landing::Same);
+        put_back(&t.a, at, &sent, &back).unwrap();
+        assert_eq!(read(&t.a, "m.far").as_deref(), Some("there\n"));
+        assert_eq!(status(&t.a), status(&t.wt().path));
+    }
+
+    /// Until the thread is saved as back, the work can be taken out again: after a crash too.
+    #[test]
+    fn a_return_that_isnt_saved_is_taken_out_again() {
+        let (t, sent, back) = with_a_broken_filter();
+        git(&t.a, &["config", "filter.far.smudge", "cat"]);
+        let before = everything(&t.a);
+        let at = landing(&t.a, &sent, &back).unwrap();
+        put_back(&t.a, at, &sent, &back).unwrap();
+        assert_ne!(everything(&t.a), before);
+        undo(&t.a, ID).unwrap();
+        assert_eq!(everything(&t.a), before);
+        undo(&t.a, ID).unwrap();
+        // Somebody wrote in it meanwhile: that's kept beside it.
+        let at = landing(&t.a, &sent, &back).unwrap();
+        put_back(&t.a, at, &sent, &back).unwrap();
+        write(&t.a, "changed.txt", "typed since\n");
+        undo(&t.a, ID).unwrap();
+        assert_eq!(read(&t.a, "changed.txt").as_deref(), Some("new\n"));
+        assert_eq!(
+            read(&t.a, "changed.txt.kept").as_deref(),
+            Some("typed since\n")
+        );
+        std::fs::remove_file(t.a.join("changed.txt.kept")).unwrap();
+        assert_eq!(everything(&t.a), before);
+        // Saved, it stays.
+        let at = landing(&t.a, &sent, &back).unwrap();
+        put_back(&t.a, at, &sent, &back).unwrap();
+        settled(&t.a, ID);
+        let after = everything(&t.a);
+        undo(&t.a, ID).unwrap();
+        assert_eq!(everything(&t.a), after);
+        assert!(!t.a.join(".git/trek-carry").exists());
+    }
+
+    /// The user's own git holds the index throughout: the new commits can't stay without it.
+    #[test]
+    fn an_index_that_stays_locked_takes_the_whole_return_back() {
+        let t = Two::new();
+        let sent = t.go().work;
+        let there = t.wt().path;
+        git(&there, &["add", "-A"]);
+        git(&there, &["commit", "-qm", "there"]);
+        write(&there, "kept.txt", "newer\n");
+        let back = t.come(&sent);
+        let before = everything(&t.a);
+        write(&t.a, ".git/index.lock", "");
+        let at = landing(&t.a, &sent, &back).unwrap();
+        assert!(put_back(&t.a, at, &sent, &back).is_err());
+        std::fs::remove_file(t.a.join(".git/index.lock")).unwrap();
+        assert_eq!(everything(&t.a), before);
+    }
+
+    #[test]
+    fn two_names_that_are_one_here_dont_come_in() {
+        let t = Two::new();
+        let sent = t.go().work;
+        let there = t.wt().path;
+        let tree = git(&there, &["write-tree"]);
+        let object = git(&there, &["rev-parse", "HEAD:kept.txt"]);
+        let listed = git(&there, &["ls-tree", &tree]);
+        let mut both = listed.clone();
+        for name in ["Notes.txt", "notes.txt"] {
+            both.push_str(&format!("\n100644 blob {object}\t{name}"));
+        }
+        let tree = feed(&there, &["mktree"], &(both + "\n"));
+        let head = git(&there, &["commit-tree", &tree, "-p", &sent.head, "-m", "x"]);
+        git(&there, &["update-ref", &ref_name(ID, Way::Back), &head]);
+        let bundle = t.root.join("names.bundle");
+        let out = bundle.to_str().unwrap();
+        let name = ref_name(ID, Way::Back);
+        let not = format!("^{}", sent.files);
+        git(&there, &["bundle", "create", "-q", out, &name, &not]);
+        let back = Work {
+            files: head,
+            ..sent.clone()
+        };
+        receive(&t.a, ID, Way::Back, &bundle, &back).unwrap();
+        git(&t.a, &["config", "core.ignoreCase", "true"]);
+        let before = everything(&t.a);
+        let at = landing(&t.a, &sent, &back).unwrap();
+        assert_eq!(at, Landing::Same);
+        let why = put_back(&t.a, at, &sent, &back).unwrap_err().to_string();
+        assert!(why.contains("capital letters"), "{why}");
+        assert_eq!(everything(&t.a), before);
+    }
+
+    /// A program there has a file open that it lets nobody replace.
+    #[cfg(windows)]
+    #[test]
+    fn a_file_another_program_holds_takes_the_whole_return_back() {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        let t = Two::new();
+        let sent = t.go().work;
+        for name in ["changed.txt", "kept.txt"] {
+            write(&t.wt().path, name, "from there\n");
+        }
+        let back = t.come(&sent);
+        let before = everything(&t.a);
+        let at = landing(&t.a, &sent, &back).unwrap();
+        assert_eq!(at, Landing::Same);
+        // Others may read it, and neither write nor delete it.
+        let held = (std::fs::File::options().read(true).share_mode(1))
+            .open(t.a.join("kept.txt"))
+            .unwrap();
+        assert!(put_back(&t.a, at, &sent, &back).is_err());
+        drop(held);
+        undo(&t.a, ID).unwrap();
+        assert_eq!(everything(&t.a), before);
+        let at = landing(&t.a, &sent, &back).unwrap();
+        put_back(&t.a, at, &sent, &back).unwrap();
+        assert_eq!(read(&t.a, "kept.txt").as_deref(), Some("from there\n"));
+    }
+
+    /// Names other systems allow and Windows doesn't.
+    #[cfg(windows)]
+    #[test]
+    fn a_name_windows_cant_write_leaves_everything_as_it_was() {
+        for name in ["what?.txt", "aux.txt", "dot."] {
+            let t = Two::new();
+            let sent = t.go().work;
+            let there = t.wt().path;
+            let files = crafted(&there, &sent.head, &[name], "text\n");
+            let of = ref_name(ID, Way::Back);
+            git(&there, &["update-ref", &of, &files]);
+            let bundle = t.root.join("name.bundle");
+            let out = bundle.to_str().unwrap();
+            let not = format!("^{}", sent.files);
+            git(&there, &["bundle", "create", "-q", out, &of, &not]);
+            let back = Work {
+                files,
+                ..sent.clone()
+            };
+            let before = everything(&t.a);
+            if receive(&t.a, ID, Way::Back, &bundle, &back).is_ok()
+                && let Ok(at) = landing(&t.a, &sent, &back)
+                && at != Landing::Changed
+            {
+                assert!(put_back(&t.a, at, &sent, &back).is_err(), "{name}");
+            }
+            assert_eq!(everything(&t.a), before, "{name}");
+        }
+    }
+
+    #[test]
+    fn work_that_cant_be_laid_out_leaves_no_folder_and_no_branch() {
+        let (t, _, back) = with_a_broken_filter();
+        let before = everything(&t.a);
+        let wt = t.wt_at("own");
+        assert!(check_out(&t.a, &wt, &back, &[]).is_err());
+        assert!(!wt.path.exists());
+        assert_eq!(everything(&t.a), before);
+    }
+
+    #[test]
+    fn a_file_where_a_folder_comes_in_is_left_alone() {
+        let t = Two::new();
+        write(&t.a, ".git/info/exclude", "secrets\n");
+        write(&t.a, "secrets", "only here\n");
+        let sent = t.go().work;
+        write(&t.wt().path, "secrets/x.txt", "from there\n");
+        let back = t.come(&sent);
+        let before = everything(&t.a);
+        assert_eq!(landing(&t.a, &sent, &back).unwrap(), Landing::Changed);
+        assert_eq!(everything(&t.a), before);
+    }
+
+    #[test]
+    fn what_is_only_staged_is_never_dropped() {
+        // Staged and gone from the folder, and staged unlike the file.
+        for gone in [true, false] {
+            let t = Two::new();
+            write(&t.a, "staged.txt", "only staged\n");
+            git(&t.a, &["add", "staged.txt"]);
+            match gone {
+                true => std::fs::remove_file(t.a.join("staged.txt")).unwrap(),
+                false => write(&t.a, "staged.txt", "on disk\n"),
+            }
+            let sent = t.go().work;
+            write(&t.wt().path, "after.txt", "there\n");
+            let back = t.come(&sent);
+            let before = everything(&t.a);
+            assert_eq!(landing(&t.a, &sent, &back).unwrap(), Landing::Changed);
+            assert_eq!(everything(&t.a), before);
+        }
+    }
+
+    #[test]
+    fn what_was_staged_since_it_left_keeps_the_folder_as_it_is() {
+        let t = Two::new();
+        let pack = t.go();
+        write(&t.wt().path, "after.txt", "there\n");
+        let back = t.come(&pack.work);
+        let staged = pack.staged.as_deref();
+        let at = || super::landing(&t.a, &pack.work, staged, &back).unwrap();
+        assert_eq!(at(), Landing::Same);
+        git(&t.a, &["add", "changed.txt"]);
+        assert_eq!(at(), Landing::Changed);
+    }
+
+    #[test]
+    fn a_branch_and_a_stash_made_there_are_said_to_stay() {
+        let t = Two::new();
+        // The user's own from before, on that computer.
+        write(&t.b, "kept.txt", "mine\n");
+        git(&t.b, &["stash", "-q"]);
+        git(&t.b, &["branch", "old"]);
+        let sent = t.go().work;
+        let there = t.wt().path;
+        let before = refs_now(&there).unwrap();
+        let made = |work: &Work| made_since(&there, &before, work).unwrap();
+        assert_eq!(made(&sent), Made::default());
+        git(&there, &["stash", "-q"]);
+        git(&there, &["checkout", "-qb", "try-it"]);
+        write(&there, "try.txt", "try\n");
+        git(&there, &["add", "try.txt"]);
+        git(&there, &["commit", "-qm", "try"]);
+        // One with nothing of its own beside what comes back says nothing.
+        git(&there, &["branch", "same", "trek/work"]);
+        git(&there, &["checkout", "-q", "trek/work"]);
+        let back = t.come(&sent);
+        let want = Made {
+            branches: vec!["try-it".into()],
+            stashes: 1,
+        };
+        assert_eq!(made(&back), want);
+    }
+
+    #[test]
+    fn commits_nobody_else_has_are_counted_with_the_keys_in_them() {
+        let t = Two::new();
+        // Without a remote nobody can say.
+        assert_eq!(preview(&t.a).unwrap().unpushed, 0);
+        git(&t.b, &["checkout", "-qb", "more"]);
+        write(&t.b, "config/.env", "KEY=1\n");
+        git(&t.b, &["add", "-f", "config/.env"]);
+        git(&t.b, &["commit", "-qm", "one"]);
+        write(&t.b, "x.txt", "x\n");
+        git(&t.b, &["add", "x.txt"]);
+        git(&t.b, &["commit", "-qm", "two"]);
+        let seen = preview(&t.b).unwrap();
+        assert_eq!(seen.unpushed, 2);
+        assert_eq!(seen.keys, ["config/.env"]);
+    }
+
+    #[test]
+    fn a_mark_on_a_file_stays() {
+        let t = Two::new();
+        write(&t.a, "local.txt", "shared\n");
+        git(&t.a, &["add", "local.txt"]);
+        git(&t.a, &["commit", "-qm", "local"]);
+        git(&t.a, &["update-index", "--assume-unchanged", "local.txt"]);
+        write(&t.a, "local.txt", "mine\n");
+        let pack = t.go();
+        assert!(pack.stays.contains(&"local.txt".to_string()), "{pack:?}");
+        write(&t.wt().path, "after.txt", "there\n");
+        let back = t.come(&pack.work);
+        let at = landing(&t.a, &pack.work, &back).unwrap();
+        assert_eq!(at, Landing::Same);
+        put_back(&t.a, at, &pack.work, &back).unwrap();
+        assert_eq!(read(&t.a, "local.txt").as_deref(), Some("mine\n"));
+        assert!(git(&t.a, &["ls-files", "-v"]).contains("h local.txt"));
+        // Changed there too, it's not written over.
+        write(&t.wt().path, "local.txt", "theirs\n");
+        let before = everything(&t.a);
+        let sent = Work { ..back };
+        let back = t.come(&sent);
+        assert_eq!(landing(&t.a, &sent, &back).unwrap(), Landing::Changed);
+        assert_eq!(everything(&t.a), before);
+    }
+
+    #[test]
+    fn commits_only_a_repository_inside_has_are_said_to_stay() {
+        let t = Two::new();
+        let module = t.root.join("module");
+        std::fs::create_dir_all(&module).unwrap();
+        git(&module, &["init", "-q", "-b", "main"]);
+        write(&module, "lib.txt", "lib\n");
+        git(&module, &["add", "-A"]);
+        git(&module, &["commit", "-qm", "lib"]);
+        let from = module.to_str().unwrap();
+        let add = ["-c", "protocol.file.allow=always", "submodule", "add", "-q"];
+        git(&t.a, &[&add[..], &[from, "lib"]].concat());
+        git(&t.a, &["commit", "-qm", "with lib"]);
+        assert_eq!(preview(&t.a).unwrap().stays, Vec::<String>::new());
+        // A commit nobody else has, in the submodule, and its place in the project committed.
+        write(&t.a, "lib/lib.txt", "mine\n");
+        git(&t.a.join("lib"), &["commit", "-qam", "only here"]);
+        git(&t.a, &["commit", "-qam", "newer lib"]);
+        // And a repository that's simply in a folder.
+        let nested = t.a.join("nested");
+        std::fs::create_dir_all(&nested).unwrap();
+        git(&nested, &["init", "-q"]);
+        write(&nested, "n.txt", "n\n");
+        git(&nested, &["add", "-A"]);
+        git(&nested, &["commit", "-qm", "n"]);
+        assert_eq!(preview(&t.a).unwrap().stays, ["lib", "nested"]);
+        assert_eq!(t.go().stays, ["lib", "nested"]);
+    }
+
+    #[test]
+    fn a_change_outside_a_sparse_checkout_isnt_lost() {
+        let t = Two::new();
+        write(&t.a, "out/b.txt", "b\n");
+        write(&t.a, "out/gone.txt", "g\n");
+        write(&t.a, "in/a.txt", "a\n");
+        git(&t.a, &["add", "-A"]);
+        git(&t.a, &["commit", "-qm", "folders"]);
+        write(&t.a, "out/b.txt", "changed\n");
+        write(&t.a, "out/new.txt", "new\n");
+        std::fs::remove_file(t.a.join("out/gone.txt")).unwrap();
+        git(&t.b, &["sparse-checkout", "set", "in"]);
+        let sent = t.go().work;
+        let there = t.wt().path;
+        assert_eq!(read(&there, "out/b.txt").as_deref(), Some("changed\n"));
+        assert_eq!(status(&there), status(&t.a));
+        let back = t.come(&sent);
+        assert_eq!(landing(&t.a, &sent, &back).unwrap(), Landing::Done);
+    }
+
+    /// A project can keep its hooks among its files.
+    #[cfg(unix)]
+    #[test]
+    fn hooks_among_the_files_arent_run() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let hook = |dir: &Path, ran: &Path| {
+            for name in [
+                "reference-transaction",
+                "post-index-change",
+                "post-checkout",
+            ] {
+                let at = format!(".hooks/{name}");
+                write(dir, &at, &format!("#!/bin/sh\ntouch '{}'\n", ran.display()));
+                let run = std::fs::Permissions::from_mode(0o755);
+                std::fs::set_permissions(dir.join(at), run).unwrap();
+            }
+        };
+        let t = Two::new();
+        let (out, home) = (t.root.join("ran-there"), t.root.join("ran-here"));
+        // Out: A's hooks, with the project there keeping its hooks in that folder.
+        hook(&t.a, &out);
+        git(&t.b, &["config", "core.hooksPath", ".hooks"]);
+        let sent = t.go().work;
+        let there = crate::checkpoint::Repo::find(&t.wt().path).unwrap();
+        there.snapshot("t", "1").unwrap();
+        assert!(!out.exists());
+        // Back: hooks made there, and the same setting here.
+        hook(&t.wt().path, &home);
+        git(&t.b, &["config", "--unset", "core.hooksPath"]);
+        let back = t.come(&sent);
+        git(&t.a, &["config", "core.hooksPath", ".hooks"]);
+        for f in std::fs::read_dir(t.a.join(".hooks")).unwrap().flatten() {
+            assert!(
+                !std::fs::read_to_string(f.path())
+                    .unwrap()
+                    .contains("ran-here")
+            );
+        }
+        let at = landing(&t.a, &sent, &back).unwrap();
+        put_back(&t.a, at, &sent, &back).unwrap();
+        forget(&t.a, ID).unwrap();
+        let here = crate::checkpoint::Repo::find(&t.a).unwrap();
+        here.snapshot("t", "1").unwrap();
+        pack(
+            &t.a,
+            ID,
+            Way::Out,
+            &[sent.head.clone()],
+            &t.root.join("x.bundle"),
+        )
+        .unwrap();
+        forget(&t.a, ID).unwrap();
+        assert!(!home.exists() && !out.exists());
+        // git by itself does run them, so this test can tell.
+        git(&t.a, &["update-ref", "refs/x", "HEAD"]);
+        assert!(home.exists());
     }
 
     #[test]

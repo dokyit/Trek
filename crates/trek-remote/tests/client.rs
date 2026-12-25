@@ -149,6 +149,11 @@ impl RemoteHost for Host {
             transcript: 0,
             handover: String::new(),
             stays: vec![],
+            branches: vec![],
+            stashes: 0,
+            queued: vec![],
+            pictures: 0,
+            muse: false,
         })
     }
     /// Two bytes at a time.
@@ -1383,6 +1388,7 @@ async fn a_thread_is_taken_and_its_work_comes_back_in_pieces() {
         message: "Carry on".into(),
         rules: vec![],
         kept_from_muse: false,
+        stays: vec![],
         computer: "Laptop".into(),
         from: "someone else".into(),
     };
@@ -1423,4 +1429,31 @@ async fn a_thread_is_taken_and_its_work_comes_back_in_pieces() {
             .is_err()
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Moving a thread is between computers: a phone's word for it goes nowhere.
+#[tokio::test]
+async fn a_phone_cant_move_a_thread() {
+    let b = machine().await;
+    let id = "0b9d4c1e-5a51-4a0e-9d86-0c7f1a2b3c4d";
+    for platform in [Some("ios"), Some("android"), Some("web"), None] {
+        let device = format!("phone-{}", platform.unwrap_or("old"));
+        let phone = Client::connect_with(
+            b.routes(),
+            &b.identity.fingerprint,
+            b.pair_auth(&device),
+            ClientOptions {
+                platform: platform.map(str::to_string),
+                ..quick()
+            },
+        )
+        .unwrap();
+        connected(&mut phone.events().unwrap()).await;
+        assert!(phone.carry_ask("p", vec![]).await.is_err());
+        assert!(phone.carry_back(id).await.is_err());
+        assert!(phone.carry_state(id).await.is_err());
+        assert!(phone.carry_done(id).await.is_err());
+        assert!(phone.carry_stay(id).await.is_err());
+    }
+    assert_eq!(b.host.calls(), Vec::<String>::new());
 }

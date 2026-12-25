@@ -259,20 +259,27 @@ a standby begins.
 ## Continuing a thread on another computer
 
 "Continue on Studio…" in a thread's menu moves the work itself, so this computer can be closed. A is
-the computer the thread is on, B the other. It's always the person's click: no agent, bot, phone or
-Muse can start it, and nothing moves by itself.
+the computer the thread is on, B the other. It's always the person's click: no agent, bot or Muse can
+start it, B refuses the requests from a phone, and nothing moves by itself.
 
 **What goes.** The branch's commits that B lacks and the files as they are, changed and new ones still
-uncommitted, as a git bundle over the paired connection; nothing is pushed anywhere. The
-conversation, as a written hand-over and as a file B's agent can read, with secrets taken out. The
+uncommitted, as a git bundle over the paired connection; nothing is pushed anywhere. Commits go whole:
+the sheet says how many no remote has, and names files in them that look made to hold keys. In a
+project that shows only some of its folders (a sparse checkout), changed files outside those go too.
+The conversation, as a written hand-over and as a file B's agent can read: everything said, without
+the output of commands, secrets taken out. The
 agent, model, effort, plan mode and access level (Full access becomes Auto-accept edits when B keeps
 it locked), and A's rules that ask or refuse. Messages queued on A wait there until B has the thread, so
 they're back in the composer if it doesn't go.
 
-**What stays.** What git ignores (`.env`, installed packages, build output); new files over 8 MB or
-that look made to hold keys, and what isn't committed inside a submodule (the sheet names these);
-sign-ins, connections, and running processes: a turn at work here ends. The agent starts a new
-session on B.
+**What stays.** What git ignores (`.env`, installed packages, build output); sign-ins, connections,
+and running processes: a turn at work here ends, and the agent starts a new session on B. These stay
+too, and the sheet names them: new files over 8 MB or that look made to hold keys; repositories inside
+the project (submodules too) with commits or changes that are only here; changed files git was told
+not to look at (`assume-unchanged`, `skip-worktree`); and a staged version that's unlike the file. One
+that came to be after the sheet was read is named in a toast. B's agent is told all of them. On the way
+back the thread's "Worked on B" row names what stayed on B, with branches and stashes made there and
+messages with pictures that weren't sent, and the agent on A is told.
 
 **Which threads.** The person's own, in a git repository, with the project and the agent on B too.
 Not a bot's, a sub-agent, a study session, or one Muse had a say in. One that came from another
@@ -288,18 +295,33 @@ doesn't have the thread takes no message for it, whoever sends it.
   move B says it hasn't got is one it will never take later.
 - Back: "Bring it back" stops B's thread, which closes there. A fetches what it did, puts it in place,
   saves, and tells B. The work lands in the folder and on the branch it left, uncommitted files still
-  uncommitted. If anything there changed meanwhile, that folder isn't touched: the thread goes on in a
-  worktree of its own. The agent here is told what happened with the next message.
-- When B can't be reached, or the way back fails, "Go on here without it" opens the thread as it left. When A never
-  comes for it, "Keep it here" opens it on B. Either way the two go on apart from then on.
+  uncommitted. If the files, the last commit, the branch or what's staged there changed meanwhile, or
+  something that comes would go over a file that never left, that folder isn't touched: the thread goes
+  on in a worktree of its own. Messages that waited on B are in the composer here. The agent here is told
+  what happened with the next message.
+- It comes back whole or not at all. Before the first file is written, A keeps what's there (the files
+  that would change, the branch and the index, in `.git/trek-carry/<move>`), until the thread is saved as
+  back. If a file can't be written, Trek can't save, or it stops halfway, the folder is put back as it was,
+  what's staged included, and the thread goes on on B. A file somebody changed in between is kept beside
+  it, as `<name>.kept`.
+- Fetching can be called off (Cancel): B goes on with it. When B can't be reached, the way back failed, or
+  B hasn't said for a minute whether it took it, "Go on here without it" opens the thread with its folder
+  as it left. If the folder can't be put back as it was, the thread stays closed and says which file is in
+  the way. When A never comes for it, "Keep it here" opens it on B. Either way the two go on apart from
+  then on.
+- If the records can't be read as Trek starts, no thread opens by itself until they can, on a computer a
+  thread was ever moved from or to.
 
-B reads the bundle into refs of its own (`refs/trek/carry/…`), refuses one that would write into
-`.git`, and checks it out with git's hooks off. Only the device that sent a thread can ask for it back.
+B reads the bundle into refs of its own (`refs/trek/carry/…`) and refuses one that would write into
+`.git`. The repository's hooks don't run for any of this, as for no other bookkeeping of Trek's in git
+(checkpoints, reviews); the person's and the agents' own commits and pushes run them as ever. Only the
+device that sent a thread can ask for it back.
 
 Both computers must be on for the move and for the way back. Files kept in Git LFS that were never
 pushed make B refuse. A phone follows the thread on B only if it's paired with B.
 
-Code: `trek-core/src/carry.rs` (git), `trek-app/src/workspace/carry.rs` (A) and `carry/here.rs` (B),
+Code: `trek-core/src/carry.rs` (git; `carry/before.rs`: the folder as it was, `carry/stays.rs`: what
+doesn't go), `trek-app/src/workspace/carry.rs` (A) and `carry/here.rs` (B),
 `machines/carry_sheet.rs`, `composer/carry_bar.rs`; wire: docs/MOBILE.md, "Carrying a thread".
 
 ## The same components (0.4.84)

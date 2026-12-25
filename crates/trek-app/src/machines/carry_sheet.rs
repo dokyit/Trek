@@ -3,7 +3,7 @@
 
 use crate::scale::text;
 use crate::workspace::Workspace;
-use crate::workspace::carry::{CarryReady, blocked_words};
+use crate::workspace::carry::{CarryReady, blocked_words, named};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Textarea, TextareaState};
 use gpui_kit::component::spinner::Spinner;
@@ -97,7 +97,12 @@ impl CarrySheet {
     fn go(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let message = self.message.read(cx).value().to_string();
         let (id, host) = (self.id.clone(), self.host.clone());
-        let went = (self.workspace).update(cx, |ws, cx| ws.carry_to(&id, &host, &message, cx));
+        let shown = match &self.preview {
+            Some(Ok(p)) => p.stays.clone(),
+            _ => vec![],
+        };
+        let went =
+            (self.workspace).update(cx, |ws, cx| ws.carry_to(&id, &host, &message, &shown, cx));
         match went {
             Ok(()) => window.close_dialog(cx),
             Err(why) => {
@@ -108,26 +113,36 @@ impl CarrySheet {
     }
 }
 
-/// "The conversation, and main with 3 changed files".
+/// "The conversation, and main with 3 changed files and 2 commits that aren't pushed (.env in
+/// them)".
 fn goes(p: &Preview) -> String {
     let branch = p.branch.as_deref().unwrap_or("the current commit");
+    let mut with = vec![];
     match p.changed {
-        0 => format!("The conversation, and {branch}"),
-        1 => format!("The conversation, and {branch} with 1 changed file"),
-        n => format!("The conversation, and {branch} with {n} changed files"),
+        0 => {}
+        1 => with.push("1 changed file".to_string()),
+        n => with.push(format!("{n} changed files")),
     }
+    match p.unpushed {
+        0 => {}
+        1 => with.push("1 commit that isn't pushed".to_string()),
+        n => with.push(format!("{n} commits that aren't pushed")),
+    }
+    let mut said = format!("The conversation, and {branch}");
+    if !with.is_empty() {
+        said.push_str(&format!(" with {}", with.join(" and ")));
+    }
+    if !p.keys.is_empty() {
+        said.push_str(&format!(" ({} in them)", named(&p.keys, NAMED)));
+    }
+    said
 }
 
 /// "notes.key, .env.local and files git ignores".
 fn stays(p: &Preview) -> String {
-    let mut parts: Vec<String> = p.stays.iter().take(NAMED).cloned().collect();
-    let more = p.stays.len().saturating_sub(NAMED);
-    if more > 0 {
-        parts.push(format!("{more} more"));
-    }
-    match parts.is_empty() {
+    match p.stays.is_empty() {
         true => "Files git ignores".into(),
-        false => format!("{} and files git ignores", parts.join(", ")),
+        false => format!("{} and files git ignores", named(&p.stays, NAMED)),
     }
 }
 
@@ -301,6 +316,7 @@ mod tests {
             branch: Some("main".into()),
             changed,
             stays: stays.iter().map(|s| s.to_string()).collect(),
+            ..Default::default()
         };
         assert_eq!(goes(&p(0, &[])), "The conversation, and main");
         assert_eq!(
@@ -310,6 +326,21 @@ mod tests {
         assert_eq!(
             goes(&p(3, &[])),
             "The conversation, and main with 3 changed files"
+        );
+        let commits = |changed, unpushed, keys: &[&str]| {
+            goes(&Preview {
+                unpushed,
+                keys: keys.iter().map(|k| k.to_string()).collect(),
+                ..p(changed, &[])
+            })
+        };
+        assert_eq!(
+            commits(0, 1, &[]),
+            "The conversation, and main with 1 commit that isn't pushed"
+        );
+        assert_eq!(
+            commits(3, 2, &[".env"]),
+            "The conversation, and main with 3 changed files and 2 commits that aren't pushed (.env in them)"
         );
         assert_eq!(stays(&p(0, &[])), "Files git ignores");
         assert_eq!(stays(&p(0, &["a.key"])), "a.key and files git ignores");

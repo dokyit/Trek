@@ -76,6 +76,9 @@ pub struct CarryTake {
     /// It isn't Muse's to know of there, so it isn't here.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub kept_from_muse: bool,
+    /// What stayed there, by path: as in [`CarryPack::stays`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stays: Vec<String>,
     /// The computer it comes from, by name.
     pub computer: String,
     /// The device that asks: the server's word, never the message's.
@@ -114,9 +117,28 @@ pub struct CarryPack {
     pub transcript: u64,
     /// What the agent there is told of what happened here.
     pub handover: String,
-    /// New files that stay here: too big, or there to hold keys or passwords.
+    /// What stays here, by path: new files that are too big or there to hold keys, repositories
+    /// inside this one with work only they have, and what git doesn't look at.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stays: Vec<String>,
+    /// Branches made here with commits that don't come along, and how many stashes were.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub branches: Vec<String>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub stashes: usize,
+    /// The person's messages that waited in its queue here: they go on there. Those with pictures
+    /// stay, and are counted.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub queued: Vec<String>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub pictures: usize,
+    /// Muse had a say in it here, so it did there.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub muse: bool,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 impl std::fmt::Debug for CarryPack {
@@ -226,6 +248,7 @@ mod tests {
             message: "Carry on".into(),
             rules: vec![],
             kept_from_muse: false,
+            stays: vec![],
             computer: "Laptop".into(),
             from: String::new(),
         }

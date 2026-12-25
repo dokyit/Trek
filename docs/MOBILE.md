@@ -1566,7 +1566,8 @@ thread on another computer".
   → {"type":"ack","re":"2","thread_id":"t"}
 {"type":"carry_state","id":"3","move_id":"<uuid>"} → {"type":"ack","re":"3","thread_id":"t"}
 {"type":"carry_back","id":"4","move_id":"<uuid>"}
-  → {"type":"carry_pack","re":"4","work":{…},"bundle":48213,"transcript":9120,"handover":"…","stays":[]}
+  → {"type":"carry_pack","re":"4","work":{…},"bundle":48213,"transcript":9120,"handover":"…","stays":["a.key"],
+     "branches":["try"],"stashes":1,"queued":["then the docs"],"pictures":1,"muse":true}
 {"type":"carry_piece","id":"5","move_id":"<uuid>","file":"bundle","offset":0}
   → {"type":"carry_bytes","re":"5","offset":0,"data":"<base64>"}
 {"type":"carry_done","id":"6","move_id":"<uuid>"} → {"type":"ack","re":"6"}
@@ -1577,6 +1578,12 @@ thread on another computer".
 - `commits` are 256 at most; `known` are those the project has with all their history.
 - `files` is a commit of the working tree on top of `head`. `bundle` and `transcript` of a
   `carry_take` are uploads (`upload_part`); of a `carry_pack` they're lengths in bytes.
+- For computers alone: from a device paired as a phone, or that never said what it is, each of these is
+  `bad_request`.
+- `stays` (of `carry_take` and `carry_pack`) names files that didn't come along. Of a `carry_pack`,
+  `branches` and `stashes` were made there and stay too, `queued` are messages that waited there and go on
+  here, `pictures` counts those that stay because they have pictures, and `muse` says Muse had a say in
+  the thread there. Each is left out when it's empty.
 - `carry_state`: `not_found` means it wasn't taken and never will be, `conflict` that it's being taken.
 - `carry_stay` in place of `carry_done` says it couldn't be put in place, and the thread goes on.
   `carry_done` answers `conflict` when the person had it kept there meanwhile.
