@@ -1889,7 +1889,7 @@ impl Render for TerminalPanel {
                 .px(px(10.))
                 .gap(px(5.))
                 .items_center()
-                .rounded(px(fluent::control(radius::FULL)))
+                .rounded(px(fluent::control(radius::CONTROL)))
                 .border_1()
                 .border_color(theme.border)
                 .bg(theme.background)

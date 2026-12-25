@@ -5,7 +5,7 @@
 //! with its name and size). Files are mentioned after the message as `@path` as it goes
 //! (`trek_core::media::split_attached` reads them back off it).
 
-use crate::fluent::{self, PillExt as _};
+use crate::fluent::{self, ControlExt as _};
 use crate::mentions;
 use crate::scale::{radius, text};
 use crate::ui::Tip as _;
@@ -948,7 +948,7 @@ pub fn strip_sending(
                         .top(px(3.))
                         .right(px(3.))
                         .size(px(18.))
-                        .rounded_pill()
+                        .rounded_control()
                         .flex()
                         .items_center()
                         .justify_center()
@@ -1062,7 +1062,7 @@ fn file_tile(
                 div()
                     .absolute()
                     .size(px(20.))
-                    .rounded_pill()
+                    .rounded_control()
                     .flex()
                     .items_center()
                     .justify_center()
@@ -1139,7 +1139,7 @@ fn file_tile(
                 .top(px(3.))
                 .right(px(3.))
                 .size(px(18.))
-                .rounded_pill()
+                .rounded_control()
                 .flex()
                 .items_center()
                 .justify_center()

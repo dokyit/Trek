@@ -451,7 +451,7 @@ impl SettingsView {
                     .flex_1()
                     .min_w_0()
                     .gap(px(3.))
-                    .child(div().text_size(px(text::TITLE)).font_medium().child(name))
+                    .child(div().text_size(px(text::BODY)).font_medium().child(name))
                     .when(!about.is_empty(), |el| {
                         el.child(
                             div()
@@ -494,7 +494,7 @@ impl SettingsView {
                     .flex_1()
                     .min_w_0()
                     .gap(px(2.))
-                    .child(div().text_size(px(text::TITLE)).font_medium().child(name))
+                    .child(div().text_size(px(text::BODY)).font_medium().child(name))
                     .when(!about.is_empty(), |el| {
                         el.child(
                             div()

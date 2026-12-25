@@ -5772,7 +5772,7 @@ impl BrowserPanel {
             .h(px(28.))
             .px(px(12.))
             .gap(px(6.))
-            .rounded(px(fluent::control(radius::FULL)))
+            .rounded(px(fluent::control(radius::CONTROL)))
             .text_size(px(text::BODY))
             .border_1();
         if self.editing {

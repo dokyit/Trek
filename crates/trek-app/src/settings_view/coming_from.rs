@@ -27,7 +27,7 @@ impl SettingsView {
                 Self::row(
                     h_flex().gap(px(10.)).child(
                         div()
-                            .text_size(px(text::TITLE))
+                            .text_size(px(text::BODY))
                             .font_medium()
                             .child(app.name()),
                     ),

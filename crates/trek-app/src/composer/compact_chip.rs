@@ -4,7 +4,7 @@
 //! small threads (`workspace::compact_offer`).
 
 use super::Composer;
-use crate::fluent::{self, PillExt as _};
+use crate::fluent::ControlExt as _;
 use crate::scale::text;
 use crate::ui::Tip as _;
 use crate::workspace::compact_offer::CompactOffer;
@@ -64,17 +64,16 @@ impl Composer {
             .test_support()
             .aria_label("Compact the conversation")
             .flex_none()
-            .h(px(31.))
+            .h(px(crate::scale::height::REGULAR))
             .pl(px(12.))
             .pr(px(6.))
             // The icon and the word spaced as the changes and PR chips beside it space theirs.
             .gap(px(6.))
             .items_center()
-            .rounded_pill()
+            .rounded_control()
             .bg(crate::pr_card::chip_fill(cx))
             .border_1()
             .border_color(crate::pr_card::chip_border(cx))
-            .shadow(fluent::card_shadow(crate::pr_card::chip_shadow()))
             .cursor_pointer()
             .hover(|s| s.border_color(theme.foreground.opacity(0.16)))
             .text_size(px(text::BODY))

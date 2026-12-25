@@ -464,7 +464,7 @@ pub(crate) fn card(
                 .gap(px(2.))
                 .child(
                     div()
-                        .text_size(px(text::TITLE))
+                        .text_size(px(text::BODY))
                         .font_medium()
                         .text_ellipsis()
                         .whitespace_nowrap()
@@ -582,7 +582,7 @@ fn manager_card(
                 .gap(px(2.))
                 .child(
                     div()
-                        .text_size(px(text::TITLE))
+                        .text_size(px(text::BODY))
                         .font_medium()
                         .text_ellipsis()
                         .whitespace_nowrap()

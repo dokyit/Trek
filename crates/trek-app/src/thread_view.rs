@@ -4912,6 +4912,7 @@ impl ThreadView {
         // A chosen answer wears the accent (the ink, or a theme's own); ember is kept for the card's
         // main button.
         let accent = palette::accent(cx);
+        let tone = palette::needs_you(cx);
         let complete = self.card_answers(&request_id, &questions, cx).is_some();
         let picks = self
             .workspace
@@ -4963,19 +4964,14 @@ impl ThreadView {
                             .id(SharedString::from(format!("q-{request_id}-{qi}-{oi}")))
                             .test_support()
                             .relative()
-                            .px(px(10.))
-                            .py(px(7.))
-                            .gap(px(10.))
+                            .px(px(8.))
+                            .py(px(6.))
+                            .gap(px(8.))
                             .items_start()
-                            .rounded(px(fluent::control(radius::BUTTON)))
-                            .border_1()
-                            .border_color(if on {
-                                accent.opacity(0.7)
-                            } else {
-                                theme.foreground.opacity(0.1)
-                            })
-                            .when(on, |el| el.bg(accent.opacity(0.08)))
-                            .when(!on, |el| el.hover(|s| s.bg(theme.foreground.opacity(0.04))))
+                            .rounded(px(fluent::control(radius::CONTROL)))
+                            // A row of a list, as a menu's are: filled when chosen.
+                            .when(on, |el| el.bg(theme.foreground.opacity(0.08)))
+                            .when(!on, |el| el.hover(|s| s.bg(theme.foreground.opacity(0.05))))
                             .cursor_pointer()
                             .children(fluent::selection_bar(on, cx))
                             .child(
@@ -5075,16 +5071,17 @@ impl ThreadView {
             .p(px(14.))
             .rounded(px(fluent::surface(radius::CARD)))
             .border_1()
-            .border_color(fluent::stroke(theme.foreground.opacity(0.12), cx))
-            .bg(theme.secondary)
+            // It needs the user, as an approval does: the same edge and ground.
+            .border_color(fluent::stroke(tone.opacity(0.6), cx))
+            .bg(tone.opacity(0.05))
             .child(
                 h_flex()
                     .gap_2()
                     .text_size(to_rems(text::LABEL))
                     .child(
-                        Icon::new(crate::assets::Lucide::MessageSquare)
+                        Icon::new(crate::assets::Lucide::MessageCircleQuestionMark)
                             .small()
-                            .text_color(theme.muted_foreground),
+                            .text_color(palette::needs_you_text(cx)),
                     )
                     .child(
                         div()

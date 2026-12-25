@@ -1102,6 +1102,8 @@ fn swatch(theme: &Theme, dark: bool) -> Swatch {
 /// A theme tile's size in Settings: two to a row in the page's column.
 const TILE_W: f32 = 272.;
 const TILE_H: f32 = 148.;
+/// Between a picture of a look and its frame, whose round corners don't clip it.
+pub const MAT: f32 = crate::scale::space::XS;
 
 /// A miniature of the window in `theme`: the sidebar, a message and an answer in its fonts, the
 /// composer with its send button, over its art when it has art everywhere.
@@ -1207,7 +1209,7 @@ fn miniature(theme: &Theme, dark: bool, corner_scale_now: f32) -> Div {
                                     .h(px(14.))
                                     .w(px(78.))
                                     // scale: ok, a message bubble in a theme's miniature
-                                    .rounded(px(own(radius::CONTROL)))
+                                    .rounded(px(own(radius::TAG)))
                                     .bg(s.surface),
                             ),
                         )
@@ -1230,12 +1232,19 @@ fn miniature(theme: &Theme, dark: bool, corner_scale_now: f32) -> Div {
                                 .w_full()
                                 .px(px(7.))
                                 // scale: ok, the composer in a theme's miniature
-                                .rounded(px(own(radius::CARD)))
+                                .rounded(px(own(radius::TAG)))
                                 .border_1()
                                 .border_color(s.border)
                                 .bg(s.surface)
                                 .child(line(54., s.muted.opacity(0.5)))
-                                .child(div().ml_auto().size(px(12.)).rounded_full().bg(s.accent)),
+                                .child(
+                                    div()
+                                        .ml_auto()
+                                        .size(px(12.))
+                                        // scale: ok, Send in a theme's miniature
+                                        .rounded(px(own(3.)))
+                                        .bg(s.accent),
+                                ),
                         ),
                 ),
         )
@@ -1303,13 +1312,14 @@ pub fn gallery(ws: &Entity<Workspace>, cx: &App) -> AnyElement {
         v_flex()
             .id(SharedString::from(format!("trek-theme-{}", t.id)))
             .test_support()
-            .w(px(TILE_W))
-            .gap(px(9.))
+            .w(px(TILE_W + 2. * (MAT + 1.)))
+            .gap(px(crate::scale::space::M))
             .cursor_pointer()
             .child(
                 div()
-                    .w(px(TILE_W))
-                    .h(px(TILE_H))
+                    .w(px(TILE_W + 2. * (MAT + 1.)))
+                    .h(px(TILE_H + 2. * (MAT + 1.)))
+                    .p(px(MAT))
                     .rounded(px(crate::fluent::control(radius::BUTTON)))
                     .overflow_hidden()
                     .border_1()
@@ -1318,13 +1328,14 @@ pub fn gallery(ws: &Entity<Workspace>, cx: &App) -> AnyElement {
                     } else {
                         theme.foreground.opacity(0.1)
                     })
+                    // Inside the edge: an outer one fills the whole frame, mat and all.
                     .when(selected, |el| {
                         el.shadow(vec![BoxShadow {
                             color: theme.foreground.opacity(0.9),
                             offset: point(px(0.), px(0.)),
                             blur_radius: px(0.),
-                            spread_radius: px(1.),
-                            inset: false,
+                            spread_radius: px(2.),
+                            inset: true,
                         }])
                     })
                     .child(preview),

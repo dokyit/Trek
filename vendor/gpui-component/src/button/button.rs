@@ -628,30 +628,22 @@ impl RenderOnce for Button {
             ButtonRounded::None => Pixels::ZERO,
         };
 
-        // Trek: the tactile look (`crate::tactile`). A caller that fills the button itself keeps
-        // the kit's flat states, so its fill still gives way to the hovered one.
+        // Trek: a control's one face (`crate::face`). A caller that fills the button itself keeps
+        // the kit's own states, so its fill still gives way to the hovered one.
         let faces = (instance_style.background.is_none())
-            .then(|| style.tactile(self.outline, &normal_style, cx))
+            .then(|| style.faces(self.outline, &normal_style, cx))
             .flatten();
-        let bordered = self.variant.is_default() || self.outline;
-        // The lip and the drop are shadows: a theme without shadows gets flat keys.
-        let lit = cx.theme().shadow;
-        let shadows_of = move |face: &crate::tactile::Face| {
-            if bordered {
-                face.shadows()
-            } else {
-                face.ringed()
-            }
-        };
         let (hover_t, set_hover) = match faces {
             Some(_) => {
-                let (hovered, set) = crate::tactile::hover(&self.id, window, cx);
-                let t = crate::tactile::eased(&self.id, hovered && interactive, window, cx);
+                let (hovered, set) = crate::face::hover(&self.id, window, cx);
+                let t = crate::face::eased(&self.id, hovered && interactive, window, cx);
                 (t, Some(set))
             }
             None => (0., None),
         };
-        let face = faces.map(|faces| (faces, faces.at(selected, hover_t)));
+        // Its menu out is the hovered face, softer than on.
+        let to_hover = if self.open { 1. } else { hover_t };
+        let face = faces.map(|faces| (faces, faces.at(self.selected, to_hover)));
 
         let root = base
             .cursor_default()
@@ -674,7 +666,7 @@ impl RenderOnce for Button {
                     match self.size {
                         Size::Size(px) => this.size(px),
                         Size::XSmall => this.size_5(),
-                        Size::Small => this.size_6(),
+                        Size::Small => this.size(crate::sizing::SMALL),
                         Size::Large | Size::Medium => this.size_8(),
                     }
                 } else {
@@ -682,10 +674,9 @@ impl RenderOnce for Button {
                     match self.size {
                         Size::Size(size) => this.px(size * 0.2),
                         Size::XSmall => this.h_5().px_1().when(self.compact, |this| this.min_w_5()),
-                        Size::Small => this
-                            .h_6()
-                            .px_2()
-                            .when(self.compact, |this| this.min_w_6().px_1p5()),
+                        Size::Small => this.h(crate::sizing::SMALL).px_2().when(self.compact, |this| {
+                            this.min_w(crate::sizing::SMALL).px_1p5()
+                        }),
                         Size::Medium => this
                             .h_8()
                             .px_2p5()
@@ -716,28 +707,21 @@ impl RenderOnce for Button {
                     .when(self.border_edges.bottom, |this| this.border_b_1())
             })
             .map(|this| match face {
-                // Trek: a tactile face (`crate::tactile`), eased toward its hovered one.
+                // Trek: its face (`crate::face`), eased toward its hovered one.
                 Some((faces, face)) if !self.disabled => {
                     let pressed = faces.pressed;
-                    this.bg(face.background())
-                        .border_color(face.border)
+                    this.bg(face.fill)
+                        .border_color(face.edge)
                         .text_color(face.fg)
-                        .when(lit, |this| this.shadow(shadows_of(&face)))
                         .when(normal_style.underline, |this| {
                             this.text_decoration_1()
-                                .text_decoration_color(crate::tactile::underline(face.fg, hover_t))
+                                .text_decoration_color(crate::face::underline(face.fg, hover_t))
                         })
                         .when(interactive && !selected, |this| {
                             this.active(move |this| {
-                                let this = this
-                                    .bg(pressed.background())
-                                    .border_color(pressed.border)
-                                    .text_color(pressed.fg);
-                                if lit {
-                                    this.shadow(shadows_of(&pressed))
-                                } else {
-                                    this
-                                }
+                                this.bg(pressed.fill)
+                                    .border_color(pressed.edge)
+                                    .text_color(pressed.fg)
                             })
                             .when_some(hover_group, |this, group| {
                                 let idle_bg = style.hovered(self.outline, cx).bg.opacity(0.5);
@@ -833,12 +817,12 @@ impl RenderOnce for Button {
         // own style is replayed inside each state to keep it the closest layer.
         .styles(|styles| {
             styles
-                .selected(|style| match faces {
-                    // Trek: chosen is a face of its own (`crate::tactile`).
-                    Some(faces) => style
-                        .bg(faces.chosen.background())
-                        .border_color(faces.chosen.border)
-                        .text_color(faces.chosen.fg)
+                .selected(|style| match face {
+                    // Trek: on, or its menu out, as `face` has it.
+                    Some((_, face)) => style
+                        .bg(face.fill)
+                        .border_color(face.edge)
+                        .text_color(face.fg)
                         .refine_style(&instance_style),
                     None => style
                         .bg(selected_style.bg)
@@ -903,7 +887,7 @@ impl RenderOnce for Button {
             this.on_click(|_, _, cx| cx.stop_propagation())
         })
         .map(|this| {
-            // Trek: the hover a tactile face eases toward, with the caller's own listener.
+            // Trek: the hover its face eases toward, with the caller's own listener.
             let on_hover = self.on_hover.filter(|_| hoverable);
             let set_hover = set_hover.filter(|_| interactive);
             if on_hover.is_none() && set_hover.is_none() {
@@ -942,7 +926,7 @@ impl RenderOnce for Button {
             }
         })
         .when(is_focused && self.focus_ring_enabled, |this| {
-            this.focus_ring_style(window, cx)
+            this.control_ring_style(window, cx)
         })
     }
 }
@@ -1149,26 +1133,25 @@ impl ButtonVariant {
         }
     }
 
-    /// Trek: the variant's tactile faces (`crate::tactile`), or `None` for the ones that keep
-    /// the kit's flat states (a tinted outline, a caller's own colours).
-    fn tactile(
+    /// Trek: the variant's faces (`crate::face`), or `None` for the ones that keep the kit's own
+    /// states (a tinted outline, a caller's own colours).
+    fn faces(
         &self,
         outline: bool,
         normal: &ButtonVariantStyle,
         cx: &mut App,
-    ) -> Option<crate::tactile::Faces> {
-        use crate::tactile::{key, quiet, solid};
+    ) -> Option<crate::face::Faces> {
+        use crate::face::{plain, quiet, solid};
         let theme = cx.theme();
-        let filled = |fill: Hsla, hover: Hsla, fg: Hsla, cx: &App| solid(fill, hover, fg, cx);
         Some(match self {
-            Self::Default => key(normal.fg, cx),
-            Self::Secondary => key(normal.fg, cx),
+            Self::Default => plain(normal.fg, cx),
+            Self::Secondary => plain(normal.fg, cx),
             Self::Ghost => quiet(normal.fg, theme.accent_foreground, cx),
             Self::Link => {
                 let mut faces = quiet(normal.fg, theme.link_hover, cx);
                 let clear = gpui::transparent_black();
                 for face in [&mut faces.hover, &mut faces.pressed, &mut faces.chosen] {
-                    (face.top, face.bottom) = (clear, clear);
+                    face.fill = clear;
                 }
                 faces.pressed.fg = theme.link_active;
                 faces
@@ -1177,40 +1160,20 @@ impl ButtonVariant {
                 let mut faces = quiet(normal.fg, theme.foreground, cx);
                 let clear = gpui::transparent_black();
                 for face in [&mut faces.hover, &mut faces.pressed, &mut faces.chosen] {
-                    (face.top, face.bottom) = (clear, clear);
+                    face.fill = clear;
                 }
                 faces.pressed.fg = theme.foreground.opacity(0.7);
                 faces
             }
             _ if outline => return None,
-            Self::Primary => filled(
-                theme.button_primary,
-                theme.button_primary_hover,
-                normal.fg,
-                cx,
-            ),
-            Self::Danger => filled(
-                theme.button_danger,
-                theme.button_danger_hover,
-                normal.fg,
-                cx,
-            ),
-            Self::Warning => filled(
-                theme.button_warning,
-                theme.button_warning_hover,
-                normal.fg,
-                cx,
-            ),
-            Self::Success => filled(
-                theme.button_success,
-                theme.button_success_hover,
-                normal.fg,
-                cx,
-            ),
-            Self::Info => filled(theme.button_info, theme.button_info_hover, normal.fg, cx),
-            // A custom button with a fill of its own (Trek's ember actions) is a solid key; one
+            Self::Primary => solid(theme.button_primary, theme.button_primary_hover, normal.fg),
+            Self::Danger => solid(theme.button_danger, theme.button_danger_hover, normal.fg),
+            Self::Warning => solid(theme.button_warning, theme.button_warning_hover, normal.fg),
+            Self::Success => solid(theme.button_success, theme.button_success_hover, normal.fg),
+            Self::Info => solid(theme.button_info, theme.button_info_hover, normal.fg),
+            // A custom button with a fill of its own (Trek's ember actions) is a solid one; one
             // that's clear at rest keeps its own flat states.
-            Self::Custom(c) if c.color.a >= 1. => filled(c.color, c.hover, c.foreground, cx),
+            Self::Custom(c) if c.color.a >= 1. => solid(c.color, c.hover, c.foreground),
             Self::Custom(_) => return None,
         })
     }

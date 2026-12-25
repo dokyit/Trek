@@ -47,14 +47,14 @@ impl Drop for Cursor {
     }
 }
 
-/// The pointer in the middle of the window, which hasn't been told it's over it (the test
-/// platform never says so): as after Windows' `WM_MOUSELEAVE`, or a window that came up under a
-/// cursor that hasn't moved since.
-fn pointer_in_the_middle(trek: &Trek, cx: &mut TestAppContext) {
+/// The pointer over the empty foot of the page (a control under it would draw for the hover too),
+/// in a window that hasn't been told it's over it (the test platform never says so): as after
+/// Windows' `WM_MOUSELEAVE`, or a window that came up under a cursor that hasn't moved since.
+fn pointer_over_the_page(trek: &Trek, cx: &mut TestAppContext) {
     trek.window(cx, |window, cx| {
         let at = point(
             window.viewport_size().width / 2.,
-            window.viewport_size().height / 2.,
+            window.viewport_size().height * 0.9,
         );
         window.dispatch_event(
             PlatformInput::MouseMove(gpui_kit::MouseMoveEvent {
@@ -86,7 +86,7 @@ fn the_cursor_is_asked_where_after_the_draw() {
             call_back();
             Some(false)
         });
-        pointer_in_the_middle(&trek, cx);
+        pointer_over_the_page(&trek, cx);
         trek.render(cx);
         cx.run_until_parked();
         assert!(
@@ -117,7 +117,7 @@ fn a_cursor_over_the_window_keeps_the_pointer() {
             call_back();
             Some(true)
         });
-        pointer_in_the_middle(&trek, cx);
+        pointer_over_the_page(&trek, cx);
         // Two draws before the answer comes: one question.
         trek.window(cx, |window, cx| {
             window.render_frame(cx);

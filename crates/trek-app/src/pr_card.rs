@@ -19,7 +19,7 @@ use crate::ui::Tip as _;
 use gpui_kit::component::{ActiveTheme as _, Icon, IconName, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 
-use crate::fluent::{self, PillExt as _};
+use crate::fluent::{self, ControlExt as _};
 use gpui_kit::*;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -657,11 +657,10 @@ pub fn status_chip(card: &Card, opacity: f32, cx: &App) -> AnyElement {
         .px(px(12.))
         .gap(px(6.))
         .items_center()
-        .rounded_pill()
+        .rounded_control()
         .bg(chip_fill(cx))
         .border_1()
         .border_color(chip_border(cx))
-        .shadow(chip_shadow())
         .opacity(opacity)
         .text_size(px(text::BODY))
         .child(mark)
@@ -693,17 +692,6 @@ pub fn chip_fill(cx: &App) -> Hsla {
     } else {
         theme.background
     }
-}
-
-/// The chips' shadow: faint and low, as the reference's 0 1 2 rgba(0,0,0,.04).
-pub fn chip_shadow() -> Vec<BoxShadow> {
-    fluent::card_shadow(vec![BoxShadow {
-        color: hsla(0., 0., 0., 0.05),
-        offset: point(px(0.), px(1.)),
-        blur_radius: px(2.),
-        spread_radius: px(0.),
-        inset: false,
-    }])
 }
 
 /// Whether the composer's chip shows `card` at `now_ms`.
@@ -3389,7 +3377,7 @@ fn tile(icon: Icon, fill: Hsla, color: Hsla) -> AnyElement {
     div()
         .size(px(22.))
         .flex_none()
-        .rounded_pill()
+        .rounded_control()
         .bg(fill)
         .flex()
         .items_center()
@@ -3706,7 +3694,7 @@ fn header(
             .px(px(8.))
             .gap(px(4.))
             .items_center()
-            .rounded_pill()
+            .rounded_control()
             .bg(fill)
             .text_size(px(text::BODY))
             .text_color(color)
@@ -4978,7 +4966,7 @@ fn paint_scene(
                         FontWeight::MEDIUM,
                         9.,
                         18.,
-                        fluent::control(radius::FULL),
+                        fluent::control(radius::CONTROL),
                     ),
                 };
                 let run = TextRun {
@@ -5412,7 +5400,7 @@ fn file_chip(path: &str, resolved: Option<bool>, hue: &Hues, ink: &Ink, cx: &App
         .px(px(9.))
         .gap(px(6.))
         .items_center()
-        .rounded_pill()
+        .rounded_control()
         .border_1()
         .border_color(ink.hair.opacity(fluent::pick(1., 0.8)))
         .bg(ink.card)
@@ -5462,7 +5450,7 @@ fn step_chip(stage: &Stage, hue: &Hues, ink: &Ink) -> AnyElement {
         .px(px(9.))
         .gap(px(6.))
         .items_center()
-        .rounded_pill()
+        .rounded_control()
         .border_1()
         .border_color(ink.hair.opacity(fluent::pick(1., 0.8)))
         .bg(ink.card)
@@ -5511,7 +5499,7 @@ fn dark_button(
         .px(px(14.))
         .gap(px(6.))
         .items_center()
-        .rounded_pill()
+        .rounded_control()
         .bg(bg.opacity(fluent::pick(1., 0.92)))
         .hover(move |s| s.bg(bg.opacity(fluent::pick(0.9, 0.8))))
         .active(move |s| s.bg(bg.opacity(fluent::pick(0.8, 1.))))
@@ -5543,7 +5531,7 @@ fn light_button(
         .h(px(28.))
         .px(px(12.))
         .items_center()
-        .rounded_pill()
+        .rounded_control()
         .bg(bg)
         .when(fluent::WINDOWS, |el| el.border_1().border_color(ink.hair))
         .hover(move |s| s.bg(fg.opacity(0.08)))
@@ -5573,7 +5561,7 @@ fn link_pill(id: impl Into<ElementId>, label: &'static str, hue: Hue, on_click: 
         .px(px(10.))
         .gap(px(3.))
         .items_center()
-        .rounded_pill()
+        .rounded_control()
         .bg(rest)
         .hover(move |s| s.bg(hover))
         .cursor_pointer()
@@ -5601,7 +5589,7 @@ fn busy_pill(id: impl Into<ElementId>, label: &'static str, ink: &Ink, cx: &App)
         .items_center()
         .h(px(28.))
         .px(px(12.))
-        .rounded_pill()
+        .rounded_control()
         .bg(ink.pill)
         .when(fluent::WINDOWS, |el| el.border_1().border_color(ink.hair))
         .text_size(px(text::BODY))

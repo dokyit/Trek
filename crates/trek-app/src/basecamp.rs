@@ -638,7 +638,7 @@ impl Basecamp {
                 .h(px(24.))
                 .px(px(8.))
                 .gap(px(6.))
-                .rounded(px(radius::FULL))
+                .rounded(px(crate::fluent::control(radius::CONTROL)))
                 .border_1()
                 .border_color(if needs {
                     palette::needs_you(cx).opacity(0.5)

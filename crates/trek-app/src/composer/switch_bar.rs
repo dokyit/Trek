@@ -196,7 +196,6 @@ impl Composer {
             }))
             .trigger(
                 Pill::new("switch-preview")
-                    .ghost(true)
                     .small(true)
                     .tooltip("See what goes with your next message")
                     // The way to stay is the bar's one strong word.

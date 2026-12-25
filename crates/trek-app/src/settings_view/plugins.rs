@@ -281,7 +281,7 @@ impl SettingsView {
             .bg(theme.secondary)
             .child(
                 div()
-                    .text_size(px(text::TITLE))
+                    .text_size(px(text::BODY))
                     .font_medium()
                     .child(format!("{} asks to be turned on", m.name)),
             )
@@ -339,7 +339,7 @@ impl SettingsView {
             .gap(px(8.))
             .child(
                 div()
-                    .text_size(px(text::TITLE))
+                    .text_size(px(text::BODY))
                     .font_medium()
                     .when(!running, |el| el.text_color(theme.muted_foreground))
                     .child(m.name.clone()),
@@ -685,7 +685,7 @@ impl SettingsView {
                             .gap(px(8.))
                             .child(
                                 div()
-                                    .text_size(px(text::TITLE))
+                                    .text_size(px(text::BODY))
                                     .font_medium()
                                     .when(!in_use, |el| el.text_color(theme.muted_foreground))
                                     .child(look.name.clone()),
@@ -780,7 +780,7 @@ impl SettingsView {
             .pb(px(8.))
             .child(
                 div()
-                    .text_size(px(text::TITLE))
+                    .text_size(px(text::BODY))
                     .font_medium()
                     .child("Make Trek yours: ask an agent"),
             )
@@ -834,7 +834,7 @@ impl SettingsView {
                     .gap(px(3.))
                     .child(
                         div()
-                            .text_size(px(text::TITLE))
+                            .text_size(px(text::BODY))
                             .font_medium()
                             .child(field("name")),
                     )

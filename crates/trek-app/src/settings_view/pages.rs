@@ -1150,7 +1150,7 @@ impl SettingsView {
                     .min_w_0()
                     .child(
                         div()
-                            .text_size(px(text::TITLE))
+                            .text_size(px(text::BODY))
                             .font_medium()
                             .child(name.into()),
                     )
@@ -1428,7 +1428,7 @@ impl SettingsView {
                             .min_w_0()
                             .child(
                                 div()
-                                    .text_size(px(text::TITLE))
+                                    .text_size(px(text::BODY))
                                     .font_medium()
                                     .child(format!("{} more", folded.len())),
                             )
@@ -1714,9 +1714,12 @@ impl SettingsView {
                     .gap(px(12.))
                     .items_start()
                     .when(!locked, |el| el.cursor_pointer())
-                    .when(locked, |el| el.opacity(0.5))
                     .group("level")
-                    .child(ui::radio_mark(selected, (!locked).then_some("level"), cx).mt(px(2.)))
+                    .child(
+                        ui::radio_mark(selected, (!locked).then_some("level"), cx)
+                            .mt(px(2.))
+                            .when(locked, |el| el.opacity(0.5)),
+                    )
                     .child(
                         v_flex()
                             .flex_1()
@@ -1724,8 +1727,10 @@ impl SettingsView {
                             .gap(px(3.))
                             .child(
                                 div()
-                                    .text_size(px(text::TITLE))
+                                    .text_size(px(text::BODY))
                                     .font_medium()
+                                    // How to turn it on, under it, stays easy to read.
+                                    .when(locked, |el| el.opacity(0.5))
                                     .child(h.label()),
                             )
                             .child(
@@ -1835,7 +1840,7 @@ impl SettingsView {
         let mut page = vec![
             div()
                 .pb(px(10.))
-                .text_size(px(text::BODY))
+                .text_size(px(text::TITLE))
                 .font_semibold()
                 .child("Default for new threads")
                 .into_any_element(),
@@ -2759,7 +2764,7 @@ impl SettingsView {
         let editable = skill.source.editable();
         let title = h_flex().gap(px(8.)).child(
             div()
-                .text_size(px(text::TITLE))
+                .text_size(px(text::BODY))
                 .font_medium()
                 .when(!skill.enabled, |el| el.text_color(theme.muted_foreground))
                 .child(skill.name.clone()),
@@ -2845,12 +2850,7 @@ impl SettingsView {
         let theme = cx.theme().clone();
         let title = h_flex()
             .gap(px(8.))
-            .child(
-                div()
-                    .text_size(px(text::TITLE))
-                    .font_medium()
-                    .child(s.title),
-            )
+            .child(div().text_size(px(text::BODY)).font_medium().child(s.title))
             .child(
                 div()
                     .text_size(px(text::LABEL))
@@ -4014,6 +4014,7 @@ pub(crate) fn theme_tiles(
                     div()
                         .w(px(132.))
                         .h(px(84.))
+                        .p(px(crate::themes::MAT))
                         .rounded(px(crate::fluent::control(radius::BUTTON)))
                         .overflow_hidden()
                         .border_1()
@@ -4022,13 +4023,14 @@ pub(crate) fn theme_tiles(
                         } else {
                             theme.foreground.opacity(0.1)
                         })
+                        // Inside the edge: an outer one fills the whole frame, mat and all.
                         .when(selected, |el| {
                             el.shadow(vec![BoxShadow {
                                 color: theme.foreground.opacity(0.9),
                                 offset: point(px(0.), px(0.)),
                                 blur_radius: px(0.),
-                                spread_radius: px(1.),
-                                inset: false,
+                                spread_radius: px(2.),
+                                inset: true,
                             }])
                         })
                         .child(preview),

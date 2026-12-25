@@ -452,7 +452,7 @@ fn choice(
     cx: &mut Context<ShareSheet>,
 ) -> AnyElement {
     let fill = look::chip_fill(cx);
-    let hover = look::chip_hover(cx);
+    let hover = look::pressed(cx);
     let theme = cx.theme().clone();
     h_flex()
         .id(id)
@@ -841,7 +841,7 @@ impl Render for ShareSheet {
                         cx,
                     )),
             )
-            .child(h_flex().child(look::segmented(
+            .child(h_flex().child(crate::ui::segmented(
                 "share-tab",
                 vec![
                     (Tab::Link, "Link"),

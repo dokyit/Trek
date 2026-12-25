@@ -2,7 +2,7 @@
 //! without a card each time (`Workspace::muse_hour`), and the ✕ that ends it.
 
 use super::Composer;
-use crate::fluent::{self, PillExt as _};
+use crate::fluent::ControlExt as _;
 use crate::scale::text;
 use crate::ui::Tip as _;
 use gpui_kit::component::{ActiveTheme as _, Icon, IconName, h_flex};
@@ -48,16 +48,15 @@ impl Composer {
                 .id("muse-hour")
                 .test_support()
                 .flex_none()
-                .h(px(31.))
+                .h(px(crate::scale::height::REGULAR))
                 .pl(px(8.))
                 .pr(px(6.))
                 .gap(px(6.))
                 .items_center()
-                .rounded_pill()
+                .rounded_control()
                 .bg(crate::pr_card::chip_fill(cx))
                 .border_1()
                 .border_color(crate::pr_card::chip_border(cx))
-                .shadow(fluent::card_shadow(crate::pr_card::chip_shadow()))
                 .text_size(px(text::BODY))
                 .children(face)
                 .child(div().text_color(theme.foreground).child("Muse can message"))

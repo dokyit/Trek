@@ -20,7 +20,7 @@ use super::context::{self, ContextChip};
 use super::restore::{self, Files};
 use crate::attachments::{self, Attaching, Outbox};
 use crate::composer::{PickerHost, Pickers, pickers};
-use crate::fluent::{self, PillExt as _};
+use crate::fluent::{self, ControlExt as _};
 use crate::palette;
 use crate::scale::{radius, text, to_rems};
 use crate::ui::Tip as _;
@@ -903,8 +903,6 @@ impl AiInput {
                 .items_center()
                 .justify_center()
                 .rounded(px(fluent::control(radius::CONTROL)))
-                .border_1()
-                .border_color(line)
                 .cursor_pointer()
                 .hover(|s| s.bg(theme.foreground.opacity(0.06)))
                 .tip("Add context (@)")
@@ -1150,7 +1148,11 @@ impl Render for AiInput {
             .and_then(|id| self.workspace.read(cx).live.get(id))
             .and_then(|l| l.context);
         let hh = self.workspace.read(cx).prefs_in(&self.scope).hand_holding;
-        let model_pill = pickers::model_pill(self, narrow, true, !narrow, true, window, cx);
+        let agent = crate::composer::pickers::shown_prefs(self, cx)
+            .agent
+            .display_name();
+        let model_pill =
+            pickers::model_pill(self, narrow, true, !narrow, true, agent.into(), window, cx);
         let access_pill = pickers::access_pill(self, true, true, cx);
         let mode_pill = self.mode_pill(cx);
         let picker = pickers::picker(self, cx);
@@ -1160,7 +1162,7 @@ impl Render for AiInput {
                 .test_support()
                 .size(px(24.))
                 .flex_none()
-                .rounded_pill()
+                .rounded_control()
                 .flex()
                 .items_center()
                 .justify_center()

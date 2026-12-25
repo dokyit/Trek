@@ -11,7 +11,7 @@
 //! them as tiles under the text, and a click opens the image viewer or Quick Look (see
 //! `note_images`).
 
-use crate::fluent::{self, PillExt as _};
+use crate::fluent::{self, ControlExt as _};
 use crate::scale::{radius, text, to_rems};
 use crate::ui::Tip as _;
 use crate::workspace::Workspace;
@@ -924,7 +924,7 @@ impl NotesView {
             div()
                 .id(SharedString::from(format!("swatch-{row}-{i}")))
                 .size(px(22.))
-                .rounded_pill()
+                .rounded_control()
                 .cursor_pointer()
                 .border_1()
                 .border_color(theme.foreground.opacity(0.15))

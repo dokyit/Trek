@@ -367,7 +367,7 @@ impl Render for FeedbackSheet {
                     .child(div().text_size(px(text::HEADING)).font_semibold().child("Send feedback"))
                     .child(note("A bug, an idea, or anything else about Trek.", cx)),
             )
-            .child(h_flex().child(look::segmented(
+            .child(h_flex().child(crate::ui::segmented(
                 "feedback-kind",
                 vec![(Kind::Bug, "Bug"), (Kind::Idea, "Idea"), (Kind::Other, "Other")],
                 self.kind,

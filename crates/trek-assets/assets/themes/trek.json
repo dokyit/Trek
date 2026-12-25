@@ -8,8 +8,8 @@
    "font.family": "Inter",
    "mono_font.family": "JetBrains Mono NL",
    "font.size": 14.0,
-   "radius": 8,
-   "radius.lg": 12,
+   "radius": 6,
+   "radius.lg": 10,
    "shadow": true,
    "colors": {
     "background": "#0A101C",
@@ -113,8 +113,8 @@
    "font.family": "Inter",
    "mono_font.family": "JetBrains Mono NL",
    "font.size": 14.0,
-   "radius": 8,
-   "radius.lg": 12,
+   "radius": 6,
+   "radius.lg": 10,
    "shadow": true,
    "colors": {
     "background": "#FFFFFF",

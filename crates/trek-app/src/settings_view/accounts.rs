@@ -127,7 +127,7 @@ impl SettingsView {
                 )
                 .into_any_element(),
             None => div()
-                .text_size(px(text::TITLE))
+                .text_size(px(text::BODY))
                 .font_medium()
                 .child(account.label.clone())
                 .into_any_element(),

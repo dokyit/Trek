@@ -335,7 +335,7 @@ fn options_fit(
 }
 
 /// In a narrow window (or a large interface zoom) Study's bars wrap onto more rows: no option is
-/// left outside its track, and the last is as clickable as the first. With room, one 30 px row.
+/// left outside its track, and the last is as clickable as the first. With room, one 24 px row.
 #[test]
 fn studys_bars_keep_every_option_inside_at_any_width() {
     use gpui_kit::{px, size};
@@ -368,10 +368,10 @@ fn studys_bars_keep_every_option_inside_at_any_width() {
             ]
             .map(|(bar, n)| options_fit(&trek, cx, bar, n, "study", width));
             if width == 1280. {
-                assert_eq!(heights[0], 30.);
-                assert_eq!(heights[1], 30.);
+                assert_eq!(heights[0], 24.);
+                assert_eq!(heights[1], 24.);
             } else {
-                assert!(heights[0] > 30., "{heights:?} at {width}");
+                assert!(heights[0] > 24., "{heights:?} at {width}");
             }
             let last = study::Kind::ALL.len() - 1;
             trek.click(cx, ("study-kind", last));

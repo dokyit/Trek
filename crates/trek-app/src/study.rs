@@ -26,7 +26,7 @@ mod map_view;
 mod review;
 
 use crate::composer::Composer;
-use crate::fluent::{self, PillExt as _};
+use crate::fluent::{self, ControlExt as _};
 use crate::scale::{radius, text};
 use crate::ui;
 use crate::ui::Tip as _;
@@ -573,7 +573,7 @@ impl StudyView {
                 .ghost()
                 .h(px(32.))
                 .px(px(12.))
-                .rounded(px(fluent::control(radius::FULL)))
+                .rounded(px(fluent::control(radius::CONTROL)))
                 .border_1()
                 .border_color(theme.foreground.opacity(0.08))
                 .child(
@@ -2425,7 +2425,7 @@ fn option_menu<T: Clone + 'static>(
         .ghost()
         .h(px(26.))
         .px(px(10.))
-        .rounded(px(fluent::control(radius::FULL)))
+        .rounded(px(fluent::control(radius::CONTROL)))
         .border_1()
         .border_color(theme.foreground.opacity(0.1))
         .child(
@@ -2469,7 +2469,7 @@ fn option_toggle(
         .h(px(26.))
         .px(px(10.))
         .gap(px(5.))
-        .rounded_pill()
+        .rounded_control()
         .border_1()
         .border_color(if on {
             theme.foreground.opacity(0.45)
@@ -2685,7 +2685,7 @@ fn action_chip(id: &'static str, icon: L, label: &'static str, cx: &App) -> Chip
         .h(px(32.))
         .px(px(12.))
         .gap(px(8.))
-        .rounded_pill()
+        .rounded_control()
         .border_1()
         .border_color(theme.foreground.opacity(0.08))
         .text_size(px(text::BODY))
@@ -2800,7 +2800,7 @@ pub fn intro_bubble(intro: &Intro, cx: &App) -> AnyElement {
             .max_w(px(240.))
             .px(px(8.))
             .gap(px(5.))
-            .rounded_pill()
+            .rounded_control()
             .bg(theme.foreground.opacity(0.06))
             .text_size(px(text::LABEL))
             .text_color(muted)

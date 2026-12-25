@@ -751,7 +751,7 @@ fn a_message_written_before_there_is_an_agent_waits_for_one() {
         });
         trek.render(cx);
         assert!(trek.visible(cx, "no-agent"));
-        for names_one in ["model-pill", "access-pill", "plan-pill", "agent-label"] {
+        for names_one in ["model-pill", "access-pill", "plan-pill"] {
             assert!(!trek.visible(cx, names_one), "{names_one}");
         }
         let threads = trek.read(cx, |ws, _| ws.threads.len());

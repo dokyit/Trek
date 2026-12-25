@@ -970,7 +970,7 @@ impl AddSheet {
             });
         };
         let os: AnyElement = if runtimes.len() > 1 {
-            look::segmented(
+            crate::ui::segmented(
                 "sim-add-runtime",
                 runtimes
                     .iter()
@@ -1188,7 +1188,7 @@ impl Render for AddSheet {
                 "Pick a device and the OS it runs. Trek creates it, boots it and shows it here.",
                 cx,
             ))
-            .child(h_flex().child(look::segmented(
+            .child(h_flex().child(crate::ui::segmented(
                 "sim-add-family",
                 Family::ALL.iter().map(|f| (*f, f.short())).collect(),
                 self.family,

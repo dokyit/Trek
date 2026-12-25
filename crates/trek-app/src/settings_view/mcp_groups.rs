@@ -257,7 +257,7 @@ impl SettingsView {
                     .gap(px(8.))
                     .child(
                         div()
-                            .text_size(px(text::TITLE))
+                            .text_size(px(text::BODY))
                             .font_medium()
                             .child(family.name()),
                     )

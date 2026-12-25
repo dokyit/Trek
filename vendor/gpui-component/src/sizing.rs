@@ -1,4 +1,4 @@
-use gpui::{Edges, Pixels, Styled, px};
+use gpui::{Edges, Pixels, Rems, Styled, px, rems};
 use serde::{Deserialize, Serialize};
 
 /// A size for elements.
@@ -176,6 +176,10 @@ impl From<Pixels> for Size {
     }
 }
 
+/// Trek: a small control's height, 24 px at Trek's 14 px rem: a button, a field and a segmented
+/// control in the same row are the same height. A regular one is 28 (2 rem).
+pub const SMALL: Rems = Rems(24. / 14.);
+
 /// A trait for setting the size of an element.
 /// Size::Medium is use by default.
 #[allow(patterns_in_fns_without_body)]
@@ -235,13 +239,7 @@ pub trait StyleSized<T: Styled> {
 impl<T: Styled> StyleSized<T> for T {
     #[inline]
     fn input_text_size(self, size: Size) -> Self {
-        match size {
-            Size::XSmall => self.text_xs(),
-            Size::Small => self.text_sm(),
-            Size::Medium => self.text_sm(),
-            Size::Large => self.text_base(),
-            Size::Size(size) => self.text_size(size * 0.875),
-        }
+        self.button_text_size(size)
     }
 
     #[inline]
@@ -274,9 +272,8 @@ impl<T: Styled> StyleSized<T> for T {
         match size {
             Size::Large => self.h_11(),
             Size::Medium => self.h_8(),
-            Size::Small => self.h_6(),
             Size::XSmall => self.h_5(),
-            _ => self.h_6(),
+            _ => self.h(SMALL),
         }
     }
 
@@ -329,10 +326,14 @@ impl<T: Styled> StyleSized<T> for T {
     }
 
     fn button_text_size(self, size: Size) -> Self {
+        // Trek: one size of words per height of control, a button's and a field's alike
+        // (trek-palette's `scale::text`: META, LABEL, BODY, TITLE), growing with the UI size.
         match size {
-            Size::XSmall => self.text_xs(),
-            Size::Small => self.text_sm(),
-            _ => self.text_base(),
+            Size::XSmall => self.text_size(rems(11. / 14.)),
+            Size::Small => self.text_size(rems(12. / 14.)),
+            Size::Medium => self.text_size(rems(13. / 14.)),
+            Size::Large => self.text_size(rems(1.)),
+            Size::Size(size) => self.text_size(size * 0.875),
         }
     }
 }

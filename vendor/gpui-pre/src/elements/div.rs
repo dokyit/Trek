@@ -677,7 +677,7 @@ impl Interactivity {
         Self: Sized,
     {
         // Trek: a second listener joins the first (they're told in the order given), so a
-        // component can follow the pointer for its own look (`gpui-component`'s `tactile`)
+        // component can follow the pointer for its own look (`gpui-component`'s `face`)
         // on an element whose caller listens too.
         self.hover_listener = Some(match self.hover_listener.take() {
             Some(first) => Box::new(move |hovered, window, cx| {

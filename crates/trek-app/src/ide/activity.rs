@@ -2,7 +2,7 @@
 //! 48 px rail), and the view they pick: Explorer, Search or Source Control.
 
 use super::IdeWorkbench;
-use crate::fluent::{self, PillExt as _};
+use crate::fluent::{self, ControlExt as _};
 use crate::scale::{radius, text};
 use crate::ui::Tip as _;
 use gpui_kit::component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
@@ -114,7 +114,7 @@ impl IdeWorkbench {
                                 .min_w(px(14.))
                                 .h(px(13.))
                                 .px(px(3.))
-                                .rounded_pill()
+                                .rounded_control()
                                 .bg(fill)
                                 .flex()
                                 .items_center()

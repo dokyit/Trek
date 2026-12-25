@@ -19,7 +19,7 @@ is ink, so it never competes with a row that needs the user.
 Rename, Send feedback and the like, a switch, a ticked box and a picked radio wear the theme's
 accent; Trek's own themes have none, so there they wear Harbour's blue, the working blue standing
 still. On is told from off by more than colour: an on switch is a filled track with its knob at
-the right, an off one a dark well with its knob at the left.
+the right, an off one a grey track with its knob at the left.
 
 **Working is blue and moves.** A thread at work shows a turning loader in blue, its clock and its
 "Working" or "Running…" words in blue, the menu bar and tray glyph blink with a blue dot, and the

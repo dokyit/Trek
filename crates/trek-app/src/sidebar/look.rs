@@ -46,6 +46,10 @@ pub const SECONDARY: f32 = 0.8;
 pub fn secondary(cx: &App) -> Hsla {
     cx.theme().muted_foreground.opacity(SECONDARY)
 }
+/// The row that's open, a thread's as a page's: one fill for both.
+pub fn chosen_row(cx: &App) -> Hsla {
+    cx.theme().foreground.opacity(0.08)
+}
 /// The Inbox's wash: the one filled block in the sidebar.
 pub const INBOX_WASH: f32 = 0.06;
 /// The Inbox's corners.
@@ -273,12 +277,12 @@ pub fn inbox_card() -> Div {
         .pb(px(4. + INBOX_BORDER))
 }
 
-/// The Inbox's card as painted: a soft wash with a hairline border, rounded.
+/// The Inbox's card as painted: a soft wash, rounded, with no edge.
 pub fn inbox_card_look(cx: &App) -> crate::motion::FrameLook {
     let theme = cx.theme();
     crate::motion::FrameLook {
         fill: theme.foreground.opacity(INBOX_WASH),
-        border: theme.border,
+        border: gpui_kit::transparent_black(),
         border_width: px(INBOX_BORDER),
         radius: px(crate::fluent::surface(INBOX_RADIUS)),
     }

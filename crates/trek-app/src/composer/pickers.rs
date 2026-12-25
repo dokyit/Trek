@@ -300,6 +300,7 @@ pub fn model_pill<H: PickerHost>(
     compact: bool,
     account_room: bool,
     small: bool,
+    tip: SharedString,
     window: &Window,
     cx: &mut Context<H>,
 ) -> AnyElement {
@@ -357,10 +358,10 @@ pub fn model_pill<H: PickerHost>(
             // The agent's glyph and the model, then the effort as a five-bar signal and its
             // name (blue at Max), as the design's effort chip draws it.
             Pill::new("model-pill")
-                .chip()
+                .tooltip(tip)
                 .flexible()
                 .small(small)
-                .selected(open)
+                .open(open)
                 // Where the pill is, for the menu's side and room (`menu_fit`).
                 .child(
                     canvas(move |bounds, _, _| seen.set(Some(bounds)), |_, _, _, _| {})
@@ -408,6 +409,7 @@ pub fn model_pill<H: PickerHost>(
                             .child(look::effort_bars(prefs.effort, cx))
                             .child(
                                 div()
+                                    .text_color(theme.muted_foreground)
                                     .when(max, |el| {
                                         el.text_color(palette::accent(cx)).font_medium()
                                     })
@@ -1403,12 +1405,21 @@ pub fn access_pill<H: PickerHost>(
         }))
         .trigger(
             Pill::new("access-pill")
-                .chip()
                 .small(small)
-                .selected(open)
+                .open(open)
                 .when(compact, |p| p.tooltip(hh.label()))
                 .child(hand_icon(hh).size(px(look::ICON)).text_color(tint))
-                .when(!compact, |p| p.child(hh.label())),
+                // What it may touch stays easy to read: the ink of the model's name, and the full
+                // ink for full access.
+                .when(!compact, |p| {
+                    let full = hh == HandHolding::FullAccess;
+                    p.child(
+                        div()
+                            .text_color(theme.foreground.opacity(if full { 1. } else { 0.82 }))
+                            .when(full, |el| el.font_medium())
+                            .child(hh.label()),
+                    )
+                }),
         )
         .content(move |_, _, cx| me.update(cx, |h, cx| access_menu(h, cx)))
         .into_any_element()

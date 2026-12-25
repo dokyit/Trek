@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::composer::look;
-use crate::fluent::PillExt as _;
+use crate::fluent::ControlExt as _;
 use crate::palette;
 use crate::scale::{radius, text, to_rems};
 use crate::ui;
@@ -184,7 +184,7 @@ fn pill(text: impl Into<SharedString>, cx: &App) -> AnyElement {
         .flex_none()
         .px(px(7.))
         .py(px(1.))
-        .rounded_pill()
+        .rounded_control()
         .bg(look::chip_fill(cx))
         .text_size(px(text::LABEL))
         .text_color(cx.theme().muted_foreground)

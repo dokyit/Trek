@@ -7,7 +7,7 @@ use crate::fluent;
 use crate::onboarding::Onboarding;
 use crate::panels::RightPanel;
 use crate::panels::terminal::Job;
-use crate::scale::{radius, text, to_rems};
+use crate::scale::{height, radius, space, text, to_rems};
 use crate::settings_view::{SettingsNav, SettingsView};
 use crate::sidebar::Sidebar;
 use crate::thread_view::{CardKey, ThreadView};
@@ -930,26 +930,18 @@ impl WindowTitle {
 /// The title bar's switch between the two layouts: `[💬 Agents | </> Editor]` (⌥⌘E).
 fn mode_switch(mode: crate::workspace::Mode, cx: &App) -> impl IntoElement {
     use crate::workspace::Mode;
-    use gpui_kit::component::tactile;
+    use gpui_kit::component::face;
     let theme = cx.theme().clone();
     let ring = crate::ui::focus_ring(cx);
-    let lit = theme.shadow;
-    let well = tactile::well(cx).rest;
-    let key = tactile::thumb(theme.foreground, cx);
-    let quiet = tactile::quiet(theme.muted_foreground, theme.foreground, cx);
+    // Places, as the tabs under it and the side bar's rows are: the one shown is filled, with no
+    // track round the two.
+    let quiet = face::quiet(theme.muted_foreground, theme.foreground, cx);
     h_flex()
         .id("mode-switch")
         .test_support()
         .flex_none()
-        .h(px(26.))
-        .p(px(2.))
-        .gap(px(2.))
-        .rounded(px(fluent::control(radius::BUTTON)))
-        // A well with the layout on show as a raised key in it, as `ui::segmented` has them.
-        .bg(well.background())
-        .border_1()
-        .border_color(well.border)
-        .when(lit, |el| el.shadow(well.shadows()))
+        .h(px(height::SMALL))
+        .gap(px(space::HAIR))
         .children(
             [
                 (
@@ -973,22 +965,21 @@ fn mode_switch(mode: crate::workspace::Mode, cx: &App) -> impl IntoElement {
                     .reachable_with(ring.clone())
                     .test_support()
                     .h_full()
-                    .px(px(9.))
-                    .gap(px(5.))
+                    .px(px(space::M))
+                    .gap(px(space::S))
                     .items_center()
-                    .rounded(px(fluent::pick(fluent::THUMB_RADIUS, radius::CONTROL)))
+                    .rounded(px(fluent::control(radius::CONTROL)))
                     .text_size(px(text::LABEL))
                     .cursor_pointer()
                     .when(on, |el| {
-                        el.bg(key.background())
+                        el.bg(quiet.chosen.fill)
                             .text_color(theme.foreground)
                             .font_weight(FontWeight::MEDIUM)
-                            .when(lit, |el| el.shadow(key.ringed()))
                     })
                     .when(!on, |el| {
                         el.text_color(theme.muted_foreground)
-                            .hover(|s| s.text_color(theme.foreground).bg(quiet.hover.background()))
-                            .active(|s| s.bg(quiet.pressed.background()))
+                            .hover(|s| s.text_color(theme.foreground).bg(quiet.hover.fill))
+                            .active(|s| s.bg(quiet.pressed.fill))
                     })
                     .child(icon.size(px(13.)))
                     .child(label)

@@ -4,7 +4,7 @@
 
 Provides Trek themes (a whole look in one TOML file: Trek, Console, Journal, Alpenglow, and any in the data folder's `themes/`), Night and Paper, text sizing, background/glass/tint and motion preferences. Notifications can use banners, Dock badge, and menu-bar state when work finishes or needs a decision. Snapshots capture a window, area, or screen into the next message with configurable format and retention.
 
-**A picture behind a new thread** (Settings › Appearance › Background, placed behind new threads or across the chat; `Workspace::draft_on_art`): the composer's chips (`ground-project`, `ground-machine`, `ground-place`, `ground-branch`) and the two ends of the line under its card (`agent-label`, `open-terminal`) lie on the card's own ground, light and dark (`composer::look::ground`), as the setup card does. Without a picture, with one in the sidebar, and in a thread (its picture has a scrim made for grey text) they're bare and those ids aren't there.
+**A picture behind a new thread** (Settings › Appearance › Background, placed behind new threads or across the chat; `Workspace::draft_on_art`): the composer's chips (`ground-project`, `ground-machine`, `ground-place`, `ground-branch`) and the end of the line under its card (`open-terminal`) lie on the card's own ground, light and dark (`composer::look::ground`), as the setup card does. Without a picture, with one in the sidebar, and in a thread (its picture has a scrim made for grey text) they're bare and those ids aren't there.
 
 ## Reach it as a user
 

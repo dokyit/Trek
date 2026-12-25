@@ -16,7 +16,7 @@
 //! a strip: it's fitted to the width instead, starts at its top and scrolls, by the wheel, a drag
 //! or the keys.
 
-use crate::fluent::{self, PillExt as _};
+use crate::fluent::{self, ControlExt as _};
 use crate::picture_size::{expect, known};
 use crate::scale::{radius, text};
 use crate::ui;
@@ -955,7 +955,7 @@ impl ImagePreview {
             .invisible()
             .group_hover("preview", |s| s.visible())
             .size(px(36.))
-            .rounded_pill()
+            .rounded_control()
             .flex()
             .items_center()
             .justify_center()

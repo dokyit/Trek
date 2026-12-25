@@ -58,7 +58,7 @@ pub mod shown {
     }
 }
 
-use crate::fluent::{self, PillExt as _};
+use crate::fluent::{self, ControlExt as _};
 use crate::icons::Mark;
 use crate::palette;
 use crate::scale::{radius, text, to_rems};
@@ -387,7 +387,7 @@ impl Render for SettingsNav {
                                                 .id("agents-update-count")
                                                 .test_support()
                                                 .px(px(6.))
-                                                .rounded_pill()
+                                                .rounded_control()
                                                 .bg(theme.foreground.opacity(0.08))
                                                 .text_size(px(text::META))
                                                 .text_color(theme.muted_foreground)
@@ -1297,7 +1297,7 @@ impl SettingsView {
                     .flex_1()
                     .min_w(px(140.))
                     .gap(px(3.))
-                    .child(div().text_size(px(text::TITLE)).font_medium().child(title))
+                    .child(div().text_size(px(text::BODY)).font_medium().child(title))
                     .when(!description.is_empty(), |el| {
                         el.child(
                             div()
@@ -1537,7 +1537,7 @@ impl SettingsView {
         div()
             .pt(px(36.))
             .pb(px(10.))
-            .text_size(px(text::BODY))
+            .text_size(px(text::TITLE))
             .font_semibold()
             .text_color(cx.theme().foreground)
             .child(text.to_string())
@@ -1550,7 +1550,7 @@ impl SettingsView {
         shown::text(text);
         div()
             .pb(px(10.))
-            .text_size(px(text::BODY))
+            .text_size(px(text::TITLE))
             .font_semibold()
             .text_color(cx.theme().foreground)
             .child(text.to_string())
@@ -1602,6 +1602,7 @@ impl SettingsView {
             .text_size(px(text::BODY))
             .child(
                 div()
+                    .text_size(px(text::TITLE))
                     .font_semibold()
                     .text_color(theme.foreground)
                     .child(title.to_string()),
@@ -1697,7 +1698,7 @@ impl SettingsView {
                     .min_w_0()
                     .child(
                         div()
-                            .text_size(px(text::TITLE))
+                            .text_size(px(text::BODY))
                             .font_medium()
                             .child(name.into()),
                     )
@@ -3027,7 +3028,7 @@ impl SettingsView {
                                 .child(ui::agent_logo(&AgentId::ClaudeCode, px(18.), cx))
                                 .child(
                                     div()
-                                        .text_size(px(text::TITLE))
+                                        .text_size(px(text::BODY))
                                         .font_medium()
                                         .child("Claude Code"),
                                 ),
@@ -3042,10 +3043,7 @@ impl SettingsView {
                                 .gap(px(10.))
                                 .child(ui::agent_logo(&AgentId::Codex, px(18.), cx))
                                 .child(
-                                    div()
-                                        .text_size(px(text::TITLE))
-                                        .font_medium()
-                                        .child("Codex"),
+                                    div().text_size(px(text::BODY)).font_medium().child("Codex"),
                                 ),
                             "~/.codex",
                             self.switch("imp-codex", s.import.codex, |s, v| s.import.codex = v),
@@ -3057,7 +3055,7 @@ impl SettingsView {
                                 .child(ui::agent_logo(&AgentId::OpenCode, px(18.), cx))
                                 .child(
                                     div()
-                                        .text_size(px(text::TITLE))
+                                        .text_size(px(text::BODY))
                                         .font_medium()
                                         .child("OpenCode"),
                                 ),

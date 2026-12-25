@@ -5,10 +5,10 @@
 use crate::TogglePlan;
 use crate::attachments::{self, Attaching, Outbox};
 use crate::dictate;
-use crate::fluent::{self, PillExt as _};
+use crate::fluent::{self, ControlExt as _};
 use crate::mentions::{self, PickKind};
 use crate::palette;
-use crate::scale::{radius, text, to_rems};
+use crate::scale::{height, radius, space, text, to_rems};
 use crate::screenclip;
 use crate::ui::KeyboardReachable as _;
 use crate::ui::Tip as _;
@@ -75,6 +75,8 @@ pub struct Composer {
     cmd_enter: bool,
     /// Width of the composer card at last layout; narrow cards get compact pills.
     width: std::rc::Rc<std::cell::Cell<Pixels>>,
+    /// How wide what leads the line under the card is, as last laid out.
+    lead: std::rc::Rc<std::cell::Cell<Pixels>>,
     /// Height of the whole composer at last layout. The window caches this view at that height
     /// (cached views need a definite size) on frames where the composer didn't change.
     height: std::rc::Rc<std::cell::Cell<Pixels>>,
@@ -502,6 +504,7 @@ impl Composer {
             cmd_enter,
             card: None,
             width: std::rc::Rc::new(std::cell::Cell::new(px(760.))),
+            lead: std::rc::Rc::new(std::cell::Cell::new(px(0.))),
             height: std::rc::Rc::new(std::cell::Cell::new(px(0.))),
             editing: None,
             queue_edit: None,
@@ -3705,20 +3708,14 @@ impl Composer {
         let theme = cx.theme().clone();
         let restate = self.restate;
         let paper_on = self.workspace.read(cx).settings.tools.paper;
-        look::quiet_button(gpui_kit::component::button::Button::new("attach"), cx)
+        gpui_kit::component::button::Button::new("attach")
+            .ghost()
             .accessibility_label("Attach")
-            // A 30 px circle on the chips' fill.
             .with_size(px(look::CONTROL))
             .w(px(look::CONTROL))
             .h(px(look::CONTROL))
             .p_0()
-            .rounded(px(fluent::control(radius::FULL)))
-            // The chips' face, as its neighbours in the row wear it.
-            .map(|el| {
-                let face = gpui_kit::component::tactile::chip(cx.theme().foreground, cx).rest;
-                el.bg(face.background())
-                    .when(cx.theme().shadow, |el| el.shadow(face.ringed()))
-            })
+            .rounded(px(fluent::control(radius::CONTROL)))
             // A child, not `.icon()`: the kit sizes an icon to 3/4 of its button.
             .child(
                 Icon::new(IconName::Plus)
@@ -4360,7 +4357,7 @@ impl Composer {
                     .pt(px(10.))
                     .border_t_1()
                     .border_color(hairline)
-                    .child(look::segmented(
+                    .child(crate::ui::segmented(
                         "consult-style",
                         vec![
                             (Style::Advise, "Advise"),
@@ -4388,7 +4385,7 @@ impl Composer {
                         },
                         cx,
                     ))
-                    .child(look::segmented(
+                    .child(crate::ui::segmented(
                         "consult-then",
                         vec![(true, "Then implement"), (false, "Just report")],
                         self.consult.implement,
@@ -4533,8 +4530,6 @@ impl Composer {
         let agent = self.workspace.read(cx).chosen_prefs_in(&self.scope).agent;
         if let (Some(why), true) = (self.workspace.read(cx).consult_unavailable(&agent), empty) {
             return Pill::new("consult-pill")
-                .chip()
-                .ghost(true)
                 .tooltip(format!("Can't consult: {why}"))
                 .child(
                     Icon::new(crate::assets::Lucide::MessagesSquare)
@@ -4561,10 +4556,10 @@ impl Composer {
                 cx.notify();
             }))
             .trigger(
-                // A chip like the others in the row, with or without models picked.
+                // On while it has models to ask.
                 Pill::new("consult-pill")
-                    .chip()
-                    .selected(open)
+                    .open(open)
+                    .selected(!empty)
                     .tooltip(tip)
                     .when(empty, |p| {
                         p.child(
@@ -4704,7 +4699,7 @@ impl Composer {
         let (icon, label) = if worktree {
             (crate::assets::Lucide::GitBranchPlus, "New worktree")
         } else {
-            (crate::assets::Lucide::Laptop, "Local")
+            (crate::assets::Lucide::FolderGit2, "Local")
         };
         look::chip_button(
             gpui_kit::component::button::Button::new("env-place"),
@@ -4739,7 +4734,10 @@ impl Composer {
                 .min_w(px(240.))
                 .check_side(gpui_kit::component::Side::Right)
                 .label("New thread runs in")
-                .item(pick("Local: the project folder", false).icon(crate::assets::Lucide::Laptop))
+                .item(
+                    pick("Local: the project folder", false)
+                        .icon(crate::assets::Lucide::FolderGit2),
+                )
                 .item(
                     pick("New worktree: a branch of its own", true)
                         .icon(crate::assets::Lucide::GitBranchPlus)
@@ -4770,19 +4768,15 @@ impl Composer {
         let elsewhere = main_draft && ws.draft_machine(draft_project.as_deref()).is_some();
         let has_machines = !ws.machines.list.is_empty();
         let theme = cx.theme().clone();
-        // A chip that only says something (no menu): the chips' size, type and resting face,
-        // and nothing under the pointer.
-        let said = gpui_kit::component::tactile::chip(theme.muted_foreground, cx).rest;
-        let lit = theme.shadow;
+        // One that only says something (no menu): the controls' size and type, and nothing under
+        // the pointer.
         let chip = |id: &'static str| {
             h_flex()
                 .id(id)
                 .h(px(look::CONTROL))
-                .px(px(11.))
-                .gap(px(6.))
-                .rounded_pill()
-                .bg(said.background())
-                .when(lit, |el| el.shadow(said.ringed()))
+                .px(px(space::M))
+                .gap(px(space::S))
+                .rounded_control()
                 .text_size(px(look::LABEL))
                 .text_color(theme.muted_foreground)
         };
@@ -4820,7 +4814,7 @@ impl Composer {
             chip("env-local")
                 .test_support()
                 .child(
-                    Icon::new(crate::assets::Lucide::Laptop)
+                    Icon::new(crate::assets::Lucide::FolderGit2)
                         .small()
                         .text_color(theme.muted_foreground),
                 )
@@ -4838,6 +4832,7 @@ impl Composer {
             // The thread's own branch, off its base.
             _ if worktree.is_some() => worktree.map(|wt| {
                 chip("env-branch")
+                    .min_w_0()
                     .child(
                         Icon::new(crate::assets::Lucide::GitBranch)
                             .small()
@@ -4845,6 +4840,8 @@ impl Composer {
                     )
                     .child(
                         div()
+                            .min_w_0()
+                            .truncate()
                             .text_color(theme.foreground.opacity(0.9))
                             .child(wt.branch.clone()),
                     )
@@ -4972,29 +4969,29 @@ impl Composer {
                         .gap(px(2.))
                         .child(branch)
                         .child(
-                            look::quiet_button(
-                                gpui_kit::component::button::Button::new("changes-to-git"),
-                                cx,
-                            )
-                            .small()
-                            .h(px(look::CONTROL))
-                            .rounded(px(fluent::control(radius::FULL)))
-                            .child(
-                                h_flex()
-                                    .gap(px(5.))
-                                    .text_size(px(look::LABEL))
-                                    .text_color(muted)
-                                    .child(Icon::new(crate::assets::Lucide::GitCompare).xsmall())
-                                    .child(s),
-                            )
-                            .tooltip("Source control")
-                            .on_click(move |_, _, cx| {
-                                ws.update(cx, |_, cx| {
-                                    cx.emit(crate::workspace::WorkspaceEvent::OpenTool(
-                                        crate::workspace::PanelTool::Git,
-                                    ))
-                                })
-                            }),
+                            gpui_kit::component::button::Button::new("changes-to-git")
+                                .ghost()
+                                .small()
+                                .h(px(look::CONTROL))
+                                .rounded(px(fluent::control(radius::CONTROL)))
+                                .child(
+                                    h_flex()
+                                        .gap(px(space::S))
+                                        .text_size(px(look::LABEL))
+                                        .text_color(muted)
+                                        .child(
+                                            Icon::new(crate::assets::Lucide::GitCompare).xsmall(),
+                                        )
+                                        .child(s),
+                                )
+                                .tooltip("Source control")
+                                .on_click(move |_, _, cx| {
+                                    ws.update(cx, |_, cx| {
+                                        cx.emit(crate::workspace::WorkspaceEvent::OpenTool(
+                                            crate::workspace::PanelTool::Git,
+                                        ))
+                                    })
+                                }),
                         )
                         .into_any_element()
                 })
@@ -5031,6 +5028,7 @@ impl Composer {
             })
         };
         h_flex()
+            .min_w_0()
             .gap(px(look::GAP))
             .children(grounded("ground-project", project))
             .children(grounded("ground-machine", machine))
@@ -5217,10 +5215,11 @@ impl Attaching for Composer {
     }
 }
 
-/// Below this card width the pills are down to their icons, the model pill keeping its name.
+/// Below this card width Consult and Plan are down to their icons. What the agent may touch keeps
+/// its words: it's what must be read before a message goes.
 const COMPACT: f32 = 600.;
 /// Below this card width the composer's pills get their narrowest form.
-const NARROW: f32 = 440.;
+const NARROW: f32 = 472.;
 /// How much sooner they do with the context ring out: its own place, and room for a model name
 /// longer than most.
 const RING_ROOM: f32 = 75.;
@@ -5234,8 +5233,12 @@ const AWAIT_ROOM: f32 = 93.;
 /// The model pill with its agent's glyph and a short name whole ("Mock Swift", "Fable 5.2").
 const MODEL_ROOM: f32 = 100.;
 /// A pill down to its icon, and the context ring in its place.
-const ICON_PILL: f32 = 36.;
+const ICON_PILL: f32 = 30.;
 const RING: f32 = 40.;
+/// From this card width the line under the card has room for where a new thread runs too, and one
+/// under way, which has less to say.
+const WHERE_UNDER: f32 = 560.;
+const WHERE_UNDER_WAY: f32 = 380.;
 
 /// What stands in the composer's row of controls beside the model pill.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -5290,10 +5293,10 @@ pub(crate) fn row_fit(width: f32, ask: RowAsk) -> RowFit {
         }
         taken += match ask.awaiting {
             // The glyph, the gap and the pill's own padding, then the words.
-            Some(letters) if words => 41. + 6.3 * letters as f32,
+            Some(letters) if words => 38. + 6.3 * letters as f32,
             _ => look::CONTROL,
         };
-        width - 2. * look::PAD - taken - look::GAP * (items - 1) as f32
+        width - look::ROW_START - space::M - taken - look::GAP * (items - 1) as f32
     };
     let consult = !ask.spare_consult || room(true, true) >= MODEL_ROOM;
     let awaiting_words = ask.awaiting.is_none() || room(true, consult) >= MODEL_ROOM;
@@ -5307,8 +5310,8 @@ pub(crate) fn row_fit(width: f32, ask: RowAsk) -> RowFit {
 /// What the strip under the card says, each as wide as it's drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub(crate) struct FooterAsk {
-    /// The agent's glyph and name.
-    pub agent: f32,
+    /// Where the thread runs.
+    pub lead: f32,
     pub cost: Option<f32>,
     pub cache: Option<f32>,
     /// The note that another thread edits the folder (it cuts its own words short).
@@ -5323,18 +5326,18 @@ pub(crate) struct FooterFit {
     pub cache: bool,
 }
 
-/// The strip's gap, its padding each side, and the least of the folder note worth drawing.
+/// The strip's gap, its padding each side (its words stand under the message's), and the least of the folder note worth drawing.
 const FOOTER_GAP: f32 = 12.;
-const FOOTER_PAD: f32 = 6.;
+const FOOTER_PAD: f32 = look::PAD + 1.;
 const CROWDED_LEAST: f32 = 120.;
 
-/// What a strip `width` wide (the card's) keeps: the agent and Terminal always; the cache note
+/// What a strip `width` wide (the card's) keeps: where it runs and Terminal always; the cache note
 /// goes first, then the cost, each whole rather than cut or drawn over its neighbour.
 pub(crate) fn footer_fit(width: f32, ask: FooterAsk) -> FooterFit {
     let fits = |cost: bool, cache: bool| {
-        // The agent and the spacer, then whatever else is there.
+        // The lead and the spacer, then whatever else is there.
         let mut items = 2;
-        let mut taken = ask.agent;
+        let mut taken = ask.lead;
         let mut add = |w: f32| {
             items += 1;
             taken += w;
@@ -5505,8 +5508,18 @@ impl Render for Composer {
             RowFit::ALL
         };
         // The strip under the card: what it would say, measured, and what there's room for.
+        // Where it runs is said on the line under the card, for a new thread and one under way
+        // alike; in a narrow pane, over the card's text (over the card, on a new thread).
+        let preparing = live.is_some_and(|l| l.preparing);
+        let where_room = if is_draft {
+            WHERE_UNDER
+        } else {
+            WHERE_UNDER_WAY
+        };
+        let where_under =
+            !study && !session && !no_agent && !preparing && self.width.get() >= px(where_room);
         let footer_ask = {
-            let size = to_rems(text::META).to_pixels(window.rem_size());
+            let size = px(look::LABEL);
             let font = window.text_style().font();
             let wide = |s: &str| {
                 let run = TextRun {
@@ -5525,19 +5538,18 @@ impl Render for Composer {
                     .ceil()
             };
             FooterAsk {
-                // A 14 px glyph, or a 12 px icon, and 6 px to the words.
-                agent: 20. + wide(&prefs.agent.display_name()),
+                lead: self.lead.get().as_f32(),
                 cost: cost_label.as_deref().map(&wide),
                 cache: cache_hits.as_ref().map(|c| wide(&c.label())),
                 crowded: thread.as_ref().is_some_and(|t| ws.sharing_folder(&t.id)),
-                terminal: (main && !study && !session).then(|| 18. + wide("Terminal")),
+                terminal: (main && !study && !session)
+                    .then(|| look::ICON + space::S + wide("Terminal")),
             }
         };
         let footer = footer_fit(self.width.get().as_f32(), footer_ask);
         let plan = prefs.plan;
         // An agent that has no plan mode: the pill says so, and can only turn the mode off.
         let no_plan = ws.plan_unavailable(&prefs.agent);
-        let preparing = live.is_some_and(|l| l.preparing);
         // Its agent's CLI is being updated: messages wait for the new version.
         let updating = thread
             .as_ref()
@@ -5567,14 +5579,29 @@ impl Render for Composer {
         // The account's name beside the model's takes room of its own: short of it, the pill
         // would cut the model's name to fit it.
         let account_room = self.width.get() >= px(narrow_below + ACCOUNT_ROOM);
-        let model_pill =
-            pickers::model_pill(self, narrow, compact, account_room, false, window, cx);
-        let access_pill = pickers::access_pill(self, compact, false, cx);
+        let agent = prefs.agent.display_name();
+        // Which agent runs it, and how the session is billed (what it would cost is the
+        // estimate under the card).
+        let agent_tip = SharedString::from(match billing_tip {
+            Some(note) => format!("{agent} · {note}"),
+            None => agent,
+        });
+        let model_pill = pickers::model_pill(
+            self,
+            narrow,
+            compact,
+            account_room,
+            false,
+            agent_tip,
+            window,
+            cx,
+        );
+        let access_pill = pickers::access_pill(self, narrow, false, cx);
         let hh = prefs.hand_holding;
 
-        // Round 30 px buttons: stop / send, the mic, and voice mode's ✕ and ✓.
+        // One square each: stop / send, the mic, and voice mode's ✕ and ✓.
         let ring = ui::focus_ring(cx);
-        let square = |id: &'static str| look::circle(id).reachable_with(ring.clone());
+        let square = |id: &'static str| look::square(id).reachable_with(ring.clone());
         let fill = palette::send(cx);
         let fill_hover = palette::ember_hover(cx);
         let on_fill = palette::on_send(cx);
@@ -5599,13 +5626,13 @@ impl Render for Composer {
                 .h(px(look::CONTROL))
                 .map(|el| {
                     if fit.awaiting_words {
-                        el.pl(px(9.)).pr(px(12.))
+                        el.pl(px(space::M)).pr(px(space::M))
                     } else {
                         el.w(px(look::CONTROL)).justify_center()
                     }
                 })
                 .gap(px(6.))
-                .rounded_pill()
+                .rounded_control()
                 .role(Role::Label)
                 .aria_value(words)
                 .tip(crate::keys::localize(&format!("{words} · ⌘. stops the turn")).into_owned())
@@ -5650,8 +5677,6 @@ impl Render for Composer {
                 .tip(hint.clone())
                 // Ember once there's something to send (the screen's one main action); quiet
                 // ink while the box is empty, so ember isn't on every screen.
-                // With something to send it's a raised ember key (`ui::send_faces`): lit from
-                // above, a step brighter under the pointer, sunk while held.
                 .map(|el| {
                     if empty {
                         el.bg(theme.foreground.opacity(0.08))
@@ -5756,10 +5781,7 @@ impl Render for Composer {
                 0.12
             };
             let (rest, hover) = (look::pressed(cx), theme.foreground.opacity(hover));
-            // ✕ and ✓ are circles on every platform, as the design draws voice mode: Windows'
-            // 4 px corners (`fluent::PillExt`) are for the toolbar's controls they replace.
             let cancel = square("voice-cancel")
-                .rounded_full()
                 .test_support()
                 .cursor_pointer()
                 .bg(rest)
@@ -5808,7 +5830,6 @@ impl Render for Composer {
                 )
             };
             let confirm = square("voice-confirm")
-                .rounded_full()
                 .test_support()
                 .bg(fill)
                 .tip(crate::keys::shared(if finishing {
@@ -5894,7 +5915,7 @@ impl Render for Composer {
                         .test_support()
                         .flex_1()
                         .min_w_0()
-                        .gap(px(10.))
+                        .gap(px(space::M))
                         .child(
                             div()
                                 .flex_none()
@@ -5969,7 +5990,11 @@ impl Render for Composer {
                         footer_fit(w.as_f32(), footer_ask),
                     )
                 };
-                if crossed(compact_below) || crossed(narrow_below) || kept(before) != kept(after) {
+                if crossed(compact_below)
+                    || crossed(narrow_below)
+                    || crossed(where_room)
+                    || kept(before) != kept(after)
+                {
                     let me = me.clone();
                     cx.defer(move |cx| {
                         let _ = me.update(cx, |_, cx| cx.notify());
@@ -6013,6 +6038,54 @@ impl Render for Composer {
         } else {
             None
         };
+        // How the agent runs: which model, what it may touch, and the modes that are on.
+        let pills = h_flex()
+            .min_w_0()
+            .gap(px(look::GAP))
+            // Short of room (a split's pane) the name gives way: the send button stays.
+            .child(div().min_w(px(56.)).child(model_pill))
+            .children(fit.consult.then(|| self.consult_pill(compact, cx)))
+            .when(self.restate, |el| {
+                el.child(
+                    Pill::new("restate-pill")
+                        .selected(true)
+                        .tooltip("The agent says back what you asked, in its own words, before it does anything. Click to turn off.")
+                        .child(Icon::new(crate::assets::Lucide::MessageSquareQuote).size(px(look::ICON)).text_color(theme.foreground.opacity(0.85)))
+                        .when(!compact, |p| p.child("Restate first"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.restate = false;
+                            cx.notify();
+                        })),
+                )
+            })
+            .child(access_pill)
+            // The same pill on a new thread and in one under way (⇧⇥ either way).
+            .when(!study && !session, |el| el.child(
+                Pill::new("plan-pill")
+                    .selected(plan)
+                    .tooltip(match &no_plan {
+                        Some(why) => SharedString::from(if plan { format!("{why} Turn Plan off to send.") } else { why.clone() }),
+                        None => crate::keys::shared(if plan { "Plan mode is on: the agent plans before it changes anything (⇧⇥)" } else { "Plan mode: the agent plans before it changes anything (⇧⇥)" }),
+                    })
+                    .child(Icon::new(crate::assets::Lucide::ListChecks).size(px(look::ICON)).text_color(if plan { theme.foreground } else { theme.muted_foreground }))
+                    .when(!compact, |p| p.child(div().id("plan-pill-label").test_support().when(plan, |el| el.text_color(theme.foreground).font_medium()).child("Plan")))
+                    .on_click({
+                        let unavailable = no_plan.is_some();
+                        cx.listener(move |this, _, _, cx| pickers::update_prefs(this, cx, |p| p.plan = !p.plan && !unavailable))
+                    }),
+            ))
+            // In a study session: a side question, asked in a side chat beside it, that
+            // can't give away the answer the session is waiting for.
+            .when(session && !empty, |el| el.child(
+                Pill::new("study-aside")
+                    .tooltip("Ask this on the side: a side chat answers it without giving away the question you're on")
+                    .child(Icon::new(crate::assets::Lucide::MessageSquare).size(px(look::ICON)).text_color(theme.muted_foreground))
+                    .when(!narrow, |p| p.child("Aside"))
+                    .on_click(cx.listener(|this, _, window, cx| this.send_aside(window, cx))),
+            ));
+        // The message is the card's first line, with no row over it.
+        let text_first =
+            is_draft || session || where_under || !self.outbox.is_empty() || self.editing.is_some();
         // Under liquid glass the card is a frosted pane too, a touch firmer than the panel it sits on.
         let glass = self.workspace.read(cx).glass().is_some();
         let card = v_flex()
@@ -6021,149 +6094,202 @@ impl Render for Composer {
             .w_full()
             // A near-white card on a 1 px hairline with a soft shadow (the design's composer).
             .rounded(px(look::RADIUS))
-            .bg(if glass && !crate::ui::solid_panes(self.workspace.read(cx).glass()) { look::card_fill(cx).opacity(0.82) } else { look::card_fill(cx) })
+            .bg(
+                if glass && !crate::ui::solid_panes(self.workspace.read(cx).glass()) {
+                    look::card_fill(cx).opacity(0.82)
+                } else {
+                    look::card_fill(cx)
+                },
+            )
             .border_1()
-            .border_color(if hh == HandHolding::FullAccess { palette::caution(cx).opacity(0.3) } else { look::ring(cx) })
+            .border_color(if hh == HandHolding::FullAccess {
+                palette::caution(cx).opacity(0.3)
+            } else {
+                look::ring(cx)
+            })
             .shadow(look::card_shadow(cx))
             // Context row (threads): checkout, branch, activity (a study session has no branch to speak of).
-            .when(!is_draft && (!session || preparing || updating.is_some()), |el| {
+            .when(
+                !is_draft && (!session && !where_under || preparing || updating.is_some()),
+                |el| {
+                    el.child(
+                        h_flex()
+                            .h(px(40.))
+                            .pt(px(4.))
+                            .px(px(look::PAD - space::M))
+                            .gap(px(8.))
+                            .text_size(px(look::LABEL))
+                            .text_color(theme.muted_foreground)
+                            .when(!session && !where_under, |el| {
+                                el.child(self.env_chips(false, cx))
+                            })
+                            .when(preparing, |el| {
+                                el.child(
+                                    h_flex()
+                                        .gap(px(6.))
+                                        .child(
+                                            gpui_kit::component::spinner::Spinner::new()
+                                                .xsmall()
+                                                .color(theme.muted_foreground),
+                                        )
+                                        .child("Creating the worktree…"),
+                                )
+                            })
+                            .when_some(updating, |el, name| {
+                                el.child(
+                                    h_flex()
+                                        .id("composer-agent-updating")
+                                        .test_support()
+                                        .min_w_0()
+                                        .gap(px(6.))
+                                        .child(
+                                            gpui_kit::component::spinner::Spinner::new()
+                                                .xsmall()
+                                                .color(theme.muted_foreground),
+                                        )
+                                        .child(div().min_w_0().truncate().child(format!(
+                                            "Updating {name}. Messages go when it's done."
+                                        ))),
+                                )
+                            })
+                            .child(div().flex_1()),
+                    )
+                },
+            )
+            .when(!plugin_banners.is_empty(), |el| {
                 el.child(
-                    h_flex()
-                        .h(px(40.))
-                        .pt(px(4.))
-                        .px(px(look::PAD - 4.))
-                        .gap(px(8.))
-                        .text_size(px(look::LABEL))
-                        .text_color(theme.muted_foreground)
-                        .when(!session, |el| el.child(self.env_chips(false, cx)))
-                        .when(preparing, |el| {
-                            el.child(h_flex().gap(px(6.)).child(gpui_kit::component::spinner::Spinner::new().xsmall().color(theme.muted_foreground)).child("Creating the worktree…"))
-                        })
-                        .when_some(updating, |el, name| {
-                            el.child(
-                                h_flex()
-                                    .id("composer-agent-updating")
-                                    .test_support()
-                                    .min_w_0()
-                                    .gap(px(6.))
-                                    .child(gpui_kit::component::spinner::Spinner::new().xsmall().color(theme.muted_foreground))
-                                    .child(div().min_w_0().truncate().child(format!("Updating {name}. Messages go when it's done."))),
-                            )
-                        })
-                        .child(div().flex_1())
+                    v_flex()
+                        .px(px(look::PAD))
+                        .pt(px(look::PAD - 4.))
+                        .gap(px(6.))
+                        .children(plugin_banners),
                 )
             })
-            .when(!plugin_banners.is_empty(), |el| {
-                el.child(v_flex().px(px(look::PAD)).pt(px(look::PAD - 4.)).gap(px(6.)).children(plugin_banners))
-            })
             .when(study, |el| el.child(self.study_kind_row(cx)))
-            .when_some(missing, |el, (wt, id)| el.child(self.missing_worktree(&wt, id, cx)))
+            .when_some(missing, |el, (wt, id)| {
+                el.child(self.missing_worktree(&wt, id, cx))
+            })
             .children(self.edit_banner(cx))
             .children(self.attachment_strip(cx))
             .when(!self.quotes.is_empty(), |el| el.child(self.quote_strip(cx)))
-            .child(div().id("composer-text").test_support().when(self.voice.phase == voice::Phase::Sending, |el| el.capture_any_mouse_down(cx.listener(|this, _, window, cx| this.voice_step(voice::Event::Cancel, window, cx)))).px(px(if self.voice.active() { look::PAD } else { look::PAD - look::INPUT_INSET })).pt(px(if is_draft || session || !self.outbox.is_empty() || self.editing.is_some() { look::PAD - 7. } else { 2. })).text_size(rems(look::TEXT)).when(self.voice.active(), |el| el.pb(px(6.))).when(self.voice.phase == voice::Phase::Sending, |el| el.pb(px(2.))).map(|el| if self.voice.active() { el.child(self.voice_preview(window, cx)) } else { el.relative().when_some(crate::themes::look(cx).prompt.clone(), |el, mark| el.pl(px(look::PROMPT)).child(look::prompt_mark(mark, if is_draft || session || !self.outbox.is_empty() || self.editing.is_some() { look::PAD - 7. } else { 2. }, cx))).child(Textarea::new(&self.input).aria_label("Message").appearance(false).text_size(rems(look::TEXT)).token(|token, _, cx| {
-                // An accepted `/` command or skill: plain blue text, no pill.
-                div().text_color(crate::palette::token(cx)).child(token.token().label().clone())
-            }).on_paste({
-                let me = cx.entity().downgrade();
-                move |item, window, cx| match attachments::pasted(item) {
-                    Some(p) => me
-                        .update(cx, |this, cx| {
-                            let input = this.input.clone();
-                            attachments::paste(this, p, &input, window, cx)
-                        })
-                        .is_ok(),
-                    None => false,
-                }
-            })).children(pickers::slash_ghost_overlay(self, cx)).children(self.prediction_overlay(cx)).children(crate::plugins::render::text_effects(&self.input, cx)) }))
-            .when_some(voice_row, |el, row| el.child(row))
-            .when(!self.voice.row(), |el| el.child(
-                // 30 px controls, 5 px apart, 13 px in from the card's edges.
-                h_flex()
-                    .px(px(look::PAD))
-                    .pt(px(4.))
-                    .pb(px(look::PAD))
-                    .gap(px(look::GAP))
-                    .min_w_0()
-                    .overflow_hidden()
-                    .when(no_agent, |el| el.child(
-                        h_flex()
-                            .id("no-agent")
-                            .test_support()
-                            .h(px(look::CONTROL))
-                            .min_w_0()
-                            .gap(px(7.))
-                            .text_size(px(look::LABEL))
-                            .text_color(theme.muted_foreground)
-                            .child(Icon::new(crate::icons::Mark::Models).size(px(look::ICON)))
-                            .child(div().min_w_0().truncate().child(if first_look { "Looking for agents…" } else { "No agent yet" })),
-                    ))
-                    .when(!no_agent, |el| el
-                    .child(self.plus_button(cx))
-                    // Short of room (a split's pane) the name gives way: the send button stays.
-                    .child(div().min_w(px(56.)).child(model_pill))
-                    .children(fit.consult.then(|| self.consult_pill(narrow, cx)))
-                    .when(self.restate, |el| {
-                        el.child(
-                            Pill::new("restate-pill")
-                                .chip()
-                                .selected(true)
-                                .tooltip("The agent says back what you asked, in its own words, before it does anything. Click to turn off.")
-                                .child(Icon::new(crate::assets::Lucide::MessageSquareQuote).size(px(look::ICON)).text_color(theme.foreground.opacity(0.85)))
-                                .when(!narrow, |p| p.child("Restate first"))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.restate = false;
-                                    cx.notify();
-                                })),
-                        )
+            .child(
+                div()
+                    .id("composer-text")
+                    .test_support()
+                    .when(self.voice.phase == voice::Phase::Sending, |el| {
+                        el.capture_any_mouse_down(cx.listener(|this, _, window, cx| {
+                            this.voice_step(voice::Event::Cancel, window, cx)
+                        }))
                     })
-                    .child(access_pill)
-                    // The same pill on a new thread and in one under way (⇧⇥ either way).
-                    .when(!study && !session, |el| el.child(
-                        Pill::new("plan-pill")
-                            .chip()
-                            .selected(plan)
-                            .ghost(no_plan.is_some() && !plan)
-                            .tooltip(match &no_plan {
-                                Some(why) => SharedString::from(if plan { format!("{why} Turn Plan off to send.") } else { why.clone() }),
-                                None => crate::keys::shared(if plan { "Plan mode is on: the agent plans before it changes anything (⇧⇥)" } else { "Plan mode: the agent plans before it changes anything (⇧⇥)" }),
-                            })
-                            .child(Icon::new(crate::assets::Lucide::ListChecks).size(px(look::ICON)).text_color(if plan { theme.foreground } else { theme.muted_foreground }))
-                            .when(!narrow, |p| p.child(div().id("plan-pill-label").test_support().when(plan, |el| el.text_color(theme.foreground).font_medium()).child("Plan")))
-                            .on_click({
-                                let unavailable = no_plan.is_some();
-                                cx.listener(move |this, _, _, cx| pickers::update_prefs(this, cx, |p| p.plan = !p.plan && !unavailable))
-                            }),
-                    ))
-                    // In a study session: a side question, asked in a side chat beside it, that
-                    // can't give away the answer the session is waiting for.
-                    .when(session && !empty, |el| el.child(
-                        Pill::new("study-aside")
-                            .chip()
-                            .tooltip("Ask this on the side: a side chat answers it without giving away the question you're on")
-                            .child(Icon::new(crate::assets::Lucide::MessageSquare).size(px(look::ICON)).text_color(theme.muted_foreground))
-                            .when(!narrow, |p| p.child("Aside"))
-                            .on_click(cx.listener(|this, _, window, cx| this.send_aside(window, cx))),
-                    )))
-                    .children(plugin_actions)
-                    .child(div().flex_1().min_w(px(4.)))
-                    .when_some(
-                        context.filter(|_| ring_out),
-                        // The ring keeps its own trigger (`context_popover`); here it only gets
-                        // the toolbar's 30 px row.
-                        |el, (used, window)| {
+                    .px(px(if self.voice.active() {
+                        look::PAD
+                    } else {
+                        look::PAD - look::INPUT_INSET
+                    }))
+                    .pt(px(if text_first { look::PAD - 7. } else { 2. }))
+                    .text_size(rems(look::TEXT))
+                    .when(self.voice.active(), |el| el.pb(px(6.)))
+                    .when(self.voice.phase == voice::Phase::Sending, |el| {
+                        el.pb(px(2.))
+                    })
+                    .map(|el| {
+                        if self.voice.active() {
+                            el.child(self.voice_preview(window, cx))
+                        } else {
+                            el.relative()
+                                .when_some(crate::themes::look(cx).prompt.clone(), |el, mark| {
+                                    el.pl(px(look::PROMPT)).child(look::prompt_mark(
+                                        mark,
+                                        if text_first { look::PAD - 7. } else { 2. },
+                                        cx,
+                                    ))
+                                })
+                                .child(
+                                    Textarea::new(&self.input)
+                                        .aria_label("Message")
+                                        .appearance(false)
+                                        .text_size(rems(look::TEXT))
+                                        .token(|token, _, cx| {
+                                            // An accepted `/` command or skill: plain blue text, no pill.
+                                            div()
+                                                .text_color(crate::palette::token(cx))
+                                                .child(token.token().label().clone())
+                                        })
+                                        .on_paste({
+                                            let me = cx.entity().downgrade();
+                                            move |item, window, cx| match attachments::pasted(item)
+                                            {
+                                                Some(p) => me
+                                                    .update(cx, |this, cx| {
+                                                        let input = this.input.clone();
+                                                        attachments::paste(
+                                                            this, p, &input, window, cx,
+                                                        )
+                                                    })
+                                                    .is_ok(),
+                                                None => false,
+                                            }
+                                        }),
+                                )
+                                .children(pickers::slash_ghost_overlay(self, cx))
+                                .children(self.prediction_overlay(cx))
+                                .children(crate::plugins::render::text_effects(&self.input, cx))
+                        }
+                    }),
+            )
+            .when_some(voice_row, |el, row| el.child(row))
+            .when(!self.voice.row(), |el| {
+                el.child(
+                    // The first icon stands under the text's first letter.
+                    h_flex()
+                        .pl(px(look::ROW_START))
+                        .pr(px(space::M))
+                        .pt(px(4.))
+                        .pb(px(space::M))
+                        .gap(px(look::GAP))
+                        .min_w_0()
+                        .overflow_hidden()
+                        .when(no_agent, |el| {
                             el.child(
                                 h_flex()
+                                    .id("no-agent")
+                                    .test_support()
                                     .h(px(look::CONTROL))
-                                    .flex_none()
-                                    .items_center()
-                                    .child(self.context_card(used, window, cx)),
+                                    .min_w_0()
+                                    .gap(px(space::S))
+                                    .text_size(px(look::LABEL))
+                                    .text_color(theme.muted_foreground)
+                                    .child(
+                                        Icon::new(crate::icons::Mark::Models).size(px(look::ICON)),
+                                    )
+                                    .child(div().min_w_0().truncate().child(if first_look {
+                                        "Looking for agents…"
+                                    } else {
+                                        "No agent yet"
+                                    })),
                             )
-                        },
-                    )
-                    .children(mic)
-                    .child(send),
-            ));
+                        })
+                        .when(!no_agent, |el| el.child(self.plus_button(cx)).child(pills))
+                        .children(plugin_actions)
+                        .child(div().flex_1().min_w(px(4.)))
+                        .when_some(
+                            context.filter(|_| ring_out),
+                            // The ring keeps its own trigger (`context_popover`); here it only gets
+                            // the row's height.
+                            |el, (used, window)| {
+                                el.child(
+                                    h_flex()
+                                        .h(px(look::CONTROL))
+                                        .flex_none()
+                                        .items_center()
+                                        .child(self.context_card(used, window, cx)),
+                                )
+                            },
+                        )
+                        .children(mic)
+                        .child(send),
+                )
+            });
         // A plugin's focus timer walks the card's edge; its chips sit on the top edge, at the right.
         let ringed = focus_ring.is_some();
         let card = card
@@ -6198,11 +6324,13 @@ impl Render for Composer {
         // Capy-style context chips above the card on a new thread.
         // The AI side bar's new chat works in the IDE folder: it has no project to pick.
         // With no agent here they'd only be in the way, unless a paired machine's could answer.
-        let chips = (is_draft && !study && (!no_agent || has_machines)).then(|| {
-            div()
-                .pb(px(8.))
-                .child(self.env_chips(self.scope != Scope::Ide, cx))
-        });
+        let chips =
+            (is_draft && !study && !where_under && (!no_agent || has_machines)).then(|| {
+                div()
+                    .pb(px(space::XS))
+                    .pl(px(look::ROW_START))
+                    .child(self.env_chips(self.scope != Scope::Ide, cx))
+            });
         let status_chips = self.chip_row(running, window, cx);
         let picker = pickers::picker(self, cx);
         let drop_tint = palette::accent(cx);
@@ -6249,6 +6377,23 @@ impl Render for Composer {
                 this.add_paths(paths.paths(), window, cx)
             }));
 
+        let lead_cell = self.lead.clone();
+        let me = cx.entity().downgrade();
+        let measure_lead = canvas(
+            move |bounds, _, cx| {
+                if lead_cell.replace(bounds.size.width) != bounds.size.width {
+                    let me = me.clone();
+                    cx.defer(move |cx| {
+                        let _ = me.update(cx, |_, cx| cx.notify());
+                    });
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full();
         // Status strip under the card (threads and drafts). Over the user's art, each end of it on
         // the card's own ground.
         let on_art = self.workspace.read(cx).draft_on_art(&self.scope);
@@ -6262,22 +6407,24 @@ impl Render for Composer {
                 .min_w_0()
                 .overflow_hidden()
                 // On grounds of their own its ends line up with the setup card under them.
-                .px(px(if on_art { 4. } else { FOOTER_PAD }))
-                .pt(px(8.))
+                .px(px(if on_art { space::XS } else { look::ROW_START }))
+                .pr(px(FOOTER_PAD))
+                .pt(px(space::XS))
                 .gap(px(FOOTER_GAP))
-                .text_size(to_rems(text::META))
+                .text_size(px(look::LABEL))
                 .text_color(theme.muted_foreground)
                 .child(
                     h_flex()
-                        .id("agent-label")
+                        .id("composer-lead")
                         .test_support()
-                        .min_w_0()
-                        .gap(px(6.))
-                        .map(|el| look::ground_line(el, on_art, cx))
-                        .child(div().flex_none().child(ui::agent_glyph(&prefs.agent, cx)))
-                        .child(div().min_w_0().truncate().child(prefs.agent.display_name()))
-                        // How the session is billed (what it would cost is the estimate beside it).
-                        .when_some(billing_tip, |el, tip| el.tip(tip.clone())),
+                        .relative()
+                        .flex_none()
+                        // Its share of the line: past it a branch's name is cut short.
+                        .max_w(self.width.get() * 0.7)
+                        .child(measure_lead)
+                        .when(where_under, |el| {
+                            el.child(self.env_chips(is_draft && self.scope != Scope::Ide, cx))
+                        }),
                 )
                 .when_some(cost_label.filter(|_| footer.cost), |el, label| {
                     el.child(cost_chip(label, billing.clone(), spend, cx))
@@ -6297,11 +6444,13 @@ impl Render for Composer {
                     let ws = self.workspace.clone();
                     el.child(
                         h_flex()
+                            .id("folder-shared")
+                            .test_support()
                             .min_w_0()
                             .gap(px(6.))
                             .child(
                                 Icon::new(IconName::TriangleAlert)
-                                    .xsmall()
+                                    .size(px(look::ICON))
                                     .text_color(palette::caution(cx)),
                             )
                             .child(
@@ -6351,7 +6500,7 @@ impl Render for Composer {
                             .cursor_pointer()
                             .when(open, |el| el.text_color(theme.foreground))
                             .hover(|s| s.text_color(theme.foreground))
-                            .child(Icon::new(IconName::SquareTerminal).xsmall())
+                            .child(Icon::new(IconName::SquareTerminal).size(px(look::ICON)))
                             .child("Terminal")
                             .tip(tip.clone())
                             .on_click(|_, window, cx| {
@@ -6807,20 +6956,20 @@ mod tests {
     #[test]
     fn a_narrow_row_keeps_the_model_and_lets_the_rest_give_way() {
         // Room for all of it: nothing goes.
-        assert_eq!(row_fit(430., row(false)), RowFit::ALL);
-        assert_eq!(row_fit(520., row(true)), RowFit::ALL);
+        assert_eq!(row_fit(300., row(false)), RowFit::ALL);
+        assert_eq!(row_fit(400., row(true)), RowFit::ALL);
         // Less: an empty Consult pill goes first, the waiting pill keeping its words.
-        let fit = row_fit(400., row(true));
+        let fit = row_fit(360., row(true));
         assert!(fit.awaiting_words && !fit.consult, "{fit:?}");
         // Less again: the words go, which leaves room for the Consult pill after all.
-        let fit = row_fit(350., row(true));
+        let fit = row_fit(330., row(true));
         assert!(!fit.awaiting_words && fit.consult, "{fit:?}");
-        // A pane at its narrowest: an empty Consult pill goes too, with or without a wait.
-        for awaiting in [false, true] {
-            let fit = row_fit(PANE_CARD, row(awaiting));
-            assert!(!fit.consult, "{fit:?}");
-            assert_eq!(fit.awaiting_words, !awaiting);
-        }
+        // A pane at its narrowest has room for every control's icon; only the words go.
+        assert_eq!(row_fit(PANE_CARD, row(false)), RowFit::ALL);
+        let fit = row_fit(PANE_CARD, row(true));
+        assert!(!fit.awaiting_words && fit.consult, "{fit:?}");
+        // Narrower than any pane: the empty Consult pill goes too.
+        assert!(!row_fit(260., row(true)).consult);
         // Consultants picked (or its menu open): it stays whatever the width.
         let picked = RowAsk {
             spare_consult: false,
@@ -6832,7 +6981,7 @@ mod tests {
     #[test]
     fn the_strip_drops_the_cache_note_then_the_cost_and_never_the_terminal() {
         let ask = FooterAsk {
-            agent: 70.,
+            lead: 70.,
             cost: Some(201.),
             cache: Some(66.),
             crowded: false,
@@ -6844,12 +6993,12 @@ mod tests {
         };
         assert_eq!(footer_fit(700., ask), all);
         // 70 + 201 + 66 + 62 and four gaps of 12 between the five (the spacer is one), in a
-        // strip padded 6 each side: 459.
-        assert_eq!(footer_fit(459., ask), all);
-        let fit = footer_fit(458., ask);
+        // strip padded 13 each side: 473.
+        assert_eq!(footer_fit(473., ask), all);
+        let fit = footer_fit(472., ask);
         assert!(fit.cost && !fit.cache, "{fit:?}");
-        // The cost alone needs 381.
-        assert!(footer_fit(381., ask).cost);
+        // The cost alone needs 395.
+        assert!(footer_fit(395., ask).cost);
         let fit = footer_fit(PANE_CARD, ask);
         assert!(!fit.cost && !fit.cache, "{fit:?}");
         // A short cost fits a pane where a long one doesn't.
@@ -6947,18 +7096,17 @@ fn changes_chip(
         .test_support()
         .aria_label(format!("{files} files changed"))
         .flex_none()
-        .h(px(31.))
-        .px(px(12.))
-        .gap(px(6.))
+        .h(px(height::REGULAR))
+        .px(px(space::M))
+        .gap(px(space::S))
         .items_center()
-        .rounded_pill()
+        .rounded_control()
         .bg(crate::pr_card::chip_fill(cx))
         .border_1()
         .border_color(crate::pr_card::chip_border(cx))
-        .shadow(fluent::card_shadow(crate::pr_card::chip_shadow()))
         .cursor_pointer()
         .hover(|s| s.border_color(theme.foreground.opacity(0.16)))
-        .text_size(px(13.))
+        .text_size(px(text::LABEL))
         .child(
             Icon::new(crate::assets::Lucide::FileText)
                 .size(px(12.))
@@ -6995,7 +7143,7 @@ fn changes_chip(
         .into_any_element()
 }
 
-/// A dark action pill (the reference's "Create PR"): the page's ink as its fill; with a white
+/// The main action over the card ("Create PR"): the page's ink as its fill; with a white
 /// spinner while what it started is under way.
 fn dark_chip(
     id: &'static str,
@@ -7012,18 +7160,17 @@ fn dark_chip(
         .test_support()
         .aria_label(label)
         .flex_none()
-        .h(px(31.))
-        .px(px(12.))
-        .gap(px(6.))
+        .h(px(height::REGULAR))
+        .px(px(space::M))
+        .gap(px(space::S))
         .items_center()
-        .rounded_pill()
+        .rounded_control()
         .bg(bg.opacity(fluent::pick(1., 0.92)))
         .when(!busy, |el| {
             el.hover(move |s| s.bg(bg.opacity(fluent::pick(0.9, 0.8))))
                 .cursor_pointer()
         })
-        .shadow(fluent::card_shadow(crate::pr_card::chip_shadow()))
-        .text_size(px(13.))
+        .text_size(px(text::LABEL))
         .font_medium()
         .text_color(fg)
         .child(if busy {

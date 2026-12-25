@@ -1,5 +1,5 @@
 //! Trek's type scale and corner radii (Figma "08 Theme & motion", the Foundations sheet): seven
-//! text sizes on whole points and five radii, in place of the two dozen sizes and radii that grew
+//! text sizes on whole points and four radii, in place of the two dozen sizes and radii that grew
 //! up view by view. Every text size and corner in the app is one of these (`tests` hold the code
 //! and the theme to it); code is set in the mono font at `LABEL` or `META`.
 //!
@@ -33,22 +33,53 @@ pub mod text {
     pub const ALL: [f32; 7] = [META, LABEL, BODY, TITLE, HEADING, DISPLAY_S, DISPLAY];
 }
 
-/// Corner radii, smallest first. Windows draws controls at `TAG` and cards at `BUTTON` (see
+/// Corner radii, smallest first: three, and round. Windows has 4 and 8 of its own (see
 /// trek-app's `fluent`).
 pub mod radius {
     /// Tags and checkboxes.
     pub const TAG: f32 = 4.;
-    /// Controls: inputs, chips, small buttons.
+    /// Every control and row: buttons, fields, segmented controls, menu and list rows, tabs.
     pub const CONTROL: f32 = 6.;
-    /// Buttons and rows.
-    pub const BUTTON: f32 = 8.;
-    /// Cards, menus and popovers.
-    pub const CARD: f32 = 12.;
-    /// Pills and dots: as round as the element's shorter side allows (`rounded_full()` says the
-    /// same). A quad painted by hand isn't clamped to its size: give it half its side instead.
+    /// The same corner, by the name buttons and rows had while theirs was rounder.
+    pub const BUTTON: f32 = CONTROL;
+    /// Cards, menus, dialogs and the composer.
+    pub const CARD: f32 = 10.;
+    /// What is round by nature, and never a control: status dots, avatars, a switch, a progress
+    /// bar. As round as the element's shorter side allows (`rounded_full()` says the same). A
+    /// quad painted by hand isn't clamped to its size: give it half its side instead.
     pub const FULL: f32 = 9999.;
 
-    pub const ALL: [f32; 5] = [TAG, CONTROL, BUTTON, CARD, FULL];
+    pub const ALL: [f32; 4] = [TAG, CONTROL, CARD, FULL];
+}
+
+/// Room: every padding, gap and margin, smallest first.
+pub mod space {
+    /// Between controls in a row that show no shape at rest.
+    pub const HAIR: f32 = 2.;
+    /// Inside a menu or a track, between a mark and its word.
+    pub const XS: f32 = 4.;
+    /// An icon and its label.
+    pub const S: f32 = 6.;
+    /// A control's sides; between controls that have a shape.
+    pub const M: f32 = 8.;
+    /// A card's padding; a title and what's under it.
+    pub const L: f32 = 12.;
+    /// Between groups in a card; a dialog's padding.
+    pub const XL: f32 = 16.;
+    /// Between cards; a settings row's words and its control.
+    pub const XXL: f32 = 24.;
+    /// Between a page's sections.
+    pub const SECTION: f32 = 32.;
+
+    pub const ALL: [f32; 8] = [HAIR, XS, S, M, L, XL, XXL, SECTION];
+}
+
+/// A control's height: one of two, whatever kind of control it is, so any two in a row line up.
+pub mod height {
+    /// Beside other things: a settings row, a card's or a dialog's foot, a toolbar.
+    pub const SMALL: f32 = 24.;
+    /// In a row of its own: the composer's.
+    pub const REGULAR: f32 = 28.;
 }
 
 /// The UI text size the scale's px are at: the theme's rem when the user hasn't changed it.
@@ -72,18 +103,25 @@ mod tests {
         use gpui_kit::component::Size;
         use gpui_kit::px;
         let rem = px(14.);
-        for (size, height) in [(Size::Medium, 2.), (Size::Large, 2.75)] {
+        for (size, height) in [
+            (Size::Small, 24. / 14.),
+            (Size::Medium, 2.),
+            (Size::Large, 2.75),
+        ] {
             let room = rem * height - size.input_py() * 2. - px(2.);
             assert!(room >= rem * 1.25, "{size:?}: {room:?}");
         }
     }
 
     #[test]
-    fn seven_sizes_on_whole_points_and_five_radii() {
+    fn seven_sizes_on_whole_points_and_four_radii() {
         assert!(text::ALL.windows(2).all(|w| w[0] < w[1]));
         assert!(text::ALL.iter().all(|s| s.fract() == 0.));
         assert!(radius::ALL.windows(2).all(|w| w[0] < w[1]));
+        assert!(space::ALL.windows(2).all(|w| w[0] < w[1]));
         assert_eq!(to_rems(text::TITLE), rems(1.));
+        // The kit's small and regular controls are the scale's two heights.
+        assert_eq!(gpui_kit::component::SMALL, to_rems(height::SMALL));
     }
 
     /// The theme's own sizes, which the kit's components draw with: its text size is on the
@@ -266,6 +304,58 @@ mod tests {
         fn line_of(&self, at: usize) -> usize {
             self.code[..at].matches('\n').count()
         }
+    }
+
+    /// Where room is given.
+    const ROOM: [&str; 17] = [
+        ".p(", ".px(", ".py(", ".pt(", ".pb(", ".pl(", ".pr(", ".m(", ".mx(", ".my(", ".mt(",
+        ".mb(", ".ml(", ".mr(", ".gap(", ".gap_x(", ".gap_y(",
+    ];
+
+    /// The files whose room is all on the scale. Add one when you've converted it.
+    const ROOM_DONE: [&str; 1] = ["trek-app/src/composer/look.rs"];
+
+    /// How many paddings, gaps and margins written out in the UI's code are off the scale. It
+    /// only goes down: lower it when you convert some.
+    const ROOM_OFF_SCALE: usize = 948;
+
+    /// New room comes from [`space`]: the count of the ones that don't never grows, and the
+    /// files converted so far have none.
+    #[test]
+    fn room_comes_from_the_scale() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let mut off = vec![];
+        for (path, text) in ui_sources() {
+            let short = path.strip_prefix(&root).unwrap_or(&path).display();
+            let short = short.to_string().replace('\\', "/");
+            for (n, line) in text.lines().enumerate() {
+                if line.contains(OK) {
+                    continue;
+                }
+                let line = code(line);
+                for call in ROOM {
+                    for (at, _) in line.match_indices(call) {
+                        let given = numbers(argument(line, at + call.len()));
+                        if given.iter().any(|n| !space::ALL.contains(&n.abs())) {
+                            off.push(format!("{short}:{}: {call}{given:?})", n + 1));
+                        }
+                    }
+                }
+            }
+        }
+        let done: Vec<_> = off
+            .iter()
+            .filter(|o| ROOM_DONE.iter().any(|f| o.starts_with(&format!("{f}:"))))
+            .collect();
+        assert!(
+            done.is_empty(),
+            "off the scale in a converted file: {done:#?}"
+        );
+        assert!(
+            off.len() <= ROOM_OFF_SCALE,
+            "{} off the scale, {ROOM_OFF_SCALE} at most: give new room with scale::space",
+            off.len()
+        );
     }
 
     /// No text size or corner radius is written out in the UI's code: each is a token, a constant

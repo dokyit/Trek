@@ -7,7 +7,7 @@
 //! row Trek has nothing to go on for is left out rather than made up.
 
 use crate::composer::Composer;
-use crate::fluent::{self, PillExt as _};
+use crate::fluent::{self, ControlExt as _};
 use crate::palette;
 use crate::scale::{radius, text, to_rems};
 use crate::ui::Tip as _;
@@ -299,7 +299,7 @@ pub fn dial(used: u64, window: u64, cx: &App) -> impl IntoElement {
         .child(ring(used, window, cx))
 }
 
-/// The ring as the card's trigger: a 30 px circle that greys on hover and while the card is
+/// The ring as the card's trigger: a control of the composer's row that fills on hover and while the card is
 /// open. Its tooltip says what the card's header says, so it shows only while the card is
 /// closed, centred above the ring.
 #[derive(IntoElement)]
@@ -409,12 +409,12 @@ impl RenderOnce for RingTrigger {
             .id("context-ring")
             .test_support()
             .relative()
-            .size(px(30.))
+            .size(px(crate::scale::height::REGULAR))
             .flex_none()
             .flex()
             .items_center()
             .justify_center()
-            .rounded_pill()
+            .rounded_control()
             .cursor_pointer()
             .when(self.open, |el| el.bg(ink.well))
             .hover(move |s| s.bg(ink.well))
@@ -1193,7 +1193,7 @@ impl Card {
             .pl(px(fluent::pick(11.5, 12.5)))
             .pr(px(fluent::pick(10., 11.)))
             .items_center()
-            .rounded_pill()
+            .rounded_control()
             .when(fluent::WINDOWS, |el| el.border_1().border_color(ink.edge))
             .font_medium()
             .whitespace_nowrap()

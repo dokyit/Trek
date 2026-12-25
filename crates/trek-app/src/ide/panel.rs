@@ -3,7 +3,7 @@
 //! and the agents' background tasks.
 
 use super::IdeWorkbench;
-use crate::fluent::PillExt as _;
+use crate::fluent::ControlExt as _;
 use crate::panels::terminal::{Job, TerminalPanel, TitleChanged};
 use crate::scale::{radius, text};
 use gpui_kit::component::button::ButtonVariants as _;
@@ -284,7 +284,7 @@ impl IdeWorkbench {
                         el.child(
                             div()
                                 .px(px(5.))
-                                .rounded_pill()
+                                .rounded_control()
                                 .bg(theme.foreground.opacity(0.1))
                                 .text_size(px(text::META))
                                 .child(count.to_string()),
@@ -497,7 +497,7 @@ impl IdeWorkbench {
                     .child(
                         div()
                             .px(px(5.))
-                            .rounded_pill()
+                            .rounded_control()
                             .bg(theme.foreground.opacity(0.08))
                             .text_size(px(text::META))
                             .child(diags.len().to_string()),

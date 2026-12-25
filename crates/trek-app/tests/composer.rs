@@ -2769,7 +2769,7 @@ fn a_new_threads_chips_have_a_ground_of_their_own_over_art() {
                 });
             };
         assert_eq!(grounds(&trek, cx), [false; 2], "no picture");
-        let bare = trek.bounds(cx, "agent-label").expect("the agent");
+        let bare = trek.bounds(cx, "open-terminal").expect("Terminal");
 
         for place in [Place::NewThread, Place::Chat] {
             show(&trek, cx, Some("builtin:night"), place);
@@ -2782,16 +2782,19 @@ fn a_new_threads_chips_have_a_ground_of_their_own_over_art() {
                 let chip = trek.bounds(cx, chip).expect("the chip");
                 assert_eq!(ground, chip, "{place:?}: the ground has the chip's shape");
             }
-            // The line's two ends have room round their words, and stay in the strip.
+            // The line has room round its words, and both its ends stay in the strip.
             let strip = trek.bounds(cx, "composer-status").expect("the strip");
-            let agent = trek.bounds(cx, "agent-label").expect("the agent");
+            let lead = trek.bounds(cx, "composer-lead").expect("where it runs");
             let terminal = trek.bounds(cx, "open-terminal").expect("Terminal");
-            assert!(agent.size.width > bare.size.width, "{agent:?} {bare:?}");
             assert!(
-                strip.left() <= agent.left()
-                    && agent.right() < terminal.left()
+                terminal.size.width > bare.size.width,
+                "{terminal:?} {bare:?}"
+            );
+            assert!(
+                strip.left() <= lead.left()
+                    && lead.right() < terminal.left()
                     && terminal.right() <= strip.right(),
-                "{agent:?} {terminal:?} in {strip:?}"
+                "{lead:?} {terminal:?} in {strip:?}"
             );
         }
 
@@ -2803,8 +2806,8 @@ fn a_new_threads_chips_have_a_ground_of_their_own_over_art() {
         trek.quiet_thread(cx);
         trek.render(cx);
         assert_eq!(
-            trek.bounds(cx, "agent-label")
-                .expect("the agent")
+            trek.bounds(cx, "open-terminal")
+                .expect("Terminal")
                 .size
                 .height,
             bare.size.height

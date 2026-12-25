@@ -130,7 +130,7 @@ pub(super) fn key_cap(key: crate::keys::Id, _: &App) -> AnyElement {
         .test_support()
         .ml(px(6.))
         .text_size(to_rems(text::META))
-        .opacity(0.72)
+        .opacity(0.85)
         .child(crate::keys::hint(key))
         .into_any_element()
 }

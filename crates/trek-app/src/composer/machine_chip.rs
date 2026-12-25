@@ -4,7 +4,7 @@
 //! thread that lives on another machine, a quiet chip names it instead.
 
 use super::Composer;
-use crate::fluent::PillExt as _;
+use crate::fluent::ControlExt as _;
 use crate::palette;
 use crate::scale::{text, to_rems};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
@@ -160,9 +160,9 @@ impl Composer {
                 .id("env-machine")
                 .test_support()
                 .h(px(super::look::CONTROL))
-                .px(px(9.))
+                .px(px(8.))
                 .gap(px(6.))
-                .rounded_pill()
+                .rounded_control()
                 .text_size(px(super::look::LABEL))
                 .text_color(theme.muted_foreground)
                 .child(reach_dot(reachable, cx))

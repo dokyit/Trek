@@ -9,7 +9,7 @@
 
 use super::IdeWorkbench;
 use super::diff_view::DiffSource;
-use crate::fluent::PillExt as _;
+use crate::fluent::ControlExt as _;
 use crate::palette;
 use crate::scale::{text, to_rems};
 use crate::workspace::Workspace;
@@ -874,7 +874,7 @@ impl ScmView {
             .child(
                 div()
                     .px(px(5.))
-                    .rounded_pill()
+                    .rounded_control()
                     .bg(theme.foreground.opacity(0.1))
                     .text_size(px(text::META))
                     .child(files.len().to_string()),

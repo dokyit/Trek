@@ -937,8 +937,8 @@ fn the_layout_comes_back_at_the_next_launch() {
 }
 
 /// A pane at its narrowest, its thread with a long cost note: the strip under the composer
-/// stays inside the pane with Terminal whole (it ran on under the other pane's), and the row of
-/// controls lets an empty Consult pill go so the model pill keeps its name.
+/// stays inside the pane with Terminal whole (it ran on under the other pane's), and in the row
+/// of controls the model pill keeps its name.
 #[test]
 fn a_narrow_panes_composer_stays_inside_it() {
     run(async |cx| {
@@ -967,22 +967,20 @@ fn a_narrow_panes_composer_stays_inside_it() {
             let edge = trek.bounds(cx, pane).expect("the pane");
             let strip = inside(&trek, cx, pane, "composer-status").expect("the strip");
             let terminal = inside(&trek, cx, pane, "open-terminal").expect("Terminal");
-            let agent = inside(&trek, cx, pane, "agent-label").expect("the agent");
+            let lead = inside(&trek, cx, pane, "composer-lead");
             assert!(
                 strip.left() >= edge.left() && strip.right() <= edge.right(),
                 "{pane}: {strip:?} in {edge:?}"
             );
             assert!(terminal.right() <= strip.right(), "{pane}: {terminal:?}");
             assert_eq!(terminal.size.width, whole.size.width, "{pane}: cut short");
-            assert!(
-                agent.right() <= terminal.left(),
-                "{pane}: {agent:?} {terminal:?}"
-            );
+            let start = lead.map_or(strip.left(), |l| l.right());
+            assert!(start <= terminal.left(), "{pane}: {start:?} {terminal:?}");
             for note in ["cost-estimate", "cache-hits"] {
                 if let Some(note) = inside(&trek, cx, pane, note) {
                     assert!(
-                        note.left() >= agent.right() && note.right() <= terminal.left(),
-                        "{pane}: {note:?} between {agent:?} and {terminal:?}"
+                        note.left() >= start && note.right() <= terminal.left(),
+                        "{pane}: {note:?} between {start:?} and {terminal:?}"
                     );
                 }
             }
@@ -994,7 +992,11 @@ fn a_narrow_panes_composer_stays_inside_it() {
             );
         }
         assert!(inside(&trek, cx, "split-pane-left", "consult-pill").is_some());
-        assert!(inside(&trek, cx, "split-pane-right", "consult-pill").is_none());
+        let model = inside(&trek, cx, "split-pane-right", "model-pill").expect("the model pill");
+        assert!(
+            model.size.width >= px(90.),
+            "its name is cut away: {model:?}"
+        );
     });
 }
 

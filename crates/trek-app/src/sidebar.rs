@@ -13,7 +13,7 @@
 pub(crate) mod look;
 pub mod workers_card;
 
-use crate::fluent::{self, PillExt as _};
+use crate::fluent::{self, ControlExt as _};
 use crate::palette;
 use crate::scale::{radius, text, to_rems};
 use crate::time;
@@ -1250,7 +1250,7 @@ impl Sidebar {
             .rounded(px(fluent::control(look::ROW_RADIUS)))
             .cursor_pointer()
             .text_size(px(look::TITLE_SIZE))
-            .when(selected, |el| el.bg(theme.list_active))
+            .when(selected, |el| el.bg(look::chosen_row(cx)))
             .when(!selected, |el| {
                 el.hover(|s| s.bg(theme.list_hover))
                     .active(|s| s.bg(theme.list_active))
@@ -1331,7 +1331,7 @@ impl Sidebar {
             .rounded(px(fluent::control(look::ROW_RADIUS)))
             .cursor_pointer()
             .text_size(px(look::TITLE_SIZE))
-            .when(selected, |el| el.bg(theme.list_active))
+            .when(selected, |el| el.bg(look::chosen_row(cx)))
             .when(!selected, |el| {
                 el.hover(|s| s.bg(theme.list_hover))
                     .active(|s| s.bg(theme.list_active))
@@ -1561,7 +1561,7 @@ impl Sidebar {
                         .h(px(16.))
                         .px(px(5.))
                         .gap(px(3.))
-                        .rounded_pill()
+                        .rounded_control()
                         .bg(theme.foreground.opacity(0.07))
                         .children(
                             kid_groups(&kids)
@@ -1595,7 +1595,7 @@ impl Sidebar {
             .rounded(px(fluent::control(look::ROW_RADIUS)))
             .cursor_pointer()
             .text_size(px(look::TITLE_SIZE))
-            .when(selected, |el| el.bg(theme.list_active))
+            .when(selected, |el| el.bg(look::chosen_row(cx)))
             .when(!selected, |el| {
                 el.hover(|s| s.bg(theme.list_hover))
                     .active(|s| s.bg(theme.list_active))
@@ -2244,7 +2244,6 @@ impl Sidebar {
                     _ => theme.foreground.opacity(0.75),
                 };
                 ui::Pill::new("usage")
-                    .ghost(true)
                     .small(true)
                     .selected(usage_open)
                     // Not over the card it opened, whose last row it would cover.
@@ -2475,7 +2474,6 @@ impl Sidebar {
                     .border_color(theme.border.opacity(0.6))
                     .child(
                         ui::Pill::new("open-settings")
-                            .ghost(!in_settings)
                             .small(true)
                             .selected(in_settings)
                             .tooltip(crate::keys::shared(&trek_i18n::t!("settings-open-tooltip")))
@@ -2958,7 +2956,6 @@ impl Sidebar {
                     .when(picked, |el| {
                         el.child(
                             ui::Pill::new("usage-pick-auto")
-                                .ghost(true)
                                 .small(true)
                                 .child(
                                     div()

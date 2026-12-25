@@ -1,8 +1,8 @@
 //! Trek's components on Windows: the same anatomy, states and wording as the approved designs, set
 //! in Windows 11's visual language. Surfaces are opaque (Windows has no glass in Trek), controls
 //! have 4 px corners, cards and flyouts 8 px, resting cards sit flat on a 1 px stroke, and only what
-//! floats casts a shadow. A pill stays a pill on the Mac; a circle stays a circle everywhere, as
-//! Windows draws status marks and progress rings round too.
+//! floats casts a shadow. A circle stays a circle everywhere, as Windows draws status marks and
+//! progress rings round too.
 //!
 //! Each helper takes what the Mac draws, or leaves it alone there, so a component states its Mac
 //! look once and macOS can't change by way of this module.
@@ -19,7 +19,8 @@ pub const CONTROL_RADIUS: f32 = radius::TAG;
 /// A segmented control's thumb: the same corners as its track, the smallest on the scale.
 pub const THUMB_RADIUS: f32 = radius::TAG;
 /// A card's, flyout's or dialog's corners.
-pub const SURFACE_RADIUS: f32 = radius::BUTTON;
+// scale: ok, Windows 11's own corner for a surface
+pub const SURFACE_RADIUS: f32 = 8.;
 /// The selection bar's size on a selected row (see [`selection_bar`]).
 pub const BAR_WIDTH: f32 = 3.;
 pub const BAR_HEIGHT: f32 = 16.;
@@ -39,19 +40,15 @@ pub const fn surface(mac: f32) -> f32 {
     pick(SURFACE_RADIUS, mac)
 }
 
-/// What a fully rounded chip becomes: a pill on the Mac, a 4 px control on Windows. Not for dots,
-/// status marks, spinners or avatars, which stay `rounded_full` everywhere.
-pub trait PillExt: Styled + Sized {
-    fn rounded_pill(self) -> Self {
-        if WINDOWS {
-            self.rounded(px(CONTROL_RADIUS))
-        } else {
-            self.rounded_full()
-        }
+/// A chip's corners: a control's, on every platform. Not for dots, status marks, spinners or
+/// avatars, which stay `rounded_full` everywhere.
+pub trait ControlExt: Styled + Sized {
+    fn rounded_control(self) -> Self {
+        self.rounded(px(control(radius::CONTROL)))
     }
 }
 
-impl<T: Styled> PillExt for T {}
+impl<T: Styled> ControlExt for T {}
 
 fn dark(cx: &App) -> bool {
     cx.theme().mode.is_dark()

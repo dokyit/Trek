@@ -12,6 +12,9 @@ use crate::ActiveTheme as _;
 const FOCUS_RING_WIDTH: Pixels = px(2.);
 // Trek: a soft wash of the ring colour (the theme's main colour) around a full-strength edge.
 const FOCUS_RING_OPACITY: f32 = 0.3;
+// Trek: a button, switch, checkbox or radio may have no edge to tint, so its ring is all that
+// shows focus: 3:1 or more on every ground (the app's `ui::focus_ring` has the same).
+const CONTROL_RING_OPACITY: f32 = 0.9;
 
 /// Ink every layer of a surface's shadow carries — the `rgb(0 0 0 / 0.1)`
 /// shadcn/ui spends at each elevation.
@@ -145,6 +148,12 @@ pub trait ThemeStyled: Styled + Sized {
     where
         Self: ParentElement;
 
+    /// Trek: [`Self::focus_ring_style`] for a control that isn't a field: a ring strong enough to
+    /// show focus alone.
+    fn control_ring_style(self, window: &Window, cx: &App) -> Self
+    where
+        Self: ParentElement;
+
     /// Give this element the surface, edge, shadow and radius of a popover.
     ///
     /// This is the one surface every popup shares — Popover, PopupMenu, Select,
@@ -189,6 +198,21 @@ impl<T: Styled + Sized> ThemeStyled for T {
             self.border_color(cx.theme().ring),
             window,
             cx.theme().ring.alpha(FOCUS_RING_OPACITY),
+        )
+    }
+
+    fn control_ring_style(self, window: &Window, cx: &App) -> Self
+    where
+        Self: ParentElement,
+    {
+        // A click can focus a switch too: strong only for someone on the keyboard.
+        if !cx.theme().focus_ring || !window.last_input_was_keyboard() {
+            return self.focus_ring_style(window, cx);
+        }
+        focus_ring(
+            self.border_color(cx.theme().ring),
+            window,
+            cx.theme().ring.alpha(CONTROL_RING_OPACITY),
         )
     }
 

@@ -12,7 +12,7 @@ use trek_core::visualization::{
 };
 
 use crate::assets::Lucide;
-use crate::fluent::{self, PillExt as _};
+use crate::fluent::{self, ControlExt as _};
 
 struct Mock<'a> {
     frame: &'a Frame,
@@ -494,7 +494,7 @@ impl Mock<'_> {
                     .gap(px(5.))
                     .px(px(8.))
                     .h(px(20.))
-                    .rounded_pill()
+                    .rounded_control()
                     .bg(color.opacity(0.12))
                     .text_size(px(text::META))
                     .font_medium()
