@@ -238,6 +238,7 @@ the packet then wakes nothing.
 |---|---|---|
 | macOS | `pmset -g custom` (`womp`) | Wake for network access, in System Settings › Energy, or › Battery › Options on a laptop |
 | Windows | `powercfg /devicequery wake_armed` | The network adapter allowed to wake the PC in Device Manager, and Wake on LAN in the firmware (which can't be read) |
+| Windows with Modern Standby | `GetPwrCapabilities` (`AoAc`) | A network cable, or to keep a laptop plugged in. It's never sure: `wake_armed` leaves out adapters that can wake it, and Device Manager may have no box to tick |
 | Linux | `/sys/class/net/<adapter>/device/power/wakeup` | Wake-on-LAN turned on with `ethtool` (which takes an administrator to read, so it's never sure) |
 
 On Wi-Fi a computer often can't be woken, and a laptop often only while it's plugged in. A computer
@@ -247,7 +248,9 @@ addresses can't be told apart, so Wake may show on the wrong one and do nothing.
 **Staying awake.** A computer the network woke may go back to sleep within a minute. Once a
 paired device connects after the wake, Trek holds that off for the first two minutes, and through a
 turn that runs then (`remote/wake.rs`). A connection from before the sleep doesn't count, so a Mac
-that wakes by itself for upkeep goes back to sleep as it would.
+that wakes by itself for upkeep goes back to sleep as it would. A system may not say it woke, so
+Trek also notices by its clocks (`wake::Naps`); on Windows, where they count sleep, by its own tick
+having stopped for more than 20 seconds.
 
 ## The same components (0.4.84)
 

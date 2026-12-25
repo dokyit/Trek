@@ -173,12 +173,22 @@ impl WakeHost {
             self.here.clear();
         }
         let connected = !self.here.is_empty();
-        let fresh = (self.woke).is_some_and(|at| now.duration_since(at) < STAY);
+        let fresh = self.just_woke(now);
         if !fresh && !(connected && running) {
             self.woke = None;
         }
         let staying = self.woke.is_some() && connected;
         std::mem::replace(&mut self.staying, staying) != staying
+    }
+
+    /// The system says it woke. Whether that's news: it may say so well after the wake was noticed,
+    /// when a device may be connected already.
+    fn told_awake(&mut self, now: Instant) -> bool {
+        self.naps.slept() || !self.just_woke(now)
+    }
+
+    fn just_woke(&self, now: Instant) -> bool {
+        (self.woke).is_some_and(|at| now.duration_since(at) < STAY)
     }
 
     /// Device `id` connected, or left.
@@ -311,10 +321,11 @@ impl Workspace {
         }
     }
 
-    /// The system says it woke (macOS stays silent when it wakes with the screen off, which
-    /// `naps` notices).
+    /// The system says it woke (macOS stays silent when it wakes with the screen off, and Windows
+    /// may in Modern Standby, which `naps` notices).
     pub fn system_woke(&mut self, cx: &mut Context<Self>) {
-        self.stay_for_devices(true, cx);
+        let news = (self.remote.as_mut()).is_some_and(|r| r.wake.told_awake(Instant::now()));
+        self.stay_for_devices(news, cx);
     }
 
     /// Every tick while the server runs.
@@ -328,6 +339,9 @@ impl Workspace {
         let Some(remote) = self.remote.as_mut() else {
             return;
         };
+        if slept {
+            tracing::info!("wake: this computer slept and is awake again");
+        }
         if remote.wake.stay(slept, running, Instant::now()) {
             tracing::info!(staying = remote.wake.staying, "wake: up for a device");
             #[cfg(target_os = "macos")]
@@ -452,5 +466,19 @@ mod tests {
         assert!(h.stay(false, false, at(405)) && h.staying());
         h.device("a", false);
         assert!(h.stay(false, false, at(410)) && !h.staying(), "it left");
+    }
+
+    #[test]
+    fn the_system_saying_late_that_it_woke_doesnt_forget_who_connected() {
+        let mut h = WakeHost::default();
+        let t = Instant::now();
+        let at = |s| t + Duration::from_secs(s);
+        assert!(h.told_awake(at(0)), "nobody had noticed");
+        h.stay(true, false, at(0));
+        h.device("a", true);
+        let news = h.told_awake(at(9));
+        assert!(!news, "it's the wake noticed before");
+        assert!(h.stay(news, false, at(9)) && h.staying());
+        assert!(h.told_awake(at(500)), "another wake");
     }
 }

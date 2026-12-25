@@ -416,6 +416,13 @@ fn setup(adapter: &Adapter) -> Setup {
 
 #[cfg(all(windows, not(any(test, feature = "test-support"))))]
 fn setup(adapter: &Adapter) -> Setup {
+    use windows_sys::Win32::System::Power::{GetPwrCapabilities, SYSTEM_POWER_CAPABILITIES};
+    // SAFETY: plain flags and numbers, for which zero is a value.
+    let mut power: SYSTEM_POWER_CAPABILITIES = unsafe { std::mem::zeroed() };
+    // SAFETY: the call fills the structure it's given.
+    if unsafe { GetPwrCapabilities(&mut power) } && power.AoAc {
+        return modern_standby_setup(adapter.wired, power.SystemBatteriesPresent);
+    }
     windows_setup(
         asked("powercfg", &["/devicequery", "wake_armed"]).as_deref(),
         &adapter.described,
@@ -480,7 +487,21 @@ fn mac_setup(pmset: &str, wired: bool) -> Setup {
     }
 }
 
-/// `powercfg /devicequery wake_armed`: the devices allowed to wake the PC, a line each.
+/// A PC with Modern Standby (S0 low power idle) in place of S3 sleep. Its network adapter may not be
+/// among the devices `powercfg` lists as allowed to wake it, nor have a box to tick in Device
+/// Manager, and a packet may wake it all the same: on a cable and mains power, as Microsoft has it
+/// for its own PCs. Nothing says for sure.
+#[cfg_attr(any(not(windows), feature = "test-support"), allow(dead_code))]
+fn modern_standby_setup(wired: bool, battery: bool) -> Setup {
+    let line = match (wired, battery) {
+        (false, _) => Some(USE_A_CABLE),
+        (true, true) => Some("Keep it plugged in: on battery it may not wake."),
+        (true, false) => None,
+    };
+    (WakeCan::Unsure, line)
+}
+
+/// `powercfg /devicequery wake_armed`: the devices allowed to wake a PC with S3 sleep, a line each.
 #[cfg_attr(any(not(windows), feature = "test-support"), allow(dead_code))]
 fn windows_setup(armed: Option<&str>, adapter: &str, wired: bool) -> Setup {
     let Some(armed) = armed.filter(|_| !adapter.is_empty()) else {
@@ -528,22 +549,35 @@ fn linux_setup(wakeup: Option<&str>, wired: bool) -> Setup {
 // Awake again
 // ---------------------------------------------------------------------------------------------
 
-/// Notices that the computer slept: the clock on the wall went on, the one that stands still in
-/// sleep didn't. A Mac the network woke may never say it woke (its screen stays off).
+/// Notices that the computer slept, asked every moment while it's awake. A Mac the network woke may
+/// never say it woke (its screen stays off), nor may a PC with Modern Standby.
+///
+/// On macOS and Linux `Instant` stands still in sleep, so the clock on the wall gets ahead of it.
+/// On Windows it counts sleep too, and the clock that doesn't (`QueryUnbiasedInterruptTime`) goes on
+/// through much of a Modern Standby. But nothing asks in either kind of sleep, where Windows stops
+/// desktop apps: there a long time since last asked is the sleep.
 #[derive(Debug, Default)]
 pub struct Naps(Option<(SystemTime, Instant)>);
+
+/// A shorter sleep than this isn't noticed.
+const NAP: Duration = Duration::from_secs(20);
 
 impl Naps {
     /// Whether it slept since last asked.
     pub fn slept(&mut self) -> bool {
-        self.slept_by(SystemTime::now(), Instant::now())
+        self.slept_by(SystemTime::now(), Instant::now(), cfg!(windows))
     }
 
-    fn slept_by(&mut self, wall: SystemTime, up: Instant) -> bool {
+    /// `counts_sleep`: `up` goes on while the computer sleeps.
+    fn slept_by(&mut self, wall: SystemTime, up: Instant, counts_sleep: bool) -> bool {
         let before = self.0.replace((wall, up));
         before.is_some_and(|(wall0, up0)| {
-            let wall = wall.duration_since(wall0).unwrap_or_default();
-            wall.saturating_sub(up.duration_since(up0)) > Duration::from_secs(20)
+            let up = up.duration_since(up0);
+            let asleep = match counts_sleep {
+                true => up,
+                false => (wall.duration_since(wall0).unwrap_or_default()).saturating_sub(up),
+            };
+            asleep > NAP
         })
     }
 }
@@ -640,6 +674,17 @@ mod tests {
     }
 
     #[test]
+    fn a_pc_with_modern_standby_is_unsure_and_isnt_sent_to_device_manager() {
+        let (can, line) = modern_standby_setup(true, true);
+        assert_eq!(can, WakeCan::Unsure);
+        assert!(line.unwrap().starts_with("Keep it plugged in"));
+        let wifi = modern_standby_setup(false, true);
+        assert_eq!(wifi, (WakeCan::Unsure, Some(USE_A_CABLE)));
+        let desktop = modern_standby_setup(true, false);
+        assert_eq!(desktop, (WakeCan::Unsure, None), "always plugged in");
+    }
+
+    #[test]
     fn linux_is_unsure_at_best() {
         assert_eq!(linux_setup(Some("disabled\n"), true).0, WakeCan::No);
         assert_eq!(linux_setup(Some("enabled\n"), true).0, WakeCan::Unsure);
@@ -674,14 +719,26 @@ mod tests {
         let (wall, up) = (SystemTime::now(), Instant::now());
         let secs = Duration::from_secs;
         let mut naps = Naps::default();
-        assert!(!naps.slept_by(wall, up), "nothing to compare with");
-        assert!(!naps.slept_by(wall + secs(60), up + secs(60)), "awake");
-        assert!(naps.slept_by(wall + secs(3660), up + secs(61)));
-        assert!(
-            !naps.slept_by(wall + secs(3661), up + secs(62)),
-            "said once"
-        );
-        assert!(!naps.slept_by(wall, up + secs(63)), "a clock set back");
+        let mut slept = |w, u| naps.slept_by(wall + secs(w), up + secs(u), false);
+        assert!(!slept(0, 0), "nothing to compare with");
+        assert!(!slept(60, 60), "awake");
+        assert!(slept(3660, 61));
+        assert!(!slept(3661, 62), "said once");
+        assert!(!slept(0, 63), "a clock set back");
+    }
+
+    #[test]
+    fn on_windows_a_nap_is_a_long_time_since_last_asked() {
+        let (wall, up) = (SystemTime::now(), Instant::now());
+        let secs = Duration::from_secs;
+        let mut naps = Naps::default();
+        // `up` counts the sleep, as Windows' does: the two clocks never part.
+        let mut slept = |w, u| naps.slept_by(wall + secs(w), up + secs(u), true);
+        assert!(!slept(0, 0), "nothing to compare with");
+        assert!(!slept(1, 1), "awake");
+        assert!(slept(140, 140), "a short standby");
+        assert!(!slept(141, 141), "said once");
+        assert!(!slept(9000, 142), "a clock set forward");
     }
 
     /// The real system's answer, on whatever runs this: every adapter it lists reads whole.
