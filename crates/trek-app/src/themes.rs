@@ -1709,8 +1709,8 @@ mod tests {
     #[test]
     fn a_switch_shows_whatever_a_theme_s_accent_is() {
         use gpui_kit::component::face::{contrast, switch_tracks};
-        let c = |hex: u32| -> Hsla { rgb(hex).into() };
-        let knob = white();
+        let c = |hex: u32| -> gpui_kit::Hsla { gpui_kit::rgb(hex).into() };
+        let knob = gpui_kit::white();
         for (page, ink) in [
             (0x0A101C, 0xE3E8F2),
             (0xFFFFFF, 0x171B24),

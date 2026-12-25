@@ -5,89 +5,94 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>New Tab</title>
 <style>
+  /*FONTS*/
+  /* docs/CONTROLS.md, as a page: its colours, corners and type are the theme's (`page_vars`). */
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; }
   html { background: var(--bg); color: var(--fg); }
   body {
-    font: 13px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
+    font: 13px/20px var(--font), system-ui, sans-serif;
     -webkit-font-smoothing: antialiased;
     display: flex; justify-content: center;
     overflow-y: auto;
   }
-  main { width: 100%; max-width: 600px; padding: max(56px, 14vh) 24px 48px; }
-  .brand { display: flex; align-items: center; gap: 10px; margin-bottom: 20px; justify-content: center; }
-  .brand img { width: 22px; height: auto; }
-  .brand span { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; color: var(--fg); opacity: .92; }
+  :focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+  main { width: 100%; max-width: 600px; padding: max(48px, 12vh) 24px 48px; }
+  .brand { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; justify-content: center; }
+  .brand img { width: 20px; height: auto; }
+  .brand span { font-size: 16px; font-weight: 600; }
   form { position: relative; }
   .search {
-    display: flex; align-items: center; gap: 10px;
-    height: 44px; padding: 0 8px 0 14px; border-radius: 12px;
-    background: var(--card); border: 1px solid var(--border);
-    transition: border-color .15s, box-shadow .15s, background .15s;
+    display: flex; align-items: center; gap: 8px;
+    height: 36px; padding: 0 12px; border-radius: var(--control);
+    border: 1px solid var(--field);
   }
-  .search:focus-within { border-color: var(--accent-soft); box-shadow: 0 0 0 3px var(--accent-ring); background: var(--card-strong); }
+  .search:hover { border-color: var(--field-hover); }
+  .search:focus-within { border-color: var(--ring); }
   .search svg { flex: none; color: var(--muted); }
   .search input {
     flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent;
-    color: var(--fg); font: inherit; font-size: 14px;
+    color: var(--fg); font: inherit;
   }
   .search input::placeholder { color: var(--muted); }
-  .kbd { flex: none; font-size: 11px; color: var(--muted); border: 1px solid var(--border); border-radius: 6px; padding: 2px 6px; }
-  .hint { margin: 10px 2px 0; color: var(--muted); font-size: 12px; text-align: center; }
-  .hint code { font: 11.5px ui-monospace, "SF Mono", Menlo, monospace; color: var(--fg); background: var(--chip); padding: 1px 5px; border-radius: 5px; }
-  section { margin-top: 36px; }
-  .head { display: flex; align-items: center; justify-content: space-between; margin: 0 2px 10px; }
-  .head h2 { margin: 0; font-size: 13px; font-weight: 600; color: var(--fg); opacity: .85; }
+  .kbd { flex: none; font-size: 12px; color: var(--muted); }
+  .hint { margin: 8px 0 0; color: var(--muted); font-size: 12px; text-align: center; }
+  .hint code { font: 12px var(--mono), monospace; color: var(--fg); }
+  section { margin-top: 32px; }
+  .head { display: flex; align-items: center; justify-content: space-between; min-height: 24px; margin-bottom: 8px; }
+  .head h2 { margin: 0; font-size: 14px; font-weight: 600; }
   .head button {
-    display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border: 0; border-radius: 6px;
+    display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border: 0; border-radius: var(--control);
     background: transparent; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer;
   }
-  .head button:hover { background: var(--chip); color: var(--fg); }
+  .head button:hover { background: var(--hover); color: var(--fg); }
   .head button.spin svg { animation: spin .8s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
-  .list { border: 1px solid var(--border); border-radius: 12px; background: var(--card); overflow: hidden; }
+  @media (prefers-reduced-motion: reduce) { .head button.spin svg { animation: none; } }
+  .list { border: 1px solid var(--border); border-radius: var(--card); overflow: hidden; }
   .row {
-    display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 14px; border: 0; background: transparent;
+    display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 12px; border: 0; background: transparent;
     color: inherit; font: inherit; text-align: left; cursor: pointer;
   }
   .row + .row { border-top: 1px solid var(--border); }
-  .row:hover { background: var(--chip); }
-  .row:hover .go { opacity: 1; transform: translateX(0); }
-  .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px var(--ok-ring); }
+  .row:hover { background: var(--hover); }
+  .row:focus-visible { outline-offset: -2px; }
+  .row:hover .go, .row:focus-visible .go { opacity: 1; }
+  .dot { flex: none; width: 6px; height: 6px; margin: 0 5px; border-radius: 50%; background: var(--ok); }
   .meta { flex: 1; min-width: 0; }
   .title { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .sub { color: var(--muted); font: 11.5px ui-monospace, "SF Mono", Menlo, monospace; margin-top: 1px; }
-  .go { flex: none; color: var(--muted); opacity: 0; transform: translateX(-4px); transition: opacity .12s, transform .12s; }
-  .empty { padding: 18px 14px; color: var(--muted); display: flex; align-items: center; gap: 10px; }
+  .sub { color: var(--muted); font: 12px/16px var(--mono), monospace; }
+  .go { flex: none; color: var(--muted); opacity: 0; }
+  .empty { padding: 12px; color: var(--muted); display: flex; align-items: center; gap: 8px; }
   .empty svg { flex: none; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+  /* Rows with no shape at rest; their icons stand under the headings. */
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 2px; margin: 0 -8px; }
   .tile {
-    display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px;
-    border: 1px solid var(--border); background: var(--card); color: inherit; font: inherit; cursor: pointer; text-align: left;
-    transition: background .12s, border-color .12s;
+    display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: var(--control);
+    border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; text-align: left;
   }
-  .tile:hover { background: var(--chip); border-color: var(--border-strong); }
+  .tile:hover { background: var(--hover); }
   .fav {
-    flex: none; width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center;
-    background: var(--chip); color: var(--fg); font-weight: 600; font-size: 12px; overflow: hidden;
+    flex: none; width: 16px; height: 16px; display: grid; place-items: center;
+    color: var(--muted); font-weight: 600; font-size: 12px; overflow: hidden;
   }
   .fav img { width: 16px; height: 16px; }
   .tile .name { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .tile .host { color: var(--muted); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tile .host { color: var(--muted); font-size: 12px; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tile > div:last-child { min-width: 0; }
-  .error { text-align: center; padding-top: max(72px, 18vh); }
-  .error .badge { width: 44px; height: 44px; margin: 0 auto 16px; border-radius: 12px; display: grid; place-items: center; background: var(--chip); color: var(--muted); }
-  .error h1 { font-size: 17px; font-weight: 600; margin: 0 0 6px; letter-spacing: -0.01em; }
+  .error { text-align: center; padding-top: max(64px, 18vh); }
+  .error .badge { margin: 0 auto 12px; display: grid; place-items: center; color: var(--muted); }
+  .error h1 { font-size: 16px; font-weight: 600; margin: 0 0 6px; }
   .error p { color: var(--muted); margin: 0 auto; max-width: 420px; }
-  .error .url { font: 12px ui-monospace, "SF Mono", Menlo, monospace; color: var(--fg); background: var(--chip); padding: 2px 6px; border-radius: 6px; word-break: break-all; }
-  .actions { margin-top: 20px; display: flex; gap: 8px; justify-content: center; }
+  .error .url { font: 12px var(--mono), monospace; color: var(--fg); word-break: break-all; }
+  .actions { margin-top: 16px; display: flex; gap: 8px; justify-content: center; }
   .btn {
-    height: 30px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--border); background: var(--card);
-    color: var(--fg); font: inherit; cursor: pointer;
+    height: 24px; padding: 0 8px; border-radius: var(--control); border: 1px solid var(--line); background: transparent;
+    color: var(--fg); font: inherit; font-size: 12px; font-weight: 500; line-height: 1; cursor: pointer;
   }
-  .btn:hover { background: var(--chip); }
-  .btn.primary { background: var(--accent); border-color: transparent; color: var(--on-accent); }
-  .btn.primary:hover { filter: brightness(1.08); }
+  .btn:hover { background: var(--hover); }
+  .btn.primary { background: var(--main); border-color: transparent; color: var(--on-main); }
+  .btn.primary:hover { background: var(--main-hover); }
   [hidden] { display: none !important; }
 </style>
 </head>

@@ -1770,34 +1770,36 @@ fn css_color(c: Hsla) -> String {
     )
 }
 
-/// Trek's theme as CSS variables for the internal pages.
+/// Trek's theme as CSS variables for the internal pages: the colours, corners and type the app's
+/// own controls have (docs/CONTROLS.md).
 fn page_vars(cx: &App) -> String {
+    use gpui_kit::component::face;
     let theme = cx.theme();
     let dark = theme.mode.is_dark();
-    let accent = crate::palette::accent(cx);
-    let ok = crate::palette::emerald(cx);
     let fg = theme.foreground;
+    let (plain, field) = (face::plain(fg, cx), face::field(cx));
+    let quiet = face::quiet(fg, fg, cx);
+    // In the page's `style` attribute, between single quotes.
+    let family = |name: &str| format!("'{}'", name.replace(['\'', '"', '\\', '<', ';'], ""));
+    let corner = |r: f32| format!("{r}px");
     [
         ("--bg", css_color(theme.background)),
         ("--fg", css_color(fg)),
         ("--muted", css_color(theme.muted_foreground)),
         ("--border", css_color(theme.border)),
-        ("--border-strong", css_color(fg.opacity(0.16))),
-        (
-            "--card",
-            css_color(fg.opacity(if dark { 0.035 } else { 0.025 })),
-        ),
-        (
-            "--card-strong",
-            css_color(fg.opacity(if dark { 0.055 } else { 0.035 })),
-        ),
-        ("--chip", css_color(fg.opacity(0.07))),
-        ("--accent", css_color(accent)),
-        ("--on-accent", css_color(crate::palette::on_accent(cx))),
-        ("--accent-soft", css_color(accent.opacity(0.6))),
-        ("--accent-ring", css_color(accent.opacity(0.16))),
-        ("--ok", css_color(ok)),
-        ("--ok-ring", css_color(ok.opacity(0.18))),
+        ("--line", css_color(plain.rest.edge)),
+        ("--field", css_color(field.rest.edge)),
+        ("--field-hover", css_color(field.hover.edge)),
+        ("--ring", css_color(theme.ring)),
+        ("--hover", css_color(quiet.hover.fill)),
+        ("--main", css_color(theme.primary)),
+        ("--main-hover", css_color(theme.primary_hover)),
+        ("--on-main", css_color(theme.primary_foreground)),
+        ("--ok", css_color(crate::palette::emerald(cx))),
+        ("--control", corner(fluent::control(radius::CONTROL))),
+        ("--card", corner(fluent::surface(radius::CARD))),
+        ("--font", family(&theme.font_family)),
+        ("--mono", family(&theme.mono_font_family)),
         (
             "color-scheme",
             (if dark { "dark" } else { "light" }).to_string(),
@@ -1809,6 +1811,11 @@ fn page_vars(cx: &App) -> String {
 }
 
 fn internal_page(path: &str, vars: &str) -> (&'static str, Cow<'static, [u8]>) {
+    use trek_core::plugins::page::{FONTS_PATH, fonts_css};
+    if let Some(face) = path.strip_prefix(FONTS_PATH) {
+        let bytes = crate::fonts::face(face).unwrap_or_default();
+        return ("font/ttf", Cow::Borrowed(bytes));
+    }
     match path {
         // The mark in the page's theme (`page_vars` says which): Night's post is cream, for a
         // dark page, Paper's near-black.
@@ -1824,6 +1831,7 @@ fn internal_page(path: &str, vars: &str) -> (&'static str, Cow<'static, [u8]>) {
             Cow::Owned(
                 START_HTML
                     .replace("/*VARS*/", vars)
+                    .replace("/*FONTS*/", &fonts_css())
                     .replace(
                         "src=\"/mark.png\"",
                         &format!("src=\"/{}\"", mark_address(vars)),
@@ -5819,14 +5827,11 @@ impl BrowserPanel {
                     div()
                         .id("browser-zoom-chip")
                         .flex_none()
-                        .px(px(6.))
-                        .h(px(18.))
+                        .h_full()
                         .flex()
                         .items_center()
-                        .rounded(px(fluent::control(radius::CONTROL)))
                         .text_size(to_rems(text::META))
                         .text_color(muted)
-                        .bg(theme.foreground.opacity(0.07))
                         .cursor_pointer()
                         .hover(|s| s.text_color(theme.foreground))
                         .child(format!("{:.0}%", zoom * 100.))
@@ -6921,16 +6926,10 @@ impl BrowserPanel {
             })
             .unwrap_or(false);
         let muted = theme.muted_foreground;
-        let menu = v_flex()
+        let menu = ui::menu_surface(cx)
             .id("browser-tab-menu")
             .occlude()
             .min_w(px(200.))
-            .p(px(4.))
-            .rounded(px(fluent::control(radius::CARD)))
-            .border_1()
-            .border_color(theme.border)
-            .bg(theme.popover)
-            .shadow_md()
             .text_size(to_rems(text::LABEL))
             .on_mouse_down_out(cx.listener(|this, _, _, cx| this.close_tab_menu(cx)))
             .child(
