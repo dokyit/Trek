@@ -44,7 +44,7 @@ impl SideView {
     }
 }
 
-/// A side bar section's heading: small caps text with its actions on the right.
+/// A side bar section's heading: its words with its actions on the right.
 pub(super) fn section_header(title: impl Into<SharedString>, cx: &App) -> Div {
     let theme = cx.theme();
     h_flex()
@@ -52,16 +52,10 @@ pub(super) fn section_header(title: impl Into<SharedString>, cx: &App) -> Div {
         .flex_none()
         .px(px(12.))
         .gap(px(4.))
-        .text_size(px(text::META))
-        .font_weight(FontWeight::SEMIBOLD)
+        .text_size(px(text::LABEL))
+        .font_weight(FontWeight::MEDIUM)
         .text_color(theme.muted_foreground)
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .child(title.into().to_uppercase()),
-        )
+        .child(div().flex_1().min_w_0().truncate().child(title.into()))
 }
 
 impl IdeWorkbench {

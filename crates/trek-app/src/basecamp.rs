@@ -639,12 +639,6 @@ impl Basecamp {
                 .px(px(8.))
                 .gap(px(6.))
                 .rounded(px(crate::fluent::control(radius::CONTROL)))
-                .border_1()
-                .border_color(if needs {
-                    palette::needs_you(cx).opacity(0.5)
-                } else {
-                    theme.foreground.opacity(0.12)
-                })
                 .text_size(px(text::LABEL))
                 .cursor_pointer()
                 .hover(|s| s.bg(theme.list_hover))
@@ -679,11 +673,7 @@ impl Basecamp {
             .test_support()
             .w_full()
             .flex_wrap()
-            .gap(px(8.))
-            .py(px(8.))
-            .px(px(12.))
-            .rounded(px(radius::CARD))
-            .bg(theme.foreground.opacity(0.03));
+            .gap(px(4.));
         row = row.child(label(
             match running.len() {
                 0 => "Nothing running".to_string(),
@@ -700,7 +690,7 @@ impl Basecamp {
                 theme.muted_foreground,
             ));
         }
-        row = row.child(div().w(px(8.)));
+        row = row.child(div().w(px(12.)));
         row = row.child(label(
             match needs.len() {
                 0 => "Nothing needs you".to_string(),

@@ -3669,7 +3669,7 @@ impl Composer {
             .pt(px(look::PAD - 1.))
             .gap(px(8.))
             .child(
-                div()
+                h_flex()
                     .id("study-kind-tip")
                     .tip(kind.blurb())
                     .child(ui::segmented(

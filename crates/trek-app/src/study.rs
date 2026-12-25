@@ -571,14 +571,11 @@ impl StudyView {
             // `.icon()` and `.label()`: the kit sizes those to the button).
             Button::new("study-add-note")
                 .ghost()
-                .h(px(32.))
-                .px(px(12.))
-                .rounded(px(fluent::control(radius::CONTROL)))
-                .border_1()
-                .border_color(theme.foreground.opacity(0.08))
+                .h(px(28.))
+                .px(px(8.))
                 .child(
                     h_flex()
-                        .gap(px(8.))
+                        .gap(px(6.))
                         .text_size(px(text::BODY))
                         .text_color(muted)
                         .child(Icon::new(L::NotebookPen).size(px(14.)).text_color(muted))
@@ -1926,11 +1923,9 @@ impl StudyView {
             .id("study-how")
             .test_support()
             .w_full()
-            .px(px(16.))
-            .py(px(12.))
-            .gap(px(12.))
-            .rounded(px(fluent::surface(radius::CARD)))
-            .bg(theme.foreground.opacity(0.03))
+            .px(px(8.))
+            .gap(px(8.))
+            .items_start()
             .text_size(px(text::BODY))
             .text_color(theme.muted_foreground)
             .child(
@@ -2423,11 +2418,8 @@ fn option_menu<T: Clone + 'static>(
     let muted = theme.muted_foreground;
     Button::new(id)
         .ghost()
-        .h(px(26.))
+        .small()
         .px(px(8.))
-        .rounded(px(fluent::control(radius::CONTROL)))
-        .border_1()
-        .border_color(theme.foreground.opacity(0.1))
         .child(
             h_flex()
                 .gap(px(4.))
@@ -2452,7 +2444,7 @@ fn option_menu<T: Clone + 'static>(
         .into_any_element()
 }
 
-/// An option that's on or off: a quiet pill with a tick when on (ink, never ember).
+/// An option that's on or off: words, filled and ticked when on (ink, never ember).
 fn option_toggle(
     id: &'static str,
     label: &'static str,
@@ -2466,17 +2458,12 @@ fn option_toggle(
     h_flex()
         .id(id)
         .test_support()
-        .h(px(26.))
+        .h(px(24.))
         .px(px(8.))
         .gap(px(6.))
         .rounded_control()
-        .border_1()
-        .border_color(if on {
-            theme.foreground.opacity(0.45)
-        } else {
-            theme.foreground.opacity(0.1)
-        })
-        .when(on, |el| el.bg(theme.foreground.opacity(0.06)))
+        .when(on, |el| el.bg(ui::chosen_place(cx)))
+        .when(!on, |el| el.hover(|s| s.bg(theme.foreground.opacity(0.04))))
         .text_size(px(text::LABEL))
         .text_color(if on {
             theme.foreground
@@ -2682,12 +2669,10 @@ fn action_chip(id: &'static str, icon: L, label: &'static str, cx: &App) -> Chip
     h_flex()
         .id(id)
         .test_support()
-        .h(px(32.))
-        .px(px(12.))
-        .gap(px(8.))
+        .h(px(28.))
+        .px(px(8.))
+        .gap(px(6.))
         .rounded_control()
-        .border_1()
-        .border_color(theme.foreground.opacity(0.08))
         .text_size(px(text::BODY))
         .text_color(theme.muted_foreground)
         .cursor_pointer()

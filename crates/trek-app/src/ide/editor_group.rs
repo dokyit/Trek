@@ -613,7 +613,6 @@ impl IdeWorkbench {
         let theme = cx.theme().clone();
         let line = Self::line(glass, cx);
         let chrome = crate::ui::chrome_bg(glass, cx);
-        let editor_bg = crate::ui::panel_bg(glass, cx);
         let accent = crate::palette::accent(cx);
         let root = self.workspace.read(cx).ide_root.clone();
         let me = cx.weak_entity();
@@ -632,6 +631,8 @@ impl IdeWorkbench {
             .bg(chrome)
             .border_b_1()
             .border_color(line)
+            .px(px(4.))
+            .gap(px(2.))
             .overflow_x_scroll()
             .children(self.tabs.iter().enumerate().map(|(ix, tab)| {
                 let path = tab.file(cx);
@@ -646,36 +647,12 @@ impl IdeWorkbench {
                 let group = SharedString::from(format!("ide-tab-{ix}"));
                 let me = me.clone();
                 let root = root.clone();
-                h_flex()
-                    .id(("ide-tab", ix))
+                crate::ui::tab(h_flex().id(("ide-tab", ix)), on, cx)
                     .test_support()
                     .group(group.clone())
-                    .relative()
-                    .h_full()
-                    .flex_none()
-                    .pl(px(12.))
-                    .pr(px(6.))
+                    .pl(px(8.))
+                    .pr(px(4.))
                     .gap(px(6.))
-                    .items_center()
-                    .cursor_pointer()
-                    .text_size(px(text::BODY))
-                    .border_r_1()
-                    .border_color(line)
-                    .when(on, |el| {
-                        el.bg(editor_bg).text_color(theme.foreground).child(
-                            div()
-                                .absolute()
-                                .top_0()
-                                .left_0()
-                                .right_0()
-                                .h(px(2.))
-                                .bg(accent),
-                        )
-                    })
-                    .when(!on, |el| {
-                        el.text_color(theme.muted_foreground)
-                            .hover(|s| s.bg(theme.list_hover))
-                    })
                     .child(if diff {
                         Icon::new(crate::assets::Lucide::FileDiff)
                             .size(px(13.))

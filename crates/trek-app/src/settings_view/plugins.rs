@@ -215,7 +215,7 @@ impl SettingsView {
         let open_dir = dir.clone();
         let ws = self.workspace.clone();
         out.push(
-            div()
+            h_flex()
                 .pt(px(24.))
                 .child(
                     Button::new("plugin-install-folder")

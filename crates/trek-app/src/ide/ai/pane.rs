@@ -209,7 +209,6 @@ impl AiPane {
         } else {
             theme.border
         };
-        let editor_bg = crate::ui::panel_bg(glass, cx);
         let active = ws.chats(&self.scope).active;
         let tabs: Vec<(usize, IdeTab, String, Option<AnyElement>)> = ws
             .chats(&self.scope)
@@ -252,6 +251,8 @@ impl AiPane {
                     .flex_1()
                     .min_w_0()
                     .h_full()
+                    .px(px(4.))
+                    .gap(px(2.))
                     .overflow_x_scroll()
                     .track_scroll(&self.strip)
                     .children(tabs.into_iter().map(|(ix, tab, title, mark)| {
@@ -269,29 +270,16 @@ impl AiPane {
                             .map(|(_, input)| input.clone());
                         let me = cx.weak_entity();
                         let ws = self.workspace.clone();
-                        h_flex()
-                            .id(("ai-tab", ix))
+                        // Never squeezed to a few letters: past what fits, the strip scrolls and
+                        // ⌄ lists every chat.
+                        crate::ui::tab(h_flex().id(("ai-tab", ix)), on, cx)
                             .test_support()
                             .group(group.clone())
-                            .h_full()
-                            // Never squeezed to a few letters: past what fits, the strip scrolls and
-                            // ⌄ lists every chat.
-                            .flex_none()
                             .min_w(px(TAB_MIN))
                             .max_w(px(TAB_MAX))
-                            .pl(px(12.))
+                            .pl(px(8.))
                             .pr(px(4.))
                             .gap(px(6.))
-                            .items_center()
-                            .cursor_pointer()
-                            .text_size(px(text::BODY))
-                            .border_r_1()
-                            .border_color(line)
-                            .when(on, |el| el.bg(editor_bg).text_color(theme.foreground))
-                            .when(!on, |el| {
-                                el.text_color(theme.muted_foreground)
-                                    .hover(|s| s.bg(theme.list_hover))
-                            })
                             .children(mark.map(|m| div().flex_none().child(m)))
                             .child(match editing {
                                 Some(input) => div()

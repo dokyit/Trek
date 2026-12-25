@@ -1879,18 +1879,6 @@ impl CommandPalette {
             .text_size(px(text::BODY))
             .cursor_pointer()
             .when(selected, |el| el.bg(theme.list_active))
-            .when(selected && !crate::fluent::WINDOWS, |el| {
-                el.child(
-                    div()
-                        .absolute()
-                        .left_0()
-                        .top(px(8.))
-                        .bottom(px(8.))
-                        .w(px(2.))
-                        .rounded_full()
-                        .bg(crate::palette::accent(cx)),
-                )
-            })
             .children(crate::fluent::selection_bar(selected, cx))
             .child(
                 div()

@@ -1265,6 +1265,25 @@ pub fn chosen_place(cx: &App) -> Hsla {
         .fill
 }
 
+/// A tab in a strip: the thread's, a tool's, an open file's, a chat's, a shell's. Words with no
+/// shape until it's the one shown.
+pub fn tab<E: Styled + InteractiveElement + FluentBuilder>(el: E, on: bool, cx: &App) -> E {
+    let theme = cx.theme();
+    let (ink, hover) = (theme.foreground, theme.foreground.opacity(0.04));
+    el.flex()
+        .items_center()
+        .flex_none()
+        .h(px(crate::scale::height::REGULAR))
+        .rounded(px(fluent::control(radius::BUTTON)))
+        .cursor_pointer()
+        .text_size(px(text::BODY))
+        .when(on, |el| el.bg(chosen_place(cx)).text_color(ink))
+        .when(!on, |el| {
+            el.text_color(theme.muted_foreground)
+                .hover(move |s| s.bg(hover).text_color(ink))
+        })
+}
+
 /// The ring a keyboard-focused control wears: a 2 px band just inside its edge. Inset, so only
 /// the band is painted, over the control's own fill and under its label.
 pub fn focus_ring(cx: &App) -> Vec<BoxShadow> {

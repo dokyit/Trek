@@ -210,7 +210,7 @@ impl SettingsView {
                 .child(
                     Button::new("privacy-details")
                         .small()
-                        .ghost()
+                        .outline()
                         .icon(IconName::ExternalLink)
                         .label("Every event and what it carries")
                         .on_click(|_, _, cx| cx.open_url(crate::privacy::DETAILS)),

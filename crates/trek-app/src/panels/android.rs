@@ -1015,13 +1015,9 @@ impl AndroidPanel {
         };
         h_flex()
             .id(SharedString::from(format!("android-card-{key}")))
-            .px_3()
-            .h(px(52.))
-            .gap_3()
-            .rounded(px(fluent::surface(radius::CARD)))
-            .border_1()
-            .border_color(theme.border)
-            .bg(theme.foreground.opacity(0.025))
+            .px_2()
+            .h(px(44.))
+            .gap_2()
             .child(
                 Icon::new(Lucide::Tablet)
                     .small()
@@ -1136,6 +1132,7 @@ impl AndroidPanel {
                     )
                     .child(
                         Button::new("android-setup-retry")
+                            .self_start()
                             .small()
                             .outline()
                             .label("Try again")
@@ -1158,6 +1155,7 @@ impl AndroidPanel {
                     )
                     .child(
                         Button::new("android-setup-read")
+                            .self_start()
                             .small()
                             .outline()
                             .icon(Icon::new(Lucide::Download))
@@ -1175,6 +1173,7 @@ impl AndroidPanel {
                     )
                     .child(
                         Button::new("android-setup-retry")
+                            .self_start()
                             .small()
                             .outline()
                             .label("Try again")
@@ -1202,6 +1201,7 @@ impl AndroidPanel {
                             .gap_2()
                             .child(
                                 Button::new("android-setup-accept")
+                                    .self_start()
                                     .small()
                                     .primary()
                                     .label("Accept and install")
@@ -1211,6 +1211,7 @@ impl AndroidPanel {
                             )
                             .child(
                                 Button::new("android-setup-license")
+                                    .self_start()
                                     .small()
                                     .ghost()
                                     .icon(Icon::new(Lucide::ExternalLink))

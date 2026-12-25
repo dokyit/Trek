@@ -249,12 +249,11 @@ impl IdeWorkbench {
             .map(|l| l.background.len())
             .sum();
         let tab = self.panel_tab;
-        let accent = crate::palette::accent(cx);
         let tabs = h_flex()
             .h(px(32.))
             .flex_none()
             .px(px(8.))
-            .gap(px(4.))
+            .gap(px(2.))
             .children(PanelTab::ALL.into_iter().map(|t| {
                 let on = t == tab;
                 let count = match t {
@@ -262,24 +261,13 @@ impl IdeWorkbench {
                     PanelTab::Tasks => tasks,
                     _ => 0,
                 };
-                h_flex()
-                    .id(t.id())
+                crate::ui::tab(h_flex().id(t.id()), on, cx)
                     .test_support()
-                    .relative()
-                    .h_full()
+                    .h(px(crate::scale::height::SMALL))
                     .px(px(8.))
                     .gap(px(6.))
-                    .items_center()
-                    .cursor_pointer()
-                    .text_size(px(text::META))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(if on {
-                        theme.foreground
-                    } else {
-                        theme.muted_foreground
-                    })
-                    .when(!on, |el| el.hover(|s| s.text_color(theme.foreground)))
-                    .child(t.label().to_uppercase())
+                    .text_size(px(text::LABEL))
+                    .child(t.label())
                     .when(count > 0, |el| {
                         el.child(
                             div()
@@ -288,17 +276,6 @@ impl IdeWorkbench {
                                 .bg(theme.foreground.opacity(0.1))
                                 .text_size(px(text::META))
                                 .child(count.to_string()),
-                        )
-                    })
-                    .when(on, |el| {
-                        el.child(
-                            div()
-                                .absolute()
-                                .bottom(px(4.))
-                                .left(px(8.))
-                                .right(px(8.))
-                                .h(px(1.5))
-                                .bg(accent),
                         )
                     })
                     .on_click(

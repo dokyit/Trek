@@ -14,9 +14,12 @@
 //! `ToolStatus` stays `Done` — it stands for the pull request, not for the call that made it —
 //! and `phase` inside says where the PR itself stands.
 
-use crate::scale::{radius, text};
+use crate::scale::{height, radius, text};
 use crate::ui::Tip as _;
-use gpui_kit::component::{ActiveTheme as _, Icon, IconName, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::{
+    ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
+};
 use gpui_kit::prelude::FluentBuilder as _;
 
 use crate::fluent::{self, ControlExt as _};
@@ -5070,15 +5073,13 @@ fn footer(
                     );
                 }
                 if card.resolving {
-                    buttons.push(busy_pill(("pr-resolve", ix), "Resolving", ink, cx));
+                    buttons.push(busy_line(("pr-resolve", ix), "Resolving", ink, cx));
                 } else if let Some(f) = actions.resolve.clone() {
-                    buttons.push(dark_button(
+                    buttons.push(main_button(
                         ("pr-resolve", ix),
                         None,
                         "Resolve conflicts",
                         f,
-                        ink,
-                        cx,
                     ));
                 }
                 (
@@ -5089,15 +5090,13 @@ fn footer(
             }
             Phase::Ready | Phase::Merging => {
                 if card.phase == Phase::Merging {
-                    buttons.push(busy_pill(("pr-merge", ix), "Merging", ink, cx));
+                    buttons.push(busy_line(("pr-merge", ix), "Merging", ink, cx));
                 } else if let Some(f) = actions.merge.clone() {
-                    buttons.push(dark_button(
+                    buttons.push(main_button(
                         ("pr-merge", ix),
                         Some(crate::assets::Lucide::GitMerge),
                         "Merge",
                         f,
-                        ink,
-                        cx,
                     ));
                 }
                 (
@@ -5160,16 +5159,14 @@ fn footer(
                     .map(|(a, b)| (a.to_string(), b.to_string()))
                     .unwrap_or((card.step.clone(), String::new()));
                 if let Some(f) = actions.open.clone() {
-                    buttons.push(light_button(("pr-view", ix), "View on GitHub", f, ink));
+                    buttons.push(plain_button(("pr-view", ix), "View on GitHub", f));
                 }
                 if let Some(f) = actions.send_failure.clone() {
-                    buttons.push(dark_button(
+                    buttons.push(main_button(
                         ("pr-send-failure", ix),
                         None,
                         "Send to agent",
                         f,
-                        ink,
-                        cx,
                     ));
                 }
                 (lead(warn(), hue.red), head, sub_text(rest))
@@ -5182,10 +5179,10 @@ fn footer(
                     .filter(|c| c.state == CheckState::Pass)
                     .count();
                 if let Some(f) = actions.rerun.clone() {
-                    buttons.push(dark_button(("pr-rerun", ix), None, "Run again", f, ink, cx));
+                    buttons.push(main_button(("pr-rerun", ix), None, "Run again", f));
                 }
                 if let Some(f) = actions.open.clone() {
-                    buttons.push(light_button(("pr-view", ix), "View on GitHub", f, ink));
+                    buttons.push(plain_button(("pr-view", ix), "View on GitHub", f));
                 }
                 (
                     tile_neutral(Icon::new(IconName::CircleX), ink),
@@ -5240,7 +5237,7 @@ fn footer(
                     actions.open.clone().map(|f| ("Open run", f))
                 };
                 if let Some((text, f)) = link {
-                    buttons.push(link_pill(("pr-link", ix), text, hue.green, f));
+                    buttons.push(plain_button(("pr-link", ix), text, f));
                 }
                 (
                     lead(Icon::new(IconName::Check), hue.green),
@@ -5260,10 +5257,10 @@ fn footer(
                     }
                 }
                 if let Some(f) = actions.rerun.clone() {
-                    buttons.push(light_button(("pr-rerun", ix), "Re-run", f, ink));
+                    buttons.push(plain_button(("pr-rerun", ix), "Re-run", f));
                 }
                 if let Some(f) = actions.open.clone() {
-                    buttons.push(dark_button(("pr-logs", ix), None, "View log", f, ink, cx));
+                    buttons.push(main_button(("pr-logs", ix), None, "View log", f));
                 }
                 (
                     lead(warn(), hue.red),
@@ -5475,111 +5472,34 @@ fn lang_tag(path: &str) -> String {
         .unwrap_or_default()
 }
 
-/// The footer's one action while it asks for a click: the page's ink as its fill, or on Windows
-/// the accent, white in both themes.
-fn dark_button(
+/// The footer's one action while it asks for a click.
+fn main_button(
     id: impl Into<ElementId>,
     icon: Option<crate::assets::Lucide>,
     label: &'static str,
     on_click: Act,
-    ink: &Ink,
-    cx: &App,
 ) -> AnyElement {
-    let (bg, fg) = (ink.fg, cx.theme().background);
-    h_flex()
-        .id(id.into())
-        .test_support()
-        .aria_label(label)
-        .flex_none()
-        .h(px(if icon.is_some() {
-            fluent::pick(28., 26.)
-        } else {
-            28.
-        }))
-        .px(px(12.))
-        .gap(px(6.))
-        .items_center()
-        .rounded_control()
-        .bg(bg.opacity(fluent::pick(1., 0.92)))
-        .hover(move |s| s.bg(bg.opacity(fluent::pick(0.9, 0.8))))
-        .active(move |s| s.bg(bg.opacity(fluent::pick(0.8, 1.))))
-        .cursor_pointer()
-        .text_size(px(text::BODY))
-        .font_medium()
-        .text_color(fg)
-        .when_some(icon, |el, icon| {
-            el.child(Icon::new(icon).size(px(12.)).text_color(fg))
-        })
-        .child(label)
+    Button::new(id)
+        .small()
+        .primary()
+        .when_some(icon, |b, icon| b.icon(icon))
+        .label(label)
         .on_click(move |_, window, cx| on_click(window, cx))
         .into_any_element()
 }
 
-/// A second, quieter action beside the dark one (Re-run).
-fn light_button(
-    id: impl Into<ElementId>,
-    label: &'static str,
-    on_click: Act,
-    ink: &Ink,
-) -> AnyElement {
-    let (bg, fg) = (ink.pill, ink.fg);
-    h_flex()
-        .id(id.into())
-        .test_support()
-        .aria_label(label)
-        .flex_none()
-        .h(px(28.))
-        .px(px(12.))
-        .items_center()
-        .rounded_control()
-        .bg(bg)
-        .when(fluent::WINDOWS, |el| el.border_1().border_color(ink.hair))
-        .hover(move |s| s.bg(fg.opacity(0.08)))
-        .active(move |s| s.bg(fg.opacity(0.11)))
-        .cursor_pointer()
-        .text_size(px(text::BODY))
-        .text_color(fg.opacity(0.85))
-        .child(label)
+/// A second, quieter action beside it (Re-run, View on GitHub).
+fn plain_button(id: impl Into<ElementId>, label: &'static str, on_click: Act) -> AnyElement {
+    Button::new(id)
+        .small()
+        .outline()
+        .label(label)
         .on_click(move |_, window, cx| on_click(window, cx))
         .into_any_element()
 }
 
-/// What's left to do with something that finished well: open it on GitHub. A quiet link on its
-/// verdict's tint, with the arrow that says it leaves Trek.
-fn link_pill(id: impl Into<ElementId>, label: &'static str, hue: Hue, on_click: Act) -> AnyElement {
-    let (rest, hover) = if fluent::WINDOWS {
-        (hue.fill(), hue.fill().blend(hue.mark.opacity(0.1)))
-    } else {
-        (hue.mark.opacity(0.09), hue.mark.opacity(0.15))
-    };
-    h_flex()
-        .id(id.into())
-        .test_support()
-        .aria_label(label)
-        .flex_none()
-        .h(px(fluent::pick(28., 26.)))
-        .px(px(12.))
-        .gap(px(4.))
-        .items_center()
-        .rounded_control()
-        .bg(rest)
-        .hover(move |s| s.bg(hover))
-        .cursor_pointer()
-        .text_size(px(text::BODY))
-        .font_medium()
-        .text_color(hue.text)
-        .child(label)
-        .child(
-            Icon::new(crate::assets::Lucide::ArrowUpRight)
-                .size(px(11.))
-                .text_color(hue.text),
-        )
-        .on_click(move |_, window, cx| on_click(window, cx))
-        .into_any_element()
-}
-
-/// The same place once clicked: a quiet grey pill with a small spinner.
-fn busy_pill(id: impl Into<ElementId>, label: &'static str, ink: &Ink, cx: &App) -> AnyElement {
+/// The same place once clicked: what's happening, with a small spinner and no shape.
+fn busy_line(id: impl Into<ElementId>, label: &'static str, ink: &Ink, cx: &App) -> AnyElement {
     h_flex()
         .id(id.into())
         .test_support()
@@ -5587,12 +5507,9 @@ fn busy_pill(id: impl Into<ElementId>, label: &'static str, ink: &Ink, cx: &App)
         .flex_none()
         .gap(px(6.))
         .items_center()
-        .h(px(28.))
-        .px(px(12.))
-        .rounded_control()
-        .bg(ink.pill)
-        .when(fluent::WINDOWS, |el| el.border_1().border_color(ink.hair))
-        .text_size(px(text::BODY))
+        .h(px(height::SMALL))
+        .px(px(8.))
+        .text_size(px(text::LABEL))
         .text_color(ink.muted)
         .child(ring_spinner(12., ink.muted, cx))
         .child(label)

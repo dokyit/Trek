@@ -261,31 +261,16 @@ pub fn strip(workspace: &Entity<Workspace>, cx: &App) -> Option<AnyElement> {
             id: id.clone(),
             title: title.clone(),
         };
-        let tab = h_flex()
-            .id(SharedString::from(format!("tab-{id}")))
+        let tab = h_flex().id(SharedString::from(format!("tab-{id}")));
+        let tab = crate::ui::tab(tab, active, cx)
             .test_support()
             .group(SharedString::from(format!("tab-{id}")))
-            .flex_none()
             .max_w(px(220.))
             .min_w(px(TAB_MIN_WIDTH))
-            .h(px(28.))
             .pl(px(8.))
             .pr(px(4.))
             .gap(px(6.))
-            .rounded(px(fluent::control(radius::BUTTON)))
-            .text_size(px(text::BODY))
-            .cursor_pointer()
-            .when(active, |el| {
-                el.bg(chosen)
-                    .text_color(theme.foreground)
-                    .font_weight(FontWeight::MEDIUM)
-            })
-            .when(!active, |el| {
-                el.text_color(theme.muted_foreground).hover(|s| {
-                    s.bg(theme.foreground.opacity(0.04))
-                        .text_color(theme.foreground)
-                })
-            })
+            .when(active, |el| el.font_weight(FontWeight::MEDIUM))
             .child(
                 div()
                     .id(SharedString::from(format!("tab-glyph-{id}")))

@@ -1278,20 +1278,13 @@ impl NotesView {
                     .id("note-search")
                     .test_support()
                     .flex_none()
-                    .px(px(12.))
-                    .py(px(4.))
-                    .border_b_1()
-                    .border_color(theme.foreground.opacity(0.06))
+                    .p(px(8.))
                     .child(
-                        Input::new(&self.filter)
-                            .small()
-                            .appearance(false)
-                            .cleanable(true)
-                            .prefix(
-                                Icon::new(IconName::Search)
-                                    .small()
-                                    .text_color(theme.muted_foreground),
-                            ),
+                        Input::new(&self.filter).small().cleanable(true).prefix(
+                            Icon::new(IconName::Search)
+                                .small()
+                                .text_color(theme.muted_foreground),
+                        ),
                     ),
             )
             .child(
