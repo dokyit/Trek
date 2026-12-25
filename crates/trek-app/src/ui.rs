@@ -469,9 +469,9 @@ pub fn nav_row(
     h_flex()
         .id(id)
         .relative()
-        .px(px(10.))
+        .px(px(8.))
         .h(px(30.))
-        .gap(px(10.))
+        .gap(px(8.))
         .rounded(px(fluent::control(radius::BUTTON)))
         .cursor_pointer()
         .keyboard_reachable(cx)
@@ -583,7 +583,7 @@ fn monogram_in(name: &str, (fill, ink): (Hsla, Hsla)) -> Div {
         .flex_none()
         .h(px(16.))
         .min_w(px(20.))
-        .px(px(3.))
+        .px(px(4.))
         .rounded(px(radius::TAG))
         .flex()
         .items_center()
@@ -1054,7 +1054,7 @@ pub fn releases_notes(
         .overflow_y_scroll()
         .child(
             v_flex()
-                .gap(px(14.))
+                .gap(px(12.))
                 .children(releases.iter().enumerate().map(|(i, r)| {
                     let date = release_day(&r.date, &chrono::Local);
                     v_flex()
@@ -1395,7 +1395,7 @@ impl RenderOnce for Pill {
 pub fn menu_surface(cx: &App) -> Div {
     let theme = cx.theme();
     gpui_kit::component::v_flex()
-        .p(px(5.))
+        .p(px(6.))
         .rounded(px(fluent::surface(radius::CARD)))
         .bg(theme.popover)
         .border_1()
@@ -1513,9 +1513,9 @@ pub fn menu_row(id: impl Into<ElementId>, active: bool, cx: &App) -> Stateful<Di
     h_flex()
         .id(id)
         .relative()
-        .px(px(10.))
+        .px(px(8.))
         .min_h(px(34.))
-        .gap(px(10.))
+        .gap(px(8.))
         .rounded(px(fluent::control(radius::BUTTON)))
         .text_size(to_rems(text::LABEL))
         .cursor_pointer()

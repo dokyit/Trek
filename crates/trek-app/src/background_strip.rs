@@ -549,7 +549,7 @@ impl BackgroundStrip {
             .test_support()
             .w(px(560.))
             .p(px(12.))
-            .gap(px(10.))
+            .gap(px(8.))
             .child(
                 h_flex()
                     .gap(px(8.))
@@ -584,7 +584,7 @@ impl BackgroundStrip {
                         .test_support()
                         .max_h(px(300.))
                         .overflow_y_scroll()
-                        .p(px(10.))
+                        .p(px(12.))
                         .rounded(px(radius::BUTTON))
                         .bg(theme.foreground.opacity(0.045))
                         .font_family(theme.mono_font_family.clone())

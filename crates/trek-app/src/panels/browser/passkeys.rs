@@ -902,7 +902,7 @@ impl BrowserPanel {
                 .h(px(BAR_HEIGHT))
                 .overflow_hidden()
                 .px(px(12.))
-                .py(px(7.))
+                .py(px(8.))
                 .gap(px(4.))
                 .text_size(to_rems(text::META))
                 .bg(accent.opacity(0.08))
@@ -941,7 +941,7 @@ impl BrowserPanel {
                         .flex_1()
                         .min_h_0()
                         .overflow_y_scroll()
-                        .pl(px(20.))
+                        .pl(px(20.)) // scale: ok, under the words, past the mark
                         .gap(px(4.))
                         .children(accounts)
                         .child(

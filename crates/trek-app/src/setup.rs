@@ -417,7 +417,7 @@ pub fn ask_card(ws: &Entity<Workspace>, cx: &App) -> Option<AnyElement> {
             .w_full()
             .justify_center()
             .px_6()
-            .pb(px(10.))
+            .pb(px(8.))
             .child(
                 surface(cx)
                     .id("permission-ask")
@@ -427,14 +427,14 @@ pub fn ask_card(ws: &Entity<Workspace>, cx: &App) -> Option<AnyElement> {
                         h_flex()
                             .items_start()
                             .gap(px(12.))
-                            .px(px(14.))
+                            .px(px(12.))
                             .py(px(12.))
                             .child(mark(feature.icon(), cx))
                             .child(
                                 v_flex()
                                     .flex_1()
                                     .min_w_0()
-                                    .gap(px(3.))
+                                    .gap(px(2.))
                                     .child(
                                         div()
                                             .text_size(px(text::TITLE))
@@ -806,8 +806,8 @@ fn choices_card(ws: &Entity<Workspace>, cx: &App) -> AnyElement {
             h_flex()
                 .items_stretch()
                 .flex_wrap()
-                .mt(px(-1.))
-                .ml(px(-1.))
+                .mt(px(-1.)) // scale: ok, the first rules lie under the edge
+                .ml(px(-1.)) // scale: ok, the first rules lie under the edge
                 .children(plans),
         )
         .into_any_element();
@@ -828,7 +828,7 @@ fn beside(words: Div, button: Option<impl IntoElement>) -> Div {
         .min_w_0()
         .flex_wrap()
         .gap_x(px(16.))
-        .gap_y(px(10.))
+        .gap_y(px(8.))
         .child(words.flex_1().min_w(rems(WORDS_LEAST)))
         .children(button)
 }
@@ -1141,7 +1141,7 @@ fn choose_body(ws: &Entity<Workspace>, models: &[FreeModel], cx: &App) -> AnyEle
             h_flex()
                 .flex_wrap()
                 .items_center()
-                .gap_x(px(10.))
+                .gap_x(px(8.))
                 .gap_y(px(2.))
                 .child(
                     Button::new(("connect-free-model", i))
@@ -1220,7 +1220,7 @@ fn failed_body(ws: &Entity<Workspace>, c: &Connect, why: &str, plan: &str, cx: &
             h_flex()
                 .flex_wrap()
                 .items_center()
-                .pt(px(10.))
+                .pt(px(8.))
                 .gap(px(8.))
                 .child(again)
                 .child(instead)
@@ -1408,7 +1408,7 @@ pub fn setup_card(ws: &Entity<Workspace>, cx: &App) -> Option<AnyElement> {
             .test_support()
             .flex_row()
             .items_center()
-            .gap(px(10.))
+            .gap(px(8.))
             .pl(px(12.))
             .pr(px(6.))
             .py(px(6.))

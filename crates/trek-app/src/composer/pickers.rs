@@ -278,8 +278,8 @@ pub fn context_ring(used: u64, window: u64, cx: &App) -> AnyElement {
         .test_support()
         .h(px(30.))
         .min_w(px(30.))
-        .px(px(7.))
-        .gap(px(5.))
+        .px(px(8.))
+        .gap(px(6.))
         .flex_none()
         .items_center()
         .justify_center()
@@ -404,8 +404,8 @@ pub fn model_pill<H: PickerHost>(
                     el.child(
                         h_flex()
                             .flex_none()
-                            .gap(px(5.))
-                            .pl(px(1.))
+                            .gap(px(6.))
+                            .pl(px(2.))
                             .child(look::effort_bars(prefs.effort, cx))
                             .child(
                                 div()
@@ -1106,7 +1106,7 @@ fn model_panel<H: PickerHost>(
                     .test_support()
                     // In the scrolling list, or the list shrinks it away.
                     .flex_none()
-                    .px(px(9.))
+                    .px(px(8.))
                     .pt(px(if i == 0 { 6. } else { 14. }))
                     .pb(px(2.))
                     .text_size(px(text::LABEL))
@@ -1141,7 +1141,7 @@ fn model_panel<H: PickerHost>(
                 .child(whole.clone());
             let full = if fits_row {
                 full.h(px(28.))
-                    .px(px(9.))
+                    .px(px(8.))
                     .bg(look::card_fill(cx).blend(look::chip_fill(cx)))
             } else {
                 full.h(px(26.))
@@ -1279,7 +1279,7 @@ fn model_panel<H: PickerHost>(
                     .min_w_0()
                     .child(
                         v_flex()
-                            .px(px(9.))
+                            .px(px(8.))
                             .pt(px(8.))
                             .pb(px(if unready_panel { 8. } else { 4. }))
                             .gap(px(4.))
@@ -1461,7 +1461,7 @@ fn access_menu<H: PickerHost>(host: &mut H, cx: &mut Context<H>) -> AnyElement {
                 v_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap(px(3.))
+                    .gap(px(2.))
                     .child(
                         div()
                             .font_medium()
@@ -2033,8 +2033,8 @@ pub fn picker<H: PickerHost>(host: &H, cx: &mut Context<H>) -> Option<AnyElement
             .when(items.is_empty(), |el| {
                 el.child(
                     div()
-                        .px(px(11.))
-                        .py(px(10.))
+                        .px(px(12.))
+                        .py(px(8.))
                         .text_size(px(text::BODY))
                         .text_color(theme.muted_foreground)
                         .child(empty),
@@ -2060,10 +2060,10 @@ pub fn picker<H: PickerHost>(host: &H, cx: &mut Context<H>) -> Option<AnyElement
                         h_flex()
                             .id(("pick", i))
                             .test_support()
-                            .px(px(11.))
+                            .px(px(12.))
                             .py(px(6.))
                             .min_h(px(if files { 30. } else { 47. }))
-                            .gap(px(9.))
+                            .gap(px(8.))
                             .relative()
                             .rounded(px(fluent::control(radius::CARD)))
                             .cursor_pointer()

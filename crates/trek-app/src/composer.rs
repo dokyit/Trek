@@ -1431,8 +1431,8 @@ impl Composer {
             h_flex()
                 .id("edit-banner")
                 .test_support()
-                .px(px(14.))
-                .pt(px(10.))
+                .px(px(12.))
+                .pt(px(8.))
                 .gap(px(8.))
                 .text_size(px(text::BODY))
                 .text_color(theme.muted_foreground)
@@ -1761,7 +1761,7 @@ impl Composer {
                 .bottom_full()
                 .right_0()
                 .pb(px(8.))
-                .when(checks_bar_up, |el| el.mb(px(37.)))
+                .when(checks_bar_up, |el| el.mb(px(37.))) // scale: ok, over the bar of checks
                 .gap(px(6.))
                 .items_center()
                 .children(muse_chip)
@@ -3577,8 +3577,8 @@ impl Composer {
         h_flex()
             .flex_wrap()
             .gap(px(6.))
-            .px(px(14.))
-            .pt(px(10.))
+            .px(px(12.))
+            .pt(px(8.))
             .children(self.quotes.iter().enumerate().map(|(i, quote)| {
                 let remove = crate::quotes::remove_button(i, cx).on_click(cx.listener(
                     move |this, _, window, cx| {
@@ -3633,7 +3633,7 @@ impl Composer {
         });
         Some(
             div()
-                .px(px(14.))
+                .px(px(12.))
                 .pt(px(12.))
                 .child(attachments::strip_sending(
                     &self.outbox.paths,
@@ -4071,7 +4071,7 @@ impl Composer {
         let empty = self.consult.consultants.is_empty();
 
         let header = h_flex()
-            .px(px(10.))
+            .px(px(12.))
             .pt(px(6.))
             .pb(px(2.))
             .gap(px(6.))
@@ -4157,7 +4157,7 @@ impl Composer {
             note
         };
         let picked = v_flex()
-            .px(px(5.))
+            .px(px(6.))
             .children(self.consult.consultants.iter().enumerate().map(|(i, c)| {
                 let name = picked_models
                     .get(i)
@@ -4226,7 +4226,7 @@ impl Composer {
                     )
                 })
                 .unwrap_or_else(|| "No other model on offer".into());
-            v_flex().px(px(5.)).pt(px(2.)).child(
+            v_flex().px(px(6.)).pt(px(2.)).child(
                 look::row("consult-judge", self.consult_judge, cx)
                     .test_support()
                     .min_h(px(32.))
@@ -4276,7 +4276,7 @@ impl Composer {
         let list = v_flex()
             .id("consult-models")
             .min_w_0()
-            .px(px(5.))
+            .px(px(6.))
             .pt(px(4.))
             .max_h(px(220.))
             .overflow_y_scroll()
@@ -4331,7 +4331,7 @@ impl Composer {
             .child(header)
             .child(
                 div()
-                    .px(px(10.))
+                    .px(px(12.))
                     .pb(px(6.))
                     .text_size(px(text::BODY))
                     .line_height(relative(1.4))
@@ -4353,8 +4353,8 @@ impl Composer {
                     // The switches hug their options: stretched, they'd trail an empty track.
                     .items_start()
                     .gap(px(8.))
-                    .px(px(10.))
-                    .pt(px(10.))
+                    .px(px(12.))
+                    .pt(px(12.))
                     .border_t_1()
                     .border_color(hairline)
                     .child(crate::ui::segmented(
@@ -4518,8 +4518,8 @@ impl Composer {
         let logos = h_flex().children(self.consult.consultants.iter().take(4).enumerate().map(
             |(i, c)| {
                 div()
-                    .when(i > 0, |el| el.ml(px(-5.)))
-                    .p(px(1.))
+                    .when(i > 0, |el| el.ml(px(-5.))) // scale: ok, logos overlap
+                    .p(px(2.))
                     .rounded(px(fluent::control(radius::CONTROL)))
                     .bg(look::card_fill(cx))
                     .child(ui::agent_logo(&c.agent, px(14.), cx))
@@ -5050,9 +5050,9 @@ impl Composer {
         h_flex()
             .id("worktree-missing")
             .test_support()
-            .px(px(14.))
+            .px(px(12.))
             .py(px(8.))
-            .gap(px(10.))
+            .gap(px(8.))
             .border_b_1()
             .border_color(theme.foreground.opacity(0.07))
             .child(Icon::new(IconName::TriangleAlert).small().text_color(palette::caution(cx)))
@@ -6357,7 +6357,7 @@ impl Render for Composer {
                             .top_full()
                             .left_0()
                             .w_full()
-                            .pt(px(9.))
+                            .pt(px(8.))
                             .child(p),
                     )
                     .into_any_element()
@@ -6367,7 +6367,7 @@ impl Render for Composer {
                         .bottom_full()
                         .left_0()
                         .w_full()
-                        .pb(px(9.))
+                        .pb(px(8.))
                         .child(p)
                         .into_any_element()
                 })

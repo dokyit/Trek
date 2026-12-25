@@ -318,9 +318,9 @@ impl Render for SettingsNav {
                 .sidebar_width(window.viewport_size().width.as_f32())))
             .h_full()
             .flex_none()
-            .px(px(10.))
+            .px(px(12.))
             .pt(px(4.))
-            .gap(px(1.))
+            .gap(px(2.))
             .when(!self.workspace.read(cx).see_through(), |el| {
                 el.bg(theme.sidebar)
             })
@@ -328,9 +328,9 @@ impl Render for SettingsNav {
                 h_flex()
                     .id("settings-back")
                     .keyboard_reachable(cx)
-                    .px(px(10.))
+                    .px(px(8.))
                     .h(px(30.))
-                    .gap(px(10.))
+                    .gap(px(8.))
                     .rounded(px(fluent::control(radius::BUTTON)))
                     .cursor_pointer()
                     .text_size(px(text::BODY))
@@ -358,11 +358,11 @@ impl Render for SettingsNav {
                     .overflow_y_scroll()
                     .children(groups.into_iter().map(|(group, pages)| {
                         v_flex()
-                            .pt(px(20.))
-                            .gap(px(1.))
+                            .pt(px(24.))
+                            .gap(px(2.))
                             .child(
                                 div()
-                                    .px(px(10.))
+                                    .px(px(12.))
                                     .pb(px(6.))
                                     .text_size(px(text::LABEL))
                                     .font_medium()
@@ -1290,13 +1290,13 @@ impl SettingsView {
             // A control that would leave its words less than a few to a line goes below them.
             .flex_wrap()
             .gap_x(px(32.))
-            .gap_y(px(10.))
-            .py(px(13.))
+            .gap_y(px(8.))
+            .py(px(12.))
             .child(
                 v_flex()
                     .flex_1()
                     .min_w(px(140.))
-                    .gap(px(3.))
+                    .gap(px(2.))
                     .child(div().text_size(px(text::BODY)).font_medium().child(title))
                     .when(!description.is_empty(), |el| {
                         el.child(
@@ -1535,8 +1535,8 @@ impl SettingsView {
         #[cfg(any(test, feature = "test-support"))]
         shown::text(text);
         div()
-            .pt(px(36.))
-            .pb(px(10.))
+            .pt(px(32.))
+            .pb(px(12.))
             .text_size(px(text::TITLE))
             .font_semibold()
             .text_color(cx.theme().foreground)
@@ -1549,7 +1549,7 @@ impl SettingsView {
         #[cfg(any(test, feature = "test-support"))]
         shown::text(text);
         div()
-            .pb(px(10.))
+            .pb(px(12.))
             .text_size(px(text::TITLE))
             .font_semibold()
             .text_color(cx.theme().foreground)
@@ -1610,7 +1610,7 @@ impl SettingsView {
             .when(!about.is_empty(), |el| {
                 el.child(
                     div()
-                        .pt(px(3.))
+                        .pt(px(4.))
                         .max_w(px(560.))
                         .line_height(relative(1.5))
                         .text_color(theme.muted_foreground)
@@ -1661,7 +1661,7 @@ impl SettingsView {
 
     fn status_dot(color: Hsla, label: &'static str) -> AnyElement {
         h_flex()
-            .gap(px(7.))
+            .gap(px(6.))
             .text_size(px(text::BODY))
             .child(div().size(px(6.)).rounded_full().bg(color))
             .child(label)
@@ -1690,7 +1690,7 @@ impl SettingsView {
         h_flex()
             .w_full()
             .min_w_0()
-            .gap(px(10.))
+            .gap(px(8.))
             .child(div().flex_none().child(ui::agent_logo(agent, px(22.), cx)))
             .child(
                 v_flex()
@@ -2238,7 +2238,7 @@ impl SettingsView {
             last = last
         );
         let controls = h_flex()
-            .gap(px(10.))
+            .gap(px(8.))
             .child(
                 Button::new("check-agent-updates")
                     .small()
@@ -2260,7 +2260,7 @@ impl SettingsView {
         rows.extend(crate::agent_updates::rows(&self.workspace, cx));
         let heading = if first {
             div()
-                .pb(px(10.))
+                .pb(px(12.))
                 .text_size(px(text::BODY))
                 .font_semibold()
                 .child("Agent updates")
@@ -3024,7 +3024,7 @@ impl SettingsView {
                     vec![
                         Self::row(
                             h_flex()
-                                .gap(px(10.))
+                                .gap(px(8.))
                                 .child(ui::agent_logo(&AgentId::ClaudeCode, px(18.), cx))
                                 .child(
                                     div()
@@ -3040,7 +3040,7 @@ impl SettingsView {
                         ),
                         Self::row(
                             h_flex()
-                                .gap(px(10.))
+                                .gap(px(8.))
                                 .child(ui::agent_logo(&AgentId::Codex, px(18.), cx))
                                 .child(
                                     div().text_size(px(text::BODY)).font_medium().child("Codex"),
@@ -3051,7 +3051,7 @@ impl SettingsView {
                         ),
                         Self::row(
                             h_flex()
-                                .gap(px(10.))
+                                .gap(px(8.))
                                 .child(ui::agent_logo(&AgentId::OpenCode, px(18.), cx))
                                 .child(
                                     div()
@@ -3429,9 +3429,9 @@ impl Render for SettingsView {
                     v_flex()
                         .w_full()
                         .max_w(px(720.))
-                        .px(px(48.))
-                        .pt(px(44.))
-                        .pb(px(80.))
+                        .px(px(48.)) // scale: ok, the page's own margins
+                        .pt(px(44.)) // scale: ok, the page's own margins
+                        .pb(px(80.)) // scale: ok, the page's own margins
                         .child(
                             div()
                                 .text_size(px(text::DISPLAY_S))

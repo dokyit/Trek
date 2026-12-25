@@ -83,7 +83,7 @@ impl BrowserPanel {
             v_flex()
                 .id("browser-ask")
                 .px(px(12.))
-                .py(px(7.))
+                .py(px(8.))
                 .gap(px(6.))
                 .text_size(to_rems(text::META))
                 .bg(accent.opacity(0.08))
@@ -105,13 +105,17 @@ impl BrowserPanel {
                 .children(ask.message().filter(|m| !m.trim().is_empty()).map(|m| {
                     div()
                         .id("browser-ask-message")
-                        .pl(px(20.))
+                        .pl(px(20.)) // scale: ok, under the words, past the mark
                         .max_h(px(96.))
                         .overflow_y_scroll()
                         .whitespace_normal()
                         .child(m.to_string())
                 }))
-                .children(prompt.map(|input| div().pl(px(20.)).child(Input::new(&input).small())))
+                .children(prompt.map(|input| {
+                    div()
+                        .pl(px(20.)) // scale: ok, under the words, past the mark
+                        .child(Input::new(&input).small())
+                }))
                 .into_any_element(),
         )
     }

@@ -172,7 +172,7 @@ impl BrowserPanel {
                 .test_support()
                 .flex_none()
                 .h(px(36.))
-                .pl(px(20.))
+                .pl(px(12.))
                 .pr(px(12.))
                 .gap(px(8.))
                 .text_size(to_rems(text::META))

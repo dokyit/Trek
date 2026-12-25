@@ -2022,7 +2022,7 @@ impl ThreadView {
         let theme = cx.theme();
         let muted = theme.muted_foreground;
         v_flex()
-            .py(px(3.))
+            .py(px(4.))
             .child(
                 h_flex()
                     .id(("tool-group", ix))
@@ -2061,7 +2061,7 @@ impl ThreadView {
             .when(open, |el| {
                 el.child(
                     v_flex()
-                        .ml(px(7.))
+                        .ml(px(7.)) // scale: ok, the rule stands under the mark's middle
                         .pl_4()
                         .border_l_1()
                         .border_color(theme.border)
@@ -2145,7 +2145,7 @@ impl ThreadView {
         let label = SharedString::from(label);
         let detail = activity.unwrap_or(detail);
         let row = v_flex()
-            .py(px(1.))
+            .py(px(1.)) // scale: ok, rows of one list, close together
             .child(
                 h_flex()
                     .id(("tool", ix))
@@ -3017,10 +3017,10 @@ impl ThreadView {
                                                     .when(!whole, |el| el.w_full())
                                                     .px(px(16.))
                                                     .when(first, |el| {
-                                                        el.pt(px(10.)).rounded_t(corner)
+                                                        el.pt(px(12.)).rounded_t(corner)
                                                     })
                                                     .when(last, |el| {
-                                                        el.pb(px(10.)).rounded_b(corner)
+                                                        el.pb(px(12.)).rounded_b(corner)
                                                     })
                                                     .bg(theme.secondary)
                                             }
@@ -3418,7 +3418,7 @@ impl ThreadView {
                         h_flex()
                             .group("turn-end")
                             .pt(px(2.))
-                            .pb(px(10.))
+                            .pb(px(8.))
                             .gap(px(6.))
                             .text_size(to_rems(text::META))
                             .text_color(muted)
@@ -3806,12 +3806,12 @@ impl ThreadView {
                 let preview = (has_result && !open).then(|| orch::plain_preview(&output, 240));
                 column(
                     v_flex()
-                        .py(px(3.))
+                        .py(px(4.))
                         .child(
                             h_flex()
                                 .id(("subagent", ix))
                                 .test_support()
-                                .gap(px(10.))
+                                .gap(px(8.))
                                 .px(px(8.))
                                 .py(px(6.))
                                 .mx(px(-8.))
@@ -3862,7 +3862,7 @@ impl ThreadView {
                                     .id(("subagent-message-field", ix))
                                     .test_support()
                                     .pl(px(32.))
-                                    .pr(px(28.))
+                                    .pr(px(28.)) // scale: ok, clear of the row's button
                                     .pb(px(4.))
                                     .child(Input::new(&f).small().when(fluent::WINDOWS, |i| {
                                         i.rounded(px(fluent::CONTROL_RADIUS))
@@ -3875,7 +3875,7 @@ impl ThreadView {
                                     .id(("subagent-activity", ix))
                                     .test_support()
                                     .pl(px(32.))
-                                    .pr(px(28.))
+                                    .pr(px(28.)) // scale: ok, clear of the row's button
                                     .pb(px(2.))
                                     .child(a),
                             )
@@ -3884,7 +3884,7 @@ impl ThreadView {
                             el.child(
                                 div()
                                     .pl(px(32.))
-                                    .pr(px(28.))
+                                    .pr(px(28.)) // scale: ok, clear of the row's button
                                     .pb(px(2.))
                                     .text_size(px(text::BODY))
                                     .line_height(relative(1.45))
@@ -3899,7 +3899,7 @@ impl ThreadView {
                                     .id(("subagent-cut", ix))
                                     .test_support()
                                     .pl(px(32.))
-                                    .pr(px(28.))
+                                    .pr(px(28.)) // scale: ok, clear of the row's button
                                     .text_size(to_rems(text::META))
                                     .text_color(muted)
                                     .child(cut),
@@ -3908,9 +3908,9 @@ impl ThreadView {
                         .when_some(md.filter(|_| open && has_result), |el, md| {
                             el.child(
                                 div()
-                                    .ml(px(10.))
+                                    .ml(px(10.)) // scale: ok, the rule stands under the mark's middle
                                     .mt_1()
-                                    .pl(px(21.))
+                                    .pl(px(21.)) // scale: ok, under the words, past the mark
                                     .border_l_1()
                                     .border_color(theme.foreground.opacity(0.07))
                                     .child(crate::md::view(
@@ -3956,7 +3956,7 @@ impl ThreadView {
                                 .id(("wake-text", ix))
                                 .mt_1()
                                 .ml(px(6.))
-                                .pl(px(15.))
+                                .pl(px(15.)) // scale: ok, under the words, past the mark
                                 .border_l_1()
                                 .border_color(theme.foreground.opacity(0.07))
                                 .max_h(px(320.))
@@ -4266,11 +4266,11 @@ impl ThreadView {
                                     .child(state_dot(dot, theme.background, breathes, at.clock)),
                             );
                         column(
-                            v_flex().py(px(3.)).child(
+                            v_flex().py(px(4.)).child(
                                 h_flex()
                                     .id(("lineage", ix))
                                     .test_support()
-                                    .gap(px(10.))
+                                    .gap(px(8.))
                                     .px(px(8.))
                                     .py(px(6.))
                                     .mx(px(-8.))
@@ -4704,7 +4704,7 @@ impl ThreadView {
                 )
                 .child(
                     v_flex()
-                        .pl(px(22.))
+                        .pl(px(22.)) // scale: ok, under the words, past the mark
                         .gap(px(2.))
                         .when(!restore, |el| el.opacity(0.5))
                         .children(changes.iter().take(FILES_SHOWN).map(|f| {
@@ -4756,7 +4756,7 @@ impl ThreadView {
             .test_support()
             .w(px(340.))
             .p(px(12.))
-            .gap(px(10.))
+            .gap(px(8.))
             .child(
                 div()
                     .text_size(px(text::TITLE))
@@ -4767,7 +4767,7 @@ impl ThreadView {
             .child(note(body))
             .child(
                 div()
-                    .pt(px(10.))
+                    .pt(px(12.))
                     .border_t_1()
                     .border_color(theme.foreground.opacity(0.07))
                     .child(files),
@@ -4929,7 +4929,7 @@ impl ThreadView {
             "Or type your own answer below and send it."
         };
         let body = v_flex()
-            .gap(px(14.))
+            .gap(px(12.))
             .children(questions.iter().enumerate().map(|(qi, q)| {
                 let picked = picks
                     .get(&(request_id.clone(), qi))
@@ -5042,7 +5042,7 @@ impl ThreadView {
             .max_w(width)
             .max_h(tall)
             .gap(px(12.))
-            .p(px(14.))
+            .p(px(12.))
             .rounded(px(fluent::surface(radius::CARD)))
             .border_1()
             // It needs the user, as an approval does: the same edge and ground.
@@ -5146,8 +5146,8 @@ impl ThreadView {
             .w_full()
             .max_w(width)
             .max_h(px(440.))
-            .gap(px(10.))
-            .p(px(14.))
+            .gap(px(8.))
+            .p(px(12.))
             .rounded(px(fluent::surface(radius::CARD)))
             // The neutral line every card has: the one colour on it is its "Approve and start".
             .border_1()

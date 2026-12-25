@@ -727,7 +727,7 @@ pub fn toolbar(
                         .absolute()
                         .bottom(px(1.))
                         .right(px(0.))
-                        .px(px(3.))
+                        .px(px(4.))
                         .rounded(px(radius::TAG))
                         .bg(crate::palette::accent(cx))
                         .text_color(crate::palette::on_accent(cx))
@@ -818,7 +818,7 @@ pub fn prompt_strips(cx: &mut App) -> Vec<AnyElement> {
                     .min_h(px(36.))
                     .px(px(12.))
                     .py(px(6.))
-                    .gap(px(10.))
+                    .gap(px(8.))
                     .text_size(to_rems(text::META))
                     .bg(tone.opacity(0.1))
                     .border_b_1()
@@ -1232,7 +1232,7 @@ impl ExtensionsPage {
             h_flex()
                 .id("browser-extensions-ads")
                 .p(px(12.))
-                .gap(px(10.))
+                .gap(px(8.))
                 .rounded(px(radius::BUTTON))
                 .border_1()
                 .border_color(theme.border)
@@ -1472,7 +1472,7 @@ impl ExtensionsPage {
                     .id(("browser-extension", ix))
                     .px(px(12.))
                     .py(px(8.))
-                    .gap(px(10.))
+                    .gap(px(8.))
                     .child(icon)
                     .child(
                         v_flex()
@@ -1538,9 +1538,9 @@ impl ExtensionsPage {
             .when(expanded, |el| {
                 el.child(
                     v_flex()
-                        .pl(px(46.))
+                        .pl(px(46.)) // scale: ok, under the words, past the mark
                         .pr(px(12.))
-                        .pb(px(10.))
+                        .pb(px(12.))
                         .gap(px(2.))
                         .text_size(to_rems(text::META))
                         .text_color(theme.muted_foreground)
@@ -1584,7 +1584,7 @@ impl ExtensionsPage {
             .id(("browser-extension-starter", ix))
             .px(px(12.))
             .py(px(8.))
-            .gap(px(10.))
+            .gap(px(8.))
             .border_b_1()
             .border_color(theme.border)
             .child(Self::icon(None, e.name, cx))
@@ -1649,7 +1649,7 @@ impl ExtensionsPage {
             .bg(theme.secondary)
             .child(
                 h_flex()
-                    .gap(px(10.))
+                    .gap(px(8.))
                     .child(Self::icon(m.icon.as_ref(), &m.name, cx))
                     .child(
                         v_flex()

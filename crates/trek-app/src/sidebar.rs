@@ -1244,9 +1244,9 @@ impl Sidebar {
             .mx(px(look::INBOX_ROW_MX))
             .pl(px(inset))
             .pr(px(inset))
-            .pt(px(5.))
+            .pt(px(4.))
             .pb(px(6.))
-            .gap(px(1.))
+            .gap(px(2.))
             .rounded(px(fluent::control(look::ROW_RADIUS)))
             .cursor_pointer()
             .text_size(px(look::TITLE_SIZE))
@@ -1342,7 +1342,7 @@ impl Sidebar {
                 el.child(
                     Self::hit_line(&h, cx)
                         .pl(px(look::MARK_W + look::MARK_GAP))
-                        .mt(px(-5.))
+                        .mt(px(-5.)) // scale: ok, up against the title
                         .pb(px(6.)),
                 )
             })
@@ -1559,8 +1559,8 @@ impl Sidebar {
                         .test_support()
                         .flex_none()
                         .h(px(16.))
-                        .px(px(5.))
-                        .gap(px(3.))
+                        .px(px(6.))
+                        .gap(px(4.))
                         .rounded_control()
                         .bg(theme.foreground.opacity(0.07))
                         .children(
@@ -1606,7 +1606,7 @@ impl Sidebar {
                 el.child(
                     Self::hit_line(&h, cx)
                         .pl(px(look::MARK_W + look::MARK_GAP))
-                        .mt(px(-5.))
+                        .mt(px(-5.)) // scale: ok, up against the title
                         .pb(px(6.)),
                 )
             })
@@ -2561,8 +2561,8 @@ impl Sidebar {
             .id("usage-card")
             .test_support()
             .w(px(380.))
-            .p(px(14.))
-            .gap(px(14.))
+            .p(px(12.))
+            .gap(px(12.))
             .when(many, |el| el.max_h(px(560.)).overflow_y_scroll())
             .child(
                 h_flex()
@@ -2695,7 +2695,7 @@ impl Sidebar {
                                 .map(|at| time::until(at).shown().into_owned())
                                 .unwrap_or_default();
                             v_flex()
-                                .gap(px(5.))
+                                .gap(px(4.))
                                 .child(
                                     h_flex()
                                         .text_size(to_rems(text::META))
@@ -2756,7 +2756,7 @@ impl Sidebar {
                                     .id(SharedString::from(format!("resets-{}", agent.key())))
                                     .test_support()
                                     .gap(px(8.))
-                                    .p(px(10.))
+                                    .p(px(12.))
                                     .rounded(px(radius::CONTROL))
                                     .when(fluent::WINDOWS, |el| {
                                         el.rounded(px(fluent::SURFACE_RADIUS))
@@ -3009,8 +3009,8 @@ impl Sidebar {
         };
         ui::menu_surface(cx)
             .w(px(340.))
-            .p(px(14.))
-            .gap(px(10.))
+            .p(px(12.))
+            .gap(px(8.))
             .child(
                 h_flex()
                     .gap_2()
@@ -3056,7 +3056,7 @@ impl Sidebar {
                 el.child(
                     v_flex()
                         .gap(px(8.))
-                        .pt(px(10.))
+                        .pt(px(12.))
                         .border_t_1()
                         .border_color(theme.foreground.opacity(0.07))
                         .child(
@@ -3149,9 +3149,9 @@ impl Sidebar {
             h_flex()
                 .id("interrupted-notice")
                 .test_support()
-                .pl(px(10.))
+                .pl(px(12.))
                 .pr(px(4.))
-                .py(px(5.))
+                .py(px(6.))
                 .gap(px(6.))
                 .rounded(px(fluent::control(radius::BUTTON)))
                 .bg(tint.opacity(0.08))

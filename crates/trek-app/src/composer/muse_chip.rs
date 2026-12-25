@@ -3,7 +3,7 @@
 
 use super::Composer;
 use crate::fluent::ControlExt as _;
-use crate::scale::text;
+use crate::scale::{radius, text};
 use crate::ui::Tip as _;
 use gpui_kit::component::{ActiveTheme as _, Icon, IconName, h_flex};
 use gpui_kit::*;
