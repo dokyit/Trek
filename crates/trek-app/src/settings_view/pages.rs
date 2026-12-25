@@ -464,6 +464,11 @@ impl SettingsView {
             .map(|m| m.name.clone())
             .unwrap_or_else(|| t!("settings-general-model-default"));
         let efforts: Vec<Effort> = {
+            // What OpenCode starts on isn't the first it lists.
+            let default = match current == AgentId::OpenCode {
+                true => ws.default_model_for(&current),
+                false => models.first().cloned(),
+            };
             let info = model_id
                 .as_ref()
                 .and_then(|m| {
@@ -471,7 +476,7 @@ impl SettingsView {
                         .iter()
                         .find(|i| crate::composer::same_model(m, &i.id))
                 })
-                .or(models.first());
+                .or(default.as_ref());
             match info.map(|i| i.efforts.clone()).filter(|e| !e.is_empty()) {
                 Some(e) => e,
                 None => vec![
@@ -518,6 +523,10 @@ impl SettingsView {
             Some(model_id.clone()),
             move |m: Option<String>, cx| {
                 w.update(cx, |ws, cx| {
+                    if let Some(m) = &m {
+                        let agent = AgentId::from_key(&ws.settings.general.default_agent);
+                        ws.chose_model(&agent, m, cx);
+                    }
                     ws.settings.general.default_model = m.clone();
                     if matches!(ws.route, Route::Draft { .. }) {
                         ws.draft_prefs.model = m;

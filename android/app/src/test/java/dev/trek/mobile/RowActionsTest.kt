@@ -148,6 +148,8 @@ class RowActionsTest {
         assertEquals(listOf("claude-sonnet-5-5", "claude-haiku-4-5"), TurnRows.retryModels(models, null).map { it.id })
         val other = listOf(ModelOption("gpt-5.6"), ModelOption("gpt-5.6-sol"))
         assertEquals(listOf("gpt-5.6"), TurnRows.retryModels(other, null, "gpt-5.6-sol").map { it.id })
+        // OpenCode with no model named runs none of them, so all are offered.
+        assertEquals(listOf("gpt-5.6", "gpt-5.6-sol"), TurnRows.retryModels(other, null, null, "opencode").map { it.id })
     }
 
     @Test fun aMessageIsWhatWasWritten() {

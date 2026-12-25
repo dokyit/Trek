@@ -91,6 +91,7 @@ error-empty-turn-free = { $agent } ended the turn without a reply. { $model } is
 error-free-limit = OpenCode's free usage limit is reached.
 error-free-limit-wait = OpenCode's free usage limit is reached. It says to try again in { $minutes } min.
 error-free-model-gone = OpenCode doesn't offer { $model } any more, so your message wasn't sent. Trek won't use another model unless you pick it.
+error-no-model-to-start-on = OpenCode has none of the models Trek starts on by itself right now, so your message wasn't sent. Choose a model for this thread, then send it again.
 error-free-model-refused = OpenCode didn't switch to { $model } ({ $why }), so your message wasn't sent. Trek won't use another model unless you pick it.
 notice-sent-again = Trek sent your message again: { $agent } cancelled it with the step, and may have seen it once already.
 notice-message-not-taken = A message sent during the turn wasn't taken: { $why }

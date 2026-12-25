@@ -2571,7 +2571,7 @@ impl BotsView {
             .model
             .as_deref()
             .map(|m| crate::composer::model_name(&models, m))
-            .or_else(|| crate::composer::default_model(&models).map(|m| m.name.clone()))
+            .or_else(|| ws.default_model_for(&agent).map(|m| m.name))
             .unwrap_or_else(|| agent.display_name());
         let effort = t
             .effort
@@ -2585,9 +2585,9 @@ impl BotsView {
                 models
                     .iter()
                     .find(|i| crate::composer::same_model(m, &i.id))
+                    .cloned()
             })
-            .or_else(|| crate::composer::default_model(&models))
-            .cloned();
+            .or_else(|| ws.default_model_for(&agent));
         let has_effort = trek_core::catalog::takes_effort(&agent, shown.as_ref());
         let efforts: Vec<Effort> = shown
             .as_ref()
@@ -4797,7 +4797,7 @@ fn thread_model(ws: &Workspace, thread: &str) -> Option<String> {
         t.model
             .as_deref()
             .map(|m| crate::composer::model_name(&models, m))
-            .or_else(|| crate::composer::default_model(&models).map(|m| m.name.clone()))
+            .or_else(|| ws.default_model_for(&t.agent).map(|m| m.name))
             .unwrap_or_else(|| t.agent.display_name()),
     )
 }

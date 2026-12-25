@@ -321,7 +321,7 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
     val goAhead = remember(blocks, lastTurn, working) { if (working) null else lastTurn?.let { RestateCheck.goAhead(blocks, it) } }
     val retryModels = row?.thread?.let { t ->
         ui.agents[row.hostId].orEmpty().firstOrNull { it.key == t.agent.key }
-            .let { a -> TurnRows.retryModels(a?.models.orEmpty(), t.model, a?.default_model) }
+            .let { a -> TurnRows.retryModels(a?.models.orEmpty(), t.model, a?.default_model, t.agent.key) }
     }.orEmpty()
     fun perform(action: RowAction) {
         when (action) {

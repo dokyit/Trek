@@ -20,6 +20,10 @@ pub const CUT_OFF: &str = "Trek quit before it finished.";
 /// The longest answer `task_result` returns (and `delegate_task` with `wait`).
 pub const RESULT_CAP: usize = 16_000;
 
+/// Told to an agent that sends work to OpenCode without naming a model when there's none it's safe
+/// to start on (`Workspace::default_model_for`).
+pub const ASK_WHICH_MODEL: &str = "OpenCode has no model to start on by itself here: the user hasn't chosen one, and the free ones Trek starts on aren't there. Don't choose for them, as a model may cost money. Ask the user which to use (list_models with agent \"opencode\" names them), then pass it as model.";
+
 /// The models `list_models` shows of an agent that has more than this, unless it's asked for them:
 /// a router offers hundreds, and an agent reads the whole answer each time.
 pub const MODELS_SHOWN: usize = 12;

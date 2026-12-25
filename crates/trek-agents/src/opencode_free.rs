@@ -14,6 +14,9 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::time::Duration;
 use trek_core::UsageCost;
+use trek_core::catalog::ModelInfo;
+
+pub use crate::opencode::own_model;
 
 /// How long OpenCode may take to list its models: it fetches the list first.
 const LIST_LIMIT: Duration = Duration::from_secs(45);
@@ -149,6 +152,30 @@ pub fn pick(free: &[FreeModel]) -> Option<&FreeModel> {
         free.iter()
             .find(|m| m.id.strip_prefix(PROVIDER) == Some(*pick))
     })
+}
+
+/// The model OpenCode runs on when nobody named one: the first of `chosen` (what the user chose in
+/// Trek, then what their own OpenCode config starts on, `own_model`) that's among those
+/// `offered`, else one Trek picks (`pick`). `None` when there's none of them: the user chooses. It's
+/// never simply the first OpenCode lists, which may be a paid model, or a free one whose terms
+/// nobody has read. With nothing `offered` the list isn't known yet: a choice stands, and nothing
+/// is picked.
+pub fn start_on(chosen: &[Option<&str>], offered: &[ModelInfo]) -> Option<String> {
+    let there = |id: &&str| offered.is_empty() || offered.iter().any(|m| m.id == **id);
+    if let Some(id) = chosen.iter().copied().flatten().find(there) {
+        return Some(id.to_string());
+    }
+    let free: Vec<FreeModel> = (offered.iter())
+        .filter(|m| picked_free(&m.id))
+        .map(|m| FreeModel::of(&m.id))
+        .collect();
+    pick(&free).map(|m| m.id.clone())
+}
+
+/// Whether a turn's `error` is that nobody named a model and there's none to start on
+/// (`start_on`): the user chooses one.
+pub fn nothing_to_start_on(error: &str) -> bool {
+    error.contains("none of the models Trek starts on by itself")
 }
 
 /// What OpenCode says using `model` cost, as far as its word can be taken: it says 0 for a model
@@ -374,6 +401,40 @@ mod tests {
         for pick in PICKS {
             assert_eq!(FreeModel::of(pick).data, Data::NotKept, "{pick}");
         }
+    }
+
+    #[test]
+    fn a_model_nobody_named_is_a_choice_or_a_checked_free_one() {
+        let offered = |ids: &[&str]| -> Vec<ModelInfo> {
+            ids.iter()
+                .map(|id| ModelInfo::new(id, id, 0, &[]))
+                .collect()
+        };
+        let all = offered(&[
+            "opencode/gpt-5",
+            "opencode/big-pickle",
+            "opencode/deepseek-v5-free",
+            "opencode/hy4-flash-free",
+            "anthropic/claude-opus-5-6",
+        ]);
+        let (trek, own) = (Some("opencode/gpt-5"), Some("anthropic/claude-opus-5-6"));
+        // The user's choice in Trek, then their OpenCode config's, then a checked free one.
+        assert_eq!(start_on(&[trek, own], &all).as_deref(), trek);
+        assert_eq!(start_on(&[None, own], &all).as_deref(), own);
+        let checked = Some("opencode/hy4-flash-free");
+        assert_eq!(start_on(&[None, None], &all).as_deref(), checked);
+        // One that isn't offered any more leaves it to the next.
+        let gone = Some("opencode/gone");
+        assert_eq!(start_on(&[gone, own], &all).as_deref(), own);
+        assert_eq!(start_on(&[gone, gone], &all).as_deref(), checked);
+        // None of them there: never the first listed, a paid one or one nobody has read about.
+        let paid = offered(&["opencode/gpt-5", "opencode/big-pickle"]);
+        assert_eq!(start_on(&[None, gone], &paid), None);
+        let unread = offered(&["opencode/deepseek-v5-free", "opencode/muse-ember-1.1-free"]);
+        assert_eq!(start_on(&[None, None], &unread), None);
+        // The list isn't known yet: a choice stands, and nothing is picked.
+        assert_eq!(start_on(&[None, own], &[]).as_deref(), own);
+        assert_eq!(start_on(&[None, None], &[]), None);
     }
 
     #[test]

@@ -684,7 +684,7 @@ impl Workspace {
             .filter(|a| only.as_ref().is_none_or(|o| *a == o))
             .filter_map(|a| {
                 let models = self.models_for(a);
-                let default = crate::composer::default_model(&models).map(|m| m.id.clone());
+                let default = self.default_model_for(a).map(|m| m.id);
                 let (shown, more) =
                     orch::models_shown(&models, default.as_deref(), find, only.is_some());
                 if find.is_some() && shown.is_empty() {
@@ -919,14 +919,17 @@ impl Workspace {
         effort: Option<&str>,
     ) -> Result<(Option<String>, Effort), String> {
         let models = self.models_for(agent);
+        let default = || match self.default_model_for(agent) {
+            Some(m) => Ok(Some(m.id)),
+            // OpenCode with nothing the user chose and no free model Trek starts on: theirs to say.
+            None if *agent == AgentId::OpenCode && !models.is_empty() => Err(orch::ASK_WHICH_MODEL),
+            None => Ok(None),
+        };
         let model = match model {
             // No model picked: the caller's own when the sub-agent is the same agent (a thread on
             // SWE-2 delegates to SWE-2), else the agent's default.
-            None if *agent == parent.agent => parent
-                .model
-                .clone()
-                .or_else(|| crate::composer::default_model(&models).map(|m| m.id.clone())),
-            None => crate::composer::default_model(&models).map(|m| m.id.clone()),
+            None if *agent == parent.agent && parent.model.is_some() => parent.model.clone(),
+            None => default()?,
             Some(m) => Some(
                 models
                     .iter()
@@ -1342,7 +1345,7 @@ impl Workspace {
         let id = t
             .model
             .clone()
-            .or_else(|| crate::composer::default_model(&models).map(|m| m.id.clone()));
+            .or_else(|| self.default_model_for(&t.agent).map(|m| m.id));
         id.map(|m| crate::composer::model_name(&models, &m))
             .unwrap_or_else(|| t.agent.display_name())
     }

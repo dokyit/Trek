@@ -246,7 +246,16 @@ impl Workspace {
                 )));
             }
             Some(m) => Some(m.clone()),
-            None => crate::composer::default_model(&models).map(|m| m.id.clone()),
+            None => match self.default_model_for(&agent) {
+                Some(m) => Some(m.id),
+                // As for an agent here: the user is asked, and nothing is started.
+                None if agent == AgentId::OpenCode && !models.is_empty() => {
+                    return Err(tr::HostError::conflict(
+                        trek_core::orchestrate::ASK_WHICH_MODEL,
+                    ));
+                }
+                None => None,
+            },
         };
         let mut effort = match req.effort.as_deref() {
             Some(e) => trek_core::Effort::parse(e)

@@ -1312,25 +1312,41 @@ fn step_row(
         .into_any_element()
 }
 
-/// Under a failed turn on one of OpenCode's free models (`on_free_model`), its error said above:
-/// that a free model can stop answering, another free one to retry on, and the other ways to
-/// start; those first when the free models' limit is reached (`limited`), which they share.
+/// Why a turn on OpenCode didn't run, for what `free_help` offers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FreeHelp {
+    /// Its free model didn't answer.
+    Stopped,
+    /// The limit its free models share is reached.
+    Limited,
+    /// Nobody named a model, and there's none to start on (`opencode_free::start_on`).
+    NoModel,
+}
+
+/// Under a failed turn on one of OpenCode's free models (`on_free_model`), or on none
+/// (`on_no_model`), its error said above: what's up, the free models to retry on, and the other
+/// ways to start; those first when the free models' limit is reached, which they share.
 /// `retry` is given the model picked.
 pub fn free_help(
     ws: &Entity<Workspace>,
     ix: usize,
     current: Option<&str>,
-    limited: bool,
+    why: FreeHelp,
     retry: impl Fn(String, &mut App) + Clone + 'static,
     cx: &App,
 ) -> AnyElement {
-    let listed = ws.read(cx).free_models.clone();
+    let limited = why == FreeHelp::Limited;
     let (current, asks) = (current.map(str::to_string), ws.clone());
     let another = Button::new(("free-another", ix))
         .small()
         .map(|b| if limited { b.outline() } else { b.primary() })
-        .label("Try another free model")
+        .label(match why {
+            FreeHelp::NoModel => "Choose a free model",
+            _ => "Try another free model",
+        })
         .dropdown_menu(move |mut menu, _, cx| {
+            // Read as it opens: the list may have come since the row was drawn.
+            let listed = asks.read(cx).free_models.clone();
             let others: Vec<_> = match &listed {
                 FreeList::Listed(free) => (free.iter())
                     .filter(|m| Some(&m.id) != current.as_ref())
@@ -1341,7 +1357,10 @@ pub fn free_help(
                 }
             };
             if others.is_empty() {
-                return menu.label("OpenCode lists no other free model right now");
+                return menu.label(match why {
+                    FreeHelp::NoModel => "OpenCode lists no free model right now",
+                    _ => "OpenCode lists no other free model right now",
+                });
             }
             menu = menu.max_h(px(320.)).scrollable(true);
             for m in others {
@@ -1374,10 +1393,16 @@ pub fn free_help(
         .gap(px(6.))
         .py(px(4.))
         .child(said(
-            if limited {
-                "OpenCode's free models may share this limit, so another one may not answer either."
-            } else {
-                "This model is free, so it can change, reach a limit or go away."
+            match why {
+                FreeHelp::Limited => {
+                    "OpenCode's free models may share this limit, so another one may not answer either."
+                }
+                FreeHelp::Stopped => {
+                    "This model is free, so it can change, reach a limit or go away."
+                }
+                FreeHelp::NoModel => {
+                    "Choose a free one here, or any of OpenCode's models in the model menu below."
+                }
             },
             cx,
         ))

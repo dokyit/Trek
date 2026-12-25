@@ -1390,7 +1390,14 @@ impl Workspace {
                 let _ = reply.send(Ok(()));
             }
             tr::HostRequest::SetPrefs { req, reply } => {
-                let _ = reply.send(self.remote_set_prefs(req, cx));
+                let named = self.phone_named(&req);
+                let done = self.remote_set_prefs(req, cx);
+                if done.is_ok()
+                    && let Some((agent, model)) = named
+                {
+                    self.chose_model(&agent, &model, cx);
+                }
+                let _ = reply.send(done);
             }
             tr::HostRequest::ThreadAction {
                 req:
@@ -1455,7 +1462,17 @@ impl Workspace {
                 let _ = reply.send(Ok(self.remote_settings()));
             }
             tr::HostRequest::SetSettings { change, reply } => {
-                let _ = reply.send(self.remote_set_settings(change, cx));
+                let model = change.default_model.clone().filter(|m| !m.is_empty());
+                let done = self.remote_set_settings(change, cx);
+                // The user's choice for OpenCode, as in Settings here: kept for when another agent
+                // is the default.
+                if done.is_ok()
+                    && let Some(model) = model
+                {
+                    let agent = AgentId::from_key(&self.settings.general.default_agent);
+                    self.chose_model(&agent, &model, cx);
+                }
+                let _ = reply.send(done);
             }
             // Parity with the Mac (`tr::feature`).
             tr::HostRequest::UseReset { credit_id, reply } => {
@@ -1654,8 +1671,26 @@ impl Workspace {
         Ok(None)
     }
 
+    /// The model of OpenCode's a phone's user picks for a thread with `req`, for `chose_model`.
+    fn phone_named(&self, req: &tr::PrefsRequest) -> Option<(AgentId, String)> {
+        let on = || self.thread(&req.thread_id).map(|t| t.agent.clone());
+        let agent = req.agent.as_deref().map(AgentId::from_key).or_else(on)?;
+        self.phone_picked(&agent, req.model.as_deref())
+    }
+
+    /// `model`, when it's the user's pick for `agent` rather than what the phone fills in: it sends
+    /// the default as a pick too, and an older one the first listed when there's no default.
+    fn phone_picked(&self, agent: &AgentId, model: Option<&str>) -> Option<(AgentId, String)> {
+        let model = model.filter(|_| *agent == AgentId::OpenCode)?;
+        let filled_in = match self.default_model_for(agent) {
+            Some(m) => m.id == model,
+            None => (self.models_for(agent).first()).is_none_or(|m| m.id == model),
+        };
+        (!filled_in).then(|| (agent.clone(), model.to_string()))
+    }
+
     /// A thread's agent, model, effort, access or plan mode, changed as its composer would.
-    fn remote_set_prefs(
+    pub(crate) fn remote_set_prefs(
         &mut self,
         req: tr::PrefsRequest,
         cx: &mut Context<Self>,
@@ -1676,8 +1711,9 @@ impl Workspace {
             }
             if agent != prefs.agent {
                 // Another agent starts on its default model, as its model menu shows first.
-                prefs.model =
-                    crate::composer::default_model(&self.models_for(&agent)).map(|m| m.id.clone());
+                // OpenCode may have none it's safe to start on: the user picks one then, and a
+                // message sent before that isn't answered on another.
+                prefs.model = self.default_model_for(&agent).map(|m| m.id);
                 prefs.agent = agent;
             }
         }
@@ -1809,6 +1845,7 @@ impl Workspace {
             self.draft_became.clone(),
             self.split.clone(),
         );
+        let picked = self.phone_picked(&agent, req.model.as_deref());
         self.route = Route::Draft { project };
         self.draft_prefs.agent = agent;
         // On the agent's normal login: the phone picks no account, and the Mac's draft may be on
@@ -1837,6 +1874,11 @@ impl Workspace {
         if split.is_some() {
             self.split = split;
             self.save_split(cx);
+        }
+        if started.is_some()
+            && let Some((agent, model)) = picked
+        {
+            self.chose_model(&agent, &model, cx);
         }
         cx.notify();
         started.ok_or_else(|| tr::HostError::other("The thread didn't start"))
@@ -2713,8 +2755,8 @@ impl Workspace {
             .into_iter()
             .map(|agent| {
                 let infos = self.models_for(&agent);
-                // The one the model menu starts on (the newest Opus for Claude Code, else the first).
-                let default_model = crate::composer::default_model(&infos).map(|m| m.id.clone());
+                // The one the model menu starts on (the newest Opus for Claude Code, say).
+                let default_model = self.default_model_for(&agent).map(|m| m.id);
                 let models = infos
                     .into_iter()
                     .map(|m| tr::ModelOption {

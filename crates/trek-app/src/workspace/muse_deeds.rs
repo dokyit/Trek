@@ -825,7 +825,8 @@ impl Workspace {
                 "Nothing was started: {at_work} threads from Muse are still working or waiting for an answer, the most Trek allows at once."
             ));
         }
-        let mut prefs = self.muse_prefs(&path, asked)?;
+        // With the model it'll start on, so the card says it.
+        let mut prefs = self.with_opencode_model(self.muse_prefs(&path, asked)?);
         let on: RunsOn = (prefs.agent.clone(), prefs.hand_holding);
         let project_id = (self.workspace_projects().into_iter())
             .find(|p| p.path == path)

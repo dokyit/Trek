@@ -401,9 +401,7 @@ impl Workspace {
     ) -> Option<(AgentId, UsageLimit)> {
         let rows = self.usage_rows();
         let model = model
-            .or_else(|| {
-                crate::composer::default_model(&self.models_for(&agent)).map(|m| m.id.clone())
-            })
+            .or_else(|| self.default_model_for(&agent).map(|m| m.id))
             .unwrap_or_default()
             .to_lowercase();
         let applies = |l: &UsageLimit| match l.label.split_once(" · ") {

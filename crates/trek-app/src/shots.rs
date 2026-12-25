@@ -5951,7 +5951,14 @@ fn run(ws: &Entity<Workspace>, verb: &str, arg: &str, cx: &mut App) -> anyhow::R
             // because its login is gone, as the agent says it: its Sign in button. Nothing runs.
             // A thread whose turn failed on one of OpenCode's free models: another one to retry on,
             // and the other ways to start. The model is gone, or (`limit`) the free limit is reached.
-            ("free-model-demo", mode) => ws.free_model_demo(mode == "limit", cx)?,
+            ("free-model-demo", mode) => {
+                let why = match mode {
+                    "limit" => crate::setup::FreeHelp::Limited,
+                    "none" => crate::setup::FreeHelp::NoModel,
+                    _ => crate::setup::FreeHelp::Stopped,
+                };
+                ws.free_model_demo(why, cx)?
+            }
             ("sign-in-demo", key) => ws.sign_in_demo(&trek_core::AgentId::from_key(key), cx)?,
             // A feature's permissions asked for in context, as its first use asks
             // (`ask computer-use|dictation|banners|protected-folder`; `ask off` puts it away).

@@ -349,17 +349,19 @@ fn project_sources(cwd: &Path) -> Vec<PathBuf> {
 }
 
 /// The folder an administrator's config goes in: `%ProgramData%\opencode` on Windows,
-/// `/Library/Application Support/opencode` on macOS. The global config and the data folder are
-/// `~/.config/opencode` and `~/.local/share/opencode` on Windows too: OpenCode finds them from the
-/// home folder, not from `%APPDATA%`.
+/// `/Library/Application Support/opencode` on macOS, `/etc/opencode` on Linux. The global config
+/// and the data folder are `~/.config/opencode` and `~/.local/share/opencode` on Windows too:
+/// OpenCode finds them from the home folder, not from `%APPDATA%`.
 fn managed_dir(env: &dyn Fn(&str) -> Option<String>) -> PathBuf {
     if cfg!(windows) {
         env("ProgramData")
             .filter(|p| !p.is_empty())
             .map_or_else(|| PathBuf::from(r"C:\ProgramData"), PathBuf::from)
             .join("opencode")
-    } else {
+    } else if cfg!(target_os = "macos") {
         PathBuf::from("/Library/Application Support/opencode")
+    } else {
+        PathBuf::from("/etc/opencode")
     }
 }
 
@@ -415,6 +417,52 @@ fn user_rules(cwd: &Path, env: &dyn Fn(&str) -> Option<String>) -> UserRules {
         rules.add_config_text(&text);
     }
     rules
+}
+
+/// The model the user's own OpenCode config starts on (its `model`), from the places OpenCode reads
+/// it for any folder. A project's config came with the code: it's no choice of the user's, so what
+/// it names doesn't count here.
+pub fn own_model() -> Option<String> {
+    own_model_from(&|k: &str| std::env::var(k).ok().filter(|v| !v.is_empty()))
+}
+
+fn own_model_from(env: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    let no_project = |k: &str| match k {
+        "OPENCODE_DISABLE_PROJECT_CONFIG" => Some("1".to_string()),
+        _ => env(k),
+    };
+    let (files, _) = config_sources(&trek_core::paths::home(), &no_project);
+    let managed = managed_dir(env);
+    let (managed, files): (Vec<_>, Vec<_>) =
+        files.into_iter().partition(|f| f.starts_with(&managed));
+    // The last that names one counts: an administrator's over inline config, over the files.
+    let inline = || env("OPENCODE_CONFIG_CONTENT").and_then(|text| model_in(&text));
+    let last = |files: &[PathBuf]| files.iter().rev().find_map(|f| model_of_file(f));
+    last(&managed).or_else(inline).or_else(|| last(&files))
+}
+
+/// The `model` a config names. One it takes from elsewhere (`{env:…}`, `{file:…}`) isn't known here.
+fn model_in(text: &str) -> Option<String> {
+    let model = parse_jsonc(text)?["model"].as_str()?.trim().to_string();
+    (!model.is_empty() && !model.contains('{')).then_some(model)
+}
+
+/// `model_in` for the file at `path`, read again only when it changed: the composer asks as it draws.
+fn model_of_file(path: &Path) -> Option<String> {
+    type Read = (Option<std::time::SystemTime>, u64, Option<String>);
+    static READ: std::sync::Mutex<BTreeMap<PathBuf, Read>> = std::sync::Mutex::new(BTreeMap::new());
+    let meta = std::fs::metadata(path).ok()?;
+    let (changed, len) = (meta.modified().ok(), meta.len());
+    let mut read = READ.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((at, size, model)) = read.get(path)
+        && (*at, *size) == (changed, len)
+    {
+        return model.clone();
+    }
+    // One that can't be read now may be later, with nothing about it changed: not kept.
+    let model = model_in(&std::fs::read_to_string(path).ok()?);
+    read.insert(path.to_path_buf(), (changed, len, model.clone()));
+    model
 }
 
 /// Environment for `opencode acp` in `cwd`: Trek's ask rules as inline config. Inline config the
@@ -920,6 +968,63 @@ mod tests {
         assert_eq!(exit_reason(&["Error: something else".to_string()]), None);
     }
 
+    #[test]
+    fn the_users_own_config_names_the_model_and_a_projects_doesnt() {
+        let dir = std::env::temp_dir().join(format!("trek-own-model-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (config, more) = (dir.join("config/opencode"), dir.join("more"));
+        std::fs::create_dir_all(&config).unwrap();
+        std::fs::create_dir_all(&more).unwrap();
+        let (xdg, more_dir) = (dir.join("config"), more.clone());
+        let inline = std::cell::RefCell::new(None::<String>);
+        let env = |k: &str| match k {
+            "XDG_CONFIG_HOME" => Some(xdg.to_string_lossy().into_owned()),
+            "OPENCODE_CONFIG_DIR" => Some(more_dir.to_string_lossy().into_owned()),
+            "OPENCODE_CONFIG_CONTENT" => inline.borrow().clone(),
+            _ => None,
+        };
+        // Nothing, or a config that names none. (`~/.opencode` and an administrator's are this
+        // computer's own, and read as they are.)
+        if own_model_from(&env).is_some() {
+            return eprintln!("skipped: this computer's OpenCode config names a model");
+        }
+        let file = config.join("opencode.json");
+        std::fs::write(
+            &file,
+            r#"{ "theme": "x", "agent": { "build": { "model": "a/b" } } }"#,
+        )
+        .unwrap();
+        assert_eq!(own_model_from(&env), None);
+        // With comments and a trailing comma, as OpenCode takes it; read again once it changes.
+        std::fs::write(
+            &file,
+            "{ // mine\n \"model\": \"anthropic/claude-opus-5-6\", }",
+        )
+        .unwrap();
+        let own = own_model_from(&env);
+        assert_eq!(own.as_deref(), Some("anthropic/claude-opus-5-6"));
+        // One it takes from elsewhere isn't known; a later file's counts over an earlier one's.
+        std::fs::write(more.join("opencode.json"), r#"{ "model": "{env:MODEL}" }"#).unwrap();
+        assert_eq!(own_model_from(&env), own);
+        std::fs::write(
+            more.join("opencode.jsonc"),
+            r#"{ "model": "openai/gpt-6-astra" }"#,
+        )
+        .unwrap();
+        assert_eq!(own_model_from(&env).as_deref(), Some("openai/gpt-6-astra"));
+        *inline.borrow_mut() = Some(r#"{ "model": "x/inline" }"#.into());
+        assert_eq!(own_model_from(&env).as_deref(), Some("x/inline"));
+        // A project's config is never among the files read.
+        let no_project = |k: &str| match k {
+            "OPENCODE_DISABLE_PROJECT_CONFIG" => Some("1".into()),
+            _ => env(k),
+        };
+        let repo = dir.join("repo");
+        let (files, _) = config_sources(&repo, &no_project);
+        assert!(!files.iter().any(|f| f.starts_with(&repo)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// Sorted: key order depends on serde_json's `preserve_order`, which other crates may turn on.
     fn agent_names(rules: &Value) -> Vec<String> {
         let mut names: Vec<String> = rules["agent"]
@@ -1143,11 +1248,13 @@ mod tests {
                 managed_dir(&blank),
                 PathBuf::from(r"C:\ProgramData\opencode")
             );
-        } else {
+        } else if cfg!(target_os = "macos") {
             assert_eq!(
                 managed_dir(&set),
                 PathBuf::from("/Library/Application Support/opencode")
             );
+        } else {
+            assert_eq!(managed_dir(&set), PathBuf::from("/etc/opencode"));
         }
         let (files, _) = config_sources(Path::new("/Users/me/app"), &unset);
         assert!(files.contains(&managed_dir(&unset).join("opencode.json")));

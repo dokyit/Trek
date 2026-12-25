@@ -86,6 +86,13 @@ pub(crate) fn on_free_model(thread: &trek_core::store::Thread) -> bool {
         && (thread.model.as_deref()).is_some_and(opencode_free::picked_free)
 }
 
+/// `thread` runs on OpenCode, on this computer, and nobody has named its model.
+pub(crate) fn on_no_model(thread: &trek_core::store::Thread) -> bool {
+    thread.agent == crate::setup::free_agent()
+        && !crate::machines::is_remote(&thread.id)
+        && thread.model.is_none()
+}
+
 impl Workspace {
     /// Ask for `feature`'s permissions on the card over the composer, if any isn't granted.
     /// `on_its_own`: the feature was just used (not a button for it): each asks that way once.
@@ -594,7 +601,10 @@ impl Workspace {
     /// A turn on one of OpenCode's free models failed: read again what's free now, for the models
     /// offered in its place (`free_help`).
     pub(super) fn look_for_free_models(&mut self, thread: &str, cx: &mut Context<Self>) {
-        if self.thread(thread).is_some_and(on_free_model) {
+        if self
+            .thread(thread)
+            .is_some_and(|t| on_free_model(t) || on_no_model(t))
+        {
             self.list_free_models(cx);
         }
     }
@@ -654,6 +664,7 @@ impl Workspace {
             Some(Stage::Choose(free)) if free.iter().any(|m| m.id == model)
         );
         if offered {
+            self.chose_model(&crate::setup::free_agent(), model, cx);
             self.started_free(crate::setup::free_agent(), model.to_string(), cx);
         }
     }

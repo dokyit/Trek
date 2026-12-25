@@ -93,6 +93,16 @@ fn isolate_process() {
     let _ = std::fs::create_dir_all(&home);
     // SAFETY: before `main`, so before any other thread could be reading the environment.
     unsafe { std::env::set_var("HOME", &home) };
+    // These name OpenCode's config wherever it is, home or not (Linux runners set the first).
+    for var in [
+        "XDG_CONFIG_HOME",
+        "OPENCODE_CONFIG",
+        "OPENCODE_CONFIG_DIR",
+        "OPENCODE_CONFIG_CONTENT",
+    ] {
+        // SAFETY: as above.
+        unsafe { std::env::remove_var(var) };
+    }
     // On Windows the user's folders come from these, not HOME: an agent CLI, a git subprocess or a
     // shell would otherwise find the real `.claude`, `.codex`, `AppData\Roaming` and the rest.
     #[cfg(windows)]

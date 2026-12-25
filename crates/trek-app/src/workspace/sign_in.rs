@@ -399,14 +399,16 @@ impl Workspace {
     }
 
     /// A turn on one of OpenCode's free models that OpenCode doesn't offer any more
-    /// (`free-model-demo`), or whose limit is reached (`limited`), with what's free instead.
+    /// (`free-model-demo`), whose limit is reached (`limit`), or that has no model to start on
+    /// (`none`), with what's free instead.
     /// Nothing is sent to an agent.
     #[cfg(feature = "shots")]
     pub fn free_model_demo(
         &mut self,
-        limited: bool,
+        why: crate::setup::FreeHelp,
         cx: &mut gpui_kit::Context<Self>,
     ) -> anyhow::Result<()> {
+        use crate::setup::FreeHelp;
         use trek_core::store::Item;
         let gone = "opencode/deepseek-v4.1-flash-free";
         let free = [
@@ -417,18 +419,22 @@ impl Workspace {
         ];
         let free = free.map(trek_agents::opencode_free::FreeModel::of);
         self.free_models = super::FreeList::Listed(free.to_vec());
-        let ended = match limited {
+        let ended = match why {
             // A limit pauses the turn: its row says so, not an error.
-            true => Item::Limit {
+            FreeHelp::Limited => Item::Limit {
                 text: said!("error-free-limit-wait", minutes = 70).to_string(),
                 resets_at: Some(self.now() + 70 * 60_000),
                 scope: trek_core::limit::LimitScope::Other,
             },
-            false => Item::Error {
+            FreeHelp::Stopped => Item::Error {
                 text: said!("error-free-model-gone", model = gone),
             },
+            FreeHelp::NoModel => Item::Error {
+                text: said!("error-no-model-to-start-on"),
+            },
         };
-        self.failed_turn_demo(&AgentId::OpenCode, Some(gone.into()), ended, cx)
+        let model = (why != FreeHelp::NoModel).then(|| gone.to_string());
+        self.failed_turn_demo(&AgentId::OpenCode, model, ended, cx)
     }
 
     /// A thread on `agent` whose first turn stopped with the row `ended`, opened.

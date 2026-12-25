@@ -4,7 +4,7 @@
 //! a `Pickers` and implements `PickerHost`; the functions here draw and drive them for it.
 
 use super::model_names;
-use super::{default_model, fast_tier, hand_icon, look, model_name, same_model};
+use super::{fast_tier, hand_icon, look, model_name, same_model};
 use crate::fluent;
 use crate::mentions::{self, PickIcon, PickItem, PickKind, Trigger};
 use crate::palette;
@@ -311,7 +311,10 @@ pub fn model_pill<H: PickerHost>(
         .model
         .as_deref()
         .map(|m| model_name(&models, m))
-        .or_else(|| default_model(&models).map(|m| m.name.clone()))
+        .or_else(|| {
+            ws.default_model_in(host.scope(), &prefs.agent)
+                .map(|m| m.name)
+        })
         // As the model list has it: "Gemini 3.1 Pro", not "Google/Gemini 3.1 Pro".
         .map(|n| model_names::row_name(&n).to_string())
         .unwrap_or_else(|| prefs.agent.display_name());
@@ -320,9 +323,9 @@ pub fn model_pill<H: PickerHost>(
         let shown = prefs
             .model
             .as_deref()
-            .and_then(|m| models.iter().find(|i| same_model(m, &i.id)))
-            .or_else(|| default_model(&models));
-        trek_core::catalog::takes_effort(&prefs.agent, shown)
+            .and_then(|m| models.iter().find(|i| same_model(m, &i.id)).cloned())
+            .or_else(|| ws.default_model_in(host.scope(), &prefs.agent));
+        trek_core::catalog::takes_effort(&prefs.agent, shown.as_ref())
     };
     let fast = prefs.fast && fast_tier(&models, prefs.model.as_deref()).is_some();
     // Which account it runs on, once the agent has more than one and there's room for it beside
@@ -470,10 +473,10 @@ fn model_menu<H: PickerHost>(host: &mut H, fit: MenuFit, cx: &mut Context<H>) ->
     let prefs = shown_prefs(host, cx);
     let ws = host.workspace().read(cx);
     let models = ws.models_for_in(host.scope(), &prefs.agent);
-    let current = prefs
-        .model
-        .clone()
-        .or_else(|| default_model(&models).map(|m| m.id.clone()));
+    let current = prefs.model.clone().or_else(|| {
+        ws.default_model_in(host.scope(), &prefs.agent)
+            .map(|m| m.id)
+    });
     let current_info = current
         .as_ref()
         .and_then(|c| models.iter().find(|m| same_model(c, &m.id)))
@@ -808,6 +811,13 @@ fn show_model_panel<H: PickerHost>(host: &mut H, window: &mut Window, cx: &mut C
 
 /// Choose `agent`'s `model` and close the menu.
 fn pick_model<H: PickerHost>(host: &mut H, agent: AgentId, model: String, cx: &mut Context<H>) {
+    let here = host.scope().clone();
+    host.workspace().update(cx, |ws, cx| {
+        // Another machine's models are its own user's choice.
+        if ws.machine_in(&here).is_none() {
+            ws.chose_model(&agent, &model, cx);
+        }
+    });
     update_prefs(host, cx, |p| {
         p.agent = agent;
         p.model = Some(model);

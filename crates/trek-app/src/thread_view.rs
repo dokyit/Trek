@@ -6,6 +6,7 @@ use crate::activity::{Place, ToolKind, kind_icon, placement, summarize, tool_kin
 use crate::fluent;
 use crate::palette;
 use crate::scale::{radius, text, to_rems};
+use crate::setup::FreeHelp;
 use crate::ui::Tip as _;
 use crate::workspace::{ForkAt, ItemRef, Scope, Workspace, WorkspaceEvent};
 use crate::workspace::{LineageRow, TaskState, ThreadState};
@@ -2465,12 +2466,14 @@ impl ThreadView {
         };
         // A free model that didn't answer, on the thread's last row: another one, or another way to
         // start.
-        let free_help = |ix: usize, turn: bool, limited: bool| -> Option<AnyElement> {
+        let free_help = |ix: usize, turn: bool, why: FreeHelp| -> Option<AnyElement> {
             if !turn || at.busy || !live.is_some_and(|l| l.items.len() == ix + 1) {
                 return None;
             }
-            (at.workspace.read(cx).thread(&at.thread))
-                .filter(|t| crate::workspace::on_free_model(t))?;
+            (at.workspace.read(cx).thread(&at.thread)).filter(|t| match why {
+                FreeHelp::NoModel => crate::workspace::on_no_model(t),
+                _ => crate::workspace::on_free_model(t),
+            })?;
             let end = live?.items.id_at(ix)?.to_string();
             let view = view.clone();
             let retry = move |model: String, cx: &mut App| {
@@ -2484,7 +2487,7 @@ impl ThreadView {
                 &at.workspace,
                 ix,
                 current,
-                limited,
+                why,
                 retry,
                 cx,
             ))
@@ -2579,9 +2582,9 @@ impl ThreadView {
                             .label("Retry with");
                         let models = ws.read(cx).models_for(&agent);
                         // The model it ran with: the thread's, else the agent's default (as the composer shows it).
-                        let current = current.clone().or_else(|| {
-                            crate::composer::default_model(&models).map(|m| m.id.clone())
-                        });
+                        let current = current
+                            .clone()
+                            .or_else(|| ws.read(cx).default_model_for(&agent).map(|m| m.id));
                         for m in models
                             .iter()
                             .filter(|m| {
@@ -4018,7 +4021,13 @@ impl ThreadView {
                 let turn =
                     live.is_some_and(|l| trek_core::rewind::turn_start(&l.items, ix).is_some());
                 let copy_text = text.shown().into_owned();
-                let limited = trek_agents::opencode_free::limit_reached(&text);
+                let why = match () {
+                    _ if trek_agents::opencode_free::limit_reached(&text) => FreeHelp::Limited,
+                    _ if trek_agents::opencode_free::nothing_to_start_on(&text) => {
+                        FreeHelp::NoModel
+                    }
+                    _ => FreeHelp::Stopped,
+                };
                 // The agent's login is gone: the thread's last word offers its sign-in, in place
                 // of the line that sends the user to Settings for it. Not once it's signed in
                 // again (from Settings, say), nor on an account added beside the normal login,
@@ -4033,7 +4042,7 @@ impl ThreadView {
                     Some(agent) => crate::workspace::without_hint(&text, &agent.display_name()),
                     None => text.shown().into_owned(),
                 };
-                let free_help = free_help(ix, turn, limited);
+                let free_help = free_help(ix, turn, why);
                 let sign_in = sign_in.map(|agent| {
                     let ws = at.workspace.clone();
                     Button::new(("error-sign-in", ix))
@@ -4137,7 +4146,7 @@ impl ThreadView {
                                 )
                                 .child(div().min_w_0().truncate().text_color(muted).child(when)),
                         )
-                        .children(free_help(ix, turn, true))
+                        .children(free_help(ix, turn, FreeHelp::Limited))
                         .when(turn, |el| el.child(turn_actions(ix))),
                 )
                 .into_any_element()
@@ -4162,9 +4171,7 @@ impl ThreadView {
                         let model = model
                             .as_deref()
                             .map(|m| crate::composer::model_name(&models, m))
-                            .or_else(|| {
-                                crate::composer::default_model(&models).map(|m| m.name.clone())
-                            });
+                            .or_else(|| ws.default_model_for(&agent).map(|m| m.name));
                         handoff_name(&agent, model.as_deref())
                     });
                     h_flex()

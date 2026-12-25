@@ -271,10 +271,10 @@ impl Workspace {
         let window = model
             .and_then(|m| {
                 models
-                    .iter()
+                    .into_iter()
                     .find(|i| crate::composer::same_model(m, &i.id))
             })
-            .or_else(|| crate::composer::default_model(&models))
+            .or_else(|| self.default_model_for(to))
             .and_then(|m| m.context);
         Some(handover::build(
             &live.items,
@@ -331,7 +331,7 @@ impl Workspace {
     /// How the transcript's handoff row would name `agent` on `model`.
     fn switch_name(&self, agent: &AgentId, model: Option<String>) -> String {
         let models = self.models_for(agent);
-        let model = model.or_else(|| crate::composer::default_model(&models).map(|m| m.id.clone()));
+        let model = model.or_else(|| self.default_model_for(agent).map(|m| m.id));
         crate::thread_view::handoff_name(
             agent,
             model

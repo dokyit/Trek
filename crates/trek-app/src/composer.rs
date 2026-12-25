@@ -331,7 +331,7 @@ pub fn arena_options(ws: &crate::workspace::Workspace) -> Vec<(AgentId, ModelInf
     let (mut defaults, mut others) = (vec![], vec![]);
     for agent in consult_agents(ws) {
         let mut models = ws.models_for(&agent);
-        let default = default_model(&models).map(|m| m.id.clone());
+        let default = ws.default_model_for(&agent).map(|m| m.id);
         models.sort_by_key(|m| std::cmp::Reverse(m.tier));
         for m in models {
             if Some(&m.id) == default.as_ref() {
@@ -343,6 +343,23 @@ pub fn arena_options(ws: &crate::workspace::Workspace) -> Vec<(AgentId, ModelInf
     }
     defaults.append(&mut others);
     defaults
+}
+
+/// The models Trek may put in an arena by itself: `arena_options`, but of OpenCode's only the one
+/// it runs on when none is named, and those the user `picked` for this arena. Its others may cost
+/// money or keep what's sent: the user picks those.
+pub fn arena_own_picks(
+    ws: &crate::workspace::Workspace,
+    picked: &[Consultant],
+) -> Vec<(AgentId, ModelInfo)> {
+    let opencode = ws.default_model_for(&AgentId::OpenCode).map(|m| m.id);
+    let mut options = arena_options(ws);
+    options.retain(|(a, m)| {
+        *a != AgentId::OpenCode
+            || opencode.as_ref() == Some(&m.id)
+            || picked.iter().any(|c| c.agent == *a && c.model == m.id)
+    });
+    options
 }
 
 pub fn hand_icon(level: HandHolding) -> Icon {
@@ -4016,7 +4033,7 @@ impl Composer {
         let model = prefs
             .model
             .clone()
-            .or_else(|| default_model(&models).map(|m| m.id.clone()))
+            .or_else(|| ws.default_model_for(&prefs.agent).map(|m| m.id))
             .unwrap_or_default();
         // As the model list names it, so it's told apart from the others there.
         let model = models
@@ -4029,7 +4046,7 @@ impl Composer {
 
     /// An arena's candidates when none are picked: one per model family.
     fn arena_defaults(&self, cx: &App) -> Vec<Consultant> {
-        trek_core::orchestrate::arena_defaults(&self.arena_options(cx))
+        trek_core::orchestrate::arena_defaults(&arena_own_picks(self.workspace.read(cx), &[]))
     }
 
     /// Who judges the arena: the one picked, else a model of another family than the thread's.
@@ -4039,7 +4056,7 @@ impl Composer {
             trek_core::orchestrate::pick_judge(
                 (&agent, &model),
                 &self.consult.consultants,
-                &self.arena_options(cx),
+                &arena_own_picks(self.workspace.read(cx), &self.consult.consultants),
             )
         })
     }

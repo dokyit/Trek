@@ -90,7 +90,7 @@ pub use media_setup::MediaSetup;
 pub use node_setup::NodeSetup;
 pub use orchestrate::{TaskState, waiting_label};
 pub use setup::FreeList;
-pub(crate) use setup::on_free_model;
+pub(crate) use setup::{on_free_model, on_no_model};
 pub use sign_in::{SignedIn, offers_sign_in, signed_out, without_hint};
 pub use turn_changes::{TurnRange, TurnSpans};
 pub use verification::ago;
@@ -5455,6 +5455,12 @@ impl Workspace {
         {
             return self.machine_set_prefs(&id, prefs, cx);
         }
+        // Back on its agent's default (a bot's, say): for OpenCode that's a model to name. Not for a
+        // draft: it may start on another machine, where this one's default would pass for a pick.
+        let prefs = match self.thread_id_in(scope) {
+            Some(_) => self.with_opencode_model(prefs),
+            None => prefs,
+        };
         match self.thread_id_in(scope).map(str::to_string) {
             Some(id) => {
                 let before = self.thread(&id).cloned();
@@ -5530,8 +5536,14 @@ impl Workspace {
                     // resume), and running ones once their turn is over. One with work running in
                     // the background can't restart (it would end that work, and its sub-agents
                     // would never report): it's told the new settings as it runs.
+                    // OpenCode with no model to go to can't stay on the one it had: a new session
+                    // of its own asks the user for one.
+                    let unnamed = prefs.agent == AgentId::OpenCode
+                        && prefs.model.is_none()
+                        && before.model.is_some();
                     let at_launch = fast_changed
                         || plan_changed
+                        || unnamed
                         || (prefs.agent == AgentId::ClaudeCode && before.effort != prefs.effort);
                     let relaunch = at_launch && live.free_to_relaunch();
                     let in_place = at_launch && !relaunch && live.turn_started.is_none();
@@ -5758,6 +5770,61 @@ impl Workspace {
             }
         }
         catalog::default_models(agent)
+    }
+
+    /// The model a thread of `agent` runs on when nobody names one: the agent's default
+    /// (`composer::default_model`). OpenCode has none that's safe to assume, as the first it lists
+    /// may be a paid one: it's the user's choice in Trek (the default for new threads, else the
+    /// last they picked), then the one in their own OpenCode config, then a free one whose terms
+    /// were read (`opencode_free::start_on`). `None`: the user chooses.
+    pub fn default_model_for(&self, agent: &AgentId) -> Option<ModelInfo> {
+        let models = self.models_for(agent);
+        if *agent != AgentId::OpenCode {
+            return crate::composer::default_model(&models).cloned();
+        }
+        let general = &self.settings.general;
+        let default = (general.default_agent == agent.key())
+            .then_some(general.default_model.as_deref())
+            .flatten();
+        let own = trek_agents::opencode_free::own_model();
+        let chosen = [default, general.opencode_model.as_deref(), own.as_deref()];
+        let id = trek_agents::opencode_free::start_on(&chosen, &models)?;
+        let listed = models.into_iter().find(|m| m.id == id);
+        Some(listed.unwrap_or_else(|| ModelInfo::new(&id, &id, 0, &[])))
+    }
+
+    /// `default_model_for`, where a message from `scope` runs: another machine says its own.
+    pub fn default_model_in(&self, scope: &Scope, agent: &AgentId) -> Option<ModelInfo> {
+        let Some(machine) = self.machine_in(scope) else {
+            return self.default_model_for(agent);
+        };
+        let models = machine.models_for(agent).unwrap_or_default();
+        if *agent != AgentId::OpenCode {
+            return crate::composer::default_model(&models).cloned();
+        }
+        let there = machine.agents.iter().find(|a| a.key == agent.key())?;
+        let id = there.default_model.as_deref()?;
+        if models.is_empty() {
+            return Some(ModelInfo::new(id, id, 0, &[]));
+        }
+        models.into_iter().find(|m| m.id == id)
+    }
+
+    /// The user picked `model` for `agent` by hand: what OpenCode runs on where none is named.
+    pub fn chose_model(&mut self, agent: &AgentId, model: &str, cx: &mut Context<Self>) {
+        let kept = &mut self.settings.general.opencode_model;
+        if *agent == AgentId::OpenCode && kept.as_deref() != Some(model) {
+            *kept = Some(model.to_string());
+            self.save_settings(cx);
+        }
+    }
+
+    /// `prefs` with OpenCode's model named when nobody did, so the thread says what it runs on.
+    pub(crate) fn with_opencode_model(&self, mut prefs: Prefs) -> Prefs {
+        if prefs.agent == AgentId::OpenCode && prefs.model.is_none() {
+            prefs.model = self.default_model_for(&prefs.agent).map(|m| m.id);
+        }
+        prefs
     }
 
     /// The art behind the window's chrome, when it goes there ("Sidebar" in Settings, and
@@ -6551,7 +6618,7 @@ impl Workspace {
             None => trek_core::paths::new_chat_dir()
                 .map_err(|e| MakeThreadError::Folder(e.to_string()))?,
         };
-        let p = prefs;
+        let p = self.with_opencode_model(prefs);
         // A worktree of its own: its branch and folder are picked now, and it's made in
         // the background while the message waits. Other threads' worktrees are taken,
         // made yet or not.
@@ -7203,7 +7270,7 @@ impl Workspace {
         if crate::machines::is_remote(id) {
             return;
         }
-        let Some(thread) = self.thread(id).cloned() else {
+        let Some(mut thread) = self.thread(id).cloned() else {
             return;
         };
         if self
@@ -7265,6 +7332,15 @@ impl Workspace {
             }
             None => (thread.native_id.clone(), None, false, None),
         };
+        // A session of OpenCode's nobody named a model for: one moved to it, say, or one Trek left
+        // to OpenCode's own pick before it had this rule (an imported one names the one it was on).
+        if thread.model.is_none()
+            && thread.agent == AgentId::OpenCode
+            && let Some(m) = self.default_model_for(&thread.agent)
+        {
+            thread.model = Some(m.id.clone());
+            self.mutate_thread(id, cx, |t| t.model = Some(m.id));
+        }
         // A bot's thread runs with the bot's own access (`bot_access`): its level, its servers
         // and its rules, whatever the composer or the thread say. Bots are read first, so a
         // bot's thread opened before the Bots page never runs as an ordinary one.
@@ -7457,6 +7533,8 @@ impl Workspace {
     /// `warm_up` for a new thread in `cwd` with `p` (the harness's draft, or the AI side bar's
     /// new chat: one session is kept warm at a time, for whichever was typed in last).
     fn warm_draft(&mut self, cwd: PathBuf, p: Prefs, cx: &mut Context<Self>) {
+        // As `make_thread` names it, so the session warmed up is the one the thread wants.
+        let p = self.with_opencode_model(p);
         // A thread in a worktree starts its agent there, once the worktree is made.
         if matches!(p.agent, AgentId::Direct(_))
             || p.worktree
@@ -7684,6 +7762,8 @@ impl Workspace {
         let mut started = false;
         // It's another session than the thread's: its points so far are unknown.
         let mut new_session = false;
+        // The model a session that started is on.
+        let mut started_on = None;
         let current_native = self.thread(id).and_then(|t| t.native_id.clone());
         // `gh`/`git` command calls may move a PR/release card (`pr_card`); its side-effects
         // (watchers, remeasures) are collected and applied once `live` is free.
@@ -8068,6 +8148,7 @@ impl Workspace {
                     }
                     AgentEvent::Started { native_id, model } => {
                         started = true;
+                        started_on = model.clone();
                         live.session_model = model.or(live.session_model.take());
                         if !native_id.is_empty() {
                             if current_native.as_ref() != Some(&native_id) {
@@ -8661,6 +8742,14 @@ impl Workspace {
                         .is_some_and(|n| t.native_id.as_ref() != Some(n))
                     || run_state.is_some_and(|s| t.run_state != s)
             });
+        // OpenCode's list wasn't known when it was sent, so the session found its model.
+        if let Some(on) = started_on
+            && self
+                .thread(id)
+                .is_some_and(|t| t.agent == AgentId::OpenCode && t.model.is_none())
+        {
+            self.mutate_thread(id, cx, |t| t.model = Some(on));
+        }
         // The agent moved to another session than the thread's (it couldn't cut its own back, or
         // started over): the one left behind isn't this thread's any more, and mustn't come
         // back as an imported thread of its own.
@@ -10824,6 +10913,9 @@ impl Workspace {
             return;
         };
         if let Some(m) = model {
+            if let Some(agent) = self.thread(id).map(|t| t.agent.clone()) {
+                self.chose_model(&agent, &m, cx);
+            }
             self.mutate_thread(id, cx, |t| t.model = Some(m));
         }
         // Asked for now, by hand: no waiting for a usage limit's reset.

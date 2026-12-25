@@ -11,12 +11,13 @@ enum ModelNaming {
     }
 
     /// The agent's model when the thread hasn't picked one: Opus 5.6 for Claude, or 5.5, else the first.
+    /// OpenCode's is only the one the computer names: the first it lists may cost money.
     static func defaultModel(_ agent: AgentOption?) -> ModelOption? {
         guard let agent else { return nil }
         return agent.models.first { $0.id == "claude-opus-5-6" }
             ?? agent.models.first { $0.id == "claude-opus-5-5" }
             ?? agent.models.first { $0.id == agent.defaultModel }
-            ?? agent.models.first
+            ?? (agent.key == "opencode" ? nil : agent.models.first)
     }
 
     /// The model a thread runs: its own pick, else its agent's default.

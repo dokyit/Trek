@@ -1253,7 +1253,7 @@ impl AiTranscript {
                     let current = model
                         .clone()
                         .flatten()
-                        .or_else(|| crate::composer::default_model(&models).map(|m| m.id.clone()));
+                        .or_else(|| ws.read(cx).default_model_for(&agent).map(|m| m.id));
                     for m in models
                         .iter()
                         .filter(|m| {

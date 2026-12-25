@@ -44,7 +44,7 @@ pub struct ModelCaps {
 }
 
 impl ModelInfo {
-    pub(crate) fn new(id: &str, name: &str, tier: u8, efforts: &[Effort]) -> Self {
+    pub fn new(id: &str, name: &str, tier: u8, efforts: &[Effort]) -> Self {
         Self {
             id: id.into(),
             name: name.into(),
