@@ -100,7 +100,7 @@ impl RenderOnce for MenuItemElement {
             .when_some(self.aria_label, |this, label| this.aria_label(label))
             .aria_selected(self.selected)
             .group(&self.group_name)
-            .gap_x_1()
+            .gap_x_1p5()
             .py_1()
             .px_2()
             .text_base()

@@ -6254,6 +6254,7 @@ impl Render for Composer {
                                 h_flex()
                                     .id("no-agent")
                                     .test_support()
+                                    .pl(px((look::CONTROL - look::ICON) / 2.))
                                     .h(px(look::CONTROL))
                                     .min_w_0()
                                     .gap(px(space::S))

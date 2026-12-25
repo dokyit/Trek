@@ -29,7 +29,7 @@ Windows keeps its own: 4 for controls, 8 for cards (`crates/trek-app/src/fluent.
 | Link | Goes somewhere, inside a sentence | `.link()` |
 
 Two heights: 24 beside other things (a settings row, a card's or a dialog's foot, the title bar),
-28 for the composer's row and for tabs. No gradient, no light edge, no shadow. Only what floats
+28 for the composer's row and for tabs. An icon alone inside a row or a field takes 20. No gradient, no light edge, no shadow. Only what floats
 over the page casts a shadow: a menu, a dialog, the composer.
 
 ## The rest of the family

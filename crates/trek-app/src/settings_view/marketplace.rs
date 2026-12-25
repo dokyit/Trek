@@ -1230,13 +1230,13 @@ impl IntegrationsSheet {
             .children(top)
             .child(
                 div()
-                    .px(px(12.))
+                    .px(px(8.))
                     .pt(px(12.))
                     .pb(px(6.))
                     .text_size(px(text::META))
                     .font_medium()
                     .text_color(theme.muted_foreground)
-                    .child("CATEGORIES"),
+                    .child("Categories"),
             )
             .children(rest)
             .into_any_element()

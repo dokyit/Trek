@@ -673,10 +673,13 @@ impl RenderOnce for Button {
                     // Normal Button
                     match self.size {
                         Size::Size(size) => this.px(size * 0.2),
-                        Size::XSmall => this.h_5().px_1().when(self.compact, |this| this.min_w_5()),
-                        Size::Small => this.h(crate::sizing::SMALL).px_2().when(self.compact, |this| {
-                            this.min_w(crate::sizing::SMALL).px_1p5()
-                        }),
+                        // Trek: words are never on a control lower than the small one.
+                        Size::XSmall | Size::Small => this
+                            .h(crate::sizing::SMALL)
+                            .px_2()
+                            .when(self.compact, |this| {
+                                this.min_w(crate::sizing::SMALL).px_1p5()
+                            }),
                         Size::Medium => this
                             .h_8()
                             .px_2p5()
@@ -778,8 +781,7 @@ impl RenderOnce for Button {
             .justify_center()
             .button_text_size(self.size)
             .map(|this| match self.size {
-                Size::XSmall => this.gap_1(),
-                Size::Small => this.gap_1(),
+                Size::XSmall | Size::Small => this.gap_1p5(),
                 _ => this.gap_2(),
             })
             .refine_style(&self.content_style)
