@@ -205,6 +205,46 @@ pub fn mark(cx: &App) -> Faces {
     }
 }
 
+/// WCAG's contrast between two opaque colours, 1 to 21.
+pub fn contrast(a: Hsla, b: Hsla) -> f32 {
+    let luminance = |c: Hsla| {
+        let c = c.to_rgb();
+        let ch = |v: f32| {
+            if v <= 0.03928 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * ch(c.r) + 0.7152 * ch(c.g) + 0.0722 * ch(c.b)
+    };
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+/// A switch's track off and on, for its `knob` (white, unless a theme says otherwise): off is as
+/// much of `ink` as shows on the `page`, on is the `accent`, and either goes darker until the
+/// knob shows on it. Each is 3:1 or more, whatever the theme's colours.
+pub fn switch_tracks(page: Hsla, ink: Hsla, accent: Hsla, knob: Hsla) -> (Hsla, Hsla) {
+    const SEEN: f32 = 3.05;
+    let page = Hsla { a: 1., ..page };
+    let until = |from: Hsla, to: Hsla, against: Hsla| {
+        (0..=50)
+            .map(|i| mix(from, to, i as f32 / 50.))
+            .find(|c| contrast(*c, against) >= SEEN)
+            .unwrap_or(to)
+    };
+    // Away from the knob: darker under a light one, lighter under a dark one.
+    let away = if contrast(knob, gpui::black()) >= contrast(knob, gpui::white()) {
+        gpui::black()
+    } else {
+        gpui::white()
+    };
+    let off = until(until(page, ink, page), away, knob);
+    let on = until(Hsla { a: 1., ..accent }, away, knob);
+    (off, on)
+}
+
 /// A link's underline for `ink`, `t` of the way to hovered: soft at rest, the ink itself under
 /// the pointer.
 pub fn underline(ink: Hsla, t: f32) -> Hsla {

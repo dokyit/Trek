@@ -170,25 +170,23 @@ impl RenderOnce for Switch {
             .clone();
         let is_focused = focus_handle.is_focused(window);
 
-        // Trek: a switch that's on wears what "chosen" wears (the theme's accent, else its ink).
-        // Both its parts are flat (`crate::face`); under the pointer the track takes a step.
+        // Trek: a white knob on a flat track. On, the track is what "chosen" wears (the theme's
+        // accent, else its ink); both tracks are picked so that the knob shows on them
+        // (`crate::face::switch_tracks`). Under the pointer the track takes a step.
         let (hovered, set_hover) = crate::face::hover(&self.id, window, cx);
         let hover_t = crate::face::eased(&self.id, hovered && !self.disabled, window, cx);
-        let on_fill = self.color.unwrap_or(cx.theme().primary);
-        let dark = cx.theme().is_dark();
         let ink = cx.theme().foreground;
-        let off_fill = ink.opacity(if dark { 0.24 } else { 0.26 });
-        // Off, a thin line round the track shows it 3:1 or more against the page.
-        let off_edge = ink.opacity(if dark { 0.42 } else { 0.5 });
-        let checked_bg: Background =
-            crate::face::mix(on_fill, cx.theme().background, 0.10 * hover_t).into();
-        let unchecked_bg: Background = crate::face::mix(off_fill, ink, 0.12 * hover_t).into();
+        let (off, on) = crate::face::switch_tracks(
+            cx.theme().background,
+            ink,
+            self.color.unwrap_or(cx.theme().primary),
+            cx.theme().switch_thumb,
+        );
+        let checked_bg: Background = crate::face::mix(on, gpui::black(), 0.10 * hover_t).into();
+        let unchecked_bg: Background = crate::face::mix(off, ink, 0.12 * hover_t).into();
         // Off and disabled, the knob steps back with its track.
         let knob_fill = if self.disabled {
             crate::face::mix(cx.theme().switch, cx.theme().switch_thumb, 0.55)
-        } else if checked && self.color.is_none() {
-            // What reads on the main colour: Night's is pale, so its knob is dark.
-            cx.theme().primary_foreground
         } else {
             cx.theme().switch_thumb
         };
@@ -276,11 +274,7 @@ impl RenderOnce for Switch {
                         // lands within a few values of `switch.background`
                         // in both default modes.
                         .border_1()
-                        .border_color(if checked || self.disabled {
-                            gpui::transparent_black()
-                        } else {
-                            off_edge
-                        })
+                        .border_color(gpui::transparent_black())
                         .p(inset - px(1.))
                         .when(!checked, |this| this.bg(unchecked_bg))
                         .styles(|styles| {

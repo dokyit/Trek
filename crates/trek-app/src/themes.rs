@@ -1679,6 +1679,31 @@ mod tests {
         out
     }
 
+    /// A switch's knob shows on its track, on and off, and the track on the page (3:1), in every
+    /// look: Night's accent is pale and its knob white, so the track is the one to give.
+    #[test]
+    fn a_switch_shows_on_and_off_in_every_look() {
+        use gpui_kit::component::face::{contrast, switch_tracks};
+        for t in every_look() {
+            for dark in [true, false] {
+                let c = super::theme_colours(&t, dark);
+                let get = |k: &str| -> gpui_kit::Hsla {
+                    let over = c.get("background").and_then(rgba).unwrap() | 0xFF;
+                    let v = c.get(k).and_then(rgba).unwrap_or_else(|| panic!("{k}"));
+                    gpui_kit::rgba(mix(over, v | 0xFF, (v & 0xFF) as f32 / 255.)).into()
+                };
+                let (page, knob) = (get("background"), get("switch.thumb.background"));
+                let (off, on) =
+                    switch_tracks(page, get("foreground"), get("primary.background"), knob);
+                let who = format!("{} {}", t.id, if dark { "dark" } else { "light" });
+                assert!(contrast(knob, off) >= 3., "{who}: the knob, off");
+                assert!(contrast(knob, on) >= 3., "{who}: the knob, on");
+                assert!(contrast(page, off) >= 3., "{who}: the track, off");
+                assert!(contrast(page, on) >= 3., "{who}: the track, on");
+            }
+        }
+    }
+
     /// The text every theme sets on its fills and surfaces reads as small text (4.5:1): a
     /// button's label at rest and under the pointer, body text on the window and in menus, a
     /// red button's label, a link. Buttons' labels are 12-13 px.
