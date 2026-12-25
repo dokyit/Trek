@@ -340,7 +340,10 @@ pub fn pack(dir: &Path, id: &str, way: Way, known: &[String], into: &Path) -> Re
     let name = ref_name(id, way);
     repo.run(None, &["update-ref", &name, &files], None)?;
     let into = into.to_string_lossy();
-    let mut args = vec!["bundle", "create", "-q", &into, name.as_str()];
+    // Git compares files with each other for shared parts, which for large ones (pictures,
+    // recordings) takes minutes and finds nothing: those go as they are.
+    let large = "core.bigFileThreshold=1m";
+    let mut args = vec!["-c", large, "bundle", "create", "-q", &into, name.as_str()];
     let not: Vec<String> = known.iter().map(|c| format!("^{c}")).collect();
     args.extend(not.iter().map(String::as_str));
     repo.run(None, &args, None)?;
