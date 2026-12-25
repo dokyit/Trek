@@ -47,7 +47,10 @@ over the page casts a shadow: a menu, a dialog, the composer.
 - **Check box and radio button** (`ui::check_mark`, `ui::pick_mark`): an empty outline when off,
   filled when on.
 - **Keyboard:** a ring on whatever has it.
-- Each outline and ring is 3:1 or more against the page: off has to be seen too.
+- An empty check box, radio button or switch and the keyboard's ring are 3:1 or more against the
+  page: off has to be seen too. The line round a button or a field is softer, as its words say
+  what it is.
+- **Grey words on a chosen row** (`ui::muted_in`) are a step firmer than on the page.
 - **A file's name:** its type's badge and its name, with no box round it.
 - **A heading** is in sentence case, never in capitals.
 

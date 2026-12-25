@@ -1704,6 +1704,23 @@ mod tests {
         }
     }
 
+    /// A row's name and what's beside it (a time, a count) read on the fill of the chosen row.
+    #[test]
+    fn a_chosen_row_s_words_read_in_every_look() {
+        use gpui_kit::component::face::CHOSEN;
+        for t in every_look() {
+            for dark in [true, false] {
+                let c = super::theme_colours(&t, dark);
+                let get = |k: &str| c.get(k).and_then(rgba).unwrap_or_else(|| panic!("{k}"));
+                let (page, ink) = (get("background") | 0xFF, get("foreground") | 0xFF);
+                let row = mix(page, ink, if dark { CHOSEN.1 } else { CHOSEN.0 });
+                let quiet = mix(row, ink, crate::ui::MUTED_ON_CHOSEN);
+                let ratio = contrast(quiet, row);
+                assert!(ratio >= 4.5, "{} dark {dark}: {ratio:.2}", t.id);
+            }
+        }
+    }
+
     /// The text every theme sets on its fills and surfaces reads as small text (4.5:1): a
     /// button's label at rest and under the pointer, body text on the window and in menus, a
     /// red button's label, a link. Buttons' labels are 12-13 px.

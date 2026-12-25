@@ -154,6 +154,9 @@ pub fn solid(fill: Hsla, fill_hover: Hsla, fg: Hsla) -> Faces {
     }
 }
 
+/// How much of the ink is in the fill of what's chosen, on a light theme and on a dark one.
+pub const CHOSEN: (f32, f32) = (0.115, 0.17);
+
 /// A quiet button (an icon in a toolbar, the composer's row, Cancel beside the main action):
 /// nothing but its words at rest, a soft fill under the pointer or while its menu is open, and a
 /// firmer one while it's on, so the two are told apart. `fg_hover`: its words then.
@@ -162,7 +165,7 @@ pub fn quiet(fg: Hsla, fg_hover: Hsla, cx: &App) -> Faces {
         rest: ink(0., 0., fg, cx),
         hover: ink(step(0.055, 0.075, cx), 0., fg_hover, cx),
         pressed: ink(step(0.13, 0.18, cx), 0., fg_hover, cx),
-        chosen: ink(step(0.115, 0.17, cx), 0., fg_hover, cx),
+        chosen: ink(step(CHOSEN.0, CHOSEN.1, cx), 0., fg_hover, cx),
     }
 }
 
@@ -223,8 +226,9 @@ pub fn contrast(a: Hsla, b: Hsla) -> f32 {
 }
 
 /// A switch's track off and on, for its `knob` (white, unless a theme says otherwise): off is as
-/// much of `ink` as shows on the `page`, on is the `accent`, and either goes darker until the
-/// knob shows on it. Each is 3:1 or more, whatever the theme's colours.
+/// much of `ink` as shows on the `page`, on is the `accent` (with some of the ink, where it's too
+/// close to the page), and either goes darker until the knob shows on it. Each is 3:1 or more on
+/// any page that's light or dark; on a middling grey one the knob comes first.
 pub fn switch_tracks(page: Hsla, ink: Hsla, accent: Hsla, knob: Hsla) -> (Hsla, Hsla) {
     const SEEN: f32 = 3.05;
     let page = Hsla { a: 1., ..page };
@@ -241,7 +245,7 @@ pub fn switch_tracks(page: Hsla, ink: Hsla, accent: Hsla, knob: Hsla) -> (Hsla, 
         gpui::white()
     };
     let off = until(until(page, ink, page), away, knob);
-    let on = until(Hsla { a: 1., ..accent }, away, knob);
+    let on = until(until(Hsla { a: 1., ..accent }, ink, page), away, knob);
     (off, on)
 }
 
@@ -297,5 +301,23 @@ mod tests {
         assert!((half.a - 0.5).abs() < 0.01);
         assert_eq!(mix(ember, gpui::black(), 0.), ember);
         assert_eq!(mix(ember, gpui::black(), 1.), gpui::black());
+    }
+
+    /// A theme of the user's own may pick an accent its page swallows, or one as light as the
+    /// knob: the switch still shows, on and off.
+    #[test]
+    fn a_switch_shows_whatever_a_theme_s_accent_is() {
+        let c = |hex: u32| -> Hsla { gpui::rgb(hex).into() };
+        let knob = gpui::white();
+        for (page, ink) in [(0x0A101C, 0xE3E8F2), (0xFFFFFF, 0x171B24), (0xFAF6EA, 0x2A2A20)] {
+            for accent in [0x10182A, 0xFAFAFA, 0xFFE94D, 0x000000, 0x3B82F6, 0x7F7F7F] {
+                let (off, on) = switch_tracks(c(page), c(ink), c(accent), knob);
+                for (name, track) in [("off", off), ("on", on)] {
+                    let who = format!("{name}, accent {accent:06X} on {page:06X}");
+                    assert!(contrast(track, knob) >= 3., "the knob: {who}");
+                    assert!(contrast(track, c(page)) >= 3., "the track: {who}");
+                }
+            }
+        }
     }
 }

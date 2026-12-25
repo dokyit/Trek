@@ -406,7 +406,7 @@ impl BotsView {
             .child(r.title);
         let short = div()
             .text_size(px(text::LABEL))
-            .text_color(theme.muted_foreground)
+            .text_color(ui::muted_in(on, cx))
             .child(r.short);
         let badge = starter.then(|| {
             div()

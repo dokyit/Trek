@@ -2244,6 +2244,7 @@ impl Sidebar {
                     _ => theme.foreground.opacity(0.75),
                 };
                 ui::Pill::new("usage")
+                    .grows()
                     .small(true)
                     .selected(usage_open)
                     // Not over the card it opened, whose last row it would cover.
@@ -2361,6 +2362,7 @@ impl Sidebar {
                 }))
                 .trigger(
                     ui::Pill::new("updater")
+                        .grows()
                         .flexible()
                         .selected(updater_open)
                         .child(if busy {
@@ -2423,6 +2425,7 @@ impl Sidebar {
                 }))
                 .trigger(
                     ui::Pill::new("agent-updates")
+                        .grows()
                         .selected(self.agent_updates_open)
                         .tooltip(match count {
                             0 => t!("agent-updates-title"),
@@ -2474,6 +2477,7 @@ impl Sidebar {
                     .border_color(theme.border.opacity(0.6))
                     .child(
                         ui::Pill::new("open-settings")
+                            .grows()
                             .small(true)
                             .selected(in_settings)
                             .tooltip(crate::keys::shared(&trek_i18n::t!("settings-open-tooltip")))

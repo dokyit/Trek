@@ -211,8 +211,9 @@ pub fn chip_button(
         .rounded(px(fluent::control(radius::CONTROL)))
         .child(
             h_flex()
+                .min_w_0()
                 .gap(px(space::S))
-                .text_size(px(LABEL))
+                .text_size(to_rems(LABEL))
                 .text_color(cx.theme().muted_foreground)
                 .children(content),
         )

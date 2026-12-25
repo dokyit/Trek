@@ -925,7 +925,7 @@ impl NotesView {
             div()
                 .id(SharedString::from(format!("swatch-{row}-{i}")))
                 .size(px(22.))
-                .rounded_control()
+                .rounded_full()
                 .cursor_pointer()
                 .border_1()
                 .border_color(theme.foreground.opacity(0.15))
@@ -1353,7 +1353,7 @@ impl NotesView {
                                         div()
                                             .flex_none()
                                             .text_size(to_rems(text::META))
-                                            .text_color(theme.muted_foreground)
+                                            .text_color(crate::ui::muted_in(active, cx))
                                             .child(crate::time::relative(n.modified)),
                                     ),
                             )
@@ -1362,7 +1362,7 @@ impl NotesView {
                                     div()
                                         .truncate()
                                         .text_size(to_rems(text::META))
-                                        .text_color(theme.muted_foreground)
+                                        .text_color(crate::ui::muted_in(active, cx))
                                         .child(preview),
                                 )
                             })

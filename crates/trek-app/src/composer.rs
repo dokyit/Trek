@@ -4573,12 +4573,14 @@ impl Composer {
                     })
                     .when(!empty, |p| {
                         p.child(logos)
-                            .when(!compact, |p| p.child(div().text_color(muted).child(style)))
+                            .when(!compact, |p| {
+                                p.child(div().text_color(ui::muted_in(true, cx)).child(style))
+                            })
                             .when(self.consult_pinned, |p| {
                                 p.child(
                                     Icon::new(crate::assets::Lucide::Pin)
                                         .xsmall()
-                                        .text_color(muted),
+                                        .text_color(ui::muted_in(true, cx)),
                                 )
                             })
                     }),
@@ -4621,10 +4623,12 @@ impl Composer {
                     .size(px(look::ICON))
                     .when_some(tint, |i, c| i.text_color(c))
                     .into_any_element(),
-                div().child(label).into_any_element(),
+                div().min_w_0().truncate().child(label).into_any_element(),
             ],
             cx,
         )
+        .min_w_0()
+        .flex_shrink(1.)
         .dropdown_menu_with_anchor(Anchor::TopLeft, move |menu, _, _| {
             let ws = ws_entity.clone();
             // A thread of its own, in no project: a folder of its own to work in.
@@ -4777,7 +4781,7 @@ impl Composer {
                 .px(px(space::M))
                 .gap(px(space::S))
                 .rounded_control()
-                .text_size(px(look::LABEL))
+                .text_size(to_rems(look::LABEL))
                 .text_color(theme.muted_foreground)
         };
         // A worktree needs a branch to start from (and a commit on it). The menu shows for any git
@@ -4858,6 +4862,7 @@ impl Composer {
             Some(g) if is_draft && draft_worktree && g.is_repo => Some(
                 chip("env-base")
                     .test_support()
+                    .min_w_0()
                     .child(
                         Icon::new(crate::assets::Lucide::GitBranch)
                             .small()
@@ -4870,7 +4875,13 @@ impl Composer {
                                 .text_color(theme.muted_foreground)
                                 .child("off"),
                         )
-                        .child(div().text_color(theme.foreground.opacity(0.9)).child(b))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .text_color(theme.foreground.opacity(0.9))
+                                .child(b),
+                        )
                     })
                     .when(g.branch.is_none(), |el| {
                         el.text_color(palette::caution(cx)).child("detached HEAD")
@@ -4901,10 +4912,12 @@ impl Composer {
                                 // kept for what needs the user.
                                 .text_color(theme.muted_foreground)
                                 .into_any_element(),
-                            div().child(name).into_any_element(),
+                            div().min_w_0().truncate().child(name).into_any_element(),
                         ],
                         cx,
                     )
+                    .min_w_0()
+                    .flex_shrink(1.)
                     .dropdown_menu_with_anchor(Anchor::TopLeft, move |mut menu, _, cx| {
                         // Read as the menu opens: an agent may have started since the chip drew.
                         let blocked = cwd
@@ -4966,6 +4979,7 @@ impl Composer {
                     let ws = self.workspace.clone();
                     let muted = theme.muted_foreground;
                     h_flex()
+                        .min_w_0()
                         .gap(px(2.))
                         .child(branch)
                         .child(
@@ -4977,7 +4991,7 @@ impl Composer {
                                 .child(
                                     h_flex()
                                         .gap(px(space::S))
-                                        .text_size(px(look::LABEL))
+                                        .text_size(to_rems(look::LABEL))
                                         .text_color(muted)
                                         .child(
                                             Icon::new(crate::assets::Lucide::GitCompare).xsmall(),
@@ -5022,7 +5036,8 @@ impl Composer {
                 look::ground(div(), cx)
                     .id(id)
                     .test_support()
-                    .flex_none()
+                    .flex()
+                    .min_w_0()
                     .child(chip)
                     .into_any_element()
             })
@@ -5519,7 +5534,7 @@ impl Render for Composer {
         let where_under =
             !study && !session && !no_agent && !preparing && self.width.get() >= px(where_room);
         let footer_ask = {
-            let size = px(look::LABEL);
+            let size = to_rems(look::LABEL).to_pixels(window.rem_size());
             let font = window.text_style().font();
             let wide = |s: &str| {
                 let run = TextRun {
@@ -6409,10 +6424,10 @@ impl Render for Composer {
                 .overflow_hidden()
                 // On grounds of their own its ends line up with the setup card under them.
                 .px(px(if on_art { space::XS } else { look::ROW_START }))
-                .pr(px(FOOTER_PAD))
+                .pr(px(if on_art { space::XS } else { FOOTER_PAD }))
                 .pt(px(space::XS))
                 .gap(px(FOOTER_GAP))
-                .text_size(px(look::LABEL))
+                .text_size(to_rems(look::LABEL))
                 .text_color(theme.muted_foreground)
                 .child(
                     h_flex()

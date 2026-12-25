@@ -2524,7 +2524,11 @@ impl SimulatorPanel {
                 el.hover(|s| s.bg(theme.foreground.opacity(0.04)))
             })
             .cursor_pointer()
-            .child(d.icon().small().text_color(theme.muted_foreground))
+            .child(
+                d.icon()
+                    .small()
+                    .text_color(crate::ui::muted_in(selected, cx)),
+            )
             .child(
                 v_flex()
                     .flex_1()
@@ -2538,7 +2542,7 @@ impl SimulatorPanel {
                     .child(
                         div()
                             .text_size(to_rems(text::META))
-                            .text_color(theme.muted_foreground)
+                            .text_color(crate::ui::muted_in(selected, cx))
                             .child(d.runtime.clone()),
                     ),
             )

@@ -144,7 +144,8 @@ impl BotsView {
         let bots = members(ws);
         let waiting = ws.staff_needs_you();
         let open: Vec<&Request> = staff.requests.iter().filter(|r| r.open()).collect();
-        let quiet = theme.muted_foreground;
+        let active = self.shown_staff(cx);
+        let quiet = crate::ui::muted_in(active, cx);
         let (words, color) = if !staff.set_up() {
             ("Have your bots work together".to_string(), quiet)
         } else if staff.paused {
@@ -170,7 +171,6 @@ impl BotsView {
                 None => ("Nothing asked yet".to_string(), quiet),
             }
         };
-        let active = self.shown_staff(cx);
         let last = staff.requests.last().map(|r| r.ended.unwrap_or(r.at));
         Some(
             h_flex()

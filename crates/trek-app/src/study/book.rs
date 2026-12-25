@@ -265,7 +265,7 @@ impl BookPage {
                 })
                 .when(exists, |el| {
                     el.cursor_pointer()
-                        .hover(|s| s.bg(theme.list_hover))
+                        .when(!on, |el| el.hover(|s| s.bg(theme.list_hover)))
                         .on_click(cx.listener(move |this, _, _, cx| this.open_chapter(i, cx)))
                 })
                 .child(

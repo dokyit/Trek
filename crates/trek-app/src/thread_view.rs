@@ -4977,7 +4977,7 @@ impl ThreadView {
                                             div()
                                                 .text_size(to_rems(text::META))
                                                 .line_height(relative(1.45))
-                                                .text_color(theme.muted_foreground)
+                                                .text_color(crate::ui::muted_in(on, cx))
                                                 .child(desc.clone()),
                                         )
                                     }),

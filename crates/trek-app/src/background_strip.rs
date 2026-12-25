@@ -431,8 +431,14 @@ impl BackgroundStrip {
                 .text_size(px(text::BODY))
                 .cursor_pointer()
                 .when(open, |el| el.bg(crate::ui::chosen_place(cx)))
-                .hover(|s| s.bg(theme.foreground.opacity(0.05)))
-                .child(kind_icon(r.kind).size(px(14.)).text_color(muted))
+                .when(!open, |el| {
+                    el.hover(|s| s.bg(theme.foreground.opacity(0.05)))
+                })
+                .child(
+                    kind_icon(r.kind)
+                        .size(px(14.))
+                        .text_color(crate::ui::muted_in(open, cx)),
+                )
                 .child(
                     div()
                         .flex_none()
@@ -449,14 +455,14 @@ impl BackgroundStrip {
                         .truncate()
                         .font_family(theme.mono_font_family.clone())
                         .text_size(to_rems(text::META))
-                        .text_color(muted)
+                        .text_color(crate::ui::muted_in(open, cx))
                         .child(line),
                 )
                 .child(
                     div()
                         .flex_none()
                         .text_size(to_rems(text::META))
-                        .text_color(muted)
+                        .text_color(crate::ui::muted_in(open, cx))
                         .child(crate::time::elapsed(r.started.elapsed())),
                 )
                 .child(div().flex_none().w(px(STOP_W)).children(stop))

@@ -1372,7 +1372,7 @@ impl BotsView {
                     _ => None,
                 };
                 let failed = status == Status::NeedsYou && now::failed(bot, ws);
-                let line = row_line(bot, status, doing, failed, said, cx);
+                let line = row_line(bot, status, doing, failed, said, active, cx);
                 let row = v_flex()
                     .id(SharedString::from(format!("bot-row-{}", bot.id)))
                     .test_support()
@@ -1427,7 +1427,7 @@ impl BotsView {
                                                     .min_w_0()
                                                     .truncate()
                                                     .text_size(to_rems(text::META))
-                                                    .text_color(theme.muted_foreground)
+                                                    .text_color(crate::ui::muted_in(active, cx))
                                                     .child(bot.role()),
                                             )
                                             .when_some(last.as_ref(), |el, (at, _)| {
@@ -1435,7 +1435,7 @@ impl BotsView {
                                                     div()
                                                         .flex_none()
                                                         .text_size(to_rems(text::META))
-                                                        .text_color(theme.muted_foreground)
+                                                        .text_color(crate::ui::muted_in(active, cx))
                                                         .child(clock(*at)),
                                                 )
                                             }),
@@ -4831,9 +4831,10 @@ fn row_line(
     doing: Option<String>,
     failed: bool,
     last: Option<&str>,
+    open: bool,
     cx: &App,
 ) -> AnyElement {
-    let theme = cx.theme();
+    let quiet = crate::ui::muted_in(open, cx);
     let said = last.map(|l| one_line(&plain(l), 80)).unwrap_or_default();
     let (words, color) = match status {
         // The step it's at, or what it asks for, as its chat has it. Of another platform's bot
@@ -4862,20 +4863,20 @@ fn row_line(
             },
             crate::palette::needs_you_text(cx),
         ),
-        Status::Paused => ("Paused".to_string(), theme.muted_foreground),
+        Status::Paused => ("Paused".to_string(), quiet),
         Status::Scheduled if said.is_empty() => (
             bot.trek
                 .as_ref()
                 .and_then(|t| t.schedule)
                 .map(|s| format!("Runs {}", s.said()))
                 .unwrap_or_else(|| "Scheduled".into()),
-            theme.muted_foreground,
+            quiet,
         ),
         _ if bot.platform == Platform::Muse && said.is_empty() => {
-            ("Meta's assistant".to_string(), theme.muted_foreground)
+            ("Meta's assistant".to_string(), quiet)
         }
-        _ if said.is_empty() => ("Nothing yet".to_string(), theme.muted_foreground),
-        _ => (said, theme.muted_foreground),
+        _ if said.is_empty() => ("Nothing yet".to_string(), quiet),
+        _ => (said, quiet),
     };
     div()
         .truncate()

@@ -1193,7 +1193,9 @@ impl IntegrationsSheet {
                 .text_size(px(text::BODY))
                 .cursor_pointer()
                 .when(on, |el| el.bg(crate::ui::chosen_place(cx)).font_medium())
-                .hover(|el| el.bg(theme.foreground.opacity(0.05)))
+                .when(!on, |el| {
+                    el.hover(|el| el.bg(theme.foreground.opacity(0.05)))
+                })
                 .on_click(cx.listener(move |this, _, window, cx| this.set_scope(scope, window, cx)))
                 .child(
                     div()
@@ -1208,7 +1210,7 @@ impl IntegrationsSheet {
                     div()
                         .flex_none()
                         .text_size(px(text::LABEL))
-                        .text_color(theme.muted_foreground)
+                        .text_color(crate::ui::muted_in(on, cx))
                         .child(n.to_string()),
                 )
                 .into_any_element()

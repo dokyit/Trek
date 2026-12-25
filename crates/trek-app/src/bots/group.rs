@@ -219,7 +219,7 @@ impl BotsView {
                                                     .min_w_0()
                                                     .truncate()
                                                     .text_size(to_rems(text::META))
-                                                    .text_color(theme.muted_foreground)
+                                                    .text_color(crate::ui::muted_in(active, cx))
                                                     .child(format!("{} bots", g.members.len())),
                                             )
                                             .when_some(newest, |el, l| {
@@ -227,7 +227,7 @@ impl BotsView {
                                                     div()
                                                         .flex_none()
                                                         .text_size(to_rems(text::META))
-                                                        .text_color(theme.muted_foreground)
+                                                        .text_color(crate::ui::muted_in(active, cx))
                                                         .child(clock(l.at)),
                                                 )
                                             }),

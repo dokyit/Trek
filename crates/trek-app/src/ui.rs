@@ -500,7 +500,11 @@ pub fn nav_row(
             el.child(
                 div()
                     .text_size(to_rems(text::META))
-                    .text_color(theme.muted_foreground.opacity(0.7))
+                    .text_color(if active {
+                        muted_in(true, cx)
+                    } else {
+                        theme.muted_foreground.opacity(0.7)
+                    })
                     .child(h),
             )
         })
@@ -1190,6 +1194,7 @@ pub struct Pill {
     selected: bool,
     open: bool,
     flexible: bool,
+    grows: bool,
     small: bool,
     tooltip: Option<SharedString>,
     on_click: Option<std::rc::Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>>,
@@ -1203,6 +1208,7 @@ impl Pill {
             selected: false,
             open: false,
             flexible: false,
+            grows: false,
             small: false,
             tooltip: None,
             on_click: None,
@@ -1216,6 +1222,12 @@ impl Pill {
     }
 
     /// May shrink (its text truncating) when the row runs out of room.
+    /// Its words follow the text size chosen in Settings. The composer's don't: what its row
+    /// keeps is counted in fixed widths.
+    pub fn grows(mut self) -> Self {
+        self.grows = true;
+        self
+    }
     pub fn flexible(mut self) -> Self {
         self.flexible = true;
         self
@@ -1264,6 +1276,20 @@ pub fn chosen_place(cx: &App) -> Hsla {
         .fill
 }
 
+/// How much of the ink is in [`muted_in`]'s words on a chosen row.
+pub const MUTED_ON_CHOSEN: f32 = 0.78;
+
+/// What only adds to a row's name (a time, a count, what it's about), which reads as well on
+/// the fill of the chosen row as the muted ink does on the page.
+pub fn muted_in(chosen: bool, cx: &App) -> Hsla {
+    let theme = cx.theme();
+    if chosen {
+        theme.foreground.opacity(MUTED_ON_CHOSEN)
+    } else {
+        theme.muted_foreground
+    }
+}
+
 /// A tab in a strip: the thread's, a tool's, an open file's, a chat's, a shell's. Words with no
 /// shape until it's the one shown.
 pub fn tab<E: Styled + InteractiveElement + gpui_kit::prelude::FluentBuilder>(
@@ -1279,7 +1305,7 @@ pub fn tab<E: Styled + InteractiveElement + gpui_kit::prelude::FluentBuilder>(
         .h(px(crate::scale::height::REGULAR))
         .rounded(px(fluent::control(radius::BUTTON)))
         .cursor_pointer()
-        .text_size(px(text::BODY))
+        .text_size(to_rems(text::BODY))
         .when(on, |el| el.bg(chosen_place(cx)).text_color(ink))
         .when(!on, |el| {
             el.text_color(theme.muted_foreground)
@@ -1371,6 +1397,7 @@ impl RenderOnce for Pill {
             .gap(px(gap))
             .rounded_control()
             .text_size(px(text::LABEL))
+            .when(self.grows, |el| el.text_size(to_rems(text::LABEL)))
             .cursor_pointer()
             .bg(worn.fill)
             .text_color(worn.fg)
