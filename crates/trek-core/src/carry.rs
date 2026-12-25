@@ -22,7 +22,7 @@
 
 mod before;
 mod stays;
-pub use before::{settled, undo};
+pub use before::{Undone, settled, undo};
 pub use stays::{Made, made_since, refs_now};
 
 use crate::checkpoint::{RESTORE_LIMIT, Repo, TempIndex};
@@ -81,6 +81,14 @@ pub struct Work {
     /// The branch checked out (`None`: a detached HEAD).
     #[serde(default)]
     pub branch: Option<String>,
+}
+
+impl Work {
+    /// What to move for its branch to move: never another one that's checked out by now.
+    fn at(&self) -> String {
+        let named = |b: &String| format!("refs/heads/{b}");
+        self.branch.as_ref().map_or_else(|| "HEAD".into(), named)
+    }
 }
 
 /// Work packed to go.
@@ -251,6 +259,8 @@ struct Differs {
     /// What it is in each, as git writes it: `000000` where it isn't, `160000` for a repository.
     from: String,
     to: String,
+    object_from: String,
+    object_to: String,
 }
 
 impl Differs {
@@ -280,11 +290,15 @@ fn read_differs(out: &str) -> Vec<Differs> {
     let mut all = vec![];
     while let (Some(meta), Some(path)) = (fields.next(), fields.next()) {
         let mut meta = meta.trim_start_matches(':').split(' ');
-        if let (Some(from), Some(to)) = (meta.next(), meta.next()) {
+        if let (Some(from), Some(to), Some(object_from), Some(object_to)) =
+            (meta.next(), meta.next(), meta.next(), meta.next())
+        {
             all.push(Differs {
                 path: path.to_string(),
                 from: from.to_string(),
                 to: to.to_string(),
+                object_from: object_from.to_string(),
+                object_to: object_to.to_string(),
             });
         }
     }
@@ -658,6 +672,9 @@ pub fn put_back(dir: &Path, id: &str, landing: Landing, sent: &Work, back: &Work
         if landing == Landing::Same {
             bring_in(&repo, &coming, sent, back)?;
         }
+        if repo.branch() != sent.branch {
+            bail!("another branch was checked out meanwhile");
+        }
         // Only from the commit it left on: anything else moved it meanwhile.
         repo.run(
             None,
@@ -665,7 +682,7 @@ pub fn put_back(dir: &Path, id: &str, landing: Landing, sent: &Work, back: &Work
                 "update-ref",
                 "-m",
                 "trek: back from another computer",
-                "HEAD",
+                &sent.at(),
                 &back.head,
                 &sent.head,
             ],
@@ -678,8 +695,11 @@ pub fn put_back(dir: &Path, id: &str, landing: Landing, sent: &Work, back: &Work
     let Err(e) = done else {
         return Ok(());
     };
-    match before::roll_back(&repo, id, true) {
-        Ok(()) => Err(e),
+    match before::roll_back(&repo, id) {
+        Ok(Undone::AsItWas) => Err(e),
+        Ok(Undone::TheirsNow) => Err(anyhow::anyhow!(
+            "{e:#}. The folder was changed meanwhile, so it stays as it is"
+        )),
         Err(left) => Err(anyhow::anyhow!("{e:#}. {left:#}")),
     }
 }
@@ -1436,6 +1456,97 @@ mod tests {
         assert!(put_back(&t.a, at, &sent, &back).is_err());
         std::fs::remove_file(t.a.join(".git/index.lock")).unwrap();
         assert_eq!(everything(&t.a), before);
+    }
+
+    /// Something typed in a file while the work is being put in isn't lost with it.
+    #[test]
+    fn an_edit_made_while_a_return_fails_is_kept() {
+        let t = Two::new();
+        let sent = t.go().work;
+        let there = t.wt().path;
+        write(&there, "kept.txt", "newer\n");
+        git(&there, &["add", "-A"]);
+        git(&there, &["commit", "-qm", "there"]);
+        let back = t.come(&sent);
+        let before = everything(&t.a);
+        let at = landing(&t.a, &sent, &back).unwrap();
+        write(&t.a, ".git/index.lock", "");
+        std::thread::scope(|s| {
+            let put = s.spawn(|| put_back(&t.a, at, &sent, &back));
+            // The branch moves once the files are in, and then the index is waited for.
+            while git(&t.a, &["rev-parse", "HEAD"]) != back.head {
+                assert!(!put.is_finished(), "it didn't wait for the index");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            write(&t.a, "kept.txt", "typed meanwhile\n");
+            assert!(put.join().unwrap().is_err());
+        });
+        std::fs::remove_file(t.a.join(".git/index.lock")).unwrap();
+        assert_eq!(
+            read(&t.a, "kept.txt.kept").as_deref(),
+            Some("typed meanwhile\n")
+        );
+        std::fs::remove_file(t.a.join("kept.txt.kept")).unwrap();
+        assert_eq!(everything(&t.a), before);
+    }
+
+    /// What somebody committed on top of the work, or took to another branch, is theirs.
+    #[test]
+    fn work_built_on_since_isnt_taken_out() {
+        for onto_a_branch in [false, true] {
+            let t = Two::new();
+            let sent = t.go().work;
+            let there = t.wt().path;
+            git(&there, &["add", "-A"]);
+            git(&there, &["commit", "-qm", "there"]);
+            let back = t.come(&sent);
+            let at = landing(&t.a, &sent, &back).unwrap();
+            put_back(&t.a, at, &sent, &back).unwrap();
+            if onto_a_branch {
+                git(&t.a, &["checkout", "-qb", "mine"]);
+            } else {
+                write(&t.a, "kept.txt", "mine\n");
+                git(&t.a, &["commit", "-qam", "mine"]);
+            }
+            let theirs = everything(&t.a);
+            assert_eq!(undo(&t.a, ID).unwrap(), Undone::TheirsNow);
+            assert_eq!(everything(&t.a), theirs);
+            // How it was is still kept, and another try leaves it alone too.
+            assert!(t.a.join(".git/trek-carry").join(ID).exists());
+            assert_eq!(landing(&t.a, &sent, &back).unwrap(), Landing::Changed);
+        }
+    }
+
+    /// Git tells a change made in the second the index was written by the index's own time.
+    #[test]
+    fn a_change_made_as_the_index_was_written_still_shows() {
+        let t = Two::new();
+        git(&t.a, &["config", "core.trustctime", "false"]);
+        let then = std::time::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        let at_once = |path: &str| {
+            let f = std::fs::File::options()
+                .write(true)
+                .open(t.a.join(path))
+                .unwrap();
+            f.set_modified(then).unwrap();
+        };
+        at_once("kept.txt");
+        git(&t.a, &["add", "kept.txt"]);
+        write(&t.a, "kept.txt", "KEPT\n");
+        at_once("kept.txt");
+        at_once(".git/index");
+        let sent = t.go().work;
+        write(&t.wt().path, "changed.txt", "newer\n");
+        let back = t.come(&sent);
+        at_once(".git/index");
+        let at = landing(&t.a, &sent, &back).unwrap();
+        assert_eq!(at, Landing::Same);
+        put_back(&t.a, at, &sent, &back).unwrap();
+        assert_eq!(undo(&t.a, ID).unwrap(), Undone::AsItWas);
+        let index = t.a.join(".git/index").metadata().unwrap();
+        assert_eq!(index.modified().unwrap(), then);
+        assert_eq!(read(&t.a, "kept.txt").as_deref(), Some("KEPT\n"));
+        assert!(status(&t.a).contains(" M kept.txt"), "{}", status(&t.a));
     }
 
     #[test]

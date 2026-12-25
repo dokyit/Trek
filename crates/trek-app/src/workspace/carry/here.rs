@@ -10,7 +10,7 @@ use crate::remote::uploads;
 use crate::workspace::{MachineStart, Prefs, Workspace, WorkspaceEvent};
 use base64::Engine as _;
 use gpui_kit::{Context, Task};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use trek_core::carry::{self, Way};
@@ -36,6 +36,8 @@ pub(crate) struct Taking {
     pub(super) planned: Vec<trek_core::worktree::Worktree>,
     /// Moves whose work is being packed for the way back.
     packing: HashSet<String>,
+    /// How often each move was asked back or left here: an older request does nothing any more.
+    asked: HashMap<String, u64>,
 }
 
 fn unknown() -> tr::HostError {
@@ -360,6 +362,35 @@ impl Workspace {
         reply: tr::Reply<tr::CarryPack>,
         cx: &mut Context<Self>,
     ) {
+        if let Err(e) = self.visiting(&req) {
+            let _ = reply.send(Err(e));
+            return;
+        }
+        let nth = self.carry_asked(&req.move_id);
+        self.carry_back_asked(req, nth, reply, cx)
+    }
+
+    /// Move `move_id` is asked for or left here, for the time this says.
+    fn carry_asked(&mut self, move_id: &str) -> u64 {
+        let n = self.carries.here.asked.entry(move_id.into()).or_default();
+        *n += 1;
+        *n
+    }
+
+    /// `remote_carry_back`, asked the `nth` time.
+    fn carry_back_asked(
+        &mut self,
+        req: tr::CarryMove,
+        nth: u64,
+        reply: tr::Reply<tr::CarryPack>,
+        cx: &mut Context<Self>,
+    ) {
+        let current = move |ws: &Self, id: &str| ws.carries.here.asked.get(id) == Some(&nth);
+        let called_off = || Err(tr::HostError::conflict("It was called off"));
+        if !current(self, &req.move_id) {
+            let _ = reply.send(called_off());
+            return;
+        }
         let (id, mut visit) = match self.visiting(&req) {
             Ok(v) => v,
             Err(e) => {
@@ -396,7 +427,7 @@ impl Workspace {
                 cx.background_executor()
                     .timer(Duration::from_millis(250))
                     .await;
-                let _ = this.update(cx, |ws, cx| ws.remote_carry_back(req, reply, cx));
+                let _ = this.update(cx, |ws, cx| ws.carry_back_asked(req, nth, reply, cx));
             });
             self.keep(again);
             return;
@@ -414,7 +445,19 @@ impl Workspace {
             for e in ended {
                 e.await;
             }
-            let _ = this.update(cx, |ws, cx| ws.carry_stopped(&id, cx));
+            let goes = this.update(cx, |ws, cx| {
+                let goes = current(ws, &req.move_id);
+                match goes {
+                    true => ws.carry_stopped(&id, cx),
+                    // It may be at work here again.
+                    false => drop(ws.carries.here.packing.remove(&req.move_id)),
+                }
+                goes
+            });
+            if !matches!(goes, Ok(true)) {
+                let _ = reply.send(called_off());
+                return;
+            }
             let told = super::with_loaded(&this, cx, &id, |ws, _| {
                 let t = ws.thread(&id)?;
                 let (queued, pictures) = ws.carry_waiting(&id);
@@ -531,6 +574,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> tr::HostResult<()> {
         let (id, visit) = self.visiting(&req)?;
+        self.carry_asked(&req.move_id);
         if visit.step == Step::Packed {
             self.carry_goes_on(&id, Step::Here, cx);
         }

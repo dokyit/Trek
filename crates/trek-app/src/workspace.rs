@@ -11107,6 +11107,10 @@ impl Workspace {
         let Some(thread) = self.thread(id).cloned() else {
             return;
         };
+        if self.carry_placing(id) {
+            self.carry_refuses(id, cx);
+            return;
+        }
         self.split_lost(id, cx);
         self.forget_interrupted(id);
         // Its starter could do nothing with news of it.
@@ -11169,6 +11173,7 @@ impl Workspace {
             self.reload(cx);
             return;
         }
+        self.carry_deleted(id, cx);
         // A thread in no project takes its folder to the Trash (it's the thread's own), unless a
         // thread that stays (a fork) still works in it, or may.
         let chat_dirs: HashSet<&PathBuf> = (threads.iter().filter_map(|t| t.cwd.as_ref()))

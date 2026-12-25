@@ -1009,7 +1009,7 @@ fn a_computer_that_never_sends_it_can_be_given_up_on() {
         trek.render(cx);
         assert!(trek.visible(cx, "carry-take-back") && trek.visible(cx, "carry-bring-back"));
         trek.update(cx, |ws, cx| ws.carry_take_back(&id, cx));
-        assert_eq!(bar(&trek, cx, &id), None);
+        back(&trek, cx, &id).await;
         assert_eq!(state(&trek.project), left);
     });
 }
@@ -1219,6 +1219,68 @@ fn threads_stay_closed_while_nothing_says_which_are_away() {
         trek.wait(cx, "it to be read", |ws| ws.carry_bar(&other).is_none())
             .await;
         assert!(matches!(bar(&trek, cx, &id), Some(CarryBar::There { .. })));
+    });
+}
+
+#[test]
+fn a_thread_deleted_while_its_fetched_goes_on_there_and_leaves_nothing() {
+    run(async |cx| {
+        let trek = open(cx);
+        let (id, script) = on_d(&trek, cx, Script::default()).await;
+        let left = state(&trek.project);
+        trek.update(cx, |ws, cx| {
+            ws.carry_bring_back(&id, cx);
+            ws.delete_thread(&id, cx);
+        });
+        trek.wait(cx, "D to be told to go on with it", |_| {
+            script.lock().unwrap().stayed.len() == 1
+        })
+        .await;
+        trek.wait(cx, "nothing of the move to stay", |_| {
+            let refs = git(&trek.project, &["for-each-ref", "refs/trek/carry"]);
+            refs.unwrap().trim().is_empty()
+        })
+        .await;
+        assert_eq!(state(&trek.project), left);
+        assert_eq!(record(&trek, cx, &id), None);
+    });
+}
+
+#[test]
+fn asked_back_and_left_there_in_turn_it_ends_where_it_was_last_said_to() {
+    run(async |cx| {
+        let trek = open(cx);
+        let link = serve_as_machine_b(&trek, cx);
+        let id = worked(&trek, cx).await;
+        pair(&trek, cx, link).await;
+        carry(&trek, cx, &id, B, "go on");
+        let there = arrived(&trek, cx, &id).await;
+        trek.wait_done(cx, &there, RunState::Idle).await;
+        for _ in 0..3 {
+            trek.update(cx, |ws, cx| {
+                ws.carry_bring_back(&id, cx);
+            });
+            cx.run_until_parked();
+            trek.update(cx, |ws, cx| ws.carry_cancel(&id, cx));
+        }
+        trek.wait_explained(
+            cx,
+            "it to go on there",
+            REAL_TIME_LIMIT,
+            |ws| {
+                let left = matches!(
+                    ws.carry_bar(&id),
+                    Some(CarryBar::There { silent: false, .. })
+                );
+                left && ws.carry_bar(&there).is_none()
+            },
+            |ws| format!("{:?}, {:?}", ws.carry_bar(&id), ws.carry_bar(&there)),
+        )
+        .await;
+        write(&cwd(&trek, cx, &there), "README.md", "from there\n");
+        trek.update(cx, |ws, cx| ws.carry_bring_back(&id, cx));
+        back(&trek, cx, &id).await;
+        assert_eq!(read(&trek.project, "README.md"), "from there\n");
     });
 }
 

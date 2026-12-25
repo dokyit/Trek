@@ -6,10 +6,11 @@
 //! rather than copied. `before.json` says what's in it, and counts: with it there, the folder is
 //! to be put back; without it, the rest is only left over.
 
-use super::{Differs, Work, head, repo, valid_id};
+use super::{Differs, Work, differs, head, repo, valid_id};
 use crate::checkpoint::Repo;
 use anyhow::{Context as _, Result, bail};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
@@ -48,6 +49,16 @@ enum What {
     },
 }
 
+/// How a folder is after [`undo`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Undone {
+    /// As it was before the work came back, if it ever did.
+    AsItWas,
+    /// Somebody committed on that work, or put it on another branch: it's left as they have it,
+    /// and what it was stays kept.
+    TheirsNow,
+}
+
 /// Work comes back into one folder at a time, and is taken out again the same way.
 pub(super) fn one_at_a_time() -> MutexGuard<'static, ()> {
     static ONE: Mutex<()> = Mutex::new(());
@@ -76,7 +87,7 @@ pub(super) fn keep(
         std::fs::create_dir_all(&kept)?;
         let index = repo.index_file().exists();
         if index {
-            std::fs::copy(repo.index_file(), kept.join(INDEX))?;
+            copy_index(repo.index_file(), &kept.join(INDEX))?;
         }
         let mut paths = vec![];
         for (n, d) in coming.iter().enumerate() {
@@ -146,32 +157,31 @@ fn forget(kept: &Path) {
 
 /// Take move `id`'s work out of `dir` again, if it went in and that isn't [`settled`]: every file,
 /// the branch and the index are as they were. Nothing to undo is no error.
-pub fn undo(dir: &Path, id: &str) -> Result<()> {
+pub fn undo(dir: &Path, id: &str) -> Result<Undone> {
     let Some(repo) = repo(dir).filter(|_| valid_id(id)) else {
-        return Ok(());
+        return Ok(Undone::AsItWas);
     };
     let _one = one_at_a_time();
-    roll_back(&repo, id, false)
+    roll_back(&repo, id)
 }
 
-/// `ours`: everything there now is what was just written. Otherwise somebody may have worked in
-/// the folder since, and what isn't from the move is set aside beside its old name.
-pub(super) fn roll_back(repo: &Repo, id: &str, ours: bool) -> Result<()> {
+/// Somebody may have worked in the folder meanwhile: a file that's neither what went nor what came
+/// is set aside beside its old name.
+pub(super) fn roll_back(repo: &Repo, id: &str) -> Result<Undone> {
     let kept = folder(repo, id)?;
     let list = match std::fs::read(kept.join(LIST)) {
         Ok(l) => l,
         Err(e) if e.kind() == ErrorKind::NotFound => {
             forget(&kept);
-            return Ok(());
+            return Ok(Undone::AsItWas);
         }
         Err(e) => return Err(e).context("couldn't read what the folder was"),
     };
     let was: Before = serde_json::from_slice(&list).context("couldn't read what the folder was")?;
     let now = head(repo)?;
-    if now != was.sent.head && now != was.back.head {
-        // Somebody committed on it since: it's theirs as it is.
-        forget(&kept);
-        return Ok(());
+    let moved = now == was.back.head && repo.branch() == was.sent.branch;
+    if now != was.sent.head && !moved {
+        return Ok(Undone::TheirsNow);
     }
     let mut failed: Vec<String> = vec![];
     if now != was.sent.head {
@@ -181,14 +191,15 @@ pub(super) fn roll_back(repo: &Repo, id: &str, ours: bool) -> Result<()> {
                 "update-ref",
                 "-m",
                 "trek: as it was",
-                "HEAD",
+                &was.sent.at(),
                 &was.sent.head,
                 &was.back.head,
             ],
             None,
         )?;
     }
-    let ours = |path: &str| ours || is_from(repo, &was, path);
+    let known = known(repo, &was)?;
+    let ours = |path: &str| known.get(path).copied().unwrap_or(false);
     let mut say = |path: &str, e: std::io::Error| failed.push(format!("{path} ({e})"));
     // Removals first: a new file may stand where a folder goes, and the other way round.
     for w in &was.paths {
@@ -236,18 +247,39 @@ pub(super) fn roll_back(repo: &Repo, id: &str, ours: bool) -> Result<()> {
         bail!("The folder isn't as it was yet: couldn't put back {first}{more}");
     }
     forget(&kept);
-    Ok(())
+    Ok(Undone::AsItWas)
 }
 
-/// Whether the file at `path` is as one of the two computers had it in the move.
-fn is_from(repo: &Repo, was: &Before, path: &str) -> bool {
-    let args = ["--literal-pathspecs", "hash-object", "--", path];
-    let Ok(now) = repo.run(None, &args, None) else {
-        return false;
-    };
-    [&was.back.files, &was.sent.files].iter().any(|tree| {
-        (repo.ls_tree(tree, &[path])).is_ok_and(|t| t.get(path).is_some_and(|(_, o)| *o == now))
-    })
+/// Which files there now are as one of the two computers had them in the move.
+fn known(repo: &Repo, was: &Before) -> Result<HashMap<String, bool>> {
+    let there: Vec<Differs> = (differs(repo, &was.sent.files, &was.back.files)?.into_iter())
+        .filter(|d| std::fs::symlink_metadata(repo.top.join(&d.path)).is_ok_and(|m| m.is_file()))
+        .collect();
+    // One name on a line, read by git as it reads the files; asked for one by one where it can't.
+    let plain = |d: &&Differs| !d.path.contains('\n') && !d.path.starts_with('"');
+    let lines: String = (there.iter().filter(plain))
+        .map(|d| format!("{}\n", d.path))
+        .collect();
+    let args = ["hash-object", "--stdin-paths"];
+    let hashes = repo
+        .run(None, &args, Some(lines.as_bytes()))
+        .unwrap_or_default();
+    let hashes: Vec<&str> = hashes.lines().collect();
+    let all = hashes.len() == there.iter().filter(plain).count();
+    let mut hashes = hashes.into_iter();
+    Ok((there.iter())
+        .map(|d| {
+            let now = match all && plain(&d) {
+                true => hashes.next().map(str::to_string),
+                false => {
+                    let args = ["hash-object", "--", d.path.as_str()];
+                    repo.run(None, &args, None).ok()
+                }
+            };
+            let ours = now.is_some_and(|n| n == d.object_from || n == d.object_to);
+            (d.path.clone(), ours)
+        })
+        .collect())
 }
 
 /// Have nothing at `at`: a file that isn't `ours` is set aside.
@@ -300,13 +332,18 @@ fn same(a: &Path, b: &Path) -> bool {
 }
 
 fn put_index(from: &Path, index: &Path) -> std::io::Result<()> {
-    let bytes = std::fs::read(from)?;
-    if std::fs::read(index).is_ok_and(|now| now == bytes) {
-        return Ok(());
-    }
     let new = index.with_file_name("index.trek");
-    std::fs::write(&new, bytes)?;
+    copy_index(from, &new)?;
     std::fs::rename(&new, index)
+}
+
+/// With its own modification time, which git goes by to see what changed just after it was
+/// written.
+fn copy_index(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::copy(from, to)?;
+    let written = std::fs::metadata(from)?.modified()?;
+    let to = std::fs::File::options().write(true).open(to)?;
+    to.set_modified(written)
 }
 
 /// Remove the empty folders above `path`, but for the first `within` of them (the top counts).

@@ -22,7 +22,12 @@ struct Host {
     uploads: Mutex<std::collections::HashMap<String, Kept>>,
     /// Who may be woken from here, by the device that introduced them.
     peers: Mutex<Vec<(String, String)>>,
+    /// [`SLOW`] was called off.
+    off: tokio::sync::Notify,
 }
+
+/// A move whose work takes until it's called off to pack.
+const SLOW: &str = "5e2f8a10-7c3b-4d6e-8f90-1a2b3c4d5e6f";
 
 impl Host {
     fn record(&self, call: String) {
@@ -139,6 +144,9 @@ impl RemoteHost for Host {
     }
     async fn carry_back(&self, req: CarryMove) -> HostResult<CarryPack> {
         self.record(format!("back {} from {}", req.move_id, req.from));
+        if req.move_id == SLOW {
+            self.off.notified().await;
+        }
         Ok(CarryPack {
             work: CarryWork {
                 head: "a".repeat(40),
@@ -155,6 +163,13 @@ impl RemoteHost for Host {
             pictures: 0,
             muse: false,
         })
+    }
+    async fn carry_stay(&self, req: CarryMove) -> HostResult<()> {
+        self.record(format!("stay {} from {}", req.move_id, req.from));
+        if req.move_id == SLOW {
+            self.off.notify_one();
+        }
+        Ok(())
     }
     /// Two bytes at a time.
     async fn carry_piece(&self, req: CarryPiece) -> HostResult<CarryBytes> {
@@ -1429,6 +1444,50 @@ async fn a_thread_is_taken_and_its_work_comes_back_in_pieces() {
             .is_err()
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Asked back and then left there: it's left there, however long what was asked before it takes.
+#[tokio::test]
+async fn a_thread_left_there_isnt_fetched_by_an_older_request() {
+    let b = machine().await;
+    let to_b = std::sync::Arc::new(
+        Client::connect_with(
+            b.routes(),
+            &b.identity.fingerprint,
+            b.pair_auth("machine-a"),
+            ClientOptions {
+                platform: Some("macos".into()),
+                ..quick()
+            },
+        )
+        .unwrap(),
+    );
+    connected(&mut to_b.events().unwrap()).await;
+    let id = "0b9d4c1e-5a51-4a0e-9d86-0c7f1a2b3c4d";
+    let ask = async |id: &'static str| {
+        let to_b = to_b.clone();
+        let asked = tokio::spawn(async move { to_b.carry_back(id).await });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        asked
+    };
+    let slow = ask(SLOW).await;
+    let older = ask(id).await;
+    to_b.carry_stay(id).await.unwrap();
+    let newer = ask(id).await;
+    to_b.carry_stay(SLOW).await.unwrap();
+    assert!(slow.await.unwrap().is_ok());
+    assert!(older.await.unwrap().is_err());
+    assert!(newer.await.unwrap().is_ok());
+    let a = "from machine-a";
+    assert_eq!(
+        b.host.calls(),
+        [
+            format!("back {SLOW} {a}"),
+            format!("stay {id} {a}"),
+            format!("stay {SLOW} {a}"),
+            format!("back {id} {a}"),
+        ]
+    );
 }
 
 /// Moving a thread is between computers: a phone's word for it goes nowhere.
