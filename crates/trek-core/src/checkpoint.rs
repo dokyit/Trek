@@ -136,10 +136,10 @@ fn git_bin() -> &'static Path {
 }
 
 /// An index file of Trek's own, deleted when dropped.
-struct TempIndex(PathBuf);
+pub(crate) struct TempIndex(PathBuf);
 
 impl TempIndex {
-    fn new() -> TempIndex {
+    pub(crate) fn new() -> TempIndex {
         static N: AtomicU64 = AtomicU64::new(0);
         let name = format!(
             "trek-index-{}-{}",
@@ -221,6 +221,11 @@ impl Repo {
         Repo { limit, ..self }
     }
 
+    /// The user's index file.
+    pub(crate) fn index_file(&self) -> &Path {
+        &self.index
+    }
+
     fn git(&self, index: Option<&TempIndex>) -> Command {
         let mut c = base_command(&self.top);
         if let Some(i) = index {
@@ -229,7 +234,7 @@ impl Repo {
         c
     }
 
-    fn run(
+    pub(crate) fn run(
         &self,
         index: Option<&TempIndex>,
         args: &[&str],
@@ -241,7 +246,7 @@ impl Repo {
 
     /// `run`, its output as git wrote it: a patch's last lines may be blank context, or end in
     /// spaces, and trimming them would make it another patch.
-    fn run_raw(
+    pub(crate) fn run_raw(
         &self,
         index: Option<&TempIndex>,
         args: &[&str],
@@ -341,6 +346,18 @@ impl Repo {
     /// and so are untracked files over `UNTRACKED_MAX`.
     pub fn tree_now(&self) -> Result<String> {
         let index = TempIndex::new();
+        self.tree_into(&index, None, |_| false)
+    }
+
+    /// `tree_now`, without the untracked files `leave` names, made in `index`: what's left out is
+    /// what that index still calls untracked. An untracked file `seed` (a commit) has is taken as
+    /// one of that kind there, executable or a link: Windows can't say so itself.
+    pub(crate) fn tree_into(
+        &self,
+        index: &TempIndex,
+        seed: Option<&str>,
+        leave: impl Fn(&str) -> bool,
+    ) -> Result<String> {
         // Starting from the user's index keeps its stat data: only files that changed are read.
         // The copy keeps the index's own modification time too, which git's racy-clean check
         // reads: a file changed in the same second the index recorded it, to the same size, is
@@ -356,8 +373,11 @@ impl Repo {
                     .and_then(|f| f.set_modified(modified));
             }
         }
+        if let Some(seed) = seed {
+            self.seed_from(index, seed)?;
+        }
         let started = Instant::now();
-        let big = self.big_untracked(&index)?;
+        let big = self.big_untracked(index, leave)?;
         // Sizing the untracked files may have spent it all: say so by the whole limit, rather than
         // start git with none of it left ("took longer than 0.0ns").
         let left = self.limit.saturating_sub(started.elapsed());
@@ -366,14 +386,14 @@ impl Repo {
         }
         let limit = Some(left);
         let out = if big.is_empty() {
-            self.output(Some(&index), &["add", "-A", "--ignore-errors"], None, limit)?
+            self.output(Some(index), &["add", "-A", "--ignore-errors"], None, limit)?
         } else {
             let spec: String = std::iter::once(".".to_string())
                 .chain(big.iter().map(|p| format!(":(exclude,literal){p}")))
                 .map(|p| p + "\0")
                 .collect();
             self.output(
-                Some(&index),
+                Some(index),
                 &[
                     "add",
                     "-A",
@@ -392,11 +412,49 @@ impl Repo {
                 String::from_utf8_lossy(&out.stderr).trim()
             );
         }
-        self.run(Some(&index), &["write-tree"], None)
+        self.run(Some(index), &["write-tree"], None)
     }
 
-    /// Untracked files (not ignored) over `UNTRACKED_MAX`, relative to the top folder.
-    fn big_untracked(&self, index: &TempIndex) -> Result<Vec<String>> {
+    /// Put what `seed` (a commit) has and `index` hasn't into `index`.
+    fn seed_from(&self, index: &TempIndex, seed: &str) -> Result<()> {
+        // ":<mode in seed> <mode in index> <object in seed> <object in index> D", then the path.
+        let out = self.run_raw(
+            Some(index),
+            &[
+                "diff-index",
+                "--cached",
+                "--no-renames",
+                "--diff-filter=D",
+                "-z",
+                seed,
+            ],
+            None,
+        )?;
+        let mut fields = out.split('\0').filter(|f| !f.is_empty());
+        let mut info = String::new();
+        while let (Some(meta), Some(path)) = (fields.next(), fields.next()) {
+            let meta: Vec<&str> = meta.trim_start_matches(':').split(' ').collect();
+            if let (Some(mode), Some(object)) = (meta.first(), meta.get(2)) {
+                info.push_str(&format!("{mode} {object}\t{path}\0"));
+            }
+        }
+        if !info.is_empty() {
+            self.run(
+                Some(index),
+                &["update-index", "-z", "--index-info"],
+                Some(info.as_bytes()),
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Untracked files (not ignored) over `UNTRACKED_MAX`, and those `leave` names, relative to
+    /// the top folder.
+    fn big_untracked(
+        &self,
+        index: &TempIndex,
+        leave: impl Fn(&str) -> bool,
+    ) -> Result<Vec<String>> {
         let out = self.output(
             Some(index),
             &["ls-files", "-z", "--others", "--exclude-standard"],
@@ -414,15 +472,16 @@ impl Repo {
             .split('\0')
             .filter(|p| {
                 !p.is_empty()
-                    && std::fs::symlink_metadata(self.top.join(p))
-                        .is_ok_and(|m| m.is_file() && m.len() > UNTRACKED_MAX)
+                    && (leave(p)
+                        || std::fs::symlink_metadata(self.top.join(p))
+                            .is_ok_and(|m| m.is_file() && m.len() > UNTRACKED_MAX))
             })
             .map(str::to_string)
             .collect())
     }
 
     /// The branch checked out, `None` on a detached HEAD.
-    fn branch(&self) -> Option<String> {
+    pub(crate) fn branch(&self) -> Option<String> {
         self.run(None, &["symbolic-ref", "--short", "-q", "HEAD"], None)
             .ok()
             .filter(|b| !b.is_empty())
@@ -453,7 +512,7 @@ impl Repo {
 
     /// A commit of `tree`, hung on HEAD when there is one. Its message names the branch checked
     /// out, so a restore can tell when another one is now (`restore`).
-    fn commit(&self, tree: &str) -> Result<String> {
+    pub(crate) fn commit(&self, tree: &str) -> Result<String> {
         let message = match self.branch() {
             Some(b) => format!("Trek checkpoint\n\n{BRANCH_TRAILER}{b}"),
             None => "Trek checkpoint".to_string(),
