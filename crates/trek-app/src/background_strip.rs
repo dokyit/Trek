@@ -430,7 +430,7 @@ impl BackgroundStrip {
                 .rounded(px(fluent::control(radius::BUTTON)))
                 .text_size(px(text::BODY))
                 .cursor_pointer()
-                .when(open, |el| el.bg(theme.foreground.opacity(0.07)))
+                .when(open, |el| el.bg(crate::ui::chosen_place(cx)))
                 .hover(|s| s.bg(theme.foreground.opacity(0.05)))
                 .child(kind_icon(r.kind).size(px(14.)).text_color(muted))
                 .child(

@@ -92,7 +92,7 @@ impl IdeWorkbench {
                     .justify_center()
                     .rounded(px(fluent::control(radius::CONTROL)))
                     .cursor_pointer()
-                    .when(on, |el| el.bg(theme.foreground.opacity(0.08)))
+                    .when(on, |el| el.bg(crate::ui::chosen_place(cx)))
                     .when(!on, |el| el.hover(|s| s.bg(theme.foreground.opacity(0.05))))
                     .child(v.icon().size(px(16.)).text_color(if on {
                         theme.foreground

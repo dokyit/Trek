@@ -258,7 +258,7 @@ impl BookPage {
                 .gap(px(8.))
                 .rounded(px(crate::fluent::control(crate::scale::radius::CONTROL)))
                 .text_size(px(text::BODY))
-                .when(on, |el| el.bg(theme.foreground.opacity(0.06)))
+                .when(on, |el| el.bg(crate::ui::chosen_place(cx)))
                 .when(!exists, |el| {
                     el.opacity(0.45)
                         .tip("Not written yet: ask the book's session to write this chapter")

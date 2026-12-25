@@ -1192,7 +1192,7 @@ impl IntegrationsSheet {
                 .rounded(px(radius::CONTROL))
                 .text_size(px(text::BODY))
                 .cursor_pointer()
-                .when(on, |el| el.bg(theme.foreground.opacity(0.07)).font_medium())
+                .when(on, |el| el.bg(crate::ui::chosen_place(cx)).font_medium())
                 .hover(|el| el.bg(theme.foreground.opacity(0.05)))
                 .on_click(cx.listener(move |this, _, window, cx| this.set_scope(scope, window, cx)))
                 .child(

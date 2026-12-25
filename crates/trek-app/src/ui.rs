@@ -478,8 +478,7 @@ pub fn nav_row(
         .arrow_walk()
         .text_size(px(text::BODY))
         .when(active, |el| {
-            el.bg(theme.foreground.opacity(0.08))
-                .font_weight(FontWeight::MEDIUM)
+            el.bg(chosen_place(cx)).font_weight(FontWeight::MEDIUM)
         })
         .when(!active, |el| {
             // A list answers the pointer at once, and sinks a step while held.

@@ -4965,7 +4965,7 @@ impl ThreadView {
                             .items_start()
                             .rounded(px(fluent::control(radius::CONTROL)))
                             // A row of a list, as a menu's are: filled when chosen.
-                            .when(on, |el| el.bg(theme.foreground.opacity(0.08)))
+                            .when(on, |el| el.bg(crate::ui::chosen_place(cx)))
                             .when(!on, |el| el.hover(|s| s.bg(theme.foreground.opacity(0.05))))
                             .cursor_pointer()
                             .children(fluent::selection_bar(on, cx))

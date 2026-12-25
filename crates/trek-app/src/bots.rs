@@ -1387,9 +1387,9 @@ impl BotsView {
                             .px(px(12.))
                             .py(px(8.))
                             .gap(px(12.))
-                            .rounded(px(radius::CARD))
+                            .rounded(px(crate::fluent::control(radius::BUTTON)))
                             .cursor_pointer()
-                            .when(active, |el| el.bg(theme.foreground.opacity(0.07)))
+                            .when(active, |el| el.bg(crate::ui::chosen_place(cx)))
                             .when(!active, |el| {
                                 el.hover(|s| s.bg(theme.foreground.opacity(0.035)))
                             })

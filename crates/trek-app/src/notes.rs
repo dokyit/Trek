@@ -1332,7 +1332,7 @@ impl NotesView {
                             .gap(px(2.))
                             .rounded(px(fluent::control(radius::BUTTON)))
                             .cursor_pointer()
-                            .when(active, |el| el.bg(theme.foreground.opacity(0.075)))
+                            .when(active, |el| el.bg(crate::ui::chosen_place(cx)))
                             .when(!active, |el| {
                                 el.hover(|s| s.bg(theme.foreground.opacity(0.04)))
                             })

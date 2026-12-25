@@ -453,7 +453,7 @@ impl BotsView {
             .gap(px(12.))
             .rounded(px(radius::BUTTON))
             .cursor_pointer()
-            .when(on, |el| el.bg(theme.foreground.opacity(0.07)))
+            .when(on, |el| el.bg(crate::ui::chosen_place(cx)))
             .when(!on, |el| {
                 el.hover(|s| s.bg(theme.foreground.opacity(0.035)))
             })
