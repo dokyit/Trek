@@ -1222,7 +1222,7 @@ impl BotsView {
                             .child(
                                 Button::new("staff-send")
                                     .small()
-                                    .map(|b| ui::ember_button(b, cx))
+                                    .map(|b| ui::send_button(b, self.wrote_nothing(cx), cx))
                                     .icon(Icon::new(gpui_kit::component::IconName::ArrowUp))
                                     .accessibility_label("Send")
                                     .tooltip("Send")

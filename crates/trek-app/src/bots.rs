@@ -768,6 +768,11 @@ impl BotsView {
         cx.notify();
     }
 
+    /// Nothing is written in the message box yet.
+    fn wrote_nothing(&self, cx: &App) -> bool {
+        self.fields.message.read(cx).value().trim().is_empty()
+    }
+
     fn clear_message(&self, window: &mut Window, cx: &mut Context<Self>) {
         self.fields
             .message
@@ -2430,6 +2435,7 @@ impl BotsView {
             return div().into_any_element();
         }
         let blocked = paused;
+        let nothing = self.wrote_nothing(cx) && self.files.is_empty();
         let picker = match bot.platform {
             Platform::Trek => self.model_picker(bot, cx),
             _ => platform_chip(bot, cx),
@@ -2543,8 +2549,7 @@ impl BotsView {
                             .child(
                                 Button::new("bot-send")
                                     .small()
-                                    // Send is ember everywhere (docs/COLOUR.md).
-                                    .map(|b| crate::ui::ember_button(b, cx))
+                                    .map(|b| ui::send_button(b, nothing, cx))
                                     .icon(Icon::new(gpui_kit::component::IconName::ArrowUp))
                                     .accessibility_label(send_words)
                                     .tooltip(send_words)

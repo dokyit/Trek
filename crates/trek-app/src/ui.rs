@@ -1510,6 +1510,28 @@ pub fn ember_button(
     )
 }
 
+/// `button` as Send: ember once there's something to send, quiet while the box is `empty`, as the
+/// thread composer's is.
+pub fn send_button(
+    button: gpui_kit::component::button::Button,
+    empty: bool,
+    cx: &App,
+) -> gpui_kit::component::button::Button {
+    use gpui_kit::component::button::{ButtonCustomVariant, ButtonVariants as _};
+    if !empty {
+        return ember_button(button, cx);
+    }
+    let theme = cx.theme();
+    let ground = theme.foreground.opacity(0.08);
+    button.custom(
+        ButtonCustomVariant::new(cx)
+            .color(ground)
+            .hover(ground)
+            .active(ground)
+            .foreground(theme.muted_foreground),
+    )
+}
+
 /// A row inside a menu surface.
 pub fn menu_row(id: impl Into<ElementId>, active: bool, cx: &App) -> Stateful<Div> {
     let theme = cx.theme();
