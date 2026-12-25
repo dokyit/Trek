@@ -429,7 +429,21 @@ pub(super) fn mentioning(text: &str, files: &[PathBuf]) -> String {
     }
 }
 
-/// Takes out the `.part` files in `dir` last written `older_than` ago or more: a Trek that quit,
+/// Upload `id`, sent whole, taken out of the uploads to be the file `into`.
+pub(crate) fn move_to(id: &str, into: &Path) -> tr::HostResult<()> {
+    let gone = || tr::HostError::bad_request("What was sent for it isn't here: try again");
+    let from = table()
+        .finished
+        .remove(&id.to_ascii_lowercase())
+        .ok_or_else(gone)?
+        .path;
+    std::fs::rename(&from, into)
+        .and_then(|()| trek_private::restrict(into))
+        .map_err(|e| tr::HostError::other(format!("Couldn't keep what was sent: {e}")))
+}
+
+/// Takes out the `.part` files in `dir` (and what's left of a thread's move that never happened)
+/// last written `older_than` ago or more: a Trek that quit,
 /// or a phone that went, mid-upload. Returns how many went.
 pub fn sweep_stale(dir: &Path, older_than: Duration) -> usize {
     let Ok(entries) = std::fs::read_dir(dir) else {
@@ -438,7 +452,10 @@ pub fn sweep_stale(dir: &Path, older_than: Duration) -> usize {
     let now = SystemTime::now();
     entries
         .flatten()
-        .filter(|e| e.path().extension().is_some_and(|x| x == "part"))
+        .filter(|e| {
+            e.path().extension().is_some_and(|x| x == "part")
+                || crate::workspace::carry::is_leftover(&e.path())
+        })
         .filter(|e| {
             e.metadata()
                 .ok()

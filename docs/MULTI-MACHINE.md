@@ -256,6 +256,52 @@ Trek also notices by its clocks (`wake::Naps`); on Windows, where they count sle
 having stopped for more than 20 seconds. Windows' own word that it woke isn't enough: it also comes as
 a standby begins.
 
+## Continuing a thread on another computer
+
+"Continue on Studio…" in a thread's menu moves the work itself, so this computer can be closed. A is
+the computer the thread is on, B the other. It's always the person's click: no agent, bot, phone or
+Muse can start it, and nothing moves by itself.
+
+**What goes.** The branch's commits that B lacks and the files as they are, changed and new ones still
+uncommitted, as a git bundle over the paired connection; nothing is pushed anywhere. The
+conversation, as a written hand-over and as a file B's agent can read, with secrets taken out. The
+agent, model, effort, plan mode and access level (Full access becomes Auto-accept edits when B keeps
+it locked), and A's rules that ask or refuse. Messages queued on A wait there until B has the thread, so
+they're back in the composer if it doesn't go.
+
+**What stays.** What git ignores (`.env`, installed packages, build output); new files over 8 MB or
+that look made to hold keys, and what isn't committed inside a submodule (the sheet names these);
+sign-ins, connections, and running processes: a turn at work here ends. The agent starts a new
+session on B.
+
+**Which threads.** The person's own, in a git repository, with the project and the agent on B too.
+Not a bot's, a sub-agent, a study session, or one Muse had a say in. One that came from another
+computer goes back there first. A B whose Trek is older than
+this gets the conversation alone, as before.
+
+**One computer has it.** Both keep a record on disk (`carried` in the store), and the one that
+doesn't have the thread takes no message for it, whoever sends it.
+
+- Going: A packs and uploads, saves that B may have it, then asks B once to take it
+  (`carry_take`). B says yes only when the files are checked out in a worktree of its own and the thread
+  is saved. If the answer is lost, A's copy stays closed until B says which it was (`carry_state`); a
+  move B says it hasn't got is one it will never take later.
+- Back: "Bring it back" stops B's thread, which closes there. A fetches what it did, puts it in place,
+  saves, and tells B. The work lands in the folder and on the branch it left, uncommitted files still
+  uncommitted. If anything there changed meanwhile, that folder isn't touched: the thread goes on in a
+  worktree of its own. The agent here is told what happened with the next message.
+- When B can't be reached, or the way back fails, "Go on here without it" opens the thread as it left. When A never
+  comes for it, "Keep it here" opens it on B. Either way the two go on apart from then on.
+
+B reads the bundle into refs of its own (`refs/trek/carry/…`), refuses one that would write into
+`.git`, and checks it out with git's hooks off. Only the device that sent a thread can ask for it back.
+
+Both computers must be on for the move and for the way back. Files kept in Git LFS that were never
+pushed make B refuse. A phone follows the thread on B only if it's paired with B.
+
+Code: `trek-core/src/carry.rs` (git), `trek-app/src/workspace/carry.rs` (A) and `carry/here.rs` (B),
+`machines/carry_sheet.rs`, `composer/carry_bar.rs`; wire: docs/MOBILE.md, "Carrying a thread".
+
 ## The same components (0.4.84)
 
 Until 0.4.82 a thread on B read as text on A: a pull request, workflow run or release was one
@@ -314,5 +360,5 @@ protocol messages, and feeds pushed `item`s into the same update path a local ag
 ## Out of scope for the first cut
 
 Relaying through the internet (needs Tailscale or a relay; the phone link's Tailscale path applies
-as is), moving a running thread between machines, syncing uncommitted tracked changes (use a branch),
-Windows as the target machine (should work, untested).
+as is), keeping two copies of a project in step (a thread's own work can move: "Continuing a thread on
+another computer"), Windows as the target machine (should work, untested).

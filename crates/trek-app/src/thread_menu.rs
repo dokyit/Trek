@@ -738,21 +738,53 @@ fn build(
             }),
     );
     let on = crate::machines::split_id(&f.id).map(|(host, _)| host.to_string());
-    let machines: Vec<(String, String, bool)> = ws
-        .read(cx)
+    let here = ws.read(cx);
+    // Sent there from here: the way back is this thread's own.
+    if let Some(home) = here.carry_home_of(&f.id) {
+        let ws = ws.clone();
+        let label = format!("Bring back to {}", crate::words::words().this_computer);
+        menu = menu.item(
+            entry("thread-bring-back", label, None)
+                .icon(crate::assets::Lucide::ArrowLeftRight)
+                .on_click(move |_, _, cx| ws.update(cx, |ws, cx| ws.carry_bring_back(&home, cx))),
+        );
+    }
+    // One that another computer has already goes on nowhere else.
+    let closed = here.carry_closed(&f.id);
+    let whole = here.can_carry(&f.id);
+    let machines: Vec<(String, String, bool, bool)> = here
         .machines
         .list
         .iter()
-        .filter(|m| on.as_deref() != Some(m.id()))
-        .map(|m| (m.id().to_string(), m.entry.name.clone(), m.reachable()))
+        .filter(|m| !closed && on.as_deref() != Some(m.id()))
+        .map(|m| {
+            let carries =
+                whole && (here.machines).serves(m.id(), trek_remote::protocol::feature::CARRY);
+            let (id, name) = (m.id().to_string(), m.entry.name.clone());
+            (id, name, m.reachable(), carries)
+        })
         .collect();
-    for (host, name, reachable) in machines {
+    for (host, name, reachable, carries) in machines {
         let item_id = SharedString::from(format!("thread-to-machine-{host}"));
         let (ws, id) = (ws.clone(), f.id.clone());
+        let label = match carries {
+            true => format!("Continue on {name}…"),
+            false => format!("Continue on {name}"),
+        };
         menu = menu.item(
-            entry(item_id, format!("Continue on {name}"), None)
+            entry(item_id, label, None)
                 .icon(reach_icon(reachable, cx))
-                .on_click(move |_, _, cx| {
+                .on_click(move |_, window, cx| {
+                    // Its files go along; a computer with an older Trek gets the conversation.
+                    if carries {
+                        return crate::machines::carry_sheet::open(
+                            ws.clone(),
+                            &id,
+                            &host,
+                            window,
+                            cx,
+                        );
+                    }
                     let markdown = ws.read(cx).transcript_markdown(&id);
                     ws.update(cx, |ws, cx| {
                         ws.continue_on_machine(&host, &id, &markdown, cx)

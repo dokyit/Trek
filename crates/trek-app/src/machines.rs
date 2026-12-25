@@ -12,6 +12,7 @@
 //! to the machine as protocol messages (`send`, `interrupt`, `answer`, `set_prefs`, `thread_action`).
 //! Nothing of theirs is ever written to the local store; the machine owns the thread.
 
+pub mod carry_sheet;
 pub mod clone;
 pub mod earlier;
 pub mod files;
@@ -1841,7 +1842,10 @@ impl Workspace {
         }
         self.machines.list.push(machine);
         match connected {
-            true => self.machine_awake(&host, cx),
+            true => {
+                self.machine_awake(&host, cx);
+                self.carry_settle(&host, cx);
+            }
             false => self.machine_away(&host, cx),
         }
         for tid in reopen {
@@ -1904,6 +1908,7 @@ impl Workspace {
                     self.fetch_machine_info(host, client, cx);
                 }
                 self.machine_awake(host, cx);
+                self.carry_settle(host, cx);
             }
             Event::Disconnected { .. } => {
                 let Some(m) = self.machines.get_mut(host) else {

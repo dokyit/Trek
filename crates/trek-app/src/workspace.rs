@@ -14,6 +14,7 @@ mod bot_muse;
 pub mod bot_staff;
 pub mod bots;
 mod browser_use;
+pub mod carry;
 pub mod compact_offer;
 pub mod custom_endpoints;
 pub mod desk;
@@ -82,7 +83,7 @@ pub use added_agents::{AddedAgents, Install as AgentInstall, is_added};
 pub use agent_updates::Hold;
 pub use limits::Clock;
 pub use lineage::{LineageRow, ThreadState};
-pub(crate) use lineage::{MachineStart, sent_from_another_computer};
+pub(crate) use lineage::{MachineStart, SENT_FROM, sent_from_another_computer};
 pub(crate) use mcp::open_sign_in_page;
 pub use mcp::{McpCheck, McpSignIn, mcp_server_of};
 pub use mcp_accounts::AccountAsk;
@@ -2811,6 +2812,8 @@ pub struct Workspace {
     server_stops: HashMap<String, u64>,
     /// Sub-agents started this run, by thread id (`workspace::orchestrate`).
     pub delegations: HashMap<String, orchestrate::Delegation>,
+    /// The threads another of the user's computers has, or that are here from one (`carry`).
+    carries: carry::Carries,
     /// Sub-agents' reports for parents that haven't heard them yet (kept in the store too).
     wakes: HashMap<String, Vec<trek_core::orchestrate::Report>>,
     /// Reports that wait for the user: for parents whose own turn the last quit cut off, and news
@@ -3337,6 +3340,7 @@ impl Workspace {
             server_calls: HashMap::new(),
             server_stops: HashMap::new(),
             delegations: HashMap::new(),
+            carries: Default::default(),
             wakes: HashMap::new(),
             parked: HashMap::new(),
             gathering: HashMap::new(),
@@ -3360,6 +3364,8 @@ impl Workspace {
         // What came with threads other computers' agents started here (their rules and depth),
         // before any of them, or a thread they started, can take a turn.
         this.load_machine_starts();
+        // And which threads another computer has.
+        this.load_carried(cx);
         // The machines paired before connect again.
         this.start_machines(cx);
         // Agents the user added are known before any thread of theirs is shown or resumed.
@@ -6592,6 +6598,10 @@ impl Workspace {
         // made or is missing: hold the message until that's sorted (`ensure_loaded`,
         // `worktree_ready` and `run_in_project_folder` send it).
         if self.holds_messages(&id) {
+            // Another computer has the thread: the message waits here until it's back.
+            if from.is_none() {
+                self.carry_refuses(&id, cx);
+            }
             // Held for an agent update: sent when it's done (`agent_released`). Follow-ups a
             // failed turn left queued ahead of it aren't.
             if self
@@ -6966,6 +6976,7 @@ impl Workspace {
                 .thread(id)
                 .is_some_and(|t| t.worktree.as_ref().is_some_and(|w| w.is_missing()))
             || self.agent_updates.held.contains_key(id)
+            || self.carry_closed(id)
     }
 
     /// The folder `id` works in, when it has one and it's gone (moved, renamed or deleted since).
@@ -7052,6 +7063,10 @@ impl Workspace {
         {
             return;
         }
+        // Another computer has it: two agents on one thread would each go their own way.
+        if self.carry_closed(id) {
+            return;
+        }
         let (plan, fast_on, asking) = self
             .live
             .get(id)
@@ -7062,7 +7077,8 @@ impl Workspace {
         let log = self.transcript_log(id, cx);
         let recap = || {
             // Fresh from another agent: what the user was shown goes, rather than a plain recap.
-            self.handover_for_session(id, &thread, log.is_some())
+            let own = self
+                .handover_for_session(id, &thread, log.is_some())
                 .or_else(|| {
                     self.live.get(id).map(|l| {
                         trek_core::rewind::recap(
@@ -7070,8 +7086,13 @@ impl Workspace {
                             log.as_ref().map(|(p, n)| (p.as_path(), *n)),
                         )
                     })
-                })
+                });
+            // What went on on another computer isn't in the history here.
+            [self.carry_recap(id), own]
+                .into_iter()
+                .flatten()
                 .filter(|r| !r.is_empty())
+                .reduce(|a, b| format!("{a}\n\n{b}"))
         };
         let (resume, resume_at, fork, recap) = match thread.reopen.clone() {
             Some(Reopen::Native { session, at, fork }) => (Some(session), at, fork, recap()),
@@ -7146,7 +7167,13 @@ impl Workspace {
             fast: self.fast_tier(&thread.agent, thread.model.as_ref(), fast_on),
             mcp_servers,
             instructions,
-            read_dirs: vec![trek_core::skills::shipped_root()],
+            read_dirs: [
+                Some(trek_core::skills::shipped_root()),
+                self.carry_read_dir(id),
+            ]
+            .into_iter()
+            .flatten()
+            .collect(),
             claude_extra_tools: self.settings.tools.claude_extra_tools,
             compact_claude_at: self.settings.general.compact_claude_at(),
             script: false,
@@ -8793,7 +8820,7 @@ impl Workspace {
     /// composer now that it's on screen. Left queued, they'd go out after some later turn, long
     /// after the turn they were written for.
     pub fn hand_back_queued(&mut self, id: &str, cx: &mut Context<Self>) {
-        if !self.on_screen(id) {
+        if !self.on_screen(id) || self.carry_closed(id) {
             return;
         }
         if let Some(left) = self
@@ -10297,6 +10324,9 @@ impl Workspace {
         // composer once it has (`machines::turns`). Nothing is taken back here and now.
         if crate::machines::is_remote(id) {
             self.machine_take_back(id, item, false, restore, Scope::Main, cx);
+            return None;
+        }
+        if self.carry_refuses(id, cx) {
             return None;
         }
         if self.turn_running(id) {

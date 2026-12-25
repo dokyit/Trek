@@ -265,7 +265,7 @@ impl Workspace {
 
     /// End `id`'s agent session. The task finishes once the session has (its events stop), or
     /// after a few seconds if it doesn't say.
-    fn end_session(&mut self, id: &str, cx: &mut Context<Self>) -> Task<()> {
+    pub(super) fn end_session(&mut self, id: &str, cx: &mut Context<Self>) -> Task<()> {
         let Some(live) = self.live.get_mut(id) else {
             return Task::ready(());
         };

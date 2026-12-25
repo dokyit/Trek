@@ -12,7 +12,7 @@
 mod from_machines;
 mod on_machines;
 
-pub(crate) use from_machines::{MachineStart, sent_from_another_computer};
+pub(crate) use from_machines::{MachineStart, SENT_FROM, sent_from_another_computer};
 
 use super::follow_ups::When;
 use super::orchestrate::TaskState;
@@ -1224,6 +1224,9 @@ impl Workspace {
         {
             return Err("You can only message threads you started with start_thread.".into());
         }
+        if let Some(why) = self.carry_closed_why(id) {
+            return Err(why);
+        }
         google::check(&t.agent, t.cwd.as_deref(), Driver::SendToThread)?;
         let prompt = (prompt.map(str::trim).filter(|p| !p.is_empty()))
             .ok_or("send_to_thread needs a prompt: the message.")?;
@@ -1511,6 +1514,8 @@ pub struct LineageRow {
     pub thread: String,
     /// It's still in Trek (not archived or deleted): the row opens it.
     pub open: bool,
+    /// What the row says before `title`.
+    pub label: &'static str,
     pub title: String,
     pub agent: Option<trek_core::AgentId>,
     /// "Working", "Finished"…; for the thread it came from, nothing.
@@ -1521,13 +1526,23 @@ impl LineageRow {
     pub fn read(ws: &Workspace, row_id: &str, detail: &str) -> Option<LineageRow> {
         let (link, thread) = lineage::of_row(row_id)?;
         let t = ws.thread(thread);
+        // The same thread, carried to another computer: that's what's new about it.
+        let computer = detail
+            .strip_prefix("on ")
+            .filter(|_| link == Link::ContinuedIn && crate::machines::is_remote(thread));
         Some(LineageRow {
             link,
             thread: thread.to_string(),
             open: t.is_some(),
-            title: t
-                .map(|t| t.title.clone())
-                .unwrap_or_else(|| detail.to_string()),
+            label: match computer {
+                Some(_) => "Continued on",
+                None => link.label(),
+            },
+            title: match (computer, t) {
+                (Some(name), _) => name.to_string(),
+                (None, Some(t)) => t.title.clone(),
+                (None, None) => detail.to_string(),
+            },
             agent: t.map(|t| t.agent.clone()),
             state: t
                 .filter(|_| link.answers_a_call())
