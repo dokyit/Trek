@@ -356,31 +356,7 @@ impl ServerCard {
             None => false,
         };
         let key = field.key.clone();
-        let mark = div()
-            .size(px(14.))
-            .flex_none()
-            .map(|el| match several {
-                true => el.rounded(px(radius::TAG)),
-                false => el.rounded_full(),
-            })
-            .border_1()
-            .border_color(match on {
-                true => accent,
-                false => theme.foreground.opacity(0.3),
-            })
-            .flex()
-            .items_center()
-            .justify_center()
-            .when(on, |el| {
-                el.child(
-                    div()
-                        .size(px(7.))
-                        .when(!several, |d| d.rounded_full())
-                        // scale: ok, the box's mark, a glyph
-                        .when(several, |d| d.rounded(px(1.)))
-                        .bg(accent),
-                )
-            });
+        let mark = crate::ui::pick_mark(on, several, cx);
         h_flex()
             .id(SharedString::from(format!("server-pick-{n}-{at}")))
             .test_support()

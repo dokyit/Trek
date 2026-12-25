@@ -665,7 +665,7 @@ fn node(n: &Node, scope: &Scope, at: &At, count: &mut usize, cx: &App) -> AnyEle
                 div()
                     .px(px(8.))
                     .py(px(2.))
-                    .rounded_full()
+                    .rounded(px(radius::TAG))
                     .bg(theme.secondary)
                     .text_size(px(text::META))
                     .text_color(theme.muted_foreground),

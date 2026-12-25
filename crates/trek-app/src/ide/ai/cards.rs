@@ -232,33 +232,7 @@ pub fn questions(
                         .when(on, |el| el.bg(accent.opacity(0.08)))
                         .when(!on, |el| el.hover(|s| s.bg(theme.foreground.opacity(0.04))))
                         .cursor_pointer()
-                        .child(
-                            div()
-                                .mt(px(3.)) // scale: ok, centres the mark on its first line
-                                .size(px(12.))
-                                .flex_none()
-                                .when(!multi, |el| el.rounded_full())
-                                .when(multi, |el| el.rounded(px(radius::TAG)))
-                                .border_1()
-                                .border_color(if on {
-                                    accent
-                                } else {
-                                    theme.foreground.opacity(0.3)
-                                })
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .when(on, |el| {
-                                    el.child(
-                                        div()
-                                            .size(px(6.))
-                                            .when(!multi, |d| d.rounded_full())
-                                            // scale: ok, the box's mark, a glyph
-                                            .when(multi, |d| d.rounded(px(1.)))
-                                            .bg(accent),
-                                    )
-                                }),
-                        )
+                        .child(crate::ui::pick_mark(on, multi, cx).mt(px(2.)))
                         .child(
                             v_flex()
                                 .flex_1()

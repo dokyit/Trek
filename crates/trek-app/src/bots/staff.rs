@@ -1684,14 +1684,7 @@ impl BotsView {
                         )
                     })
                     .when(!on && !blocked, |el| {
-                        el.child(
-                            div()
-                                .size(px(15.))
-                                .flex_none()
-                                .rounded(px(radius::TAG))
-                                .border_1()
-                                .border_color(theme.foreground.opacity(0.3)),
-                        )
+                        el.child(crate::ui::check_mark(false, None, cx))
                     })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if blocked {

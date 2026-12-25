@@ -78,9 +78,7 @@ fn thread(agent: AgentId, title: &'static str, waiting: bool, cx: &App) -> Div {
         .border_1()
         .map(|el| {
             if waiting {
-                el.bg(look::card_fill(cx))
-                    .border_color(look::ring(cx))
-                    .shadow(look::card_shadow(cx))
+                el.bg(look::card_fill(cx)).border_color(look::ring(cx))
             } else {
                 el.border_color(transparent_black())
             }
@@ -183,7 +181,6 @@ pub(super) fn small_trek(cx: &App) -> AnyElement {
         .bg(look::card_fill(cx))
         .border_1()
         .border_color(look::ring(cx))
-        .shadow(look::card_shadow(cx))
         .child(
             line("Which fix do you want?", text::BODY, theme.foreground)
                 .font_medium()
@@ -220,7 +217,7 @@ pub(super) fn small_trek(cx: &App) -> AnyElement {
                 .flex_none()
                 .justify_center()
                 .size(to_rems(28.))
-                .rounded_full()
+                .rounded(corner(radius::CONTROL))
                 .bg(look::chip_fill(cx))
                 .child(
                     Icon::new(IconName::ArrowUp)

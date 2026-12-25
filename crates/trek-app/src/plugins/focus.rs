@@ -531,7 +531,7 @@ fn chip_element(
         .pl(px(8.))
         .pr(px(2.))
         .gap(px(6.))
-        .rounded_full()
+        .rounded(px(crate::fluent::control(radius::CONTROL)))
         .bg(look::card_fill(cx))
         .border_1()
         .border_color(match session {

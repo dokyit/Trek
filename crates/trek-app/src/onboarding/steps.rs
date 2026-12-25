@@ -80,7 +80,7 @@ fn header(title: &str, body: impl Into<SharedString>, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// Rows on a card: the composer card's fill, hairline and shadow, a hairline between rows.
+/// Rows on a card: the composer card's fill and hairline, a hairline between rows.
 fn card(rows: impl IntoIterator<Item = AnyElement>, cx: &App) -> AnyElement {
     let line = look::hairline(cx);
     v_flex()
@@ -89,7 +89,6 @@ fn card(rows: impl IntoIterator<Item = AnyElement>, cx: &App) -> AnyElement {
         .bg(look::card_fill(cx))
         .border_1()
         .border_color(look::ring(cx))
-        .shadow(look::card_shadow(cx))
         .overflow_hidden()
         .children(rows.into_iter().enumerate().map(move |(i, r)| {
             div()
@@ -1370,21 +1369,7 @@ impl Onboarding {
             .map(|h| {
                 let locked = h == HandHolding::FullAccess;
                 let selected = h == current;
-                let radio = div()
-                    .size(px(16.))
-                    .rounded_full()
-                    .border_1()
-                    .border_color(if selected {
-                        accent
-                    } else {
-                        theme.foreground.opacity(0.25)
-                    })
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .when(selected, |el| {
-                        el.child(div().size(px(8.)).rounded_full().bg(accent))
-                    });
+                let radio = crate::ui::radio_mark(selected, None, cx);
                 let detail = if locked {
                     "No prompts and no sandbox. Unlock it later in Settings › Permissions."
                 } else {

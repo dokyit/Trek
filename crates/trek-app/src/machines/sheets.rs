@@ -462,16 +462,7 @@ impl CloneSheet {
                             .text_size(px(text::BODY))
                             .hover(|s| s.bg(theme.list_hover))
                             .child(
-                                div()
-                                    .flex_none()
-                                    .size(px(14.))
-                                    .rounded(px(radius::TAG))
-                                    .border_1()
-                                    .border_color(theme.foreground.opacity(0.3))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .when(ticked, |el| el.bg(theme.foreground).child(Icon::new(IconName::Check).xsmall().text_color(theme.background))),
+                                crate::ui::check_mark(ticked, None, cx),
                             )
                             .child(div().flex_1().min_w_0().truncate().font_family(theme.mono_font_family.clone()).child(f.path.clone()))
                             .child(div().flex_none().text_color(theme.muted_foreground).child(clone::size_label(f.size)))

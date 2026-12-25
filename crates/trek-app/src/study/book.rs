@@ -279,7 +279,7 @@ impl BookPage {
                         .border_color(if read {
                             theme.foreground.opacity(0.7)
                         } else {
-                            theme.foreground.opacity(0.25)
+                            gpui_kit::component::face::mark(cx).rest.edge
                         })
                         .when(read, |el| el.bg(theme.foreground.opacity(0.7)))
                         .flex()

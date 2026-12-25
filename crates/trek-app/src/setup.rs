@@ -358,7 +358,7 @@ pub fn checklist_here(ws: &Workspace) -> Vec<Item> {
     checklist(&Facts::of(ws), cfg!(target_os = "macos"))
 }
 
-/// A card's surface: the composer card's fill, hairline and shadow.
+/// A card's surface: the composer card's fill and hairline, flat on the page.
 fn surface(cx: &App) -> Div {
     v_flex()
         .w_full()
@@ -366,7 +366,6 @@ fn surface(cx: &App) -> Div {
         .bg(look::card_fill(cx))
         .border_1()
         .border_color(look::ring(cx))
-        .shadow(look::card_shadow(cx))
 }
 
 /// The leading mark of a card: an icon on a soft square.

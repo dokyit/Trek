@@ -771,7 +771,7 @@ impl BotsView {
                                         .gap(px(6.))
                                         .px(px(8.))
                                         .py(px(4.))
-                                        .rounded_full()
+                                        .rounded(px(crate::fluent::control(radius::CONTROL)))
                                         .cursor_pointer()
                                         // The first is what Return takes.
                                         .bg(theme.foreground.opacity(if i == 0 {
@@ -979,13 +979,7 @@ impl BotsView {
                             ),
                     )
                     .when(!on && !blocked, |el| {
-                        el.child(
-                            div()
-                                .size(px(15.))
-                                .rounded(px(radius::TAG))
-                                .border_1()
-                                .border_color(theme.foreground.opacity(0.3)),
-                        )
+                        el.child(crate::ui::check_mark(false, None, cx))
                     })
                     .when(on, |el| {
                         el.child(

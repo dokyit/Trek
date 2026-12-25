@@ -4974,34 +4974,7 @@ impl ThreadView {
                             .when(!on, |el| el.hover(|s| s.bg(theme.foreground.opacity(0.05))))
                             .cursor_pointer()
                             .children(fluent::selection_bar(on, cx))
-                            .child(
-                                div()
-                                    .mt(px(3.))
-                                    .size(px(14.))
-                                    .flex_none()
-                                    .when(!multi, |el| el.rounded_full())
-                                    .when(multi, |el| el.rounded(px(radius::TAG)))
-                                    .border_1()
-                                    .border_color(if on {
-                                        accent
-                                    } else {
-                                        // 3:1 or more: at rest this is all that says "choose".
-                                        theme.foreground.opacity(0.5)
-                                    })
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .when(on, |el| {
-                                        el.child(
-                                            div()
-                                                .size(px(7.))
-                                                .when(!multi, |d| d.rounded_full())
-                                                // scale: ok, the box's mark, a glyph
-                                                .when(multi, |d| d.rounded(px(1.)))
-                                                .bg(accent),
-                                        )
-                                    }),
-                            )
+                            .child(crate::ui::pick_mark(on, multi, cx).mt(px(2.)))
                             .child(
                                 v_flex()
                                     .flex_1()

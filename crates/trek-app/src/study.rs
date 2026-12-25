@@ -2700,7 +2700,7 @@ fn tick_box(id: SharedString, on: bool, cx: &App) -> AnyElement {
         .border_color(if on {
             accent
         } else {
-            theme.foreground.opacity(0.25)
+            gpui_kit::component::face::mark(cx).rest.edge
         })
         .when(on, |el| el.bg(accent))
         .flex()

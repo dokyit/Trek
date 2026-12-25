@@ -466,15 +466,7 @@ impl Mock<'_> {
                     .text_size(px(text::LABEL))
                     .font_medium()
                     .when(primary, |el| {
-                        el.bg(color)
-                            .text_color(cx.theme().primary_foreground)
-                            .shadow(fluent::card_shadow(vec![BoxShadow {
-                                color: color.opacity(0.3),
-                                offset: point(px(0.), px(1.)),
-                                blur_radius: px(3.),
-                                spread_radius: px(0.),
-                                inset: false,
-                            }]))
+                        el.bg(color).text_color(cx.theme().primary_foreground)
                     })
                     .when(neutral, |el| {
                         el.border_1()
@@ -596,14 +588,7 @@ impl Mock<'_> {
                                         cx.theme().primary_foreground
                                     } else {
                                         gpui_kit::white()
-                                    })
-                                    .shadow(fluent::card_shadow(vec![BoxShadow {
-                                        color: gpui_kit::black().opacity(0.25),
-                                        offset: point(px(0.), px(1.)),
-                                        blur_radius: px(2.),
-                                        spread_radius: px(0.),
-                                        inset: false,
-                                    }])),
+                                    }),
                             ),
                     )
                     .into_any_element()

@@ -1414,12 +1414,6 @@ pub fn check_row(
     disabled: bool,
     cx: &App,
 ) -> Stateful<Div> {
-    let theme = cx.theme();
-    let accent = theme.primary;
-    let on_accent = theme.primary_foreground;
-    // Off, the box is empty and its edge comes up under the pointer; on, it's filled with what
-    // "chosen" wears and carries a check.
-    let mark = face::mark(cx);
     h_flex()
         .id(id)
         .group("check-row")
@@ -1427,30 +1421,46 @@ pub fn check_row(
         .text_size(px(text::BODY))
         .when(!disabled, |el| el.cursor_pointer())
         .when(disabled, |el| el.opacity(0.55))
-        .child(
-            div()
-                .size(px(15.))
-                .flex_none()
-                .rounded(px(radius::TAG))
-                .border_1()
-                .flex()
-                .items_center()
-                .justify_center()
-                .map(|el| {
-                    if on {
-                        el.bg(accent).border_color(accent).child(
-                            Icon::new(IconName::Check)
-                                .size(px(11.))
-                                .text_color(on_accent),
-                        )
-                    } else {
-                        el.border_color(mark.rest.edge).when(!disabled, |el| {
-                            el.group_hover("check-row", |s| s.border_color(mark.hover.edge))
-                        })
-                    }
-                }),
-        )
+        .child(check_mark(on, (!disabled).then_some("check-row"), cx))
         .child(label.into())
+}
+
+/// A check box's mark, 16 px: an empty box while off (its edge comes up when the row named
+/// `hover_group` is under the pointer), and while on filled with what "chosen" wears, with a check.
+pub fn check_mark(on: bool, hover_group: Option<&'static str>, cx: &App) -> Div {
+    let theme = cx.theme();
+    let mark = face::mark(cx);
+    div()
+        .size(px(16.))
+        .flex_none()
+        .rounded(px(radius::TAG))
+        .border_1()
+        .flex()
+        .items_center()
+        .justify_center()
+        .map(|el| {
+            if on {
+                el.bg(theme.primary).border_color(theme.primary).child(
+                    Icon::new(IconName::Check)
+                        .size(px(12.))
+                        .text_color(theme.primary_foreground),
+                )
+            } else {
+                el.border_color(mark.rest.edge)
+                    .when_some(hover_group, |el, group| {
+                        el.group_hover(group, move |s| s.border_color(mark.hover.edge))
+                    })
+            }
+        })
+}
+
+/// The mark of an answer that can be picked: a box where several can be, else a ring.
+pub fn pick_mark(on: bool, several: bool, cx: &App) -> Div {
+    if several {
+        check_mark(on, None, cx)
+    } else {
+        radio_mark(on, None, cx)
+    }
 }
 
 /// A radio button's mark, 16 px: an empty ring while off (its edge comes up when the row named

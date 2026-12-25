@@ -2128,21 +2128,12 @@ impl BotsView {
                     } else {
                         title.clone()
                     };
-                    h_flex()
-                        .id(("bot-conversation", i))
+                    crate::ui::tab(h_flex().id(("bot-conversation", i)), on, cx)
                         .test_support()
+                        .h(px(crate::scale::height::SMALL))
                         .gap(px(6.))
-                        .px(px(10.))
-                        .py(px(4.))
-                        .rounded_full()
-                        .cursor_pointer()
+                        .px(px(8.))
                         .text_size(px(text::LABEL))
-                        .when(on, |el| el.bg(theme.foreground.opacity(0.09)))
-                        .when(!on, |el| {
-                            el.border_1()
-                                .border_color(theme.foreground.opacity(0.1))
-                                .hover(|s| s.bg(theme.foreground.opacity(0.04)))
-                        })
                         .child(title)
                         .when(waits, |el| el.child(dot(crate::palette::needs_you(cx))))
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -4992,7 +4983,7 @@ fn state_chip(bot: &Bot, status: Status, mood: Mood, cx: &App) -> AnyElement {
         .gap(px(5.))
         .px(px(8.))
         .py(px(2.))
-        .rounded_full()
+        .rounded(px(radius::TAG))
         .bg(theme.foreground.opacity(0.06))
         .child(mark)
         .child(
@@ -5016,7 +5007,7 @@ fn state_chip(bot: &Bot, status: Status, mood: Mood, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// The user's message: on the right, in the ink.
+/// The user's message: on the right, on the ground a thread's has.
 fn mine(text_: &str, compact: bool, cx: &App) -> AnyElement {
     let theme = cx.theme();
     h_flex()
@@ -5029,8 +5020,7 @@ fn mine(text_: &str, compact: bool, cx: &App) -> AnyElement {
                 .px(px(if compact { 10. } else { 14. }))
                 .py(px(if compact { 6. } else { 8. }))
                 .rounded(px(radius::CARD))
-                .bg(theme.foreground.opacity(0.88))
-                .text_color(theme.background)
+                .bg(theme.secondary)
                 .text_size(px(if compact { text::LABEL } else { text::BODY }))
                 .line_height(relative(1.45))
                 .child(SharedString::from(text_.to_string())),
@@ -5384,7 +5374,7 @@ fn platform_chip(bot: &Bot, cx: &App) -> AnyElement {
         .gap(px(6.))
         .px(px(8.))
         .py(px(3.))
-        .rounded_full()
+        .rounded(px(radius::TAG))
         .bg(theme.foreground.opacity(0.05))
         .text_size(px(text::LABEL))
         .text_color(theme.foreground.opacity(0.75))

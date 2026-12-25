@@ -938,13 +938,6 @@ pub(super) fn flow(nodes: &[FlowNode], edges: &[FlowEdge], frame: &Frame, cx: &A
                     } else {
                         look.popover
                     })
-                    .shadow(fluent::card_shadow(vec![BoxShadow {
-                        color: gpui_kit::black().opacity(if look.dark { 0.35 } else { 0.06 }),
-                        offset: point(px(0.), px(1.)),
-                        blur_radius: px(3.),
-                        spread_radius: px(0.),
-                        inset: false,
-                    }]))
                     .overflow_hidden()
                     .on_hover(frame.on_hover(v))
                     .child(
