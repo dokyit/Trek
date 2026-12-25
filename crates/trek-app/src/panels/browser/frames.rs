@@ -220,6 +220,13 @@ fn sited(origin: String) -> String {
     }
 }
 
+/// `frames` without an extension's own: a password manager's list of the user's logins shows in
+/// one, over a site's page. That's between it and the user: no agent reads or clicks in it.
+pub fn of_sites(mut frames: Vec<Frame>) -> Vec<Frame> {
+    frames.retain(|f| !crate::panels::browser_extensions::bridge::of_an_extension(&f.origin));
+    frames
+}
+
 /// The frames Trek has for tab `tab` (macOS: those that said they're there).
 fn kept(tab: u64) -> Vec<Frame> {
     TABS.with(|t| {
@@ -804,11 +811,13 @@ mod mac {
                     .downcast::<NSString>()
                     .map(|s| s.to_string())
                     .unwrap_or_default();
-                // A document says its key as it begins, and "-" and its key as it goes.
+                // A document says its key as it begins ("+" first in an extension's frame), and
+                // "-" and its key as it goes.
                 let (key, going) = match said.strip_prefix('-') {
                     Some(key) => (key.to_string(), true),
-                    None => (said, false),
+                    None => (said.trim_start_matches('+').to_string(), false),
                 };
+                let within = said.starts_with('+');
                 // Only Trek's own script posts here (the handler is in Trek's world alone), and
                 // the key goes into scripts Trek writes: it's what `frames.js` makes, or nothing.
                 if key.len() != 32 || !key.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -816,7 +825,10 @@ mod mac {
                 }
                 let tab = *self.ivars();
                 let top = unsafe { frame.isMainFrame() };
-                let origin = origin_of(&frame);
+                let mut origin = origin_of(&frame);
+                if origin.is_empty() && within {
+                    origin = crate::panels::browser_extensions::bridge::SCHEME.to_string();
+                }
                 TABS.with(|t| {
                     let mut t = t.borrow_mut();
                     let tab = t.entry(tab).or_default();
@@ -847,7 +859,13 @@ mod mac {
         let origin = unsafe { frame.securityOrigin() };
         let (scheme, host) = unsafe { (origin.protocol().to_string(), origin.host().to_string()) };
         if scheme.is_empty() || host.is_empty() {
-            return String::new();
+            // An extension's all the same, shown without its rights (`sandbox`).
+            let url = unsafe { frame.request().URL() }.and_then(|url| url.absoluteString());
+            return url
+                .map(|url| url.to_string())
+                .map(|url| url.strip_prefix("blob:").map(str::to_string).unwrap_or(url))
+                .filter(|url| crate::panels::browser_extensions::bridge::of_an_extension(url))
+                .unwrap_or_default();
         }
         let port = u16::try_from(unsafe { origin.port() }).unwrap_or(0);
         super::sited(trek_passkeys::Origin::new(&scheme, &host, port).serialize())

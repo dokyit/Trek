@@ -118,11 +118,13 @@ fn spki_key(spki: &[u8]) -> Option<&[u8]> {
     Some(&spki[bits_start + 1..bits_end])
 }
 
-fn verify(proof: &Proof, message: &[u8]) -> bool {
+/// Whether `proof` signs `message`; with `old_keys`, a 1024-bit RSA key may have.
+fn verify(proof: &Proof, message: &[u8], old_keys: bool) -> bool {
     let Some(key) = spki_key(proof.key) else {
         return false;
     };
     let algorithm: &dyn ring::signature::VerificationAlgorithm = match proof.kind {
+        Kind::Rsa if old_keys => &ring::signature::RSA_PKCS1_1024_8192_SHA256_FOR_LEGACY_USE_ONLY,
         Kind::Rsa => &ring::signature::RSA_PKCS1_2048_8192_SHA256,
         Kind::Ecdsa => &ring::signature::ECDSA_P256_SHA256_ASN1,
     };
@@ -196,7 +198,9 @@ pub fn verified<'a>(bytes: &'a [u8], id: &str, from_store: bool) -> Result<&'a [
     message.extend_from_slice(&(signed_data.len() as u32).to_le_bytes());
     message.extend_from_slice(signed_data);
     message.extend_from_slice(archive);
-    if !proofs.iter().all(|p| verify(p, &message)) {
+    // Extensions of the store's first years have a 1024-bit key of their own (Grammarly's), which
+    // Chrome takes. Here too from the store, whose own 2048-bit key must have signed as well.
+    if !proofs.iter().all(|p| verify(p, &message, from_store)) {
         return Err("A signature on the package doesn't check out.".into());
     }
     if !proofs
@@ -316,6 +320,33 @@ mod tests {
             bad[last] ^= 1;
             assert!(verified(&bad, id, store == "1").is_err(), "{file}");
         }
+    }
+
+    /// Grammarly's own key is one of 1024 bits: its package was refused. (A key made up for this,
+    /// thrown away once it had signed.)
+    #[test]
+    fn a_1024_bit_key_counts_only_beside_the_store_s() {
+        let key = hex(
+            "30819f300d06092a864886f70d010101050003818d0030818902818100a037cb8454859cc38db00a\
+             5c1056545eebfc814000c00483d7e96af6d74b52b9f2f1d6f2c04933125194a59094a83022961c18\
+             225658731134ab0dc150e03416a5900126e0aaee95ba3326a1ffa1393516bee5e7df484088862182\
+             0f3b1928fd0ac244fe362b128f824c2c70760e54397275a41dd616ce1f9019dbe9571f17d9020301\
+             0001",
+        );
+        let signature = hex(
+            "6a57713294574135549e3f13e030a56bf9673861ff6ae87e080fd9d78b2721ffcef82f47b1b53f0b\
+             9c6902552a9f1b11ad6deab144eb97c3eea6c70fd53835fd1e73e1e1eb965f5baf4b21e318be2073\
+             7d70adc1f1dcd28193e7f24f93017d31ae1f92c058c2b81cfe765061cb351f8942ccd16e3021f10e\
+             cbe43d51672dc771",
+        );
+        let proof = Proof {
+            kind: Kind::Rsa,
+            key: &key,
+            signature: &signature,
+        };
+        assert!(verify(&proof, b"a package", true));
+        assert!(!verify(&proof, b"a package", false));
+        assert!(!verify(&proof, b"b package", true));
     }
 
     #[test]

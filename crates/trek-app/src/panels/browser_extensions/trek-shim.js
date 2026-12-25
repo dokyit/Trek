@@ -46,6 +46,9 @@
       return reply ? reply.value : undefined;
     });
   };
+  // A worker started where WebKit has no APIs for it never gets here: Trek starts it again
+  // (webkit.rs, `check_started`).
+  if (typeof document === 'undefined') call('background.up').catch(() => {});
   // Events Trek sends (a notification clicked): one port to Trek, opened when something listens.
   const events = {};
   let port = null;
@@ -323,7 +326,274 @@
     patchWebRequest(wr);
     for (const name of requestEvents) patchEvent(wr, name, frameFix);
   };
+  // permissions: WebKit throws at a permission's name it doesn't know (`privacy`, `history`,
+  // `idle`…) where Chrome answers whether the extension has it, and an extension that asks as it
+  // starts stops there (Bitwarden's sign-in screen). Such a name is answered here: the extension
+  // has it when its manifest asks for it (agreed to when it was added), and one it asks for later
+  // isn't given. WebKit still answers for every name it knows, and for sites.
+  patchers.permissions = (permissions) => {
+    const original = {};
+    for (const name of ['contains', 'request', 'remove', 'getAll']) {
+      if (typeof permissions[name] !== 'function') return;
+      original[name] = permissions[name].bind(permissions);
+    }
+    const asked = () => (api.runtime.getManifest().permissions || []).filter((p) => typeof p === 'string');
+    const known = new Map();
+    const knows = (name) => {
+      if (typeof name !== 'string') return true;
+      if (!known.has(name)) {
+        let yes = true;
+        try {
+          Promise.resolve(original.contains({ permissions: [name] })).catch(() => {});
+        } catch (e) { yes = !/not a valid permission/i.test(String(e && e.message)); }
+        known.set(name, yes);
+      }
+      return known.get(name);
+    };
+    // `answer` gets the names WebKit doesn't know and a call to WebKit with the rest (`true`
+    // when nothing is left to ask it). Without such a name the call goes to WebKit as it was
+    // made, at once: `request` needs the user's click.
+    const wrap = (name, answer) => define(permissions, name, function (details, ...rest) {
+      const names = details && Array.isArray(details.permissions) ? details.permissions : [];
+      const unknown = names.filter((p) => !knows(p));
+      if (!unknown.length) return original[name](details, ...rest);
+      const left = { ...details, permissions: names.filter((p) => knows(p)) };
+      const empty = !left.permissions.length && !(left.origins && left.origins.length);
+      const run = () => (empty ? true : original[name](left));
+      let result;
+      try { result = Promise.resolve(answer(unknown, run)); } catch (e) { result = Promise.reject(e); }
+      return either(() => result)(...rest);
+    });
+    const has = (names) => names.every((p) => asked().includes(p));
+    // A site's pattern with a port in it isn't one to WebKit, whose patterns take in every port:
+    // asked about without it (1Password, on a page at `http://localhost:3000`).
+    const contains = original.contains;
+    original.contains = (details, ...rest) => {
+      const ported = /^([^:/]+:\/\/(?:\[[^\]]*\]|[^/:]*)):(?:\d+|\*)(?=\/)/;
+      const origins = details && Array.isArray(details.origins) ? details.origins : [];
+      if (!origins.some((o) => ported.test(o))) return contains(details, ...rest);
+      return contains({ ...details, origins: origins.map((o) => String(o).replace(ported, '$1')) }, ...rest);
+    };
+    wrap('contains', (names, run) => has(names) && run());
+    wrap('request', (names, run) => has(names) && run());
+    wrap('remove', (names, run) => {
+      if (names.some((p) => asked().includes(p))) throw new Error('You cannot remove required permissions.');
+      return run();
+    });
+    define(permissions, 'getAll', either(() => Promise.resolve(original.getAll()).then((all) => ({
+      ...all, permissions: [...new Set([...((all && all.permissions) || []), ...asked().filter((p) => !knows(p))])],
+    }))));
+  };
+  // cookies.onChanged: WebKit says that a cookie changed, not which, and a listener that reads
+  // Chrome's details throws (Grammarly's, which hears of a sign-in that way). What changed is
+  // told by comparing with the cookies there were, looked at from the first listener on. A worker
+  // that WebKit put to sleep is woken by a change: Trek keeps what it saw last for its next run
+  // (which cookies, and a number told from each's value, not the value).
+  patchers.cookies = (cookies) => {
+    const source = cookies.onChanged;
+    if (!source || typeof cookies.getAll !== 'function') return;
+    const changed = event();
+    const kept = typeof window === 'undefined' && native;
+    const key = (c) => JSON.stringify([c.storeId, c.domain, c.path, c.name]);
+    const print = (c) => {
+      const text = JSON.stringify([c.value, c.expirationDate, c.secure, c.httpOnly, c.sameSite]);
+      let a = 0x811c9dc5, b = 0x1000193;
+      for (let i = 0; i < text.length; i++) {
+        a = Math.imul(a ^ text.charCodeAt(i), 0x1000193);
+        b = Math.imul(b ^ text.charCodeAt(i), 0x5bd1e995);
+      }
+      return (a >>> 0).toString(36) + (b >>> 0).toString(36);
+    };
+    let before = null;
+    let looking = false;
+    let again = false;
+    const last = async () => {
+      const prints = kept && (await call('cookies.kept').catch(() => null));
+      if (!prints) return null;
+      return new Map(Object.entries(JSON.parse(prints)).map(([k, seen]) => {
+        const [storeId, domain, path, name] = JSON.parse(k);
+        return [k, { print: seen, cookie: { storeId, domain, path, name, value: '' } }];
+      }));
+    };
+    const compare = async () => {
+      const was = before || (await last());
+      const now = new Map((await cookies.getAll({})).map((c) => [key(c), { print: print(c), cookie: c }]));
+      before = now;
+      const news = [];
+      for (const [k, { cookie, print: seen }] of was || []) {
+        const next = now.get(k);
+        if (!next) news.push({ cookie, removed: true, cause: 'explicit' });
+        else if (next.print !== seen) news.push({ cookie, removed: true, cause: 'overwrite' });
+      }
+      for (const [k, { cookie, print: seen }] of now) {
+        const old = was && was.get(k);
+        if (was && (!old || old.print !== seen)) news.push({ cookie, removed: false, cause: 'explicit' });
+      }
+      if (kept && (!was || news.length)) {
+        const seen = JSON.stringify(Object.fromEntries([...now].map(([k, c]) => [k, c.print])));
+        await call('cookies.keep', { seen }).catch(() => {});
+      }
+      for (const details of news) changed.dispatch(details);
+    };
+    const look = async () => {
+      if (looking) { again = true; return; }
+      looking = true;
+      try {
+        do { again = false; await compare(); } while (again);
+      } catch (e) { console.error(e); }
+      looking = false;
+    };
+    const heard = (details) => { if (details && details.cookie) changed.dispatch(details); else look(); };
+    const add = source.addListener.bind(source);
+    const drop = source.removeListener.bind(source);
+    // On WebKit's own event: `cookies` goes on handing that out whatever is put in its place.
+    define(source, 'addListener', (f) => {
+      const first = !changed.hasListeners();
+      changed.addListener(f);
+      if (first) { add(heard); look(); }
+    });
+    define(source, 'removeListener', (f) => {
+      changed.removeListener(f);
+      if (!changed.hasListeners()) { drop(heard); before = null; }
+    });
+    define(source, 'hasListener', changed.hasListener);
+    define(source, 'hasListeners', changed.hasListeners);
+  };
   for (const key of Object.keys(patchers)) patch(key, api[key]);
+
+  // window.close() in a popup or a page of the extension's in a tab: WebKit ignores it once the
+  // page has moved on from its first address (a popup's hash routes count), Chrome closes it.
+  if (typeof window !== 'undefined' && typeof window.close === 'function') {
+    const close = window.close.bind(window);
+    define(window, 'close', () => {
+      if (window !== window.top) { close(); return; }
+      let popup = false;
+      try { popup = api.extension.getViews({ type: 'popup' }).includes(window); } catch {}
+      if (popup) { call('popup.close').catch(close); return; }
+      Promise.resolve().then(() => api.tabs.getCurrent())
+        .then((tab) => (tab ? api.tabs.remove(tab.id) : close())).catch(close);
+    });
+  }
+
+  // WebSocket in a background worker: WebKit runs an extension's worker on its process's main
+  // thread, and a socket opened from a worker waits there for that same thread. The extension
+  // stops for good at its first `new WebSocket`, its popup with it (Bitwarden, as soon as it has
+  // signed in). So a worker's sockets are held by a hidden page of the extension's own
+  // (trek-sockets.js), where they work, and this one passes on what they say.
+  if (typeof document === 'undefined' && typeof WebSocket === 'function' && typeof BroadcastChannel === 'function') {
+    const run = `${Date.now()}-${Math.random()}`;
+    const sockets = new Map();
+    let channel = null;
+    let page = null;
+    let again = false;
+    let ready = () => {};
+    let next = 1;
+    const post = (m) => channel.postMessage({ to: 'page', run, ...m });
+    // The page, there and listening (Trek opens it, or has it open).
+    const pageReady = () => {
+      if (page) return page;
+      if (!channel) {
+        channel = new BroadcastChannel('trek-sockets');
+        channel.onmessage = ({ data: m }) => {
+          if (!m || m.to !== 'background') return;
+          if (m.event === 'ready') { ready(); return; }
+          if (m.run !== run) return;
+          if (m.event === 'there?') { post({ do: 'here' }); return; }
+          const heard = sockets.get(m.id);
+          if (heard) heard(m);
+        };
+      }
+      page = new Promise((resolve, reject) => {
+        ready = resolve;
+        call('sockets.open', { again }).then(() => post({ do: 'hello' })).catch(reject);
+        setTimeout(() => reject(new Error("The page for this extension's sockets didn't open.")), 20000);
+      });
+      page.catch(() => { page = null; again = true; });
+      return page;
+    };
+    const refuse = (name, text) => { throw new DOMException(text, name); };
+    const names = ['CONNECTING', 'OPEN', 'CLOSING', 'CLOSED'];
+    class TrekWebSocket extends EventTarget {
+      #id = next++;
+      #state = 0;
+      #then = Promise.resolve();
+      #on = {};
+      #is = { protocol: '', extensions: '' };
+      binaryType = 'blob';
+      constructor(address, protocols = []) {
+        super();
+        let url;
+        try { url = new URL(address, location.href); } catch { refuse('SyntaxError', `The URL '${address}' is invalid.`); }
+        if (url.protocol === 'http:') url.protocol = 'ws:';
+        if (url.protocol === 'https:') url.protocol = 'wss:';
+        if (url.protocol !== 'ws:' && url.protocol !== 'wss:') refuse('SyntaxError', `The URL's scheme must be either 'http', 'https', 'ws', or 'wss'. '${url.protocol}' is not allowed.`);
+        url.hash = '';
+        const list = (Array.isArray(protocols) ? protocols : [protocols]).map(String);
+        if (new Set(list).size !== list.length || list.some((p) => !/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(p))) refuse('SyntaxError', 'The subprotocols are invalid.');
+        this.#is.url = url.href;
+        sockets.set(this.#id, (m) => this.#heard(m));
+        this.#then = pageReady().then(
+          () => { if (this.#state !== 3) post({ do: 'open', id: this.#id, url: url.href, protocols: list }); },
+          (e) => { console.error(e); this.#heard({ event: 'error' }); this.#heard({ event: 'close', code: 1006, reason: '', wasClean: false }); },
+        );
+      }
+      #heard(m) {
+        if (this.#state === 3) return;
+        if (m.event === 'open') {
+          Object.assign(this.#is, { protocol: m.protocol, extensions: m.extensions });
+          if (this.#state === 0) { this.#state = 1; this.dispatchEvent(new Event('open')); }
+        } else if (m.event === 'message') {
+          const data = m.data instanceof ArrayBuffer && this.binaryType === 'blob' ? new Blob([m.data]) : m.data;
+          this.dispatchEvent(new MessageEvent('message', { data, origin: m.origin }));
+        } else if (m.event === 'error') {
+          this.dispatchEvent(new Event('error'));
+        } else if (m.event === 'close') {
+          this.#state = 3;
+          sockets.delete(this.#id);
+          const { code, reason, wasClean } = m;
+          this.dispatchEvent(typeof CloseEvent === 'function' ? new CloseEvent('close', { code, reason, wasClean }) : Object.assign(new Event('close'), { code, reason, wasClean }));
+        }
+      }
+      get url() { return this.#is.url; }
+      get protocol() { return this.#is.protocol; }
+      get extensions() { return this.#is.extensions; }
+      get readyState() { return this.#state; }
+      get bufferedAmount() { return 0; }
+      send(data) {
+        if (this.#state === 0) refuse('InvalidStateError', "Failed to execute 'send' on 'WebSocket': Still in CONNECTING state.");
+        if (this.#state !== 1) return;
+        // As it is now: the caller may fill its buffer again at once.
+        const sent = ArrayBuffer.isView(data) ? data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength)
+          : data instanceof ArrayBuffer || data instanceof Blob ? data : String(data);
+        post({ do: 'send', id: this.#id, data: sent });
+      }
+      close(code, reason) {
+        if (code !== undefined && code !== 1000 && !(code >= 3000 && code <= 4999)) refuse('InvalidAccessError', `The close code must be either 1000, or between 3000 and 4999. ${code} is neither.`);
+        if (this.#state >= 2) return;
+        this.#state = 2;
+        this.#then.then(() => { if (this.#state === 2) post({ do: 'close', id: this.#id, code, reason }); });
+      }
+      static {
+        names.forEach((name, value) => {
+          for (const on of [this, this.prototype]) Object.defineProperty(on, name, { value, enumerable: true });
+        });
+        for (const type of ['open', 'message', 'error', 'close']) {
+          Object.defineProperty(this.prototype, `on${type}`, {
+            configurable: true, enumerable: true,
+            get() { return this.#on[type] ? this.#on[type].f : null; },
+            set(f) {
+              if (this.#on[type]) this.removeEventListener(type, this.#on[type].call);
+              const call = (e) => f.call(this, e);
+              this.#on[type] = typeof f === 'function' ? { f, call } : null;
+              if (this.#on[type]) this.addEventListener(type, call);
+            },
+          });
+        }
+      }
+    }
+    Object.defineProperty(TrekWebSocket, 'name', { value: 'WebSocket' });
+    define(globalThis, 'WebSocket', TrekWebSocket);
+  }
 
   // chrome.notifications: Trek's own banners (Trek posts them; a click comes back here).
   if (missing('notifications')) {

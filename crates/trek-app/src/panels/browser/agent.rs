@@ -1042,7 +1042,7 @@ impl Run<'_> {
         let mut whole = true;
         loop {
             match rx.try_recv() {
-                Ok(found) => return Ok(found),
+                Ok(found) => return Ok(frames::of_sites(found)),
                 Err(async_channel::TryRecvError::Closed) => return Ok(vec![]),
                 Err(async_channel::TryRecvError::Empty) => {}
             }

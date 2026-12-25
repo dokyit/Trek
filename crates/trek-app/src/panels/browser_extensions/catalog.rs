@@ -1,12 +1,14 @@
 //! The Extensions page's starter list: well-known extensions from the Chrome Web Store, each with
 //! how it fares in this Browser. Nothing of them ships with Trek: Install downloads the store's
-//! own package. What's said of each was seen (macOS 27.2, WebKit's WKWebExtension with Trek's
+//! own package. What's said of each was seen (macOS 27, WebKit's WKWebExtension with Trek's
 //! shim and channel for the APIs it lacks, `compat` and `bridge`; the store's packages of
-//! 27 November 2026, loaded with every permission they ask for): Privacy Badger counted 60
+//! November and December 2026, loaded with every permission they ask for): Privacy Badger counted 60
 //! trackers on forbes.com and blocked the ad networks among them; React Developer Tools'
 //! Components panel showed react.dev's component tree (its panels open from the Browser's menu
-//! in a window of Trek's); the password managers and Grammarly ran up to where a real account
-//! is needed, which wasn't used. WebView2 runs what Chromium runs,
+//! in a window of Trek's); Bitwarden signed in to a made-up vault on a local server, showed its
+//! suggestions on a login field and filled it; Grammarly underlined mistakes signed out (its
+//! corrections need an account, which wasn't used); 1Password opened its setup page, up to the
+//! sign-in there. WebView2 runs what Chromium runs,
 //! but shows no extension's popup, toolbar button or options page: one whose job is done in its
 //! popup (a password manager's vault) can't do it there, and one set up in it keeps its defaults.
 
@@ -53,19 +55,15 @@ pub const STARTERS: &[Entry] = &[
     Entry {
         id: "kbfnbcaeplbcioakkpcpgfkobkghlhen",
         name: "Grammarly",
-        blurb: "Grammar and writing help in text fields.",
-        webkit: Fit::Limited(
-            "runs, and its Sign in opens Grammarly's sign-in page in a Browser tab; it does nothing until you sign in (not tried here with a real account)",
-        ),
+        blurb: "Marks mistakes as you type. Its corrections need a Grammarly account.",
+        webkit: Fit::Works,
         webview2: Fit::Limited("needs a sign-in through its popup, which WebView2 doesn't show"),
     },
     Entry {
         id: "nngceckbapebfimnlniiiahkandclblb",
         name: "Bitwarden",
         blurb: "Password manager.",
-        webkit: Fit::Limited(
-            "runs, and its popup signs in as far as the master password (a vault wasn't unlocked here: that needs a real account); unlocking with Touch ID needs Bitwarden's desktop app",
-        ),
+        webkit: Fit::Works,
         webview2: Fit::Broken("its vault opens in its popup, which WebView2 doesn't show"),
     },
     Entry {
@@ -73,7 +71,7 @@ pub const STARTERS: &[Entry] = &[
         name: "1Password",
         blurb: "Password manager.",
         webkit: Fit::Limited(
-            "runs and opens its setup page; signing in wasn't tried (it needs a real account), and the 1Password app may refuse Trek: it pairs only with browsers it knows or that are code-signed by Apple",
+            "sign in to your account on its setup page; unlocking it with the 1Password app may not work, as that app pairs only with browsers it knows",
         ),
         webview2: Fit::Broken(
             "needs its popup and native messaging to the 1Password app, which WebView2 has neither of",
@@ -219,7 +217,8 @@ mod tests {
 
     /// What was seen running under WebKit with Trek's shim and channel (`compat`, `bridge`):
     /// the popup and the page for Dark Reader, link hints for Vimium, Privacy Badger's trackers,
-    /// React Developer Tools' panels; the others run up to where a real account is needed.
+    /// React Developer Tools' panels, Bitwarden's suggestions on a login field, Grammarly's
+    /// underlines. 1Password was seen as far as the sign-in on its setup page.
     #[test]
     fn webkit_verdicts_are_the_measured_ones() {
         let fit = |name: &str| STARTERS.iter().find(|e| e.name == name).unwrap().webkit;
@@ -229,15 +228,12 @@ mod tests {
             "Vimium",
             "Privacy Badger",
             "React Developer Tools",
+            "Bitwarden",
+            "Grammarly",
         ] {
             assert_eq!(fit(name), Fit::Works, "{name}");
         }
-        for name in ["Grammarly", "Bitwarden", "1Password"] {
-            assert!(
-                matches!(fit(name), Fit::Limited(why) if why.contains("real account")),
-                "{name}"
-            );
-        }
+        assert!(matches!(fit("1Password"), Fit::Limited(why) if why.contains("1Password app")));
         // Nothing in the list stops here any more.
         assert!(STARTERS.iter().all(|e| !matches!(e.webkit, Fit::Broken(_))));
     }

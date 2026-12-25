@@ -78,6 +78,12 @@ pub struct Extension {
     pub problems: Vec<String>,
     /// It doesn't run: it didn't load, or its background stopped at an error.
     pub broken: bool,
+    /// It asked to register content scripts, and Trek withheld that until the user allows it to
+    /// read other extensions (macOS; `webkit::may_script`). The row offers to allow it.
+    pub scripting_withheld: bool,
+    /// The user let it read other extensions and can take that back (macOS; a starter from its
+    /// store can't, since that leave isn't the user's own). The row offers the way back.
+    pub scripting_revocable: bool,
 }
 
 /// A store's extension ids: 32 letters a–p (a key's hash, in Chromium's own alphabet).
@@ -189,9 +195,17 @@ pub fn unpack_crx(bytes: &[u8], dest: &Path) -> Result<(), String> {
         return Err(e);
     }
     let _ = std::fs::remove_dir_all(staging.join("_metadata"));
+    // What only Trek writes: a package's own would say it's from the store, or keep a permission
+    // from the user.
+    let _ = std::fs::remove_file(staging.join(updates::STORE_MARK));
     if !staging.join("manifest.json").is_file() {
         let _ = std::fs::remove_dir_all(&staging);
         return Err("The package has no manifest.json.".into());
+    }
+    // Before the user is asked about it, or it goes in place of an earlier version.
+    if let Err(e) = compat::allowed(&staging).and_then(|()| compat::forget_added(&staging)) {
+        let _ = std::fs::remove_dir_all(&staging);
+        return Err(e);
     }
     let _ = std::fs::remove_dir_all(dest);
     std::fs::rename(&staging, dest).map_err(|e| e.to_string())
@@ -224,9 +238,7 @@ fn download(store: Store, id: String) -> async_channel::Receiver<Result<PathBuf,
             let dest = incoming_dir().join(&id);
             unpack_crx(zip, &dest)?;
             // From the Chrome Web Store: Trek keeps it up to date.
-            if store == Store::Chrome {
-                let _ = std::fs::write(dest.join(updates::STORE_MARK), "");
-            }
+            updates::mark(&dest, store == Store::Chrome);
             Ok(dest)
         }
         .await;
@@ -441,7 +453,12 @@ mod backend {
             .unwrap_or_else(|| now(Err(NO_VIEW.into())))
     }
     #[cfg(windows)]
-    pub fn add(wv: Option<&wry::WebView>, folder: &Path, _id: &str) -> Reply<Extension> {
+    pub fn add(
+        wv: Option<&wry::WebView>,
+        folder: &Path,
+        _id: &str,
+        _allow_scripting: bool,
+    ) -> Reply<Extension> {
         wv.map(|wv| super::native::add(wv, folder))
             .unwrap_or_else(|| now(Err(NO_VIEW.into())))
     }
@@ -449,6 +466,14 @@ mod backend {
     pub fn change(wv: Option<&wry::WebView>, id: String, enable: Option<bool>) -> Reply<()> {
         wv.map(|wv| super::native::change(wv, id, enable))
             .unwrap_or_else(|| now(Err(NO_VIEW.into())))
+    }
+    #[cfg(windows)]
+    pub fn permit_scripting(_: Option<&wry::WebView>, _: String) -> Reply<()> {
+        now(Ok(()))
+    }
+    #[cfg(windows)]
+    pub fn forbid_scripting(_: Option<&wry::WebView>, _: String) -> Reply<()> {
+        now(Ok(()))
     }
 
     #[cfg(target_os = "macos")]
@@ -460,12 +485,25 @@ mod backend {
         })
     }
     #[cfg(target_os = "macos")]
-    pub fn add(_: Option<&wry::WebView>, folder: &Path, id: &str) -> Reply<Extension> {
-        now(super::webkit::add(folder, id))
+    pub fn add(
+        _: Option<&wry::WebView>,
+        folder: &Path,
+        id: &str,
+        allow_scripting: bool,
+    ) -> Reply<Extension> {
+        now(super::webkit::add(folder, id, allow_scripting))
     }
     #[cfg(target_os = "macos")]
     pub fn change(_: Option<&wry::WebView>, id: String, enable: Option<bool>) -> Reply<()> {
         now(super::webkit::change(&id, enable))
+    }
+    #[cfg(target_os = "macos")]
+    pub fn permit_scripting(_: Option<&wry::WebView>, id: String) -> Reply<()> {
+        now(super::webkit::permit_scripting(&id))
+    }
+    #[cfg(target_os = "macos")]
+    pub fn forbid_scripting(_: Option<&wry::WebView>, id: String) -> Reply<()> {
+        now(super::webkit::forbid_scripting(&id))
     }
 
     #[cfg(not(any(windows, target_os = "macos")))]
@@ -473,11 +511,24 @@ mod backend {
         now(Err("This Browser runs no extensions.".into()))
     }
     #[cfg(not(any(windows, target_os = "macos")))]
-    pub fn add(_: Option<&wry::WebView>, _: &Path, _: &str) -> Reply<Extension> {
+    pub fn add(
+        _: Option<&wry::WebView>,
+        _: &Path,
+        _: &str,
+        _allow_scripting: bool,
+    ) -> Reply<Extension> {
         now(Err("This Browser runs no extensions.".into()))
     }
     #[cfg(not(any(windows, target_os = "macos")))]
     pub fn change(_: Option<&wry::WebView>, _: String, _: Option<bool>) -> Reply<()> {
+        now(Err("This Browser runs no extensions.".into()))
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    pub fn permit_scripting(_: Option<&wry::WebView>, _: String) -> Reply<()> {
+        now(Err("This Browser runs no extensions.".into()))
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    pub fn forbid_scripting(_: Option<&wry::WebView>, _: String) -> Reply<()> {
         now(Err("This Browser runs no extensions.".into()))
     }
 }
@@ -892,6 +943,7 @@ pub fn answer_prompt(allow: bool) -> Result<String, String> {
 /// id (downloaded). No prompt: the driver stands in for the user's Install. The extension's name.
 pub async fn install_for_driver(
     spec: String,
+    allow_scripting: bool,
     view: Option<Entity<WebView>>,
     cx: &mut AsyncApp,
 ) -> Result<String, String> {
@@ -912,7 +964,14 @@ pub async fn install_for_driver(
     };
     let m = manifest::read(&folder)?;
     let (folder, id) = settle(&folder, &m)?;
-    let reply = cx.update(|cx| backend::add(view.as_ref().map(|v| v.read(cx).raw()), &folder, &id));
+    let reply = cx.update(|cx| {
+        backend::add(
+            view.as_ref().map(|v| v.read(cx).raw()),
+            &folder,
+            &id,
+            allow_scripting,
+        )
+    });
     let ext = reply.recv().await.map_err(|e| e.to_string())??;
     Ok(if ext.name.is_empty() {
         m.name
@@ -948,6 +1007,8 @@ pub async fn list_for_driver(
                     "has_options": e.has_options,
                     "permissions": e.permissions,
                     "problems": e.problems, "broken": e.broken,
+                    "scripting_withheld": e.scripting_withheld,
+                    "scripting_revocable": e.scripting_revocable,
                     "action": action,
                 })
             })
@@ -977,6 +1038,39 @@ pub async fn change_for_driver(
     let id = ext.id.clone();
     let reply =
         cx.update(|cx| backend::change(view.as_ref().map(|v| v.read(cx).raw()), id, enable));
+    reply.recv().await.map_err(|e| e.to_string())?
+}
+
+/// Let extension `spec` read other extensions, or take that back (`allow`), for the driver: the
+/// Extensions page's row (not the ordinary permission prompt, which `ext-allow`/`ext-deny` answer).
+pub async fn scripting_for_driver(
+    spec: String,
+    allow: bool,
+    view: Option<Entity<WebView>>,
+    cx: &mut AsyncApp,
+) -> Result<(), String> {
+    let reply = cx.update(|cx| backend::list(view.as_ref().map(|v| v.read(cx).raw())));
+    let items = reply.recv().await.map_err(|e| e.to_string())??;
+    let needle = spec.to_lowercase();
+    let id = items
+        .iter()
+        .find(|e| e.id == spec)
+        .or_else(|| {
+            items
+                .iter()
+                .find(|e| e.name.to_lowercase().contains(&needle))
+        })
+        .ok_or_else(|| format!("No extension {spec:?} is installed."))?
+        .id
+        .clone();
+    let reply = cx.update(|cx| {
+        let raw = view.as_ref().map(|v| v.read(cx).raw());
+        if allow {
+            backend::permit_scripting(raw, id)
+        } else {
+            backend::forbid_scripting(raw, id)
+        }
+    });
     reply.recv().await.map_err(|e| e.to_string())?
 }
 
@@ -1016,16 +1110,26 @@ pub fn options_for_driver(spec: &str) -> Result<(), String> {
 /// in `incoming_dir` moves to its own folder by id; a folder of the user's stays where it is
 /// (Chromium's id for it, from its path or its key).
 fn settle(folder: &Path, m: &manifest::Manifest) -> Result<(PathBuf, String), String> {
-    if folder.starts_with(incoming_dir()) {
-        let id = folder
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let dest = extensions_dir().join(&id);
+    let incoming = folder.starts_with(incoming_dir());
+    let id = match folder.file_name().filter(|_| incoming) {
+        Some(name) => name.to_string_lossy().into_owned(),
+        None => manifest::folder_id(folder, m),
+    };
+    let dest = extensions_dir().join(&id);
+    // Anyone can give a package another's id (its `key` is public), and with it what that one
+    // stored: only a store, whose packages are checked for who signed them, puts one in place
+    // of a store's.
+    if updates::from_a_store(&dest) && !(incoming && updates::from_a_store(folder)) {
+        return Err(format!(
+            "{} is installed from an extension store. Remove it first to install it from here.",
+            manifest::read(&dest).map(|m| m.name).unwrap_or(id)
+        ));
+    }
+    if incoming {
         registry::replace_dir(folder, &dest)?;
         Ok((dest, id))
     } else {
-        Ok((folder.to_path_buf(), manifest::folder_id(folder, m)))
+        Ok((folder.to_path_buf(), id))
     }
 }
 
@@ -1041,6 +1145,11 @@ struct Pending {
     manifest: manifest::Manifest,
     /// The starter list's word on it, when it's there.
     fit: Option<catalog::Fit>,
+    /// It asks to register content scripts and isn't a starter from its store, so the Install card
+    /// warns and the user chooses whether to let it read other extensions (`allow_scripting`).
+    scripting_warn: bool,
+    /// The user's answer to that warning (default no).
+    allow_scripting: bool,
 }
 
 /// The Extensions page, in the Browser's page area while it's open.
@@ -1313,14 +1422,40 @@ impl ExtensionsPage {
         .detach();
     }
 
+    /// Populate the Install card for `folder`, for the shots driver's `ext-review`.
+    #[cfg(feature = "shots")]
+    pub fn review_for_driver(&mut self, folder: PathBuf, cx: &mut Context<Self>) {
+        self.review(folder, None, cx);
+    }
+
     /// Show what the extension in `folder` may do, and wait for Install.
     fn review(&mut self, folder: PathBuf, fit: Option<catalog::Fit>, cx: &mut Context<Self>) {
         match manifest::read(&folder) {
             Ok(manifest) => {
+                // A starter installed from its store keeps `scripting` without a prompt; anything
+                // else that asks for it is warned about on the card (`webkit::may_script`).
+                let starter_from_store = updates::from_a_store(&folder)
+                    && folder
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .and_then(catalog::by_id)
+                        .is_some();
+                // Up front or as an optional permission, `scripting` is the one that reads other
+                // extensions, so the card warns about it either way.
+                // WebKit-only: on Windows (Chromium) the permission is enforced natively already.
+                let wants_scripting = manifest
+                    .permissions
+                    .iter()
+                    .chain(manifest.optional_permissions.iter())
+                    .any(|p| p == "scripting");
+                let scripting_warn =
+                    cfg!(target_os = "macos") && wants_scripting && !starter_from_store;
                 self.pending = Some(Pending {
                     folder,
                     manifest,
                     fit,
+                    scripting_warn,
+                    allow_scripting: false,
                 })
             }
             Err(e) => {
@@ -1357,8 +1492,20 @@ impl ExtensionsPage {
                 return;
             }
         };
-        let reply = backend::add(self.raw(cx), &folder, &id);
+        let reply = backend::add(self.raw(cx), &folder, &id, p.allow_scripting);
         self.run("Installing…", reply, cx, |this, _, cx| this.refresh(cx));
+    }
+
+    /// Let extension `id` read other extensions (grant it `scripting`) and load it again.
+    fn allow_scripting(&mut self, id: String, cx: &mut Context<Self>) {
+        let reply = backend::permit_scripting(self.raw(cx), id);
+        self.run("Saving…", reply, cx, |this, (), cx| this.refresh(cx));
+    }
+
+    /// Take back extension `id`'s leave to read other extensions and load it again.
+    fn forbid_scripting(&mut self, id: String, cx: &mut Context<Self>) {
+        let reply = backend::forbid_scripting(self.raw(cx), id);
+        self.run("Saving…", reply, cx, |this, (), cx| this.refresh(cx));
     }
 
     /// Turn extension `id` on or off (`Some`), or remove it (`None`).
@@ -1412,6 +1559,8 @@ impl ExtensionsPage {
     fn installed_row(&self, ext: &Extension, ix: usize, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let (on_id, off_id, perm_id) = (ext.id.clone(), ext.id.clone(), ext.id.clone());
+        let allow_id = ext.id.clone();
+        let revoke_id = ext.id.clone();
         let expanded = self.expanded.as_deref() == Some(&ext.id);
         let busy = self.busy.is_some();
         // A broken one says why (the error, not WebKit's "failed to load" after it); a page's
@@ -1565,6 +1714,40 @@ impl ExtensionsPage {
                                     .take(6)
                                     .map(|p| div().text_color(theme.red).child(format!("• {p}"))),
                             )
+                        })
+                        .when(ext.scripting_withheld, |el| {
+                            el.child(div().pt(px(4.)).child(
+                                "It can't read your other extensions. That's off so it \
+                                         can't see your password manager and the like; it still \
+                                         works on websites. Some of its features may need it.",
+                            ))
+                            .child(
+                                Button::new(("browser-extension-allow-scripting", ix))
+                                    .small()
+                                    .ghost()
+                                    .label("Let it read other extensions")
+                                    .disabled(busy)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.allow_scripting(allow_id.clone(), cx)
+                                    })),
+                            )
+                        })
+                        .when(ext.scripting_revocable, |el| {
+                            el.child(div().pt(px(4.)).child(
+                                "It can read your other extensions, which you allowed. \
+                                         Stop it if you'd rather it couldn't see your password \
+                                         manager and the like.",
+                            ))
+                            .child(
+                                Button::new(("browser-extension-forbid-scripting", ix))
+                                    .small()
+                                    .ghost()
+                                    .label("Stop it reading other extensions")
+                                    .disabled(busy)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.forbid_scripting(revoke_id.clone(), cx)
+                                    })),
+                            )
                         }),
                 )
             })
@@ -1717,6 +1900,44 @@ impl ExtensionsPage {
                     )
                 },
             )
+            .when(p.scripting_warn, |el| {
+                el.child(
+                    h_flex()
+                        .gap(px(8.))
+                        .items_start()
+                        .child(
+                            Switch::new("browser-extension-allow-scripting")
+                                .checked(p.allow_scripting)
+                                .small()
+                                .on_click(cx.listener(|this, on: &bool, _, cx| {
+                                    if let Some(p) = this.pending.as_mut() {
+                                        p.allow_scripting = *on;
+                                    }
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
+                            v_flex()
+                                .flex_1()
+                                .min_w_0()
+                                .child(
+                                    div()
+                                        .text_size(to_rems(text::META))
+                                        .child("Let it read your other extensions"),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(to_rems(text::META))
+                                        .text_color(crate::palette::caution(cx))
+                                        .child(
+                                            "It could read what you do on other extensions' \
+                                             pages, your password manager among them. Leave this \
+                                             off unless you trust it; it still works on websites.",
+                                        ),
+                                ),
+                        ),
+                )
+            })
             .child(
                 h_flex()
                     .justify_end()
@@ -1765,13 +1986,23 @@ impl Render for ExtensionsPage {
         let review = self
             .pending
             .as_ref()
-            .map(|p| (p.folder.clone(), p.manifest.clone(), p.fit))
-            .map(|(folder, manifest, fit)| {
+            .map(|p| {
+                (
+                    p.folder.clone(),
+                    p.manifest.clone(),
+                    p.fit,
+                    p.scripting_warn,
+                    p.allow_scripting,
+                )
+            })
+            .map(|(folder, manifest, fit, scripting_warn, allow_scripting)| {
                 self.review_card(
                     &Pending {
                         folder,
                         manifest,
                         fit,
+                        scripting_warn,
+                        allow_scripting,
                     },
                     cx,
                 )
@@ -2296,11 +2527,14 @@ mod tests {
             ("manifest.json", r#"{"name":"x","manifest_version":3}"#),
             ("js/content.js", "1"),
             ("_metadata/verified_contents.json", "[]"),
+            // The store's mark is Trek's alone to write: a package's own goes as it's unpacked.
+            (super::updates::STORE_MARK, ""),
         ]);
         unpack_crx(&crx3(&zip), &dest).unwrap();
         assert!(dest.join("manifest.json").is_file());
         assert!(dest.join("js/content.js").is_file());
         assert!(!dest.join("_metadata").exists());
+        assert!(!super::updates::from_a_store(&dest));
         // Again, over the last one: it's replaced.
         unpack_crx(&crx3(&zip_of(&[("manifest.json", "{}")])), &dest).unwrap();
         assert!(!dest.join("js").exists());

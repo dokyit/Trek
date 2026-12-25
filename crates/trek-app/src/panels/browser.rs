@@ -4557,6 +4557,21 @@ impl BrowserPanel {
         self.set_extensions_open(true, window, cx);
     }
 
+    /// Open the Extensions page and show the Install card for `folder` (shots driver's
+    /// `ext-review`, to picture the card's warnings without the native folder picker).
+    #[cfg(feature = "shots")]
+    pub fn review_extension_for_driver(
+        &mut self,
+        folder: std::path::PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_extensions(window, cx);
+        if let Some((page, _)) = &self.extensions {
+            page.update(cx, |p, cx| p.review_for_driver(folder, cx));
+        }
+    }
+
     /// Show the Extensions page in the page's place (`browser_extensions`), or close it.
     fn set_extensions_open(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.extensions = None;
@@ -5922,6 +5937,16 @@ impl BrowserPanel {
                 self.with_active(cx, |wv| clicked = crate::artifact::click_web_view(wv, x, y));
                 clicked.map_err(|e| anyhow::anyhow!(e))?;
             }
+            // The page in front has the focus (`document.hasFocus()`), as when the user works in
+            // Trek, without Trek coming to the front (a Mac).
+            #[cfg(target_os = "macos")]
+            "hold-focus" => self.with_active(cx, |wv| {
+                use wry::WebViewExtMacOS as _;
+                let _ = wv.focus();
+                if let Some(window) = wv.webview().window() {
+                    hold_key(&window);
+                }
+            }),
             // The page takes the keys, as a click in it does; `unfocus` gives them back to Trek.
             "focus" => self.with_active(cx, |wv| {
                 let _ = wv.focus();
@@ -6462,6 +6487,34 @@ pub fn activate(window: &objc2_app_kit::NSWindow) -> bool {
     app.activateIgnoringOtherApps(true);
     window.makeKeyAndOrderFront(None);
     true
+}
+
+/// Have `window` answer that it's the key window from now on, and WebKit hear it: a page asks
+/// `document.hasFocus()` (Bitwarden, before it shows its list under a field), and a Trek under
+/// test stays behind the app the user works in.
+#[cfg(all(feature = "shots", target_os = "macos"))]
+fn hold_key(window: &objc2_app_kit::NSWindow) {
+    use objc2::runtime::{AnyClass, AnyObject, Bool, Imp, Sel};
+    unsafe extern "C-unwind" fn yes(_: *mut AnyObject, _: Sel) -> Bool {
+        Bool::YES
+    }
+    let class: *const AnyClass = window.class();
+    // SAFETY: `isKeyWindow` takes nothing and answers a BOOL, as `yes` does; the class is GPUI's
+    // own window's, of the harness's Trek only. Main thread.
+    unsafe {
+        let imp: Imp =
+            std::mem::transmute(yes as unsafe extern "C-unwind" fn(*mut AnyObject, Sel) -> Bool);
+        objc2::ffi::class_replaceMethod(
+            class.cast_mut(),
+            objc2::sel!(isKeyWindow),
+            imp,
+            c"B@:".as_ptr(),
+        );
+        objc2_foundation::NSNotificationCenter::defaultCenter().postNotificationName_object(
+            objc2_app_kit::NSWindowDidBecomeKeyNotification,
+            Some(window),
+        );
+    }
 }
 
 /// Press `keys` (`cmd-v`, `cmd-alt-shift-v`…) in `window` as the keyboard would: a key-down event

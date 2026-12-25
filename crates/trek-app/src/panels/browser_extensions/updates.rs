@@ -180,12 +180,23 @@ fn changes_in_words(keys: &[String], old: &Manifest, new: &Manifest) -> Vec<Stri
     words
 }
 
-/// The file that marks an extension Trek installed from the Chrome Web Store (the only ones it
-/// updates: one from a file or folder is the user's to update, whatever its id).
+/// The file that marks an extension Trek installed from a store: empty for the Chrome Web Store
+/// (the only ones Trek updates: one from a file or folder is the user's to update, whatever its
+/// id), else with a word in it.
 pub const STORE_MARK: &str = ".trek-store";
 
-pub fn from_store(folder: &Path) -> bool {
+/// Mark the extension in `folder` as a store's (the Chrome Web Store's: `chrome`).
+pub fn mark(folder: &Path, chrome: bool) {
+    let _ = std::fs::write(folder.join(STORE_MARK), if chrome { "" } else { "other" });
+}
+
+pub fn from_a_store(folder: &Path) -> bool {
     folder.join(STORE_MARK).is_file()
+}
+
+/// Whether the extension in `folder` is the Chrome Web Store's.
+pub fn from_store(folder: &Path) -> bool {
+    std::fs::read(folder.join(STORE_MARK)).is_ok_and(|word| word.is_empty())
 }
 
 /// Whether version `a` is newer than `b` (dotted numbers, as Chrome compares them).
@@ -354,7 +365,7 @@ pub async fn check(
             tracing::warn!("browser extensions: {id}: update {new_version}: {e}");
             continue;
         }
-        let _ = std::fs::write(dest.join(STORE_MARK), "");
+        mark(&dest, true);
         let read = |f: &Path| -> Option<(Manifest, serde_json::Value)> {
             let text = std::fs::read_to_string(f.join("manifest.json")).ok()?;
             let json = serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()?;
@@ -505,9 +516,12 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("trek-store-mark-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        assert!(!from_store(&dir));
-        std::fs::write(dir.join(STORE_MARK), "").unwrap();
-        assert!(from_store(&dir));
+        assert!(!from_store(&dir) && !from_a_store(&dir));
+        mark(&dir, true);
+        assert!(from_store(&dir) && from_a_store(&dir));
+        // Another store's isn't updated from Chrome's.
+        mark(&dir, false);
+        assert!(!from_store(&dir) && from_a_store(&dir));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

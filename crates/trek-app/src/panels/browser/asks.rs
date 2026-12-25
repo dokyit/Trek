@@ -231,7 +231,7 @@ pub fn link_kind(url: &str) -> LinkKind {
             LinkKind::App
         };
     }
-    const VIEW: [&str; 10] = [
+    const VIEW: [&str; 11] = [
         "http",
         "https",
         "about",
@@ -242,6 +242,8 @@ pub fn link_kind(url: &str) -> LinkKind {
         "ws",
         "wss",
         "applewebdata",
+        // An extension's own pages, and its frames in a site's page (Bitwarden's list of logins).
+        "chrome-extension",
     ];
     if VIEW.contains(&scheme.as_str())
         || scheme.starts_with("webkit-")
@@ -516,6 +518,7 @@ mod tests {
             "TREK://NewTab/error#x",
             "webkit-pdfjs-viewer://x",
             "x-apple-ql-id://abc/x.pdf",
+            "chrome-extension://abcdef/overlay/menu.html",
             "",
             "example.com",
         ] {

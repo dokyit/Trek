@@ -20,6 +20,8 @@ pub struct Manifest {
     pub has_options: bool,
     /// API permissions (`storage`, `tabs`…), as asked for.
     pub permissions: Vec<String>,
+    /// API permissions it may ask for later (`optional_permissions`), rather than up front.
+    pub optional_permissions: Vec<String>,
     /// Sites it reaches: host permissions and its content scripts' matches.
     pub hosts: Vec<String>,
     /// The manifest's `key` made into its id (an extension from a store keeps its id unpacked).
@@ -54,9 +56,16 @@ pub fn read(folder: &Path) -> Result<Manifest, String> {
         hosts.extend(strings(&script["matches"]));
     }
     permissions.dedup();
+    // Optional permissions are API names only (host ones go in `optional_host_permissions`).
+    let mut optional_permissions: Vec<String> = strings(&json["optional_permissions"])
+        .into_iter()
+        .filter(|p| !is_host(p))
+        .collect();
+    optional_permissions.dedup();
     // What Trek added for its own channel (`compat`) isn't the extension's to answer for.
+    // That's the one permission: any other in the package's own list is the extension's.
     let added = strings(&json[super::compat::ADDED_KEY]);
-    permissions.retain(|p| !added.contains(p));
+    permissions.retain(|p| p != super::compat::BRIDGE_PERMISSION || !added.contains(p));
     let mut seen = std::collections::HashSet::new();
     hosts.retain(|h| seen.insert(h.clone()));
     let action = if json["action"].is_object() {
@@ -81,6 +90,7 @@ pub fn read(folder: &Path) -> Result<Manifest, String> {
             .is_some_and(|p| !p.is_empty()),
         has_options: json["options_page"].is_string() || json["options_ui"]["page"].is_string(),
         permissions,
+        optional_permissions,
         hosts,
         key_id: json["key"].as_str().and_then(key_id),
     })
@@ -313,6 +323,22 @@ mod tests {
             ]
         );
         assert!(read(&dir.join("nowhere")).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn optional_permissions_are_read_apart_from_sites() {
+        let dir = folder(&[(
+            "manifest.json",
+            r#"{"manifest_version": 3, "name": "x",
+                "permissions": ["storage"],
+                "optional_permissions": ["scripting", "tabs"],
+                "optional_host_permissions": ["https://example.com/*"]}"#,
+        )]);
+        let m = read(&dir).unwrap();
+        assert_eq!(m.permissions, ["storage"]);
+        // API names only; host patterns live elsewhere and aren't taken for permissions.
+        assert_eq!(m.optional_permissions, ["scripting", "tabs"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
