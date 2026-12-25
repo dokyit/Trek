@@ -494,7 +494,7 @@ impl Render for FamilyPage {
             .child(
                 h_flex()
                     .w_full()
-                    .gap(px(10.))
+                    .gap(px(8.))
                     .when(has_trek, |el| el.child(words("Sign in as".into())))
                     .children(choice)
                     .children(edit)

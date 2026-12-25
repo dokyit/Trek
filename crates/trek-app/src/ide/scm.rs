@@ -621,7 +621,7 @@ impl ScmView {
             .test_support()
             .group(group.clone())
             .h(px(22.))
-            .pl(px(18.))
+            .pl(px(16.))
             .pr(px(8.))
             .gap(px(6.))
             .text_size(px(text::BODY))
@@ -662,7 +662,7 @@ impl ScmView {
             .child(
                 h_flex()
                     .flex_none()
-                    .gap(px(1.))
+                    .gap(px(2.))
                     .invisible()
                     .group_hover(group, |s| s.visible())
                     .child(
@@ -823,7 +823,7 @@ impl ScmView {
             .child(div().flex_1().child(title.to_uppercase()))
             .child(
                 h_flex()
-                    .gap(px(1.))
+                    .gap(px(2.))
                     .invisible()
                     .group_hover(SharedString::from(format!("scm-section-{id}")), |s| {
                         s.visible()
@@ -873,7 +873,7 @@ impl ScmView {
             )
             .child(
                 div()
-                    .px(px(5.))
+                    .px(px(6.))
                     .rounded_control()
                     .bg(theme.foreground.opacity(0.1))
                     .text_size(px(text::META))
@@ -971,7 +971,7 @@ impl Render for ScmView {
                     .on_click(cx.listener(|this, _, window, cx| this.git_moved(window, cx))),
             );
         let commit = v_flex()
-            .px(px(10.))
+            .px(px(12.))
             .pb(px(8.))
             .gap(px(6.))
             .child(
@@ -1029,7 +1029,7 @@ impl Render for ScmView {
                     .when(nothing && !self.loading, |el| {
                         el.child(
                             div()
-                                .px(px(18.))
+                                .px(px(16.))
                                 .py(px(6.))
                                 .text_size(px(text::LABEL))
                                 .text_color(muted)

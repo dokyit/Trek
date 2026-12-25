@@ -802,7 +802,7 @@ impl Onboarding {
         let accent = crate::palette::accent(cx);
         v_flex()
             .w(px(COLUMN))
-            .gap(px(10.))
+            .gap(px(8.))
             .child(
                 h_flex()
                     .gap(px(4.))
@@ -960,7 +960,7 @@ impl Render for Onboarding {
                     .flex_none()
                     .w_full()
                     .justify_center()
-                    .pt(px(28.))
+                    .pt(px(32.))
                     .when(!self.single(cx), |el| el.child(self.progress(cx))),
             )
             .child(
@@ -973,7 +973,7 @@ impl Render for Onboarding {
                         h_flex().w_full().justify_center().child(
                             v_flex()
                                 .w(px(COLUMN))
-                                .pt(px(36.))
+                                .pt(px(32.))
                                 .pb(px(32.))
                                 .child(animated),
                         ),

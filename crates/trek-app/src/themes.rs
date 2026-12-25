@@ -1171,11 +1171,11 @@ fn miniature(theme: &Theme, dark: bool, corner_scale_now: f32) -> Div {
                         .border_r_1()
                         .border_color(s.border)
                         .pt(px(16.))
-                        .px(px(10.))
-                        .gap(px(9.))
+                        .px(px(12.))
+                        .gap(px(8.))
                         .child(
                             h_flex()
-                                .gap(px(5.))
+                                .gap(px(6.))
                                 .child(div().size(px(5.)).rounded_full().bg(s.accent))
                                 .child(line(30., s.text.opacity(0.75))),
                         )
@@ -1199,10 +1199,10 @@ fn miniature(theme: &Theme, dark: bool, corner_scale_now: f32) -> Div {
                                 dark,
                             ))
                         })
-                        .pt(px(14.))
+                        .pt(px(12.))
                         .px(px(16.))
                         .pb(px(12.))
-                        .gap(px(7.))
+                        .gap(px(6.))
                         .child(
                             h_flex().justify_end().child(
                                 div()
@@ -1230,7 +1230,7 @@ fn miniature(theme: &Theme, dark: bool, corner_scale_now: f32) -> Div {
                                 .mt_auto()
                                 .h(px(24.))
                                 .w_full()
-                                .px(px(7.))
+                                .px(px(8.))
                                 // scale: ok, the composer in a theme's miniature
                                 .rounded(px(own(radius::TAG)))
                                 .border_1()
@@ -1374,8 +1374,8 @@ pub fn gallery(ws: &Entity<Workspace>, cx: &App) -> AnyElement {
             .id(SharedString::from(format!("trek-theme-problem-{name}")))
             .test_support()
             .items_start()
-            .gap(px(10.))
-            .py(px(10.))
+            .gap(px(8.))
+            .py(px(8.))
             .child(
                 div().pt(px(2.)).child(
                     Icon::new(IconName::TriangleAlert)
@@ -1409,7 +1409,7 @@ pub fn gallery(ws: &Entity<Workspace>, cx: &App) -> AnyElement {
         .map(|t| t.dir.clone())
         .unwrap_or_else(core::dir);
     v_flex()
-        .gap(px(14.))
+        .gap(px(12.))
         .child(
             h_flex()
                 .items_start()

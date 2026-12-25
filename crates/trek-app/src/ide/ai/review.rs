@@ -65,8 +65,8 @@ pub fn pending_bar(
             .w_full()
             .flex_none()
             .gap(px(4.))
-            .px(px(10.))
-            .py(px(5.))
+            .px(px(12.))
+            .py(px(6.))
             .border_t_1()
             .border_color(line)
             .bg(theme.foreground.opacity(0.025))
@@ -79,7 +79,7 @@ pub fn pending_bar(
                     .flex_1()
                     .min_w_0()
                     .overflow_hidden()
-                    .gap(px(5.))
+                    .gap(px(6.))
                     .child(div().text_color(palette::accent(cx)).child("✦"))
                     .child(
                         div()
@@ -90,7 +90,7 @@ pub fn pending_bar(
                         el.child(crate::line_breakdown::hover(
                             "ai-pending-lines",
                             h_flex()
-                                .gap(px(5.))
+                                .gap(px(6.))
                                 .font_family(theme.mono_font_family.clone())
                                 .text_size(px(text::META))
                                 .when(added > 0, |el| {

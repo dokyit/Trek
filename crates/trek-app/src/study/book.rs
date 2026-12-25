@@ -155,7 +155,7 @@ impl BookPage {
             .w_full()
             .gap(px(12.))
             .px(px(24.))
-            .pt(px(20.))
+            .pt(px(24.))
             .pb(px(12.))
             .border_b_1()
             .border_color(theme.foreground.opacity(0.06))
@@ -253,9 +253,9 @@ impl BookPage {
                 .test_support()
                 .w_full()
                 .min_h(px(36.))
-                .px(px(10.))
+                .px(px(12.))
                 .py(px(6.))
-                .gap(px(10.))
+                .gap(px(8.))
                 .rounded(px(crate::fluent::control(crate::scale::radius::CONTROL)))
                 .text_size(px(text::BODY))
                 .when(on, |el| el.bg(theme.foreground.opacity(0.06)))
@@ -323,8 +323,8 @@ impl BookPage {
             .when(!book.description.is_empty(), |el| {
                 el.child(
                     div()
-                        .px(px(10.))
-                        .pb(px(10.))
+                        .px(px(12.))
+                        .pb(px(12.))
                         .text_size(px(text::LABEL))
                         .text_color(theme.muted_foreground)
                         .child(book.description.clone()),
@@ -397,7 +397,7 @@ impl BookPage {
                     .max_w(px(PAGE))
                     .mx_auto()
                     .px(px(32.))
-                    .py(px(28.))
+                    .py(px(24.))
                     .child(crate::md::keyed(
                         SharedString::from(format!("study-book-{i}")),
                         body,

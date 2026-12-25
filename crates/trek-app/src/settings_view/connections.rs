@@ -335,14 +335,14 @@ impl SettingsView {
             .test_support()
             .max_w(px(460.))
             .items_start()
-            .gap(px(7.))
+            .gap(px(6.))
             .pt(px(2.))
             .text_size(px(text::BODY))
             .line_height(relative(1.5))
             .child(
                 div()
                     .flex_none()
-                    .mt(px(7.))
+                    .mt(px(7.)) // scale: ok, centres the dot on its first line
                     .size(px(6.))
                     .rounded_full()
                     .bg(dot),
@@ -358,7 +358,7 @@ impl SettingsView {
         let detail = div().text_color(muted).child(all.clone());
         // What's connected lists what it has, on one line (all of it in the tip); what isn't says
         // what to do in full, below its state where there's no room beside it.
-        let words = h_flex().flex_1().min_w_0().items_start().gap_x(px(7.));
+        let words = h_flex().flex_1().min_w_0().items_start().gap_x(px(6.));
         let words = if tone == Tone::Good {
             words.child(state).child(
                 detail
@@ -381,7 +381,7 @@ impl SettingsView {
         div()
             .flex_none()
             .size(px(28.))
-            .mt(px(1.))
+            .mt(px(2.))
             .flex()
             .items_center()
             .justify_center()
@@ -444,13 +444,13 @@ impl SettingsView {
             // A longer row reads from its top; one of a name and its state sits level.
             .when(!about.is_empty(), |el| el.items_start())
             .gap(px(12.))
-            .py(px(14.))
+            .py(px(12.))
             .child(mark)
             .child(
                 v_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap(px(3.))
+                    .gap(px(2.))
                     .child(div().text_size(px(text::BODY)).font_medium().child(name))
                     .when(!about.is_empty(), |el| {
                         el.child(
@@ -733,7 +733,7 @@ impl SettingsView {
             .test_support()
             .flex_none()
             .size(px(20.))
-            .mt(px(1.))
+            .mt(px(2.))
             .flex()
             .items_center()
             .justify_center()
@@ -869,7 +869,7 @@ impl SettingsView {
             .id("paper-sheet")
             .test_support()
             .w_full()
-            .gap(px(18.))
+            .gap(px(16.))
             .child(
                 h_flex()
                     .gap(px(12.))
@@ -888,7 +888,7 @@ impl SettingsView {
             )
             .child(
                 v_flex()
-                    .gap(px(14.))
+                    .gap(px(12.))
                     .child(Self::step(
                         1,
                         installed,
@@ -938,8 +938,8 @@ impl SettingsView {
                     v_flex()
                         .id("paper-sheet-tools")
                         .test_support()
-                        .gap(px(10.))
-                        .pt(px(14.))
+                        .gap(px(8.))
+                        .pt(px(12.))
                         .border_t_1()
                         .border_color(hair)
                         .child(
@@ -1225,7 +1225,7 @@ impl SettingsView {
             let muted = cx.theme().muted_foreground;
             let title = |words: &'static str| {
                 div()
-                    .pt(px(18.))
+                    .pt(px(16.))
                     .pb(px(4.))
                     .text_size(px(text::BODY))
                     .font_semibold()

@@ -1123,7 +1123,7 @@ fn link(id: &'static str) -> Stateful<Div> {
         .id(id)
         .flex_none()
         .h(px(22.))
-        .px(px(7.))
+        .px(px(8.))
         .gap(px(4.))
         .items_center()
         .rounded(px(fluent::control(radius::CONTROL)))
@@ -1146,7 +1146,7 @@ fn card_box(id: impl Into<ElementId>, cx: &App) -> Stateful<Div> {
     let theme = cx.theme();
     v_flex()
         .id(id)
-        .px(px(10.))
+        .px(px(12.))
         .py(px(6.))
         .rounded(px(fluent::control(radius::CONTROL)))
         .border_1()
@@ -1591,7 +1591,7 @@ pub fn tray<T: ReviewHost>(this: &T, cx: &mut Context<T>) -> Option<AnyElement> 
         .text_color(muted)
         .child(
             link("diff-comments-toggle")
-                .ml(px(-7.))
+                .ml(px(-8.))
                 .when(n == 0, |el| el.invisible())
                 .hover({
                     let (bg, fg) = (theme.foreground.opacity(0.07), theme.foreground);

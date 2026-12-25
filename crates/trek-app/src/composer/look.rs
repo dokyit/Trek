@@ -165,8 +165,8 @@ pub fn row(id: impl Into<ElementId>, active: bool, cx: &App) -> Stateful<Div> {
         .hover(move |s| s.bg(fill))
 }
 
-/// Where a [`picked_row`]'s content starts: Windows' further in than a [`row`]'s 9, for its bar.
-pub const PICKED_ROW_START: f32 = if fluent::WINDOWS { 12. } else { 9. };
+/// Where a [`picked_row`]'s content starts: Windows' further in than a [`row`]'s, for its bar.
+pub const PICKED_ROW_START: f32 = if fluent::WINDOWS { space::L } else { space::M };
 
 /// A [`row`] that can be the one chosen. Not for a row lit because its side menu is open: that's
 /// [`row`]'s `active`, and Windows' accent bar would say it was picked. Windows starts these rows

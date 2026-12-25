@@ -410,9 +410,9 @@ pub fn empty_note(
         .test_support()
         .mx_2()
         .pl(px(TEXT_INSET))
-        .pr(px(14.))
-        .py(px(14.))
-        .gap(px(3.))
+        .pr(px(12.))
+        .py(px(12.))
+        .gap(px(2.))
         .child(
             div()
                 .text_size(px(TITLE_SIZE))

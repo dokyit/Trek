@@ -704,7 +704,7 @@ impl RightPanel {
                 h_flex()
                     .id(SharedString::from(format!("launch-{}", tool.label())))
                     .gap(px(12.))
-                    .px(px(14.))
+                    .px(px(12.))
                     .h(px(34.))
                     .rounded(px(fluent::control(radius::BUTTON)))
                     .cursor_pointer()
@@ -731,9 +731,9 @@ impl RightPanel {
                 .test_support()
                 .min_w_0()
                 .items_start()
-                .gap(px(10.))
-                .px(px(10.))
-                .py(px(9.))
+                .gap(px(8.))
+                .px(px(12.))
+                .py(px(8.))
                 .rounded(px(fluent::control(radius::BUTTON)))
                 .cursor_pointer()
                 .hover(|s| s.bg(theme.foreground.opacity(0.06)))
@@ -751,7 +751,7 @@ impl RightPanel {
                 .child(
                     v_flex()
                         .min_w_0()
-                        .gap(px(1.))
+                        .gap(px(2.))
                         .child(
                             div()
                                 .text_size(to_rems(text::LABEL))
@@ -779,10 +779,10 @@ impl RightPanel {
                 v_flex()
                     .w_full()
                     .max_w(px(if cols == 2 { 520. } else { 300. }))
-                    .gap(px(10.))
+                    .gap(px(8.))
                     .child(
                         div()
-                            .px(px(10.))
+                            .px(px(12.))
                             .text_size(to_rems(text::META))
                             .text_color(theme.muted_foreground)
                             .child("Open a tool"),

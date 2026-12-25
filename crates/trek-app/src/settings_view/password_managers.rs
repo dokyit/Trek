@@ -1236,7 +1236,7 @@ impl Render for KeySheet {
         v_flex()
             .id("secrets-sheet")
             .test_support()
-            .gap(px(14.))
+            .gap(px(12.))
             .when(self.replacing.is_none(), |el| {
                 el.child(field(
                     "Name",
@@ -2147,7 +2147,7 @@ impl Render for ActivitySheet {
                 h_flex()
                     .w_full()
                     .gap_2()
-                    .py(px(3.))
+                    .py(px(4.))
                     .child(
                         div()
                             .flex_1()
@@ -2189,7 +2189,7 @@ impl Render for ActivitySheet {
                 v_flex()
                     .id(SharedString::from(format!("secrets-event-{i}")))
                     .w_full()
-                    .py(px(5.))
+                    .py(px(6.))
                     .border_b_1()
                     .border_color(theme.foreground.opacity(0.06))
                     .child(
@@ -2221,7 +2221,7 @@ impl Render for ActivitySheet {
                     .when(!more.is_empty() || !e.command.is_empty(), |el| {
                         el.child(
                             div()
-                                .pl(px(188.))
+                                .pl(px(188.)) // scale: ok, under the words, past the mark
                                 .text_size(px(text::META))
                                 .text_color(muted)
                                 .child(

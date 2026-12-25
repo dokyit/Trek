@@ -198,7 +198,7 @@ impl BotsView {
             h_flex()
                 .flex_wrap()
                 .pt(px(8.))
-                .gap(px(10.))
+                .gap(px(8.))
                 .child(
                     Button::new("digest-make")
                         .small()
@@ -253,7 +253,7 @@ impl BotsView {
             .test_support()
             .gap(px(8.))
             .px(px(12.))
-            .py(px(9.))
+            .py(px(8.))
             .when(i > 0, |el| {
                 el.border_t_1().border_color(theme.foreground.opacity(0.06))
             })
@@ -478,13 +478,13 @@ impl BotsView {
             .w_full()
             .px(px(16.))
             .py(px(12.))
-            .gap(px(10.))
+            .gap(px(8.))
             .rounded(px(radius::CARD))
             .border_1()
             .border_color(crate::palette::needs_you(cx).opacity(0.35))
             .child(
                 h_flex()
-                    .gap(px(9.))
+                    .gap(px(8.))
                     .children(bot.as_ref().map(|b| avatar(b, 24.)))
                     .child(
                         div()
@@ -510,7 +510,7 @@ impl BotsView {
                     .test_support()
                     .w_full()
                     .px(px(12.))
-                    .py(px(9.))
+                    .py(px(8.))
                     .rounded(px(radius::BUTTON))
                     .bg(theme.foreground.opacity(0.04))
                     .text_size(px(text::BODY))

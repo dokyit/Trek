@@ -416,7 +416,7 @@ fn switch_row(
     h_flex()
         .w_full()
         .gap(px(12.))
-        .py(px(7.))
+        .py(px(8.))
         .items_start()
         .child(
             v_flex()
@@ -460,9 +460,9 @@ fn choice(
         .relative()
         .w_full()
         .min_h(px(44.))
-        .px(px(10.))
-        .py(px(7.))
-        .gap(px(10.))
+        .px(px(12.))
+        .py(px(8.))
+        .gap(px(8.))
         .rounded(px(fluent::control(radius::BUTTON)))
         .cursor_pointer()
         .when(chosen, |el| el.bg(fill))
@@ -572,7 +572,7 @@ impl ShareSheet {
                 let (copy_url, open_url) = (g.url.clone(), g.url.clone());
                 el.child(
                     v_flex()
-                        .pt(px(10.))
+                        .pt(px(12.))
                         .gap(px(8.))
                         .child(
                             h_flex()
@@ -584,7 +584,7 @@ impl ShareSheet {
                                         .flex_1()
                                         .min_w_0()
                                         .h(px(30.))
-                                        .px(px(10.))
+                                        .px(px(8.))
                                         .flex()
                                         .items_center()
                                         .rounded(px(fluent::control(radius::BUTTON)))
@@ -706,7 +706,7 @@ impl ShareSheet {
                 cx,
             ));
         }
-        v_flex().gap(px(10.)).child(list).child(
+        v_flex().gap(px(8.)).child(list).child(
             v_flex()
                 .pt(px(4.))
                 .border_t_1()
@@ -822,7 +822,7 @@ impl Render for ShareSheet {
             .test_support()
             .w_full()
             .p(px(PAD))
-            .gap(px(14.))
+            .gap(px(12.))
             .child(
                 v_flex()
                     .gap(px(4.))

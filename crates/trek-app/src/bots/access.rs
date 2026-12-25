@@ -74,7 +74,7 @@ impl BotsView {
                     .id("bot-access-changed")
                     .test_support()
                     .gap(px(8.))
-                    .p(px(10.))
+                    .p(px(12.))
                     .rounded(px(radius::CARD))
                     .bg(theme.foreground.opacity(0.04))
                     .child(div().text_size(px(text::LABEL)).child(note))
@@ -115,7 +115,7 @@ impl BotsView {
         }
         out.push(
             v_flex()
-                .gap(px(5.))
+                .gap(px(4.))
                 .child(levels)
                 .child(caption(
                     match held {
@@ -292,9 +292,9 @@ impl BotsView {
                     .id(row_id)
                     .test_support()
                     .gap(px(12.))
-                    .px(px(10.))
-                    .py(px(7.))
-                    .when(spec.indent, |el| el.pl(px(26.)))
+                    .px(px(12.))
+                    .py(px(8.))
+                    .when(spec.indent, |el| el.pl(px(24.)))
                     .when(i > 0, |el| {
                         el.border_t_1().border_color(theme.foreground.opacity(0.06))
                     })
@@ -329,7 +329,7 @@ impl BotsView {
         }
         out.push(
             v_flex()
-                .gap(px(5.))
+                .gap(px(4.))
                 .child(
                     div()
                         .text_size(px(text::LABEL))
@@ -363,7 +363,7 @@ impl BotsView {
                     .id(("bot-rule", i))
                     .test_support()
                     .gap(px(8.))
-                    .px(px(10.))
+                    .px(px(12.))
                     .py(px(6.))
                     .when(i > 0, |el| {
                         el.border_t_1().border_color(theme.foreground.opacity(0.06))
@@ -435,7 +435,7 @@ impl BotsView {
         }
         out.push(
             v_flex()
-                .gap(px(5.))
+                .gap(px(4.))
                 .child(
                     div()
                         .text_size(px(text::LABEL))
@@ -483,7 +483,7 @@ impl BotsView {
                     .id(("bot-secret", i))
                     .test_support()
                     .gap(px(8.))
-                    .px(px(10.))
+                    .px(px(12.))
                     .py(px(6.))
                     .when(i > 0, |el| {
                         el.border_t_1().border_color(theme.foreground.opacity(0.06))
@@ -510,7 +510,7 @@ impl BotsView {
         }
         Some(
             v_flex()
-                .gap(px(5.))
+                .gap(px(4.))
                 .child(
                     div()
                         .text_size(px(text::LABEL))

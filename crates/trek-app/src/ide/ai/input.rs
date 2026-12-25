@@ -746,8 +746,8 @@ impl AiInput {
                 .flex_none()
                 .max_w(px(200.))
                 .h(px(20.))
-                .pl(px(5.))
-                .pr(px(3.))
+                .pl(px(6.))
+                .pr(px(4.))
                 .gap(px(4.))
                 .items_center()
                 .rounded(px(fluent::control(radius::CONTROL)))
@@ -784,7 +784,7 @@ impl AiInput {
                     .iter()
                     .any(|c| matches!(c, ContextChip::File { path } if path == p))
         });
-        let mut row = h_flex().id("ai-chips").w_full().gap(px(5.)).flex_wrap();
+        let mut row = h_flex().id("ai-chips").w_full().gap(px(6.)).flex_wrap();
         if let Some(path) = current {
             let name = path
                 .file_name()
@@ -1076,7 +1076,7 @@ impl AiInput {
                                 ),
                         ),
                 )
-                .child(div().pl(px(17.)).child(restore))
+                .child(div().pl(px(16.)).child(restore))
                 .into_any_element(),
         )
     }
@@ -1238,7 +1238,7 @@ impl Render for AiInput {
             .relative()
             .w_full()
             .p(px(8.))
-            .gap(px(7.))
+            .gap(px(6.))
             .rounded(px(fluent::surface(radius::CARD)))
             .border_1()
             .border_color(border)
@@ -1320,9 +1320,9 @@ impl Render for AiInput {
         div()
             .relative()
             .w_full()
-            .px(px(10.))
+            .px(px(12.))
             .pt(px(8.))
-            .pb(px(10.))
+            .pb(px(12.))
             .key_context("AiInput")
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
                 pickers::picker_key(this, ev, window, cx)

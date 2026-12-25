@@ -304,10 +304,10 @@ impl FeedbackSheet {
             .test_support()
             .w_full()
             .p(px(PAD))
-            .gap(px(14.))
+            .gap(px(12.))
             .child(
                 h_flex()
-                    .gap(px(10.))
+                    .gap(px(8.))
                     .child(
                         Icon::new(crate::assets::Lucide::CircleCheck)
                             .size(px(20.))
@@ -419,7 +419,7 @@ impl Render for FeedbackSheet {
             .child(
                 v_flex()
                     .gap(px(6.))
-                    .p(px(10.))
+                    .p(px(12.))
                     .rounded(px(crate::fluent::control(radius::BUTTON)))
                     .bg(look::chip_fill(cx))
                     .child(

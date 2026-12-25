@@ -396,7 +396,7 @@ impl Render for TerminalDock {
         let header = h_flex()
             .h(px(HEADER))
             .flex_none()
-            .px(px(10.))
+            .px(px(12.))
             .gap(px(4.))
             .items_center()
             .child(
@@ -443,7 +443,7 @@ impl Render for TerminalDock {
                         .relative()
                         .h_full()
                         .px(px(8.))
-                        .gap(px(5.))
+                        .gap(px(6.))
                         .items_center()
                         .cursor_pointer()
                         .text_size(px(text::LABEL))
@@ -520,8 +520,8 @@ impl Render for TerminalDock {
                         .test_support()
                         .flex_none()
                         .h(px(28.))
-                        .px(px(14.))
-                        .gap(px(10.))
+                        .px(px(12.))
+                        .gap(px(8.))
                         .items_center()
                         .text_size(px(text::LABEL))
                         .text_color(crate::palette::emerald(cx))
@@ -543,7 +543,7 @@ impl Render for TerminalDock {
                         .flex_1()
                         .min_h_0()
                         .w_full()
-                        .pl(px(10.))
+                        .pl(px(12.))
                         .child(t.cached(fill)),
                 )
                 .into_any_element(),

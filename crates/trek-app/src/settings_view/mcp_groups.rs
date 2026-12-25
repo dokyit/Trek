@@ -433,7 +433,7 @@ impl SettingsView {
             .role(Role::Group)
             .aria_label(SharedString::from(who.clone()))
             .w_full()
-            .py(px(7.))
+            .py(px(8.))
             .child(line)
             .children(state)
             .children(instead);
@@ -552,7 +552,7 @@ impl SettingsView {
                     div()
                         .flex_1()
                         .min_w_0()
-                        .pl(px(13.))
+                        .pl(px(12.))
                         .text_size(px(text::BODY))
                         .line_height(relative(1.5))
                         .text_color(cx.theme().muted_foreground)
@@ -709,7 +709,7 @@ impl SettingsView {
             .id(id.clone())
             .test_support()
             .w_full()
-            .pt(px(9.))
+            .pt(px(8.))
             .child(div().text_size(px(text::BODY)).child("New account"))
             .child(
                 h_flex()
@@ -732,7 +732,7 @@ impl SettingsView {
             let instead = self.other_client_line(family, key, None, &id, cx);
             return v_flex()
                 .w_full()
-                .pb(px(9.))
+                .pb(px(8.))
                 .child(head)
                 .children(instead)
                 .into_any_element();
@@ -750,7 +750,7 @@ impl SettingsView {
         let ticks = family.apps().into_iter().map(|entry| {
             let on = ticked.contains(entry.id);
             let (at, ticked) = (at.clone(), ticked.clone());
-            h_flex().w(relative(1. / 3.)).py(px(5.)).child(
+            h_flex().w(relative(1. / 3.)).py(px(6.)).child(
                 mcp_family::app_tick(
                     SharedString::from(format!("{id}-tick-{}", entry.id)),
                     entry,
@@ -904,7 +904,7 @@ impl SettingsView {
                     .test_support()
                     .w_full()
                     .h(px(36.))
-                    .gap(px(10.))
+                    .gap(px(8.))
                     .child(marketplace::logo(entry, LOGO, cx))
                     .child(
                         div()
@@ -935,7 +935,7 @@ impl SettingsView {
                     div()
                         .w_full()
                         .pl(px(LOGO + 10.))
-                        .pb(px(10.))
+                        .pb(px(12.))
                         .child(self.mcp_tools_panel(at, m, check, cx))
                         .into_any_element(),
                 );
@@ -993,7 +993,7 @@ impl SettingsView {
             .id(id("account-apps"))
             .test_support()
             .w_full()
-            .pb(px(14.))
+            .pb(px(12.))
             .children(rows)
             .child(actions)
             .into_any_element()
@@ -1049,7 +1049,7 @@ impl SettingsView {
                 .id("mcp-sign-in-as-line")
                 .test_support()
                 .w_full()
-                .py(px(10.))
+                .py(px(8.))
                 .gap(px(4.))
                 .child(
                     // On a narrow page "Edit client" goes under the choice, not past the edge.
@@ -1058,13 +1058,13 @@ impl SettingsView {
                         .min_h(px(30.))
                         .flex_wrap()
                         .justify_end()
-                        .gap_x(px(10.))
+                        .gap_x(px(8.))
                         .gap_y(px(4.))
                         .child(
                             h_flex()
                                 .flex_grow(1.)
                                 .flex_wrap()
-                                .gap_x(px(10.))
+                                .gap_x(px(8.))
                                 .gap_y(px(4.))
                                 .child(words(match has_trek {
                                     true => "New accounts sign in as",

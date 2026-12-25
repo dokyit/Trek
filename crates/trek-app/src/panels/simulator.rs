@@ -2774,7 +2774,7 @@ impl SimulatorPanel {
         };
         let count = |n: usize, icon: Lucide, color: Hsla| {
             h_flex()
-                .gap(px(3.))
+                .gap(px(4.))
                 .text_color(color)
                 .child(Icon::new(icon).xsmall())
                 .child(n.to_string())
@@ -2806,7 +2806,7 @@ impl SimulatorPanel {
             };
             v_flex()
                 .id(("sim-test-case", ix))
-                .py(px(3.))
+                .py(px(4.))
                 .gap(px(2.))
                 .child(
                     h_flex()
@@ -2842,7 +2842,7 @@ impl SimulatorPanel {
                         .filter(|_| c.status == CaseStatus::Failed)
                         .map(|m| {
                             div()
-                                .pl(px(22.))
+                                .pl(px(22.)) // scale: ok, under the words, past the mark
                                 .text_size(to_rems(text::META))
                                 .text_color(red.opacity(0.9))
                                 .line_clamp(2)
@@ -2876,7 +2876,7 @@ impl SimulatorPanel {
                         .child(div().flex_1())
                         .child(
                             h_flex()
-                                .gap(px(10.))
+                                .gap(px(8.))
                                 .text_size(to_rems(text::META))
                                 .child(count(passed, Lucide::Check, green))
                                 .when(failed > 0, |el| el.child(count(failed, Lucide::X, red)))

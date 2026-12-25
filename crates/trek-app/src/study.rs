@@ -783,7 +783,7 @@ impl StudyView {
                 .flex_1()
                 .min_w_0()
                 .p(px(16.))
-                .gap(px(14.))
+                .gap(px(12.))
                 .rounded(px(fluent::surface(radius::CARD)))
                 .border_1()
                 .border_color(theme.foreground.opacity(0.08))
@@ -875,7 +875,7 @@ impl StudyView {
             .flex_1()
             .min_w_0()
             .p(px(16.))
-            .gap(px(14.))
+            .gap(px(12.))
             .rounded(px(fluent::surface(radius::CARD)))
             .border_1()
             .border_color(theme.foreground.opacity(0.08))
@@ -1351,13 +1351,13 @@ impl StudyView {
                     .id(("study-entry", i))
                     .test_support()
                     .px(px(8.))
-                    .py(px(10.))
-                    .gap(px(3.))
+                    .py(px(8.))
+                    .gap(px(2.))
                     .cursor_pointer()
                     .hover(|st| st.bg(theme.list_hover))
                     .child(
                         h_flex()
-                            .gap(px(10.))
+                            .gap(px(8.))
                             .child(
                                 Icon::new(entry_icon(e.kind))
                                     .size(px(14.))
@@ -1405,7 +1405,7 @@ impl StudyView {
             .id("study-notebook")
             .test_support()
             .w_full()
-            .gap(px(10.))
+            .gap(px(8.))
             .children(chips)
             .child(ui::group(rows, cx))
             .into_any_element()
@@ -1443,7 +1443,7 @@ impl StudyView {
                 .id(("study-book-card", i))
                 .test_support()
                 .min_w_0()
-                .p(px(14.))
+                .p(px(12.))
                 .gap(px(8.))
                 .rounded(px(fluent::surface(radius::CARD)))
                 .border_1()
@@ -1639,7 +1639,7 @@ impl StudyView {
             .id("study-plan")
             .test_support()
             .w_full()
-            .gap(px(20.))
+            .gap(px(24.))
             .child(
                 h_flex()
                     .w_full()
@@ -1695,7 +1695,7 @@ impl StudyView {
             .id(("study-task", i))
             .test_support()
             .group(group.clone())
-            .p(px(10.))
+            .p(px(12.))
             .gap(px(4.))
             .rounded(px(fluent::control(radius::BUTTON)))
             .border_1()
@@ -1825,9 +1825,9 @@ impl StudyView {
         let heat = h_flex()
             .id("study-activity")
             .test_support()
-            .gap(px(3.))
+            .gap(px(4.))
             .children(weeks.into_iter().map(|w| {
-                v_flex().gap(px(3.)).children(w.iter().map(|d| {
+                v_flex().gap(px(2.)).children(w.iter().map(|d| {
                     let n = d.total();
                     let a = if n == 0 {
                         0.06
@@ -1888,7 +1888,7 @@ impl StudyView {
             .id("study-progress")
             .test_support()
             .w_full()
-            .gap(px(20.))
+            .gap(px(24.))
             .child(tiles)
             .child(
                 v_flex()
@@ -1972,7 +1972,7 @@ impl StudyView {
             };
             v_flex()
                 .w_full()
-                .gap(px(14.))
+                .gap(px(12.))
                 .child(self.tabs(sessions.len(), cx))
                 .child(body)
                 .into_any_element()
@@ -2056,14 +2056,14 @@ impl StudyView {
                     .min_h_full()
                     .justify_center()
                     .px(px(16.))
-                    .pt(px(40.))
+                    .pt(px(32.))
                     .pb(below)
                     .child(
                         v_flex()
                             .w_full()
                             .max_w(px(COLUMN + 48.))
                             .mx_auto()
-                            .gap(px(36.))
+                            .gap(px(32.))
                             .child(
                                 v_flex()
                                     .id("study-start")
@@ -2212,7 +2212,7 @@ pub fn trail_strip(t: &study::plan::Trail, column: Pixels, cx: &App) -> AnyEleme
                                 .child(where_),
                         ),
                 )
-                .child(h_flex().w_full().gap(px(3.)).children(segments)),
+                .child(h_flex().w_full().gap(px(4.)).children(segments)),
         )
         .into_any_element()
 }
@@ -2424,7 +2424,7 @@ fn option_menu<T: Clone + 'static>(
     Button::new(id)
         .ghost()
         .h(px(26.))
-        .px(px(10.))
+        .px(px(8.))
         .rounded(px(fluent::control(radius::CONTROL)))
         .border_1()
         .border_color(theme.foreground.opacity(0.1))
@@ -2467,8 +2467,8 @@ fn option_toggle(
         .id(id)
         .test_support()
         .h(px(26.))
-        .px(px(10.))
-        .gap(px(5.))
+        .px(px(8.))
+        .gap(px(6.))
         .rounded_control()
         .border_1()
         .border_color(if on {
@@ -2560,7 +2560,7 @@ fn empty_note(id: &'static str, words: &'static str, cx: &App) -> AnyElement {
         .test_support()
         .w_full()
         .px(px(16.))
-        .py(px(14.))
+        .py(px(12.))
         .rounded(px(fluent::surface(radius::CARD)))
         .bg(theme.foreground.opacity(0.03))
         .text_size(px(text::BODY))
@@ -2799,7 +2799,7 @@ pub fn intro_bubble(intro: &Intro, cx: &App) -> AnyElement {
             .h(px(22.))
             .max_w(px(240.))
             .px(px(8.))
-            .gap(px(5.))
+            .gap(px(6.))
             .rounded_control()
             .bg(theme.foreground.opacity(0.06))
             .text_size(px(text::LABEL))

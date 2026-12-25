@@ -113,7 +113,7 @@ impl IdeWorkbench {
                                 .right(px(0.))
                                 .min_w(px(14.))
                                 .h(px(13.))
-                                .px(px(3.))
+                                .px(px(4.))
                                 .rounded_control()
                                 .bg(fill)
                                 .flex()

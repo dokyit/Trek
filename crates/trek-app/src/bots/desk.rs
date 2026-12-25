@@ -127,7 +127,7 @@ impl BotsView {
                 .test_support()
                 .items_start()
                 .gap(px(12.))
-                .px(px(10.))
+                .px(px(12.))
                 .py(px(8.))
                 .when(!first, |el| {
                     el.border_t_1().border_color(theme.foreground.opacity(0.06))
@@ -356,7 +356,7 @@ impl BotsView {
                         h_flex()
                             .flex_none()
                             .h(px(48.))
-                            .px(px(18.))
+                            .px(px(16.))
                             .border_b_1()
                             .border_color(theme.foreground.opacity(0.06))
                             .child(
@@ -386,7 +386,7 @@ impl BotsView {
                             .flex_1()
                             .min_h_0()
                             .overflow_y_scroll()
-                            .px(px(18.))
+                            .px(px(16.))
                             .py(px(16.))
                             .gap(px(12.))
                             .children(body),
@@ -563,7 +563,7 @@ impl BotsView {
                         v_flex()
                             .flex_1()
                             .min_w_0()
-                            .gap(px(1.))
+                            .gap(px(2.))
                             .child(div().text_size(px(text::BODY)).child(d.title.clone()))
                             .child(
                                 div()
@@ -606,8 +606,8 @@ impl BotsView {
                         .id(("bot-draft-check", i))
                         .test_support()
                         .gap(px(2.))
-                        .px(px(10.))
-                        .py(px(7.))
+                        .px(px(12.))
+                        .py(px(8.))
                         .rounded(px(radius::CONTROL))
                         .bg(theme.foreground.opacity(0.04))
                         .text_size(px(text::LABEL))
@@ -709,7 +709,7 @@ impl BotsView {
                         v_flex()
                             .flex_1()
                             .min_w_0()
-                            .gap(px(1.))
+                            .gap(px(2.))
                             .child(div().text_size(px(text::BODY)).child(j.title.clone()))
                             .child(
                                 div()

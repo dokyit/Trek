@@ -180,9 +180,9 @@ impl BotsView {
                 .aria_label(format!("Staff, {words}"))
                 .flex_none()
                 .mx(px(6.))
-                .px(px(10.))
-                .py(px(9.))
-                .gap(px(11.))
+                .px(px(12.))
+                .py(px(8.))
+                .gap(px(12.))
                 .rounded(px(radius::CARD))
                 .cursor_pointer()
                 .when(active, |el| el.bg(theme.foreground.opacity(0.07)))
@@ -338,7 +338,7 @@ impl BotsView {
                     .min_h_0()
                     .overflow_y_scroll()
                     .items_center()
-                    .px(px(20.))
+                    .px(px(16.))
                     .py(px(16.))
                     .child(
                         v_flex()
@@ -384,7 +384,7 @@ impl BotsView {
             .items_center()
             .justify_center()
             .gap(px(12.))
-            .px(px(28.))
+            .px(px(24.))
             .child(
                 h_flex().flex_wrap().justify_center().gap(px(6.)).children(
                     bots.iter()
@@ -461,7 +461,7 @@ impl BotsView {
             .id("staff-hello")
             .test_support()
             .w_full()
-            .pt(px(28.))
+            .pt(px(32.))
             .items_center()
             .gap(px(8.))
             .children(ws.bot(&lead).map(|b| tile(b, 108.)))
@@ -476,12 +476,12 @@ impl BotsView {
                     .flex_wrap()
                     .justify_center()
                     .items_start()
-                    .gap(px(10.))
+                    .gap(px(8.))
                     .children(others.iter().map(|b| tile(b, 76.))),
             )
             .child(
                 div()
-                    .pt(px(14.))
+                    .pt(px(12.))
                     .max_w(px(420.))
                     .text_center()
                     .text_size(px(text::BODY))
@@ -518,16 +518,16 @@ impl BotsView {
             .flex_none()
             .flex_wrap()
             .min_h(px(74.))
-            .px(px(20.))
-            .py(px(10.))
-            .gap(px(10.))
+            .px(px(16.))
+            .py(px(8.))
+            .gap(px(8.))
             .border_b_1()
             .border_color(theme.foreground.opacity(0.06))
             .child(
                 h_flex()
                     .flex_1()
                     .min_w(px(150.))
-                    .gap(px(11.))
+                    .gap(px(12.))
                     .children(self.list_button(cx))
                     .child(stack(&bots, 50.))
                     .child(
@@ -736,7 +736,7 @@ impl BotsView {
             ))
             .w_full()
             .items_start()
-            .gap(px(10.))
+            .gap(px(8.))
             .cursor_pointer()
             .child(
                 div()
@@ -787,7 +787,7 @@ impl BotsView {
             });
         if !open {
             return card
-                .gap(px(3.))
+                .gap(px(4.))
                 .child(
                     h_flex()
                         .gap(px(6.))
@@ -906,8 +906,8 @@ impl BotsView {
                 .id("request-report")
                 .test_support()
                 .w_full()
-                .px(px(14.))
-                .py(px(10.))
+                .px(px(12.))
+                .py(px(8.))
                 .rounded(px(radius::CARD))
                 .bg(wash.opacity(0.11))
                 .child(crate::md::view(&md, None, None, px(text::BODY), cx))
@@ -926,7 +926,7 @@ impl BotsView {
             el.child(
                 v_flex()
                     .w_full()
-                    .mt(px(-10.))
+                    .mt(px(-8.))
                     .pl(px(LEAD / 2.))
                     .children(tasks),
             )
@@ -1023,7 +1023,7 @@ impl BotsView {
                 .id(id)
                 .test_support()
                 .w_full()
-                .gap(px(3.))
+                .gap(px(2.))
                 .px(px(12.))
                 .py(px(8.))
                 .rounded(px(radius::BUTTON))
@@ -1102,7 +1102,7 @@ impl BotsView {
             .test_support()
             .relative()
             .w_full()
-            .pt(px(14.))
+            .pt(px(12.))
             .when(digest, |el| el.pt(px(4.)))
             .when(!digest, |el| {
                 el.pl(px(24.))
@@ -1182,7 +1182,7 @@ impl BotsView {
         v_flex()
             .flex_none()
             .items_center()
-            .px(px(20.))
+            .px(px(16.))
             .pb(px(16.))
             .child(
                 v_flex()
@@ -1190,7 +1190,7 @@ impl BotsView {
                     .test_support()
                     .w_full()
                     .max_w(px(CHAT_W))
-                    .p(px(10.))
+                    .p(px(12.))
                     .gap(px(8.))
                     .rounded(px(radius::CARD))
                     .border_1()
@@ -1459,7 +1459,7 @@ impl BotsView {
             .aria_label(format!("{} {route}: {words}", e.kind.label()))
             .w_full()
             .items_start()
-            .gap(px(10.))
+            .gap(px(8.))
             .px(px(8.))
             .py(px(6.))
             .rounded(px(radius::BUTTON))
@@ -1469,7 +1469,7 @@ impl BotsView {
                 div()
                     .flex_none()
                     .w(px(38.))
-                    .pt(px(1.))
+                    .pt(px(1.)) // scale: ok, sits on its line's baseline
                     .text_size(to_rems(text::META))
                     .text_color(muted)
                     .child(time(e.at)),
@@ -1616,8 +1616,8 @@ impl BotsView {
                     ))
                     .flex_wrap()
                     .gap(px(8.))
-                    .px(px(10.))
-                    .py(px(7.))
+                    .px(px(12.))
+                    .py(px(8.))
                     .rounded(px(radius::CARD))
                     .border_1()
                     .border_color(theme.foreground.opacity(if on { 0.45 } else { 0.08 }))
@@ -1630,7 +1630,7 @@ impl BotsView {
                         h_flex()
                             .flex_1()
                             .min_w(px(180.))
-                            .gap(px(11.))
+                            .gap(px(12.))
                             .child(avatar(b, 36.))
                             .child(
                                 v_flex()
@@ -1786,8 +1786,8 @@ impl BotsView {
                     .w_full()
                     .max_w(px(640.))
                     .px(self.form_margin())
-                    .py(px(26.))
-                    .gap(px(10.))
+                    .py(px(24.))
+                    .gap(px(8.))
                     .children(body),
             )
             .into_any_element()
@@ -2189,7 +2189,7 @@ fn person_row(
         .flex_basis(px(190.))
         .min_w_0()
         .items_start()
-        .gap(px(11.))
+        .gap(px(12.))
         .child(match bot {
             Some(b) => portrait(&b.avatar(), size, s.mood, 0),
             None => div().size(px(size)).flex_none().into_any_element(),
@@ -2198,7 +2198,7 @@ fn person_row(
             v_flex()
                 .flex_1()
                 .min_w_0()
-                .gap(px(1.))
+                .gap(px(2.))
                 .child(
                     h_flex()
                         .gap(px(6.))

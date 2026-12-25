@@ -652,7 +652,7 @@ impl Render for Pip {
                 .id("background-use-stop")
                 .flex_none()
                 .h(px(22.))
-                .px(px(7.))
+                .px(px(8.))
                 .gap(px(4.))
                 .rounded(px(fluent::control(radius::CONTROL)))
                 .border_1()
@@ -684,7 +684,7 @@ impl Render for Pip {
                 .child(
                     h_flex()
                         .size_full()
-                        .px(px(14.))
+                        .px(px(12.))
                         .gap(px(8.))
                         .on_mouse_down(MouseButton::Left, |_, window, _| window.start_window_move())
                         .child(dot)
@@ -796,7 +796,7 @@ impl Render for Pip {
                             .h(px(HEADER))
                             .flex_none()
                             .px(px(12.))
-                            .gap(px(7.))
+                            .gap(px(6.))
                             .on_mouse_down(MouseButton::Left, |_, window, _| {
                                 window.start_window_move()
                             })
@@ -855,7 +855,7 @@ impl Render for Pip {
                         div()
                             .h(px(FRAME))
                             .flex_none()
-                            .mx(px(1.))
+                            .mx(px(1.)) // scale: ok, inside the card's line
                             .bg(gpui_kit::black().opacity(0.35))
                             .overflow_hidden()
                             .child(picture),

@@ -1046,7 +1046,7 @@ impl AddSheet {
         v_flex()
             .id("sim-add-runtimes")
             .test_support()
-            .p(px(14.))
+            .p(px(12.))
             .gap(px(8.))
             .rounded(px(fluent::surface(radius::CARD)))
             .bg(look::chip_fill(cx))
@@ -1076,7 +1076,7 @@ impl AddSheet {
             .child(
                 div()
                     .px(px(8.))
-                    .py(px(5.))
+                    .py(px(6.))
                     .rounded(px(fluent::control(radius::BUTTON)))
                     .bg(look::card_fill(cx))
                     .border_1()
@@ -1182,7 +1182,7 @@ impl Render for AddSheet {
             }))
             .w_full()
             .p(px(PAD))
-            .gap(px(14.))
+            .gap(px(12.))
             .child(title("Add a simulator"))
             .child(note(
                 "Pick a device and the OS it runs. Trek creates it, boots it and shows it here.",
@@ -1361,7 +1361,7 @@ impl ManageSheet {
             .map(|(_, c)| *c);
         let udid = d.udid.clone();
         let state = h_flex()
-            .gap(px(5.))
+            .gap(px(6.))
             .text_size(px(text::LABEL))
             .text_color(muted)
             .child(d.runtime.clone())
@@ -1523,7 +1523,7 @@ impl ManageSheet {
                 .id(("sim-m-confirm", ix))
                 .test_support()
                 .mt(px(4.))
-                .ml(px(30.))
+                .ml(px(30.)) // scale: ok, under the words, past the mark
                 .gap(px(8.))
                 .child(div().flex_1().min_w_0().child(note(question, cx)))
                 .child(
@@ -1556,20 +1556,20 @@ impl ManageSheet {
         v_flex()
             .id(("sim-m-row", ix))
             .test_support()
-            .px(px(9.))
+            .px(px(8.))
             .py(px(6.))
             .rounded(px(fluent::control(radius::BUTTON)))
             .when(confirming.is_some(), |el| el.bg(fill))
             .hover(move |s| s.bg(fill))
             .child(
                 h_flex()
-                    .gap(px(10.))
+                    .gap(px(8.))
                     .child(d.icon().small().text_color(muted))
                     .child(
                         v_flex()
                             .flex_1()
                             .min_w_0()
-                            .gap(px(1.))
+                            .gap(px(2.))
                             .child(name)
                             .child(state),
                     )
@@ -1608,7 +1608,7 @@ impl Render for ManageSheet {
             }
             list = list.child(
                 div()
-                    .px(px(9.))
+                    .px(px(8.))
                     .pt(px(6.))
                     .pb(px(2.))
                     .text_size(px(text::META))
@@ -1622,7 +1622,7 @@ impl Render for ManageSheet {
             }
         }
         if devices.is_empty() {
-            list = list.child(div().p(px(10.)).child(note("No simulators yet.", cx)));
+            list = list.child(div().p(px(12.)).child(note("No simulators yet.", cx)));
         }
         let panel = self.panel.clone();
         let add = self.panel.clone();
@@ -1638,7 +1638,7 @@ impl Render for ManageSheet {
             }))
             .w_full()
             .p(px(PAD))
-            .gap(px(14.))
+            .gap(px(12.))
             .child(title("Simulators"))
             .child(note(
                 "Every simulator Xcode has, including ones made outside Trek. Changes here act on the simulator itself, as Xcode's Devices window does.",

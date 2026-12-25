@@ -866,15 +866,15 @@ impl IdeWorkbench {
             .test_support()
             .h(px(24.))
             .flex_none()
-            .px(px(14.))
-            .gap(px(5.))
+            .px(px(12.))
+            .gap(px(6.))
             .text_size(px(text::LABEL))
             .text_color(theme.muted_foreground)
             .overflow_hidden()
             .children(parts.into_iter().enumerate().map(move |(ix, part)| {
                 h_flex()
                     .flex_none()
-                    .gap(px(5.))
+                    .gap(px(6.))
                     .when(ix > 0, |el| {
                         el.child(
                             Icon::new(IconName::ChevronRight)
@@ -945,7 +945,7 @@ impl IdeWorkbench {
         let theme = cx.theme().clone();
         let row = |label: &'static str, keys: String| {
             h_flex()
-                .gap(px(18.))
+                .gap(px(16.))
                 .child(div().w(px(150.)).text_right().child(label))
                 .child(
                     div()
@@ -960,12 +960,12 @@ impl IdeWorkbench {
             .size_full()
             .items_center()
             .justify_center()
-            .gap(px(10.))
+            .gap(px(8.))
             .text_size(px(text::BODY))
             .text_color(theme.muted_foreground)
             .child(
                 div()
-                    .pb(px(14.))
+                    .pb(px(12.))
                     .child(crate::brand::logo_mark_muted(px(56.))),
             )
             .child(row("Go to File", keys::hint(Id::QuickOpen)))
@@ -1111,7 +1111,7 @@ impl IdeWorkbench {
                     .min_h(relative(1.))
                     .items_center()
                     .justify_center()
-                    .py(px(40.))
+                    .py(px(32.))
                     .gap_4()
                     .child(crate::brand::logo_mark(px(52.)))
                     .child(

@@ -986,7 +986,7 @@ impl WorkingBar {
 /// The hairline the rows hang from.
 fn rows_rail(cx: &App) -> Div {
     v_flex()
-        .ml(px(7.))
+        .ml(px(7.)) // scale: ok, under the middle of the mark above it
         .pl_3()
         .border_l_1()
         .border_color(cx.theme().border)
@@ -1256,7 +1256,7 @@ impl Render for WorkingBar {
                             |(i, a)| {
                                 div()
                                     .when(i > 0, |el| el.ml(px(-4.)))
-                                    .p(px(1.))
+                                    .p(px(2.))
                                     .rounded(px(radius::TAG))
                                     .bg(theme.background)
                                     .child(crate::ui::agent_logo(a, px(13.), cx))
@@ -1360,7 +1360,7 @@ impl Render for WorkingBar {
                         .w_full()
                         .max_w(shown.width)
                         .px(px(4.))
-                        .gap(px(14.))
+                        .gap(px(12.))
                         .items_end()
                         .child(
                             h_flex()
@@ -1412,7 +1412,7 @@ impl WorkingBar {
                     .test_support()
                     .gap(px(8.))
                     .px(px(8.))
-                    .py(px(5.))
+                    .py(px(6.))
                     .rounded(px(radius::BUTTON))
                     .text_size(px(text::BODY))
                     .cursor_pointer()
@@ -1494,7 +1494,7 @@ fn behind_chip(label: &str, showing: bool, workspace: &Entity<Workspace>, cx: &A
                 .test_support()
                 .flex_none()
                 .px(px(6.))
-                .py(px(1.))
+                .py(px(2.))
                 .rounded(px(radius::CONTROL))
                 .text_color(theme.foreground.opacity(0.85))
                 .hover(|el| el.bg(theme.foreground.opacity(0.08)))

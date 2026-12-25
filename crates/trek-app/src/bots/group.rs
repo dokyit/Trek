@@ -143,7 +143,7 @@ impl BotsView {
                     && self.adding.is_none();
                 let line: AnyElement = if needs {
                     h_flex()
-                        .gap(px(5.))
+                        .gap(px(6.))
                         .child(dot(crate::palette::needs_you(cx)))
                         .child(
                             div()
@@ -186,9 +186,9 @@ impl BotsView {
                     ))
                     .child(
                         h_flex()
-                            .px(px(10.))
-                            .py(px(9.))
-                            .gap(px(11.))
+                            .px(px(12.))
+                            .py(px(8.))
+                            .gap(px(12.))
                             .rounded(px(radius::CARD))
                             .cursor_pointer()
                             .when(active, |el| el.bg(theme.foreground.opacity(0.07)))
@@ -299,7 +299,7 @@ impl BotsView {
                             .overflow_y_scroll()
                             .track_scroll(&self.group_scroll)
                             .items_center()
-                            .px(px(20.))
+                            .px(px(16.))
                             .py(px(16.))
                             .child(
                                 v_flex()
@@ -361,8 +361,8 @@ impl BotsView {
                 true => el.flex_wrap().py(px(8.)),
                 false => el.h(px(60.)),
             })
-            .px(px(20.))
-            .gap(px(10.))
+            .px(px(16.))
+            .gap(px(8.))
             .border_b_1()
             .border_color(theme.foreground.opacity(0.06))
             .children(self.list_button(cx))
@@ -374,7 +374,7 @@ impl BotsView {
                     .aria_label(format!("{}: settings", g.name))
                     .flex_1()
                     .min_w_0()
-                    .gap(px(11.))
+                    .gap(px(12.))
                     .cursor_pointer()
                     .child(match lead_bot.as_ref() {
                         // The lead's character stands for the group; the others are listed right.
@@ -429,7 +429,7 @@ impl BotsView {
             .id("group-hello")
             .test_support()
             .w_full()
-            .pt(px(60.))
+            .pt(px(32.))
             .items_center()
             .gap(px(12.))
             .child(stack(&bots, 96.))
@@ -551,7 +551,7 @@ impl BotsView {
             .test_support()
             .mt(px(-6.))
             .mb(px(6.))
-            .pl(px(14.))
+            .pl(px(12.))
             .gap(px(6.))
             .text_size(to_rems(text::META))
             .text_color(theme.muted_foreground)
@@ -683,7 +683,7 @@ impl BotsView {
             .test_support()
             .w_full()
             .flex_wrap()
-            .gap_x(px(10.))
+            .gap_x(px(8.))
             .gap_y(px(4.))
             .px(px(12.))
             .py(px(8.))
@@ -709,7 +709,7 @@ impl BotsView {
                     h_flex()
                         .flex_none()
                         .ml_auto()
-                        .gap(px(10.))
+                        .gap(px(8.))
                         .children(open)
                         .children(skip),
                 )
@@ -739,7 +739,7 @@ impl BotsView {
         v_flex()
             .flex_none()
             .items_center()
-            .px(px(20.))
+            .px(px(16.))
             .pb(px(16.))
             .child(
                 v_flex()
@@ -747,7 +747,7 @@ impl BotsView {
                     .test_support()
                     .w_full()
                     .max_w(px(super::CHAT_W))
-                    .p(px(10.))
+                    .p(px(12.))
                     .gap(px(8.))
                     .rounded(px(radius::CARD))
                     .border_1()
@@ -770,7 +770,7 @@ impl BotsView {
                                         .aria_label(format!("Name {}", b.name))
                                         .gap(px(6.))
                                         .px(px(8.))
-                                        .py(px(3.))
+                                        .py(px(4.))
                                         .rounded_full()
                                         .cursor_pointer()
                                         // The first is what Return takes.
@@ -944,9 +944,9 @@ impl BotsView {
                         b.name,
                         if on { ", in the group" } else { "" }
                     ))
-                    .gap(px(11.))
-                    .px(px(10.))
-                    .py(px(7.))
+                    .gap(px(12.))
+                    .px(px(12.))
+                    .py(px(8.))
                     .rounded(px(radius::CARD))
                     .border_1()
                     .border_color(if on {
@@ -1125,8 +1125,8 @@ impl BotsView {
                     .w_full()
                     .max_w(px(640.))
                     .px(self.form_margin())
-                    .py(px(26.))
-                    .gap(px(10.))
+                    .py(px(24.))
+                    .gap(px(8.))
                     .children(body),
             )
             .into_any_element()
@@ -1187,7 +1187,7 @@ fn trek_note(i: usize, s: &str, cx: &App) -> AnyElement {
         .id(("group-note", i))
         .test_support()
         .w_full()
-        .px(px(40.))
+        .px(px(32.))
         .text_center()
         .text_size(to_rems(text::META))
         .text_color(cx.theme().muted_foreground)

@@ -458,7 +458,7 @@ impl SettingsView {
         let said = self.passwords.said.as_ref().map(|(said, bad)| {
             div()
                 .id("passwords-said")
-                .pt(px(10.))
+                .pt(px(12.))
                 .max_w(px(560.))
                 .text_size(px(text::BODY))
                 .text_color(if *bad {
@@ -481,8 +481,8 @@ impl SettingsView {
             .on_click(cx.listener(|this, _, window, cx| this.passwords_export(window, cx)));
         out.push(
             h_flex()
-                .pt(px(14.))
-                .pb(px(10.))
+                .pt(px(12.))
+                .pb(px(8.))
                 .gap(px(8.))
                 .justify_between()
                 .child(
@@ -519,7 +519,7 @@ impl SettingsView {
             {
                 let field = |label: &'static str, input: &Entity<InputState>| {
                     h_flex()
-                        .gap(px(10.))
+                        .gap(px(8.))
                         .child(
                             div()
                                 .w(px(90.))
@@ -546,7 +546,7 @@ impl SettingsView {
                         .child(
                             h_flex()
                                 .gap(px(8.))
-                                .pl(px(100.))
+                                .pl(px(100.)) // scale: ok, under the words, past the mark
                                 .child(
                                     Button::new("password-edit-save")
                                         .small()

@@ -176,7 +176,7 @@ impl BotsView {
                 v_flex()
                     .id(("bot-day-row", i))
                     .test_support()
-                    .px(px(10.))
+                    .px(px(12.))
                     .py(px(8.))
                     .gap(px(8.))
                     .when(!rows.is_empty(), |el| {

@@ -77,7 +77,7 @@ pub fn card(
         .id(("changes-head", ix))
         .test_support()
         .gap(px(8.))
-        .pl(px(14.))
+        .pl(px(12.))
         .pr(px(8.))
         .py(px(8.))
         .text_size(px(text::BODY))
@@ -161,7 +161,7 @@ pub fn card(
     }
     let note = (changes.counted == Counted::EditTools).then(|| {
         div()
-            .px(px(14.))
+            .px(px(12.))
             .py(px(6.))
             .border_t_1()
             .border_color(line)

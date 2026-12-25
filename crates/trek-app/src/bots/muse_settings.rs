@@ -120,7 +120,7 @@ impl BotsView {
             h_flex()
                 .w_full()
                 .items_start()
-                .gap(px(10.))
+                .gap(px(8.))
                 .child(
                     Button::new("muse-on")
                         .small()
@@ -171,7 +171,7 @@ impl BotsView {
             .id("muse-state")
             .test_support()
             .w_full()
-            .gap(px(10.))
+            .gap(px(8.))
             .child(div().flex_none().size(px(7.)).rounded_full().bg(tone))
             .child(
                 v_flex()
@@ -407,7 +407,7 @@ impl BotsView {
             .id(id)
             .test_support()
             .w_full()
-            .p(px(10.))
+            .p(px(12.))
             .rounded(px(radius::CARD))
             .border_1()
             .border_color(cx.theme().foreground.opacity(0.08))

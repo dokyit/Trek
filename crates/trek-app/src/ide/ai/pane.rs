@@ -279,7 +279,7 @@ impl AiPane {
                             .flex_none()
                             .min_w(px(TAB_MIN))
                             .max_w(px(TAB_MAX))
-                            .pl(px(10.))
+                            .pl(px(12.))
                             .pr(px(4.))
                             .gap(px(6.))
                             .items_center()
@@ -416,7 +416,7 @@ impl AiPane {
                 h_flex()
                     .flex_none()
                     .px(px(4.))
-                    .gap(px(1.))
+                    .gap(px(2.))
                     .child(
                         crate::ui::icon_button(
                             "ai-new-chat",
@@ -659,7 +659,7 @@ impl AiPane {
             .test_support()
             .flex_1()
             .min_h_0()
-            .px(px(28.))
+            .px(px(24.))
             .items_center()
             .justify_center()
             .gap(px(8.))

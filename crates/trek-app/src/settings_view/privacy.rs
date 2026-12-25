@@ -155,7 +155,7 @@ impl SettingsView {
             let copied = body.clone();
             out.push(
                 div()
-                    .pt(px(10.))
+                    .pt(px(12.))
                     .child(
                         div()
                             .id("privacy-sent-body")
@@ -206,7 +206,7 @@ impl SettingsView {
 
         out.push(
             h_flex()
-                .pt(px(14.))
+                .pt(px(12.))
                 .child(
                     Button::new("privacy-details")
                         .small()

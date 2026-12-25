@@ -458,13 +458,13 @@ pub fn confirm(ws: Entity<Workspace>, window: &mut Window, cx: &mut App) {
             .w(px(560.))
             .child(
                 v_flex()
-                    .gap(px(14.))
+                    .gap(px(12.))
                     .text_size(px(crate::scale::text::BODY))
                     .child(
                         v_flex()
                             .id("wipe-confirm")
                             .test_support()
-                            .gap(px(14.))
+                            .gap(px(12.))
                             .max_h(px(400.))
                             .overflow_y_scroll()
                             .child(div().child(lines.intro.clone()))

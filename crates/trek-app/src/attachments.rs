@@ -1105,8 +1105,8 @@ fn file_tile(
             h_flex().h_full().min_w_0().child(preview).child(
                 gpui_kit::component::v_flex()
                     .min_w_0()
-                    .pl(px(10.))
-                    .pr(px(26.))
+                    .pl(px(12.))
+                    .pr(px(24.))
                     .gap(px(2.))
                     .child(
                         div()

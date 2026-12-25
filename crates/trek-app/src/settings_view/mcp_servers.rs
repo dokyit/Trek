@@ -222,7 +222,7 @@ impl SettingsView {
         match mcp_catalog::of(m) {
             Some(entry) => div()
                 .flex_none()
-                .mt(px(1.))
+                .mt(px(2.))
                 .child(super::marketplace::logo(entry, 28., cx))
                 .into_any_element(),
             None if m.is_http() => Self::icon_mark(Icon::new(crate::assets::Lucide::Server), cx),
@@ -472,7 +472,7 @@ impl SettingsView {
                 .w(relative(0.5))
                 .min_w(px(220.))
                 .pr(px(16.))
-                .py(px(3.))
+                .py(px(4.))
                 .gap_2()
                 .child(
                     div()
@@ -725,7 +725,7 @@ impl SettingsView {
             .id(id("details-panel"))
             .test_support()
             .w_full()
-            .pl(px(40.))
+            .pl(px(32.))
             .pb(px(16.))
             .gap(px(12.))
             .map(|el| {

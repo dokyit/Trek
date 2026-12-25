@@ -156,7 +156,7 @@ pub fn style(size: Pixels, tone: Tone, cx: &App) -> TextViewStyle {
         .border_1()
         .border_color(line)
         .rounded(px(fluent::surface(radius::CARD)))
-        .px(px(14.))
+        .px(px(12.))
         .py(px(12.))
         .text_size(m.code)
         .line_height(relative(1.55))

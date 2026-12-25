@@ -206,7 +206,7 @@ impl BotsView {
             );
         }
         v_flex()
-            .gap(px(5.))
+            .gap(px(4.))
             .child(levels)
             .child(caption(format!("{} {ENDS}", now.description()), cx))
             .into_any_element()

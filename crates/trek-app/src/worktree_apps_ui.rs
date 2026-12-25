@@ -46,7 +46,7 @@ fn plan_list(ws: &Workspace, plan: &AppPlan, cx: &App) -> AnyElement {
         .children(plan.repos.iter().map(|repo| {
             v_flex()
                 .w_full()
-                .gap(px(3.))
+                .gap(px(2.))
                 .child(
                     h_flex()
                         .gap(px(6.))

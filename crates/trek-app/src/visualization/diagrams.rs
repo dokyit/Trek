@@ -393,7 +393,7 @@ pub(super) fn timeline(
                         .top_0()
                         .h_full()
                         .left(relative(l))
-                        .ml(px(-7.))
+                        .ml(px(-7.)) // scale: ok, centres the mark on its point
                         .w(px(14.))
                         .flex()
                         .items_center()
@@ -431,7 +431,7 @@ pub(super) fn timeline(
                         .w(relative((r - l).max(0.)))
                         .min_w(px(3.))
                         // Bars that touch keep a hairline between them.
-                        .pr(px(1.))
+                        .pr(px(2.))
                         .child(
                             div()
                                 .size_full()
@@ -951,7 +951,7 @@ pub(super) fn flow(nodes: &[FlowNode], edges: &[FlowEdge], frame: &Frame, cx: &A
                         v_flex()
                             .min_w_0()
                             .w_full()
-                            .gap(px(1.))
+                            .gap(px(2.))
                             .child(
                                 h_flex()
                                     .w_full()
@@ -1044,7 +1044,7 @@ pub(super) fn flow(nodes: &[FlowNode], edges: &[FlowEdge], frame: &Frame, cx: &A
             .opacity(enter)
             .child(
                 div()
-                    .px(px(5.))
+                    .px(px(6.))
                     .h(px(17.))
                     .flex()
                     .items_center()
@@ -1288,9 +1288,9 @@ pub(super) fn layers(layers: &[Layer], frame: &Frame, cx: &App) -> AnyElement {
             .id(frame.id("layer", ix))
             .test_support()
             .relative()
-            .gap(px(5.))
+            .gap(px(4.))
             .px(px(12.))
-            .py(px(9.))
+            .py(px(8.))
             .rounded(px(radius::BUTTON))
             .border_1()
             .border_color(if hovered {

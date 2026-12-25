@@ -199,7 +199,7 @@ impl MapPage {
             .w_full()
             .gap(px(12.))
             .px(px(PAD))
-            .pt(px(20.))
+            .pt(px(24.))
             .pb(px(12.))
             .child(
                 Button::new("study-map-back")
@@ -389,7 +389,7 @@ impl MapPage {
                 .top(px(boxes[v].1))
                 .w(px(node_w))
                 .h(px(NODE_H))
-                .px(px(10.))
+                .px(px(12.))
                 .py(px(8.))
                 .flex()
                 .gap(px(8.))

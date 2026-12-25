@@ -165,7 +165,7 @@ impl Render for PairSheet {
         };
         let fields = if self.typed {
             v_flex()
-                .gap(px(10.))
+                .gap(px(8.))
                 .child(field("pair-host-input", "Address", &self.host, cx))
                 .child(field("pair-code-input", "Code", &self.code, cx))
                 .child(field(
@@ -176,7 +176,7 @@ impl Render for PairSheet {
                 ))
         } else {
             v_flex()
-                .gap(px(10.))
+                .gap(px(8.))
                 .child(field("pair-link-input", "Pairing link", &self.link, cx))
         };
         v_flex()
@@ -184,7 +184,7 @@ impl Render for PairSheet {
             .test_support()
             .w_full()
             .p(px(PAD))
-            .gap(px(14.))
+            .gap(px(12.))
             .child(div().text_size(px(text::HEADING)).font_semibold().child("Add a machine"))
             .child(note(
                 format!(
@@ -455,7 +455,7 @@ impl CloneSheet {
                         h_flex()
                             .id(("clone-file", ix))
                             .test_support()
-                            .px(px(10.))
+                            .px(px(8.))
                             .h(px(26.))
                             .gap(px(8.))
                             .cursor_pointer()
@@ -534,7 +534,7 @@ impl Render for CloneSheet {
                 .test_support()
                 .w_full()
                 .p(px(PAD))
-                .gap(px(14.))
+                .gap(px(12.))
                 .child(div().text_size(px(text::HEADING)).font_semibold().child("Add to another machine"))
                 .child(note("No machine is paired with Trek here yet. Pair one in Settings › Phone & Machines, then come back.", cx))
                 .child(h_flex().justify_end().child(Button::new("clone-pair-first").primary().label("Open Phone & Machines").on_click(move |_, window, cx| {
@@ -635,7 +635,7 @@ impl Render for CloneSheet {
         };
         let row = |name: &str, el: AnyElement| {
             h_flex()
-                .gap(px(10.))
+                .gap(px(8.))
                 .items_center()
                 .child(label(name))
                 .child(div().flex_1().min_w_0().child(el))

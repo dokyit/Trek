@@ -32,13 +32,13 @@ impl SettingsView {
                 .label(if item.done { "Open" } else { "Set up" })
                 .on_click(move |_, _, cx| ws.update(cx, |ws, cx| ws.open_setup_step(step, cx)));
             let control = h_flex()
-                .gap(px(10.))
+                .gap(px(8.))
                 .when(item.done, |el| {
                     el.child(
                         h_flex()
                             .id(SharedString::from(format!("setup-done-{}", step.key())))
                             .test_support()
-                            .gap(px(5.))
+                            .gap(px(6.))
                             .text_size(px(text::BODY))
                             .text_color(green)
                             .child(Icon::new(IconName::Check).size(px(13.)).text_color(green))

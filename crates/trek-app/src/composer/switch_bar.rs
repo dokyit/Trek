@@ -220,7 +220,7 @@ fn preview_card(handover: &Handover, cx: &App) -> AnyElement {
         .child(
             h_flex()
                 .px(px(12.))
-                .pt(px(10.))
+                .pt(px(8.))
                 .pb(px(8.))
                 .gap(px(8.))
                 .child(

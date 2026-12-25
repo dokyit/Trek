@@ -343,7 +343,7 @@ fn keycap(text: impl Into<SharedString>, cx: &App) -> Div {
         .flex_none()
         .h(px(18.))
         .min_w(px(18.))
-        .px(px(5.))
+        .px(px(6.))
         .flex()
         .items_center()
         .justify_center()
@@ -1818,7 +1818,7 @@ impl CommandPalette {
                 .flex_1()
                 .min_w_0()
                 .py(px(6.))
-                .gap(px(1.))
+                .gap(px(2.))
                 .child(label)
                 .child(
                     div()
@@ -1871,10 +1871,10 @@ impl CommandPalette {
             .test_support()
             .relative()
             .flex_shrink_0()
-            .mx(px(5.))
-            .px(px(10.))
+            .mx(px(4.))
+            .px(px(8.))
             .min_h(px(32.))
-            .gap(px(10.))
+            .gap(px(8.))
             .rounded(px(crate::fluent::control(radius::BUTTON)))
             .text_size(px(text::BODY))
             .cursor_pointer()
@@ -1966,7 +1966,7 @@ impl Render for CommandPalette {
             .max_h(px(400.))
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
-            .pb(px(5.));
+            .pb(px(4.));
         let mut group = None;
         let empty = entries.is_empty();
         let jump = entries.iter().any(|e| e.jump.is_some());
@@ -1976,8 +1976,8 @@ impl Render for CommandPalette {
                 list = list.child(
                     div()
                         .flex_shrink_0()
-                        .px(px(15.))
-                        .pt(px(10.))
+                        .px(px(12.))
+                        .pt(px(12.))
                         .pb(px(4.))
                         .text_size(px(text::LABEL))
                         .font_medium()
@@ -1990,7 +1990,7 @@ impl Render for CommandPalette {
         if empty {
             list = list.child(
                 div()
-                    .px(px(15.))
+                    .px(px(12.))
                     .py(px(12.))
                     .text_size(px(text::BODY))
                     .text_color(theme.muted_foreground)
@@ -2013,7 +2013,7 @@ impl Render for CommandPalette {
                 .flex()
                 .justify_center()
                 .items_start()
-                .pt(px(76.))
+                .pt(px(76.)) // scale: ok, how far down the window it opens
                 .child(
                     ui::menu_surface(cx)
                         .id("palette")
@@ -2095,7 +2095,7 @@ impl Render for CommandPalette {
                                 .test_support()
                                 .px(px(12.))
                                 .h(px(34.))
-                                .gap(px(14.))
+                                .gap(px(12.))
                                 .justify_end()
                                 .border_t_1()
                                 .border_color(theme.foreground.opacity(0.07))

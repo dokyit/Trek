@@ -220,7 +220,7 @@ impl BotsView {
                         .flex_none()
                         .w_full()
                         .px(self.form_margin())
-                        .py(px(10.))
+                        .py(px(8.))
                         .border_t_1()
                         .border_color(line)
                         .child(self.have_a_bot(window, cx)),
@@ -277,18 +277,18 @@ impl BotsView {
                     .role(Role::Group)
                     .aria_label(when.label().unwrap_or("Your own"))
                     .w_full()
-                    .gap(px(1.))
+                    .gap(px(2.))
                     .map(|el| match when.label() {
                         Some(label) => el.pt(px(12.)).child(
                             div()
-                                .px(px(10.))
+                                .px(px(12.))
                                 .pb(px(4.))
                                 .text_size(px(text::LABEL))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(theme.muted_foreground)
                                 .child(label),
                         ),
-                        None => (el.mt(px(10.)).pt(px(10.)).border_t_1())
+                        None => (el.mt(px(8.)).pt(px(12.)).border_t_1())
                             .border_color(theme.foreground.opacity(0.06)),
                     })
                     .children(rows)
@@ -335,7 +335,7 @@ impl BotsView {
                     })
                     .child(
                         v_flex()
-                            .px(px(10.))
+                            .px(px(12.))
                             .gap(px(4.))
                             .child(
                                 div()
@@ -358,9 +358,9 @@ impl BotsView {
                     .when(narrow, |el| {
                         el.child(
                             div()
-                                .mt(px(10.))
+                                .mt(px(8.))
                                 .pt(px(12.))
-                                .px(px(10.))
+                                .px(px(12.))
                                 .border_t_1()
                                 .border_color(theme.foreground.opacity(0.06))
                                 .child(self.have_a_bot(window, cx)),
@@ -413,7 +413,7 @@ impl BotsView {
                 .id("hire-first")
                 .test_support()
                 .flex_none()
-                .px(px(7.))
+                .px(px(8.))
                 .py(px(2.))
                 .rounded(px(radius::CONTROL))
                 .border_1()
@@ -448,9 +448,9 @@ impl BotsView {
             .relative()
             .w_full()
             .flex_none()
-            .px(px(10.))
+            .px(px(12.))
             .py(px(4.))
-            .gap(px(11.))
+            .gap(px(12.))
             .rounded(px(radius::BUTTON))
             .cursor_pointer()
             .when(on, |el| el.bg(theme.foreground.opacity(0.07)))
@@ -552,7 +552,7 @@ impl BotsView {
                     .child(part("What it does", r.blurb.into()))
                     .child(part("When it runs", runs.clone().into()).border_b_1())
                     .child(
-                        div().w_full().pt(px(18.)).pb(px(10.)).child(
+                        div().w_full().pt(px(16.)).pb(px(12.)).child(
                             div()
                                 .w_full()
                                 .relative()
@@ -597,7 +597,7 @@ impl BotsView {
                     h_flex()
                         .flex_none()
                         .px(self.form_margin() - px(10.))
-                        .pt(px(14.))
+                        .pt(px(12.))
                         .child(
                             Button::new("hire-kinds-back")
                                 .small()

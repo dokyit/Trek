@@ -343,7 +343,7 @@ impl SettingsView {
             super::shown::text(&decided);
             v_flex()
                 .py(px(12.))
-                .gap(px(10.))
+                .gap(px(8.))
                 .child(div().text_size(px(text::BODY)).child(decided))
                 .when_some(parts, |el, (said, opaque)| {
                     el.when(said.len() > 1, |el| {
@@ -409,7 +409,7 @@ impl SettingsView {
         // `codex.rs` on how.
         let reach = |agent: &'static str, what: &'static str| {
             h_flex()
-                .py(px(10.))
+                .py(px(8.))
                 .gap(px(12.))
                 .items_start()
                 .child(

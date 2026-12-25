@@ -314,7 +314,7 @@ impl ServerCard {
             };
             out = out.child(
                 v_flex()
-                    .gap(px(5.))
+                    .gap(px(4.))
                     .child(
                         div()
                             .text_size(to_rems(text::LABEL))
@@ -393,9 +393,9 @@ impl ServerCard {
                 true => gpui_kit::accesskit::Toggled::True,
                 false => gpui_kit::accesskit::Toggled::False,
             })
-            .px(px(10.))
+            .px(px(12.))
             .py(px(6.))
-            .gap(px(10.))
+            .gap(px(8.))
             .rounded(px(fluent::control(radius::BUTTON)))
             .border_1()
             .border_color(match on {
@@ -565,7 +565,7 @@ impl Render for ServerCard {
                         .overflow_y_scroll()
                         .track_scroll(&seen.scroll)
                 })
-                .px(px(10.))
+                .px(px(12.))
                 .py(px(8.))
                 .rounded(px(fluent::control(theme.radius.as_f32())))
                 .bg(theme.muted)
@@ -628,14 +628,14 @@ impl Render for ServerCard {
                     .child(
                         Icon::new(crate::assets::Lucide::ShieldCheck)
                             .small()
-                            .mt(px(1.))
+                            .mt(px(2.))
                             .text_color(palette::needs_you_text(cx)),
                     )
                     .child(
                         v_flex()
                             .flex_1()
                             .min_w_0()
-                            .gap(px(1.))
+                            .gap(px(2.))
                             .child(
                                 h_flex()
                                     .gap_2()

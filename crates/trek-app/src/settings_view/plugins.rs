@@ -112,7 +112,7 @@ impl SettingsView {
                         .id(SharedString::from(format!("plugin-problem-{}", pr.id)))
                         .test_support()
                         .items_start()
-                        .gap(px(10.))
+                        .gap(px(8.))
                         .py(px(12.))
                         .child(
                             div().pt(px(2.)).child(
@@ -216,7 +216,7 @@ impl SettingsView {
         let ws = self.workspace.clone();
         out.push(
             div()
-                .pt(px(20.))
+                .pt(px(24.))
                 .child(
                     Button::new("plugin-install-folder")
                         .small()
@@ -274,7 +274,7 @@ impl SettingsView {
             .test_support()
             .mt(px(8.))
             .p(px(16.))
-            .gap(px(10.))
+            .gap(px(8.))
             .rounded(px(crate::scale::radius::CARD))
             .border_1()
             .border_color(theme.border)
@@ -355,7 +355,7 @@ impl SettingsView {
         }
         let what = m.summary();
         let mut lines = v_flex()
-            .gap(px(3.))
+            .gap(px(2.))
             .max_w(px(500.))
             .text_size(px(text::BODY));
         if !m.description.is_empty() {
@@ -568,7 +568,7 @@ impl SettingsView {
             .w_full()
             .items_start()
             .gap(px(32.))
-            .py(px(14.))
+            .py(px(12.))
             .child(
                 v_flex()
                     .flex_1()
@@ -674,7 +674,7 @@ impl SettingsView {
             .w_full()
             .items_start()
             .gap(px(32.))
-            .py(px(14.))
+            .py(px(12.))
             .child(
                 v_flex()
                     .flex_1()
@@ -694,7 +694,7 @@ impl SettingsView {
                     )
                     .child(
                         v_flex()
-                            .gap(px(3.))
+                            .gap(px(2.))
                             .max_w(px(500.))
                             .text_size(px(text::BODY))
                             .when(!look.description.is_empty(), |el| {
@@ -746,9 +746,9 @@ impl SettingsView {
                 .id(SharedString::from(format!("plugin-ask-{i}")))
                 .test_support()
                 .w_full()
-                .gap(px(10.))
-                .px(px(10.))
-                .py(px(7.))
+                .gap(px(8.))
+                .px(px(12.))
+                .py(px(8.))
                 .rounded(px(crate::scale::radius::CONTROL))
                 .cursor_pointer()
                 .hover(|el| el.bg(theme.foreground.opacity(0.05)))
@@ -826,12 +826,12 @@ impl SettingsView {
         h_flex()
             .w_full()
             .gap(px(32.))
-            .py(px(13.))
+            .py(px(12.))
             .child(
                 v_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap(px(3.))
+                    .gap(px(2.))
                     .child(
                         div()
                             .text_size(px(text::BODY))
@@ -868,7 +868,7 @@ fn badge(text: &'static str, cx: &App) -> AnyElement {
     let theme = cx.theme();
     div()
         .px(px(6.))
-        .py(px(1.))
+        .py(px(2.))
         .rounded(px(crate::scale::radius::TAG))
         .border_1()
         .border_color(theme.border)

@@ -1061,7 +1061,7 @@ impl WindowTitle {
                                             .test_support()
                                             .w_full()
                                             .h(px(26.))
-                                            .px(px(10.))
+                                            .px(px(8.))
                                             .gap(px(8.))
                                             .items_center()
                                             .justify_center()
@@ -3368,8 +3368,8 @@ impl TrekWindow {
                                     .max_w(column)
                                     .px(px(4.))
                                     .gap(px(16.))
-                                    .when(below, |el| el.pt(px(28.)))
-                                    .when(!below, |el| el.pb(px(28.)))
+                                    .when(below, |el| el.pt(px(32.)))
+                                    .when(!below, |el| el.pb(px(32.)))
                                     .children(items),
                             )
                             .into_any_element()
@@ -3412,7 +3412,7 @@ impl TrekWindow {
                                 .w_full()
                                 .max_w(column)
                                 .px(px(4.))
-                                .when(below, |el| el.pt(px(14.)))
+                                .when(below, |el| el.pt(px(12.)))
                                 .when(!below, |el| el.pb(px(16.)))
                                 .child(el),
                         )
@@ -3550,7 +3550,7 @@ impl TrekWindow {
                                             .left_0()
                                             .size_full()
                                             .justify_center()
-                                            .pb(px(40.))
+                                            .pb(px(32.))
                                             // Its card may take the whole height: not its edge.
                                             .when(setting_up, |el| el.pt(px(16.)).pb(px(16.)))
                                             // The new-thread screen: Trek's own (the composer,

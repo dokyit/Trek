@@ -953,7 +953,7 @@ impl NotesView {
         };
         crate::ui::menu_surface(cx)
             .w(px(250.))
-            .p(px(10.))
+            .p(px(12.))
             .gap(px(8.))
             .child(
                 div()
@@ -1024,8 +1024,8 @@ impl NotesView {
             .overflow_hidden()
             .flex_none()
             .h(px(44.))
-            .px(px(10.))
-            .gap(px(1.))
+            .px(px(12.))
+            .gap(px(2.))
             .border_b_1()
             .border_color(theme.foreground.opacity(0.06))
             .child(
@@ -1278,7 +1278,7 @@ impl NotesView {
                     .id("note-search")
                     .test_support()
                     .flex_none()
-                    .px(px(10.))
+                    .px(px(12.))
                     .py(px(4.))
                     .border_b_1()
                     .border_color(theme.foreground.opacity(0.06))
@@ -1333,7 +1333,7 @@ impl NotesView {
                             .id(SharedString::from(format!("note-{}", n.id)))
                             .test_support()
                             .relative()
-                            .px(px(10.))
+                            .px(px(12.))
                             .py(px(8.))
                             .gap(px(2.))
                             .rounded(px(fluent::control(radius::BUTTON)))
@@ -1420,8 +1420,8 @@ impl Render for NotesView {
                 div()
                     .flex_1()
                     .min_h_0()
-                    .px(px(28.))
-                    .py(px(20.))
+                    .px(px(24.))
+                    .py(px(16.))
                     .child(textarea),
             )
             .children(strip);
@@ -1447,7 +1447,7 @@ impl Render for NotesView {
             .h_full()
             .overflow_y_scroll()
             .px(px(PAD))
-            .py(px(22.))
+            .py(px(24.))
             .child(if body.trim().is_empty() {
                 div()
                     .text_color(theme.muted_foreground)

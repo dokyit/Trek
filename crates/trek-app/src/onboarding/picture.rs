@@ -46,7 +46,7 @@ fn thread(agent: AgentId, title: &'static str, waiting: bool, cx: &App) -> Div {
         AgentId::Codex => "Codex",
         _ => "Claude Code",
     };
-    let state = h_flex().flex_none().gap(to_rems(5.));
+    let state = h_flex().flex_none().gap(to_rems(6.));
     let state = if waiting {
         state
             .child(
@@ -72,8 +72,8 @@ fn thread(agent: AgentId, title: &'static str, waiting: bool, cx: &App) -> Div {
     h_flex()
         .items_start()
         .gap(to_rems(8.))
-        .px(to_rems(9.))
-        .py(to_rems(9.))
+        .px(to_rems(8.))
+        .py(to_rems(8.))
         .rounded(px(crate::fluent::surface(radius::BUTTON)))
         .border_1()
         .map(|el| {
@@ -89,7 +89,7 @@ fn thread(agent: AgentId, title: &'static str, waiting: bool, cx: &App) -> Div {
             el.child(
                 div()
                     .flex_none()
-                    .pt(px(1.))
+                    .pt(px(1.)) // scale: ok, centres the logo on its first line
                     .child(crate::ui::agent_logo(&agent, px(16.), cx)),
             )
         })
@@ -97,7 +97,7 @@ fn thread(agent: AgentId, title: &'static str, waiting: bool, cx: &App) -> Div {
             v_flex()
                 .flex_1()
                 .min_w_0()
-                .gap(to_rems(3.))
+                .gap(to_rems(2.))
                 .child(line(title, text::BODY, theme.foreground).font_medium())
                 .child(
                     h_flex()
@@ -114,8 +114,8 @@ fn answer(title: &'static str, about: &'static str, cx: &App) -> Div {
     let theme = cx.theme();
     h_flex()
         .gap(to_rems(8.))
-        .px(to_rems(14.))
-        .py(to_rems(9.))
+        .px(to_rems(12.))
+        .py(to_rems(8.))
         .border_t_1()
         .border_color(look::hairline(cx))
         .child(
@@ -141,11 +141,11 @@ pub(super) fn small_trek(cx: &App) -> AnyElement {
         .flex_none()
         .w(to_rems(252.))
         .px(to_rems(8.))
-        .gap(to_rems(5.))
+        .gap(to_rems(6.))
         .child(
             h_flex()
                 .h(to_rems(40.))
-                .px(to_rems(10.))
+                .px(to_rems(8.))
                 .gap(to_rems(8.))
                 .child(crate::brand::logo_mark(px(16.)))
                 .child(line("Trek", text::BODY, theme.foreground).font_semibold()),
@@ -187,8 +187,8 @@ pub(super) fn small_trek(cx: &App) -> AnyElement {
         .child(
             line("Which fix do you want?", text::BODY, theme.foreground)
                 .font_medium()
-                .px(to_rems(14.))
-                .py(to_rems(10.)),
+                .px(to_rems(12.))
+                .py(to_rems(8.)),
         )
         .child(answer(
             "Load all the prices at once",
@@ -203,8 +203,8 @@ pub(super) fn small_trek(cx: &App) -> AnyElement {
     let field = h_flex()
         .justify_between()
         .gap(to_rems(8.))
-        .pl(to_rems(14.))
-        .pr(to_rems(7.))
+        .pl(to_rems(12.))
+        .pr(to_rems(8.))
         .h(to_rems(42.))
         .rounded(corner(radius::CARD))
         .bg(look::card_fill(cx))

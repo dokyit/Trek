@@ -25,7 +25,7 @@ impl SettingsView {
             .map(|(app, folder, counts)| {
                 let ws = self.workspace.clone();
                 Self::row(
-                    h_flex().gap(px(10.)).child(
+                    h_flex().gap(px(8.)).child(
                         div()
                             .text_size(px(text::BODY))
                             .font_medium()

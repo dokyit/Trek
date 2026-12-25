@@ -29,7 +29,7 @@ fn frame(id: &'static str, tint: Hsla, cx: &App) -> Stateful<Div> {
     v_flex()
         .id(id)
         .w_full()
-        .p(px(10.))
+        .p(px(12.))
         .gap(px(8.))
         .rounded(px(radius::BUTTON))
         .border_1()
@@ -92,7 +92,7 @@ pub fn approval(
                     .track_scroll(&seen.scroll)
                     .test_support()
                     .px(px(8.))
-                    .py(px(5.))
+                    .py(px(6.))
                     .rounded(px(fluent::control(radius::CONTROL)))
                     .bg(theme.foreground.opacity(0.05))
                     .font_family(theme.mono_font_family.clone())
@@ -189,7 +189,7 @@ pub fn questions(
     let (ember, accent) = (palette::needs_you(cx), palette::accent(cx));
     let mut fields = fields.iter();
     let body = v_flex()
-        .gap(px(10.))
+        .gap(px(8.))
         .children(questions.iter().enumerate().map(|(qi, q)| {
             let picked = picks
                 .get(&(request_id.to_string(), qi))
@@ -219,7 +219,7 @@ pub fn questions(
                         .id(SharedString::from(format!("q-{request_id}-{qi}-{oi}")))
                         .test_support()
                         .px(px(8.))
-                        .py(px(5.))
+                        .py(px(6.))
                         .gap(px(8.))
                         .items_start()
                         .rounded(px(fluent::control(radius::CONTROL)))
@@ -234,7 +234,7 @@ pub fn questions(
                         .cursor_pointer()
                         .child(
                             div()
-                                .mt(px(3.))
+                                .mt(px(3.)) // scale: ok, centres the mark on its first line
                                 .size(px(12.))
                                 .flex_none()
                                 .when(!multi, |el| el.rounded_full())
@@ -433,7 +433,7 @@ pub fn changes(
     let lines = |a: u32, r: u32, known: bool| {
         h_flex()
             .flex_none()
-            .gap(px(5.))
+            .gap(px(6.))
             .font_family(theme.mono_font_family.clone())
             .text_size(px(text::META))
             .when(known && a > 0, |el| {
@@ -455,7 +455,7 @@ pub fn changes(
     };
     let head = h_flex()
         .gap(px(8.))
-        .px(px(10.))
+        .px(px(12.))
         .py(px(6.))
         .bg(theme.foreground.opacity(0.03))
         .text_color(muted)
@@ -491,7 +491,7 @@ pub fn changes(
             .test_support()
             .group("ai-changed")
             .gap(px(6.))
-            .px(px(10.))
+            .px(px(8.))
             .h(px(26.))
             .border_t_1()
             .border_color(line)
@@ -580,7 +580,7 @@ pub fn changes(
         .when(n > 12, |el| {
             el.child(
                 div()
-                    .px(px(10.))
+                    .px(px(12.))
                     .py(px(4.))
                     .border_t_1()
                     .border_color(line)

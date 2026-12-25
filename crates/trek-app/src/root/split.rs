@@ -57,7 +57,7 @@ impl Render for DraggedThread {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         div()
-            .px(px(10.))
+            .px(px(8.))
             .h(px(28.))
             .max_w(px(260.))
             .flex()
@@ -289,9 +289,9 @@ impl TrekWindow {
             .flex_none()
             .w_full()
             .h(px(HEADER))
-            .pl(px(10.))
+            .pl(px(12.))
             .pr(px(4.))
-            .gap(px(7.))
+            .gap(px(6.))
             .border_b_1()
             .border_color(theme.foreground.opacity(0.06))
             .text_size(px(text::BODY))
@@ -577,8 +577,8 @@ impl TrekWindow {
                 .border_color(tint.opacity(0.))
                 .child(
                     div()
-                        .px(px(10.))
-                        .py(px(5.))
+                        .px(px(12.))
+                        .py(px(6.))
                         .rounded(px(crate::fluent::control(radius::BUTTON)))
                         .bg(theme.popover)
                         .border_1()

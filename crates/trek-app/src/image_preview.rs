@@ -994,7 +994,7 @@ impl ImagePreview {
                 v_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap(px(1.))
+                    .gap(px(2.))
                     .child(
                         div()
                             .id("preview-name")

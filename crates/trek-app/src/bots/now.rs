@@ -563,7 +563,7 @@ impl BotsView {
                 .min_w_0()
                 .child(
                     h_flex()
-                        .gap(px(5.))
+                        .gap(px(6.))
                         .when(glad, |el| {
                             el.child(
                                 Icon::new(crate::assets::Lucide::Check)
@@ -798,7 +798,7 @@ impl BotsView {
             .mt(px(-6.))
             .pl(px(6.))
             // As far as the answer goes.
-            .pr(px(60.))
+            .pr(px(60.)) // scale: ok, the answer's own right margin
             .child(
                 Button::new(SharedString::from(format!("bot-copy-{key}")))
                     .xsmall()

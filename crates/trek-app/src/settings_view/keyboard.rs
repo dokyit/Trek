@@ -591,7 +591,7 @@ impl SettingsView {
                 cx,
             ),
             h_flex()
-                .gap(px(10.))
+                .gap(px(8.))
                 .pb(px(6.))
                 .child(
                     div()
@@ -794,7 +794,7 @@ impl SettingsView {
                     .id("shortcut-offer")
                     .test_support()
                     .gap(px(8.))
-                    .pb(px(10.))
+                    .pb(px(8.))
                     .child(
                         div()
                             .flex_1()

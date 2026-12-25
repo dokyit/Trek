@@ -30,7 +30,7 @@ impl BotsView {
             rows.push(
                 div()
                     .px(px(12.))
-                    .py(px(10.))
+                    .py(px(8.))
                     .text_size(px(text::LABEL))
                     .text_color(theme.muted_foreground)
                     .child(format!(
@@ -47,8 +47,8 @@ impl BotsView {
                 .id(("memory-note", i))
                 .test_support()
                 .gap(px(8.))
-                .px(px(10.))
-                .py(px(7.))
+                .px(px(12.))
+                .py(px(8.))
                 .when(i > 0, |el| {
                     el.border_t_1().border_color(theme.foreground.opacity(0.06))
                 })

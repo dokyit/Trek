@@ -296,7 +296,7 @@ pub(crate) fn card_missing(
         .w_full()
         .gap(px(8.))
         .px(px(12.))
-        .pt(px(10.))
+        .pt(px(8.))
         .pb(px(8.))
         .child(logo(16., cx))
         .child(
@@ -383,7 +383,7 @@ pub(crate) fn card_missing(
         v_flex()
             .w(px(width))
             .flex_none()
-            .gap(px(5.))
+            .gap(px(4.))
             .child(picture)
             .child(
                 v_flex()
@@ -449,7 +449,7 @@ pub(crate) fn card_missing(
                     .id(("paper-card-note", ix))
                     .test_support()
                     .px(px(12.))
-                    .pb(px(11.))
+                    .pb(px(12.))
                     .text_size(px(text::LABEL))
                     .text_color(muted)
                     .child(line),

@@ -253,7 +253,7 @@ impl IdeWorkbench {
         let tabs = h_flex()
             .h(px(32.))
             .flex_none()
-            .px(px(10.))
+            .px(px(8.))
             .gap(px(4.))
             .children(PanelTab::ALL.into_iter().map(|t| {
                 let on = t == tab;
@@ -268,7 +268,7 @@ impl IdeWorkbench {
                     .relative()
                     .h_full()
                     .px(px(8.))
-                    .gap(px(5.))
+                    .gap(px(6.))
                     .items_center()
                     .cursor_pointer()
                     .text_size(px(text::META))
@@ -283,7 +283,7 @@ impl IdeWorkbench {
                     .when(count > 0, |el| {
                         el.child(
                             div()
-                                .px(px(5.))
+                                .px(px(6.))
                                 .rounded_control()
                                 .bg(theme.foreground.opacity(0.1))
                                 .text_size(px(text::META))
@@ -399,7 +399,7 @@ impl IdeWorkbench {
                             h_flex()
                                 .id(("ide-terminal", ix))
                                 .h(px(24.))
-                                .px(px(10.))
+                                .px(px(8.))
                                 .gap(px(6.))
                                 .text_size(px(text::LABEL))
                                 .cursor_pointer()
@@ -421,7 +421,7 @@ impl IdeWorkbench {
         match self.terminals.first() {
             Some(t) => div()
                 .size_full()
-                .pl(px(10.))
+                .pl(px(12.))
                 .child(t.clone().cached(fill))
                 .into_any_element(),
             None => crate::panels::empty("No terminal. + starts one in this folder.", cx)
@@ -496,7 +496,7 @@ impl IdeWorkbench {
                     )
                     .child(
                         div()
-                            .px(px(5.))
+                            .px(px(6.))
                             .rounded_control()
                             .bg(theme.foreground.opacity(0.08))
                             .text_size(px(text::META))
@@ -548,7 +548,7 @@ impl IdeWorkbench {
                                     .test_support()
                                     .flex_none()
                                     .h(px(18.))
-                                    .px(px(7.))
+                                    .px(px(8.))
                                     .gap(px(4.))
                                     .items_center()
                                     .rounded(px(radius::TAG))
@@ -729,7 +729,7 @@ impl IdeWorkbench {
                 div()
                     .flex_1()
                     .min_h_0()
-                    .px(px(14.))
+                    .px(px(12.))
                     .py(px(4.))
                     .text_size(px(text::LABEL))
                     .child(body),

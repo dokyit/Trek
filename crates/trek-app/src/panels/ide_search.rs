@@ -402,9 +402,9 @@ impl Render for IdeSearch {
                         .id(("ide-search-hit", ix + at))
                         .test_support()
                         .mx_1()
-                        .pl(px(30.))
+                        .pl(px(30.)) // scale: ok, under the words, past the mark
                         .pr_2()
-                        .py(px(3.))
+                        .py(px(4.))
                         .gap_2()
                         .rounded(px(fluent::control(radius::CONTROL)))
                         .cursor_pointer()

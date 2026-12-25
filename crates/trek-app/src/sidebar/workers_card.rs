@@ -1041,7 +1041,7 @@ fn render(
         div()
             .h(px(1.))
             .mx(px(8.))
-            .my(px(5.))
+            .my(px(4.))
             .bg(theme.foreground.opacity(0.08))
     };
     let heading = || {
@@ -1128,8 +1128,8 @@ fn render(
         // Under the names, not the logos.
         rows = rows.children(group.more.as_ref().map(|more| {
             div()
-                .pl(px(30.))
-                .py(px(3.))
+                .pl(px(30.)) // scale: ok, under the words, past the mark
+                .py(px(4.))
                 .text_size(px(text::LABEL))
                 .text_color(muted)
                 .child(more.clone())
@@ -1162,8 +1162,8 @@ fn render(
                     .id("workers-card-ended")
                     .test_support()
                     .gap(px(8.))
-                    .pl(px(30.))
-                    .py(px(3.))
+                    .pl(px(30.)) // scale: ok, under the words, past the mark
+                    .py(px(4.))
                     .text_size(px(text::LABEL))
                     .text_color(muted)
                     .children(

@@ -254,8 +254,8 @@ impl AddAgentSheet {
         }));
         let toolbar = h_flex()
             .px(px(PAD))
-            .pb(px(10.))
-            .gap(px(10.))
+            .pb(px(8.))
+            .gap(px(8.))
             .child(
                 div().flex_1().child(
                     Input::new(&self.search)
@@ -288,7 +288,7 @@ impl AddAgentSheet {
                 Self::placeholder(
                     v_flex()
                         .items_center()
-                        .gap(px(10.))
+                        .gap(px(8.))
                         .child(div().max_w(px(420.)).text_center().child(why))
                         .child(
                             Button::new("registry-retry")
@@ -391,7 +391,7 @@ impl AddAgentSheet {
             RowState::Added { update: None } => h_flex()
                 .id(SharedString::from(format!("registry-added-{id}")))
                 .test_support()
-                .gap(px(5.))
+                .gap(px(6.))
                 .text_size(px(text::BODY))
                 .child(
                     Icon::new(IconName::Check)
@@ -474,7 +474,7 @@ impl AddAgentSheet {
             .w_full()
             .min_h(px(54.))
             .px(px(PAD))
-            .py(px(9.))
+            .py(px(8.))
             .gap(px(12.))
             .hover(|s| s.bg(theme.foreground.opacity(0.025)))
             .child(
@@ -497,7 +497,7 @@ impl AddAgentSheet {
                 v_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap(px(1.))
+                    .gap(px(2.))
                     .child(
                         h_flex()
                             .gap(px(6.))
@@ -520,7 +520,7 @@ impl AddAgentSheet {
                                 el.child(
                                     div()
                                         .flex_none()
-                                        .px(px(5.))
+                                        .px(px(6.))
                                         .rounded(px(radius::TAG))
                                         .bg(theme.foreground.opacity(0.06))
                                         .text_size(px(text::META))
@@ -568,7 +568,7 @@ impl AddAgentSheet {
                 div()
                     .w(px(92.))
                     .flex_none()
-                    .pt(px(3.))
+                    .pt(px(4.))
                     .text_size(px(text::BODY))
                     .text_color(cx.theme().foreground.opacity(0.85))
                     .child(label.to_string()),
@@ -879,7 +879,7 @@ impl AddAgentSheet {
                         Some(e) => h_flex()
                             .id("command-error")
                             .test_support()
-                            .gap(px(7.))
+                            .gap(px(6.))
                             .text_size(px(text::BODY))
                             .line_height(relative(1.35))
                             .text_color(palette::red(cx))
@@ -926,8 +926,8 @@ impl Render for AddAgentSheet {
         let header = v_flex()
             .flex_none()
             .px(px(PAD))
-            .pt(px(18.))
-            .pb(px(14.))
+            .pt(px(16.))
+            .pb(px(12.))
             .gap(px(4.))
             .child(div().text_size(px(text::HEADING)).font_semibold().child("Add an agent"))
             .child(

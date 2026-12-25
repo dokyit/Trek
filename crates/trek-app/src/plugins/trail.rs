@@ -129,7 +129,7 @@ pub fn element(project: &Path, mine: bool, dots_only: bool, cx: &App) -> AnyElem
         .text_size(px(crate::scale::text::LABEL))
         .child(
             h_flex()
-                .gap(px(5.))
+                .gap(px(6.))
                 .child(
                     div()
                         .text_color(theme.foreground)

@@ -373,7 +373,7 @@ fn strip(
                 .test_support()
                 .aria_label(format!("Frame at {}", media::clock(t)))
                 .flex_none()
-                .gap(px(3.))
+                .gap(px(2.))
                 .cursor_pointer()
                 .child(
                     div()

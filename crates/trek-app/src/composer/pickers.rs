@@ -8,7 +8,7 @@ use super::{default_model, fast_tier, hand_icon, look, model_name, same_model};
 use crate::fluent;
 use crate::mentions::{self, PickIcon, PickItem, PickKind, Trigger};
 use crate::palette;
-use crate::scale::{radius, text, to_rems};
+use crate::scale::{radius, space, text, to_rems};
 use crate::ui::Tip as _;
 use crate::ui::{self, Pill};
 use crate::workspace::{
@@ -1083,7 +1083,7 @@ fn model_panel<H: PickerHost>(
         .zip(&selected_at)
         .map(|(name, selected)| {
             let tick = if *selected { MODEL_ROW_TICK } else { 0. };
-            let windows = look::PICKED_ROW_START - 9.;
+            let windows = look::PICKED_ROW_START - space::M;
             (
                 model_names::row_name(name),
                 MODEL_PANEL_W - MODEL_ROW_CHROME - tick - windows,
@@ -1130,7 +1130,7 @@ fn model_panel<H: PickerHost>(
         // it's simply the row's own text, on the row's own fill; past the row, a box.
         let fits_row = !is_fav && measure(&whole) <= shown_w[i] + MODEL_ROW_STAR;
         let key_tip = (keyed && i == cursor && cut.is_some()).then(|| {
-            let windows = look::PICKED_ROW_START - 9.;
+            let windows = look::PICKED_ROW_START - space::M;
             let full = h_flex()
                 .id("model-full-name")
                 .test_support()
