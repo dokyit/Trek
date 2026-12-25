@@ -1378,6 +1378,7 @@ async fn a_thread_is_taken_and_its_work_comes_back_in_pieces() {
         model: None,
         effort: None,
         access: Access::Supervised,
+        plan: false,
         handover: String::new(),
         message: "Carry on".into(),
         rules: vec![],

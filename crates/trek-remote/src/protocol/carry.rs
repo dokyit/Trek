@@ -63,6 +63,9 @@ pub struct CarryTake {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
     pub access: Access,
+    /// The agent only plans until a plan is approved.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub plan: bool,
     /// What the agent is told of the conversation so far.
     pub handover: String,
     /// The person's own next message, which it starts with.
@@ -218,6 +221,7 @@ mod tests {
             model: None,
             effort: None,
             access: Access::Supervised,
+            plan: false,
             handover: "the private story so far".into(),
             message: "Carry on".into(),
             rules: vec![],

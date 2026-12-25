@@ -633,6 +633,7 @@ fn moving_threads_between_computers_is_not_muses() {
         model: None,
         effort: None,
         access: Access::Supervised,
+        plan: false,
         handover: String::new(),
         message: "go".into(),
         rules: vec![],
