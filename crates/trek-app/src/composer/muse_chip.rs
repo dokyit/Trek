@@ -2,8 +2,7 @@
 //! without a card each time (`Workspace::muse_hour`), and the ✕ that ends it.
 
 use super::Composer;
-use crate::fluent::ControlExt as _;
-use crate::scale::{radius, text};
+use crate::scale::radius;
 use crate::ui::Tip as _;
 use gpui_kit::component::{ActiveTheme as _, Icon, IconName, h_flex};
 use gpui_kit::*;
@@ -44,20 +43,8 @@ impl Composer {
         let theme = cx.theme().clone();
         let thread = id.to_string();
         Some(
-            h_flex()
-                .id("muse-hour")
+            crate::pr_card::over_page(h_flex().id("muse-hour"), cx)
                 .test_support()
-                .flex_none()
-                .h(px(crate::scale::height::REGULAR))
-                .pl(px(8.))
-                .pr(px(6.))
-                .gap(px(6.))
-                .items_center()
-                .rounded_control()
-                .bg(crate::pr_card::chip_fill(cx))
-                .border_1()
-                .border_color(crate::pr_card::chip_border(cx))
-                .text_size(px(text::BODY))
                 .children(face)
                 .child(div().text_color(theme.foreground).child("Muse can message"))
                 .child(div().text_color(theme.muted_foreground).child(left(until)))

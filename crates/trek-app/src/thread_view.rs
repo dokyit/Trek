@@ -2169,22 +2169,17 @@ impl ThreadView {
                             .truncate()
                             .child(label),
                     )
-                    // A file read or changed sits in a chip of its type's colour.
+                    // A file read or changed is in its type's colour, after its badge.
                     .map(|el| match file {
-                        Some(f) => el.child(
-                            div().flex_1().min_w_0().flex().child(
-                                crate::file_icon::chip(
-                                    ("tool-file", ix),
-                                    &f,
-                                    detail.clone(),
-                                    px(11.5),
-                                    cx,
-                                )
-                                // The Mac's corners everywhere, as the rest of the row's are:
-                                // the chip's own share of its text size, not a step of the scale.
-                                .rounded(px(11.5 * crate::file_icon::CHIP_CORNER)), // scale: ok
+                        Some(f) => el.child(div().flex_1().min_w_0().flex().child(
+                            crate::file_icon::chip(
+                                ("tool-file", ix),
+                                &f,
+                                detail.clone(),
+                                px(text::META),
+                                cx,
                             ),
-                        ),
+                        )),
                         None => el.child(
                             div()
                                 .flex_1()

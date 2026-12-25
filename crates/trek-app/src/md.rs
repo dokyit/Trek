@@ -1033,7 +1033,6 @@ impl MarkdownPlugin for PathChips {
         let tint = if !real {
             crate::file_icon::Tint {
                 fill: transparent_black(),
-                edge: transparent_black(),
                 ink: theme.muted_foreground,
             }
         } else if dir {
@@ -1051,22 +1050,15 @@ impl MarkdownPlugin for PathChips {
         } else {
             crate::file_icon::tint(path_part(trimmed), cx)
         };
-        let hover = Hsla {
-            a: (tint.fill.a * 1.8).min(1.),
-            ..tint.fill
-        };
+        let hover = tint.fill;
         let chip = h_flex()
             .id(id)
             .test_support()
             .h(height)
-            // Without a rim to pad from, a dead chip's name sits against the text after it. One
-            // that may be real keeps the room for it.
-            .px(px(if real || waiting { 5. } else { 0. }))
+            // Room for the wash under the pointer; a name that opens nothing has none.
+            .px(px(if real || waiting { 2. } else { 0. }))
             .gap(px(4.))
-            .rounded(px(fluent::control(radius::CONTROL)))
-            .border_1()
-            .border_color(tint.edge)
-            .bg(tint.fill)
+            .rounded(px(radius::TAG))
             .text_size(size)
             .font_family(theme.mono_font_family.clone())
             .text_color(tint.ink)

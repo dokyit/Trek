@@ -629,8 +629,23 @@ pub fn chip_busy(card: &Card) -> bool {
         || (card.kind == Kind::Run && !card.phase.terminal())
 }
 
-/// The composer's status chip, as the reference draws it: a 31 px pill of the page's own colour
-/// with a hairline and a faint shadow; a mark (a spinner while it works, a dot while it waits or
+/// A chip over the composer's edge, on the transcript: on a ground of the page's own colour, so
+/// what scrolls under it doesn't show through, with a hairline.
+pub fn over_page(el: Stateful<Div>, cx: &App) -> Stateful<Div> {
+    el.flex()
+        .flex_none()
+        .items_center()
+        .h(px(height::REGULAR))
+        .px(px(8.))
+        .gap(px(6.))
+        .rounded_control()
+        .bg(chip_fill(cx))
+        .border_1()
+        .border_color(chip_border(cx))
+        .text_size(px(text::BODY))
+}
+
+/// The composer's status chip: a mark (a spinner while it works, a dot while it waits or
 /// once it's done, the merge glyph once merged), the name in ink, and the state, in its colour
 /// only when it's a verdict.
 pub fn status_chip(card: &Card, opacity: f32, cx: &App) -> AnyElement {
@@ -651,21 +666,10 @@ pub fn status_chip(card: &Card, opacity: f32, cx: &App) -> AnyElement {
             .bg(hue.map_or(theme.muted_foreground, |h| h.mark))
             .into_any_element()
     };
-    h_flex()
-        .id("pr-chip")
+    over_page(h_flex().id("pr-chip"), cx)
         .test_support()
         .aria_label(format!("{what} {state}"))
-        .flex_none()
-        .h(px(31.))
-        .px(px(12.))
-        .gap(px(6.))
-        .items_center()
-        .rounded_control()
-        .bg(chip_fill(cx))
-        .border_1()
-        .border_color(chip_border(cx))
         .opacity(opacity)
-        .text_size(px(text::BODY))
         .child(mark)
         .child(div().text_color(theme.foreground).child(what))
         .child(
@@ -687,7 +691,7 @@ pub fn chip_border(cx: &App) -> Hsla {
     )
 }
 
-/// The chips' fill: the page's own colour, a touch lifted on a dark page so the pill reads.
+/// The chips' fill: the page's own colour, a touch lifted on a dark page so the chip reads.
 pub fn chip_fill(cx: &App) -> Hsla {
     let theme = cx.theme();
     if theme.background.l < 0.5 {

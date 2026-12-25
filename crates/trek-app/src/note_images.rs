@@ -495,10 +495,7 @@ fn chip(file: &ParsedFile, size: Pixels, height: Pixels, cx: &App) -> AnyElement
     let theme = cx.theme();
     let name = file.path.to_string_lossy().to_string();
     let tint = crate::file_icon::tint(&name, cx);
-    let hover = Hsla {
-        a: (tint.fill.a * 1.8).min(1.),
-        ..tint.fill
-    };
+    let hover = tint.fill;
     let path = file.path.clone();
     h_flex()
         .id(SharedString::from(format!(
@@ -510,12 +507,9 @@ fn chip(file: &ParsedFile, size: Pixels, height: Pixels, cx: &App) -> AnyElement
         )))
         .test_support()
         .h(height)
-        .px(px(8.))
-        .gap(px(6.))
-        .rounded(px(fluent::control(radius::CONTROL)))
-        .border_1()
-        .border_color(tint.edge)
-        .bg(tint.fill)
+        .px(px(2.))
+        .gap(px(4.))
+        .rounded(px(radius::TAG))
         .text_size(size)
         .text_color(theme.foreground)
         .cursor_pointer()

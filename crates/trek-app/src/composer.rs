@@ -7091,22 +7091,11 @@ fn changes_chip(
         ((added as f32 / total) * 5.).round().clamp(0., 5.) as usize
     };
     let square = |c: Hsla| div().size(px(6.)).rounded(px(1.5)).bg(c);
-    h_flex()
-        .id("changes-chip")
+    crate::pr_card::over_page(h_flex().id("changes-chip"), cx)
         .test_support()
         .aria_label(format!("{files} files changed"))
-        .flex_none()
-        .h(px(height::REGULAR))
-        .px(px(space::M))
-        .gap(px(space::S))
-        .items_center()
-        .rounded_control()
-        .bg(crate::pr_card::chip_fill(cx))
-        .border_1()
-        .border_color(crate::pr_card::chip_border(cx))
         .cursor_pointer()
         .hover(|s| s.border_color(theme.foreground.opacity(0.16)))
-        .text_size(px(text::LABEL))
         .child(
             Icon::new(crate::assets::Lucide::FileText)
                 .size(px(12.))

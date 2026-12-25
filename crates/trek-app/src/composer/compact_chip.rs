@@ -4,8 +4,6 @@
 //! small threads (`workspace::compact_offer`).
 
 use super::Composer;
-use crate::fluent::ControlExt as _;
-use crate::scale::text;
 use crate::ui::Tip as _;
 use crate::workspace::compact_offer::CompactOffer;
 use gpui_kit::component::{ActiveTheme as _, Icon, IconName, h_flex};
@@ -59,24 +57,11 @@ impl Composer {
         let why = SharedString::from(offer.why());
         let thread = id.to_string();
         let at = offer.last_active;
-        h_flex()
-            .id("compact-chip")
+        crate::pr_card::over_page(h_flex().id("compact-chip"), cx)
             .test_support()
             .aria_label("Compact the conversation")
-            .flex_none()
-            .h(px(crate::scale::height::REGULAR))
-            .pl(px(12.))
-            .pr(px(6.))
-            // The icon and the word spaced as the changes and PR chips beside it space theirs.
-            .gap(px(6.))
-            .items_center()
-            .rounded_control()
-            .bg(crate::pr_card::chip_fill(cx))
-            .border_1()
-            .border_color(crate::pr_card::chip_border(cx))
             .cursor_pointer()
             .hover(|s| s.border_color(theme.foreground.opacity(0.16)))
-            .text_size(px(text::BODY))
             .tip(why.clone())
             .child(
                 Icon::new(crate::assets::Lucide::ChevronsDownUp)
