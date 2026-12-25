@@ -2356,6 +2356,9 @@ pub async fn run(
     let mut init_id = cli.initialize(&mut ctl).await?;
     // Outstanding `get_context_usage` requests; their responses become `Context` events.
     let mut context_requests: HashSet<String> = HashSet::new();
+    // The model call last asked about mid-turn: its thinking, text and tool calls come as
+    // separate `assistant` lines sharing its message id.
+    let mut context_call: Option<String> = None;
     // Outstanding reads of background tasks' output (request id → task id), and stops.
     let mut output_requests: HashMap<String, String> = HashMap::new();
     let mut stop_requests: HashSet<String> = HashSet::new();
@@ -2635,7 +2638,15 @@ pub async fn run(
                         let _ = events.send(AgentEvent::Mark(at)).await;
                     }
                 }
-                if v["type"] == "result" {
+                // The context after each of the session's own model calls (Claude Code answers
+                // mid-turn, at once), and after the turn.
+                let call = model_call(&v);
+                let ask = match call {
+                    Some(call) => context_call.as_deref() != Some(call),
+                    None => v["type"] == "result",
+                };
+                if ask {
+                    context_call = call.map(str::to_string);
                     let c = ctl.request("get_context_usage", json!({}));
                     context_requests.insert(c["request_id"].as_str().unwrap_or_default().to_string());
                     write_line(&mut cli.stdin, &c).await?;
@@ -2753,6 +2764,15 @@ pub(crate) fn account_billing(account: &Value) -> Option<Billing> {
         | "CCR_OAUTH_TOKEN_FILE" => Some(Billing::Plan(None)),
         _ => None,
     }
+}
+
+/// The model call an `assistant` line of the session's own comes from, by its message id: a
+/// sub-agent's (`parent_tool_use_id`) fills its own context, not the session's.
+fn model_call(v: &Value) -> Option<&str> {
+    if v["type"] != "assistant" || !v["parent_tool_use_id"].is_null() {
+        return None;
+    }
+    v["message"]["id"].as_str()
 }
 
 /// `Context` from a `get_context_usage` control response (`{subtype, request_id, response}`),
@@ -3767,6 +3787,29 @@ mod tests {
         let (mut pending, mut streamed) = (HashMap::new(), false);
         let init = json!({"type":"system","subtype":"init","session_id":"s","model":"m","apiKeySource":"none"});
         assert_eq!(translate(&init, &mut pending, &mut streamed).len(), 1);
+    }
+
+    #[test]
+    fn the_context_is_asked_for_once_per_model_call_of_the_session() {
+        let line = |id: &str, block: &str, parent: Value| {
+            json!({"type":"assistant","parent_tool_use_id":parent,
+                   "message":{"id":id,"content":[{"type":block}]}})
+        };
+        // A call's thinking and tool use share its id.
+        assert_eq!(
+            model_call(&line("msg_1", "thinking", Value::Null)),
+            Some("msg_1")
+        );
+        assert_eq!(
+            model_call(&line("msg_1", "tool_use", Value::Null)),
+            Some("msg_1")
+        );
+        // A sub-agent's calls fill its own context.
+        assert_eq!(model_call(&line("msg_2", "text", json!("toolu_1"))), None);
+        assert_eq!(
+            model_call(&json!({"type":"result","subtype":"success"})),
+            None
+        );
     }
 
     #[test]
