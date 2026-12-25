@@ -1257,6 +1257,14 @@ impl gpui_kit::component::Selectable for Pill {
     }
 }
 
+/// The fill of the place that's shown: Agents or Editor, and the thread's tab under them.
+pub fn chosen_place(cx: &App) -> Hsla {
+    let theme = cx.theme();
+    gpui_kit::component::face::quiet(theme.muted_foreground, theme.foreground, cx)
+        .chosen
+        .fill
+}
+
 /// The ring a keyboard-focused control wears: a 2 px band just inside its edge. Inset, so only
 /// the band is painted, over the control's own fill and under its label.
 pub fn focus_ring(cx: &App) -> Vec<BoxShadow> {

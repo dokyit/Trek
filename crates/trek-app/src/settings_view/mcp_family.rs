@@ -86,7 +86,10 @@ pub(super) fn open(
         page
     });
     window.open_dialog(cx, move |dialog, _, _| {
-        dialog.w(px(WIDTH)).p(px(20.)).child(page.clone())
+        dialog
+            .w(px(WIDTH))
+            .p(px(crate::scale::space::XL))
+            .child(page.clone())
     });
 }
 

@@ -33,7 +33,7 @@ use gpui_kit::*;
 use trek_i18n::t;
 
 const WIDTH: f32 = 430.;
-const PAD: f32 = 20.;
+const PAD: f32 = crate::scale::space::XL;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tab {

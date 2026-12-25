@@ -178,6 +178,8 @@ impl RenderOnce for Switch {
         let dark = cx.theme().is_dark();
         let ink = cx.theme().foreground;
         let off_fill = ink.opacity(if dark { 0.24 } else { 0.26 });
+        // Off, a thin line round the track shows it 3:1 or more against the page.
+        let off_edge = ink.opacity(if dark { 0.42 } else { 0.5 });
         let checked_bg: Background =
             crate::face::mix(on_fill, cx.theme().background, 0.10 * hover_t).into();
         let unchecked_bg: Background = crate::face::mix(off_fill, ink, 0.12 * hover_t).into();
@@ -199,11 +201,11 @@ impl RenderOnce for Switch {
         let disabled_label_color = cx.theme().muted_foreground;
 
         let (bg_width, bg_height) = match self.size {
-            Size::XSmall | Size::Small => (px(28.), px(16.)),
+            Size::XSmall => (px(28.), px(16.)),
             _ => (px(36.), px(20.)),
         };
         let bar_width = match self.size {
-            Size::XSmall | Size::Small => px(12.),
+            Size::XSmall => px(12.),
             _ => px(16.),
         };
         let inset = px(2.);
@@ -274,7 +276,11 @@ impl RenderOnce for Switch {
                         // lands within a few values of `switch.background`
                         // in both default modes.
                         .border_1()
-                        .border_color(gpui::transparent_black())
+                        .border_color(if checked || self.disabled {
+                            gpui::transparent_black()
+                        } else {
+                            off_edge
+                        })
                         .p(inset - px(1.))
                         .when(!checked, |this| this.bg(unchecked_bg))
                         .styles(|styles| {

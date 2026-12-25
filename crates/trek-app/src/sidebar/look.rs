@@ -46,21 +46,29 @@ pub const SECONDARY: f32 = 0.8;
 pub fn secondary(cx: &App) -> Hsla {
     cx.theme().muted_foreground.opacity(SECONDARY)
 }
+/// [`secondary`] in a row, which is full strength on the open one's fill.
+pub fn secondary_in(open: bool, cx: &App) -> Hsla {
+    if open {
+        cx.theme().muted_foreground
+    } else {
+        secondary(cx)
+    }
+}
 /// The row that's open, a thread's as a page's: one fill for both.
 pub fn chosen_row(cx: &App) -> Hsla {
     cx.theme().foreground.opacity(0.08)
 }
-/// The Inbox's wash: the one filled block in the sidebar.
-pub const INBOX_WASH: f32 = 0.06;
+/// The Inbox has no fill of its own: a row in it that's open is the filled one, as anywhere else.
+pub const INBOX_WASH: f32 = 0.;
 /// The Inbox's corners.
 pub const INBOX_RADIUS: f32 = radius::BUTTON;
 /// Between the nav rows and the Inbox (with the nav's and the list's own padding, 14).
 pub const INBOX_TOP: f32 = 6.;
 /// An Inbox row's hover box sits this far in from the Inbox's border; its text then starts (and
 /// ends) where every other row's does.
-pub const INBOX_ROW_MX: f32 = 2.;
+pub const INBOX_ROW_MX: f32 = 0.;
 /// The Inbox's border.
-pub const INBOX_BORDER: f32 = 1.;
+pub const INBOX_BORDER: f32 = 0.;
 /// Between one group (a project, a device, the Inbox) and the next.
 pub const GROUP_GAP: f32 = 4.;
 /// Between what's above a section label and the label: the group's own gap, and this.
@@ -265,9 +273,9 @@ pub fn section_label(
         )
 }
 
-/// The Inbox: what needs the user and what finished unread, on one soft card under the nav. The
-/// box its rows are laid out in, its border's room inside it; the card itself (`inbox_card_look`)
-/// is painted by `motion::flip_frame`, which moves its edges with the rows.
+/// The Inbox: what needs the user and what finished unread, under the nav. The box its rows are
+/// laid out in; its frame (`inbox_card_look`) is painted by `motion::flip_frame`, which moves its
+/// edges with the rows.
 pub fn inbox_card() -> Div {
     v_flex()
         .mx_2()
@@ -277,7 +285,7 @@ pub fn inbox_card() -> Div {
         .pb(px(4. + INBOX_BORDER))
 }
 
-/// The Inbox's card as painted: a soft wash, rounded, with no edge.
+/// The Inbox's frame as painted: nothing, at rest or as its rows move.
 pub fn inbox_card_look(cx: &App) -> crate::motion::FrameLook {
     let theme = cx.theme();
     crate::motion::FrameLook {

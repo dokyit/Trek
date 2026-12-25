@@ -170,10 +170,9 @@ fn glyph(
 
 /// The strip for the main window, or `None` where there's none (off threads and drafts, or a
 /// draft with no tabs open in its project).
-pub fn strip(workspace: &Entity<Workspace>, glass: bool, cx: &App) -> Option<AnyElement> {
+pub fn strip(workspace: &Entity<Workspace>, cx: &App) -> Option<AnyElement> {
     let ws = workspace.read(cx);
-    // On Windows' glass the strip sits on a solid pane, so it's drawn as it is without glass.
-    let glass = glass && !crate::ui::solid_panes(ws.glass());
+    let chosen = crate::ui::chosen_place(cx);
     let tabs = ws.tabs_here();
     let draft = matches!(ws.route, Route::Draft { .. });
     if tabs.is_empty() {
@@ -277,13 +276,9 @@ pub fn strip(workspace: &Entity<Workspace>, glass: bool, cx: &App) -> Option<Any
             .text_size(px(text::BODY))
             .cursor_pointer()
             .when(active, |el| {
-                el.bg(if glass {
-                    theme.foreground.opacity(0.1)
-                } else {
-                    theme.foreground.opacity(0.075)
-                })
-                .text_color(theme.foreground)
-                .font_weight(FontWeight::MEDIUM)
+                el.bg(chosen)
+                    .text_color(theme.foreground)
+                    .font_weight(FontWeight::MEDIUM)
             })
             .when(!active, |el| {
                 el.text_color(theme.muted_foreground).hover(|s| {
@@ -391,7 +386,7 @@ pub fn strip(workspace: &Entity<Workspace>, glass: bool, cx: &App) -> Option<Any
                 .rounded(px(fluent::control(radius::BUTTON)))
                 .text_size(px(text::BODY))
                 .font_weight(FontWeight::MEDIUM)
-                .bg(theme.foreground.opacity(if glass { 0.1 } else { 0.075 }))
+                .bg(chosen)
                 .text_color(theme.foreground)
                 .child(
                     Icon::new(crate::icons::Mark::NewThread)

@@ -194,7 +194,8 @@ pub fn thumb(fg: Hsla, cx: &App) -> Face {
 /// the page, `hover` of the way to the pointer's.
 pub fn mark(cx: &App) -> Faces {
     let fg = cx.theme().foreground;
-    let rest = ink(0., step(0.42, 0.40, cx), fg, cx);
+    // 3:1 or more against the page, on Paper as on Night.
+    let rest = ink(0., step(0.5, 0.44, cx), fg, cx);
     let hover = ink(0., step(0.65, 0.62, cx), fg, cx);
     Faces {
         rest,

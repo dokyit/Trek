@@ -31,7 +31,7 @@ use std::time::{Duration, Instant};
 /// How often the catalog is read again while a runtime downloads in the terminal.
 const DOWNLOAD_POLL: Duration = Duration::from_secs(10);
 /// The sheets' padding.
-const PAD: f32 = 20.;
+const PAD: f32 = crate::scale::space::XL;
 
 // ---------------------------------------------------------------------------------------------
 // What Xcode can make: platforms, device types and the runtimes that run them

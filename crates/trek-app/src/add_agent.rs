@@ -110,7 +110,7 @@ enum RowState {
 
 /// The sheet's height: switching tabs or filtering never resizes it.
 const HEIGHT: f32 = 560.;
-const PAD: f32 = 20.;
+const PAD: f32 = crate::scale::space::XL;
 
 impl AddAgentSheet {
     fn new(

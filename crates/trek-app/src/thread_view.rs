@@ -4985,7 +4985,8 @@ impl ThreadView {
                                     .border_color(if on {
                                         accent
                                     } else {
-                                        theme.foreground.opacity(0.3)
+                                        // 3:1 or more: at rest this is all that says "choose".
+                                        theme.foreground.opacity(0.5)
                                     })
                                     .flex()
                                     .items_center()

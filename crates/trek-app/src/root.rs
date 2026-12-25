@@ -936,6 +936,7 @@ fn mode_switch(mode: crate::workspace::Mode, cx: &App) -> impl IntoElement {
     // Places, as the tabs under it and the side bar's rows are: the one shown is filled, with no
     // track round the two.
     let quiet = face::quiet(theme.muted_foreground, theme.foreground, cx);
+    let chosen = crate::ui::chosen_place(cx);
     h_flex()
         .id("mode-switch")
         .test_support()
@@ -972,7 +973,7 @@ fn mode_switch(mode: crate::workspace::Mode, cx: &App) -> impl IntoElement {
                     .text_size(px(text::LABEL))
                     .cursor_pointer()
                     .when(on, |el| {
-                        el.bg(quiet.chosen.fill)
+                        el.bg(chosen)
                             .text_color(theme.foreground)
                             .font_weight(FontWeight::MEDIUM)
                     })
@@ -3291,7 +3292,7 @@ impl TrekWindow {
         // The heavy views are cached: a frame that only moves the working bar reuses them as
         // drawn. Each re-renders when it's notified.
         let fill = || StyleRefinement::default().size_full();
-        let tabs = crate::tabs::strip(&self.workspace, glass.is_some(), cx);
+        let tabs = crate::tabs::strip(&self.workspace, cx);
         // The hub, pinned at the right edge under the tabs while it's shown (its button hides it).
         // Only with room for it beside the transcript: what's left of the window once the sidebar
         // and a docked tools panel have theirs. A narrower window keeps the transcript whole.

@@ -3926,6 +3926,9 @@ pub(crate) fn theme_tiles(
     cx: &App,
 ) -> AnyElement {
     let theme = cx.theme().clone();
+    const TILE_W: f32 = 132.;
+    /// Inside the tile's edge and mat.
+    const PICTURE_W: f32 = TILE_W - 2. * (crate::themes::MAT + 1.);
     let mock = |bg: u32, side: u32, line: u32, accent: u32| {
         h_flex()
             .size_full()
@@ -3963,7 +3966,8 @@ pub(crate) fn theme_tiles(
                                     .mr(px(2.))
                                     .mt(px(2.))
                                     .size(px(4.))
-                                    .rounded_full()
+                                    // scale: ok, Send in a theme's miniature
+                                    .rounded(px(1.))
                                     .bg(rgb(accent)),
                             ),
                     ),
@@ -3991,18 +3995,22 @@ pub(crate) fn theme_tiles(
                 ThemeChoice::System => h_flex()
                     .size_full()
                     .child(
-                        div()
-                            .w(relative(0.5))
-                            .h_full()
-                            .overflow_hidden()
-                            .child(mock(paper.0, paper.1, paper.2, paper.3)),
+                        div().w(relative(0.5)).h_full().overflow_hidden().child(
+                            div()
+                                .w(px(PICTURE_W))
+                                .h_full()
+                                .child(mock(paper.0, paper.1, paper.2, paper.3)),
+                        ),
                     )
                     .child(
-                        div()
-                            .w(relative(0.5))
-                            .h_full()
-                            .overflow_hidden()
-                            .child(mock(night.0, night.1, night.2, night.3)),
+                        div().w(relative(0.5)).h_full().overflow_hidden().child(
+                            // The same picture's other half, as the theme tiles have it.
+                            div()
+                                .w(px(PICTURE_W))
+                                .h_full()
+                                .ml(px(-PICTURE_W / 2.))
+                                .child(mock(night.0, night.1, night.2, night.3)),
+                        ),
                     )
                     .into_any_element(),
             };
@@ -4012,7 +4020,7 @@ pub(crate) fn theme_tiles(
                 .cursor_pointer()
                 .child(
                     div()
-                        .w(px(132.))
+                        .w(px(TILE_W))
                         .h(px(84.))
                         .p(px(crate::themes::MAT))
                         .rounded(px(crate::fluent::control(radius::BUTTON)))

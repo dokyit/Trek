@@ -33,7 +33,7 @@ use trek_core::settings::McpServerConfig;
 /// The sheet's size: filtering never resizes it.
 const WIDTH: f32 = 920.;
 const HEIGHT: f32 = 640.;
-const PAD: f32 = 20.;
+const PAD: f32 = crate::scale::space::XL;
 const SIDEBAR: f32 = 196.;
 
 /// The host of an `https://` address, as a person reads it.

@@ -1210,7 +1210,7 @@ impl Sidebar {
             .child(look::trailing(
                 Some(format!("inbox-time-{}", t.id)),
                 time::relative(t.updated_at),
-                look::secondary(cx),
+                look::secondary_in(selected, cx),
             ));
         // Why it's here, then where it's from. The project gives way first, down to a few letters
         // ("· FMCET M…"): why is what the row is for.
@@ -1227,7 +1227,7 @@ impl Sidebar {
                     .when(says_why, |el| el.min_w(px(PROJECT_MIN)).flex_shrink(100.))
                     .when(!says_why, |el| el.min_w_0())
                     .truncate()
-                    .text_color(look::secondary(cx))
+                    .text_color(look::secondary_in(selected, cx))
                     .child(if says_why {
                         format!("· {project}")
                     } else {
@@ -1513,7 +1513,7 @@ impl Sidebar {
             _ => look::trailing(
                 Some(format!("live-line-time-{}", t.id)),
                 time::relative(t.updated_at),
-                look::secondary(cx),
+                look::secondary_in(selected, cx),
             ),
         };
         let strong = selected || unseen || busy;
@@ -2485,6 +2485,8 @@ impl Sidebar {
                             .child(
                                 div()
                                     .text_size(to_rems(text::META))
+                                    // As the rows above it (`ui::nav_row`).
+                                    .text_color(theme.foreground.opacity(0.82))
                                     .child(trek_i18n::t!("settings-title")),
                             )
                             .on_click(cx.listener(|this, _, _, cx| {

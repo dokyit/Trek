@@ -1052,33 +1052,20 @@ fn row(
                 .font_family(theme.mono_font_family.clone())
                 .when(r.failed, |el| el.line_through());
             match r.op.file.as_deref() {
-                // A file sits in a chip of its type's colour, its name in that colour's ink.
-                Some(f) => {
-                    let t = crate::file_icon::tint(f, cx);
-                    el.child(
-                        h_flex()
-                            .min_w_0()
-                            .h(px(ROW - 4.))
-                            .px(px(5.))
-                            .gap(px(5.))
-                            .rounded(px(radius::CONTROL))
-                            .border_1()
-                            .border_color(t.edge)
-                            .bg(t.fill)
-                            .child(crate::file_icon::badge(f, px(13.), cx))
-                            .child(label.child(shimmer(
-                                r.op.text.clone().into(),
-                                clock,
-                                still || !r.running,
-                                if r.running {
-                                    t.ink.opacity(fluent::pick(0.85, 0.7))
-                                } else {
-                                    t.ink
-                                },
-                                theme.foreground,
-                            ))),
-                    )
-                }
+                // A file is its type's badge and its name, as in the agent's own words.
+                Some(f) => el.child(
+                    h_flex()
+                        .min_w_0()
+                        .gap(px(crate::scale::space::XS))
+                        .child(crate::file_icon::badge(f, px(13.), cx))
+                        .child(label.child(shimmer(
+                            r.op.text.clone().into(),
+                            clock,
+                            still || !r.running,
+                            if r.running { muted } else { text },
+                            theme.foreground,
+                        ))),
+                ),
                 None => el.child(label.child(shimmer(
                     r.op.text.clone().into(),
                     clock,

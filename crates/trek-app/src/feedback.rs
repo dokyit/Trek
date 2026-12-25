@@ -22,7 +22,7 @@ use std::rc::Rc;
 use trek_telemetry::{Diagnostics, Feedback, Kind, NotSent};
 
 const WIDTH: f32 = 470.;
-const PAD: f32 = 20.;
+const PAD: f32 = crate::scale::space::XL;
 
 /// What sends a report: `trek_telemetry::send_feedback`, or a stand-in in tests.
 pub type Send = Rc<dyn Fn(Feedback) -> trek_telemetry::Answer>;
@@ -489,6 +489,8 @@ impl Render for FeedbackSheet {
                         Button::new("feedback-github")
                             .ghost()
                             .small()
+                            // Its words start where the sheet's do; its fill hangs outside.
+                            .ml(px(-crate::scale::space::M))
                             .icon(IconName::ExternalLink)
                             .label("Report a bug on GitHub")
                             .on_click(cx.listener(|this, _, _, cx| this.file_on_github(cx))),

@@ -20,7 +20,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::path::PathBuf;
 
-const PAD: f32 = 20.;
+const PAD: f32 = crate::scale::space::XL;
 
 /// A field as the verify driver reaches it: a wrapper with an id, the input inside.
 fn field(

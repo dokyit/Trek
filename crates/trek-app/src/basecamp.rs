@@ -2438,8 +2438,8 @@ fn section_title(title: &'static str, count: Option<usize>, cx: &App) -> AnyElem
     h_flex()
         .pb(px(6.))
         .gap(px(6.))
-        .text_size(px(text::BODY))
-        .child(div().font_medium().child(title))
+        .text_size(px(text::TITLE))
+        .child(div().font_semibold().child(title))
         .when_some(count.filter(|n| *n > 0), |el, n| {
             el.child(
                 div()
@@ -2523,6 +2523,12 @@ fn needs_row(
             ),
         };
     let id = t.id.clone();
+    // Ember as words is its darker ink, as in the sidebar.
+    let words = if key == "needs" {
+        palette::needs_you_text(cx)
+    } else {
+        color
+    };
     h_flex()
         .id(SharedString::from(format!("review-{}", t.id)))
         .test_support()
@@ -2572,7 +2578,7 @@ fn needs_row(
                 .text_right()
                 .text_size(px(text::LABEL))
                 .map(|el| match status {
-                    Some(s) => el.font_medium().text_color(color).child(s),
+                    Some(s) => el.font_medium().text_color(words).child(s),
                     None => el
                         .text_color(theme.muted_foreground)
                         .child(crate::time::relative(t.updated_at)),

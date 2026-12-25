@@ -1454,6 +1454,7 @@ fn access_menu<H: PickerHost>(host: &mut H, cx: &mut Context<H>) -> AnyElement {
             .child(
                 div()
                     .pt(px(2.))
+                    .when(locked, |el| el.opacity(0.55))
                     .child(hand_icon(level).size(px(look::ICON)).text_color(tint)),
             )
             .child(
@@ -1461,7 +1462,13 @@ fn access_menu<H: PickerHost>(host: &mut H, cx: &mut Context<H>) -> AnyElement {
                     .flex_1()
                     .min_w_0()
                     .gap(px(3.))
-                    .child(div().font_medium().child(level.label()))
+                    .child(
+                        div()
+                            .font_medium()
+                            // The line under it says how to turn it on, so that stays readable.
+                            .when(locked, |el| el.opacity(0.55))
+                            .child(level.label()),
+                    )
                     .child(
                         div()
                             .text_size(px(text::LABEL))
@@ -1479,7 +1486,6 @@ fn access_menu<H: PickerHost>(host: &mut H, cx: &mut Context<H>) -> AnyElement {
                             }),
                     ),
             )
-            .when(locked, |el| el.opacity(0.55))
             .on_click(cx.listener(move |this: &mut H, _, _, cx| {
                 // Another machine's lock isn't in this computer's settings.
                 if locked && on_machine {
