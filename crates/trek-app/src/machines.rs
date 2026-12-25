@@ -1343,6 +1343,8 @@ pub fn background_of(
                 started,
                 output,
                 output_rev,
+                // For keeping the computer awake, which is that machine's to do.
+                serves: false,
                 stopping: t.stopping,
                 muse: false,
             }
@@ -2988,11 +2990,10 @@ impl Workspace {
                     thread_id: Some(tid),
                     ..
                 }) => {
-                    // Not what was picked for the next one since.
-                    if let Some(project) = &picked
-                        && ws.draft_picks.get(project) == picks.as_ref()
+                    if let (Some(project), Some(sent)) = (&picked, &picks)
+                        && let Some(now) = ws.draft_picks.get_mut(project)
                     {
-                        ws.draft_picks.remove(project);
+                        now.started(sent);
                     }
                     // Its row may come after the reply: one to show until it does.
                     if let Some(m) = ws.machines.get_mut(&host)

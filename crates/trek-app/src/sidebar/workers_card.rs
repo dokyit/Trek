@@ -393,8 +393,7 @@ impl JobKind {
             _ => matches!(script, "test" | "tests"),
         };
         if tests {
-            let watching = watched || ["watch", "--watch", "--watchAll"].into_iter().any(given);
-            return Some(if watching {
+            return Some(if watched || watches(run) {
                 JobKind::TestWatcher
             } else {
                 JobKind::Tests
@@ -460,21 +459,11 @@ pub enum Lasts {
 }
 
 /// How long `command` goes on (or `title`, all that's known of one whose call isn't in the
-/// transcript). Of several programs in one line, one that runs for good decides. `output`: the end
-/// of what it printed, if it was read.
-pub fn lasts(
-    title: &str,
-    command: Option<&str>,
-    kind: BackgroundKind,
-    output: Option<&str>,
-) -> Lasts {
+/// transcript). Of several programs in one line, one that runs for good decides. `serves`: its
+/// output said where it's served ([`says_where_its_served`]).
+pub fn lasts(title: &str, command: Option<&str>, kind: BackgroundKind, serves: bool) -> Lasts {
     let line = command.unwrap_or(title);
-    // `while true` with no way out of it.
-    let endless = ["while true", "while :", "while sleep", "while 1"]
-        .iter()
-        .any(|w| line.contains(w))
-        && !["break", "exit"].iter().any(|w| line.contains(w));
-    let runs = commands(line);
+    let (runs, endless) = read(line);
     // That an agent keeps an eye on it doesn't make a test run start over.
     let kinds: Vec<_> = runs.iter().map(|run| JobKind::of_run(run, false)).collect();
     let for_good = |(run, kind): (&Vec<String>, &Option<JobKind>)| match kind {
@@ -495,7 +484,7 @@ pub fn lasts(
         return Lasts::UntilDone;
     }
     // What an agent keeps an eye on is a watcher unless it's plainly a job.
-    if kind == BackgroundKind::Monitor || output.is_some_and(says_where_its_served) {
+    if kind == BackgroundKind::Monitor || serves {
         return Lasts::ForGood;
     }
     Lasts::Unknown
@@ -575,13 +564,40 @@ fn runs_for_good(run: &[String]) -> bool {
 /// The programs a command line runs, each with what it's given: its parts, without what only
 /// leads to a program (`FOO=1`, `until`, `nice -n 10`, `lockf -k <file>`, `sh -c '…'`).
 fn commands(line: &str) -> Vec<Vec<String>> {
+    read(line).0
+}
+
+/// [`commands`], and whether one of its loops never ends: `while true` with no way out.
+fn read(line: &str) -> (Vec<Vec<String>>, bool) {
     let mut parts: Vec<Vec<String>> = vec![vec![]];
     let (mut word, mut quote, mut begun) = (String::new(), None, false);
-    for c in line.chars().chain([';']) {
+    let mut comment = false;
+    let mut chars = line.chars().chain([';']).peekable();
+    while let Some(c) = chars.next() {
+        if comment && c != '\n' {
+            continue;
+        }
+        comment = false;
+        // `\"` is a quote like any other letter. Not `C:\Users`: there it's only itself.
+        let escapes = match quote {
+            Some('"') => "\"\\$`\n",
+            Some(_) => "",
+            None => "\"'\\$` \n&;|()#",
+        };
+        if c == '\\'
+            && let Some(next) = chars.next_if(|n| escapes.contains(*n))
+        {
+            // At the end of a line it only carries the line on.
+            if next != '\n' {
+                word.push(next);
+            }
+            continue;
+        }
         match quote {
             Some(q) if c == q => quote = None,
             Some(_) => word.push(c),
             None if c == '"' || c == '\'' => (quote, begun) = (Some(c), true),
+            None if c == '#' && word.is_empty() && !begun => comment = true,
             None if c.is_whitespace() || "&;|()`".contains(c) => {
                 if begun || !word.is_empty() {
                     parts
@@ -598,13 +614,16 @@ fn commands(line: &str) -> Vec<Vec<String>> {
         }
     }
     let mut out = vec![];
+    // A loop with nothing to end it, a way out of one, and an endless one in a shell's own line.
+    let (mut loops, mut leaves, mut endless) = (false, false, false);
     for part in parts {
         let mut words = part.into_iter().peekable();
         let (mut wrapped, mut lock) = (false, false);
         while let Some(w) = words.peek() {
             let name = w.rsplit('/').next().unwrap_or(w).to_string();
             let leads = match name.as_str() {
-                "until" | "while" | "if" | "do" | "then" | "else" | "time" | "exec" | "!" => true,
+                "until" | "while" | "if" | "do" | "then" | "else" | "elif" | "time" | "exec"
+                | "!" | "{" => true,
                 "nohup" | "nice" | "env" | "sudo" | "timeout" | "caffeinate" | "lockf"
                 | "flock" | "npx" | "bunx" | "python" | "python3" | "node" => {
                     wrapped = true;
@@ -628,22 +647,34 @@ fn commands(line: &str) -> Vec<Vec<String>> {
                 break;
             }
             words.next();
+            loops |= name == "while"
+                && matches!(
+                    words.peek().map(String::as_str),
+                    Some("true" | ":" | "sleep" | "1")
+                );
         }
         let run: Vec<String> = words.collect();
-        match &run[..] {
-            [] => {}
-            // A shell given its commands as one word.
-            [shell, flags, inner, ..]
-                if matches!(shell.rsplit('/').next(), Some("sh" | "bash" | "zsh"))
-                    && flags.starts_with('-')
-                    && flags.ends_with('c') =>
-            {
-                out.extend(commands(inner));
-            }
-            _ => out.push(run),
+        let Some((program, args)) = run.split_first() else {
+            continue;
+        };
+        // A shell given its commands as one word: `bash -l -c '…'`.
+        let shell = matches!(program.rsplit('/').next(), Some("sh" | "bash" | "zsh"));
+        let flag = |a: &String| a.starts_with('-') && !a.starts_with("--") && a.ends_with('c');
+        // Only its own options come before: `bash build.sh -c release` runs a script.
+        let own = |i: usize| args[i].starts_with('-') || i > 0 && args[i - 1].ends_with('o');
+        let inner = (args.iter().position(flag))
+            .filter(|&at| (0..at).all(own))
+            .and_then(|i| args.get(i + 1));
+        if let Some(inner) = inner.filter(|_| shell) {
+            let (runs, inner_endless) = read(inner);
+            out.extend(runs);
+            endless |= inner_endless;
+        } else {
+            leaves |= matches!(program.as_str(), "break" | "exit");
+            out.push(run);
         }
     }
-    out
+    (out, endless || loops && !leaves)
 }
 
 /// It reads as words, not as a command line: short, with nothing only a shell would want, and no
@@ -722,7 +753,7 @@ impl Sidebar {
             .why
             .get(&t.id)
             .filter(|w| !(listed && matches!(w, Why::SubAgent)))
-            .map(|w| w.words().shown().into_owned());
+            .map(Why::shown);
         Card::new(why, self.runs(t, cx), work)
     }
 
@@ -1195,7 +1226,7 @@ mod tests {
 
     #[test]
     fn what_ends_by_itself_is_told_from_what_runs_for_good() {
-        let shell = |line: &str| lasts("", Some(line), BackgroundKind::Shell, None);
+        let shell = |line: &str| lasts("", Some(line), BackgroundKind::Shell, false);
         for line in [
             "cargo build --release",
             "cd app && npm test",
@@ -1207,6 +1238,14 @@ mod tests {
             "cd dev && make",
             "cargo test -p server",
             "npm run build:dev",
+            // Words it's given, not what it does.
+            "cargo test watch",
+            "cargo test -p app -- watch",
+            "rg 'while true' src; cargo build --release",
+            "cargo build # while true",
+            "while true; do cargo test && break; done",
+            "while true; do cargo test || { break; }; done",
+            r#"bash -c "while true; do gh run view 1 | grep -q \"status: completed\" && break; sleep 30; done""#,
         ] {
             assert_eq!(shell(line), Lasts::UntilDone, "{line}");
         }
@@ -1227,6 +1266,12 @@ mod tests {
             "python manage.py runserver",
             "hugo serve",
             "while true; do date; sleep 5; done",
+            "while true; do cargo test; echo 'no exit'; done",
+            "nohup bash -c 'while :; do cargo build; done'",
+            "bash -l -c 'while true; do date; done'",
+            "bash -euo pipefail -c 'while true; do date; done'",
+            "{ while true; do date; sleep 5; done; } > log",
+            "npx vitest watch",
         ] {
             assert_eq!(shell(line), Lasts::ForGood, "{line}");
         }
@@ -1242,19 +1287,20 @@ mod tests {
             assert_eq!(shell(line), Lasts::Unknown, "{line}");
         }
         // One of the user's own that says where it's served, and what an agent keeps an eye on.
-        let said = Some("ready on http://localhost:4000/");
+        let said = super::says_where_its_served("ready on http://localhost:4000/");
+        assert!(said);
         let start = Some("./start.sh");
         assert_eq!(
             lasts("Start it", start, BackgroundKind::Shell, said),
             Lasts::ForGood
         );
         assert_eq!(
-            lasts("Errors", start, BackgroundKind::Monitor, None),
+            lasts("Errors", start, BackgroundKind::Monitor, false),
             Lasts::ForGood
         );
         let ci = Some("gh run watch 123");
         assert_eq!(
-            lasts("CI", ci, BackgroundKind::Monitor, None),
+            lasts("CI", ci, BackgroundKind::Monitor, false),
             Lasts::UntilDone
         );
         // Kept an eye on, a test run still ends; one that starts over still doesn't.
@@ -1262,12 +1308,12 @@ mod tests {
             ("cargo test", Lasts::UntilDone),
             ("npx vitest --watch", Lasts::ForGood),
         ] {
-            let monitor = lasts("Tests", Some(line), BackgroundKind::Monitor, None);
+            let monitor = lasts("Tests", Some(line), BackgroundKind::Monitor, false);
             assert_eq!(monitor, how, "{line}");
         }
         // The call isn't known: its title is all there is (Codex names it by its command).
         assert_eq!(
-            lasts("cargo test", None, BackgroundKind::Shell, None),
+            lasts("cargo test", None, BackgroundKind::Shell, false),
             Lasts::UntilDone
         );
     }

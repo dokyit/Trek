@@ -113,6 +113,14 @@ struct NeverHangsTests {
     }
 
     @Test func thePairingScreenSaysWhyAndOffersTryAgain() async throws {
+        // A computer a check left paired on this simulator would make this one the second, which free
+        // Trek refuses before it dials: put aside meanwhile.
+        let before = PairedMac.all()
+        PairedMac.clear()
+        defer {
+            PairedMac.clear()
+            before.forEach(PairedMac.save)
+        }
         // A closed port on this device: refused at once.
         let model = AppModel(drafts: DraftStore(url: nil))
         model.pair(address: "127.0.0.1:9", code: "K7Q2-9XMV", transport: .plain)

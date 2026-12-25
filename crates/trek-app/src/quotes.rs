@@ -95,7 +95,13 @@ fn flank(s: &str, left: bool) -> String {
     };
     match (left, cut) {
         (_, false) => line.into(),
-        (true, true) => format!("…{}", line.trim_start_matches(['.', '…']).trim_start()),
+        (true, true) => {
+            let bare = line.trim_start_matches(['.', '…']);
+            // The dots of a name (`.git`, `../src`) stay; a sentence's end or an ellipsis goes.
+            let named = matches!(&line[..line.len() - bare.len()], "." | "..")
+                && !bare.starts_with(char::is_whitespace);
+            format!("…{}", if named { line } else { bare.trim_start() })
+        }
         (false, true) => format!("{}…", line.trim_end_matches(['.', '…'])),
     }
 }
@@ -375,6 +381,11 @@ mod tests {
         assert_eq!(q.from, "user to assistant");
         assert_eq!(flank("let result = ", true), "let result = ");
         assert_eq!(flank("();\nreturn result", false), "(); return result");
+        // A cut drops the end of the sentence before, not the start of a name.
+        assert_eq!(flank("Inspect .git/config ", true), "….git/config ");
+        assert_eq!(flank("Look in ../src/lib/main ", true), "…../src/lib/main ");
+        assert_eq!(flank("It ends here. Then it goes ", true), "…Then it goes ");
+        assert_eq!(flank("so wait...what is this ", true), "…what is this ");
     }
 
     #[test]

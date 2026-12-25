@@ -5,6 +5,7 @@
 //! changed or gone (`save_transcript`), so long threads stay cheap to save mid-turn.
 
 mod adopted;
+mod context;
 mod deleted;
 mod levels;
 mod pr_checks;
@@ -675,6 +676,7 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     let stop_reasons_added = usage::migrate(conn)?;
     conn.execute_batch(restart::SCHEMA)?;
     conn.execute_batch(adopted::SCHEMA)?;
+    conn.execute_batch(context::SCHEMA)?;
     conn.execute_batch(pr_checks::SCHEMA)?;
     conn.execute_batch(sub_logs::SCHEMA)?;
     migrate_items(conn)?;
@@ -1270,6 +1272,7 @@ impl Store {
             "told_notes",
             "reviews",
             "review_notes",
+            "thread_context",
             "pr_checks",
             "token_usage",
             "turn_stops",
@@ -3266,6 +3269,7 @@ mod tests {
         s.set_review(&a.id, Some("{}")).unwrap();
         s.set_review_notes(&a.id, Some("{}")).unwrap();
         s.set_told_notes(&a.id, "notes").unwrap();
+        s.set_context(&a.id, 1, 2).unwrap();
         s.set_tool_lines(&a.id, "e1", Some((1, 1))).unwrap();
         s.record_usage(
             &a.id,
@@ -3316,6 +3320,7 @@ mod tests {
             "told_notes",
             "reviews",
             "review_notes",
+            "thread_context",
             "token_usage",
             "turn_stops",
             "retired_sessions",
@@ -4298,6 +4303,20 @@ mod tests {
         );
         s.delete_thread(&t.id).unwrap();
         assert_eq!(s.told_notes(&t.id).unwrap(), None);
+    }
+
+    #[test]
+    fn a_threads_last_context_report_is_kept_until_it_goes() {
+        let s = Store::in_memory().unwrap();
+        let t = s
+            .create_thread(None, AgentId::Codex, None, Effort::High, HandHolding::Auto)
+            .unwrap();
+        assert_eq!(s.context(&t.id).unwrap(), None);
+        s.set_context(&t.id, 12_000, 200_000).unwrap();
+        s.set_context(&t.id, 42_300, 200_000).unwrap();
+        assert_eq!(s.context(&t.id).unwrap(), Some((42_300, 200_000)));
+        s.delete_thread(&t.id).unwrap();
+        assert_eq!(s.context(&t.id).unwrap(), None);
     }
 
     #[test]

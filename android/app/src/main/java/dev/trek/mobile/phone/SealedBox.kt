@@ -40,11 +40,18 @@ class SealedBox(private val file: File, private val sealer: Sealer, private val 
 
     /** Keeps `value` under `name` (null: takes it away). False when it couldn't, and what was there stays. */
     @Synchronized
-    fun write(name: String, value: String?): Boolean {
+    fun write(name: String, value: String?): Boolean =
+        if (value == null) remove(name) else put(load() + (name to value))
+
+    /** Takes all of `names` away, or, when it can't, none. */
+    @Synchronized
+    fun remove(vararg names: String): Boolean {
         val now = load()
-        if (value == null && name !in now) return !unreadable
-        val next = if (value == null) now - name else now + (name to value)
-        return runCatching {
+        return if (names.none { it in now }) !unreadable else put(now - names.toSet())
+    }
+
+    private fun put(next: Map<String, String>): Boolean =
+        runCatching {
             val tmp = File(file.parentFile, file.name + ".tmp")
             FileOutputStream(tmp).use { out ->
                 out.write(sealer.seal(wireJson.encodeToString(next).encodeToByteArray()))
@@ -56,9 +63,6 @@ class SealedBox(private val file: File, private val sealer: Sealer, private val 
             failedAt = null
             held = next
         }.isSuccess
-    }
-
-    fun remove(name: String): Boolean = write(name, null)
 
     internal inline fun <reified T> readAs(name: String): T? = read(name)?.let { runCatching { wireJson.decodeFromString<T>(it) }.getOrNull() }
     internal inline fun <reified T> writeAs(name: String, value: T): Boolean = write(name, wireJson.encodeToString(value))
@@ -80,6 +84,9 @@ class PhoneKeys(private val box: SealedBox, private val changed: (String) -> Uni
     }
 
     fun remove(provider: String): Boolean = save("", provider)
+
+    /** Takes the key away, and what the box keeps under `with`, together or not at all. */
+    fun remove(provider: String, with: String): Boolean = box.remove(PREFIX + provider, with).also { if (it) changed(provider) }
 
     /** A renewed token in the place of the one under `name`, telling nobody: it's the same account. */
     fun renew(key: String, name: String): Boolean = sendable(key) && key.isNotEmpty() && box.write(PREFIX + name, key)

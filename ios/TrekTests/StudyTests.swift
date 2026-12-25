@@ -108,7 +108,7 @@ struct StudySessionTests {
     @Test func noRobotPuzzleSparkleOrChipIsDrawn() throws {
         #expect(PlusFeature.deviceModels.symbol == TrekSymbol.models && Access.auto.icon == TrekSymbol.auto)
         #expect(TrekSymbol.unmarked("direct:mistral") == TrekSymbol.models && TrekSymbol.unmarked("acp:goose") == TrekSymbol.agents)
-        let ios = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let ios = RepoFiles.ios
         let shapes = try Regex(#""(sparkles?|wand\.and\.[a-z.]+|cpu(\.fill)?|memorychip(\.fill)?|puzzlepiece[a-z.]*|robot[a-z.]*|lucide-(bot|puzzle|sparkles?|cpu))""#)
         var read = 0, found: [String] = []
         for folder in ["Trek", "TrekActivity", "TrekNotify", "TrekShared"] {

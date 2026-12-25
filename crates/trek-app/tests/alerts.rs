@@ -672,12 +672,19 @@ fn a_build_left_running_keeps_the_mac_awake_and_a_server_doesnt() {
         // It says where it's served: a server after all, let go with nothing else going on.
         leaves(cx, &["./start.sh"]);
         assert_eq!(held(cx), 1);
-        let output = "ready on http://localhost:4000/".to_string();
-        let said = AgentEvent::TaskOutput {
-            id: "./start.sh".into(),
-            output,
+        let says = |cx: &mut TestAppContext, output: &str| {
+            let said = AgentEvent::TaskOutput {
+                id: "./start.sh".into(),
+                output: output.into(),
+            };
+            trek.update(cx, |ws, cx| ws.apply_events(&id, vec![said], cx));
+            cx.run_until_parked();
         };
-        trek.update(cx, |ws, cx| ws.apply_events(&id, vec![said], cx));
+        says(cx, "ready on http://localhost:4000/");
+        assert_eq!(held(cx), 0);
+        // Nor once that has gone out of the end of its output, whatever has it looked at again.
+        says(cx, "GET / 200");
+        trek.update(cx, |_, cx| cx.notify());
         cx.run_until_parked();
         assert_eq!(held(cx), 0);
 

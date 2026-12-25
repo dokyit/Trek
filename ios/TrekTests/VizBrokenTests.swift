@@ -8,7 +8,7 @@ import UIKit
 /// (crates/trek-core/fixtures/viz-broken.json), every slip that can be made in a good block
 /// (script/site/test/viz-slips.mjs, the browser's own list), and blocks made to hurt.
 nonisolated struct VizBrokenTests {
-    private static let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    private static let root = RepoFiles.root
 
     nonisolated struct Case: Sendable {
         var step: String

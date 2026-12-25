@@ -246,7 +246,7 @@ class PhoneAccountBook(
         var record: SignInRecord? = null
         val gone = signIns.whole {
             record = signIns.record(a.name)
-            signIns.forget(a.name) && keys.remove(a.name)
+            signIns.remove(a.name)
         }
         if (!gone) return fail(a.provider, "This phone kept ${_state.value.title(a)}. Try again.")
         lists.forget(a.name)

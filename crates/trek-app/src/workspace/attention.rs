@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use trek_agents::Prompt;
 use trek_core::RunState;
 use trek_core::store::{Item, Section, Thread, now_ms};
-use trek_i18n::{Said, said};
+use trek_i18n::{Said, said, t};
 
 /// What the jump key says when there's nowhere to go.
 const NOTHING_NEEDS_YOU: &str = "Nothing needs you.";
@@ -89,13 +89,23 @@ impl Why {
         }
         match self {
             Why::SubAgent => said!("waiting-sub-agent"),
-            Why::Failed(Some(error)) => said!("waiting-failed", error = error),
+            Why::Failed(Some(error)) => said!("waiting-failed", error = clipped(error)),
             Why::Failed(None) => said!("mark-failed"),
             Why::CutShort => said!("waiting-cut-short"),
             Why::Checks(words) => words.clone(),
             Why::Finished => said!("thread-finished"),
             Why::Offline => trek_core::recover::OFFLINE_TITLE.into(),
             _ => said!("mark-needs-you"),
+        }
+    }
+
+    /// `words` in Trek's language, with an error cut to a row in that language.
+    pub fn shown(&self) -> String {
+        match self {
+            Why::Failed(Some(error)) => {
+                t!("waiting-failed", error = clip(one_line(&error.shown())))
+            }
+            _ => self.words().shown().into_owned(),
         }
     }
 
@@ -341,7 +351,7 @@ impl Workspace {
 
     fn last_error(&self, id: &str) -> Option<Said> {
         self.live.get(id)?.items.iter().rev().find_map(|i| match i {
-            Item::Error { text } => Some(clipped(text)).filter(|e| !e.is_empty()),
+            Item::Error { text } => Some(text.clone()).filter(|e| !one_line(e).is_empty()),
             _ => None,
         })
     }
@@ -586,6 +596,26 @@ mod tests {
         );
         let own = Why::asking("Run command", "Run the test suite", None);
         assert_eq!(own.words().shown(), "In attesa: run the test suite?");
+        // An error too long for a row is cut in each one's own language.
+        let error = said!(
+            "error-empty-turn-opencode",
+            agent = "OpenCode",
+            command = "opencode run hi"
+        );
+        let failed = Why::Failed(Some(error));
+        assert!(
+            failed
+                .shown()
+                .starts_with("Non riuscito: OpenCode ha chiuso il turno"),
+            "{}",
+            failed.shown()
+        );
+        assert!(failed.shown().ends_with('…'));
+        let alert = failed.alert("Login");
+        assert!(
+            alert.starts_with("Failed: OpenCode ended the turn") && alert.ends_with("… · Login"),
+            "{alert}"
+        );
         assert_eq!(
             Why::SubAgent.words().shown(),
             "Un subagente richiede il tuo intervento"

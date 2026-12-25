@@ -242,6 +242,7 @@ impl Workspace {
                 started: ago(5_400 - i as u64 * 600),
                 output: None,
                 output_rev: 0,
+                serves: false,
                 stopping: false,
                 muse: false,
             })

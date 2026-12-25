@@ -245,6 +245,8 @@ class ChatGPTService(
     private val changed: () -> Unit = {},
 ) {
     private val refreshing = mutableMapOf<String, Deferred<String>>()
+    /** How often each account was signed out of (under the vault's lock): a sign-in that was ending meanwhile stays out. */
+    private val signOuts = mutableMapOf<String, Int>()
 
     /**
      * Ends `attempt` with the callback it got: the code for tokens, the ID token checked, the account
@@ -252,6 +254,7 @@ class ChatGPTService(
      */
     suspend fun finish(attempt: ChatGPTSignIn, callback: HttpUrl): ChatGPTAccount {
         val (code, clientID) = attempt.read(callback)
+        val outs = synchronized(vault) { signOuts[clientID] }
         // Kept before the exchange: if that fails, the next try is the same client.
         if (attempt.account == null) vault.pending = clientID
         val heard = post(
@@ -283,17 +286,22 @@ class ChatGPTService(
             clientID, who.subject, who.email ?: attempt.account?.email, who.name ?: attempt.account?.name,
             idToken, tokens.access, tokens.refresh, tokens.expires, tokens.refreshAfter, tokens.scopes.orEmpty(),
         )
-        synchronized(vault) {
-            if (attempt.account == null || vault.account(account.id) != null) {
-                if (!vault.save(account)) throw PhoneProviderError("This phone didn't keep the sign-in. Try again.")
-                vault.pending = null
-                vault.settle(account.id)
-                return account
+        val refused = synchronized(vault) {
+            when {
+                attempt.account != null && vault.account(account.id) == null -> "That account was removed, so nothing was changed."
+                signOuts[clientID] != outs -> "You signed out of that account, so it stays signed out."
+                else -> {
+                    if (!vault.save(account)) throw PhoneProviderError("This phone didn't keep the sign-in. Try again.")
+                    vault.pending = null
+                    vault.settle(account.id)
+                    return account
+                }
             }
         }
-        // Removed while the browser was open. End the new session outside the vault lock.
-        tokens.refresh?.let { revoke(it, clientID) }
-        throw PhoneProviderError("That account was removed, so nothing was changed.")
+        // Removed while its page was open, or signed out of since: it isn't brought back, and what
+        // came is ended, outside the vault's lock.
+        val told = tokens.refresh?.let { revoke(it, clientID) } ?: true
+        throw PhoneProviderError(if (told) refused else "$refused ChatGPT couldn't be told, so also disconnect Trek in ChatGPT's settings.")
     }
 
     /**
@@ -386,6 +394,7 @@ class ChatGPTService(
             val current = vault.account(id) ?: return@async true
             if (!vault.save(current.withoutTokens()))
                 throw PhoneProviderError("This phone couldn't sign out of ChatGPT. Try again.")
+            signOuts[id] = (signOuts[id] ?: 0) + 1
             current
         }
         a.refreshToken?.let { revoke(it, a.clientID) } ?: true

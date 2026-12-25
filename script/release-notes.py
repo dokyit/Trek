@@ -49,6 +49,10 @@ HEADING = re.compile(r"^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
 PREFIX = re.compile(r"^(?:\*\*|__)?\s*(new|added|add|improved|improvement|changed|fixed|fix)\s*(?:\*\*|__)?\s*[:\-–—]\s*(?:\*\*|__)?\s*(.+)$",
                     re.IGNORECASE)
 
+# How a line written without a dash starts a note of its own. Only these words, as they're written:
+# "fixed: …" in the middle of a wrapped line goes on with the one above.
+STARTS = re.compile(r"^(?:\*\*|__)?(?:New|Improved|Fixed)(?:\*\*|__)?:")
+
 
 def git(*args):
     return subprocess.run(["git", *args], cwd=ROOT, check=True, capture_output=True, text=True).stdout
@@ -126,8 +130,8 @@ def suggestions(body):
 
 def notes(lines):
     """(kind, text) pairs of a section's lines, kind one of SECTIONS or "Unsorted"; [] for "None".
-    A "### New" style sub-heading sorts the lines under it; a line that isn't a bullet goes on with
-    the one above."""
+    A "### New" style sub-heading sorts the lines under it. A bullet starts a note, and so does a
+    line that starts with "New:", "Improved:" or "Fixed:"; any other goes on with the one above."""
     out, under = [], None
     for raw in lines:
         line = raw.strip()
@@ -141,7 +145,7 @@ def notes(lines):
         text = (bullet.group(1) if bullet else line).strip()
         if text.strip(".").lower() in NONE:
             continue
-        if not bullet and out:
+        if not bullet and out and not STARTS.match(text):
             kind, before = out[-1]
             out[-1] = (kind, f"{before} {text}")
             continue

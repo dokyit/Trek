@@ -1046,7 +1046,7 @@ impl Sidebar {
                     .min_w_0()
                     .truncate()
                     .text_color(color)
-                    .child(why.words().shown().into_owned())
+                    .child(why.shown())
                     .into_any_element(),
             ),
         )
@@ -1160,7 +1160,7 @@ impl Sidebar {
     fn runs_tip(&self, t: &Thread, cx: &App) -> SharedString {
         let runs = self.runs(t, cx);
         SharedString::from(match self.why.get(&t.id) {
-            Some(why) => format!("{}\n\n{runs}", why.words().shown()),
+            Some(why) => format!("{}\n\n{runs}", why.shown()),
             None => runs,
         })
     }

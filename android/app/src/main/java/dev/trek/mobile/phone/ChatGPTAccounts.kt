@@ -138,7 +138,8 @@ class ChatGPTAccounts(
     /** A signed-out account off the list. Its client id goes with it. */
     fun forget(a: ChatGPTAccount) {
         if (a.signedIn) return
-        vault.forget(a.id)
+        clearNote()
+        if (!vault.forget(a.id)) return say("This phone kept ${_state.value.label(a)}. Try again.")
         names.set(null, list(a.id))
         tally.forget(PhoneAgents.chatGPT(a.id))
         announce()

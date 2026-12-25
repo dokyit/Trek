@@ -54,7 +54,7 @@ struct RenderThreadColorTests {
     /// never main-actor isolated: a `UIColor { … }` written anywhere else, in the target's default
     /// isolation, would trap on the render thread again (as `FileTint`'s did).
     @Test func dynamicColorsAreMadeInOnePlace() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let root = RepoFiles.ios
         var found: [String] = []
         for dir in ["Trek", "TrekActivity", "TrekShared"] {
             guard let files = FileManager.default.enumerator(at: root.appending(path: dir), includingPropertiesForKeys: nil) else { continue }

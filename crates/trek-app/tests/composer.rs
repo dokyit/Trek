@@ -205,6 +205,50 @@ fn the_context_ring_waits_and_plan_is_always_there() {
     });
 }
 
+/// The agent's last context report outlasts its session: a thread not run since launch shows
+/// what the store kept of it.
+#[test]
+fn a_threads_last_context_shows_before_its_agent_runs() {
+    run(async |cx| {
+        let trek = open(cx);
+        let id = trek.send(cx, "mock:say Done.");
+        trek.wait_done(cx, &id, trek_core::RunState::Idle).await;
+        let (live, kept) = trek.read(cx, |ws, _| {
+            (
+                ws.live.get(&id).and_then(|l| l.context),
+                ws.store.context(&id).unwrap(),
+            )
+        });
+        assert!(live.is_some_and(|(used, _)| used > 0));
+        assert_eq!(kept, live, "each report is kept");
+
+        let quiet = trek.update(cx, |ws, _| {
+            let t = (ws.store)
+                .create_thread(
+                    Some(&trek.project),
+                    mock(),
+                    None,
+                    trek_core::Effort::Medium,
+                    trek_core::HandHolding::Auto,
+                )
+                .expect("thread");
+            ws.store.set_context(&t.id, 100_000, 200_000).unwrap();
+            t.id
+        });
+        trek.update(cx, |ws, cx| {
+            ws.reload(cx);
+            ws.navigate(Route::Thread(quiet.clone()), cx);
+        });
+        cx.run_until_parked();
+        trek.render(cx);
+        assert_eq!(
+            trek.read(cx, |ws, _| ws.live.get(&quiet).and_then(|l| l.context)),
+            Some((100_000, 200_000))
+        );
+        assert!(trek.visible(cx, "context-ring"));
+    });
+}
+
 /// After a toast offering an undo, there's time to reach it.
 #[test]
 fn undo_toasts_stay_long_enough_to_reach() {

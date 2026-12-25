@@ -23,6 +23,7 @@ const OF_A_THREAD: &[&str] = &[
     "checkpoints",
     "tool_lines",
     "told_notes",
+    "thread_context",
     "reviews",
     "review_notes",
     "pr_checks",

@@ -15,8 +15,7 @@ struct PlusShots {
         guard let path = ProcessInfo.processInfo.environment["TREK_PLUS_SHOTS"] else { return }
         let dir = URL(fileURLWithPath: path)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let config = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("TrekPlus.storekit")
+        let config = RepoFiles.ios.appendingPathComponent("TrekPlus.storekit")
         let session = try SKTestSession(contentsOf: config)
         session.resetToDefaultState()
         session.clearTransactions()
