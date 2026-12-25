@@ -5,16 +5,14 @@
 //! ffmpeg takes frames from it (a long side of 1024, at the rate asked, at most `MAX_FRAMES` and
 //! `FRAME_BUDGET` bytes), and its audio is transcribed: by `whisper` when that's installed, else on
 //! a Mac by the Speech framework (in a child process, `trek-mcp transcribe`, in pieces under a
-//! minute), and on a Windows PC by Whisper in Trek itself (trek-dictate), with the speech model
-//! dictation downloaded. Linux has neither: without `whisper` the answer says a transcript needs
-//! it (`own_transcriber`). The answer is one text block (what the video is, the frames' times, the
-//! transcript with times) and then the frames as images, in order. The scratch folder keeps a
+//! minute), and on Windows and Linux by Whisper in Trek itself (trek-dictate), with the speech
+//! model dictation downloaded. The answer is one text block (what the video is, the frames' times,
+//! the transcript with times) and then the frames as images, in order. The scratch folder keeps a
 //! manifest (`watch.json`) that Trek reads to show the user the same frames under a player.
 //!
 //! ffmpeg and ffprobe aren't bundled: Trek downloads its own the first time (`media_tools`), and
 //! where that can't be the tool says how to install them.
-// Speech and its pieces are the Mac's: Windows transcribes with whisper, or Trek's own Whisper,
-// and Linux with whisper alone.
+// Speech and its pieces are the Mac's: elsewhere whisper transcribes, or Trek's own Whisper.
 #![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 
 use std::path::{Path, PathBuf};
@@ -47,7 +45,7 @@ const KEEP: Duration = Duration::from_secs(7 * 24 * 3600);
 pub const MANIFEST: &str = "watch.json";
 /// Where Trek asks for the scratch folders to go.
 pub const ENV_VIDEO_DIR: &str = "TREK_VIDEO_DIR";
-/// Where Trek keeps dictation's speech model (Windows): a transcript without whisper uses it.
+/// Where Trek keeps dictation's speech model (Windows, Linux): a transcript without whisper uses it.
 pub const ENV_DICTATION_DIR: &str = "TREK_DICTATION_DIR";
 
 /// What an agent is told when ffmpeg and ffprobe aren't here and Trek's own download isn't either:
@@ -70,32 +68,6 @@ fn package_manager() -> Option<trek_core::media_tools::PackageManager> {
         find(program).is_some()
     })
 }
-
-/// What writes a transcript when `whisper` isn't installed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OwnTranscriber {
-    /// The Mac's Speech framework.
-    Speech,
-    /// Whisper in Trek itself, with the speech model dictation downloaded (a Windows PC).
-    DictationModel,
-    /// Nothing: Trek has no speech recognizer of its own there (Linux), so a transcript takes
-    /// `whisper`.
-    None,
-}
-
-/// Who transcribes on `os` (`std::env::consts::OS`) without `whisper`.
-pub fn own_transcriber(os: &str) -> OwnTranscriber {
-    match os {
-        "macos" => OwnTranscriber::Speech,
-        "windows" => OwnTranscriber::DictationModel,
-        _ => OwnTranscriber::None,
-    }
-}
-
-/// What an agent is told where a transcript takes `whisper` and it isn't installed: the frames
-/// are all it gets until the user installs it.
-pub const WHISPER_NEEDED: &str = "on Linux a transcript needs the `whisper` command, which isn't installed (Trek has no speech recognizer \
-of its own there yet). The frames are all there is of this video until the user installs it: `pipx install openai-whisper`.";
 
 /// The tool family: `scratch` is where the scratch folders go (`TREK_VIDEO_DIR`, else a folder in
 /// the system's temp); `speech` the folder of dictation's speech model, where Trek has one
@@ -661,7 +633,7 @@ impl Video {
     }
 
     /// And dictation's speech model in `speech` (Windows', the one platform that has one).
-    #[cfg(all(test, windows))]
+    #[cfg(all(test, not(target_os = "macos")))]
     pub fn with_speech(self, speech: PathBuf) -> Self {
         Self {
             speech: Some(speech),
@@ -1039,9 +1011,9 @@ fn extract_audio(
 }
 
 /// The audio between `start` and `end`, transcribed: by whisper when it's installed, else by the
-/// Speech framework on a Mac, or on a Windows PC by Whisper in Trek itself, with the speech model
-/// dictation downloaded (in `speech`); on Linux by whisper alone (`own_transcriber`). Says which,
-/// with what it heard and the parts that failed.
+/// Speech framework on a Mac, and on Windows and Linux by Whisper in Trek itself, with the speech
+/// model dictation downloaded (in `speech`). Says which, with what it heard and the parts that
+/// failed.
 fn transcribe(
     ffmpeg: &str,
     input: &str,
@@ -1065,13 +1037,18 @@ fn transcribe(
             .collect();
         return Ok(("whisper".into(), shifted, vec![]));
     }
-    if own_transcriber(std::env::consts::OS) == OwnTranscriber::None {
-        return Err(WHISPER_NEEDED.into());
-    }
     own_transcript(ffmpeg, input, start, end, dir, speech)
 }
 
-/// `transcribe` without whisper: by what Trek has of its own on this platform (`own_transcriber`).
+/// What the answer calls Trek's own Whisper.
+#[cfg(not(target_os = "macos"))]
+const OWN_WHISPER: &str = if cfg!(windows) {
+    "Whisper on this PC"
+} else {
+    "Whisper on this computer"
+};
+
+/// `transcribe` without whisper: by what Trek has of its own on this platform.
 fn own_transcript(
     ffmpeg: &str,
     input: &str,
@@ -1080,7 +1057,7 @@ fn own_transcript(
     dir: &Path,
     speech: Option<&Path>,
 ) -> Result<(String, Vec<Segment>, Vec<String>), String> {
-    #[cfg(windows)]
+    #[cfg(not(target_os = "macos"))]
     {
         let models = own_speech_model(speech)?;
         let wav = dir.join("audio.wav");
@@ -1095,7 +1072,7 @@ fn own_transcript(
                 text: p.text,
             })
             .collect();
-        return Ok(("Whisper on this PC".into(), segments, vec![]));
+        return Ok((OWN_WHISPER.into(), segments, vec![]));
     }
     #[cfg(target_os = "macos")]
     {
@@ -1111,20 +1088,18 @@ fn own_transcript(
         })?;
         return Ok(("macOS Speech".into(), segments, failed));
     }
-    // Never reached: `transcribe` has said a transcript needs whisper where Trek has nothing of
-    // its own (`own_transcriber`).
-    #[cfg(not(any(target_os = "macos", windows)))]
-    {
-        let _ = (ffmpeg, input, start, end, dir, speech);
-        return Err(WHISPER_NEEDED.into());
-    }
 }
 
 /// The folder of dictation's speech model, where Trek's own engine can transcribe with it: why
 /// not otherwise, pointing to whisper as the other way.
-#[cfg(windows)]
+#[cfg(not(target_os = "macos"))]
 fn own_speech_model(speech: Option<&Path>) -> Result<&Path, String> {
-    const WHISPER: &str = "or install whisper (`pip install openai-whisper`)";
+    // Debian and its kin keep pip out of the system's Python; pipx is what they offer instead.
+    const WHISPER: &str = if cfg!(windows) {
+        "or install whisper (`pip install openai-whisper`)"
+    } else {
+        "or install whisper (`pipx install openai-whisper`)"
+    };
     let models = speech.ok_or_else(|| {
         format!(
             "Trek didn't say where its speech model is (an older Trek?): update Trek, {WHISPER}"
@@ -1962,12 +1937,11 @@ mod tests {
         );
         assert_eq!(out.len(), 1 + 10);
 
-        // With its transcript asked for, where Trek has no recognizer of its own (Linux) and
-        // whisper isn't installed: the frames still come, and the answer says what a transcript
-        // takes. (A Mac would ask Speech, and a PC dictation's model: their own tests.)
-        if own_transcriber(std::env::consts::OS) == OwnTranscriber::None
-            && find("whisper").is_none()
-        {
+        // With its transcript asked for, where whisper isn't installed and nobody has said where
+        // dictation's model is: the frames still come, and the answer says what a transcript
+        // takes. (A Mac would ask Speech.)
+        #[cfg(not(target_os = "macos"))]
+        if find("whisper").is_none() {
             let out = video
                 .call(
                     "watch_video",
@@ -1976,7 +1950,7 @@ mod tests {
                 .unwrap();
             let summary = out[0]["text"].as_str().unwrap();
             assert!(
-                summary.contains(&format!("Note: No transcript: {WHISPER_NEEDED}")),
+                summary.contains("Note: No transcript: ") && summary.contains("or install whisper"),
                 "{summary}"
             );
             assert!(!summary.contains("Transcript ("), "{summary}");
@@ -2051,55 +2025,31 @@ mod tests {
         );
     }
 
-    /// Without whisper, a Mac has Speech and a Windows PC dictation's model; Linux has nothing of
-    /// Trek's own, and the agent is told a transcript takes whisper and how the user gets it.
-    #[test]
-    fn who_transcribes_without_whisper_is_decided_per_platform() {
-        assert_eq!(own_transcriber("macos"), OwnTranscriber::Speech);
-        assert_eq!(own_transcriber("windows"), OwnTranscriber::DictationModel);
-        assert_eq!(own_transcriber("linux"), OwnTranscriber::None);
-        assert!(
-            WHISPER_NEEDED.contains("needs the `whisper` command")
-                && WHISPER_NEEDED.contains("pipx install openai-whisper")
-                && WHISPER_NEEDED.contains("The frames are all there is"),
-            "{WHISPER_NEEDED}"
-        );
-        // This computer's: a Mac and a PC go on to their own; elsewhere the call says so before
-        // any audio is taken (the ffmpeg here is one that doesn't exist).
-        if find("whisper").is_some() {
-            eprintln!("skipped the call: whisper is installed, and transcripts go to it first");
-            return;
-        }
-        let dir = std::env::temp_dir().join(format!("trek-video-who-{}", std::process::id()));
-        let said = transcribe("trek-no-such-ffmpeg", "file:none.mp4", 0., 1., &dir, None);
-        match own_transcriber(std::env::consts::OS) {
-            OwnTranscriber::None => assert_eq!(said, Err(WHISPER_NEEDED.to_string())),
-            _ => assert_ne!(said, Err(WHISPER_NEEDED.to_string())),
-        }
-    }
-
-    /// Without whisper, a Windows transcript is Trek's own Whisper's, with dictation's model: an
-    /// agent is told why there's none (and the way to get one) rather than Trek downloading it.
-    #[cfg(windows)]
+    /// Without whisper, a transcript on Windows and Linux is Trek's own Whisper's, with dictation's
+    /// model: an agent is told why there's none (and the way to get one) rather than Trek
+    /// downloading it.
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn without_the_speech_model_the_agent_is_told_how_to_get_one() {
+        let install = if cfg!(windows) {
+            "or install whisper (`pip install openai-whisper`)"
+        } else {
+            "or install whisper (`pipx install openai-whisper`)"
+        };
         let why = own_speech_model(None).unwrap_err();
         assert!(
-            why.contains("update Trek") && why.contains("pip install openai-whisper"),
+            why.contains("update Trek") && why.ends_with(install),
             "{why}"
         );
         let empty = std::env::temp_dir().join(format!("trek-video-models-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&empty);
         let why = own_speech_model(Some(&empty)).unwrap_err();
         assert!(
-            why.contains("clicking the mic in Trek's composer once downloads it (141 MB)")
+            why.contains("the mic in Trek's composer offers to download it (141 MB)")
                 || why.contains("AVX2"),
             "{why}"
         );
-        assert!(
-            why.ends_with("or install whisper (`pip install openai-whisper`)"),
-            "{why}"
-        );
+        assert!(why.ends_with(install), "{why}");
         assert!(
             std::fs::read_dir(&empty).unwrap().next().is_none(),
             "nothing downloaded"
@@ -2107,12 +2057,12 @@ mod tests {
         let _ = std::fs::remove_dir_all(&empty);
     }
 
-    /// A video with someone talking, watched on Windows without whisper: Trek's own Whisper writes
-    /// its transcript, timed on the video's clock. Where `TREK_DICTATION_DIR` has dictation's model
+    /// A video with someone talking, watched without whisper: Trek's own Whisper writes its
+    /// transcript, timed on the video's clock. Where `TREK_DICTATION_DIR` has dictation's model
     /// (the isolated app's mic downloads it); otherwise it says so and passes.
-    #[cfg(windows)]
+    #[cfg(not(target_os = "macos"))]
     #[test]
-    fn a_video_on_windows_is_transcribed_with_dictations_model() {
+    fn a_video_is_transcribed_with_dictations_model() {
         let models = std::env::var_os(ENV_DICTATION_DIR)
             .map(PathBuf::from)
             .filter(|dir| trek_dictate::can_transcribe(dir).is_ok());
@@ -2129,10 +2079,24 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         let speech = root.join("speech.wav");
+        // The system's speech synthesizer: espeak-ng on Linux.
+        #[cfg(not(windows))]
+        let spoke = std::process::Command::new("espeak-ng")
+            .args(["-v", "en-us", "-s", "150", "-w"])
+            .arg(&speech)
+            .arg("Welcome to the demo. Today we test video transcripts on Linux.")
+            .status();
+        #[cfg(not(windows))]
+        let Ok(spoke) = spoke else {
+            eprintln!("skipped: no speech synthesizer (install espeak-ng)");
+            return;
+        };
+        #[cfg(windows)]
         let say = format!(
             "Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.SetOutputToWaveFile('{}'); $s.Speak('Welcome to the demo. Today we test video transcripts on Windows.'); $s.Dispose()",
             speech.display()
         );
+        #[cfg(windows)]
         let spoke = std::process::Command::new("powershell.exe")
             .args(["-NoProfile", "-NonInteractive", "-Command", &say])
             .status()
@@ -2182,13 +2146,16 @@ mod tests {
             .unwrap();
         let summary = out[0]["text"].as_str().unwrap();
         eprintln!("watched in {:?}:\n{summary}", started.elapsed());
-        assert!(
-            summary.contains("Transcript (Whisper on this PC):"),
-            "{summary}"
-        );
+        let heading = format!("Transcript ({OWN_WHISPER}):\n");
+        assert!(summary.contains(&heading), "{summary}");
         let said = summary.to_lowercase();
-        for word in ["welcome", "demo", "video", "transcripts", "windows"] {
-            assert!(said.contains(word), "{word:?} in {summary}");
+        let words: &[&str] = if cfg!(windows) {
+            &["welcome", "demo", "video", "transcripts", "windows"]
+        } else {
+            &["welcome", "demo", "today", "video"]
+        };
+        for word in words {
+            assert!(said.contains(*word), "{word:?} in {summary}");
         }
         assert!(
             !said.contains("no transcript"),
@@ -2196,7 +2163,7 @@ mod tests {
         );
         // Watched from a second in: the phrases are timed on the video's clock, from there.
         let first = summary
-            .split("Transcript (Whisper on this PC):\n")
+            .split(heading.as_str())
             .nth(1)
             .and_then(|t| t.lines().next())
             .unwrap_or_default();

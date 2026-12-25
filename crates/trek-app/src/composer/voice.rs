@@ -9,13 +9,14 @@
 //! take that ends with a sentence, a pause and "send it" goes in, and the message is sent a
 //! moment later unless it's stopped (`Phase::Sending`).
 //!
-//! Where dictation has to get ready first (Windows' on-device engine downloading its speech model,
-//! the first time), the same row comes up while it does: what's happening and how far it's got,
-//! over a dotted line that fills as it goes, and ✕ to give up.
+//! Where dictation needs a download first (the speech model of Windows' and Linux's on-device
+//! engine), the same row asks (`Phase::Offering`): what dictation needs, its size on the button,
+//! and ✕. While it downloads the row says what's happening and how far it's got, over a dotted
+//! line that fills as it goes, with ✕ to give up.
 //!
 //! The state machine, the preview and the level smoothing here are pure, so tests drive them
 //! without a microphone; `composer.rs` does the effects and `trek-dictate` the audio (macOS's
-//! Speech framework, or Whisper on a Windows PC).
+//! Speech framework, or Whisper on Windows and Linux).
 
 use crate::dictate::names::Names;
 use crate::dictate::said::Said;
@@ -32,10 +33,13 @@ pub enum Phase {
     /// The usual toolbar, with the mic.
     Idle,
     /// The mic was pressed and the system is asked for the mic and speech recognition (macOS's
-    /// prompts; on Windows, the speech model loaded and the mic opened); the mic spins.
+    /// prompts; elsewhere, the speech model loaded and the mic opened); the mic spins.
     Asking,
-    /// The ask waits for dictation to get ready (Windows' on-device engine downloading its
-    /// speech model, the first time): the voice row shows how far it's got, and ✕ gives up.
+    /// Dictation needs a speech model that isn't on this computer, and asks before downloading it
+    /// (`dictate::offer`): the voice row says so, with a button to download it, and ✕.
+    Offering,
+    /// The ask waits for dictation to get ready (the on-device engine downloading its speech
+    /// model, the first time): the voice row shows how far it's got, and ✕ gives up.
     Preparing,
     /// The waveform, ✕ and ✓: the take is open and partial text comes in.
     Listening,
@@ -52,7 +56,7 @@ pub enum Event {
     /// The mic button (or the shots harness's `dictate`): start a take, or confirm the open one.
     Mic,
     /// The take is recording. `live`: partial text will come (the Mac's audio-buffer request, and
-    /// Windows always); else the text arrives once, after ✓ (the Mac's recorded-file fallback).
+    /// Windows and Linux always); else the text arrives once, after ✓ (the Mac's recorded-file fallback).
     /// `value` and `cursor` are the composer's text and caret at that moment: the preview
     /// splices into them.
     Started {
@@ -60,6 +64,8 @@ pub enum Event {
         value: String,
         cursor: usize,
     },
+    /// While asking: there's a speech model of so many bytes to say yes to first.
+    Offer(u64),
     /// While asking: dictation is getting ready, this far along (`dictate::getting_ready`).
     Preparing(Progress),
     /// The recognizer's best text for the whole take so far.
@@ -86,6 +92,8 @@ pub struct Effect {
     /// Ask for the mic and speech recognition, then start a take (`Started`) or say why not
     /// (`Failed`).
     pub ask: bool,
+    /// Before that: the user said yes to downloading the speech model (`dictate::agree`).
+    pub agree: bool,
     /// Stop the mic; the final text follows (and, for a live take, arm [`GRACE`]).
     pub finish: bool,
     /// The take is over: mic off, recognizer cancelled, the waveform gone.
@@ -159,6 +167,8 @@ pub struct Voice {
     pub take: u64,
     /// While preparing: how far it's got.
     pub progress: Option<Progress>,
+    /// While offering: the speech model's size, in bytes.
+    offered: u64,
 }
 
 impl Default for Voice {
@@ -181,6 +191,7 @@ impl Default for Voice {
             levels: Levels::default(),
             take: 0,
             progress: None,
+            offered: 0,
         }
     }
 }
@@ -194,7 +205,11 @@ impl Voice {
 
     /// The voice row is up in place of the toolbar: a take is open, or getting ready.
     pub fn row(&self) -> bool {
-        self.active() || matches!(self.phase, Phase::Preparing | Phase::Sending)
+        self.active()
+            || matches!(
+                self.phase,
+                Phase::Offering | Phase::Preparing | Phase::Sending
+            )
     }
 
     /// Take one reading of the microphone. True when the take is over by itself: it ended with
@@ -248,6 +263,22 @@ impl Voice {
         })
     }
 
+    /// While offering, what the row says and what its button does.
+    pub fn offering(&self) -> Option<(String, String)> {
+        (self.phase == Phase::Offering).then(|| {
+            (
+                format!(
+                    "Dictation needs a speech model on {}",
+                    trek_words::words().this_computer
+                ),
+                format!(
+                    "Download {} MB",
+                    crate::dictate::megabytes(self.offered, false)
+                ),
+            )
+        })
+    }
+
     pub fn step(&mut self, event: Event) -> Effect {
         use Phase::*;
         match (self.phase, event) {
@@ -255,6 +286,23 @@ impl Voice {
                 self.phase = Asking;
                 self.take += 1;
                 Effect {
+                    ask: true,
+                    ..Default::default()
+                }
+            }
+            // There's a model to ask about first; nothing is downloading, or listening.
+            (Asking, Event::Offer(bytes)) => {
+                self.phase = Offering;
+                self.offered = bytes;
+                Effect::default()
+            }
+            // Yes: ask again, and this time the model comes. Only the row's own button says it: a
+            // second click of what asked (Study's Talk chip) isn't one.
+            (Offering, Event::Confirm) => {
+                self.phase = Asking;
+                self.take += 1;
+                Effect {
+                    agree: true,
                     ask: true,
                     ..Default::default()
                 }
@@ -295,7 +343,7 @@ impl Voice {
                     ..Default::default()
                 }
             }
-            (Asking, Event::Cancel) => {
+            (Asking | Offering, Event::Cancel) => {
                 self.phase = Idle;
                 Effect {
                     end: true,

@@ -1,6 +1,6 @@
 # Trek ADE
 
-> Trek ADE (Trek for short; ADE means agentic development environment) is a free, open-source (Apache-2.0) desktop app for macOS, Windows and Linux (a preview) that runs your coding agents side by side, in one window with one inbox: Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and any agent from the ACP Registry, such as Gemini CLI, plus API keys and local models. Each thread can run in its own git worktree.
+> Trek ADE (Trek for short; ADE means agentic development environment) is a free, open-source (Apache-2.0) desktop app for macOS, Windows and Linux (a preview) that runs your coding agents side by side, in one window with one inbox: Claude Code, Codex, OpenCode, Droid, Grok Build, GitHub Copilot and any agent from the ACP Registry, such as Gemini CLI, plus API keys and local models. Each thread can run in its own git worktree.
 
 Trek is built in Rust on GPUI. Its site is trekdesktop.com and its source is github.com/dokyit/Trek. There is no Trek account. Threads, keys and settings stay on your computer, each agent uses its own login, and prompts and code never pass through a server of Trek's.
 
@@ -13,26 +13,20 @@ Trek is built in Rust on GPUI. Its site is trekdesktop.com and its source is git
 - macOS and Linux: `curl -fsSL https://trekdesktop.com/install.sh | sh`
 - Any of them: `npx trek-desktop`
 
-## Price
-
-- The desktop app is free, with no paid plan. Your agents' own plans and API usage are separate.
-- Trek for iPhone and iPad is free with one paired computer.
-- Trek Plus, bought in the iPhone or iPad app, is optional: $29.99 a year or $4.99 a month in the US, each with a free week, or $79.99 once. [What it adds](https://trekdesktop.com/support/#trek-plus)
 
 ## Pages
 
 - [Trek ADE: run Claude Code, Codex and more side by side](https://trekdesktop.com/): Trek ADE is a free, open-source desktop app for Mac, Windows and Linux that runs Claude Code, Codex and your other coding agents side by side, with one inbox.
-- [Run Claude Code, Codex and more in parallel git worktrees](https://trekdesktop.com/worktrees/): Trek is a free desktop app that runs Claude Code, Codex and other agents side by side, each in its own git worktree with .env and .env.local copied in. Compared with Conductor, Pane and claude --worktree.
-- [Getting started](https://trekdesktop.com/docs/): Set up Trek: install Claude Code or Codex and sign in, install Trek on macOS, Windows or Linux, start your first thread, and see what a thread that needs you looks like.
+- [Run Claude Code, Codex and more in parallel git worktrees](https://trekdesktop.com/worktrees/): Trek is a free desktop app that runs Claude Code, Codex and other agents side by side, each in its own git worktree with .env and .env.local copied in.
 
 ## Features
 
 - [Features](https://trekdesktop.com/features/): What Trek does, one page each.
 - [One inbox for every agent that needs you](https://trekdesktop.com/features/inbox/): Open a waiting thread from Trek’s Inbox and answer its approval card by click or key, whichever agent asked.
-- [A git worktree for each thread](https://trekdesktop.com/features/worktrees/): Trek can run each thread in its own git worktree, on a trek/ branch with .env and .env.local copied in if git ignores them, then commit, push, open a pull request or merge.
 - [A browser beside the chat that your agents can use](https://trekdesktop.com/features/browser/): Trek’s Browser sits beside the thread. Agents open your page, click, type and take screenshots as you watch. Below Full access, passwords and scripts ask first.
 - [Background computer use on a Mac for coding agents](https://trekdesktop.com/features/computer-use/): On a Mac, a Trek agent can use one app window behind yours while you keep the pointer and keyboard. Off by default. On Windows and Linux X11 it works in front.
 - [Get a second opinion from another coding agent](https://trekdesktop.com/features/delegation/): In Trek, Claude Code or another agent can ask Codex or other models for a second opinion before it acts, or hand a scoped task to a sub-agent.
+- [A git worktree for each thread](https://trekdesktop.com/features/worktrees/): Give two agents separate checkouts of the same project so they can try different approaches without overwriting each other’s changes.
 
 ## Comparisons
 
@@ -46,25 +40,29 @@ Trek is built in Rust on GPUI. Its site is trekdesktop.com and its source is git
 - [Trek vs Orca](https://trekdesktop.com/compare/orca/): How Trek and Orca differ in agents, platforms, permissions, worktrees, review and undo. Facts from each product’s own pages, checked 16 December 2026.
 - [Trek vs cmux and tmux](https://trekdesktop.com/compare/cmux-tmux/): How Trek differs from cmux and tmux, two terminals people run coding agents in. Facts from each product’s own pages, checked 16 December 2026.
 - [Trek vs Vibe Kanban](https://trekdesktop.com/compare/vibe-kanban/): How Trek and Vibe Kanban differ, and where Vibe Kanban stands since its company closed. Facts from each product’s own pages, checked 16 December 2026.
-
-## Guides
-
-- [Guides](https://trekdesktop.com/guides/): How to run several coding agents at once, by hand and with Trek.
 - [The best apps to run several coding agents at once (2026)](https://trekdesktop.com/guides/best-apps-to-run-coding-agents/): Orca, Emdash, Pane, T3 Code, Trek and 10 more apps that run coding agents at once, scored on seven stated criteria by Trek’s maker. Checked 4 to 16 December 2026.
 - [T3 Code alternatives](https://trekdesktop.com/guides/t3-code-alternatives/): Who should stay with T3 Code, and which app fits if you leave. Orca, Pane, Paseo, Trek and others, from their own docs on 14 December 2026.
-- [Conductor alternatives with a phone app](https://trekdesktop.com/guides/conductor-alternatives/): Pane, Paseo, T3 Code, Orca and Trek let you follow coding agents from a phone. Who should stay with Conductor, from each app’s own pages on 16 December 2026.
-- [Run Claude Code and Codex side by side](https://trekdesktop.com/guides/claude-code-and-codex-side-by-side/): Run Claude Code and Codex on one project, with two terminals, one AGENTS.md for both and a worktree each, and let one review the other’s plan. Then do it in Trek.
-- [Run coding agents in parallel git worktrees](https://trekdesktop.com/guides/parallel-coding-agents-git-worktrees/): Give each coding agent its own git worktree so its half-done edits can’t reach the other agent’s tests. The commands, what breaks, and the managers compared.
-- [Know when a coding agent is waiting for your approval](https://trekdesktop.com/guides/coding-agent-waiting-for-approval/): Pane and Agent Session Manager Desktop let you answer pending approvals from one list. Orca, Nimbalyst, Paradev, Trek and Claude Code’s agent view list them.
-- [Answer a coding agent’s approval prompts from your phone](https://trekdesktop.com/guides/approve-coding-agent-from-phone/): Claude Code, Codex and GitHub Copilot CLI can each be approved from their maker’s phone app. Trek, Pane, T3 Code and Nimbalyst do it for several agents.
+- [Open-source Conductor alternatives for Mac, Windows and Linux](https://trekdesktop.com/guides/conductor-alternatives/): Trek ADE, Orca, Emdash Classic, Pane, Paseo and T3 Code run Claude Code and Codex in parallel on Mac, Windows and Linux. Licences, worktrees and phone apps.
+
+## Docs
+
+- [Your first thread](https://trekdesktop.com/docs/): Install Trek, connect an agent and ask it a question about a project. You can use the same login you use in your terminal.
+- [Agents and accounts](https://trekdesktop.com/docs/agents/): Use an agent’s own sign-in, a provider key or a local model. Choose the model below the message box before you send.
+- [Worktrees and changes](https://trekdesktop.com/docs/worktrees/): When two agents need to edit the same project, give each task a separate checkout. Review the result in the thread that made it.
+- [Pair a phone](https://trekdesktop.com/docs/phone/): Follow a desktop thread and answer requests from your phone. Keep Trek open on the computer running the agent.
+- [Other computers](https://trekdesktop.com/docs/machines/): Start a thread from your laptop and run it on another computer. Its agent works with the files and tools on that computer.
+- [Bots](https://trekdesktop.com/docs/bots/): Give a recurring job to a bot. Its standing instructions describe how to work, and each message gives it a particular task.
+- [Settings and permissions](https://trekdesktop.com/docs/settings/): Choose how much an agent can do on its own. Check the level in the thread before sending a task.
+- [Troubleshooting](https://trekdesktop.com/docs/troubleshooting/): Start on the computer running the thread. Check the agent there, then the thread and any devices connected to it.
+- [Run Claude Code and Codex side by side](https://trekdesktop.com/guides/claude-code-and-codex-side-by-side/): Run Claude Code and Codex on one project in Trek ADE, or by hand with two terminals, one AGENTS.md for both and a worktree each. Then have one review the other.
+- [Run coding agents in parallel git worktrees](https://trekdesktop.com/guides/parallel-coding-agents-git-worktrees/): Give each coding agent its own git worktree, in Trek ADE, another app or by hand. The commands, what breaks, and the worktree managers compared.
+- [Know when a coding agent is waiting for your approval](https://trekdesktop.com/guides/coding-agent-waiting-for-approval/): Trek ADE puts the thread that needs you at the top and notifies you. Pane, Orca, Nimbalyst, Paradev and Claude Code’s agent view, and how each shows approvals.
+- [Answer a coding agent’s approval prompts from your phone](https://trekdesktop.com/guides/approve-coding-agent-from-phone/): Trek ADE puts the thread that needs you at the top, and Trek for iPhone lets you answer it. Also Pane, T3 Code, Nimbalyst and each agent’s own phone app.
+- [Get a phone notification when Claude Code needs approval](https://trekdesktop.com/guides/claude-code-phone-notifications/): Claude Code waits when it needs your yes. A Notification hook and ntfy can tell your phone. Trek can also let you answer from it.
 - [Let your coding agent check its own change in a browser](https://trekdesktop.com/guides/agent-checks-its-change-in-a-browser/): Give Claude Code or Codex a browser so it can check the page it changed. Playwright MCP, Chrome DevTools MCP, Claude in Chrome, the desktop apps, then Trek.
+- [Run Claude Code and Codex on Windows and Linux](https://trekdesktop.com/guides/run-claude-code-and-codex-on-windows-and-linux/): Trek ADE runs Claude Code and Codex side by side on Windows 11 and, as a preview, on Linux. How to install it, how to do it by hand, and which other apps do it.
 - [Claude Code on Windows](https://trekdesktop.com/guides/claude-code-desktop-app-windows/): Claude Code works on Windows 10 and 11 without WSL. The PowerShell install command, fixes for common errors, native or WSL, and the desktop apps that run it.
 - [Claude Code and Claude Desktop on Linux](https://trekdesktop.com/guides/claude-code-desktop-app-linux/): Claude Code runs on Linux, and the Claude desktop app is an official beta for Ubuntu and Debian. Commands for Ubuntu, Debian, Fedora, RHEL and Arch.
-
-## Blog
-
-- [Blog](https://trekdesktop.com/blog/): Short posts about running coding agents.
-- [Get a phone notification when Claude Code needs approval](https://trekdesktop.com/blog/claude-code-phone-notifications/): Claude Code waits when it needs your yes. A Notification hook and ntfy can tell your phone. Trek can also let you answer from it.
 
 ## About
 

@@ -339,7 +339,7 @@ class Plan(unittest.TestCase):
         ws = plan_mod.Workspace({'workspace_members': ['a'], 'packages': [
             {'id': 'a', 'name': 'trek-app', 'manifest_path': os.path.join(ROOT, 'crates', 'trek-app', 'Cargo.toml'),
              'dependencies': []}]}, ROOT)
-        path = 'crates/trek-app/src/panels/browser_adblock/page.rs'
+        path = 'crates/trek-app/src/panels/browser_extensions/webkit.rs'
         if os.path.exists(os.path.join(ROOT, path)):
             out = plan_mod.outputs(plan_mod.plan([path], ws, 'pull_request'))
             self.assertEqual(self.platforms(out), {'macos'})

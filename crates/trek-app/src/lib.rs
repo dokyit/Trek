@@ -359,8 +359,9 @@ pub fn run() {
     logging::init();
     // Sentry, with the user's yes: after the log, so its panic hook goes first.
     trek_telemetry::crashes::start(&trek_core::paths::data_dir(), &logging::log_dir());
-    // Dictation keeps a speech model of its own on Windows: `dictation/` in the local data folder,
-    // which a roaming profile doesn't carry between PCs (it downloads again wherever it's needed).
+    // Dictation keeps a speech model of its own on Windows and Linux: `dictation/` in the local data
+    // folder, which on Windows a roaming profile doesn't carry between PCs (it downloads again
+    // wherever it's needed).
     dictate::keep_data_in(trek_core::paths::local_data_dir);
 
     // On Windows, one Trek per data folder: a second launch hands its links and paths to the
@@ -453,6 +454,8 @@ pub fn run() {
         // installing an update) may hold the main thread, and that's no freeze.
         cx.on_app_quit(|cx| {
             logging::freeze::stop();
+            // Linux's speech server would read an answer on after Trek has gone.
+            trek_core::speech::speaker().stop();
             // An orderly exit ends Sentry's session as one (a crash has ended it already).
             trek_telemetry::crashes::finish();
             // Today's counts go while the rest of the quit is done.

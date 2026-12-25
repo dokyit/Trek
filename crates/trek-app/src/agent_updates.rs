@@ -18,6 +18,7 @@ use gpui_kit::*;
 use std::collections::HashMap;
 use trek_core::AgentId;
 use trek_core::agent_update::{AgentVersion, CHECK_EVERY_MS, Outcome};
+use trek_i18n::t;
 
 /// Where an update asked for stands.
 #[derive(Debug, Clone, PartialEq)]
@@ -418,27 +419,26 @@ impl AgentUpdates {
             .iter()
             .filter(|v| (!v.compared() || v.error.is_some()) && !self.jobs.contains_key(&v.id))
             .collect();
+        if missed.is_empty() {
+            return None;
+        }
         let names: Vec<&str> = missed.iter().map(|v| v.name.as_str()).collect();
-        let names = match names.as_slice() {
-            [] => return None,
-            [one] => one.to_string(),
-            [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
-        };
+        let names = and_list(&names);
         // One reason for all of them reads as one ("offline"); several are each the row's own.
         let first = missed.iter().find_map(|v| v.error.as_deref());
-        let reason = match first {
-            Some(e) if missed.iter().all(|v| v.error.as_deref() == Some(e)) => {
-                format!(": {}.", lower_first(e.trim_end_matches('.')))
-            }
-            _ if missed.iter().all(|v| v.installed.is_none()) => if missed.len() == 1 {
-                ": it didn't say its version."
-            } else {
-                ": they didn't say their versions."
-            }
-            .into(),
-            _ => ".".into(),
-        };
-        Some(format!("Couldn't check {names}{reason}"))
+        Some(match first {
+            Some(e) if missed.iter().all(|v| v.error.as_deref() == Some(e)) => t!(
+                "agent-updates-unchecked-why",
+                names = names,
+                why = lower_first(e.trim_end_matches('.'))
+            ),
+            _ if missed.iter().all(|v| v.installed.is_none()) => t!(
+                "agent-updates-unchecked-version",
+                names = names,
+                count = missed.len()
+            ),
+            _ => t!("agent-updates-unchecked", names = names),
+        })
     }
 }
 
@@ -459,10 +459,10 @@ pub enum NotChecked {
 /// (`not_checked`). `ago` is when, in words ("just now", "2 hours ago").
 pub fn summary(u: &AgentUpdates, not_checked: &[NotChecked], ago: &str) -> String {
     if u.checking {
-        return "Checking now…".into();
+        return t!("agent-updates-checking");
     }
     if u.checked_at == 0 {
-        return "Not checked yet.".into();
+        return t!("agent-updates-never-checked");
     }
     let missed = u.unchecked_note();
     let names = |want: fn(&NotChecked) -> Option<&String>| -> Vec<&str> {
@@ -486,42 +486,30 @@ pub fn summary(u: &AgentUpdates, not_checked: &[NotChecked], ago: &str) -> Strin
     });
     let all_covered = own.is_empty() && unknown.is_empty() && not_yet.is_empty();
     let mut said = vec![match (&missed, u.listed().is_empty(), all_covered) {
-        (None, true, true) => format!("Checked {ago}: every agent is up to date."),
-        (None, true, false) => format!("Checked {ago}: every agent Trek checks is up to date."),
-        _ => format!("Checked {ago}."),
+        (None, true, true) => t!("agent-updates-checked-current", ago = ago),
+        (None, true, false) => t!("agent-updates-checked-current-some", ago = ago),
+        _ => t!("agent-updates-checked", ago = ago),
     }];
     said.extend(missed);
     if !own.is_empty() {
-        let (verb, what) = if own.len() == 1 {
-            ("runs", "your own command")
-        } else {
-            ("run", "your own commands")
-        };
-        said.push(format!(
-            "{} {verb} {what}, which Trek doesn't check.",
-            and_list(&own)
+        said.push(t!(
+            "agent-updates-own-command",
+            names = and_list(&own),
+            count = own.len()
         ));
     }
     if !not_yet.is_empty() {
-        let (has, it) = if not_yet.len() == 1 {
-            ("hasn't", "it")
-        } else {
-            ("haven't", "them")
-        };
-        said.push(format!(
-            "{} {has} been checked yet: Check now compares {it}.",
-            and_list(&not_yet)
+        said.push(t!(
+            "agent-updates-not-yet",
+            names = and_list(&not_yet),
+            count = not_yet.len()
         ));
     }
     if !unknown.is_empty() {
-        let (was, them) = if unknown.len() == 1 {
-            ("was", "it")
-        } else {
-            ("were", "them")
-        };
-        said.push(format!(
-            "Trek can't tell how {} {was} installed, so it doesn't check {them}.",
-            and_list(&unknown)
+        said.push(t!(
+            "agent-updates-unknown",
+            names = and_list(&unknown),
+            count = unknown.len()
         ));
     }
     said.join(" ")
@@ -577,7 +565,7 @@ pub(crate) fn and_list(names: &[&str]) -> String {
     match names {
         [] => String::new(),
         [one] => one.to_string(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+        [rest @ .., last] => t!("notice-and", first = rest.join(", "), last = *last),
     }
 }
 

@@ -124,6 +124,7 @@ nonisolated enum PhoneKeys {
     }
 
     private static func delete(_ item: String, synced: Bool) -> Bool {
+        guard !KeychainRefusal.services.contains(service) else { return false }
         var gone = base(item)
         gone[kSecAttrSynchronizable as String] = synced
         return [errSecSuccess, errSecItemNotFound].contains(SecItemDelete(gone as CFDictionary))

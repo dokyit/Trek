@@ -30,6 +30,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use trek_i18n::t;
 
 const WIDTH: f32 = 430.;
 const PAD: f32 = 20.;
@@ -506,17 +507,6 @@ fn choice(
         .into_any_element()
 }
 
-/// When a link was made, in a sentence: "just now", "4m ago", "on Sep 12".
-fn shared_when(at: i64) -> String {
-    match crate::time::relative(at) {
-        now if now == "now" => "just now".into(),
-        ago if ago.ends_with(['m', 'h', 'd']) && ago.starts_with(|c: char| c.is_ascii_digit()) => {
-            format!("{ago} ago")
-        }
-        date => format!("on {date}"),
-    }
-}
-
 fn icon(name: impl Into<Icon>, cx: &App) -> AnyElement {
     let icon: Icon = name.into();
     icon.size(px(15.))
@@ -634,14 +624,16 @@ impl ShareSheet {
                         .child(
                             h_flex()
                                 .gap(px(8.))
-                                .child(note(
-                                    format!(
-                                        "Shared {}. Update replaces it with the thread as it is now.",
-                                        shared_when(g.at)
-                                    ),
-                                    cx,
+                                .child(
+                                    note(
+                                        t!(
+                                            "share-link-when",
+                                            when = crate::time::in_a_sentence(g.at)
+                                        ),
+                                        cx,
+                                    )
+                                    .flex_1(),
                                 )
-                                .flex_1())
                                 .child(
                                     Button::new("share-delete")
                                         .ghost()
@@ -649,7 +641,9 @@ impl ShareSheet {
                                         .label("Delete link")
                                         .text_color(crate::palette::red(cx))
                                         .disabled(busy)
-                                        .on_click(cx.listener(|this, _, _, cx| this.delete_link(cx))),
+                                        .on_click(
+                                            cx.listener(|this, _, _, cx| this.delete_link(cx)),
+                                        ),
                                 ),
                         ),
                 )
@@ -779,7 +773,7 @@ impl ShareSheet {
 
     fn primary_label(&self, cx: &App) -> String {
         match self.tab {
-            Tab::Link if self.gist.is_some() => "Update link".into(),
+            Tab::Link if self.gist.is_some() => t!("share-link-update").into(),
             Tab::Link => "Create link".into(),
             Tab::Export => "Save…".into(),
             Tab::SendTo => match &self.target {

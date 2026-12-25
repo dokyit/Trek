@@ -1383,15 +1383,15 @@ pub struct BrowserPanel {
     extensions: Option<(Entity<ExtensionsPage>, Subscription)>,
     /// The ad blocker every Browser shares (`browser_adblock`).
     adblock: Entity<AdBlocker>,
-    /// Its lists as this Browser's views have them (macOS).
-    #[cfg(target_os = "macos")]
+    /// Its lists as this Browser's views have them (macOS, Linux).
+    #[cfg(not(windows))]
     adblock_applied: Vec<browser_adblock::webkit::List>,
     /// The tab whose site was just allowed: its view goes without the lists until they're
     /// compiled again with the site let through (macOS).
-    #[cfg(target_os = "macos")]
+    #[cfg(not(windows))]
     adblock_paused: Option<u64>,
     /// Load the page in front again once the lists next change (a site no longer allowed).
-    #[cfg(target_os = "macos")]
+    #[cfg(not(windows))]
     adblock_reload: bool,
     picking: bool,
     /// Asks the picker what the user picked, while `picking` (`watch_pick`).
@@ -2311,11 +2311,11 @@ impl BrowserPanel {
             menu_open: false,
             extensions: None,
             adblock,
-            #[cfg(target_os = "macos")]
+            #[cfg(not(windows))]
             adblock_applied: vec![],
-            #[cfg(target_os = "macos")]
+            #[cfg(not(windows))]
             adblock_paused: None,
-            #[cfg(target_os = "macos")]
+            #[cfg(not(windows))]
             adblock_reload: false,
             picking: false,
             pick_watch: None,
@@ -2820,7 +2820,12 @@ impl BrowserPanel {
         let _ = history;
         // Linux: the page's dialogs, failed loads and crashes (`webkitgtk.rs`).
         #[cfg(target_os = "linux")]
-        webkitgtk::hook(&built, id, tx);
+        {
+            if !site {
+                browser_adblock::page::install(&built, id);
+            }
+            webkitgtk::hook(&built, id, tx);
+        }
         #[cfg(not(any(target_os = "macos", windows)))]
         let _ = dark;
         Some(built)
@@ -3148,7 +3153,7 @@ impl BrowserPanel {
             self.apply_zoom(cx);
         }
         // Blockers are the Browser's: on a site's page they could break its sign-in.
-        #[cfg(target_os = "macos")]
+        #[cfg(not(windows))]
         if self.site.is_none()
             && self.workspace.read(cx).settings.browser.block_trackers
             && let Some(tab) = self.tabs.get(at)
@@ -3162,7 +3167,7 @@ impl BrowserPanel {
         {
             native::block_trackers(tab.view.read(cx).raw(), true);
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(not(windows))]
         if self.site.is_none()
             && let Some(tab) = self.tabs.get(at)
         {
@@ -3292,6 +3297,8 @@ impl BrowserPanel {
             webkit::unhook(id);
             browser_adblock::page::remove(id);
         }
+        #[cfg(target_os = "linux")]
+        browser_adblock::page::remove(id);
         #[cfg(windows)]
         webview2::unhook(id);
     }
@@ -4694,10 +4701,8 @@ impl BrowserPanel {
     }
 
     /// Block trackers in every tab, or stop, and load the page in front again so it shows: on
-    /// macOS the big ad and tracker networks (`browser_extensions::blocker`), on Windows as
-    /// Edge's Strict tracking prevention does (`native::block_trackers`). Linux's WebKitGTK has
-    /// neither, and its menu has no such row.
-    #[cfg(any(target_os = "macos", windows))]
+    /// macOS and Linux the big ad and tracker networks (`browser_extensions::blocker`), on Windows
+    /// as Edge's Strict tracking prevention does (`native::block_trackers`).
     fn toggle_block_trackers(&mut self, cx: &mut Context<Self>) {
         let on = self.workspace.update(cx, |ws, cx| {
             ws.settings.browser.block_trackers = !ws.settings.browser.block_trackers;
@@ -4705,7 +4710,7 @@ impl BrowserPanel {
             ws.settings.browser.block_trackers
         });
         for tab in &self.tabs {
-            #[cfg(target_os = "macos")]
+            #[cfg(not(windows))]
             browser_extensions::blocker::set(tab.view.read(cx).raw(), on);
             #[cfg(windows)]
             native::block_trackers(tab.view.read(cx).raw(), on);
@@ -4719,13 +4724,13 @@ impl BrowserPanel {
         cx.notify();
     }
 
-    /// Have the ad blocker's lists ready for the sites allowed now (macOS; found in WebKit's
+    /// Have the ad blocker's lists ready for the sites allowed now (macOS, Linux; found in WebKit's
     /// store at once when they were compiled before).
     fn compile_adblock(&mut self, cx: &mut Context<Self>) {
         if self.site.is_some() {
             return;
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(not(windows))]
         {
             let browser = self.workspace.read(cx).settings.browser.clone();
             if browser.ad_blocker {
@@ -4735,7 +4740,7 @@ impl BrowserPanel {
             // Trek's own blocker (uBlock Origin's lists), on unless turned off.
             self.adblock.update(cx, |a, cx| {
                 a.run_blocker(
-                    !browser.blocker_off,
+                    browser_adblock::blocker_on(&browser),
                     browser.ad_allow.clone(),
                     browser.my_filters.clone(),
                     false,
@@ -4743,13 +4748,13 @@ impl BrowserPanel {
                 )
             });
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(windows)]
         let _ = cx;
     }
 
-    /// Put the ad blocker's current lists on every tab's view (macOS), in place of the ones it
+    /// Put the ad blocker's current lists on every tab's view (macOS, Linux), in place of the ones it
     /// had; load the page in front again when blocking began or stopped.
-    #[cfg(target_os = "macos")]
+    #[cfg(not(windows))]
     fn sync_adblock(&mut self, cx: &mut Context<Self>) {
         let on = self.workspace.read(cx).settings.browser.ad_blocker;
         let lists = if on {
@@ -4761,7 +4766,7 @@ impl BrowserPanel {
             && lists
                 .iter()
                 .zip(&self.adblock_applied)
-                .all(|(a, b)| objc2::rc::Retained::as_ptr(a) == objc2::rc::Retained::as_ptr(b));
+                .all(|(a, b)| browser_adblock::webkit::same(a, b));
         if same {
             cx.notify();
             return;
@@ -4810,13 +4815,7 @@ impl BrowserPanel {
         }));
     }
 
-    #[cfg(not(any(target_os = "macos", windows)))]
-    fn sync_adblock(&mut self, cx: &mut Context<Self>) {
-        cx.notify();
-    }
-
     /// Load the web page in front again (not one of Trek's own).
-    #[cfg(any(target_os = "macos", windows))]
     fn reload_page_in_front(&self, cx: &App) {
         if let Some(tab) = self
             .active_tab()
@@ -4826,18 +4825,18 @@ impl BrowserPanel {
         }
     }
 
-    /// The site of the page in front, for "Allow ads on this site" (macOS).
-    #[cfg(target_os = "macos")]
+    /// The site of the page in front, for "Allow ads on this site" (macOS, Linux).
+    #[cfg(not(windows))]
     fn site_in_front(&self) -> Option<String> {
         self.active_tab()
             .filter(|t| t.page.failed.is_none())
             .and_then(|t| browser_adblock::site_of(&t.page.url))
     }
 
-    /// Let ads load on `site`, or stop (macOS). Allowing shows at once: the tab in front goes
+    /// Let ads load on `site`, or stop (macOS, Linux). Allowing shows at once: the tab in front goes
     /// without the lists and loads again, while they compile with the site let through (the
     /// other tabs get them then). Blocking again waits for that compile, then loads again.
-    #[cfg(target_os = "macos")]
+    #[cfg(not(windows))]
     fn toggle_allow_site(&mut self, site: String, cx: &mut Context<Self>) {
         let allowed = self.workspace.update(cx, |ws, cx| {
             let list = &mut ws.settings.browser.ad_allow;
@@ -4874,12 +4873,16 @@ impl BrowserPanel {
         cx.notify();
     }
 
-    /// Turn Trek's own blocker on or off (macOS): the setting, then every tab's next page (the
+    /// Turn Trek's own blocker on or off (macOS, Linux): the setting, then every tab's next page (the
     /// one in front loads again).
-    #[cfg(target_os = "macos")]
+    #[cfg(not(windows))]
     fn set_blocker(&mut self, on: bool, cx: &mut Context<Self>) {
+        if on {
+            self.adblock.update(cx, |a, _| a.retry_failed());
+        }
         self.workspace.update(cx, |ws, cx| {
             ws.settings.browser.blocker_off = !on;
+            ws.settings.browser.blocker_agreed |= on && cfg!(target_os = "linux");
             ws.save_settings(cx);
         });
         self.compile_adblock(cx);
@@ -4892,9 +4895,9 @@ impl BrowserPanel {
         cx.notify();
     }
 
-    /// Let the user pick an element on the page in front to block there from now on (macOS):
+    /// Let the user pick an element on the page in front to block there from now on (macOS, Linux):
     /// `site##selector` joins their own filters, and the element goes at once.
-    #[cfg(target_os = "macos")]
+    #[cfg(not(windows))]
     fn pick_element(&mut self, cx: &mut Context<Self>) {
         let Some((tab, site)) = self
             .active_tab()
@@ -4915,7 +4918,7 @@ impl BrowserPanel {
     }
 
     /// Block `selector` on `site` from now on (and on tab `tab`'s page at once).
-    #[cfg(target_os = "macos")]
+    #[cfg(not(windows))]
     fn block_selector(&mut self, tab: u64, site: &str, selector: &str, cx: &mut Context<Self>) {
         let line = format!("{site}##{selector}");
         browser_adblock::page::hide_now(tab, selector);
@@ -4978,12 +4981,8 @@ impl BrowserPanel {
     }
 
     /// The ⋯ menu's ad blocker rows: import, or on/off and the site in front let through
-    /// (macOS); on Windows the import, the extension then managed on the Extensions page.
+    /// (macOS, Linux); on Windows the import, the extension then managed on the Extensions page.
     fn adblock_rows(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        // Linux: WebKitGTK takes no content rules or extensions, so there's no blocker to import.
-        if crate::words::is_linux() {
-            return vec![];
-        }
         let theme = cx.theme().clone();
         let muted = theme.muted_foreground;
         let check = |on: bool| {
@@ -5001,10 +5000,16 @@ impl BrowserPanel {
         );
         let settings = &self.workspace.read(cx).settings.browser;
         let (on, allowed) = (settings.ad_blocker, settings.ad_allow.clone());
-        let trek_on = cfg!(target_os = "macos") && !settings.blocker_off;
+        #[cfg(not(windows))]
+        let trek_on = browser_adblock::blocker_on(settings);
+        #[cfg(target_os = "linux")]
+        let agreed = settings.blocker_agreed;
+        #[cfg(windows)]
+        let trek_on = false;
         let mut rows = vec![];
-        // Trek's own blocker (macOS): uBlock Origin's lists, on unless turned off.
-        #[cfg(target_os = "macos")]
+        // Trek's own blocker (macOS, Linux): uBlock Origin's lists, on unless turned off (on Linux
+        // once the user has turned it on: the row says what that downloads).
+        #[cfg(not(windows))]
         {
             let state = blocker.blocker.clone();
             rows.push(
@@ -5068,6 +5073,15 @@ impl BrowserPanel {
                 (None, _, Some(stats)) if trek_on => Some(
                     div()
                         .child(browser_adblock::blocker_summary(stats, &state))
+                        .into_any_element(),
+                ),
+                #[cfg(target_os = "linux")]
+                (None, _, _) if !trek_on && !agreed => Some(
+                    div()
+                        .child(format!(
+                            "Downloads the lists first, about {} MB",
+                            browser_adblock::lists::FIRST_DOWNLOAD_MB
+                        ))
                         .into_any_element(),
                 ),
                 _ => None,
@@ -5138,7 +5152,7 @@ impl BrowserPanel {
                         }))
                         .into_any_element(),
                 );
-                #[cfg(target_os = "macos")]
+                #[cfg(not(windows))]
                 if on
                     && !trek_on
                     && let Some(site) = self.site_in_front()
@@ -5353,41 +5367,36 @@ impl BrowserPanel {
             .on_click(cx.listener(|this, _, _, cx| this.toggle_keep_tabs(cx)))
             .into_any_element();
 
-        #[cfg(any(target_os = "macos", windows))]
         let block_row = {
             let blocking = self.workspace.read(cx).settings.browser.block_trackers;
-            // The Mac's list takes in ad networks too; Edge's tracking prevention, trackers. Not
+            // WebKit's list takes in ad networks too; Edge's tracking prevention, trackers. Not
             // "ads": a site's own ads (YouTube's) aren't on it; that's the ad blocker's.
-            let label = if cfg!(target_os = "macos") {
-                "Block ad and tracker networks"
-            } else {
+            let label = if cfg!(windows) {
                 "Block trackers"
+            } else {
+                "Block ad and tracker networks"
             };
-            Some(
-                ui::menu_row("browser-block-trackers", false, cx)
-                    .test_support()
-                    .child(Icon::new(Lucide::Shield).small().text_color(muted))
-                    .child(div().flex_1().child(label))
-                    .when(blocking, |el| {
-                        el.child(
-                            Icon::new(IconName::Check)
-                                .small()
-                                .text_color(theme.foreground),
-                        )
-                    })
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_block_trackers(cx)))
-                    .into_any_element(),
-            )
+            ui::menu_row("browser-block-trackers", false, cx)
+                .test_support()
+                .child(Icon::new(Lucide::Shield).small().text_color(muted))
+                .child(div().flex_1().child(label))
+                .when(blocking, |el| {
+                    el.child(
+                        Icon::new(IconName::Check)
+                            .small()
+                            .text_color(theme.foreground),
+                    )
+                })
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_block_trackers(cx)))
+                .into_any_element()
         };
-        #[cfg(not(any(target_os = "macos", windows)))]
-        let block_row: Option<AnyElement> = None;
         let adblock_rows = self.adblock_rows(cx);
 
         ui::menu_surface(cx)
             .w(px(280.))
             .child(scheme_row)
             .child(force_row)
-            .children(block_row)
+            .child(block_row)
             .children(adblock_rows)
             .child(keep_row)
             .child(separator())
@@ -6077,7 +6086,7 @@ impl BrowserPanel {
             // or off, let the site in front through or not (macOS).
             "adblock-import" => browser_adblock::import(&self.workspace.clone(), arg.into(), cx),
             "adblock" => browser_adblock::set_enabled(&self.workspace.clone(), arg == "on", cx),
-            #[cfg(target_os = "macos")]
+            #[cfg(not(windows))]
             "adblock-allow" => {
                 let site = self.site_in_front();
                 let site =
@@ -6086,16 +6095,22 @@ impl BrowserPanel {
             }
             // Trek's own blocker: on or off, its lists fetched again now, and an element on the
             // page in front blocked as the picker would (`blocker-hide <selector>`).
-            #[cfg(target_os = "macos")]
+            #[cfg(not(windows))]
             "blocker" => self.set_blocker(arg == "on", cx),
-            #[cfg(target_os = "macos")]
+            #[cfg(not(windows))]
             "blocker-refresh" => {
                 let mine = self.workspace.read(cx).settings.browser.clone();
                 self.adblock.update(cx, |a, cx| {
-                    a.run_blocker(!mine.blocker_off, mine.ad_allow, mine.my_filters, true, cx)
+                    a.run_blocker(
+                        browser_adblock::blocker_on(&mine),
+                        mine.ad_allow,
+                        mine.my_filters,
+                        true,
+                        cx,
+                    )
                 });
             }
-            #[cfg(target_os = "macos")]
+            #[cfg(not(windows))]
             "blocker-hide" => {
                 let (tab, site) = self
                     .active_tab()
@@ -6348,11 +6363,11 @@ impl BrowserPanel {
     }
 
     fn shots_blocker(&self, cx: &App) -> serde_json::Value {
-        #[cfg(target_os = "macos")]
+        #[cfg(not(windows))]
         {
             let b = &self.adblock.read(cx).blocker;
             serde_json::json!({
-                "on": !self.workspace.read(cx).settings.browser.blocker_off,
+                "on": browser_adblock::blocker_on(&self.workspace.read(cx).settings.browser),
                 "ready": browser_adblock::page::ready(),
                 "busy": b.busy,
                 "error": b.error,
@@ -6369,7 +6384,7 @@ impl BrowserPanel {
                 "my_filters": self.workspace.read(cx).settings.browser.my_filters,
             })
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(windows)]
         {
             let _ = cx;
             serde_json::Value::Null

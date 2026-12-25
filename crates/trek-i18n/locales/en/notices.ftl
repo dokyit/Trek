@@ -87,6 +87,11 @@ error-output-limit = The agent hit its output limit.
 error-request-limit = The agent hit its request limit for this turn.
 error-empty-turn = { $agent } ended the turn without a reply. Check that { $agent } is signed in and can answer when run in a terminal.
 error-empty-turn-opencode = { $agent } ended the turn without a reply. Check that its provider is signed in: `{ $command }` in a terminal should answer.
+error-empty-turn-free = { $agent } ended the turn without a reply. { $model } is a free model: it can be busy, reach a limit or be taken away.
+error-free-limit = OpenCode's free usage limit is reached.
+error-free-limit-wait = OpenCode's free usage limit is reached. It says to try again in { $minutes } min.
+error-free-model-gone = OpenCode doesn't offer { $model } any more, so your message wasn't sent. Trek won't use another model unless you pick it.
+error-free-model-refused = OpenCode didn't switch to { $model } ({ $why }), so your message wasn't sent. Trek won't use another model unless you pick it.
 notice-sent-again = Trek sent your message again: { $agent } cancelled it with the step, and may have seen it once already.
 notice-message-not-taken = A message sent during the turn wasn't taken: { $why }
 # The last two of a list.
@@ -114,6 +119,7 @@ notice-codex-ran = Codex ran `{ $command }` inside its sandbox without asking, s
 notice-codex-ran-stopped = Codex ran `{ $command }` inside its sandbox without asking, so { $rule } couldn't stop it. Trek stopped the turn.
 notice-rule-yours = your rule ({ $rule })
 notice-codex-sandbox-setup = Codex's Windows sandbox needs its one-time setup, so its commands fail before they start. Run codex once in a terminal and accept the sandbox setup it asks for (Set up in Terminal does it in Trek's), or set this thread's access to Full access.
+notice-codex-set-up = Set up in Terminal
 
 ## OpenCode's two versions on one history
 

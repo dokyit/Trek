@@ -6,7 +6,7 @@ mod common;
 use common::runs;
 use common::{Trek, launch, mock, new_project, open, populate, run, store_items, transcript};
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{AppContext as _, ClipboardItem, TestAppContext};
+use gpui_kit::{AppContext as _, ClipboardItem, TestAppContext, px, size};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use trek_agents::AgentEvent;
@@ -476,18 +476,19 @@ fn with_no_agent_the_new_thread_screen_sets_one_up_without_a_terminal() {
         trek.render(cx);
         assert!(trek.read(cx, |ws, _| ws.connect.is_none()));
         assert!(trek.visible(cx, "connect-claude-go"));
-        // "Start free" signs in in the browser, with nothing to install.
-        trek.click(cx, "connect-free-go");
+        // OpenRouter's free models are among the other ways: its sign-in is in the browser, with
+        // nothing to install.
+        trek.click(cx, "connect-others");
+        trek.render(cx);
+        trek.click(cx, "connect-openrouter");
         trek.render(cx);
         assert!(matches!(
             trek.read(cx, |ws, _| ws.connect.clone().map(|c| (c.agent, c.stage))),
-            Some((a, trek_app::setup::Stage::SigningIn)) if a == trek_app::setup::free_agent()
+            Some((a, trek_app::setup::Stage::SigningIn)) if a == trek_app::setup::openrouter_agent()
         ));
         trek.click(cx, "connect-cancel");
         trek.render(cx);
         // The API key way goes to its part of Models.
-        trek.click(cx, "connect-others");
-        trek.render(cx);
         assert!(trek.visible(cx, "connect-keys") && trek.visible(cx, "connect-local"));
         trek.click(cx, "connect-keys");
         trek.render(cx);
@@ -495,17 +496,412 @@ fn with_no_agent_the_new_thread_screen_sets_one_up_without_a_terminal() {
             trek.read(cx, |ws, _| ws.route.clone()),
             Route::Settings(SettingsPage::Models)
         );
-        // Through to the end: an agent ready, the panel gone, the agent picked.
-        trek.update(cx, |ws, cx| {
-            ws.new_thread(cx);
-            ws.connect_agent(AgentId::ClaudeCode, cx);
-            ws.mock_agent = true;
-        });
+        // Through to the end. Once it's installed, the sign-in (which opens the browser) waits to
+        // be pressed; then an agent is ready, the panel gone, the agent picked.
+        trek.update(cx, |ws, cx| ws.new_thread(cx));
+        trek.render(cx);
+        trek.click(cx, "connect-claude-go");
+        cx.executor().advance_clock(Duration::from_secs(5));
+        trek.render(cx);
+        assert!(matches!(
+            trek.read(cx, |ws, _| ws
+                .connect
+                .clone()
+                .map(|c| (c.stage, c.installed))),
+            Some((trek_app::setup::Stage::ToSignIn, true))
+        ));
+        assert!(trek.visible(cx, "start-step-1-done"));
+        assert!(trek.visible(cx, "start-step-2-now"));
+        trek.click(cx, "connect-sign-in");
+        trek.update(cx, |ws, _| ws.mock_agent = true);
         cx.executor().advance_clock(Duration::from_secs(5));
         trek.render(cx);
         assert!(trek.read(cx, |ws, _| ws.connect.is_none()));
         assert!(!trek.visible(cx, "connect-agent"));
         assert_eq!(trek.read(cx, |ws, _| ws.draft_prefs.agent.clone()), mock());
+    });
+}
+
+/// "Start free" installs OpenCode where it isn't, asks it what's free, and starts new threads on
+/// one: a model is picked for the person only when it's one Trek has checked, else they choose, and
+/// with nothing free there no paid model stands in.
+#[test]
+fn start_free_puts_new_threads_on_a_free_model_and_never_a_paid_one() {
+    use trek_agents::opencode_free::FreeModel;
+    use trek_app::setup::{Stage, free_agent};
+    run(async |cx| {
+        let trek = open(cx);
+        trek.update(cx, |ws, cx| {
+            ws.mock_agent = false;
+            ws.agents.clear();
+            ws.new_thread(cx);
+        });
+        trek.render(cx);
+        let stage = |cx: &mut TestAppContext| {
+            trek.read(cx, |ws, _| {
+                ws.connect
+                    .clone()
+                    .map(|c| (c.agent == free_agent(), c.stage))
+            })
+        };
+        let listed = |cx: &mut TestAppContext, ids: &[&str]| {
+            let free = ids.iter().map(|id| FreeModel::of(id)).collect();
+            trek.update(cx, |ws, cx| ws.free_listed(free, cx));
+            trek.render(cx);
+        };
+        trek.click(cx, "connect-free-go");
+        trek.render(cx);
+        assert_eq!(stage(cx), Some((true, Stage::Installing)));
+        assert!(trek.visible(cx, "start-step-1-busy"));
+        cx.executor().advance_clock(Duration::from_secs(2));
+        trek.render(cx);
+        assert_eq!(stage(cx), Some((true, Stage::Choosing)));
+        assert!(trek.visible(cx, "start-step-1-done") && trek.visible(cx, "start-step-2-busy"));
+        // Nothing free: said, with the ways on, and nothing set.
+        let model = trek.read(cx, |ws, _| ws.settings.general.default_model.clone());
+        listed(cx, &[]);
+        assert!(trek.visible(cx, "start-step-2-failed"));
+        assert!(trek.visible(cx, "connect-openrouter-instead"));
+        assert!(
+            !trek.visible(cx, "connect-terminal"),
+            "nothing to type there"
+        );
+        assert_eq!(
+            trek.read(cx, |ws, _| ws.settings.general.default_model.clone()),
+            model
+        );
+        // None Trek has checked and picks, only a new one of a family it picks from: theirs to
+        // choose or to start another way, nothing set, and only one that was offered.
+        trek.click(cx, "connect-retry");
+        listed(cx, &["opencode/big-pickle", "opencode/deepseek-v5-free"]);
+        assert!(trek.visible(cx, "start-step-1-done") && trek.visible(cx, "start-step-2-now"));
+        assert!(
+            trek.visible(cx, "connect-others"),
+            "the other ways to start"
+        );
+        assert_eq!(
+            trek.read(cx, |ws, _| ws.settings.general.default_model.clone()),
+            model
+        );
+        trek.update(cx, |ws, cx| ws.choose_free_model("opencode/gpt-5", cx));
+        assert!(trek.read(cx, |ws, _| ws.connect.is_some()));
+        trek.click(cx, "connect-cancel");
+        trek.render(cx);
+        // One it has checked: no question, and new threads start there.
+        trek.click(cx, "connect-free-go");
+        listed(
+            cx,
+            &["opencode/deepseek-v5-free", "opencode/hy4-flash-free"],
+        );
+        let picked = Some("opencode/hy4-flash-free".to_string());
+        trek.read(cx, |ws, _| {
+            assert!(ws.connect.is_none());
+            assert_eq!(ws.draft_prefs.agent, free_agent());
+            assert_eq!(ws.draft_prefs.model, picked);
+            assert_eq!(ws.settings.general.default_agent, free_agent().key());
+            assert_eq!(ws.settings.general.default_model, picked);
+        });
+    });
+}
+
+/// An OpenCode that "Start free" put here isn't an agent to start with until a model is picked:
+/// after Back, a Cancel or a failure the choices are still there and Send stays off. One that was
+/// off in Settings is off again.
+#[test]
+fn a_free_start_left_half_way_never_leaves_opencode_answering() {
+    use trek_agents::opencode_free::FreeModel;
+    use trek_app::setup::{Stage, free_agent, openrouter_agent};
+    use trek_app::workspace::Scope;
+    use trek_core::detect::{Availability, DetectedAgent};
+    run(async |cx| {
+        let trek = open(cx);
+        trek.update(cx, |ws, cx| {
+            ws.mock_agent = false;
+            ws.agents.clear();
+            ws.new_thread(cx);
+        });
+        trek.render(cx);
+        trek.click(cx, "connect-free-go");
+        // It installed, and answered Trek.
+        trek.update(cx, |ws, cx| {
+            ws.agents.push(DetectedAgent {
+                agent: free_agent(),
+                name: "OpenCode".into(),
+                path: Some("/nowhere/opencode".into()),
+                version: None,
+                availability: Availability::Ready,
+                models: vec![],
+                install_hint: None,
+            });
+            ws.acp_info
+                .insert(free_agent().key(), Ok(Default::default()));
+            cx.notify();
+        });
+        let waits = |cx: &mut TestAppContext, trek: &Trek| {
+            trek.render(cx);
+            assert!(trek.read(cx, |ws, _| ws.no_agent_yet(&Scope::Main)));
+            assert!(trek.visible(cx, "no-agent"));
+        };
+        waits(cx, &trek);
+        trek.update(cx, |ws, cx| ws.free_listed(vec![], cx));
+        waits(cx, &trek);
+        // The other free way, from there: its own failure stays up to be read.
+        trek.click(cx, "connect-openrouter-instead");
+        waits(cx, &trek);
+        trek.update(cx, |ws, cx| {
+            let c = ws.connect.as_mut().unwrap();
+            assert_eq!(c.agent, openrouter_agent());
+            c.stage = Stage::Failed("The sign-in page was closed.".into());
+            cx.notify();
+        });
+        waits(cx, &trek);
+        assert!(trek.visible(cx, "connect-retry"));
+        trek.click(cx, "connect-cancel");
+        waits(cx, &trek);
+        assert!(trek.visible(cx, "connect-free-go"));
+        // Off in Settings: on only while it's being set up, or once it is.
+        trek.update(cx, |ws, cx| {
+            ws.settings.disabled_agents.push(free_agent().key());
+            cx.notify();
+        });
+        let off = |cx: &mut TestAppContext| {
+            trek.read(cx, |ws, _| {
+                ws.settings.disabled_agents.contains(&free_agent().key())
+            })
+        };
+        trek.render(cx);
+        trek.click(cx, "connect-free-go");
+        trek.render(cx);
+        assert!(!off(cx));
+        trek.click(cx, "connect-cancel");
+        waits(cx, &trek);
+        assert!(off(cx));
+        trek.click(cx, "connect-free-go");
+        trek.update(cx, |ws, cx| {
+            ws.free_listed(vec![FreeModel::of("opencode/hy4-flash-free")], cx)
+        });
+        trek.render(cx);
+        assert!(!off(cx));
+        assert!(trek.read(cx, |ws, _| !ws.no_agent_yet(&Scope::Main)));
+    });
+}
+
+/// A step that failed says what happened, and offers it again or the free start instead.
+#[test]
+fn a_failed_setup_offers_it_again_or_the_free_start() {
+    use trek_app::setup::{Connect, Stage, free_agent};
+    run(async |cx| {
+        let trek = open(cx);
+        trek.update(cx, |ws, cx| {
+            ws.mock_agent = false;
+            ws.agents.clear();
+            ws.new_thread(cx);
+        });
+        let fail = |cx: &mut TestAppContext, installed| {
+            trek.update(cx, |ws, cx| {
+                ws.connect = Some(Connect {
+                    agent: AgentId::ClaudeCode,
+                    stage: Stage::Failed("It stopped.".into()),
+                    installed,
+                    line: String::new(),
+                    url: None,
+                });
+                cx.notify();
+            });
+            trek.render(cx);
+        };
+        // Which step it was: the install, or the sign-in after it.
+        fail(cx, false);
+        assert!(trek.visible(cx, "start-step-1-failed"));
+        fail(cx, true);
+        assert!(trek.visible(cx, "start-step-1-done"));
+        assert!(trek.visible(cx, "start-step-2-failed"));
+        assert!(trek.visible(cx, "connect-retry") && trek.visible(cx, "connect-terminal"));
+        trek.click(cx, "connect-free-instead");
+        trek.render(cx);
+        assert_eq!(
+            trek.read(cx, |ws, _| ws.connect.clone().map(|c| c.agent)),
+            Some(free_agent())
+        );
+        // Try again starts the same one over, and Back leaves the choices.
+        fail(cx, true);
+        trek.click(cx, "connect-retry");
+        trek.render(cx);
+        assert!(matches!(
+            trek.read(cx, |ws, _| ws.connect.clone().map(|c| (c.agent, c.stage))),
+            Some((AgentId::ClaudeCode, Stage::SigningIn | Stage::Installing))
+        ));
+        fail(cx, true);
+        trek.click(cx, "connect-cancel");
+        trek.render(cx);
+        assert!(trek.visible(cx, "connect-claude-go"));
+    });
+}
+
+/// With no agent ready the message can be written already. Nothing sends it, no agent is named,
+/// and it's still there, to send, once one is set up.
+#[test]
+fn a_message_written_before_there_is_an_agent_waits_for_one() {
+    run(async |cx| {
+        let trek = open(cx);
+        trek.update(cx, |ws, cx| {
+            ws.mock_agent = false;
+            ws.agents.clear();
+            ws.new_thread(cx);
+        });
+        trek.render(cx);
+        assert!(trek.visible(cx, "no-agent"));
+        for names_one in ["model-pill", "access-pill", "plan-pill", "agent-label"] {
+            assert!(!trek.visible(cx, names_one), "{names_one}");
+        }
+        let threads = trek.read(cx, |ws, _| ws.threads.len());
+        trek.type_text(cx, "Fix the login page");
+        trek.press(cx, "enter");
+        trek.render(cx);
+        assert_eq!(trek.composer_text(cx), "Fix the login page");
+        trek.click(cx, "send");
+        trek.render(cx);
+        assert_eq!(trek.composer_text(cx), "Fix the login page");
+        assert_eq!(trek.read(cx, |ws, _| ws.threads.len()), threads);
+        // Another screen and back, then the whole setup.
+        trek.update(cx, |ws, cx| {
+            ws.navigate(Route::Settings(SettingsPage::Models), cx)
+        });
+        trek.render(cx);
+        trek.update(cx, |ws, cx| ws.leave_settings(cx));
+        trek.render(cx);
+        trek.click(cx, "connect-claude-go");
+        cx.executor().advance_clock(Duration::from_secs(5));
+        trek.render(cx);
+        trek.click(cx, "connect-sign-in");
+        trek.update(cx, |ws, _| ws.mock_agent = true);
+        cx.executor().advance_clock(Duration::from_secs(5));
+        trek.render(cx);
+        assert!(!trek.visible(cx, "no-agent") && trek.visible(cx, "model-pill"));
+        assert_eq!(trek.composer_text(cx), "Fix the login page");
+        trek.click(cx, "send");
+        trek.render(cx);
+        assert_eq!(trek.read(cx, |ws, _| ws.threads.len()), threads + 1);
+        assert_eq!(trek.composer_text(cx), "");
+    });
+}
+
+/// "No agent yet" is said only where it's so: not on Study, which has its own words, and not while
+/// a later look for agents runs, which leaves the panel up and Send off. A setup waiting for the
+/// user goes away once an agent is ready another way, and one never set up isn't started early.
+#[test]
+fn the_setup_panel_stands_exactly_while_no_agent_is_ready() {
+    use trek_app::setup::{Connect, Stage};
+    use trek_app::workspace::Scope;
+    run(async |cx| {
+        let trek = open(cx);
+        let project = trek.project.clone();
+        trek.update(cx, |ws, cx| {
+            ws.mock_agent = false;
+            ws.agents.clear();
+            ws.navigate(
+                Route::Draft {
+                    project: Some(project),
+                },
+                cx,
+            );
+        });
+        trek.render(cx);
+        trek.type_text(cx, "Fix the login page");
+        trek.render(cx);
+        assert!(trek.read(cx, |ws, _| ws.warm.is_none()), "nothing to start");
+        // Launch's own look isn't over: nothing is known yet. A later one leaves it as it is.
+        trek.update(cx, |ws, cx| {
+            ws.detecting = true;
+            cx.notify();
+        });
+        trek.render(cx);
+        assert!(!trek.visible(cx, "connect-agent"));
+        trek.update(cx, |ws, cx| {
+            ws.looked = true;
+            cx.notify();
+        });
+        trek.render(cx);
+        assert!(trek.visible(cx, "connect-agent") && trek.visible(cx, "no-agent"));
+        trek.press(cx, "enter");
+        trek.render(cx);
+        assert_eq!(trek.composer_text(cx), "Fix the login page");
+        trek.update(cx, |ws, cx| {
+            ws.detecting = false;
+            ws.navigate(Route::Study, cx);
+        });
+        trek.render(cx);
+        assert!(!trek.read(cx, |ws, _| ws.no_agent_yet(&Scope::Main)));
+        // Installed, its sign-in not pressed; then an agent is ready some other way.
+        trek.update(cx, |ws, cx| {
+            ws.new_thread(cx);
+            ws.connect = Some(Connect {
+                agent: AgentId::ClaudeCode,
+                stage: Stage::ToSignIn,
+                installed: true,
+                line: String::new(),
+                url: None,
+            });
+            cx.notify();
+        });
+        trek.render(cx);
+        assert!(trek.visible(cx, "connect-sign-in"));
+        trek.update(cx, |ws, cx| {
+            ws.mock_agent = true;
+            cx.notify();
+        });
+        trek.render(cx);
+        assert!(trek.read(cx, |ws, _| ws.connect.is_none()));
+        assert!(!trek.visible(cx, "connect-agent") && trek.visible(cx, "model-pill"));
+    });
+}
+
+/// Both first-run screens at Trek's smallest window, and with large text: the welcome drops its
+/// picture and keeps its words and buttons, and the setup panel leaves the message box on screen.
+#[test]
+fn the_first_run_screens_fit_the_smallest_window_and_large_text() {
+    run(async |cx| {
+        let trek = open(cx);
+        let fits = |cx: &mut TestAppContext, id: &'static str, w: f32, h: f32| {
+            let b = trek
+                .bounds(cx, id)
+                .unwrap_or_else(|| panic!("{id} at {w}x{h}"));
+            assert!(
+                b.left() >= px(0.)
+                    && b.top() >= px(0.)
+                    && b.right() <= px(w)
+                    && b.bottom() <= px(h),
+                "{id} is cut off at {w}x{h}: {b:?}"
+            );
+        };
+        for (w, h, text, picture) in [
+            (1280., 820., 14., true),
+            (760., 480., 14., false),
+            (1280., 480., 14., false),
+            (1280., 820., 20., false),
+        ] {
+            cx.simulate_window_resize(trek.window, size(px(w), px(h)));
+            cx.update(|cx| trek_app::system::apply_ui_font_size(text, cx));
+            trek.update(cx, |ws, cx| {
+                ws.mock_agent = true;
+                ws.open_onboarding(None, cx);
+            });
+            trek.render(cx);
+            assert_eq!(trek.visible(cx, "ob-picture"), picture, "{w}x{h} at {text}");
+            for id in ["ob-start", "ob-setup-first"] {
+                fits(cx, id, w, h);
+            }
+            trek.update(cx, |ws, cx| {
+                ws.finish_onboarding(None, cx);
+                ws.mock_agent = false;
+                ws.agents.clear();
+                ws.new_thread(cx);
+            });
+            trek.render(cx);
+            for id in ["connect-agent", "composer-card", "send"] {
+                fits(cx, id, w, h);
+            }
+        }
     });
 }
 

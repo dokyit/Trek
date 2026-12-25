@@ -2,12 +2,14 @@
 
 <img src="docs/assets/trek-icon.png" width="112" height="112" alt="Trek app icon">
 
-<h1>Trek</h1>
+<h1>Trek ADE</h1>
 
 <p><b>Every agent. One trail.</b></p>
 
-<p>Trek ADE is a free, open-source native desktop app that runs your coding agents from one inbox.<br>
-Claude Code, Codex, OpenCode, Cursor, Copilot, API and local models. On macOS, Windows and Linux (a preview), with an iPhone companion and a remote for an Android phone’s browser.</p>
+<p>Run Claude Code and Codex in parallel, each in its own git worktree if you choose.<br>
+An open-source alternative to Conductor that also runs on Windows, and on Linux as a preview.</p>
+
+<p>Trek ADE is a free native desktop app that runs your coding agents from one inbox: Claude Code, Codex, OpenCode, Cursor, Copilot, API and local models. It runs on macOS, Windows and Linux (a preview), with an iPhone companion and a remote for an Android phone’s browser.</p>
 
 <p>
   <a href="https://github.com/dokyit/Trek/releases/latest"><img src="https://img.shields.io/github/v/release/dokyit/Trek?label=release&color=EE5A24" alt="Latest release"></a>
@@ -250,6 +252,20 @@ Trek drives each vendor's own CLI, so your subscriptions work as they do in the 
 
 <sub>API and local models get Trek's own tools (read, edit, write, run) behind the same approval gates. A gateway, LiteLLM, vLLM or a model server on another computer is one more provider: add its address in Settings › Models ([docs/CUSTOM_ENDPOINTS.md](docs/CUSTOM_ENDPOINTS.md)).</sub>
 
+## How it compares
+
+Trek is one of several apps that run coding agents in parallel. The pages linked below take their facts from each maker's own pages, and each comparison says what the other app does better.
+
+| | Runs on | Licence | A git worktree per task |
+| --- | --- | --- | --- |
+| **Trek** | macOS, Windows 11, Linux (preview) | Apache-2.0 | When you choose |
+| [Conductor](https://trekdesktop.com/compare/conductor/) | macOS | Proprietary | Yes |
+| [Orca](https://trekdesktop.com/compare/orca/) | macOS, Windows, Linux | MIT | Yes |
+| [T3 Code](https://trekdesktop.com/compare/t3-code/) | macOS, Windows, Linux | MIT | When you choose |
+| [Paradev](https://trekdesktop.com/compare/superset/) (formerly Superset) | macOS, Linux (experimental) | MIT | Yes |
+
+More: [open-source Conductor alternatives](https://trekdesktop.com/guides/conductor-alternatives/), [Claude Code and Codex on Windows and Linux](https://trekdesktop.com/guides/run-claude-code-and-codex-on-windows-and-linux/), and [every comparison](https://trekdesktop.com/compare/).
+
 ## Built with
 
 <table>
@@ -294,7 +310,7 @@ Or download it yourself:
 
 - A tray icon and taskbar badge instead of the menu bar icon and Dock badge.
 - No menu bar: every command is in the palette (Ctrl+K), Settings or a context menu. Shortcuts use Ctrl where the Mac uses ⌘.
-- Dictation runs on the PC with an on-device speech model (141 MB, downloaded the first time you click the mic); what you say never leaves the PC. Where it can't run, the mic points to Win+H. Snapshots go through Snipping Tool.
+- Dictation runs on the PC with an on-device speech model (141 MB): the first click of the mic asks before downloading it, and what you say never leaves the PC. Where it can't run, the mic points to Win+H. Snapshots go through Snipping Tool.
 - Closing the window keeps Trek in the tray, agents still working: its tray icon (behind the ^ arrow if Windows tucked it away) brings the window back, and its menu quits. Settings › General turns that off; then closing quits, asking first while agents are working.
 - The iPhone tool works through Apple Devices (from the Microsoft Store): the phone's apps, files and AssistiveTouch, for you and agents. On a PC, taps and screen stills come through CoreDevice once the phone's developer disk image, copied from a Mac's Xcode, is mounted. The live screen stream needs Trek on a Mac.
 - No iOS Simulator tool.
@@ -319,8 +335,8 @@ Or download it yourself:
 - Trek runs as an X11 window, in a Wayland session through Xwayland, so the desktop frames it and the Browser can work; `TREK_WAYLAND=1` opts into native Wayland, without them.
 - A tray icon where the desktop shows them (Ubuntu does; GNOME elsewhere needs the AppIndicator extension). No menu bar: the palette (Ctrl+K), Settings and context menus have every command.
 - Keys are kept in your desktop's keyring (GNOME Keyring or KWallet).
-- Not on Linux: dictation, the iOS Simulator and iPhone tools, and the Browser's ad blocker and extensions. Computer use works in X11 sessions, in front. Snapshots use the desktop's screenshot portal or X11.
-- Agents can watch videos on Linux as elsewhere; a transcript of the audio needs `whisper` installed (`pipx install openai-whisper`).
+- Dictation runs on the computer with an on-device speech model (141 MB): the first click of the mic asks before downloading it, and what you say never leaves the computer. It records through PipeWire or PulseAudio.
+- Not on Linux: the iOS Simulator and iPhone tools, and extensions and passkeys in the Browser, which its web engine (WebKitGTK) can't do. The Browser's ad blocker is off until you turn it on in its ⋯ menu (it downloads about 46 MB of lists). Computer use works in X11 sessions, in front. Snapshots use the desktop's screenshot portal or X11.
 - Every feature, platform by platform: [docs/PARITY.md](docs/PARITY.md).
 
 </details>

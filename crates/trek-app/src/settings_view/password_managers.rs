@@ -14,9 +14,10 @@
 //! memory until it quits. Apple's Passwords app has no way in for other apps, so it has no row.
 
 use super::connections::Tone;
-use super::{Probe, SettingsView, relative_ago};
+use super::{Probe, SettingsView};
 use crate::icons::Mark;
 use crate::scale::text;
+use crate::time::in_a_sentence;
 use crate::workspace::{SettingsSection, Workspace, WorkspaceEvent};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -34,6 +35,7 @@ use trek_core::secrets::grants::Grant;
 use trek_core::secrets::infisical::{self, Infisical};
 use trek_core::secrets::providers::{self, Bitwarden, BitwardenSecrets, OnePassword};
 use trek_core::secrets::{Provider, audit, bws};
+use trek_i18n::t;
 use zeroize::Zeroizing;
 
 /// Where each provider's CLI is explained and downloaded (its own docs).
@@ -476,8 +478,12 @@ fn about_key(name: &str, grants: &[Grant], events: Option<&[audit::Event]>) -> S
         .map(|e| e.at)
         .max();
     match used {
-        Some(at) => format!("{allowed} · used {}", relative_ago(at)),
-        None => format!("{allowed} · not used yet"),
+        Some(at) => t!(
+            "managers-key-used",
+            allowed = allowed,
+            when = in_a_sentence(at)
+        ),
+        None => t!("managers-key-unused", allowed = allowed),
     }
 }
 

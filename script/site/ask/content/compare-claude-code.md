@@ -8,7 +8,6 @@ about: "Claude Code = https://code.claude.com/docs/en/overview"
 agents: "Claude Code only"
 platforms: "macOS, Windows, Linux (beta). Agent view in a terminal"
 licence: "Claude Code all rights reserved. App licence not stated"
-price: "A paid Claude plan. Pro is $20 a month"
 date: "2026-12-04"
 checked: "2026-12-16"
 checked_version: "0.4.81"
@@ -19,17 +18,14 @@ slug: /compare/claude-code/
 
 # Trek vs the Claude desktop app and agent view
 
-The Claude desktop app has a Code tab that lists Claude Code sessions in a sidebar and runs several at once. Agent view, opened with `claude agents`, is a terminal screen in research preview that shows every background session and which ones need you.
-
-Anthropic’s apps run only Claude, and the desktop app can also run it in Anthropic’s cloud. Trek, a free and open-source app, runs Claude Code on your computer, beside your other agents. If you run Claude Code in a terminal today, see [Trek vs cmux and tmux](/compare/cmux-tmux/).
+The Claude desktop app and `claude agents` both let you follow several Claude Code sessions. Trek runs Claude Code alongside other agents on your computer. The desktop app can also run Claude Code in Anthropic’s cloud.
 
 ## At a glance
 
 | | Trek | The Claude desktop app and agent view |
 | --- | --- | --- |
-| Agents it runs | Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and other ACP agents such as Gemini CLI. Also models on an API key, and local models | [Claude sessions only. Other tools join as MCP servers](https://code.claude.com/docs/en/agents). [A model picker in each session](https://code.claude.com/docs/en/desktop#start-a-session) |
+| Agents it runs | Claude Code, Codex, OpenCode, Droid, Grok Build, GitHub Copilot and other ACP agents such as Gemini CLI. Also models on an API key, and local models | [Claude sessions only. Other tools join as MCP servers](https://code.claude.com/docs/en/agents). [A model picker in each session](https://code.claude.com/docs/en/desktop#start-a-session) |
 | Made by | Toby Dokyi, one developer | [Anthropic](https://github.com/anthropics/claude-code/blob/main/LICENSE.md) |
-| Price | The desktop app is free, with no paid plan. The iPhone and iPad app is free too, with [optional Trek Plus](/support/#trek-plus) at $4.99 a month or $29.99 a year, each with a 1-week free trial, or $79.99 once (US prices). Your agents’ own plans still apply | [A Pro, Max, Ultra, Team or Enterprise plan](https://code.claude.com/docs/en/desktop-quickstart). [Pro is $20 a month, or $17 a month billed yearly. The Free plan has no Claude Code](https://claude.com/pricing) |
 | Licence | Open source, Apache-2.0 | [Claude Code is all rights reserved, under Anthropic’s terms](https://github.com/anthropics/claude-code/blob/main/LICENSE.md). The desktop app’s licence is not stated |
 | Platforms | macOS 13 or later, Windows 11 x64, Linux (preview). An iPhone and iPad app | The desktop app on [macOS 13 or later, Windows 10 or later, and Linux in beta on Ubuntu 22.04+ or Debian 12+](https://support.claude.com/en/articles/10065433-install-claude-desktop), with [x64 and ARM64 installers for Windows](https://code.claude.com/docs/en/desktop). [Agent view runs in a terminal](https://code.claude.com/docs/en/agent-view). [The Claude app for iOS and Android reaches cloud sessions, and sessions on your computer through Remote Control](https://code.claude.com/docs/en/mobile) |
 | Account needed | No Trek account. Each agent uses its own login | [An Anthropic account on a paid plan](https://code.claude.com/docs/en/desktop-quickstart), or [Amazon Bedrock, Google Cloud’s Agent Platform, Microsoft Foundry or an LLM gateway](https://code.claude.com/docs/en/desktop#feature-comparison). [Cloud sessions need a claude.ai account](https://code.claude.com/docs/en/mobile) |
@@ -48,7 +44,7 @@ Each runs several Claude Code sessions at once and shows which ones wait on you.
 
 [Agent view is a terminal screen in the Claude Code CLI, in research preview](https://code.claude.com/docs/en/agent-view). It groups background sessions by state, puts the ones that need you at the top, and moves each session into its own worktree before it edits. Its sessions run on your machine and stop if it shuts down. The desktop app has its own sidebar of sessions, and [can show two in a split view](https://code.claude.com/docs/en/desktop#work-in-parallel-with-sessions).
 
-Other tools reach a Claude Code session only as MCP servers. In Trek, Claude Code is one of the agent CLIs it drives, beside Codex, OpenCode, Droid and Cursor, with Gemini CLI and others from the ACP Registry. Each thread picks its own agent and model.
+Other tools reach a Claude Code session only as MCP servers. In Trek, Claude Code is one of the agent CLIs it drives, beside Codex, OpenCode, Droid and Grok Build, with Gemini CLI and others from the ACP Registry. Each thread picks its own agent and model.
 
 The desktop app can run a session in Anthropic’s cloud, where it keeps going with your computer off. It can also run one over SSH on a remote machine, or in WSL 2 on Windows. Trek has no cloud. Its agents run on machines you own, and one Trek can drive another.
 
@@ -67,7 +63,7 @@ The desktop app can run a session in Anthropic’s cloud, where it keeps going w
 
 ## What Trek does better
 
-- Claude Code runs beside Codex, OpenCode, Droid, Cursor, GitHub Copilot and ACP agents such as Gemini CLI, and beside API keys and local models from Ollama or LM Studio. The desktop app and agent view run Claude sessions only.
+- Claude Code runs beside Codex, OpenCode, Droid, Grok Build, GitHub Copilot and ACP agents such as Gemini CLI, and beside API keys and local models from Ollama or LM Studio. The desktop app and agent view run Claude sessions only.
 - Two threads from different agents sit side by side, each with its own agent and model. [The desktop app’s split view pairs two Claude sessions](https://code.claude.com/docs/en/desktop#work-in-parallel-with-sessions).
 - Claude Code can ask Codex to check its plan, or hand Codex a task, and the answer comes back to the thread ([delegation](/features/delegation/)). [In Claude Code, other tools join a session only as MCP servers](https://code.claude.com/docs/en/agents).
 - Undo reaches any turn of any agent, and puts that turn’s files back in a git repository. [Claude Code’s CLI has `/rewind`](https://code.claude.com/docs/en/checkpointing), and its desktop pages don’t mention undo of a turn.

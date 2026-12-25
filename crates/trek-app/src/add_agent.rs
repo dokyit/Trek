@@ -5,6 +5,7 @@
 use crate::fluent;
 use crate::palette;
 use crate::scale::{radius, text};
+use crate::time::Since;
 use crate::ui;
 use crate::ui::Tip as _;
 use crate::workspace::{
@@ -21,6 +22,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use trek_core::AgentId;
 use trek_core::registry::{self, AgentSource, EnvVar, RegistryAgent};
+use trek_i18n::t;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
@@ -232,14 +234,10 @@ impl AddAgentSheet {
                 .child("Offline")
                 .into_any_element(),
             (Some(r), false, None) if r.fetched_at > 0 => div()
-                .child(match crate::time::relative(r.fetched_at) {
-                    when if when == "now" => "Updated just now".to_string(),
-                    when if when.starts_with(|c: char| c.is_ascii_digit())
-                        && when.ends_with(|c: char| c.is_ascii_alphabetic()) =>
-                    {
-                        format!("Updated {when} ago")
-                    }
-                    when => format!("Updated {when}"),
+                .child(match crate::time::since(r.fetched_at) {
+                    Since::Now => t!("add-agent-registry-updated-now"),
+                    Since::Ago(time) => t!("add-agent-registry-updated-ago", time = time.shown()),
+                    Since::On(date) => t!("add-agent-registry-updated-on", date = date.shown()),
                 })
                 .into_any_element(),
             _ => div().into_any_element(),

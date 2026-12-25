@@ -730,6 +730,8 @@ fn a_study_partner_tutors_from_the_phone_in_the_study_folder() {
         trek.render(cx);
         trek.click(cx, "bots-empty-add");
         trek.click(cx, "hire-role-study");
+        trek.render(cx);
+        trek.click(cx, "hire-make");
         // Longer than the window, the form still has Make on screen.
         assert!(trek.visible(cx, "hire-go"));
         // All of the form, however tall this system's text makes it.

@@ -452,6 +452,150 @@ fn latest_pr(live: &crate::workspace::LiveThread) -> Option<(usize, String, Card
     cards(live).rfind(|(_, _, c)| c.kind == Kind::Pr)
 }
 
+/// The pull request cards GitHub may still have news for, latest first: (row id, card).
+pub fn open_prs(live: &crate::workspace::LiveThread) -> impl Iterator<Item = (String, Card)> + '_ {
+    cards(live)
+        .rev()
+        .filter(|(_, _, c)| can_have_news(c))
+        .map(|(_, row, c)| (row, c))
+}
+
+/// A pull request that's there and not over: another look at GitHub can find it changed.
+pub fn can_have_news(card: &Card) -> bool {
+    card.kind == Kind::Pr && !card.phase.terminal() && followable(card)
+}
+
+/// The rows of the cards a call that just ended may have merged, or otherwise moved: whatever ran
+/// it, `gh`, a script of the project's or an MCP server's tool, and whether or not it says it
+/// worked. That's the pull request it names; the latest one still open when all it says is that it
+/// merges something; and one its output calls merged.
+pub fn may_have_moved(
+    live: &crate::workspace::LiveThread,
+    title: &str,
+    detail: &str,
+    output: &str,
+) -> Vec<String> {
+    let command = crate::activity::tool_kind(title) == crate::activity::ToolKind::Command;
+    let runs: Vec<Vec<String>> = if command {
+        segments(detail).iter().map(|s| shell_words(s)).collect()
+    } else {
+        vec![]
+    };
+    let merges = if command {
+        runs.iter().flatten().any(|w| says_merge(w))
+    } else {
+        title.to_lowercase().contains("merge")
+    };
+    if !command && !merges {
+        return vec![];
+    }
+    let merged = output.contains("erged");
+    let mut latest = true;
+    open_prs(live)
+        .filter(|(_, card)| {
+            let latest = std::mem::take(&mut latest);
+            merges && latest
+                || runs.iter().any(|run| names_pr(run, card))
+                || !command && mentions(detail, card)
+                || merged && mentions(output, card)
+        })
+        .map(|(row, _)| row)
+        .collect()
+}
+
+/// A word of a command line that merges: `merge`, `merge-pr`, `script/merge.sh`, `--auto-merge`.
+/// Not one that only asks about merges (`git merge-base`, `--json mergeable`, `--merged`), nor a
+/// message that speaks of one.
+fn says_merge(word: &str) -> bool {
+    let w = word.to_lowercase();
+    w.contains("merge")
+        && !w.contains(char::is_whitespace)
+        && ![
+            "merge-base",
+            "merge-tree",
+            "mergeable",
+            "merged",
+            "merges",
+            "mergestate",
+        ]
+        .iter()
+        .any(|asks| w.contains(asks))
+}
+
+/// `run`, one program with what it's given, names `card`'s pull request: its address, `#12`, or
+/// `12` on its own (`land 12`, `--pr 12`, `--pr=12`), but not a short option's number (`head -n 12`).
+fn names_pr(run: &[String], card: &Card) -> bool {
+    let number = card.number.map(|n| n.to_string());
+    run.iter().enumerate().any(|(ix, word)| {
+        if card.url.as_deref().is_some_and(|url| names_url(word, url)) {
+            return true;
+        }
+        let Some(number) = number.as_deref() else {
+            return false;
+        };
+        let value = word
+            .strip_prefix("--")
+            .and_then(|w| w.split_once('='))
+            .map_or(word.as_str(), |(_, v)| v);
+        let option = ix.checked_sub(1).and_then(|i| run.get(i));
+        let counted = option.is_some_and(|o| o.starts_with('-') && !o.starts_with("--"));
+        ix > 0 && (value.strip_prefix('#') == Some(number) || value == number && !counted)
+    })
+}
+
+/// `text` holds `url`, and not that of another pull request that starts the same (`…/pull/12` in
+/// `…/pull/128`).
+fn names_url(text: &str, url: &str) -> bool {
+    !url.is_empty()
+        && text
+            .match_indices(url)
+            .any(|(at, _)| !text[at + url.len()..].starts_with(|c: char| c.is_ascii_digit()))
+}
+
+/// `text`, an output or an MCP call's JSON, speaks of `card`'s pull request.
+fn mentions(text: &str, card: &Card) -> bool {
+    if card.url.as_deref().is_some_and(|url| names_url(text, url)) {
+        return true;
+    }
+    card.number
+        .is_some_and(|n| names_url(text, &format!("#{n}")))
+}
+
+/// What a look before a merge says: whether it can go on. Checks still running, or red, or a
+/// conflict, are news since the button was drawn; GitHub not having worked out yet whether it
+/// merges cleanly (it does that again whenever the base moves) isn't, and `gh` will say.
+pub fn may_merge(now: &Card) -> bool {
+    match now.phase {
+        Phase::Ready => true,
+        Phase::Checking => now
+            .checks
+            .iter()
+            .all(|c| !c.state.pending() && c.state != CheckState::Fail && !c.cancelled),
+        _ => false,
+    }
+}
+
+/// The step of a card whose merge didn't go through.
+const MERGE_FAILED: &str = "Merge failed";
+
+/// The card says why its merge failed: a look that finds it still open leaves that to be read.
+pub fn says_merge_failed(card: &Card) -> bool {
+    card.phase == Phase::Open && card.step.starts_with(MERGE_FAILED)
+}
+
+/// Why `card`'s merge failed was said just now, and `next`, what GitHub says since, is only that it's
+/// as ready as before: the reason stays long enough to be read.
+pub fn failure_stays(card: &Card, next: &Card, now_ms: i64) -> bool {
+    says_merge_failed(card) && next.phase == Phase::Ready && now_ms - card.phase_at_ms < 60_000
+}
+
+/// The merge of `card` failed, for `why`.
+pub fn merge_failed(card: &mut Card, why: &str) {
+    card.merging = false;
+    enter_phase(card, Phase::Open);
+    card.step = format!("{MERGE_FAILED}: {why}");
+}
+
 /// The thread's latest pull request card (not a release's or a run's): the title bar's hub
 /// names it under Git.
 pub fn latest_pull_request(live: &crate::workspace::LiveThread) -> Option<Card> {
@@ -2144,7 +2288,7 @@ pub fn tool_finished(
             }
         }
         Kind::Pr => {
-            card.merging = !ok;
+            card.merging = false;
             if ok {
                 enter_phase(&mut card, Phase::Merging);
                 fx.watch.push(row);
@@ -6084,6 +6228,50 @@ mod tests {
     /// A watch the command line runs after `cd`-ing elsewhere asks `gh` there, not in the
     /// thread's folder (a chat outside any project: a repository with no remote, where `gh`
     /// finds no run and the card never left "Starting").
+    #[test]
+    fn a_command_names_a_pull_request_or_says_it_merges() {
+        use super::{names_pr, says_merge, segments, shell_words};
+        let card = Card {
+            number: Some(12),
+            url: Some("https://github.com/acme/web/pull/12".into()),
+            ..Default::default()
+        };
+        let names = |line: &str| {
+            segments(line)
+                .iter()
+                .any(|s| names_pr(&shell_words(s), &card))
+        };
+        for line in [
+            "./land.sh 12",
+            "cd web && ship --pr 12",
+            "ship --pr=12",
+            "ship '#12' --now",
+            "ship https://github.com/acme/web/pull/12",
+        ] {
+            assert!(names(line), "{line}");
+        }
+        for line in [
+            "head -n 12 log",
+            "sed -n 12p log",
+            "ship 128",
+            "ship https://github.com/acme/web/pull/128",
+            "12",
+        ] {
+            assert!(!names(line), "{line}");
+        }
+        for word in ["merge", "script/merge-pr", "--auto-merge", "MergeIt"] {
+            assert!(says_merge(word), "{word}");
+        }
+        for word in [
+            "merge-base",
+            "number,mergeable",
+            "--merged",
+            "fix the merge button",
+        ] {
+            assert!(!says_merge(word), "{word}");
+        }
+    }
+
     #[test]
     fn a_watch_after_a_cd_asks_gh_where_the_cd_went() {
         use super::command_dir;

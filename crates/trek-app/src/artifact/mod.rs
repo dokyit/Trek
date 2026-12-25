@@ -2266,8 +2266,9 @@ impl ArtifactState {
                 Phase::Asking | Phase::Preparing => core::dictation_event("asking", "", None),
                 Phase::Listening => core::dictation_event("listening", &self.voice.interim, None),
                 Phase::Finishing => core::dictation_event("finishing", &self.voice.interim, None),
-                // A page has no message to send.
-                Phase::Idle | Phase::Sending => String::new(),
+                // A page has no message to send, and never asks about a download: its ask fails
+                // with where to do that (`dictate::offer`).
+                Phase::Idle | Phase::Offering | Phase::Sending => String::new(),
             }
         };
         if !script.is_empty() {
@@ -3485,6 +3486,12 @@ pub fn page_says(window: &Window, cx: &App) -> anyhow::Result<(bool, &'static st
     let state = first_live(window, cx)?;
     let s = state.read(cx);
     Ok((s.loaded, s.health.line().unwrap_or_default()))
+}
+
+/// What's behind "Details" under the first live card's page: the page's own words on what failed.
+#[cfg(feature = "shots")]
+pub fn page_details(window: &Window, cx: &App) -> anyhow::Result<Vec<String>> {
+    Ok(first_live(window, cx)?.read(cx).health.details())
 }
 
 /// The capture build: the links that would have opened in the user's browser (it opens none),

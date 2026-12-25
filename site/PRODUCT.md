@@ -16,7 +16,7 @@ Cloudflare Pages at trekdesktop.com.
 
 ## Users
 
-Developers who already use coding agents (Claude Code, Codex, OpenCode, Cursor, Copilot, API and
+Developers who already use coding agents (Claude Code, Codex, OpenCode, Grok Build, Copilot, API and
 local models) and have more than one piece of work going at a time. They arrive from GitHub, a post
 or a search, at a desk, on a Mac or a Windows PC, and decide within a minute whether to download.
 (inferred)
@@ -68,7 +68,7 @@ the iPhone app.
   headline is the answer, and the download card is the one Inbox item waiting on the visitor. The
   sidebar lists the questions the page answers, each answered with a real capture. Ember marks only
   that waiting card and its button. The mark (the shipping one, in the sidebar and footer only) is
-  never scenery, and nothing outdoors appears on the page. The lowercase "trek" wordmark in Bricolage Grotesque; headlines in Spectral, the app's own reading serif, and text in the system's face (December 2026, the owner's call to confirm).
+  never scenery, and nothing outdoors appears on the page. The lowercase "trek" wordmark, the headlines and the text are all in the system's own face (December 2026, the owner's call).
 - Desktop leads. The iPhone app is a companion to it, so the phone is not the pitch.
 - The owner's standing requirements for the site: it should look official and professional; clean,
   modern and a little minimal; nothing that reads as AI-made (default typefaces, italic or bold

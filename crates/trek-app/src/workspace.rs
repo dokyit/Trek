@@ -90,6 +90,8 @@ pub use mcp_accounts::AccountAsk;
 pub use media_setup::MediaSetup;
 pub use node_setup::NodeSetup;
 pub use orchestrate::{TaskState, waiting_label};
+pub use setup::FreeList;
+pub(crate) use setup::on_free_model;
 pub use sign_in::{SignedIn, offers_sign_in, signed_out, without_hint};
 pub use turn_changes::{TurnRange, TurnSpans};
 pub use verification::ago;
@@ -365,6 +367,36 @@ pub struct Prefs {
     pub worktree: bool,
     /// The account it runs on (`Thread::account`). `None`: the user's normal login.
     pub account: Option<String>,
+}
+
+/// What the user picked in the composer of a new thread that hasn't been sent, over its project's
+/// defaults (`Workspace::apply_project_defaults`): kept with it, as its text is, while they're
+/// somewhere else.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct DraftPicks {
+    /// With its model, which is one of its own.
+    agent: Option<(AgentId, Option<String>)>,
+    effort: Option<Effort>,
+    hand_holding: Option<HandHolding>,
+    worktree: Option<bool>,
+}
+
+impl DraftPicks {
+    /// The composer's choices went from `before` to `now` by the user's hand.
+    fn note(&mut self, before: &Prefs, now: &Prefs) {
+        if (&before.agent, &before.model) != (&now.agent, &now.model) {
+            self.agent = Some((now.agent.clone(), now.model.clone()));
+        }
+        if before.effort != now.effort {
+            self.effort = Some(now.effort);
+        }
+        if before.hand_holding != now.hand_holding {
+            self.hand_holding = Some(now.hand_holding);
+        }
+        if before.worktree != now.worktree {
+            self.worktree = Some(now.worktree);
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -987,6 +1019,25 @@ impl Background {
             .map(str::trim)
             .find(|l| !l.is_empty())
     }
+}
+
+/// How long a build, a test run or a CI watch left running keeps the computer awake by itself: long
+/// enough for a slow suite or a queue, and an end for one that hangs.
+pub const AWAKE_FOR_A_JOB: Duration = Duration::from_secs(4 * 3600);
+/// As [`AWAKE_FOR_A_JOB`], for a command whose words don't say whether it ever ends.
+pub const AWAKE_FOR_A_GUESS: Duration = Duration::from_secs(3600);
+
+/// The title and the detail of call `id`, among `items`.
+fn call_of<'a>(mut items: impl Iterator<Item = &'a Item>, id: &str) -> Option<(&'a str, &'a str)> {
+    items.find_map(|i| match i {
+        Item::Tool {
+            id: call,
+            title,
+            detail,
+            ..
+        } if call == id => Some((title.as_str(), detail.as_str())),
+        _ => None,
+    })
 }
 
 /// Calls a sub-agent made that its row keeps, newest last (`SubTask::steps`).
@@ -2488,6 +2539,8 @@ pub struct Workspace {
     #[cfg(feature = "shots")]
     demo_google_at: Option<String>,
     pub detecting: bool,
+    /// A look for agents has ended since launch: what's in `agents` is what was found.
+    pub looked: bool,
     /// The cloud providers the user has a key for, as last read (each is a Keychain read, and
     /// `ready_agents` runs while drawing). Kept up as keys are saved and removed, and read again
     /// when the agents are looked for.
@@ -2503,6 +2556,8 @@ pub struct Workspace {
     /// Onboarding is to start over at this step (`open_onboarding`); the onboarding view takes it.
     pub onboarding_restart: Option<crate::onboarding::Step>,
     pub draft_prefs: Prefs,
+    /// What was picked for each project's unsent new thread, by the draft's folder.
+    pub(crate) draft_picks: HashMap<PathBuf, DraftPicks>,
     /// What the Study screen's composer starts (`study::StudyDraft`).
     pub study: study::StudyDraft,
     /// Bots from other platforms and Trek's own (`bots`).
@@ -2638,6 +2693,15 @@ pub struct Workspace {
     /// The new-thread screen's "Other ways" to start are shown (an API key, a model on this
     /// computer, another agent).
     pub connect_others: bool,
+    /// What OpenCode last said it offers for nothing (Start free, and after a turn on one failed).
+    pub free_models: FreeList,
+    /// "Start free" was begun and no way to start is done yet: OpenCode isn't one of the agents
+    /// that are ready till then, as nobody has picked its model.
+    free_unfinished: bool,
+    /// "Start free" turned OpenCode on, which was off in Settings.
+    free_was_off: bool,
+    /// How far the panel that sets an agent up is scrolled, in a window too short for it.
+    pub connect_scroll: gpui_kit::ScrollHandle,
     connect_task: Option<Task<()>>,
     /// Where a setup step opened from Settings › Get Set Up goes back to when it's done.
     pub onboarding_return: Option<Route>,
@@ -3175,6 +3239,7 @@ impl Workspace {
             #[cfg(feature = "shots")]
             demo_google_at: None,
             detecting: false,
+            looked: false,
             keyed_providers: vec![],
             importing: false,
             import_summary: None,
@@ -3190,6 +3255,7 @@ impl Workspace {
             hub_room: std::cell::Cell::new(true),
             ide_chats_saved: None,
             draft_prefs,
+            draft_picks: HashMap::new(),
             study: Default::default(),
             bots: Default::default(),
             seal,
@@ -3261,6 +3327,10 @@ impl Workspace {
             permission_poll: None,
             connect: None,
             connect_others: false,
+            free_models: FreeList::default(),
+            free_unfinished: false,
+            free_was_off: false,
+            connect_scroll: Default::default(),
             connect_task: None,
             onboarding_return: None,
             settings_section: None,
@@ -3376,6 +3446,7 @@ impl Workspace {
         this.restore_review_notes();
         this.start_ipc(cx);
         this.forget_logins_that_worked(cx);
+        this.forget_setup_not_needed(cx);
         // Sub-agents' reports that hadn't reached their parents: they're delivered now. Not while
         // another Trek has the data folder: they may well be on their way there.
         if alone {
@@ -4165,7 +4236,8 @@ impl Workspace {
     /// An agent is at work in this process: a live turn, or sub-agents of an agent's own working
     /// in the background (Trek's run turns of their own). Threads left marked Working by an
     /// earlier run that quit mid-turn don't count, nor do shells and monitors left running: a dev
-    /// server can run all day, and whatever it reports wakes its agent into a turn.
+    /// server can run all day, and whatever it reports wakes its agent into a turn. (Those that
+    /// keep the computer awake: [`Self::awake_for_commands`].)
     pub fn any_turn_running(&self) -> bool {
         self.threads.iter().any(|t| {
             t.run_state == RunState::Working
@@ -4177,6 +4249,41 @@ impl Workspace {
             .live
             .values()
             .any(|l| l.commands.is_some() && l.background_agents().next().is_some())
+    }
+
+    /// Until when commands that agents left running here keep the computer awake: `None` with none
+    /// that does. One that ends by itself does (a build, a test run), for [`AWAKE_FOR_A_JOB`] at
+    /// most; one that runs for good never does (a dev server, a file watcher); one that can't be
+    /// told does for [`AWAKE_FOR_A_GUESS`], as a computer that never sleeps again is worse than a
+    /// paused build. Another machine's are that machine's to stay awake for.
+    pub fn awake_for_commands(&self) -> Option<Instant> {
+        use crate::sidebar::workers_card::{Lasts, lasts};
+        let now = Instant::now();
+        self.live
+            .iter()
+            .filter(|(id, l)| l.commands.is_some() && !crate::machines::is_remote(id))
+            .flat_map(|(_, l)| l.background_work().map(move |b| (l, b)))
+            .filter(|(_, b)| !b.stopping)
+            .filter_map(|(l, b)| {
+                // Long past any limit: no need to know what it is.
+                if now.duration_since(b.started) >= AWAKE_FOR_A_JOB {
+                    return None;
+                }
+                let command = b.task.call.as_ref().and_then(|call| {
+                    l.items.iter().rev().find_map(|i| match i {
+                        Item::Tool { id, detail, .. } if id == call => Some(detail.as_str()),
+                        _ => None,
+                    })
+                });
+                let command = command.filter(|c| !c.trim().is_empty());
+                let most = match lasts(&b.task.title, command, b.task.kind, b.output.as_deref()) {
+                    Lasts::UntilDone => AWAKE_FOR_A_JOB,
+                    Lasts::Unknown => AWAKE_FOR_A_GUESS,
+                    Lasts::ForGood => return None,
+                };
+                Some(b.started + most).filter(|until| *until > now)
+            })
+            .max()
     }
 
     /// Ask `thread`'s agent for the end of background task `task`'s output (it arrives as a
@@ -4461,6 +4568,8 @@ impl Workspace {
         if let Route::Draft { project: Some(p) } = &route {
             if self.route != route {
                 self.apply_project_defaults(&p.clone());
+                // Back to one that wasn't sent: as it was left.
+                self.apply_draft_picks(&p.clone());
                 // Its first session is told about the project's verification skill as it is now.
                 self.refresh_verification(&p.clone(), cx);
             }
@@ -4744,6 +4853,42 @@ impl Workspace {
         self.save_settings(cx);
     }
 
+    /// The user picks `prefs` for the new thread on screen.
+    fn pick_for_draft(&mut self, prefs: Prefs) {
+        if let Route::Draft { project: Some(p) } = &self.route {
+            let picks = self.draft_picks.entry(p.clone()).or_default();
+            picks.note(&self.draft_prefs, &prefs);
+        }
+        self.draft_prefs = prefs;
+    }
+
+    /// What was picked for the unsent thread in `project`, back over the defaults, as far as it can
+    /// still be had (an agent signed out since, Full access locked again).
+    fn apply_draft_picks(&mut self, project: &Path) {
+        let Some(picks) = self.draft_picks.get(project).cloned() else {
+            return;
+        };
+        let agent_there = |a: &AgentId| self.ready_agents().contains(a);
+        let agent = picks.agent.filter(|(a, _)| agent_there(a));
+        let unlocked = self.settings.permissions.full_access_unlocked;
+        let p = &mut self.draft_prefs;
+        if let Some((agent, model)) = agent {
+            p.agent = agent;
+            p.model = model;
+        }
+        if let Some(effort) = picks.effort {
+            p.effort = effort;
+        }
+        if let Some(level) = picks.hand_holding
+            && (level != HandHolding::FullAccess || unlocked)
+        {
+            p.hand_holding = level;
+        }
+        if let Some(worktree) = picks.worktree {
+            p.worktree = worktree && project.join(".git").exists();
+        }
+    }
+
     /// A new thread in `project` starts from Trek's defaults, overridden by the project's own.
     fn apply_project_defaults(&mut self, project: &std::path::Path) {
         let g = &self.settings.general;
@@ -4988,6 +5133,8 @@ impl Workspace {
         if crate::machines::is_remote(id) {
             return self.follow_machine_thread(id, cx);
         }
+        // Its cards may have moved on GitHub while it was out of sight.
+        self.pr_came_back(id, cx);
         if self.live.get(id).is_some_and(|l| l.loaded || l.loading) || self.thread(id).is_none() {
             return self.ensure_loaded(id, cx);
         }
@@ -5455,7 +5602,7 @@ impl Workspace {
             }
             None if *scope == Scope::Ide => self.ide_chat.draft_prefs = prefs,
             None if *scope == Scope::Side => self.side_chat.draft_prefs = prefs,
-            None => self.draft_prefs = prefs,
+            None => self.pick_for_draft(prefs),
         }
         if on_grok {
             self.refresh_grok_usage(cx);
@@ -5523,7 +5670,7 @@ impl Workspace {
             .flatten()
             .and_then(|m| models.iter().position(|x| x.id == m));
         let free = || {
-            (provider == crate::setup::FREE_PROVIDER)
+            (provider == crate::setup::OPENROUTER)
                 .then(|| {
                     models.iter().position(|m| {
                         m.id.ends_with(":free")
@@ -6160,6 +6307,9 @@ impl Workspace {
             out.push(AgentId::Direct(catalog::MOCK_RELAY_PROVIDER.into()));
         }
         out.retain(|a| !self.settings.disabled_agents.contains(&a.key()));
+        if self.free_unfinished {
+            out.retain(|a| *a != crate::setup::free_agent());
+        }
         out
     }
 
@@ -6287,9 +6437,13 @@ impl Workspace {
             Route::Thread(id) => id,
             Route::Draft { project } => {
                 let prefs = self.draft_prefs.clone();
+                let draft_of = project.clone();
                 let Some(id) = self.start_thread(project, prefs, &text, &images, cx) else {
                     return;
                 };
+                if let Some(project) = &draft_of {
+                    self.draft_picks.remove(project);
+                }
                 // The draft's tab becomes the thread's.
                 self.open_tab(&id);
                 let route = Route::Thread(id.clone());
@@ -7357,6 +7511,14 @@ impl Workspace {
         self.warm = Some((key, handle, cx.background_executor().now()));
     }
 
+    /// End the session kept warm for a new thread: it was started before its agent was set up.
+    fn drop_warm(&mut self) {
+        self.warm = None;
+        if let (Some(key), Some(ipc)) = (self.warm_ipc.take(), &self.ipc) {
+            ipc.close_session(&key);
+        }
+    }
+
     pub fn warm_up_in(&mut self, scope: &Scope, cx: &mut Context<Self>) {
         match scope {
             Scope::Main | Scope::Beside if self.split_live().is_some() => {
@@ -7365,6 +7527,8 @@ impl Workspace {
                 }
             }
             Scope::Beside => {}
+            // Nothing to start: no agent could answer.
+            Scope::Main if self.no_agent_yet(scope) => {}
             Scope::Main => self.warm_up(cx),
             Scope::Thread(id) => self.warm_thread(id, cx),
             Scope::Ide => match (
@@ -7477,12 +7641,17 @@ impl Workspace {
             .into_iter()
             .partition(|e| matches!(e, AgentEvent::TaskOutput { .. }));
         if !outputs.is_empty() {
+            use crate::sidebar::workers_card::says_where_its_served;
+            // It turns out to be a server: the computer isn't kept awake for it any more.
+            let mut serves = false;
             if let Some(live) = self.live.get_mut(id) {
                 for ev in outputs {
                     if let AgentEvent::TaskOutput { id: task, output } = ev
                         && let Some(b) = live.background.iter_mut().find(|b| b.task.id == task)
                     {
                         if b.output.as_ref() != Some(&output) {
+                            serves |= says_where_its_served(&output)
+                                && !b.output.as_deref().is_some_and(says_where_its_served);
                             b.output = Some(output);
                             b.output_rev += 1;
                         }
@@ -7490,6 +7659,9 @@ impl Workspace {
                 }
             }
             cx.emit(WorkspaceEvent::Background { id: id.to_string() });
+            if serves {
+                cx.notify();
+            }
         }
         if events.is_empty() {
             return;
@@ -7522,6 +7694,8 @@ impl Workspace {
         // (watchers, remeasures) are collected and applied once `live` is free.
         let pr_cwd = self.thread(id).and_then(|t| t.cwd.clone());
         let mut pr_fx = crate::pr_card::Effects::default();
+        // The pull request cards that commands ending here may have moved.
+        let mut pr_moved: Vec<String> = vec![];
         // Paper cards put in by this batch, to be filled from Paper (`paper_refresh`).
         let mut paper_rows: Vec<String> = vec![];
         // Whether it says what waits, and what it has read (`LiveThread::process_gone`).
@@ -7811,9 +7985,30 @@ impl Workspace {
                         };
                         pr_fx.watch.extend(fx.watch);
                         pr_fx.changed.extend(fx.changed);
+                        if let trek_agents::TaskEntry::Result { id, output, .. } = &entry
+                            && let Some(log) = live.sub_logs.get(&task)
+                            && let Some((title, detail)) = call_of(log.items.iter().rev(), id)
+                        {
+                            pr_moved.extend(crate::pr_card::may_have_moved(
+                                live, title, detail, output,
+                            ));
+                        }
                         live.sub_logs.entry(task).or_default().add(entry);
                     }
                     AgentEvent::Background(tasks) => {
+                        // One that ended in the background may have merged something, as one the
+                        // agent waited for may.
+                        for b in live.background_work() {
+                            if tasks.iter().any(|t| t.id == b.task.id) {
+                                continue;
+                            }
+                            let call = b.task.call.as_deref();
+                            let (title, detail) = call
+                                .and_then(|call| call_of(live.items.iter().rev(), call))
+                                .unwrap_or(("Run command", &b.task.title));
+                            pr_moved
+                                .extend(crate::pr_card::may_have_moved(live, title, detail, ""));
+                        }
                         live.set_background(tasks);
                     }
                     // Taken out above.
@@ -8064,6 +8259,11 @@ impl Workspace {
                         );
                         pr_fx.watch.extend(fx.watch);
                         pr_fx.changed.extend(fx.changed);
+                        if let Some((title, detail)) = call_of(live.items.iter().rev(), &tid) {
+                            pr_moved.extend(crate::pr_card::may_have_moved(
+                                live, title, detail, &output,
+                            ));
+                        }
                         if let Some(Item::Tool {
                             output: o, status, ..
                         }) = live
@@ -8356,6 +8556,7 @@ impl Workspace {
             run_state = Some(RunState::Idle);
         }
         self.pr_apply(id, pr_fx, cx);
+        self.pr_ask(id, pr_moved, cx);
         for row in paper_rows {
             self.paper_refresh(id, &row, cx);
         }
@@ -8367,6 +8568,7 @@ impl Workspace {
         if let Some((took, failed)) = stopped {
             if failed {
                 crate::privacy::count_failed_turn(stop_reason.as_deref());
+                self.look_for_free_models(id, cx);
             } else {
                 crate::privacy::count_action("turn-stopped");
             }
@@ -8412,6 +8614,7 @@ impl Workspace {
         // Before anything hands queued messages back: they wait for the reset now.
         let mut paused = hit.is_some() || recovery.is_some();
         if let Some(hit) = hit {
+            self.look_for_free_models(id, cx);
             self.pause_at_limit(id, hit, cx);
         }
         // The network failed it: the thread waits for the connection.
@@ -8885,6 +9088,10 @@ impl Workspace {
             })
             .collect();
         for (row, follow) in rows {
+            // Whatever was merging it is gone with the app that ran it: GitHub says if it did.
+            if self.pr_card_at(id, &row).is_some_and(|c| c.merging) {
+                self.pr_edit(id, &row, cx, |c| c.merging = false);
+            }
             if follow {
                 self.watch_pr(id, &row, cx);
             } else {
@@ -8930,7 +9137,7 @@ impl Workspace {
     /// first, slower later, until it's merged, closed or done, a PR the thread only looked at has
     /// said where it stands (`pr_card::looked_enough`), or the thread is gone. A thread follows
     /// [`PR_WATCHERS`] cards at most: one more and the longest followed stops.
-    fn watch_pr(&mut self, id: &str, row: &str, cx: &mut Context<Self>) {
+    pub(crate) fn watch_pr(&mut self, id: &str, row: &str, cx: &mut Context<Self>) {
         // A machine's cards are watched there: no `gh` runs here for them.
         if crate::machines::is_remote(id) {
             return;
@@ -8998,11 +9205,12 @@ impl Workspace {
                             })
                         });
                         // Offline or near GitHub's limit nothing goes out; the card keeps what it has.
-                        (
-                            card,
-                            this.pr_checks.take_poll(now_ms()),
-                            this.pr_checks.gh_path(),
-                        )
+                        let over = card.as_ref().is_none_or(|c| c.phase.terminal());
+                        let may_poll = !over && this.pr_checks.take_poll(now_ms());
+                        if may_poll {
+                            this.pr_checks.look_begins(&tid, &row, now_ms());
+                        }
+                        (card, may_poll, this.pr_checks.gh_path())
                     })
                     .ok();
                 let Some((Some(card), may_poll, gh_path)) = found else {
@@ -9023,6 +9231,14 @@ impl Workspace {
                     .await;
                 let keep = this
                     .update(cx, |this, cx| {
+                        // Merge was pressed, or gave up, while GitHub was asked: what it said is
+                        // older than that.
+                        let merging = this.pr_card_at(&tid, &row).map(|c| c.merging);
+                        if merging.is_some_and(|m| m != card.merging)
+                            && matches!(&fetched, Ok(next) if !next.phase.terminal())
+                        {
+                            return true;
+                        }
                         let fetched = match fetched {
                             Ok(next) => {
                                 this.pr_checks_saw(&tid, &row, &next, cx);
@@ -9045,13 +9261,19 @@ impl Workspace {
                         };
                         match fetched {
                             Some(next) => {
-                                let same = live.items.get(ix).is_some_and(|i| match i {
+                                let card = live.items.get(ix).and_then(|i| match i {
                                     Item::Tool { id, detail, .. } => {
-                                        crate::pr_card::read(id, detail).is_some_and(|c| c == next)
+                                        crate::pr_card::read(id, detail)
                                     }
-                                    _ => false,
+                                    _ => None,
                                 });
-                                if !same {
+                                // Looked at again until the reason has been up for long enough.
+                                if card.as_ref().is_some_and(|c| {
+                                    crate::pr_card::failure_stays(c, &next, now_ms())
+                                }) {
+                                    return true;
+                                }
+                                if card.as_ref() != Some(&next) {
                                     crate::pr_card::edit(live, ix, |c| *c = next.clone());
                                     let item = live.items.id_at(ix).map(str::to_string);
                                     live.revision += 1;
@@ -9088,6 +9310,8 @@ impl Workspace {
                 if gave_up && !this.pr_checks.follows(&tid, &row_key) {
                     this.pr_settle(&tid, &row_key, cx);
                 }
+                // What a command asked for since its last look began.
+                this.pr_glance(cx);
             });
         });
         live.pr_watching.insert(row_ins.clone(), (seq, task));
@@ -9097,8 +9321,10 @@ impl Workspace {
         }
     }
 
-    /// The card's Merge button: `gh pr merge --merge --delete-branch` off the main thread, the
-    /// card showing Merging meanwhile (the next fetch sees it merged, or the call fails it).
+    /// The card's Merge button: a look at GitHub first, as the card can be older than what happened
+    /// there, then `gh pr merge --merge --delete-branch`, both off the main thread, the card showing
+    /// Merging meanwhile (the next fetch sees it merged, or the call fails it). One that's merged or
+    /// closed already, or has a conflict or checks to wait for since, only shows that.
     /// It asks the `gh` the card's own looks ask: a made-up one in tests and the isolated app
     /// (`shots`' `checks-demo`), which has no other. `commit`: only if that's still its latest.
     pub fn pr_merge(
@@ -9112,35 +9338,9 @@ impl Workspace {
             let merge = trek_remote::CardActionKind::Merge;
             return self.machine_card_action(id, row, merge, cx);
         }
-        let Some(live) = self.live.get_mut(id) else {
+        let Some(card) = self.pr_card_at(id, row).filter(|c| !c.merging) else {
             return;
         };
-        let Some(ix) = live
-            .items
-            .iter()
-            .position(|i| matches!(i, Item::Tool { id, .. } if *id == row))
-        else {
-            return;
-        };
-        let Some(card) = live.items.get(ix).and_then(|i| match i {
-            Item::Tool { id, detail, .. } => crate::pr_card::read(id, detail),
-            _ => None,
-        }) else {
-            return;
-        };
-        crate::pr_card::edit(live, ix, |c| {
-            c.merging = true;
-            c.phase = crate::pr_card::Phase::Merging;
-            c.step = "Merging the pull request".into();
-        });
-        if let Some(item) = live.items.id_at(ix) {
-            let item = item.to_string();
-            cx.emit(WorkspaceEvent::CardChanged {
-                id: id.to_string(),
-                item,
-            });
-        }
-        live.revision += 1;
         let Some(pr) = card
             .url
             .clone()
@@ -9148,12 +9348,30 @@ impl Workspace {
         else {
             return;
         };
+        self.pr_edit(id, row, cx, |c| {
+            c.merging = true;
+            c.phase = crate::pr_card::Phase::Merging;
+            c.step = "Merging the pull request".into();
+        });
+        // Counted with the rest, but a press is never refused for it.
+        let now = now_ms();
+        self.pr_checks.take_poll(now);
+        self.pr_checks.look_begins(id, row, now);
         let dir = PathBuf::from(&card.repo_dir);
-        let tid = id.to_string();
-        let row = row.to_string();
-        let row2 = row.clone();
+        let (tid, row) = (id.to_string(), row.to_string());
         let gh_path = self.pr_checks.gh_path();
         let task = cx.spawn(async move |this, cx| {
+            let look = cx
+                .background_executor()
+                .spawn({
+                    let gh_path = gh_path.clone();
+                    async move { crate::pr_card::fetch_with(&card, gh_path.as_deref()) }
+                })
+                .await;
+            let go = this.update(cx, |this, cx| this.pr_merge_looked(&tid, &row, look, cx));
+            if !matches!(go, Ok(true)) {
+                return;
+            }
             let out = cx
                 .background_executor()
                 .spawn(async move {
@@ -9166,49 +9384,92 @@ impl Workspace {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 let ok = out.as_ref().is_some_and(|o| o.status.success());
-                let Some(live) = this.live.get_mut(&tid) else {
-                    return;
-                };
-                let Some(ix) = live
-                    .items
-                    .iter()
-                    .position(|i| matches!(i, Item::Tool { id, .. } if *id == row))
-                else {
-                    return;
-                };
-                crate::pr_card::edit(live, ix, |c| {
-                    c.merging = false;
+                let why = out
+                    .map(|o| String::from_utf8_lossy(&o.stderr).trim().to_string())
+                    .filter(|e| !e.is_empty())
+                    .unwrap_or_else(|| "couldn't merge".into());
+                this.pr_edit(&tid, &row, cx, |c| {
                     c.branch_deleted |= ok;
+                    // The card's watcher can have seen it merged before `gh` was done.
+                    if c.phase.terminal() {
+                        return;
+                    }
                     if ok {
+                        c.merging = false;
                         c.phase = crate::pr_card::Phase::Merging;
                     } else {
-                        let why = out
-                            .and_then(|o| {
-                                let e = String::from_utf8_lossy(&o.stderr).trim().to_string();
-                                (!e.is_empty()).then_some(e)
-                            })
-                            .unwrap_or_else(|| "couldn't merge".into());
-                        c.step = format!("Merge failed: {why}");
-                        c.phase = crate::pr_card::Phase::Open;
+                        crate::pr_card::merge_failed(c, &why);
                     }
                 });
-                if let Some(item) = live.items.id_at(ix) {
-                    let item = item.to_string();
-                    cx.emit(WorkspaceEvent::CardChanged {
-                        id: tid.clone(),
-                        item,
-                    });
-                }
-                live.revision += 1;
-                cx.emit(WorkspaceEvent::Transcript {
-                    id: tid.clone(),
-                    appended: false,
-                });
-                cx.notify();
             });
         });
         self.keep(task);
-        self.watch_pr(id, &row2, cx);
+    }
+
+    /// GitHub's word on the card whose Merge was pressed: `true` to go on and merge it, the card
+    /// followed until it's through. Otherwise the card says what's in the way.
+    fn pr_merge_looked(
+        &mut self,
+        id: &str,
+        row: &str,
+        look: Result<crate::pr_card::Card, crate::pr_card::GhFailure>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        match look {
+            Ok(now) if crate::pr_card::may_merge(&now) => {
+                self.watch_pr(id, row, cx);
+                true
+            }
+            Ok(now) => {
+                self.pr_edit(id, row, cx, |c| *c = now.clone());
+                self.pr_checks_saw(id, row, &now, cx);
+                false
+            }
+            // Merging one that's merged would still delete its branch: not without knowing.
+            Err(failure) => {
+                let why = failure
+                    .explain()
+                    .unwrap_or("Trek couldn't ask GitHub where it stands. Try again in a minute.");
+                self.pr_edit(id, row, cx, |c| crate::pr_card::merge_failed(c, why));
+                let url = self.pr_card_at(id, row).and_then(|c| c.url);
+                self.pr_checks_gh_failed(failure, url.as_deref(), cx);
+                false
+            }
+        }
+    }
+
+    /// Change the card `row` of `id`, shown and kept.
+    fn pr_edit(
+        &mut self,
+        id: &str,
+        row: &str,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&mut crate::pr_card::Card),
+    ) {
+        let Some(live) = self.live.get_mut(id) else {
+            return;
+        };
+        let Some(ix) = live
+            .items
+            .iter()
+            .position(|i| matches!(i, Item::Tool { id, .. } if *id == row))
+        else {
+            return;
+        };
+        crate::pr_card::edit(live, ix, f);
+        live.revision += 1;
+        if let Some(item) = live.items.id_at(ix) {
+            let item = item.to_string();
+            cx.emit(WorkspaceEvent::CardChanged {
+                id: id.to_string(),
+                item,
+            });
+        }
+        cx.emit(WorkspaceEvent::Transcript {
+            id: id.to_string(),
+            appended: false,
+        });
+        cx.notify();
         self.persist_soon(id, cx);
     }
 
@@ -11906,6 +12167,7 @@ impl Workspace {
                         this.claude_on_added_accounts();
                         this.keyed_providers = keyed;
                         this.detecting = false;
+                        this.looked = true;
                         if this.agents.iter().any(|a| {
                             a.agent == AgentId::Codex && a.availability == Availability::Ready
                         }) {
@@ -12486,7 +12748,10 @@ impl Workspace {
                 self.approve_covered_prompts(id, level, cx);
                 self.muse_look_at_hour(id, cx);
             }
-            None => self.draft_prefs.hand_holding = level,
+            None => self.pick_for_draft(Prefs {
+                hand_holding: level,
+                ..self.draft_prefs.clone()
+            }),
         }
         cx.notify();
         Ok(())
@@ -12904,6 +13169,12 @@ impl Workspace {
         trek_core::update::blocker()
     }
 
+    /// This copy says when a new version is out, and the user downloads and installs it (Linux's
+    /// .deb and tarball: `Blocker::notify_only`).
+    pub fn updates_by_hand(&self) -> bool {
+        self.update_blocker().is_some_and(|b| b.notify_only())
+    }
+
     pub fn update_view(&self, cx: &App) -> UpdateView {
         let blocker = self.update_blocker();
         self.moving_view(crate::updater::wait::with_running(
@@ -13110,7 +13381,7 @@ impl Workspace {
     /// bundle sits staged, so installing is a rename.
     pub fn download_update(&mut self, cx: &mut Context<Self>) {
         // Linux's .deb and tarball only say what's out: nothing downloads there.
-        if self.update_blocker().is_some_and(|b| b.notify_only()) {
+        if self.updates_by_hand() {
             return;
         }
         let Some(crate::updater::DownloadJob {
@@ -14235,7 +14506,8 @@ fn video_server(bin: &str) -> McpServer {
             trek_core::media_tools::dir().display().to_string(),
         ),
     ];
-    // Where dictation keeps a speech model of its own (Windows), the watcher transcribes with it.
+    // Where dictation keeps a speech model of its own (Windows, Linux), the watcher
+    // transcribes with it.
     if let Some(models) = crate::dictate::model_dir_in(&trek_core::paths::local_data_dir()) {
         env.push((
             trek_core::media::ENV_DICTATION_DIR.to_string(),
@@ -14502,8 +14774,8 @@ mod tests {
                     )),
                     "{env:?}"
                 );
-                // Dictation's speech model, where it has one (Windows): transcripts without
-                // whisper are made with it. Nothing on a Mac, whose Speech framework has its own.
+                // Dictation's speech model, where it has one (Windows, Linux): transcripts
+                // without whisper are made with it. Nothing on a Mac, whose Speech framework has its own.
                 let models = env
                     .iter()
                     .find(|(k, _)| k == "TREK_DICTATION_DIR")

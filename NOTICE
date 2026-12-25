@@ -45,12 +45,12 @@ Third-party materials bundled in this repository:
   theirs is included. The element outline with refs for agents (crates/trek-mcp/src/phone.rs,
   ios/TrekDriver/Driver/Elements.swift) follows the shape of terminal-phone (Govijr,
   github.com/govijr/terminal-phone), MIT.
-* Dictation on Windows (crates/trek-dictate/src/windows), and watch_video's transcripts there
-  (crates/trek-mcp), run whisper.cpp (The ggml authors, github.com/ggml-org/whisper.cpp), MIT,
+* Dictation on Windows and Linux (crates/trek-dictate/src/local), and watch_video's transcripts
+  there (crates/trek-mcp), run whisper.cpp (The ggml authors, github.com/ggml-org/whisper.cpp), MIT,
   compiled into Trek through the whisper-rs crates (Unlicense). vendor/whisper-rs-sys is a
   patched copy of whisper-rs-sys 0.15 with the whisper.cpp sources it carries, their GPU
   backends left out (vendor/whisper-rs-sys/whisper.cpp/LICENSE). The speech model dictation
-  downloads the first time the mic is used is OpenAI's Whisper base model
+  downloads, once its user agrees, is OpenAI's Whisper base model
   (github.com/openai/whisper), MIT, as whisper.cpp publishes it.
 * Agent and provider logos under crates/trek-assets/assets/logos,
   ios/Trek/Assets.xcassets/Logos and site/remote/logos are trademarks of their respective owners
@@ -75,9 +75,8 @@ Third-party materials bundled in this repository:
   contributors), MIT, with its fonts under the SIL Open Font License 1.1. Each licence is beside
   it in that folder.
 * site/assets/fonts — the website's type: Spectral (The Spectral Project Authors), as the
-  @fontsource/spectral package publishes its Latin files, and Bricolage Grotesque (The Bricolage
-  Grotesque Project Authors), as @fontsource-variable publishes it, both SIL Open Font License 1.1,
-  and a Latin subset of JetBrains Mono (see above). Each licence is beside its font as OFL-*.txt.
+  @fontsource/spectral package publishes its Latin files, SIL Open Font License 1.1, and a Latin
+  subset of JetBrains Mono (see above). Each licence is beside its font as OFL-*.txt.
 * ios/Trek/Assets.xcassets/Glyphs — one-colour agent marks from Lobe Icons
   (@lobehub/icons-static-svg 1.95.1), MIT, with each path's arc flags written out; the marks
   themselves belong to their owners, as the logos above do.
@@ -100,7 +99,7 @@ Third-party materials bundled in this repository:
   docs/assets/icons/platforms draw Simple Icons glyphs (CC0 1.0) and a plain four-pane
   window; the marks they show
   (Rust, Swift, SQLite, Apple, Windows) belong to their owners.
-* The Browser's ad blocker on macOS (crates/trek-app/src/panels/browser_adblock) is built with
+* The Browser's ad blocker on macOS and Linux (crates/trek-app/src/panels/browser_adblock) is built with
   Brave's adblock crate (adblock-rust, github.com/brave/adblock-rust), MPL-2.0, used unmodified
   as a dependency from crates.io, where its source is. The filter lists it reads (uBlock Origin's
   filters, EasyList, EasyPrivacy, Peter Lowe's list, the Online Malicious URL Blocklist) and

@@ -64,8 +64,8 @@ this page is how it got there. What's still different is at the end.
 - The composer's mic now dictates with Whisper on the PC (whisper.cpp with OpenAI's multilingual
   base model), in the Mac's voice row:
   - words show in grey as you speak, and settle after ✓;
-  - the model (141 MB) downloads the first time the mic is clicked, pinned and checked against its
-    SHA-256, and ✕ then a click carries on from the same byte;
+  - the first click of the mic asks before downloading the model (141 MB), which is pinned and
+    checked against its SHA-256, and ✕ then a click carries on from the same byte;
   - being offline, a full disk, a bad download, and a muted or switched-off microphone each say
     what to do;
   - nothing it hears leaves the PC.

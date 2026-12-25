@@ -62,7 +62,9 @@ pub struct Role {
     pub key: &'static str,
     /// The role as it shows under the bot's name.
     pub title: &'static str,
-    /// A line about what it does, on its card.
+    /// What it does in a few words, beside its title in New bot's list.
+    pub short: &'static str,
+    /// A line about what it does.
     pub blurb: &'static str,
     /// The name it's offered with.
     pub name: &'static str,
@@ -95,6 +97,7 @@ pub const ROLES: &[Role] = &[
     Role {
         key: "brief",
         title: "Morning check",
+        short: "Lists what needs you",
         blurb: "Each morning, lists what needs you across your projects.",
         name: "Maple",
         pal: 8,
@@ -110,6 +113,7 @@ pub const ROLES: &[Role] = &[
     Role {
         key: "weekly",
         title: "Weekly summary",
+        short: "Says what got done and what's still open",
         blurb: "Every Friday, says what got done and what's still open.",
         name: "Linden",
         pal: 2,
@@ -125,6 +129,7 @@ pub const ROLES: &[Role] = &[
     Role {
         key: "inbox",
         title: "Inbox helper",
+        short: "Drafts your reply",
         blurb: "Starts when an email you're waiting for comes in, and drafts your reply.",
         name: "Briar",
         pal: 4,
@@ -140,6 +145,7 @@ pub const ROLES: &[Role] = &[
     Role {
         key: "researcher",
         title: "Sources and facts",
+        short: "Looks things up, with its sources",
         blurb: "Looks things up and answers with its sources.",
         name: "Wren",
         pal: 5,
@@ -155,6 +161,7 @@ pub const ROLES: &[Role] = &[
     Role {
         key: "docs",
         title: "Docs and notes",
+        short: "Keeps the README and changelog current",
         blurb: "Keeps the README, changelog and release notes up to date.",
         name: "Quill",
         pal: 6,
@@ -170,6 +177,7 @@ pub const ROLES: &[Role] = &[
     Role {
         key: "reviewer",
         title: "Code review",
+        short: "Reads diffs and pull requests for real bugs",
         blurb: "Reads diffs and pull requests for real bugs.",
         name: "Flint",
         pal: 7,
@@ -182,6 +190,7 @@ pub const ROLES: &[Role] = &[
     Role {
         key: "issues",
         title: "Issue triage",
+        short: "Reproduces new issues and drafts replies",
         blurb: "Reads new issues, reproduces them and drafts replies.",
         name: "Juniper",
         pal: 4,
@@ -197,6 +206,7 @@ pub const ROLES: &[Role] = &[
     Role {
         key: "release",
         title: "Release scout",
+        short: "Checks merged work and failing runs",
         blurb: "Checks merged work and failing runs, on a schedule.",
         name: "Cairn",
         pal: 2,
@@ -212,6 +222,7 @@ pub const ROLES: &[Role] = &[
     Role {
         key: "flaky",
         title: "Fix flaky tests",
+        short: "Fixes a test that fails now and then",
         blurb: "Each week, finds a test that fails now and then, and fixes the cause.",
         name: "Cedar",
         pal: 6,
@@ -227,6 +238,7 @@ pub const ROLES: &[Role] = &[
     Role {
         key: "dead-code",
         title: "Remove dead code",
+        short: "Removes a little code that nothing uses",
         blurb: "Each week, removes a little code that nothing uses.",
         name: "Bracken",
         pal: 3,
@@ -242,6 +254,7 @@ pub const ROLES: &[Role] = &[
     Role {
         key: "stale-docs",
         title: "Update docs",
+        short: "Corrects docs the code no longer matches",
         blurb: "Each week, corrects docs the code no longer matches.",
         name: "Sedge",
         pal: 8,
@@ -257,6 +270,7 @@ pub const ROLES: &[Role] = &[
     Role {
         key: partner::KEY,
         title: "Study partner",
+        short: "Tutors you, from your phone too",
         blurb: "Tutors you as Study does, from your phone too.",
         name: "Sage",
         pal: 1,
@@ -271,6 +285,7 @@ pub const ROLES: &[Role] = &[
     Role {
         key: "career",
         title: "Career",
+        short: "Drafts from your CV and looks for jobs",
         blurb: "Drafts from your CV, keeps your profiles current and looks for jobs. You send and apply.",
         name: "Rowan",
         pal: 5,
@@ -283,6 +298,7 @@ pub const ROLES: &[Role] = &[
     Role {
         key: "own",
         title: "Your own",
+        short: "A role and instructions you write",
         blurb: "A role and instructions you write.",
         name: "Pebble",
         pal: 3,
@@ -293,6 +309,72 @@ pub const ROLES: &[Role] = &[
         uses: Uses::Nothing,
     },
 ];
+
+/// When a role's bot works, as New bot groups them, in the order they're listed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum When {
+    Schedule,
+    Email,
+    Ask,
+    /// The owner's to say (Your own).
+    Own,
+}
+
+impl When {
+    pub const ALL: [When; 4] = [When::Schedule, When::Email, When::Ask, When::Own];
+
+    /// What the group is called. Your own needs no name over it.
+    pub fn label(self) -> Option<&'static str> {
+        match self {
+            When::Schedule => Some("On a schedule"),
+            When::Email => Some("When an email comes in"),
+            When::Ask => Some("When you ask"),
+            When::Own => None,
+        }
+    }
+}
+
+impl Role {
+    /// The role that starts blank.
+    pub fn is_own(&self) -> bool {
+        self.key == "own"
+    }
+
+    /// When a bot of this role works, from what it's given to start with.
+    pub fn when(&self) -> When {
+        match self.uses {
+            _ if self.is_own() => When::Own,
+            Uses::Mail => When::Email,
+            _ if !self.schedule.is_empty() => When::Schedule,
+            _ => When::Ask,
+        }
+    }
+
+    /// The same in a line about this one: "Mondays at 09:00".
+    pub fn runs(&self) -> String {
+        if self.key == partner::KEY {
+            return format!("When you ask, and {} to review", partner::NUDGE.said());
+        }
+        match self.when() {
+            When::Schedule => {
+                let said = Schedule::parse(self.schedule)
+                    .map_or_else(|_| self.schedule.to_string(), Schedule::said);
+                let mut letters = said.chars();
+                (letters.next())
+                    .map(|first| first.to_uppercase().chain(letters).collect())
+                    .unwrap_or_default()
+            }
+            When::Email => "When an email you're waiting for comes in".into(),
+            When::Ask => "When you ask".into(),
+            When::Own => "When you ask, or on a schedule you set".into(),
+        }
+    }
+}
+
+/// The roles of a group, in `ROLES`' order.
+pub fn roles_when(when: When) -> impl Iterator<Item = &'static Role> {
+    ROLES.iter().filter(move |r| r.when() == when)
+}
 
 /// The roles that need nothing given to them: what's offered where there's nowhere to give it
 /// (the phone, Muse).
@@ -1132,6 +1214,37 @@ mod tests {
         assert!(role("nope").is_none());
         assert_eq!(ROLES.last().map(|r| r.key), Some("own"));
         assert!(plain_roles().all(|r| !matches!(r.key, "inbox" | "career")));
+    }
+
+    #[test]
+    fn roles_are_grouped_by_when_they_work_and_say_so() {
+        let keys = |w| roles_when(w).map(|r| r.key).collect::<Vec<_>>();
+        assert_eq!(
+            keys(When::Schedule),
+            [
+                "brief",
+                "weekly",
+                "release",
+                "flaky",
+                "dead-code",
+                "stale-docs"
+            ]
+        );
+        assert_eq!(keys(When::Email), ["inbox"]);
+        assert_eq!(keys(When::Own), ["own"]);
+        let all: usize = When::ALL.map(|w| roles_when(w).count()).iter().sum();
+        assert_eq!(all, ROLES.len(), "each is in one group");
+        let runs = |key| role(key).expect("a role").runs();
+        assert_eq!(runs("brief"), "Every day at 08:30");
+        assert_eq!(runs("weekly"), "Fridays at 16:00");
+        assert_eq!(runs("docs"), "When you ask");
+        assert_eq!(
+            runs(partner::KEY),
+            "When you ask, and every day at 18:00 to review"
+        );
+        for r in ROLES {
+            assert!(!r.short.is_empty() && !r.short.ends_with('.'), "{}", r.key);
+        }
     }
 
     #[test]

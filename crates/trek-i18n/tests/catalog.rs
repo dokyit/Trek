@@ -12,6 +12,8 @@ use std::path::{Path, PathBuf};
 struct Shape {
     variables: BTreeSet<String>,
     terms: BTreeSet<String>,
+    /// The other messages it names (`{ settings-page-models }`).
+    messages: BTreeSet<String>,
     text: String,
 }
 
@@ -116,6 +118,9 @@ fn walk_inline(i: &ast::InlineExpression<&str>, shape: &mut Shape) {
                 walk_inline(&a.value, shape);
             }
         }
+        ast::InlineExpression::MessageReference { id, .. } => {
+            shape.messages.insert(id.name.to_string());
+        }
         ast::InlineExpression::Placeable { expression } => walk_expression(expression, shape),
         ast::InlineExpression::StringLiteral { value } => shape.text.push_str(value),
         _ => {}
@@ -182,6 +187,26 @@ fn translations_match_english() {
                     "{code}/{file}: {key} uses {:?}, English uses {:?}",
                     shape.terms, en.terms
                 ));
+            }
+        }
+    }
+    assert!(problems.is_empty(), "\n{}", problems.join("\n"));
+}
+
+/// A message or term another one names is in the same language: nothing stands in for it there, and
+/// the user would read its key.
+#[test]
+fn what_a_message_names_is_in_its_language() {
+    let mut problems = vec![];
+    for code in languages_with_catalogs() {
+        let (all, _) = messages(code);
+        for (key, (file, shape)) in &all {
+            for named in shape.messages.iter().chain(&shape.terms) {
+                if !all.contains_key(named) {
+                    problems.push(format!(
+                        "{code}/{file}: {key} names {named}, which isn't there"
+                    ));
+                }
             }
         }
     }

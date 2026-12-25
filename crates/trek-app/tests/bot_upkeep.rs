@@ -46,6 +46,8 @@ fn a_job_is_made_with_a_project_and_a_day_and_runs_in_its_own_worktree() {
         }
         trek.click(cx, "hire-role-flaky");
         trek.render(cx);
+        trek.click(cx, "hire-make");
+        trek.render(cx);
         for shown in ["hire-project", "hire-day", "hire-hour", "hire-level"] {
             assert!(trek.visible(cx, shown), "{shown}");
         }
@@ -66,6 +68,8 @@ fn a_job_is_made_with_a_project_and_a_day_and_runs_in_its_own_worktree() {
         trek.click(cx, "hire-roles-all");
         trek.render(cx);
         trek.click(cx, "hire-role-dead-code");
+        trek.render(cx);
+        trek.click(cx, "hire-make");
         trek.render(cx);
         trek.click(cx, "hire-go");
         trek.render(cx);
@@ -138,10 +142,14 @@ fn another_kind_after_a_job_has_none_of_what_the_job_had() {
         new_bot(&trek, cx);
         trek.click(cx, "hire-role-stale-docs");
         trek.render(cx);
+        trek.click(cx, "hire-make");
+        trek.render(cx);
         choose(&trek, cx, "hire-project", 0);
         trek.click(cx, "hire-roles-all");
         trek.render(cx);
         trek.click(cx, "hire-role-docs");
+        trek.render(cx);
+        trek.click(cx, "hire-make");
         trek.render(cx);
         assert!(!trek.visible(cx, "hire-project"));
         trek.click(cx, "hire-go");

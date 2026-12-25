@@ -21,8 +21,9 @@ impl ThreadSpend {
         self.own.usd() + self.subs.usd()
     }
 
+    /// As `Spend::priced`, for the thread and its sub-agents together.
     fn priced(&self) -> bool {
-        self.own.priced() || self.subs.priced()
+        self.usd() > 0.0 || (self.tokens() > 0 && self.unpriced() == 0)
     }
 
     pub fn tokens(&self) -> u64 {
@@ -203,7 +204,7 @@ pub struct Row {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ModelLine {
     pub name: Said,
-    /// What it cost, or "price unknown".
+    /// What it cost, "free" or "price unknown".
     pub amount: Said,
     pub rows: Vec<Row>,
 }
@@ -267,8 +268,10 @@ fn model_line(m: &ModelSpend) -> ModelLine {
         m.tokens.output,
         rates.map(|r| rate(r.output)),
     );
-    let amount = if m.unpriced >= m.tokens.total() && m.usd == 0.0 {
+    let amount = if m.usd == 0.0 && m.unpriced > 0 {
         said!("cost-price-unknown")
+    } else if m.usd == 0.0 {
+        said!("cost-rate-free")
     } else {
         usd(m.usd).into()
     };
@@ -604,6 +607,48 @@ mod tests {
             label(Some(&Billing::Plan(Some("Devin Pro".into()))), &free).as_deref(),
             Some("102K tokens · free")
         );
+    }
+
+    #[test]
+    fn a_free_model_is_free_and_an_unknown_price_beside_it_stays_unknown() {
+        let t = TokenUsage {
+            input: 5_000,
+            output: 500,
+            ..Default::default()
+        };
+        let model = |id, cost| (AgentId::OpenCode, id, t, cost);
+        let free = model("opencode/hy4-flash-free", Some(UsageCost::reported(0.0)));
+        let unknown = model("acme/secret", None);
+        let said = |own: &[_], subs: &[_]| {
+            let s = ThreadSpend {
+                own: spend(own),
+                subs: spend(subs),
+                sub_threads: subs.len(),
+                ..Default::default()
+            };
+            let b = breakdown(None, &s).unwrap();
+            let label = label(None, &s).unwrap();
+            assert_eq!(b.headline, label);
+            let amounts: Vec<_> = (b.models.iter())
+                .map(|m| (m.name.to_string(), m.amount.to_string()))
+                .collect();
+            (label, amounts)
+        };
+        let line = |name: &str, amount: &str| (name.to_string(), amount.to_string());
+        let (label, models) = said(std::slice::from_ref(&free), &[]);
+        assert_eq!(label, "5.5K tokens · free");
+        assert_eq!(models, [line("opencode/hy4-flash-free", "free")]);
+        // Tokens nobody has a price for don't become free beside free ones, the thread's own, a
+        // sub-agent's, or the same model's from before its cost was known.
+        let (label, models) = said(&[free.clone(), unknown.clone()], &[]);
+        assert_eq!(label, "5.5K tokens · price unknown");
+        assert!(models.contains(&line("opencode/hy4-flash-free", "free")));
+        assert!(models.contains(&line("acme/secret", "price unknown")));
+        let (label, _) = said(std::slice::from_ref(&free), std::slice::from_ref(&unknown));
+        assert_eq!(label, "5.5K tokens · price unknown");
+        let (label, models) = said(&[free.clone(), model("opencode/hy4-flash-free", None)], &[]);
+        assert_eq!(label, "5.5K tokens · price unknown");
+        assert_eq!(models, [line("opencode/hy4-flash-free", "price unknown")]);
     }
 
     #[test]

@@ -11,6 +11,7 @@ use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use trek_core::bots::{Bot, Platform};
+use trek_i18n::t;
 
 /// A QR square's side in the pairing card, in points.
 const QR_MODULE: f32 = 3.5;
@@ -382,7 +383,10 @@ impl BotsView {
                                 div()
                                     .text_size(to_rems(text::META))
                                     .text_color(theme.muted_foreground)
-                                    .child(format!("Paired {}", crate::time::relative(p.at))),
+                                    .child(t!(
+                                        "bot-paired-ago",
+                                        when = crate::time::relative(p.at)
+                                    )),
                             ),
                     )
                     .child(

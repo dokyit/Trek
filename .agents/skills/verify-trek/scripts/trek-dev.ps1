@@ -29,7 +29,7 @@ $Settings = @(
 ) -join "`n"
 $Tools = @('git', 'explorer', 'terminal', 'browser', 'sidechat', 'simulator', 'iphone')
 $BasicRoutes = @('draft', 'no-project', 'basecamp', 'notes', 'study', 'bots', 'appearance', 'first', 'onboarding')
-$ControlVerbs = @('bots', 'connections', 'plugin', 'plugin-keys', 'browser', 'range', 'settled', 'glass', 'background', 'tint', 'theme', 'look', 'pace', 'wait', 'new', 'diff', 'tools', 'editor', 'ide', 'artifacts', 'scroll', 'reveal', 'reveal-in', 'click', 'rclick', 'hover', 'drag', 'dclick', 'sidebar', 'elements', 'key', 'note', 'background-use', 'terminal', 'type', 'pair', 'limits-demo', 'accounts-demo', 'models-demo', 'sign-in-demo', 'media-demo', 'pr-demo', 'dictate', 'dictate-file', 'dictate-demo', 'onboarding', 'compact-demo', 'phone', 'pair-phone', 'pair-self', 'machine-draft', 'heic-demo', 'open-link', 'file', 'private', 'second-launch', 'keep-working', 'freeze', 'show-main', 'badge', 'count-all', 'tray', 'programs', 'programs-ended', 'console-windows', 'native', 'self-contained', 'banners', 'renders', 'within', 'banner-permission', 'file-app', 'programs-stop', 'signed-out', 'motion', 'cloud-file', 'bonjour', 'close-main', 'update-demo', 'resume-demo', 'workers-demo', 'secret-demo', 'secret-use-demo', 'server-ask-demo', 'server-call', 'shop-demo', 'approve', 'deny', 'answer', 'import-demo', 'checks-demo', 'privacy-demo')
+$ControlVerbs = @('bots', 'connections', 'plugin', 'plugin-keys', 'browser', 'range', 'settled', 'glass', 'background', 'tint', 'theme', 'look', 'pace', 'wait', 'new', 'diff', 'tools', 'editor', 'ide', 'artifacts', 'scroll', 'reveal', 'reveal-in', 'click', 'rclick', 'hover', 'drag', 'dclick', 'sidebar', 'elements', 'key', 'note', 'background-use', 'terminal', 'type', 'pair', 'limits-demo', 'accounts-demo', 'models-demo', 'sign-in-demo', 'free-model-demo', 'media-demo', 'pr-demo', 'dictate', 'reading', 'dictate-file', 'dictate-demo', 'onboarding', 'compact-demo', 'phone', 'pair-phone', 'pair-self', 'machine-draft', 'heic-demo', 'open-link', 'file', 'private', 'second-launch', 'keep-working', 'freeze', 'show-main', 'badge', 'count-all', 'tray', 'programs', 'programs-ended', 'console-windows', 'native', 'self-contained', 'banners', 'renders', 'within', 'banner-permission', 'file-app', 'programs-stop', 'signed-out', 'motion', 'cloud-file', 'bonjour', 'close-main', 'update-demo', 'resume-demo', 'workers-demo', 'secret-demo', 'secret-use-demo', 'server-ask-demo', 'server-call', 'shop-demo', 'approve', 'deny', 'answer', 'import-demo', 'checks-demo', 'privacy-demo')
 $ValueFlags = @('--size', '--timeout', '--output', '--lines', '--grep')
 
 $script:Human = $args -contains '--human'
@@ -196,12 +196,22 @@ function Send-Soft($State, [string[]]$Lines, [double]$Timeout) {
     Wait-Done $State $Timeout
 }
 
+# One cargo command under this PC's build lock, as script/cargo-locked runs it from Git Bash: exit 75
+# when another build kept the lock for a minute.
+function Invoke-Cargo {
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$Root\script\lib\cargo-lock.ps1" cargo @args
+}
+function Stop-IfLocked([int]$Code) {
+    if ($Code -eq 75) { Die 'Another build on this PC has the build lock.' 'run the same command again: it waits about a minute each time, so you can read your messages' }
+}
+
 function Build-Shots([scriptblock]$BeforeInstall) {
     $started = Get-Date
     $env:CARGO_TARGET_DIR = $TargetDir
     Push-Location $Root
-    try { $out = & cargo build --locked -p trek-app --features shots --message-format json-render-diagnostics 2>&1 | Out-String }
+    try { $out = Invoke-Cargo build --locked -p trek-app --features shots --message-format json-render-diagnostics 2>&1 | Out-String }
     finally { Pop-Location }
+    Stop-IfLocked $LASTEXITCODE
     if ($LASTEXITCODE -ne 0) { Die 'The Trek shots build failed.' 'inspect the captured build output' (($out -split "`n" | Select-Object -Last 80) -join "`n") }
     $exe = $null
     foreach ($line in $out -split "`n") {
@@ -332,11 +342,13 @@ function Invoke-Check([bool]$Quick) {
         if (-not $Quick) {
             $env:CARGO_TARGET_DIR = $TargetDir
             foreach ($step in @(
-                @('workspace tests', 'cargo test --locked --workspace'),
-                @('clippy', 'cargo clippy --workspace --all-targets --locked -- -A clippy::all -D clippy::correctness -D clippy::suspicious'))) {
+                @('workspace tests', @('test', '--locked', '--workspace')),
+                @('clippy', @('clippy', '--workspace', '--all-targets', '--locked', '--', '-A', 'clippy::all', '-D', 'clippy::correctness', '-D', 'clippy::suspicious')))) {
                 $t = Get-Date
                 Push-Location $Root
-                try { & ([scriptblock]::Create($step[1])) | Out-Host; $code = $LASTEXITCODE } finally { Pop-Location }
+                $words = $step[1]
+                try { Invoke-Cargo @words | Out-Host; $code = $LASTEXITCODE } finally { Pop-Location }
+                Stop-IfLocked $code
                 if ($code -ne 0) { $steps.Add(@{ name = $step[0]; passed = $false }); Die "Check failed at: $($step[0])." $null @{ steps = $steps } }
                 $steps.Add(@{ name = $step[0]; passed = $true; seconds = [math]::Round(((Get-Date) - $t).TotalSeconds, 2) })
             }

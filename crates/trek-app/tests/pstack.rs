@@ -687,12 +687,37 @@ fn a_project_s_verification_skill_is_set_up_told_to_agents_and_maintained() {
         trek.update(cx, |ws, cx| {
             ws.update_project_prefs(&project, |p| p.agent = Some(relay.key()), cx)
         });
+        // The user has a thread of their own there, not sent yet.
+        let draft = Route::Draft {
+            project: Some(project.clone()),
+        };
+        let effort = |cx: &TestAppContext| {
+            trek.read(cx, |ws, _| {
+                ws.prefs_in(&trek_app::workspace::Scope::Main).effort
+            })
+        };
+        trek.update(cx, |ws, cx| ws.navigate(draft.clone(), cx));
+        let usual = effort(cx);
+        assert_ne!(usual, trek_core::Effort::Low);
+        trek.update(cx, |ws, cx| {
+            let mut p = ws.prefs_in(&trek_app::workspace::Scope::Main);
+            p.effort = trek_core::Effort::Low;
+            ws.set_prefs_in(&trek_app::workspace::Scope::Main, p, cx);
+            ws.open_project_settings(Some(pid.clone()), cx)
+        });
+        trek.render(cx);
         trek.click(cx, "verify-setup");
         let id = trek.thread_id(cx);
         assert_eq!(
-            trek.read(cx, |ws, _| ws.thread(&id).map(|t| t.agent.clone())),
-            Some(common::mock())
+            trek.read(cx, |ws, _| ws
+                .thread(&id)
+                .map(|t| (t.agent.clone(), t.effort))),
+            Some((common::mock(), usual)),
+            "with none of what they picked for theirs"
         );
+        trek.update(cx, |ws, cx| ws.navigate(draft, cx));
+        assert_eq!(effort(cx), trek_core::Effort::Low, "which it still has");
+        trek.update(cx, |ws, cx| ws.navigate(Route::Thread(id.clone()), cx));
         trek.update(cx, |ws, cx| {
             ws.update_project_prefs(&project, |p| p.agent = None, cx)
         });

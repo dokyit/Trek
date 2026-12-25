@@ -31,7 +31,7 @@ TITLE = "Trek ADE: run Claude Code, Codex and more side by side"
 DESC = ("Trek ADE is a free, open-source desktop app for Mac, Windows and Linux that runs Claude Code, Codex "
         "and your other coding agents side by side, with one inbox.")
 OG_DESC = "A free, open-source desktop app that runs Claude Code, Codex and your other coding agents side by side, in one window with one inbox."
-OG_ALT = "Can I run Claude Code and Codex side by side? Yes. In one window, with one inbox. Beside it, Trek on a Mac with Claude Code and Codex threads."
+OG_ALT = "Run your coding agents side by side, with the icons of Claude Code, Codex and Grok Build. Below, Trek on a Mac with one thread waiting in the Inbox."
 
 
 # ---- who Trek is, on every page ----
@@ -70,7 +70,7 @@ def app_ld():
     d = {"@context": "https://schema.org", "@type": "SoftwareApplication", "@id": APP_ID, "name": "Trek",
          "alternateName": ["Trek ADE", "Trek Desktop", "Trek for coding agents"],
          "description": ("A free, open-source desktop app that runs coding agents side by side, from one inbox. It runs Claude Code, "
-                         "Codex, OpenCode, Droid, Cursor, GitHub Copilot and other ACP agents, and API and local models. Each thread "
+                         "Codex, OpenCode, Droid, Grok Build, GitHub Copilot and other ACP agents, and API and local models. Each thread "
                          "can run in its own git worktree."),
          "disambiguatingDescription": "The open-source desktop app for coding agents at trekdesktop.com, with its source at github.com/dokyit/Trek.",
          "applicationCategory": "DeveloperApplication",
@@ -79,7 +79,7 @@ def app_ld():
          "url": ORIGIN + "/", "image": ORIGIN + "/assets/img/icon-512.png", "screenshot": ORIGIN + "/assets/img/og.jpg",
          "downloadUrl": LATEST, "installUrl": ORIGIN + "/#install", "releaseNotes": REPO + "/releases",
          "license": {"@type": "CreativeWork", "name": "Apache-2.0", "url": "https://www.apache.org/licenses/LICENSE-2.0"},
-         "isAccessibleForFree": True, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
+         "isAccessibleForFree": True,
          "author": {"@type": "Person", "name": "Toby Dokyi", "url": "https://github.com/dokyit"},
          "publisher": {"@id": ORG_ID}, "sameAs": [REPO, "https://www.npmjs.com/package/trek-desktop"]}
     if VERSION:
@@ -192,14 +192,18 @@ def card(n, cid=None):
     <button type="button" class="get-more" data-more aria-expanded="false" hidden>Downloads for each system<span class="pm" aria-hidden="true"></span></button>
     <fieldset class="get-os"><legend class="vh">Your system</legend>{keys}</fieldset>
     {panes()}
-    <p class="get-rel">New to Trek? <a class="text-link" href="/docs/">Getting started</a><br><a class="text-link" href="https://github.com/dokyit/Trek/releases">Every release, on GitHub</a></p>
+    <p class="get-rel">New to Trek? <a class="text-link" href="/docs/">Docs</a><br><a class="text-link" href="https://github.com/dokyit/Trek/releases">Every release, on GitHub</a></p>
     <p class="vh" aria-live="polite" data-copied></p>
     </div>
   </div>"""
 
 
-def mast(need="#download"):
-    links = "".join(f'<a href="/{name.lower()}/">{name}</a>' for name in ("Features", "Compare", "Guides", "Blog", "Support"))
+def mast(need, current=""):
+    links = ""
+    for name in ("Features", "Compare", "Docs", "Support"):
+        path = f"/{name.lower()}/"
+        here = ' aria-current="page"' if current.startswith(path) else ''
+        links += f'<a href="{path}"{here}>{name}</a>'
     return f"""<header class="mast">
   <a class="lockup" href="/" aria-label="Trek, home">{MARK}<span>trek</span></a>
   <button type="button" class="mast-menu" popovertarget="site-nav">Menu</button>
@@ -228,11 +232,9 @@ def closing(who="© 2026 Trek. Apache-2.0."):
     <nav aria-label="Footer">
       <a class="text-link" href="https://github.com/dokyit/Trek">GitHub</a>
       <a class="text-link" href="https://github.com/dokyit/Trek/releases">Releases</a>
-      <a class="text-link" href="/docs/">Getting started</a>
+      <a class="text-link" href="/docs/">Docs</a>
       <a class="text-link" href="/features/">Features</a>
       <a class="text-link" href="/compare/">Compare</a>
-      <a class="text-link" href="/guides/">Guides</a>
-      <a class="text-link" href="/blog/">Blog</a>
       <a class="text-link" href="/privacy/">Privacy</a>
       <a class="text-link" href="/terms/">Terms</a>
       <a class="text-link" href="/support/">Support</a>{sponsor_link}
@@ -277,7 +279,6 @@ def head(title, desc, canon, og_desc, ld, og_type="website", extra="", index=Tru
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="manifest" href="/site.webmanifest">
-<link rel="preload" href="/assets/fonts/BricolageGrotesque.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/assets/ask/ask.css">
 <script src="/assets/ask/pre.js"></script>
 <script src="/assets/ask/ask.js" defer></script>
@@ -302,13 +303,9 @@ def capture(lazy=False):
 
 
 def phone_ld():
-    """Trek for iPhone and iPad, with the prices the Pricing section shows."""
-    plus = [("Trek Plus, one year", "year"), ("Trek Plus, one month", "month"), ("Trek Plus, once", "once")]
     return {"@context": "https://schema.org", "@type": "MobileApplication", "@id": ORIGIN + "/#phone", "name": "Trek for iPhone and iPad",
             "applicationCategory": "DeveloperApplication", "operatingSystem": "iOS 26, iPadOS 26", "url": ORIGIN + "/#mobile",
-            "installUrl": tour.APP_STORE, "publisher": {"@id": ORG_ID},
-            "offers": [{"@type": "Offer", "name": name, "price": price, "priceCurrency": "USD"}
-                       for name, price in [("One paired computer", "0"), *((n, tour.PLUS[k]) for n, k in plus)]]}
+            "installUrl": tour.APP_STORE, "publisher": {"@id": ORG_ID}}
 
 
 def home():
@@ -320,7 +317,8 @@ def home():
         phone_ld(),
         faq_ld(tour.FAQ),
     ]
-    return page(head(TITLE, DESC, "/", OG_DESC, ld), mast("#get"), tour.home(DATA["rows"], card("hero", "get"), DATA["sponsorsEnabled"], VERSION))
+    examples = '<link rel="stylesheet" href="/assets/ask/examples.css">\n<script src="/assets/ask/examples.js" defer></script>\n'
+    return page(head(TITLE, DESC, "/", OG_DESC, ld, extra=examples), mast("#get"), tour.home(DATA["rows"], card("hero", "get"), DATA["sponsorsEnabled"], VERSION))
 
 
 # ---- the compare pages, from content/*.md ----
@@ -380,7 +378,7 @@ def md(text):
     return fm, "".join(intro), secs, faq
 
 
-def doc(path, slug, name, who):
+def doc(path, slug, name):
     fm, intro, secs, faq = md(path.read_text())
     checked = fm["checked"]
     ld = [crumbs3("Compare", "/compare/", fm["h1"], fm["slug"]),
@@ -404,13 +402,13 @@ def doc(path, slug, name, who):
     names = [n for n, _ in viz.compare_cols(slug)]
     if "at-a-glance" in by:
         g = by["at-a-glance"]
-        top.append(f'<section class="doc-sec doc-glance" id="{g["id"]}" aria-labelledby="{g["id"]}-h"><h2 id="{g["id"]}-h" data-rise>At a glance</h2>'
+        top.append(f'<section class="doc-sec doc-glance" id="{g["id"]}" aria-labelledby="{g["id"]}-h"><h2 id="{g["id"]}-h" data-rise>Feature comparison</h2>'
                    f'{viz.matrix(viz.compare_cols(slug), "What " + " and ".join(names) + " do, row by row")}{viz.legend()}'
                    f'<details class="facts-all"><summary><h3>Every fact in words, with its source</h3><span class="pm" aria-hidden="true"></span></summary>{"".join(g["html"])}</details></section>')
         done.add(g["id"])
     figs = viz.numbers(slug)
     if figs:
-        top.append(f'<section class="doc-sec doc-numbers" id="in-numbers" aria-labelledby="in-numbers-h"><h2 id="in-numbers-h" data-rise>In numbers</h2><div class="viz-row">{figs}</div></section>')
+        top.append(f'<section class="doc-sec doc-numbers" id="in-numbers" aria-labelledby="in-numbers-h"><h2 id="in-numbers-h" data-rise>Measurements</h2><div class="viz-row">{figs}</div></section>')
     if len(picks) == 2:
         other, mine = picks if "trek" not in picks[0]["id"] else picks[::-1]
         top.append('<div class="doc-pair doc-picks">'
@@ -426,9 +424,7 @@ def doc(path, slug, name, who):
             out.append(sec(s, "doc-" + s["id"]))
             done.add(s["id"])
     also = "".join(f'<li><a href="/compare/{o[0]}/"><span class="vs-name">{o[1]}</span><span class="vs-line">{o[3]}</span>{ARROW}</a></li>' for o in COMPARE if o[0] != slug)
-    question = f"How is Trek different from {who}?"
     main_html = f"""<article class="doc" id="top" aria-labelledby="doc-h">
-  <p class="q q-first">{html.escape(question)}</p>
   <header class="doc-head">
     <h1 id="doc-h">{html.escape(fm["h1"])}</h1>
     <div class="doc-intro">{intro}<time class="read-date" datetime="{checked}">Checked against each product’s own pages on {long_date(checked)}, with Trek {fm.get("checked_version") or VERSION or "0.4"}</time></div>
@@ -440,22 +436,19 @@ def doc(path, slug, name, who):
     <p class="doc-hub"><a class="text-link" href="/compare/">All comparisons in one table</a> · <a class="text-link" href="/guides/best-apps-to-run-coding-agents/">The best apps to run several coding agents at once</a></p></nav>
 </article>"""
     order = ["at-a-glance"] + (["in-numbers"] if figs else []) + [x["id"] for x in picks]
-    titles = {s["id"]: s["title"] for s in secs} | {"in-numbers": "In numbers"}
+    titles = {s["id"]: s["title"] for s in secs} | {"in-numbers": "Measurements"}
+    titles["at-a-glance"] = "Feature comparison"
     titles |= {x["id"]: ("Pick Trek if…" if "trek" in x["id"] else f"Pick {p['pick_name']} if…") for x in picks}
-    parts = [("#top", question)] + [(f"#{i}", titles[i]) for i in order if i in titles] + [
+    parts = [(f"#{i}", titles[i]) for i in order if i in titles] + [
         (f"#{s['id']}", s["title"]) for s in secs if s["id"] not in order]
-    jumps = "".join(f'<a href="{href}">{html.escape(label)}</a>' for href, label in parts[1:])
-    main_html = main_html.replace("</header>", f'<nav class="jumps" aria-label="On this page">{jumps}</nav></header>', 1)
+    main_html = main_html.replace('</header>', '</header>' + contents_nav(parts, "jumps"), 1)
     return page(head(fm["title"], fm["description"], fm["slug"], fm["description"], ld, "article",
                      f'<meta property="article:modified_time" content="{checked}">\n'),
-                mast("#install"), main_html)
+                mast("#install", "/compare/"), main_html)
 
 
-# ---- the reading pages: the blog, privacy, terms and the missing page ----
-# The same thread as the home page: the visitor's question as a bubble, the page's title as the
-# answer, its words in one reading column, its sections in the sidebar, and the closing band.
+# ---- reading pages ----
 PERSON = "© 2026 Toby Dokyi. Apache-2.0."
-BLOG = HERE.parent / "blog" / "posts"
 MONTHS = "January February March April May June July August September October November December".split()
 AUTHOR = {"@type": "Person", "name": "Toby Dokyi", "url": "https://github.com/dokyit"}
 PUBLISHER = {"@type": "Organization", "name": "Trek", "url": ORIGIN + "/",
@@ -484,87 +477,31 @@ def crumbs3(hub, hub_path, name, path):
         {"@type": "ListItem", "position": 3, "name": name, "item": ORIGIN + path}]}
 
 
-def read(*, path, title, desc, og_desc, ld, question, h1, lede, prose="", after="", date=None,
-         og_type="article", extra="", index=True, who="© 2026 Trek. Apache-2.0.", parts=None):
+def contents_nav(sections, kind="contents"):
+    anchors = "".join(f'<a href="{href}">{html.escape(label)}</a>' for href, label in sections)
+    return (f'<nav class="{kind}" aria-label="On this page">'
+            '<button type="button" aria-expanded="false">On this page</button>'
+            f'<strong>On this page</strong><div>{anchors}</div></nav>')
+
+
+def read(*, path, title, desc, og_desc, ld, h1, lede, prose="", after="", date=None,
+         og_type="article", extra="", index=True, who="© 2026 Trek. Apache-2.0.", parts=None, current=None):
     when = f'<time class="read-date" datetime="{date}">{long_date(date)}</time>' if date else ""
-    sections = (parts or sections_of(prose)) if prose else []
-    contents = ""
-    if len(sections) >= 3:
-        anchors = "".join(f'<a href="{href}">{html.escape(label)}</a>' for href, label in sections)
-        contents = f'<nav class="contents" aria-label="On this page"><strong>On this page</strong>{anchors}</nav>'
-    eyebrow = {"/features/": "Features", "/blog/": "Blog", "/guides/": "Guides", "/compare/": "Compare"}.get(path, question)
+    sections = [(link, title) for link, title in (parts or sections_of(prose)) if link.startswith("#")]
+    contents = contents_nav(sections, "contents" if prose else "jumps") if len(sections) >= 3 else ""
     visual = ""
     slug = path.rstrip("/").split("/")[-1]
     if path.startswith("/features/") and slug in tour.FEATURES:
-        eyebrow = "Trek features"
         h1, lede = tour.FEATURES[slug]
         visual = tour.panel(slug)
     main_html = f"""<article class="doc read" id="top" aria-labelledby="doc-h">
-  <p class="q q-first">{html.escape(eyebrow)}</p>
   <header class="doc-head">
     <h1 id="doc-h">{h1}</h1>
     <div class="doc-intro"><p>{lede}</p>{when}</div>{visual}
   </header>
-  {f'<div class="reading">{contents}<div class="prose">{prose}</div></div>' if prose else ""}
-  {after}
+  {f'<div class="reading">{contents}<div class="reader"><div class="prose">{prose}</div>{after}</div></div>' if prose else contents + after}
 </article>"""
-    return page(head(title, desc, path, og_desc, ld, og_type, extra, index), mast("#install"), main_html, who)
-
-
-def posts():
-    out = []
-    for f in sorted(BLOG.glob("*.html")):
-        top, body_html = f.read_text().split("\n", 1)
-        m = json.loads(top)
-        m["body"] = body_html.strip()
-        out.append(m)
-    return sorted(out, key=lambda p: (p["date"], p.get("order", 0)), reverse=True)
-
-
-def post_href(p):
-    return p.get("moved") or f"/blog/{p['slug']}/"
-
-
-def post_list(items):
-    return "".join(f'<li><a href="{post_href(p)}"><span class="vs-name">{html.escape(p["title"])}</span>'
-                   f'<span class="vs-line">{html.escape(p["description"])}</span>{ARROW}</a></li>' for p in items)
-
-
-def blog_pages():
-    """Each post at /blog/<slug>/, with BlogPosting JSON-LD, and the list at /blog/."""
-    all_posts, pages = posts(), {}
-    for p in all_posts:
-        if p.get("moved"):
-            continue
-        path = f"/blog/{p['slug']}/"
-        ld = [crumbs3("Blog", "/blog/", p["title"], path),
-              {"@context": "https://schema.org", "@type": "BlogPosting", "headline": p["title"],
-               "description": p["description"], "datePublished": p["date"], "dateModified": p.get("modified", p["date"]),
-               "url": ORIGIN + path, "mainEntityOfPage": {"@type": "WebPage", "@id": ORIGIN + path},
-               "image": ORIGIN + "/assets/img/og.jpg", "inLanguage": "en", "keywords": p["keywords"],
-               "author": AUTHOR, "publisher": PUBLISHER,
-               "isPartOf": {"@type": "Blog", "name": "Trek blog", "url": ORIGIN + "/blog/"}}]
-        extra = (f'<meta property="article:published_time" content="{p["date"]}">\n'
-                 f'<meta property="article:modified_time" content="{p.get("modified", p["date"])}">\n')
-        others = [o for o in all_posts if o is not p]
-        after = (f'<nav class="doc-also vs" aria-labelledby="more-h"><h2 id="more-h" data-rise>More posts</h2>'
-                 f'<ul class="vs-list">{post_list(others)}</ul></nav>') if others else ""
-        pages[f"blog/{p['slug']}/index.html"] = read(
-            path=path, title=p["title"] + " · Trek", desc=p["description"], og_desc=p["description"], ld=ld,
-            question=p.get("question", p["title"]), h1=html.escape(p["title"]), lede=p["lede"], prose=p["body"],
-            after=after, date=p["date"], extra=extra)
-    ld = [crumbs("Blog", "/blog/"), {"@context": "https://schema.org", "@type": "Blog", "name": "Trek blog", "url": ORIGIN + "/blog/",
-           "description": "Short posts about running coding agents like Claude Code and Codex.", "publisher": PUBLISHER,
-           "blogPost": [{"@type": "BlogPosting", "headline": p["title"], "url": f"{ORIGIN}/blog/{p['slug']}/",
-                         "datePublished": p["date"], "author": AUTHOR} for p in all_posts if not p.get("moved")]}]
-    listing = f'<nav class="vs read-list" aria-label="Posts"><ul class="vs-list">{post_list(all_posts)}</ul></nav>'
-    desc = "Short posts about running coding agents like Claude Code and Codex. You don’t need Trek for any of them."
-    pages["blog/index.html"] = read(
-        path="/blog/", title="Blog · Trek", desc=desc, og_desc=desc, ld=ld, og_type="website",
-        question="Do you write about running agents?", h1="Blog",
-        lede="Short posts about running coding agents. You don’t need Trek for any of them.", after=listing,
-        parts=[(post_href(p), p["title"]) for p in all_posts])
-    return pages
+    return page(head(title, desc, path, og_desc, ld, og_type, extra, index), mast("#install", current or path), main_html, who)
 
 
 def asked_again_version():
@@ -577,20 +514,19 @@ def legal(slug):
     body_html = body_html.replace("{{asked_again_version}}", asked_again_version())
     m = json.loads(top)
     return read(path=m["slug"], title=m["title"], desc=m["description"], og_desc=m["og_description"],
-                ld=[crumbs(m["h1"], m["slug"])], question=m["question"], h1=m["h1"], lede=m["lede"],
+                ld=[crumbs(m["h1"], m["slug"])], h1=m["h1"], lede=m["lede"],
                 prose=body_html.strip(), who=PERSON)
 
 
 def lost():
     places = [("/", "Home", "What Trek is, with real captures of the app."),
               ("/#install", "Download", "Trek for macOS, Windows and Linux, free."),
-              ("/docs/", "Getting started", "Install an agent and Trek, then start your first thread."),
+              ("/docs/", "Docs", "Get started with Trek and browse step-by-step guides."),
               ("/compare/", "Compare", "Trek beside other apps for coding agents."),
-              ("/guides/", "Guides", "How to run several coding agents at once, by hand and with Trek."),
               ("/support/", "Support", "How to reach Trek and fix a phone that can’t connect.")]
     links = "".join(f'<li><a href="{h}"><span class="vs-name">{html.escape(n)}</span><span class="vs-line">{html.escape(l)}</span>{ARROW}</a></li>' for h, n, l in places)
     return read(path="/404.html", title="Page not found: Trek", desc="This page isn’t here.", og_desc="This page isn’t here.",
-                ld=[], question="Where did this page go?", h1="This page isn’t here.",
+                ld=[], h1="This page isn’t here.",
                 lede="The address may have changed, or it was never one of Trek’s.", og_type="website", index=False,
                 after=f'<nav class="vs read-list" aria-label="Where to go"><ul class="vs-list">{links}</ul></nav>', parts=[])
 
@@ -606,10 +542,8 @@ if __name__ == "__main__":
             name = f"{screen}-{theme}.png"
             shutil.copyfile(ROOT / "docs/assets/screenshots/iphone" / name, IMG / f"iphone-{name}")
     write(SITE / "index.html", home())
-    for slug, name, who, _ in COMPARE:
-        write(SITE / "compare" / slug / "index.html", doc(HERE / "content" / f"compare-{slug}.md", slug, name, who))
-    for rel, text in blog_pages().items():
-        write(SITE / rel, text)
+    for slug, name, _, _ in COMPARE:
+        write(SITE / "compare" / slug / "index.html", doc(HERE / "content" / f"compare-{slug}.md", slug, name))
     for slug in ("privacy", "terms", "support"):
         write(SITE / slug / "index.html", legal(slug))
     write(SITE / "404.html", lost())

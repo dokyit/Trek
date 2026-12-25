@@ -2,6 +2,7 @@
 //! and on the Bots and Phone & Machines pages, and the sheet where the owner says what's theirs.
 
 use crate::scale::{radius, text, to_rems};
+use crate::time::Since;
 use crate::workspace::Workspace;
 use crate::workspace::seals::Waits;
 use crate::{fluent, palette};
@@ -13,6 +14,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use trek_core::seal::Doubt;
 use trek_core::seal::facts;
+use trek_i18n::t;
 
 const WIDTH: f32 = 520.;
 
@@ -107,24 +109,20 @@ fn capital(s: &str) -> String {
 pub fn row(ws: &Workspace, w: &Waits) -> Row {
     let yours = "It's mine";
     match w {
-        Waits::Phone(d) => Row {
-            title: d.name.clone(),
-            lines: vec![format!(
-                "{}, paired {}. It could read your threads and say yes for you.",
-                if d.is_phone() {
-                    "A phone"
-                } else {
-                    "A computer"
-                },
-                match crate::time::relative(d.paired_at).as_str() {
-                    "now" => "just now".into(),
-                    t if t.starts_with(|c: char| c.is_ascii_digit()) => format!("{t} ago"),
-                    day => day.to_string(),
-                }
-            )],
-            keep: yours,
-            drop: Some("Unpair"),
-        },
+        Waits::Phone(d) => {
+            let (when, time) = match crate::time::since(d.paired_at) {
+                Since::Now => ("now", String::new()),
+                Since::Ago(time) => ("ago", time.shown().into_owned()),
+                Since::On(date) => ("on", date.shown().into_owned()),
+            };
+            let kind = if d.is_phone() { "phone" } else { "computer" };
+            Row {
+                title: d.name.clone(),
+                lines: vec![t!("seal-device", kind = kind, when = when, time = time)],
+                keep: yours,
+                drop: Some("Unpair"),
+            }
+        }
         Waits::Bot(b) => {
             let mut lines = vec![format!("A bot on {}.", b.platform.label())];
             lines.extend(facts::bot_may(b));

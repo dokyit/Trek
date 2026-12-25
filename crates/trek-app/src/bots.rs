@@ -26,6 +26,7 @@ mod events;
 mod fold;
 mod ground;
 mod group;
+mod kinds;
 mod memory;
 mod muse;
 mod muse_deploy;
@@ -60,8 +61,8 @@ use std::path::PathBuf;
 use trek_core::bots::access::Access;
 use trek_core::bots::events::On;
 use trek_core::bots::{
-    Account, Author, Avatar, Bot, Config, Control, PALS, Platform, ROLES, Role as Job, Schedule,
-    Status, TrekBot, Uses,
+    Account, Author, Avatar, Bot, Config, Control, PALS, Platform, Role as Job, Schedule, Status,
+    TrekBot, Uses,
 };
 use trek_core::store::{Item, ToolStatus};
 use trek_core::{AgentId, Effort};
@@ -91,7 +92,11 @@ struct Adding {
 /// Hire a bot, under way.
 struct Hiring {
     role: Option<&'static Job>,
-    /// The kind picked before, while the cards are back to pick another: what it filled in goes.
+    /// The kind selected in the list, shown in the preview.
+    kind: &'static Job,
+    /// The preview was opened, where it has no room beside the list (`kinds`).
+    preview: bool,
+    /// The kind picked before, while the list is back to pick another: what it filled in goes.
     before: Option<&'static Job>,
     avatar: Avatar,
     customized: bool,
@@ -283,6 +288,7 @@ pub struct BotsView {
     answers: std::cell::RefCell<HashMap<String, Entity<TextViewState>>>,
     /// The list of bots or a page, where there's no room for both.
     fold: fold::Fold,
+    kinds: kinds::Kinds,
     /// Muse's own page, once its bot was opened.
     muse: Option<muse::Page>,
     /// Its Worker's deploy, while there's one to show.
@@ -464,6 +470,7 @@ impl BotsView {
             card_pal: None,
             answers: Default::default(),
             fold: Default::default(),
+            kinds: kinds::Kinds::new(cx),
             muse: None,
             deploy: None,
             feed: Default::default(),
@@ -550,6 +557,8 @@ impl BotsView {
         self.workspace.update(cx, |ws, cx| ws.github_check(cx));
         self.hiring = Some(Hiring {
             role: None,
+            kind: kinds::first(),
+            preview: false,
             before: None,
             avatar: Avatar::Pal(1),
             customized: false,
@@ -559,6 +568,8 @@ impl BotsView {
             folder: None,
             access: Access::safe(),
         });
+        self.kinds.to_top();
+        self.kinds.focus.focus(window, cx);
         cx.notify();
     }
 
@@ -614,7 +625,7 @@ impl BotsView {
         let f = &self.fields;
         f.name.set(name, window, cx);
         f.role
-            .set(if role.key == "own" { "" } else { role.title }, window, cx);
+            .set(if role.is_own() { "" } else { role.title }, window, cx);
         f.instructions.set(role.instructions, window, cx);
         // A Study partner starts from its guide and the study folder, with its daily review
         // nudge on the schedule. Any role's is shown, so it can be changed or cleared.
@@ -644,6 +655,7 @@ impl BotsView {
         };
         if let Some(h) = self.hiring.as_mut() {
             h.role = Some(role);
+            h.kind = role;
             if !h.customized {
                 h.avatar = Avatar::available(&self.workspace.read(cx).bots.bots, role.pal);
             }
@@ -2385,7 +2397,20 @@ impl BotsView {
             Some(b) => (b.platform == Platform::Muse, true),
             None => (false, self.shown_group(cx).is_some()),
         };
-        if !chat || muse || forms || self.settings || self.board || self.shown_staff(cx) {
+        // In a narrow window the list of bots has the page, and no message box is drawn. A bot
+        // opened from elsewhere takes the list's place in the next frame.
+        let opening = self.workspace.read(cx).bots.picks != self.picks;
+        let listed = self.narrow() && self.fold.list && !opening;
+        if self.picking_kind() {
+            self.kinds.focus.focus(window, cx);
+        } else if listed
+            || !chat
+            || muse
+            || forms
+            || self.settings
+            || self.board
+            || self.shown_staff(cx)
+        {
             self.focus.focus(window, cx);
         } else {
             self.fields.message.update(cx, |s, cx| s.focus(window, cx));
@@ -3684,13 +3709,14 @@ impl BotsView {
         all
     }
 
-    fn hire_view(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    fn hire_view(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let Some(hiring) = self.hiring.as_ref() else {
             return div().into_any_element();
         };
-        let picked = hiring.role.map(|r| r.key);
-        let role = hiring.role;
+        let Some(role) = hiring.role else {
+            return div().into_any_element();
+        };
         let now = hiring.avatar.clone();
         let agent = hiring.agent.clone();
         let schedule = hiring.schedule;
@@ -3708,235 +3734,165 @@ impl BotsView {
                     div()
                         .text_size(px(text::DISPLAY_S))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child(match role {
-                            Some(r) if r.key != "own" => r.title,
-                            _ => "New bot",
+                        .child(if role.is_own() { "New bot" } else { role.title }),
+                )
+                .child(div().flex_1())
+                .child(
+                    Button::new("hire-roles-all")
+                        .small()
+                        .ghost()
+                        .label("Pick another kind")
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            if let Some(h) = this.hiring.as_mut() {
+                                h.before = h.role.take();
+                                h.preview = false;
+                                h.error = None;
+                                this.kinds.reveal_next(h.kind.key);
+                            }
+                            this.kinds.focus.focus(window, cx);
+                            cx.notify();
+                        })),
+                )
+                .into_any_element(),
+        );
+        body.push(caption(role.blurb, cx));
+        let upkeep = role.uses == Uses::Project;
+        let picker = self.avatar_picker(None, &now, cx);
+        body.push(
+            h_flex()
+                .when(narrow, |el| el.flex_wrap())
+                .items_center()
+                .gap(px(18.))
+                .py(px(6.))
+                .child(portrait(&now, 112., Mood::Idle, 0))
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .when(narrow, |el| el.min_w_full())
+                        .gap(px(10.))
+                        .child(field_row("Name", self.fields.name.view("Name"), cx))
+                        .child(picker),
+                )
+                .into_any_element(),
+        );
+        // What there is to decide comes before the words, which are long.
+        if upkeep {
+            body.extend(self.hire_upkeep(cx));
+        }
+        body.push(field_row("Role", self.fields.role.view("Role"), cx));
+        body.push(field_row(
+            "Standing instructions",
+            self.fields.instructions.view("Standing instructions"),
+            cx,
+        ));
+        if let Some(folder) = folder.as_ref().filter(|_| !upkeep) {
+            body.push(field_row(
+                "Works in",
+                div()
+                    .id("hire-folder")
+                    .test_support()
+                    .text_size(px(text::BODY))
+                    .child(format!(
+                        "{} (your study folder: its conversations are study sessions)",
+                        folder
+                            .strip_prefix(trek_core::paths::home())
+                            .map_or_else(|_| folder.clone(), |r| std::path::Path::new("~").join(r))
+                            .display()
+                    ))
+                    .into_any_element(),
+                cx,
+            ));
+        }
+        body.extend(self.hire_uses(role, cx));
+        let (ready, label) = {
+            let ws = self.workspace.read(cx);
+            (
+                ws.bot_agents(),
+                agent.as_ref().map(|a| a.display_name()).unwrap_or_else(|| {
+                    format!("{} (your default)", ws.draft_prefs.agent.display_name())
+                }),
+            )
+        };
+        let me = cx.entity().downgrade();
+        body.push(field_row(
+            "Agent",
+            h_flex()
+                .child(
+                    Button::new("hire-agent")
+                        .small()
+                        .outline()
+                        .label(label)
+                        .dropdown_menu(move |mut menu, _, _| {
+                            for a in &ready {
+                                let (me, a2) = (me.clone(), a.clone());
+                                menu = menu.item(PopupMenuItem::new(a.display_name()).on_click(
+                                    move |_, _, cx| {
+                                        let _ = me.update(cx, |this, cx| {
+                                            if let Some(h) = this.hiring.as_mut() {
+                                                h.agent = Some(a2.clone());
+                                            }
+                                            cx.notify();
+                                        });
+                                    },
+                                ));
+                            }
+                            menu
                         }),
                 )
-                .when(role.is_some(), |el| {
-                    el.child(div().flex_1()).child(
-                        Button::new("hire-roles-all")
-                            .small()
+                .into_any_element(),
+            cx,
+        ));
+        if schedule {
+            if !upkeep {
+                body.push(field_row(
+                    "When it runs",
+                    self.fields.schedule.view("Schedule"),
+                    cx,
+                ));
+            }
+            body.push(field_row(
+                "What it does each time",
+                self.fields.routine.view("Routine"),
+                cx,
+            ));
+        }
+        let name = self.fields.name.value(cx);
+        let name = if name.trim().is_empty() {
+            self.free_name(role, cx).to_string()
+        } else {
+            name.trim().to_string()
+        };
+        // Where its fields come.
+        if !schedule {
+            body.push(
+                h_flex()
+                    .child(
+                        Button::new("hire-schedule")
                             .ghost()
-                            .label("Pick another kind")
+                            .small()
+                            .icon(Icon::new(crate::assets::Lucide::CalendarClock))
+                            .label("Run it on a schedule")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 if let Some(h) = this.hiring.as_mut() {
-                                    h.before = h.role.take();
-                                    h.error = None;
+                                    h.schedule = true;
                                 }
                                 cx.notify();
                             })),
                     )
-                })
+                    .into_any_element(),
+            );
+        }
+        foot.push(
+            h_flex()
+                .child(
+                    Button::new("hire-go")
+                        .primary()
+                        .label(format!("Make {name}"))
+                        .on_click(cx.listener(|this, _, window, cx| this.hire(window, cx))),
+                )
                 .into_any_element(),
         );
-        body.push(caption(
-            match role {
-                Some(r) => r.blurb,
-                None => "Pick a kind to start from. You can change everything about it.",
-            },
-            cx,
-        ));
-        let roles: Vec<AnyElement> = ROLES
-            .iter()
-            .map(|r| {
-                let on = picked == Some(r.key);
-                v_flex()
-                    .id(SharedString::from(format!("hire-role-{}", r.key)))
-                    .test_support()
-                    .role(Role::Button)
-                    .aria_label(format!("{}: {}", r.title, r.blurb))
-                    .map(|el| match narrow {
-                        true => el.w_full(),
-                        false => el.w(px(184.)),
-                    })
-                    .p(px(12.))
-                    .gap(px(6.))
-                    .rounded(px(radius::CARD))
-                    .border_1()
-                    .border_color(if on {
-                        theme.foreground.opacity(0.55)
-                    } else {
-                        theme.foreground.opacity(0.08)
-                    })
-                    .when(on, |el| el.bg(theme.foreground.opacity(0.04)))
-                    .cursor_pointer()
-                    .hover(|s| s.bg(theme.foreground.opacity(0.035)))
-                    .child(
-                        h_flex().gap(px(8.)).child(pal_image(r.pal, 36.)).child(
-                            div()
-                                .text_size(px(text::BODY))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(r.title),
-                        ),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(text::LABEL))
-                            .text_color(theme.muted_foreground)
-                            .child(r.blurb),
-                    )
-                    .on_click(cx.listener(move |this, _, window, cx| this.hire_role(r, window, cx)))
-                    .into_any_element()
-            })
-            .collect();
-        // Once one is picked its form takes the cards' place: under them it would be out of
-        // sight.
-        if role.is_none() {
-            body.push(
-                h_flex()
-                    .id("hire-roles")
-                    // The cards of a row are as tall as its tallest.
-                    .items_stretch()
-                    .flex_wrap()
-                    .gap(px(8.))
-                    .children(roles)
-                    .into_any_element(),
-            );
-        }
-        if let Some(role) = role {
-            let upkeep = role.uses == Uses::Project;
-            let picker = self.avatar_picker(None, &now, cx);
-            body.push(
-                h_flex()
-                    .when(narrow, |el| el.flex_wrap())
-                    .items_center()
-                    .gap(px(18.))
-                    .py(px(6.))
-                    .child(portrait(&now, 112., Mood::Idle, 0))
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .when(narrow, |el| el.min_w_full())
-                            .gap(px(10.))
-                            .child(field_row("Name", self.fields.name.view("Name"), cx))
-                            .child(picker),
-                    )
-                    .into_any_element(),
-            );
-            // What there is to decide comes before the words, which are long.
-            if upkeep {
-                body.extend(self.hire_upkeep(cx));
-            }
-            body.push(field_row("Role", self.fields.role.view("Role"), cx));
-            body.push(field_row(
-                "Standing instructions",
-                self.fields.instructions.view("Standing instructions"),
-                cx,
-            ));
-            if let Some(folder) = folder.as_ref().filter(|_| !upkeep) {
-                body.push(field_row(
-                    "Works in",
-                    div()
-                        .id("hire-folder")
-                        .test_support()
-                        .text_size(px(text::BODY))
-                        .child(format!(
-                            "{} (your study folder: its conversations are study sessions)",
-                            folder
-                                .strip_prefix(trek_core::paths::home())
-                                .map_or_else(
-                                    |_| folder.clone(),
-                                    |r| std::path::Path::new("~").join(r)
-                                )
-                                .display()
-                        ))
-                        .into_any_element(),
-                    cx,
-                ));
-            }
-            body.extend(self.hire_uses(role, cx));
-            let (ready, label) = {
-                let ws = self.workspace.read(cx);
-                (
-                    ws.bot_agents(),
-                    agent.as_ref().map(|a| a.display_name()).unwrap_or_else(|| {
-                        format!("{} (your default)", ws.draft_prefs.agent.display_name())
-                    }),
-                )
-            };
-            let me = cx.entity().downgrade();
-            body.push(field_row(
-                "Agent",
-                h_flex()
-                    .child(
-                        Button::new("hire-agent")
-                            .small()
-                            .outline()
-                            .label(label)
-                            .dropdown_menu(move |mut menu, _, _| {
-                                for a in &ready {
-                                    let (me, a2) = (me.clone(), a.clone());
-                                    menu =
-                                        menu.item(PopupMenuItem::new(a.display_name()).on_click(
-                                            move |_, _, cx| {
-                                                let _ = me.update(cx, |this, cx| {
-                                                    if let Some(h) = this.hiring.as_mut() {
-                                                        h.agent = Some(a2.clone());
-                                                    }
-                                                    cx.notify();
-                                                });
-                                            },
-                                        ));
-                                }
-                                menu
-                            }),
-                    )
-                    .into_any_element(),
-                cx,
-            ));
-            if schedule {
-                if !upkeep {
-                    body.push(field_row(
-                        "When it runs",
-                        self.fields.schedule.view("Schedule"),
-                        cx,
-                    ));
-                }
-                body.push(field_row(
-                    "What it does each time",
-                    self.fields.routine.view("Routine"),
-                    cx,
-                ));
-            }
-            let name = self.fields.name.value(cx);
-            let name = if name.trim().is_empty() {
-                self.free_name(role, cx).to_string()
-            } else {
-                name.trim().to_string()
-            };
-            // Where its fields come.
-            if !schedule {
-                body.push(
-                    h_flex()
-                        .child(
-                            Button::new("hire-schedule")
-                                .ghost()
-                                .small()
-                                .icon(Icon::new(crate::assets::Lucide::CalendarClock))
-                                .label("Run it on a schedule")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    if let Some(h) = this.hiring.as_mut() {
-                                        h.schedule = true;
-                                    }
-                                    cx.notify();
-                                })),
-                        )
-                        .into_any_element(),
-                );
-            }
-            foot.push(
-                h_flex()
-                    .child(
-                        Button::new("hire-go")
-                            .primary()
-                            .label(format!("Make {name}"))
-                            .on_click(cx.listener(|this, _, window, cx| this.hire(window, cx))),
-                    )
-                    .into_any_element(),
-            );
-        }
         if let Some(e) = error {
             foot.insert(
                 0,
@@ -3950,26 +3906,12 @@ impl BotsView {
             );
         }
         body.push(
-            h_flex()
-                .gap(px(6.))
+            div()
                 .mt(px(12.))
                 .pt(px(12.))
                 .border_t_1()
                 .border_color(theme.foreground.opacity(0.06))
-                .child(caption("Have a bot already?", cx))
-                .child(
-                    Button::new("hire-connect")
-                        .xsmall()
-                        .ghost()
-                        .label(if narrow {
-                            "Connect it"
-                        } else {
-                            "Connect one from Telegram, MausBot, Manus, OpenAI, xAI, Grok Bot or your own endpoint"
-                        })
-                        .on_click(
-                            cx.listener(|this, _, window, cx| this.start_connecting(window, cx)),
-                        ),
-                )
+                .child(self.have_a_bot(window, cx))
                 .into_any_element(),
         );
         v_flex()
@@ -4620,8 +4562,10 @@ impl BotsView {
         }
         let main = if list_alone {
             self.list(true, window, cx)
+        } else if self.picking_kind() {
+            self.kinds_view(window, cx)
         } else if self.hiring.is_some() {
-            self.hire_view(cx)
+            self.hire_view(window, cx)
         } else if self.adding.is_some() {
             self.connect_view(cx)
         } else if self.grouping.is_some() {
@@ -4669,9 +4613,10 @@ impl BotsView {
             _ => None,
         };
         self.sync_muse(cx);
-        // Columns take the whole width, as several chats need it.
+        // Columns take the whole width, as several chats need it, and so do New bot's kinds.
         let list = (!(self.board && !empty)
             && !narrow
+            && !self.picking_kind()
             && (!empty
                 || self.hiring.is_some()
                 || self.adding.is_some()

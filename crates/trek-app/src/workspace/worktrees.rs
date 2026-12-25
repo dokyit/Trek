@@ -2,7 +2,7 @@
 //! one that disappeared, the actions that end it (merging into the base, removing it), and the
 //! warning for threads that share a folder instead.
 
-use super::{GitJob, Route, Workspace, WorkspaceEvent};
+use super::{GitJob, Prefs, Route, Workspace, WorkspaceEvent};
 use anyhow::Result;
 use gpui_kit::{Context, Task};
 use std::path::PathBuf;
@@ -500,7 +500,10 @@ impl Workspace {
             },
             cx,
         );
-        self.draft_prefs.worktree = true;
+        self.pick_for_draft(Prefs {
+            worktree: true,
+            ..self.draft_prefs.clone()
+        });
         cx.notify();
     }
 }

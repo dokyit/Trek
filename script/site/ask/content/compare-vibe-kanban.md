@@ -5,10 +5,9 @@ who: "Vibe Kanban"
 line: "A local web app with a worktree per workspace. Trek is a desktop app with an inbox."
 product: "Vibe Kanban"
 about: "Vibe Kanban = https://www.vibekanban.com/"
-agents: "Claude Code, Codex, Gemini CLI, GitHub Copilot, Amp, Cursor, OpenCode, Droid, Qwen Code, ACP agents"
+agents: "Claude Code, Codex, Gemini CLI, GitHub Copilot, Amp, Grok Build, OpenCode, Droid, Qwen Code, ACP agents"
 platforms: "macOS, Windows, Linux, in a browser or a desktop window"
 licence: "Apache-2.0"
-price: "Free. Its hosted cloud is shutting down"
 date: "2026-12-04"
 checked: "2026-12-16"
 checked_version: "0.4.81"
@@ -25,9 +24,8 @@ Vibe Kanban is a free, open-source app that runs coding agents in parallel, each
 
 | | Trek | Vibe Kanban |
 | --- | --- | --- |
-| Agents it runs | Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and other ACP agents such as Gemini CLI. Also models on an API key, and local models | [Claude Code, Codex, GitHub Copilot CLI, Gemini CLI, Amp, Cursor Agent CLI, OpenCode, Factory Droid, Claude Code Router and Qwen Code](https://vibekanban.com/docs/supported-coding-agents), and [agents from the ACP registry](https://github.com/BloopAI/vibe-kanban/releases/tag/v0.1.46.1794744340) |
+| Agents it runs | Claude Code, Codex, OpenCode, Droid, Grok Build, GitHub Copilot and other ACP agents such as Gemini CLI. Also models on an API key, and local models | [Claude Code, Codex, GitHub Copilot CLI, Gemini CLI, Amp, Grok Build CLI, OpenCode, Factory Droid, Claude Code Router and Qwen Code](https://vibekanban.com/docs/supported-coding-agents), and [agents from the ACP registry](https://github.com/BloopAI/vibe-kanban/releases/tag/v0.1.46.1794744340) |
 | Made by | Toby Dokyi, one developer | [Bloop, which shut down on 10 April 2026](https://www.vibekanban.com/blog/shutdown). [One maintainer keeps it going](https://github.com/BloopAI/vibe-kanban/issues/3444) |
-| Price | The desktop app is free, with no paid plan. The iPhone and iPad app is free too, with [optional Trek Plus](/support/#trek-plus) at $4.99 a month or $29.99 a year, each with a 1-week free trial, or $79.99 once (US prices). Your agents’ own plans still apply | Free and [open source](https://github.com/BloopAI/vibe-kanban/blob/main/LICENSE). [Paid subscriptions ended when its company shut down](https://www.vibekanban.com/blog/shutdown), though [its pricing page still lists them](https://www.vibekanban.com/pricing) |
 | Licence | Open source, Apache-2.0 | [Open source, Apache-2.0](https://github.com/BloopAI/vibe-kanban/blob/main/LICENSE) |
 | Platforms | macOS 13 or later, Windows 11 x64, Linux (preview). An iPhone and iPad app | [macOS, Windows and Linux, on x64 and ARM64](https://github.com/BloopAI/vibe-kanban/releases/tag/v0.1.48.1796459290). [It runs with npx and opens in your browser](https://vibekanban.com/docs/getting-started), or in [a desktop window with the desktop flag](https://vibekanban.com/docs/self-hosting/overview) |
 | Account needed | No Trek account. Each agent uses its own login | [None for local use](https://vibekanban.com/docs/getting-started). [The board, issues and remote access need a self-hosted Vibe Kanban Cloud server and a sign-in](https://vibekanban.com/docs/getting-started). [Pull requests need the GitHub CLI signed in](https://vibekanban.com/docs/integrations/github-integration) |

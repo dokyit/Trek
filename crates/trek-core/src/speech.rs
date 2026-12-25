@@ -4,13 +4,15 @@
 //!
 //! [`speakable`] turns Markdown into what's worth hearing (no code, no link targets, no maths
 //! markers), [`Engine::plan`] says how a voice is run for it, and a [`Speaker`] speaks one thing
-//! at a time. The text goes to the voice on its standard input wherever the voice reads it, and is
-//! never put into a shell's command line.
+//! at a time. The text goes to the voice on its standard input, never in a command line, which
+//! other users of the computer could read.
 
-use std::io::Write as _;
+use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
 
 /// Which voice, and how fast. None: the system's own choice.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -43,12 +45,29 @@ pub struct Plan {
     pub args: Vec<String>,
     /// Set on the process (a voice's name for PowerShell, so it's never part of the script).
     pub env: Vec<(String, String)>,
-    /// Written to its standard input, then closed. None: it takes nothing there.
-    pub stdin: Option<String>,
+    /// Written to its standard input, then closed.
+    pub stdin: String,
+}
+
+/// How a reading is going (`Speaker::poll`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Reading {
+    Speaking,
+    /// Read to its end, or stopped, or never started.
+    Over,
+    /// The voice gave up, and why, as a sentence for the user.
+    Failed(String),
 }
 
 /// The environment variable the PowerShell script reads the voice's name from.
 const VOICE_ENV: &str = "TREK_SPEECH_VOICE";
+
+/// The longest line handed to `spd-say`, in bytes: it reads up to 16 KB at once and would cut a
+/// longer one anywhere, in the middle of a letter too.
+const SPD_LINE: usize = 4000;
+
+/// How long a new reading waits for the last one to have been told to stop.
+const QUIET_WAIT: Duration = Duration::from_secs(3);
 
 impl Engine {
     /// The programs looked for, in order, on this system.
@@ -84,7 +103,7 @@ impl Engine {
         let rate = voice.rate.map(|r| r.clamp(80, 450));
         let mut args: Vec<String> = vec![];
         let mut env = vec![];
-        let mut stdin = Some(text.to_string());
+        let mut stdin = text.to_string();
         match self {
             Engine::Say => {
                 if let Some(n) = name {
@@ -128,8 +147,9 @@ impl Engine {
                 args.push("--stdin".into());
             }
             Engine::SpdSay => {
-                // spd-say reads its text only as an argument: it's the last one, after `--`, and
-                // goes to the program as it is (no shell reads it).
+                // `-e`: standard input, line by line; with `-w` it hands the server a line once
+                // the one before has been spoken, so ending it leaves one line at most to stop.
+                // Priority `text`, as when it's given text to say (`-e` alone would be `message`).
                 if let Some(n) = name {
                     args.extend(["-y".into(), n.into()]);
                 }
@@ -138,8 +158,8 @@ impl Engine {
                     let spd = ((r as i32 - 180) * 100 / 270).clamp(-100, 100);
                     args.extend(["-r".into(), spd.to_string()]);
                 }
-                args.extend(["-w".into(), "--".into(), text.to_string()]);
-                stdin = None;
+                args.extend(["-P".into(), "text".into(), "-w".into(), "-e".into()]);
+                stdin = spd_lines(text);
             }
         }
         Plan {
@@ -149,6 +169,63 @@ impl Engine {
             stdin,
         }
     }
+
+    /// The arguments that make this voice's server stop, where ending the program that asked isn't
+    /// enough: Speech Dispatcher speaks what it was handed whether its client is there or not.
+    /// It cancels what other programs are saying too; `spd-say` has no way to name one.
+    fn quiet(self) -> Option<&'static [&'static str]> {
+        (self == Engine::SpdSay).then_some(&["-C"])
+    }
+
+    /// Why this voice gave up, from what it wrote to standard error.
+    fn failure(self, said: &str) -> String {
+        let mut lines = said.lines().map(str::trim).filter(|l| !l.is_empty());
+        let (who, line) = match self {
+            Engine::Say => ("The Mac's voice", lines.next()),
+            Engine::Sapi => ("Windows' voice", lines.next()),
+            // Linux's sound libraries grumble first; the program itself speaks last.
+            _ => (self.program(), lines.next_back()),
+        };
+        match line {
+            Some(line) => {
+                let line: String = line.chars().take(200).collect();
+                format!("{who} couldn't read this aloud: {line}")
+            }
+            None => format!("{who} couldn't read this aloud."),
+        }
+    }
+}
+
+/// `text` as `spd-say -e` can read it: no empty lines (it would wait for one to be spoken), none
+/// longer than `SPD_LINE`, and none starting with `!-!`, which it runs as a command to the speech
+/// server instead of saying it.
+fn spd_lines(text: &str) -> String {
+    let mut out = String::new();
+    for line in text.lines() {
+        let mut rest = line.trim();
+        while !rest.is_empty() {
+            let mut end = rest.len();
+            if end > SPD_LINE {
+                end = SPD_LINE;
+                while !rest.is_char_boundary(end) {
+                    end -= 1;
+                }
+                // After a sentence, else between words.
+                let head = &rest[..end];
+                end = match head.rfind(". ") {
+                    Some(at) => at + 1,
+                    None => head.rfind(' ').filter(|at| *at > 0).unwrap_or(end),
+                };
+            }
+            if rest.starts_with("!-!") {
+                out.push(' ');
+            }
+            out.push_str(rest[..end].trim_end());
+            out.push('\n');
+            rest = rest[end..].trim_start();
+        }
+    }
+    out
 }
 
 /// The voice this system has, and where its program is: looked for once a launch.
@@ -171,20 +248,42 @@ pub fn available() -> bool {
 /// Speaks one thing at a time: starting another stops the first.
 #[derive(Default)]
 pub struct Speaker {
-    current: Mutex<Option<Child>>,
+    current: Mutex<Option<Current>>,
+    /// Set once the last reading's server has been told to stop (`Engine::quiet`).
+    quieting: Mutex<Option<Arc<AtomicBool>>>,
+    /// Counts the stops: a reading asked for before the last one never starts (`turn`).
+    turn: AtomicU64,
+}
+
+/// What's being read, and by what.
+struct Current {
+    child: Child,
+    engine: Engine,
+    program: PathBuf,
+    /// What it wrote to standard error, as it comes.
+    said: Arc<Mutex<Vec<u8>>>,
 }
 
 impl Speaker {
     pub const fn new() -> Speaker {
         Speaker {
             current: Mutex::new(None),
+            quieting: Mutex::new(None),
+            turn: AtomicU64::new(0),
         }
     }
 
-    /// Speak `markdown` (made [`speakable`] first) with the system's voice. Stops what's being
-    /// said. Nothing to say, or no voice: an error saying so.
-    pub fn speak(&self, markdown: &str, voice: &Voice) -> std::io::Result<()> {
+    /// Stop what's being said, for the next reading: the turn to give `speak`.
+    pub fn turn(&self) -> u64 {
         self.stop();
+        self.turn.load(Ordering::SeqCst)
+    }
+
+    /// Speak `markdown` (made [`speakable`] first) with the system's voice, unless there has been
+    /// a stop since `turn`. Nothing to say, or no voice: an error saying so.
+    ///
+    /// Not for the main thread: it waits for the last reading to have gone quiet.
+    pub fn speak(&self, turn: u64, markdown: &str, voice: &Voice) -> std::io::Result<()> {
         let text = speakable(markdown);
         if text.trim().is_empty() {
             return Err(std::io::Error::other("There's nothing to read aloud."));
@@ -194,37 +293,100 @@ impl Speaker {
                 "This computer has no voice to read with.",
             ));
         };
-        let plan = engine.plan(&program, &text, voice);
-        let child = spawn(&plan)?;
-        *self.lock() = Some(child);
+        self.start(turn, engine, &program, &text, voice)
+    }
+
+    /// Speak `text` with `engine`, found at `program`.
+    fn start(
+        &self,
+        turn: u64,
+        engine: Engine,
+        program: &Path,
+        text: &str,
+        voice: &Voice,
+    ) -> std::io::Result<()> {
+        // The stop before this one mustn't reach what's said now.
+        let told = lock(&self.quieting).clone();
+        if let Some(told) = told {
+            let until = Instant::now() + QUIET_WAIT;
+            while !told.load(Ordering::SeqCst) && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+        // Held until it's in place, so a stop comes either before it starts or after.
+        let mut current = lock(&self.current);
+        if self.turn.load(Ordering::SeqCst) != turn {
+            return Ok(());
+        }
+        let (child, said) = spawn(&engine.plan(program, text, voice))
+            .map_err(|e| std::io::Error::new(e.kind(), engine.failure(&e.to_string())))?;
+        *current = Some(Current {
+            child,
+            engine,
+            program: program.to_path_buf(),
+            said,
+        });
         Ok(())
     }
 
     /// Stop speaking, if it is.
     pub fn stop(&self) {
-        if let Some(mut child) = self.lock().take() {
-            let _ = child.kill();
-            let _ = child.wait();
-            crate::procs::unregister(child.id() as i32);
-        }
-    }
-
-    /// Whether it's still speaking.
-    pub fn is_speaking(&self) -> bool {
-        let mut current = self.lock();
-        let done = match current.as_mut() {
-            None => return false,
-            Some(child) => !matches!(child.try_wait(), Ok(None)),
+        let now = {
+            let mut current = lock(&self.current);
+            self.turn.fetch_add(1, Ordering::SeqCst);
+            current.take()
         };
-        if done && let Some(child) = current.take() {
-            crate::procs::unregister(child.id() as i32);
+        let Some(mut now) = now else {
+            return;
+        };
+        let over = matches!(now.child.try_wait(), Ok(Some(_)));
+        let _ = now.child.kill();
+        let _ = now.child.wait();
+        crate::procs::unregister(now.child.id() as i32);
+        if let Some(args) = now.engine.quiet().filter(|_| !over) {
+            let mut command = crate::procs::command(&now.program);
+            command
+                .args(args)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+            // Started here, so a quit right after still sends it; waited for on a thread.
+            if let Ok(mut child) = command.spawn() {
+                let told = Arc::new(AtomicBool::new(false));
+                *lock(&self.quieting) = Some(told.clone());
+                std::thread::spawn(move || {
+                    let _ = child.wait();
+                    told.store(true, Ordering::SeqCst);
+                });
+            }
         }
-        !done
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, Option<Child>> {
-        self.current.lock().unwrap_or_else(PoisonError::into_inner)
+    /// How the reading is going. A failure is said once.
+    pub fn poll(&self) -> Reading {
+        let mut current = lock(&self.current);
+        let ended = match current.as_mut() {
+            None => return Reading::Over,
+            Some(now) => match now.child.try_wait() {
+                Ok(None) => return Reading::Speaking,
+                Ok(Some(status)) => status.success(),
+                Err(_) => true,
+            },
+        };
+        let Some(now) = current.take() else {
+            return Reading::Over;
+        };
+        crate::procs::unregister(now.child.id() as i32);
+        if ended {
+            return Reading::Over;
+        }
+        let said = String::from_utf8_lossy(&lock(&now.said)).into_owned();
+        Reading::Failed(now.engine.failure(&said))
     }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// The speaker Trek reads aloud with.
@@ -234,18 +396,15 @@ pub fn speaker() -> &'static Speaker {
 }
 
 /// Start `plan`'s program: in a process group of its own, tracked so it ends with Trek, its text
-/// written to its standard input from a thread of its own (a long answer fills the pipe).
-fn spawn(plan: &Plan) -> std::io::Result<Child> {
+/// written to its standard input from a thread of its own (a long answer fills the pipe), and
+/// what it writes to standard error kept (the first 64 KB) by another.
+fn spawn(plan: &Plan) -> std::io::Result<(Child, Arc<Mutex<Vec<u8>>>)> {
     let mut command = crate::procs::command(&plan.program);
     command
         .args(&plan.args)
-        .stdin(if plan.stdin.is_some() {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        })
+        .stdin(Stdio::piped())
         .stdout(Stdio::null())
-        .stderr(Stdio::null());
+        .stderr(Stdio::piped());
     for (k, v) in &plan.env {
         command.env(k, v);
     }
@@ -256,12 +415,26 @@ fn spawn(plan: &Plan) -> std::io::Result<Child> {
     }
     let mut child = command.spawn()?;
     crate::procs::register(child.id() as i32);
-    if let (Some(text), Some(mut pipe)) = (plan.stdin.clone(), child.stdin.take()) {
+    if let Some(mut pipe) = child.stdin.take() {
+        let text = plan.stdin.clone();
         std::thread::spawn(move || {
             let _ = pipe.write_all(text.as_bytes());
         });
     }
-    Ok(child)
+    let said = Arc::new(Mutex::new(vec![]));
+    if let Some(mut pipe) = child.stderr.take() {
+        let said = said.clone();
+        std::thread::spawn(move || {
+            let mut chunk = [0u8; 4096];
+            while let Ok(n @ 1..) = pipe.read(&mut chunk) {
+                let mut said = lock(&said);
+                if said.len() < 64 * 1024 {
+                    said.extend_from_slice(&chunk[..n]);
+                }
+            }
+        });
+    }
+    Ok((child, said))
 }
 
 // ---------- what's worth hearing ----------
@@ -930,7 +1103,7 @@ mod tests {
             &voice(Some("Daniel"), Some(200)),
         );
         assert_eq!(p.args, ["-v", "Daniel", "-r", "200", "-f", "-"]);
-        assert_eq!(p.stdin.as_deref(), Some("hello; rm -rf /"));
+        assert_eq!(p.stdin, "hello; rm -rf /");
         assert!(p.env.is_empty());
         // A voice that looks like a flag is no voice; rates stay in a sane range.
         let p = Engine::Say.plan(Path::new("say"), "x", &voice(Some("-o /tmp/x"), Some(5)));
@@ -950,7 +1123,7 @@ mod tests {
         assert!(script.contains("System.Speech") && script.contains("[Console]::In.ReadToEnd()"));
         assert!(script.contains("$s.Rate = 5"));
         assert_eq!(&p.args[..3], ["-NoProfile", "-NonInteractive", "-Command"]);
-        assert_eq!(p.stdin.as_deref(), Some(text));
+        assert_eq!(p.stdin, text);
         assert_eq!(p.env, [(VOICE_ENV.to_string(), "Zira'; evil".to_string())]);
     }
 
@@ -962,11 +1135,202 @@ mod tests {
             &voice(Some("en-gb"), Some(160)),
         );
         assert_eq!(p.args, ["-v", "en-gb", "-s", "160", "--stdin"]);
-        assert_eq!(p.stdin.as_deref(), Some("hi"));
-        // spd-say takes its text as the last argument, after `--`, so a dash can't be a flag.
-        let p = Engine::SpdSay.plan(Path::new("spd-say"), "-C now", &Voice::default());
-        assert_eq!(p.args, ["-w", "--", "-C now"]);
-        assert_eq!(p.stdin, None);
+        assert_eq!(p.stdin, "hi");
+        let p = Engine::SpdSay.plan(Path::new("spd-say"), "-C now\n\nand on", &Voice::default());
+        assert_eq!(p.args, ["-P", "text", "-w", "-e"]);
+        assert_eq!(p.stdin, "-C now\nand on\n");
+    }
+
+    #[test]
+    fn speech_dispatcher_gets_lines_it_says_and_never_commands() {
+        // `!-!` at a line's start is spd-say's own way to send the server a command.
+        assert_eq!(
+            spd_lines("!-!SET ALL VOLUME 100\n  !-!STOP ALL\nfine !-! here"),
+            " !-!SET ALL VOLUME 100\n !-!STOP ALL\nfine !-! here\n"
+        );
+        // A long line is cut after a sentence, else between words, else between letters; the
+        // pieces say it all, and none of them is a command either.
+        let sentences = "Eine Übung. ".repeat(900);
+        let words = "wörter ".repeat(1500);
+        let letters = "語".repeat(5000);
+        let hidden = format!("{} !-!STOP ALL", "a".repeat(SPD_LINE - 1));
+        for text in [&sentences, &words, &letters, &hidden] {
+            let lines = spd_lines(text);
+            assert!(lines.lines().count() > 1);
+            assert!(lines.lines().all(|l| l.len() <= SPD_LINE + 1));
+            assert!(!lines.lines().any(|l| l.starts_with("!-!")), "{lines}");
+            let bare = |s: &str| s.split_whitespace().collect::<String>();
+            assert_eq!(bare(&lines), bare(text));
+        }
+        assert!(spd_lines(&sentences).lines().all(|l| l.ends_with("Übung.")));
+    }
+
+    #[test]
+    fn a_voice_that_gives_up_says_why() {
+        assert_eq!(
+            Engine::SpdSay.failure("Failed to connect to Speech Dispatcher:\nError: no socket\n\n"),
+            "spd-say couldn't read this aloud: Error: no socket"
+        );
+        assert_eq!(
+            Engine::Sapi.failure("No voice is installed.\r\n+ CategoryInfo : x\r\n"),
+            "Windows' voice couldn't read this aloud: No voice is installed."
+        );
+        assert_eq!(
+            Engine::EspeakNg.failure(" \n"),
+            "espeak-ng couldn't read this aloud."
+        );
+    }
+
+    /// Voices that are shell scripts: what they were run with, and what they were given to say.
+    #[cfg(unix)]
+    mod with_a_script {
+        use super::*;
+        use std::os::unix::fs::PermissionsExt as _;
+
+        /// A folder of the test's own, gone with it.
+        struct Dir(PathBuf);
+
+        impl Dir {
+            fn new() -> Dir {
+                static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+                let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let name = format!("trek-voice-{}-{n}", std::process::id());
+                let dir = Dir(std::env::temp_dir().join(name));
+                std::fs::create_dir_all(&dir.0).unwrap();
+                dir
+            }
+        }
+
+        impl Drop for Dir {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+
+        fn script(dir: &Path, body: &str) -> PathBuf {
+            let path = dir.join("voice");
+            std::fs::write(
+                &path,
+                format!("#!/bin/sh\ncd '{}'\n{body}\n", dir.display()),
+            )
+            .unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            path
+        }
+
+        /// Start it, again while another test's fork still holds the script open for writing.
+        fn start(s: &Speaker, engine: Engine, program: &Path, text: &str) {
+            let until = Instant::now() + Duration::from_secs(10);
+            loop {
+                match s.start(s.turn(), engine, program, text, &Voice::default()) {
+                    Err(e)
+                        if e.kind() == std::io::ErrorKind::ExecutableFileBusy
+                            && Instant::now() < until =>
+                    {
+                        std::thread::sleep(Duration::from_millis(20))
+                    }
+                    started => return started.unwrap(),
+                }
+            }
+        }
+
+        fn wait_for(what: &str, mut done: impl FnMut() -> bool) {
+            let until = Instant::now() + Duration::from_secs(20);
+            while !done() {
+                assert!(Instant::now() < until, "timed out: {what}");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+
+        #[test]
+        fn stopping_speech_dispatcher_tells_its_server_too() {
+            let dir = Dir::new();
+            let at = |name: &str| std::fs::read_to_string(dir.0.join(name)).unwrap_or_default();
+            // `-C` is the cancel; anything else reads a line and then speaks for a long time.
+            let voice = script(
+                &dir.0,
+                "if [ \"$1\" = -C ]; then echo cancelled >> log; exit 0; fi\n\
+                 echo \"$*\" >> log; IFS= read -r line; echo \"$line\" >> heard; exec sleep 60",
+            );
+            let s = Speaker::new();
+            start(&s, Engine::SpdSay, &voice, "First.\nSecond.");
+            wait_for("the voice to hear its line", || at("heard") == "First.\n");
+            assert_eq!(s.poll(), Reading::Speaking);
+            // The text is nowhere in the command line.
+            assert_eq!(at("log"), "-P text -w -e\n");
+            s.stop();
+            assert_eq!(s.poll(), Reading::Over);
+            // Another reading starts only once the cancel has gone out.
+            start(&s, Engine::SpdSay, &voice, "Third.");
+            wait_for("the next reading", || at("heard") == "First.\nThird.\n");
+            assert_eq!(at("log"), "-P text -w -e\ncancelled\n-P text -w -e\n");
+            s.stop();
+            wait_for("the last cancel", || at("log").ends_with("cancelled\n"));
+        }
+
+        #[test]
+        fn a_reading_stopped_before_it_starts_never_does() {
+            let dir = Dir::new();
+            let voice = script(&dir.0, "echo spoke >> log; exec sleep 60");
+            let s = Speaker::new();
+            let turn = s.turn();
+            s.stop();
+            s.start(turn, Engine::EspeakNg, &voice, "Hello.", &Voice::default())
+                .unwrap();
+            assert_eq!(s.poll(), Reading::Over);
+            assert!(!dir.0.join("log").exists());
+        }
+
+        #[test]
+        fn a_voice_that_fails_is_said_once_and_one_that_ends_is_over() {
+            let dir = Dir::new();
+            let voice = script(
+                &dir.0,
+                "cat > /dev/null; echo 'ALSA lib: no card' >&2; echo 'no sound' >&2; exit 1",
+            );
+            let s = Speaker::new();
+            start(&s, Engine::EspeakNg, &voice, "Hello.");
+            let mut last = Reading::Speaking;
+            wait_for("the voice to give up", || {
+                last = s.poll();
+                last != Reading::Speaking
+            });
+            // Its last words may still be on their way as it's seen to have ended.
+            assert!(
+                matches!(&last, Reading::Failed(why) if why.starts_with("espeak-ng couldn't read this aloud")),
+                "{last:?}"
+            );
+            assert_eq!(s.poll(), Reading::Over);
+
+            let voice = script(&dir.0, "cat > /dev/null; exit 0");
+            start(&s, Engine::EspeakNg, &voice, "Hello.");
+            wait_for("the voice to end", || {
+                last = s.poll();
+                last != Reading::Speaking
+            });
+            assert_eq!(last, Reading::Over);
+        }
+
+        #[test]
+        fn a_voice_that_cant_start_says_so() {
+            let dir = Dir::new();
+            let s = Speaker::new();
+            let e = s
+                .start(
+                    s.turn(),
+                    Engine::Espeak,
+                    &dir.0.join("gone"),
+                    "Hello.",
+                    &Voice::default(),
+                )
+                .unwrap_err();
+            assert!(
+                e.to_string()
+                    .starts_with("espeak couldn't read this aloud: "),
+                "{e}"
+            );
+            assert_eq!(s.poll(), Reading::Over);
+        }
     }
 
     #[test]
@@ -984,8 +1348,12 @@ mod tests {
     #[test]
     fn nothing_to_say_is_an_error_and_starts_nothing() {
         let s = Speaker::new();
-        assert!(s.speak("   ", &Voice::default()).is_err());
-        assert!(s.speak("![a picture](y.png)", &Voice::default()).is_err());
-        assert!(!s.is_speaking());
+        let turn = s.turn();
+        assert!(s.speak(turn, "   ", &Voice::default()).is_err());
+        assert!(
+            s.speak(turn, "![a picture](y.png)", &Voice::default())
+                .is_err()
+        );
+        assert_eq!(s.poll(), Reading::Over);
     }
 }

@@ -440,7 +440,9 @@ impl Composer {
                     let running = ws
                         .thread_id_in(&this.scope)
                         .is_some_and(|id| ws.turn_running(id));
-                    let prompt = if ws.is_study_in(&this.scope) {
+                    let prompt = if ws.no_agent_yet(&this.scope) {
+                        Prompt::NoAgent
+                    } else if ws.is_study_in(&this.scope) {
                         Prompt::Study(ws.study.kind)
                     } else if ws.is_study_session_in(&this.scope) {
                         Prompt::Session
@@ -617,6 +619,22 @@ impl Composer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Nothing could answer: what's typed stays for when an agent is ready.
+        if self.workspace.read(cx).no_agent_yet(&self.scope) {
+            let written = !state.read(cx).value().trim().is_empty() || !self.outbox.is_empty();
+            if written {
+                let looking = self.workspace.read(cx).first_look();
+                self.toast(
+                    match looking {
+                        true => "Trek is still looking for your agents. Your message stays here.",
+                        false => "Set up an agent first. Your message stays here until then.",
+                    }
+                    .into(),
+                    cx,
+                );
+            }
+            return;
+        }
         let target = self.target(cx);
         if self.outbox.hold_send(target) {
             cx.notify();
@@ -2456,6 +2474,9 @@ impl Composer {
     /// Move voice mode on (`voice::Voice::step`) and do what that calls for.
     pub fn voice_step(&mut self, event: voice::Event, window: &mut Window, cx: &mut Context<Self>) {
         let effect = self.voice.step(event);
+        if effect.agree {
+            dictate::agree();
+        }
         if effect.ask {
             self.ask_to_dictate(window, cx);
         }
@@ -2665,12 +2686,16 @@ impl Composer {
         names
     }
 
-    /// Ask for the mic and speech recognition (on Windows that loads the speech model and opens
-    /// the mic, so the mic spins until it listens; the first time, the model downloads, and the
-    /// voice row shows how far it's got); once allowed, open the take. A take given up while it
-    /// started (another draft, the composer closed) is abandoned instead, so whatever was opened
+    /// Ask for the mic and speech recognition (on Windows and Linux that loads the speech model and
+    /// opens the mic, so the mic spins until it listens; the first time, the voice row asks to
+    /// download the model, and shows how far it's got); once allowed, open the take. A take given up
+    /// while it started (another draft, the composer closed) is abandoned instead, so whatever was opened
     /// for it lets go of the mic.
     fn ask_to_dictate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(model) = dictate::offer() {
+            self.voice_step(voice::Event::Offer(model.bytes), window, cx);
+            return;
+        }
         let take = self.voice.take;
         self.ready_to_dictate(cx);
         let (tx, rx) = async_channel::bounded(1);
@@ -2936,6 +2961,12 @@ impl Composer {
     #[cfg(any(test, feature = "test-support"))]
     pub fn voice_preparing_text(&self) -> Option<String> {
         self.voice.preparing()
+    }
+
+    /// What the voice row asks before a download, and its button.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn voice_offering_text(&self) -> Option<(String, String)> {
+        self.voice.offering()
     }
 
     /// A note for the user (dictation problems, mostly) up as a workspace toast.
@@ -5395,6 +5426,10 @@ impl Render for Composer {
         let study = ws.is_study_in(&self.scope);
         // A study session: the learner thinks out loud here; no branch, changes or plan mode.
         let session = ws.is_study_session_in(&self.scope);
+        // No agent is ready: the message can be written, and nothing here names an agent.
+        let no_agent = ws.no_agent_yet(&self.scope);
+        let first_look = ws.first_look();
+        let has_machines = !ws.machines.list.is_empty();
         let main = self.scope.in_main_window();
         let follow_up = ws.settings.general.follow_up;
         let own_turn = thread
@@ -5608,6 +5643,18 @@ impl Render for Composer {
                     }
                 }))
                 .into_any_element()
+        } else if no_agent {
+            square("send")
+                .test_support()
+                .aria_disabled(true)
+                .tip("Set up an agent above to send this")
+                .bg(theme.foreground.opacity(0.08))
+                .child(
+                    Icon::new(IconName::ArrowUp)
+                        .size(px(16.))
+                        .text_color(theme.muted_foreground.opacity(0.6)),
+                )
+                .into_any_element()
         } else {
             square("send")
                 .test_support()
@@ -5697,9 +5744,11 @@ impl Render for Composer {
         });
         let mic = mic.or(elsewhere);
         // Voice mode: the waveform, ✕ and ✓ in place of the toolbar. While dictation gets ready
-        // (its speech model downloading, the first time on Windows), the same row says how far
-        // it's got over the waveform's dotted line, filling as it goes, with ✓ spinning.
+        // (its speech model downloading, the first time on Windows and Linux), the same row says
+        // how far it's got over the waveform's dotted line, filling as it goes, with ✓ spinning.
+        // Before that, on Linux, it asks: ✓ is a button with the download's size.
         let voice_row = self.voice.row().then(|| {
+            let (offering, download) = self.voice.offering().unzip();
             let preparing = self.voice.preparing();
             let finishing = self.voice.phase == voice::Phase::Finishing || preparing.is_some();
             // "Send it" was said: ✓ is the send button, which it does.
@@ -5707,7 +5756,7 @@ impl Render for Composer {
             let sends = sending || self.voice.asks_send;
             // The strip moves while there's a voice to follow, or a wait to count down.
             let still = crate::motion::reduced(cx);
-            if !still && !finishing {
+            if !still && !finishing && offering.is_none() {
                 window.request_animation_frame();
             }
             // `#EDEDED`, a shade darker under the pointer. Night's rest is already firmer than 0.12,
@@ -5728,6 +5777,8 @@ impl Render for Composer {
                 .hover(move |s| s.bg(hover))
                 .tip(crate::keys::shared(if sending {
                     "Keep editing (esc)" // keys::shared
+                } else if offering.is_some() {
+                    "Not now (esc)" // keys::shared
                 } else {
                     "Discard (esc)" // keys::shared
                 }))
@@ -5773,6 +5824,8 @@ impl Render for Composer {
                 .bg(fill)
                 .tip(crate::keys::shared(if finishing {
                     waiting
+                } else if download.is_some() {
+                    "Download it, then listen"
                 } else if sending {
                     "Send now (↩)" // keys::shared
                 } else if sends {
@@ -5785,6 +5838,13 @@ impl Render for Composer {
                         .xsmall()
                         .color(on_fill)
                         .into_any_element()
+                } else if let Some(download) = download.clone() {
+                    div()
+                        .whitespace_nowrap()
+                        .text_size(px(look::LABEL))
+                        .text_color(on_fill)
+                        .child(download)
+                        .into_any_element()
                 } else {
                     Icon::new(if sends {
                         IconName::ArrowUp
@@ -5795,12 +5855,18 @@ impl Render for Composer {
                     .text_color(on_fill)
                     .into_any_element()
                 })
+                .when(download.is_some(), |el| el.w_auto().px(px(12.)))
                 // At full strength from the start: it takes the send button's place, so there's
                 // nothing for a fade to bring in.
                 .when(!finishing, |el| {
                     el.cursor_pointer()
                         .hover(move |s| s.bg(fill_hover))
-                        .on_click(cx.listener(|this, _, window, cx| {
+                        .on_click(cx.listener(|this, ev: &ClickEvent, window, cx| {
+                            // The button that agrees to a download comes up where the mic was: a
+                            // double click on the mic isn't a yes to it.
+                            if this.voice.phase == voice::Phase::Offering && ev.click_count() > 1 {
+                                return;
+                            }
                             this.voice_step(voice::Event::Confirm, window, cx)
                         }))
                 });
@@ -5816,6 +5882,16 @@ impl Render for Composer {
                 })
             });
             let strip = match told {
+                None if offering.is_some() => div()
+                    .id("voice-offering")
+                    .test_support()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(look::LABEL))
+                    .text_color(theme.muted_foreground)
+                    .children(offering)
+                    .into_any_element(),
                 Some(said) => {
                     let fraction = if !sending {
                         self.voice.progress.map_or(0., |p| p.fraction())
@@ -5865,6 +5941,7 @@ impl Render for Composer {
                     .child(
                         div()
                             .id("voice-clock")
+                            .test_support()
                             .flex_none()
                             .text_size(px(look::LABEL))
                             .text_color(theme.muted_foreground)
@@ -6021,6 +6098,19 @@ impl Render for Composer {
                     .gap(px(look::GAP))
                     .min_w_0()
                     .overflow_hidden()
+                    .when(no_agent, |el| el.child(
+                        h_flex()
+                            .id("no-agent")
+                            .test_support()
+                            .h(px(look::CONTROL))
+                            .min_w_0()
+                            .gap(px(7.))
+                            .text_size(px(look::LABEL))
+                            .text_color(theme.muted_foreground)
+                            .child(Icon::new(crate::icons::Mark::Models).size(px(look::ICON)))
+                            .child(div().min_w_0().truncate().child(if first_look { "Looking for agents…" } else { "No agent yet" })),
+                    ))
+                    .when(!no_agent, |el| el
                     .child(self.plus_button(cx))
                     // Short of room (a split's pane) the name gives way: the send button stays.
                     .child(div().min_w(px(56.)).child(model_pill))
@@ -6066,7 +6156,7 @@ impl Render for Composer {
                             .child(Icon::new(crate::assets::Lucide::MessageSquare).size(px(look::ICON)).text_color(theme.muted_foreground))
                             .when(!narrow, |p| p.child("Aside"))
                             .on_click(cx.listener(|this, _, window, cx| this.send_aside(window, cx))),
-                    ))
+                    )))
                     .children(plugin_actions)
                     .child(div().flex_1().min_w(px(4.)))
                     .when_some(
@@ -6119,7 +6209,8 @@ impl Render for Composer {
             .and_then(|t| self.queue_bar(&t.id, compact, cx));
         // Capy-style context chips above the card on a new thread.
         // The AI side bar's new chat works in the IDE folder: it has no project to pick.
-        let chips = (is_draft && !study).then(|| {
+        // With no agent here they'd only be in the way, unless a paired machine's could answer.
+        let chips = (is_draft && !study && (!no_agent || has_machines)).then(|| {
             div()
                 .pb(px(8.))
                 .child(self.env_chips(self.scope != Scope::Ide, cx))
@@ -6183,7 +6274,7 @@ impl Render for Composer {
         // Status strip under the card (threads and drafts). Over the user's art, each end of it on
         // the card's own ground.
         let on_art = self.workspace.read(cx).draft_on_art(&self.scope);
-        let status = Some({
+        let status = (!no_agent).then(|| {
             h_flex()
                 .id("composer-status")
                 .test_support()
@@ -6339,8 +6430,8 @@ impl Render for Composer {
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
                 // ⌥↩ sends the other way from the default while a turn runs (steer ⇄ queue).
                 let k = &ev.keystroke;
-                // Voice mode: esc is ✕ and ↩ is ✓ (and while dictation gets ready, esc gives up;
-                // ↩ is the composer's own, as its text is still typed).
+                // Voice mode: esc is ✕ and ↩ is ✓ (and while dictation asks for its download or
+                // gets ready, esc gives up; ↩ is the composer's own, as its text is still typed).
                 // A message about to be sent because it was asked for: ↩ sends it now, esc keeps
                 // it, and typing (or anything else) goes on with the text.
                 if this.voice.phase == voice::Phase::Sending {
@@ -6359,7 +6450,10 @@ impl Render for Composer {
                     }
                 }
                 if (this.voice.active()
-                    || this.voice.phase == voice::Phase::Preparing && k.key == "escape")
+                    || matches!(
+                        this.voice.phase,
+                        voice::Phase::Offering | voice::Phase::Preparing
+                    ) && k.key == "escape")
                     && !k.modifiers.modified()
                     && matches!(k.key.as_str(), "escape" | "enter")
                 {
@@ -6465,13 +6559,16 @@ impl Render for Composer {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Prompt {
     Plain,
+    /// No agent is ready to answer yet (`Workspace::no_agent_yet`).
+    NoAgent,
     Study(trek_core::study::Kind),
     Session,
 }
 
 /// The prompt's placeholder: what to type, or mid-turn (`running`: the default way a message
 /// goes), where a message sent now goes. On Study, what to learn or practise (the row under the
-/// card adds material and voice); in a session, that the learner's thinking is what helps.
+/// card adds material and voice); in a session, that the learner's thinking is what helps; with
+/// no agent ready, that the message can be written already.
 fn placeholder(running: Option<FollowUp>, prompt: Prompt) -> std::borrow::Cow<'static, str> {
     if running.is_none()
         && let Prompt::Study(kind) = prompt
@@ -6482,6 +6579,7 @@ fn placeholder(running: Option<FollowUp>, prompt: Prompt) -> std::borrow::Cow<'s
         None if prompt == Prompt::Session => {
             "Think out loud, ask a question, or say you're stuck".into()
         }
+        None if prompt == Prompt::NoAgent => "Write now, and send once an agent is ready".into(),
         None => "Ask or build · / commands · @ files".into(),
         Some(FollowUp::Steer) => {
             crate::keys::localize("Steer the running turn · ⌥↩ queues for after it")

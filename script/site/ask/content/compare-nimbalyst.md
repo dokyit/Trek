@@ -8,7 +8,6 @@ about: "Nimbalyst = https://nimbalyst.com/"
 agents: "Claude Agent, Codex, Claude Code CLI (opt-in), and in alpha OpenCode, Copilot, Grok Build, Cursor Agent and Gemini. LM Studio for local models"
 platforms: "macOS 13 or later, Windows, Linux, an iOS app"
 licence: "MIT"
-price: "Free. Teams is free in beta, then a paid plan"
 date: "2026-12-04"
 checked: "2026-12-16"
 checked_version: "0.4.81"
@@ -25,9 +24,8 @@ Nimbalyst is an open-source visual workspace for Claude Code, Codex and other ag
 
 | | Trek | Nimbalyst |
 | --- | --- | --- |
-| Agents it runs | Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and other ACP agents such as Gemini CLI. Also models on an API key, and local models | [Claude Agent, its own built-in Claude coding agent, and OpenAI Codex, with the Claude Code CLI as an opt-in. In alpha, OpenCode, GitHub Copilot, Grok Build, Cursor Agent, and Gemini, which it reaches through Antigravity](https://nimbalyst.com/docs/setup-nimbalyst/ai-provider-setup-and-notifications/). [Claude Agent and Codex are built in, with no CLI to install](https://nimbalyst.com/docs/getting-started/quickstart/). [Anthropic, OpenAI or LM Studio models too, which its docs say are not coding agents](https://nimbalyst.com/docs/setup-nimbalyst/ai-provider-setup-and-notifications/), and [since 0.86.4 any OpenAI-compatible endpoint for chat](https://github.com/Nimbalyst/nimbalyst/releases/tag/v0.86.4) |
+| Agents it runs | Claude Code, Codex, OpenCode, Droid, Grok Build, GitHub Copilot and other ACP agents such as Gemini CLI. Also models on an API key, and local models | [Claude Agent, its own built-in Claude coding agent, and OpenAI Codex, with the Claude Code CLI as an opt-in. In alpha, OpenCode, GitHub Copilot, Grok Build, Cursor Agent, and Gemini, which it reaches through Antigravity](https://nimbalyst.com/docs/setup-nimbalyst/ai-provider-setup-and-notifications/). [Claude Agent and Codex are built in, with no CLI to install](https://nimbalyst.com/docs/getting-started/quickstart/). [Anthropic, OpenAI or LM Studio models too, which its docs say are not coding agents](https://nimbalyst.com/docs/setup-nimbalyst/ai-provider-setup-and-notifications/), and [since 0.86.4 any OpenAI-compatible endpoint for chat](https://github.com/Nimbalyst/nimbalyst/releases/tag/v0.86.4) |
 | Made by | Toby Dokyi, one developer | [Nimbalyst Inc., founded by Karl Wirth and Greg Hinkle](https://nimbalyst.com/llms.txt) |
-| Price | The desktop app is free, with no paid plan. The iPhone and iPad app is free too, with [optional Trek Plus](/support/#trek-plus) at $4.99 a month or $29.99 a year, each with a 1-week free trial, or $79.99 once (US prices). Your agents’ own plans still apply | [Free to download and use, with your own agent subscription or API key](https://nimbalyst.com/). [Teams is free during its beta, and will need a paid subscription after launch](https://nimbalyst.com/docs/team-collaboration/overview/) |
 | Licence | Open source, Apache-2.0 | [Open source, MIT](https://github.com/Nimbalyst/nimbalyst), [covering the desktop and iOS apps](https://nimbalyst.com/open-source/). Whether its Teams sync server is open is not stated |
 | Platforms | macOS 13 or later, Windows 11 x64, Linux (preview). An iPhone and iPad app | [macOS, Windows and Linux](https://nimbalyst.com/download/), [macOS 13 or later](https://github.com/Nimbalyst/nimbalyst/releases/tag/v0.84.5). [An iOS app](https://nimbalyst.com/docs/mobile/mobile-app/) |
 | Account needed | No Trek account. Each agent uses its own login | [None for the desktop app](https://nimbalyst.com/). [A sign-in for the phone app](https://nimbalyst.com/docs/mobile/mobile-app/) and [for Teams](https://nimbalyst.com/docs/getting-started/quickstart/). [Claude Agent and Codex sign in with a Claude or ChatGPT plan, or an API key](https://nimbalyst.com/docs/getting-started/quickstart/) |
@@ -62,7 +60,7 @@ Nimbalyst runs Claude and Codex through its own integrations, so there is no CLI
 
 ## What Trek does better
 
-- Trek runs OpenCode, Droid, Cursor, GitHub Copilot and Gemini CLI. [Nimbalyst has OpenCode, Copilot, Cursor Agent and Gemini in alpha](https://nimbalyst.com/docs/setup-nimbalyst/ai-provider-setup-and-notifications/), and its list has no Droid.
+- Trek runs OpenCode, Droid, Grok Build, GitHub Copilot and Gemini CLI. [Nimbalyst has OpenCode, Copilot, Grok Build, Cursor Agent and Gemini in alpha](https://nimbalyst.com/docs/setup-nimbalyst/ai-provider-setup-and-notifications/), and its list has no Droid.
 - A whole turn can be undone, and in a git repository its files go back too. In Editor mode, Trek’s editor view of a file, you can also keep or undo single hunks. [Nimbalyst keeps or reverts single changes](https://nimbalyst.com/docs/visual-editors-powered-by-ai/markdown-wysiwyg/ai-editing-red-green-diff-approval/).
 - Line comments on a diff go back to the agent. [Nimbalyst’s Pull Request mode takes comments on a pull request](https://nimbalyst.com/docs/developer-features/pull-request-reviews/), and its docs don’t mention comments sent to the agent from a diff.
 - Agents can run on a second computer of yours that has Trek.

@@ -162,7 +162,7 @@ fn a_failing_check_shows_on_the_row_and_the_thread_and_nothing_goes_by_itself() 
         look(&trek, &id, cx).await;
 
         let why = trek.read(cx, |ws, _| ws.why_needs_you(&id));
-        assert_eq!(why, Some(Why::Checks("CI failed: clippy".into())));
+        assert!(matches!(why, Some(Why::Checks(said)) if said == "CI failed: clippy"));
         let offer = trek.read(cx, |ws, _| ws.pr_checks_offer(&id)).unwrap();
         assert_eq!(offer.failing, ["clippy"]);
         assert_eq!(offer.number, Some(128));
@@ -442,10 +442,8 @@ fn a_project_can_send_by_itself_up_to_two_tries_then_it_says_so_and_stops() {
         look(&trek, &id, cx).await;
         trek.wait_done(cx, &id, RunState::Idle).await;
         assert_eq!(users(&trek, &id, cx).len(), 2, "the limit holds");
-        assert_eq!(
-            trek.read(cx, |ws, _| ws.why_needs_you(&id)),
-            Some(Why::Checks("CI still failing".into()))
-        );
+        let why = trek.read(cx, |ws, _| ws.why_needs_you(&id));
+        assert!(matches!(why, Some(Why::Checks(said)) if said == "CI still failing"));
         let told = trek.read(cx, |ws, _| {
             ws.live.get(&id).is_some_and(|l| {
                 l.items.iter().any(

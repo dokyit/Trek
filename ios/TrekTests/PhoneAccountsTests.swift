@@ -263,6 +263,74 @@ struct PhoneAccountsTests {
         Self.drop(name)
     }
 
+    @Test func replacingAKeyCannotBringBackARemovedAccount() async throws {
+        let name = Self.slot("groq"), groq = try #require(PhoneCatalog.provider("groq")), book = PhoneAccountBook(session: StubWeb.session())
+        PhoneKeys.save(Self.made("key"), for: name)
+        book.reload()
+        let a = try #require(book.of("groq").first { $0.name == name })
+        // Gone behind the book's back too (another device's synced key): its list is still the old one.
+        #expect(PhoneKeys.remove(name) && book.of("groq").contains(a))
+        #expect(book.save(Self.made("key"), for: groq, in: name, synced: false) == nil)
+        #expect(!PhoneKeys.has(name) && !book.of("groq").contains { $0.name == name }, "and the list catches up")
+        Self.drop(name)
+    }
+
+    /// What's typed for an account goes with it; another account's coming or going leaves it.
+    @Test func theNewKeysFieldClosesWhenItsAccountIsGone() {
+        #expect(ServiceView.formOver(was: ["a", "b"], now: ["b"], replacing: "a"))
+        #expect(!ServiceView.formOver(was: ["a", "b"], now: ["a"], replacing: "a"))
+        #expect(ServiceView.formOver(was: ["a", "b"], now: ["b", "c"], replacing: "a"), "one came as it went")
+        #expect(ServiceView.formOver(was: ["b"], now: ["b"], replacing: "a"), "it was gone already")
+        #expect(ServiceView.formOver(was: ["a"], now: ["a", "b"], replacing: nil) && !ServiceView.formOver(was: ["a", "b"], now: ["a"], replacing: nil))
+    }
+
+    @Test(arguments: [true, false]) func aLateSignInCannotBringBackARemovedAccount(told: Bool) async throws {
+        let name = Self.slot("nanogpt"), key = Self.made("new"), session = StubWeb.session(), ended = Box<[String]>([])
+        StubWeb.on("nano-gpt.com") { req, web in
+            guard req.url?.path() == "/oauth/revoke" else { return web.respond(body: Self.json(["key": key, "client_id": "issued"])) }
+            ended.value.append(web.form["token"] ?? "")
+            web.respond(status: told ? 200 : 400, body: "{}")
+        }
+        PhoneKeys.save(Self.made("old"), for: name)
+        var a = try SignInAttempt(NanoGPTSignIn())
+        a.redirect = SignInAttempt.redirect(port: 9)
+        let book = PhoneAccountBook(session: session)
+        await book.remove(try #require(book.of("nanogpt").first { $0.name == name }))
+        let back = URL(string: "\(a.redirect)?code=c&state=\(a.state)")!, attempt = a
+        await #expect { try await SignIns.finish(attempt, callback: back, again: name, session: session) } throws: {
+            $0.localizedDescription.contains("removed") && $0.localizedDescription.contains("remove Trek in your account there") == !told
+        }
+        #expect(!PhoneKeys.has(name) && SignIns.record(name) == nil && !PhoneAccount.of("nanogpt").contains { PhoneKeys.key($0.name) == key })
+        #expect(ended.value == [key], "and what came is ended at NanoGPT")
+        Self.drop(name)
+    }
+
+    @Test func aLateOpenRouterSignInSaysWhereTheKeyStays() {
+        let name = Self.slot("openrouter")
+        #expect { try SignIns.keep(SignInRecord(name: nil, token: Self.made("new")), provider: "openrouter", again: name) } throws: {
+            $0.localizedDescription.contains("removed") && $0.localizedDescription.contains("stays in your OpenRouter account until you delete it there")
+        }
+        #expect(!PhoneKeys.has(name) && SignIns.record(name) == nil)
+    }
+
+    /// The record is gone and the Keychain keeps the key: the next try still ends the sign-in.
+    @Test func aRemovalTheKeychainRefusedCanBeTriedAgainAndStillEndsTheSignIn() async throws {
+        let name = Self.slot("kilo"), session = StubWeb.session(), ended = Box<[String]>([])
+        StubWeb.on(Self.kilo) { _, web in
+            ended.value.append(web.form["token"] ?? "")
+            web.respond(body: "")
+        }
+        Self.put(Self.record(Self.made("run"), expires: 600), name)
+        let was = SignIns.record(name), book = PhoneAccountBook(session: session)
+        let a = try #require(book.of("kilo").first { $0.name == name })
+        await KeychainRefusal.$services.withValue([PhoneKeys.service]) { await book.remove(a) }
+        #expect(book.notes["kilo"]?.contains("Try again") == true && ended.value.isEmpty)
+        #expect(SignIns.record(name) == was && PhoneKeys.has(name) && book.of("kilo").contains(a), "as it was")
+        await book.remove(a)
+        #expect(ended.value == ["r1"] && SignIns.record(name) == nil && !PhoneKeys.has(name) && book.notes["kilo"] == nil)
+        Self.drop(name)
+    }
+
     /// OpenRouter's sign-in gives a key: the account is one signed in to all the same.
     @Test func anOpenRouterAccountCanBeSignedInToAgain() async throws {
         let keys = (Self.made("key"), Self.made("key"), Self.made("key")), who = Self.made("user"), session = StubWeb.session()
@@ -586,7 +654,7 @@ struct PhoneAccountsTests {
 }
 
 /// A value a stub reads as it answers, and the test changes.
-nonisolated private final class Box<T: Sendable>: @unchecked Sendable {
+nonisolated final class Box<T: Sendable>: @unchecked Sendable {
     private let lock = NSLock()
     private var v: T
     init(_ v: T) { self.v = v }

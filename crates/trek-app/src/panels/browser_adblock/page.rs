@@ -111,23 +111,12 @@ fn take_lists(view: &WKWebView, lists: &[Retained<WKContentRuleList>]) {
     }
 }
 
-/// Whether a page on `url` is blocked on: the blocker on, and its site not let through.
-fn blocks(s: &State, url: &str) -> bool {
-    if !s.on {
-        return false;
-    }
-    match super::site_of(url) {
-        Some(site) => !s.allowed.iter().any(|a| a == &site),
-        // Not a web page (Trek's own, a file): nothing to block or hide.
-        None => false,
-    }
-}
-
 /// Put the lists on tab `tab`'s view, or take them off, for a page on `url`.
 fn lists_for(tab: u64, view: &WKWebView, url: &str) {
     let (want, has, lists) = with(|s| {
         (
-            blocks(s, url) || (s.on && super::site_of(url).is_none() && !url.is_empty()),
+            super::blocks(s.on, &s.allowed, url)
+                || (s.on && super::site_of(url).is_none() && !url.is_empty()),
             s.views.get(&tab).is_some_and(|v| v.1),
             s.lists.clone(),
         )
@@ -199,7 +188,7 @@ pub fn navigating(tab: u64, view: &WKWebView, url: &str) {
         return;
     }
     lists_for(tab, view, url);
-    let (on, engine) = with(|s| (blocks(s, url), s.engine.clone()));
+    let (on, engine) = with(|s| (super::blocks(s.on, &s.allowed, url), s.engine.clone()));
     let started = std::time::Instant::now();
     let page = match (on, engine) {
         (true, Some(pages)) => Some(engine::page_split(&pages, url)),
@@ -240,12 +229,7 @@ pub fn navigating(tab: u64, view: &WKWebView, url: &str) {
         )
     };
     let scriptlets = engine::wrap_script(&page.script);
-    let data = json!({
-        "hide": page.hide,
-        "procedural": page.procedural,
-        "exceptions": page.exceptions,
-        "generichide": page.generichide,
-    });
+    let data = engine::page_data(&page);
     unsafe {
         if !scriptlets.is_empty() {
             // The site's scriptlets are the main frame's: a frame of another site has its own.
@@ -358,29 +342,9 @@ fn answer(body: &str) -> Value {
     let Ok(v) = serde_json::from_str::<Value>(body) else {
         return Value::Null;
     };
-    let strings = |k: &str| -> Vec<String> {
-        v[k].as_array()
-            .map(|a| {
-                a.iter()
-                    .filter_map(|s| s.as_str().map(str::to_string))
-                    .take(5000)
-                    .collect()
-            })
-            .unwrap_or_default()
-    };
-    match v["kind"].as_str() {
-        Some("generic") => {
-            let Some(engine) = with(|s| s.engine.clone()) else {
-                return json!([]);
-            };
-            json!(engine::generic(
-                &engine.engine,
-                &strings("classes"),
-                &strings("ids"),
-                &strings("exceptions"),
-            ))
-        }
-        _ => Value::Null,
+    match with(|s| s.engine.clone()) {
+        Some(pages) => engine::answer(&pages.engine, &v),
+        None => json!([]),
     }
 }
 

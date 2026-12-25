@@ -1,5 +1,5 @@
 /*trek-adblock*/
-// Trek's ad blocker in a page (browser_adblock/page.rs), in a content world of its own: what the
+// Trek's ad blocker in a page (browser_adblock/page.rs, page_gtk.rs), in a content world of its own: what the
 // filter lists hide on this site, given before the page's first script (`__trekAdblock`), and
 // what the lists' generic rules hide, asked of Trek as the page's classes and ids appear. Also
 // the procedural filters (`:has-text()`, `:upward()`, `:remove()`…), which CSS can't say.
@@ -8,6 +8,8 @@
   if (!data || globalThis.__trekAdblockRan) return;
   globalThis.__trekAdblockRan = true;
   const ask = (message) => {
+    // WebKitGTK's way (page_gtk.rs), set beside `__trekAdblock`.
+    if (globalThis.__trekAdblockAsk) return globalThis.__trekAdblockAsk(message);
     const h = globalThis.webkit && webkit.messageHandlers && webkit.messageHandlers.trekAdblock;
     if (!h) return Promise.reject(new Error('no handler'));
     return h.postMessage(JSON.stringify(message)).then((answer) => JSON.parse(answer));

@@ -23,3 +23,13 @@
 /blog/parallel-coding-agents-git-worktrees    /guides/parallel-coding-agents-git-worktrees/ 301
 /compare/claude-desktop/                      /compare/claude-code/                         301
 /compare/claude-desktop                       /compare/claude-code/                         301
+
+/guides                                         /docs/                                 301
+/guides/                                        /docs/                                 301
+/guides/index.html                              /docs/                                 301
+/blog                                           /docs/                                 301
+/blog/                                          /docs/                                 301
+/blog/index.html                                /docs/                                 301
+/blog/claude-code-phone-notifications            /guides/claude-code-phone-notifications/ 301
+/blog/claude-code-phone-notifications/           /guides/claude-code-phone-notifications/ 301
+/blog/claude-code-phone-notifications/index.html /guides/claude-code-phone-notifications/ 301

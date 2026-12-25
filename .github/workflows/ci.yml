@@ -146,7 +146,7 @@ jobs:
   # release gate's judgement (script/ci-gate.py) and this workflow's plan (script/ci-plan.py). The
   # phone updater's words, against stand-ins. The build lock, the pre-push hook and Claude Code's Stop
   # hook (script/tests/hooks.sh), on all three: the lock is lockf's on a Mac, flock's on Linux, and
-  # not taken on Windows. The capture manifests against the commands this
+  # a file of script/lib/cargo-lock.ps1's on Windows. The capture manifests against the commands this
   # driver knows, so a suite can't use one it would refuse (media/README.md). The web remote's
   # plain code (its framing, pairing link and headers) and the site's headers, in Node.
   # (On a full run these run in Test (macOS) instead: one macOS runner fewer.)

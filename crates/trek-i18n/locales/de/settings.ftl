@@ -57,6 +57,7 @@ settings-blurb-passwords = Wo Ihre Passwörter und Schlüssel liegen. Agenten nu
 settings-blurb-mobile = Führen Sie Ihre Threads vom Telefon aus weiter: Sehen Sie, was jeder Agent tut, beantworten Sie Freigaben und Fragen, und lenken oder starten Sie Arbeit. Die Agenten laufen weiter auf { -this-computer(case: "dat") }.
 settings-blurb-import = Trek liest die Threads, die andere Agenten auf { -this-computer(case: "dat") } ablegen, und ändert sie nie. So können Sie sie hier durchsehen und fortsetzen.
 settings-blurb-updates = Trek sucht nach signierten Updates, bereitet sie im Hintergrund vor und installiert sie, wenn Sie neu starten oder beenden.
+settings-blurb-updates-by-hand = Trek sagt Ihnen, wenn eine neue Version erschienen ist. Laden und installieren tun Sie sie selbst.
 settings-blurb-privacy = Was Trek mit seinem Entwickler teilt, wenn Sie es erlauben, und was es nie tut.
 
 ## Allgemein
@@ -132,8 +133,8 @@ settings-general-usage-up-to-three = Bis zu 3 auf einmal
 settings-general-usage-up-to-three-full = Bis zu 3 auf einmal – erst einen abwählen
 settings-general-dictation = Diktat
 settings-general-dictation-downloading-note = Sprache wird auf { -this-computer(case: "dat") } mit { $model } zu Text. Das Sprachmodell wird geladen: { $progress }.
-settings-general-dictation-on-disk-note = Sprache wird auf { -this-computer(case: "dat") } mit { $model } zu Text, also bleibt, was Sie sagen, auf dem Gerät. Das Sprachmodell belegt { $size }; entfernt, wird es beim nächsten Klick auf das Mikrofon neu geladen.
-settings-general-dictation-not-downloaded-note = Sprache wird auf { -this-computer(case: "dat") } mit { $model } zu Text, also bleibt, was Sie sagen, auf dem Gerät. Das Sprachmodell ({ $size }) wird beim ersten Klick auf das Mikrofon geladen.
+settings-general-dictation-on-disk-note = Sprache wird auf { -this-computer(case: "dat") } mit { $model } zu Text, also bleibt, was Sie sagen, auf dem Gerät. Das Sprachmodell belegt { $size }; entfernt, fragt das Mikrofon, bevor es neu geladen wird.
+settings-general-dictation-not-downloaded-note = Sprache wird auf { -this-computer(case: "dat") } mit { $model } zu Text, also bleibt, was Sie sagen, auf dem Gerät. Der erste Klick auf das Mikrofon fragt, bevor das Sprachmodell ({ $size }) geladen wird.
 settings-general-dictation-downloading = Wird geladen
 settings-general-dictation-not-downloaded = Nicht geladen
 
@@ -162,7 +163,7 @@ settings-general-open-links-default-option = Standardbrowser
 
 settings-general-system = System
 settings-general-keep-awake = Während Agenten arbeiten, { -the-computer(case: "acc") } wach halten
-settings-general-keep-awake-note = Verhindert den Ruhezustand, bis jeder laufende Durchgang beendet ist. Der Bildschirm kann sich trotzdem ausschalten.
+settings-general-keep-awake-note = Verhindert den Ruhezustand, bis jeder laufende Durchgang beendet ist, und bis zu 4 Stunden für einen Build oder Test, den ein Agent weiterlaufen lässt. Der Bildschirm kann sich trotzdem ausschalten.
 settings-general-stay-in-tray = Trek im Infobereich behalten, wenn sein Fenster schließt
 settings-general-stay-in-tray-note = { -os.kind ->
     [linux] Agenten arbeiten weiter, und Banner kommen weiterhin. Das Tray-Symbol oder ein erneutes Öffnen von Trek holt das Fenster zurück. Wenn deaktiviert oder wenn es auf dem Desktop kein Tray gibt, beendet das Schließen Trek, sobald nichts mehr arbeitet.

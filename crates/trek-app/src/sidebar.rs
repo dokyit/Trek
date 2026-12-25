@@ -958,6 +958,7 @@ impl Sidebar {
                 let offer = ws.pr_checks_offer(&t.id);
                 let sending = offer.as_ref().is_some_and(|o| o.sending);
                 let line = offer.map_or_else(|| why.words(), |o| o.inbox_words());
+                let line = line.shown().into_owned();
                 return (
                     Mark::Failed,
                     Some(
@@ -1045,7 +1046,7 @@ impl Sidebar {
                     .min_w_0()
                     .truncate()
                     .text_color(color)
-                    .child(why.words())
+                    .child(why.words().shown().into_owned())
                     .into_any_element(),
             ),
         )
@@ -1159,7 +1160,7 @@ impl Sidebar {
     fn runs_tip(&self, t: &Thread, cx: &App) -> SharedString {
         let runs = self.runs(t, cx);
         SharedString::from(match self.why.get(&t.id) {
-            Some(why) => format!("{}\n\n{runs}", why.words()),
+            Some(why) => format!("{}\n\n{runs}", why.words().shown()),
             None => runs,
         })
     }
@@ -2559,7 +2560,7 @@ impl Sidebar {
         ui::menu_surface(cx)
             .id("usage-card")
             .test_support()
-            .w(px(320.))
+            .w(px(380.))
             .p(px(14.))
             .gap(px(14.))
             .when(many, |el| el.max_h(px(560.)).overflow_y_scroll())
@@ -2681,7 +2682,8 @@ impl Sidebar {
                                     .child(
                                         div()
                                             .flex_none()
-                                            .w(px(100.))
+                                            .min_w(px(160.))
+                                            .whitespace_nowrap()
                                             .text_right()
                                             .text_color(theme.muted_foreground)
                                             .child(reset),
@@ -2721,7 +2723,7 @@ impl Sidebar {
                         // an account not signed in ends at its own words.
                         .when(u.limits.is_empty(), |el| {
                             let said = match &u.today {
-                                Some((n, spend)) if spend.priced() => t!(
+                                Some((n, spend)) if spend.usd() > 0.0 => t!(
                                     "usage-today-cost",
                                     tokens = crate::cost::fmt_tokens(*n),
                                     cost = crate::cost::usd(spend.usd())

@@ -28,6 +28,8 @@ objc2-speech = "0.3"
 # The ignored test that runs a recording through Speech hands its results to a queue of its own.
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 objc2-foundation = { version = "0.3", default-features = false, features = ["NSOperation"] }
+# A Mac's tests build what Trek's own engine decides (src/local), which logs.
+tracing.workspace = true
 
 # Windows' own speech recognition (Windows.Media.SpeechRecognition) for a packaged Trek, and the
 # capture endpoint's meter for its waveform; the microphone through WASAPI for Trek's on-device
@@ -45,6 +47,8 @@ windows = { version = "0.62", features = [
     "Win32_Security",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
+    # SHELLEXECUTEINFOW names a registry key.
+    "Win32_System_Registry",
     "Win32_System_Threading",
     "Win32_System_Variant",
     "Win32_Storage_Packaging_Appx",
@@ -65,3 +69,14 @@ tracing.workspace = true
 # libclang.dll.
 [target.'cfg(all(windows, target_arch = "x86_64"))'.dependencies]
 whisper-rs = { version = "0.16", features = ["tracing_backend"] }
+
+# The same engine on Linux, on x86-64 (the AVX2 baseline) and 64-bit Arm. The microphone is
+# libpulse's (PulseAudio, or PipeWire standing in for it), loaded as the mic is first used, so Trek
+# starts without it; the speech model is downloaded as Trek's other downloads are.
+[target.'cfg(target_os = "linux")'.dependencies]
+whisper-rs = { version = "0.16", features = ["tracing_backend"] }
+libloading = "0.8"
+reqwest.workspace = true
+sha2 = "0.11"
+tokio.workspace = true
+tracing.workspace = true

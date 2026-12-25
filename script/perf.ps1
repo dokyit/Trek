@@ -37,7 +37,8 @@ function Get-Trek {
     $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { 'target' }
     if ($env:BUILD -ne '0') {
         Say 'building trek (release, --features shots)'
-        & cargo build --release -p trek-app --features shots --locked -q | Out-Host
+        # Under this PC's build lock, one cargo at a time (exit 75: another build has it).
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\lib\cargo-lock.ps1" cargo build --release -p trek-app --features shots --locked -q | Out-Host
         if ($LASTEXITCODE -ne 0) { throw 'cargo build failed' }
     }
     # Copied out: another build on a shared target dir may overwrite it mid-run.
@@ -55,7 +56,7 @@ function New-Seed {
     $env:TREK_DATA_DIR = $seed
     try {
         if ($env:SEED_BIN) { & $env:SEED_BIN | Out-Host }
-        else { & cargo run --release -p trek-core --example perf_seed --locked -q | Out-Host }
+        else { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\lib\cargo-lock.ps1" cargo run --release -p trek-core --example perf_seed --locked -q | Out-Host }
         if ($LASTEXITCODE -ne 0) { throw 'perf_seed failed' }
     } finally { Remove-Item Env:TREK_DATA_DIR }
     $seed

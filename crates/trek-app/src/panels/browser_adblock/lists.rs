@@ -119,8 +119,13 @@ pub fn stale(base: &Path, list: &List) -> bool {
     age.is_none_or(|age| age > Duration::from_secs(list.every_hours * 3600))
 }
 
-/// What a list may be at most (the largest, the malware list, is about 13 MB).
-pub const MAX_LIST: usize = 32 << 20;
+/// What a list may be at most (the largest, the malware list, was 33 MB in December 2026).
+pub const MAX_LIST: usize = 96 << 20;
+
+/// What the first run downloads, about: these lists and uBlock Origin's package (`scriptlets`),
+/// as measured in December 2026. Linux says it before anything is fetched.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub const FIRST_DOWNLOAD_MB: usize = 46;
 
 /// Read `response`'s body, at most `max` bytes: a body that runs past it is refused as it
 /// arrives (it is never held whole).

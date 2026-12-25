@@ -602,14 +602,18 @@ fn send(
 
 /// How long `steps` may take by their own waits: a `wait`'s milliseconds, or the cap of what it
 /// waits for (the app's own default where a step gives none: 30 s for `shown` and `file`, 60 s
-/// otherwise).
+/// otherwise), and what `browser expect` gives the ad blocker to download and compile its lists.
 fn waits(steps: &[String]) -> Duration {
     let ms = |w: Option<&str>| w.and_then(|v| v.parse::<u64>().ok());
     steps
         .iter()
         .map(|step| {
             let mut words = step.split_whitespace();
-            if words.next() != Some("wait") {
+            let verb = words.next();
+            if verb == Some("browser") && words.any(|w| w == "blocker:ready") {
+                return 240_000;
+            }
+            if verb != Some("wait") {
                 return 0;
             }
             match words.next() {
@@ -783,12 +787,18 @@ mod tests {
             "wait file tools/ffprobe 180000",
             "wait file tools/yt-dlp",
             "count x 1",
+            "browser expect loaded",
         ]
         .map(String::from)
         .to_vec();
         assert_eq!(
             waits(&steps),
             Duration::from_millis(1_500 + 30_000 + 60_000 + 120_000 + 30_000 + 180_000 + 30_000)
+        );
+        // The ad blocker's lists are waited for by the check on them.
+        assert_eq!(
+            waits(&["browser expect blocker:ready".to_string()]),
+            Duration::from_secs(240)
         );
     }
 }

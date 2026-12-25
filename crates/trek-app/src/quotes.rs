@@ -4,6 +4,7 @@ use crate::ui::{KeyboardReachable as _, Tip as _};
 use gpui_kit::component::{ActiveTheme as _, Icon, IconName, h_flex};
 use gpui_kit::*;
 use std::borrow::Cow;
+use trek_core::orchestrate::plain_preview;
 pub use trek_core::quotes::{Quote, prepend, split};
 use trek_core::store::Item;
 use unicode_segmentation::UnicodeSegmentation as _;
@@ -30,14 +31,38 @@ fn source(item: &Item) -> Option<(&'static str, Cow<'_, str>)> {
     }
 }
 
+/// The words on one side of a passage of an answer as they read on screen, in one line, with a
+/// space at the join where they had one. After the passage, the rest of its line has no mark of
+/// a line's start: a `>` there is the text's own.
+fn unmarked(s: &str, left: bool) -> String {
+    let plain = |s: &str| plain_preview(s, usize::MAX);
+    if left {
+        let s = s.trim_end_matches(['*', '`']);
+        let join = if s.ends_with(char::is_whitespace) {
+            " "
+        } else {
+            ""
+        };
+        return plain(s) + join;
+    }
+    let (rest, below) = s.split_once('\n').unwrap_or((s, ""));
+    let rest = rest.trim_start_matches(['*', '`']);
+    let rest = rest.replace("**", "").replace('`', "");
+    format!("{} {}", rest.trim_end(), plain(below))
+}
+
+/// What's beside a passage `who` wrote: an answer is Markdown, the user's words are as typed.
+fn beside(who: &str, s: &str, left: bool) -> String {
+    if who == "assistant" {
+        flank(&unmarked(s, left), left)
+    } else {
+        flank(s, left)
+    }
+}
+
 /// Take the nearest whole words, including punctuation, without breaking a
 /// grapheme or including a huge unbroken URL. Preserve spacing at the join.
 fn flank(s: &str, left: bool) -> String {
-    let s = if left {
-        s.trim_end_matches(['*', '`'])
-    } else {
-        s.trim_start_matches(['*', '`'])
-    };
     let mut parts = s.split_word_bounds();
     let (mut size, mut words) = (0, 0);
     let mut kept = Vec::new();
@@ -70,7 +95,7 @@ fn flank(s: &str, left: bool) -> String {
     };
     match (left, cut) {
         (_, false) => line.into(),
-        (true, true) => format!("…{line}"),
+        (true, true) => format!("…{}", line.trim_start_matches(['.', '…']).trim_start()),
         (false, true) => format!("{}…", line.trim_end_matches(['.', '…'])),
     }
 }
@@ -84,7 +109,8 @@ pub struct Span {
 
 pub fn contextual(text: String, span: Option<Span>, items: &[Item]) -> Quote {
     let mut quote = Quote {
-        text,
+        // A block of an answer ends its line, even when the selection stops inside it.
+        text: text.trim_end_matches('\n').into(),
         ..Default::default()
     };
     let Some(Span {
@@ -100,19 +126,19 @@ pub fn contextual(text: String, span: Option<Span>, items: &[Item]) -> Quote {
     quote.from = who.into();
     let short = quote.text.graphemes(true).nth(PREVIEW).is_none();
     if short && let Some(left) = start.get(..lo) {
-        quote.before = flank(left, true);
+        quote.before = beside(who, left, true);
     }
     if first != last {
         if let Some((other, end)) = items.get(last).and_then(source) {
             quote.from = format!("{who} to {other}");
             if short && let Some(right) = end.get(hi..) {
-                quote.after = flank(right, false);
+                quote.after = beside(other, right, false);
             }
         }
         return quote;
     }
     if short && let Some(right) = start.get(hi..) {
-        quote.after = flank(right, false);
+        quote.after = beside(who, right, false);
     }
     // The exact Markdown span can include markup inside the selected words.
     let Some(needle) = start.get(lo..hi).filter(|s| !s.is_empty()) else {
@@ -253,7 +279,7 @@ pub fn remove_button(i: usize, cx: &App) -> Stateful<Div> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Quote, Span, contextual, flank, preview};
+    use super::{Quote, Span, beside, contextual, flank, preview};
     use trek_core::store::Item;
 
     fn answer(text: &str) -> Item {
@@ -282,6 +308,22 @@ mod tests {
             flank(" to the lookout. Mark the turn.", false),
             " to the lookout…"
         );
+        assert_eq!(
+            flank("It splits in two. The left bran", true),
+            "…The left bran"
+        );
+        let part = Span {
+            start: (0, 0),
+            end: (0, 3),
+        };
+        let q = contextual("Res\n".into(), Some(part), &[answer("Result")]);
+        assert_eq!(preview(&q), ("Result".into(), 0..3));
+        let part = Span {
+            start: (0, 0),
+            end: (0, 4),
+        };
+        let q = contextual("the ".into(), Some(part), &[answer("the bridge")]);
+        assert_eq!(preview(&q).0, "the bridge");
         let padded = Quote {
             before: "the".into(),
             text: " bridge\n".into(),
@@ -333,6 +375,22 @@ mod tests {
         assert_eq!(q.from, "user to assistant");
         assert_eq!(flank("let result = ", true), "let result = ");
         assert_eq!(flank("();\nreturn result", false), "(); return result");
+    }
+
+    #[test]
+    fn the_words_around_an_answers_passage_come_without_markdown_marks() {
+        let left = |s| beside("assistant", s, true);
+        let right = |s| beside("assistant", s, false);
+        assert_eq!(left("- **Settings** come from `"), "Settings come from ");
+        assert_eq!(left("fails fast.\n\n```rust\n"), "fails fast. ");
+        assert_eq!(left("One.\n\n## "), "One. ");
+        assert_eq!(
+            right("** fast.\n\n```rust\nfn main() {}\n```"),
+            " fast. fn main() {}"
+        );
+        assert_eq!(right(" > b\n- `c`"), " > b c");
+        // What the user typed shows as it is.
+        assert_eq!(beside("user", "a **b** ", true), "a **b** ");
     }
 
     #[test]

@@ -41,6 +41,15 @@ pub fn relative(ms: i64) -> String {
     since(ms).said().shown().into_owned()
 }
 
+/// When `ms` was, in the middle of a sentence: "just now", "4m ago", "on Sep 12".
+pub fn in_a_sentence(ms: i64) -> String {
+    match since(ms) {
+        Since::Now => t!("time-when-now"),
+        Since::Ago(time) => t!("time-ago", time = time.shown()),
+        Since::On(date) => t!("time-when-on", date = date.shown()),
+    }
+}
+
 /// "Sep 12" in the given zone (the user's own, not UTC).
 pub fn short_date<Tz: TimeZone>(ms: i64, tz: &Tz) -> Said {
     DateTime::from_timestamp_millis(ms)
@@ -190,7 +199,7 @@ pub fn morning<Tz: TimeZone>(now: &DateTime<Tz>, days: i64) -> Option<DateTime<T
 
 #[cfg(test)]
 mod tests {
-    use super::{countdown, morning, reset_clock, short_date};
+    use super::{countdown, in_a_sentence, morning, reset_clock, short_date};
     use chrono::{
         DateTime, FixedOffset, MappedLocalTime, NaiveDate, NaiveDateTime, Offset, TimeZone,
     };
@@ -206,6 +215,15 @@ mod tests {
     fn fmt(t: Option<DateTime<FixedOffset>>) -> String {
         t.map(|t| t.format("%Y-%m-%d %H:%M %:z").to_string())
             .unwrap_or_default()
+    }
+
+    #[test]
+    fn a_time_in_a_sentence_says_how_long_ago_or_the_day() {
+        let ago = |s: i64| in_a_sentence(trek_core::store::now_ms() - s * 1000);
+        assert_eq!(ago(5), "just now");
+        assert_eq!(ago(4 * 60), "4m ago");
+        assert_eq!(ago(3 * 3_600), "3h ago");
+        assert!(ago(30 * 86_400).starts_with("on "));
     }
 
     #[test]

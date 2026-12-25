@@ -57,6 +57,7 @@ settings-blurb-passwords = パスワードとキーの保管場所です。エ�
 settings-blurb-mobile = スマートフォンからスレッドを続けられます。各エージェントの作業を確認し、承認や質問に答え、作業を指示したり始めたりできます。エージェントは{ -this-computer }で動き続けます。
 settings-blurb-import = Trekは、ほかのエージェントが{ -this-computer }に保存しているスレッドを読み取るだけで、変更はしません。ここで閲覧して続きを進められます。
 settings-blurb-updates = Trekは署名済みのアップデートを確認してバックグラウンドで準備し、再起動または終了するときにインストールします。
+settings-blurb-updates-by-hand = 新しいバージョンが出るとTrekがお知らせします。ダウンロードとインストールはご自身で行ってください。
 settings-blurb-privacy = Trekが開発者と共有するもの（許可した場合のみ）と、決してしないこと。
 
 ## 一般
@@ -132,8 +133,8 @@ settings-general-usage-up-to-three = 一度に3つまで
 settings-general-usage-up-to-three-full = 一度に3つまで — 先に1つ外してください
 settings-general-dictation = 音声入力
 settings-general-dictation-downloading-note = { -this-computer }上の{ $model }で音声をテキストにします。音声モデルをダウンロード中です：{ $progress }。
-settings-general-dictation-on-disk-note = { -this-computer }上の{ $model }で音声をテキストにするので、話した内容は外に出ません。音声モデルは{ $size }を使います。削除しても、次にマイクをクリックしたときに再びダウンロードされます。
-settings-general-dictation-not-downloaded-note = { -this-computer }上の{ $model }で音声をテキストにするので、話した内容は外に出ません。音声モデル（{ $size }）は、最初にマイクをクリックしたときにダウンロードされます。
+settings-general-dictation-on-disk-note = { -this-computer }上の{ $model }で音声をテキストにするので、話した内容は外に出ません。音声モデルは{ $size }を使います。削除した場合は、次にマイクをクリックしたときに確認したうえで再びダウンロードされます。
+settings-general-dictation-not-downloaded-note = { -this-computer }上の{ $model }で音声をテキストにするので、話した内容は外に出ません。音声モデル（{ $size }）は、最初にマイクをクリックしたときに確認したうえでダウンロードされます。
 settings-general-dictation-downloading = ダウンロード中
 settings-general-dictation-not-downloaded = 未ダウンロード
 
@@ -159,7 +160,7 @@ settings-general-open-links-default-option = デフォルトのブラウザ
 
 settings-general-system = システム
 settings-general-keep-awake = エージェントの作業中は{ -the-computer }をスリープさせない
-settings-general-keep-awake-note = 実行中のターンがすべて終わるまでスリープを防ぎます。ディスプレイはスリープできます。
+settings-general-keep-awake-note = 実行中のターンがすべて終わるまでスリープを防ぎます。エージェントが実行したままにしたビルドやテストは、最長4時間まで対象です。ディスプレイはスリープできます。
 settings-general-stay-in-tray = ウインドウを閉じてもTrekをトレイに残す
 settings-general-stay-in-tray-note = { -os.kind ->
     [linux] エージェントは作業を続け、バナーも届きます。トレイアイコンかTrekを開くと、ウインドウが戻ります。オフのとき、またはデスクトップにトレイがないときは、閉じると、作業がすべて終わった時点でTrekが終了します。

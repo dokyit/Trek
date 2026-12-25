@@ -82,6 +82,8 @@ fn the_first_bot_is_two_presses_away_and_offers_what_to_ask() {
         assert!(trek.visible(cx, "hire-role-docs"));
         trek.click(cx, "hire-role-researcher");
         trek.render(cx);
+        trek.click(cx, "hire-make");
+        trek.render(cx);
         trek.click(cx, "hire-go");
         trek.render(cx);
 

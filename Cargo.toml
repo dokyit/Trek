@@ -159,7 +159,7 @@ gpui-pre-windows = { path = "vendor/gpui-pre-windows" }
 # activates the app for every web view it builds, so an agent opening a page while the user worked
 # in another app took the keys from them. See "Trek:" in vendor/lb-wry/src/wkwebview/mod.rs.
 lb-wry = { path = "vendor/lb-wry" }
-# And to whisper-rs-sys (dictation on Windows, through whisper-rs), whose build script compiles
+# And to whisper-rs-sys (dictation on Windows and Linux, through whisper-rs), whose build script compiles
 # whisper.cpp: it adds only the folders the libraries are installed in to the link path (upstream
 # adds every folder of CMake's build tree, which Cargo then puts on PATH for every test and
 # `cargo run` on Windows, past what cmd.exe can search); MSVC builds get the static runtime (/MT),

@@ -8,7 +8,6 @@ about: "cmux = https://cmux.com | tmux = https://github.com/tmux/tmux"
 agents: "Any agent that runs in a terminal"
 platforms: "cmux on macOS 14 or later, with an iPhone and iPad app. tmux on Linux, macOS, the BSDs and Solaris"
 licence: "cmux GPL-3.0-or-later, server parts BUSL-1.1. tmux ISC"
-price: "Free. cmux cloud plans from $15 a month"
 date: "2026-12-04"
 checked: "2026-12-16"
 checked_version: "0.4.81"
@@ -27,9 +26,8 @@ Because cmux and tmux are terminals, many rows below read “Whatever the agent 
 
 | | Trek | cmux | tmux |
 | --- | --- | --- | --- |
-| Agents it runs | Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and other ACP agents such as Gemini CLI. Also models on an API key, and local models | [Any agent that runs in a terminal, such as Claude Code, Codex, OpenCode and Gemini CLI. In NEXT, ACP agents can run as chats too](https://cmux.com). NEXT also takes [your own API keys](https://cmux.com/docs/nightly/next/own-keys) and [local model servers](https://cmux.com/docs/nightly/next/open-models) | [Any program that runs in a terminal](https://github.com/tmux/tmux/blob/master/tmux.1). Its docs don’t mention coding agents |
+| Agents it runs | Claude Code, Codex, OpenCode, Droid, Grok Build, GitHub Copilot and other ACP agents such as Gemini CLI. Also models on an API key, and local models | [Any agent that runs in a terminal, such as Claude Code, Codex, OpenCode and Gemini CLI. In NEXT, ACP agents can run as chats too](https://cmux.com). NEXT also takes [your own API keys](https://cmux.com/docs/nightly/next/own-keys) and [local model servers](https://cmux.com/docs/nightly/next/open-models) | [Any program that runs in a terminal](https://github.com/tmux/tmux/blob/master/tmux.1). Its docs don’t mention coding agents |
 | Made by | Toby Dokyi, one developer | [Manaflow, Inc.](https://github.com/manaflow-ai/cmux/blob/main/LICENSE) | [Its contributors. Its licence names no company](https://github.com/tmux/tmux/blob/master/COPYING) |
-| Price | The desktop app is free, with no paid plan. The iPhone and iPad app is free too, with [optional Trek Plus](/support/#trek-plus) at $4.99 a month or $29.99 a year, each with a 1-week free trial, or $79.99 once (US prices). Your agents’ own plans still apply | [The macOS app is free. Paid plans from $15 a month add cloud VMs](https://cmux.com/pricing) | [Free to use under its licence](https://github.com/tmux/tmux/blob/master/COPYING) |
 | Licence | Open source, Apache-2.0 | [Open source, GPL-3.0-or-later. Its server parts are BUSL-1.1](https://github.com/manaflow-ai/cmux/blob/main/LICENSE) | [Open source, ISC](https://github.com/tmux/tmux/blob/master/COPYING) |
 | Platforms | macOS 13 or later, Windows 11 x64, Linux (preview). An iPhone and iPad app | [macOS 14 or later](https://cmux.com/docs/getting-started). [An iPhone and iPad app on the App Store](https://apps.apple.com/us/app/cmux/id6783338052), which [its site still calls a beta](https://cmux.com) | [OpenBSD, FreeBSD, NetBSD, Linux, macOS and Solaris](https://github.com/tmux/tmux). Windows is not stated |
 | Account needed | No Trek account. Each agent uses its own login | [None to use the terminal](https://cmux.com/llms.txt). [A signed-in account and a paid plan for cloud machines](https://cmux.com/docs/cloud) | None |

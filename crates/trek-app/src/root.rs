@@ -3406,6 +3406,7 @@ impl TrekWindow {
         };
         // Trek's own over and under the new-thread composer: an agent to set up when none is
         // ready, a feature's permissions to allow, and the rest of setup (`setup`).
+        let mut setting_up = false;
         let (setup_above, setup_below) = match &route {
             Route::Draft { .. } => {
                 let column = self.workspace.read(cx).column();
@@ -3425,9 +3426,29 @@ impl TrekWindow {
                         )
                         .into_any_element()
                 };
+                // The panel gives way in a short window (it scrolls inside its own card), so the
+                // composer under it stays on screen.
+                let shrinks = |el: AnyElement| {
+                    v_flex()
+                        .w_full()
+                        .min_h_0()
+                        .items_center()
+                        .px_6()
+                        .child(
+                            v_flex()
+                                .w_full()
+                                .min_h_0()
+                                .max_w(column)
+                                .pb(px(16.))
+                                .child(el),
+                        )
+                        .into_any_element()
+                };
+                let panel = crate::setup::connect_panel(&self.workspace, cx);
+                setting_up = panel.is_some();
                 (
-                    crate::setup::connect_panel(&self.workspace, cx)
-                        .map(|el| band(el, false))
+                    panel
+                        .map(shrinks)
                         .or_else(|| crate::setup::ask_card(&self.workspace, cx)),
                     crate::setup::setup_card(&self.workspace, cx).map(|el| band(el, true)),
                 )
@@ -3538,6 +3559,8 @@ impl TrekWindow {
                                             .size_full()
                                             .justify_center()
                                             .pb(px(40.))
+                                            // Its card may take the whole height: not its edge.
+                                            .when(setting_up, |el| el.pt(px(16.)).pb(px(16.)))
                                             // The new-thread screen: Trek's own (the composer,
                                             // with what plugins put over and under it), or a
                                             // plugin's in its place.
@@ -3545,12 +3568,17 @@ impl TrekWindow {
                                                 trek_core::plugins::Surface::NewThread,
                                                 v_flex()
                                                     .w_full()
+                                                    .when(setting_up, |el| {
+                                                        el.min_h_0().max_h_full()
+                                                    })
                                                     .children(setup_above)
                                                     .children(draft_above)
-                                                    .child(Composer::element(
-                                                        &self.composer,
-                                                        &mut self.composer_changed,
-                                                        cx,
+                                                    .child(div().w_full().flex_none().child(
+                                                        Composer::element(
+                                                            &self.composer,
+                                                            &mut self.composer_changed,
+                                                            cx,
+                                                        ),
                                                     ))
                                                     .children(setup_below)
                                                     .children(draft_below)

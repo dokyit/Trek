@@ -621,7 +621,7 @@ fn open_in_text_editor(file: &std::path::Path) {
                     CoUninitialize,
                 };
                 use windows_sys::Win32::UI::Shell::{
-                    SEE_MASK_CLASSNAME, SHELLEXECUTEINFOW, ShellExecuteExW,
+                    SEE_MASK_CLASSNAME, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW,
                 };
                 use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
                 // SAFETY: the first COM call on this new thread (the shell's extensions want a
@@ -640,7 +640,9 @@ fn open_in_text_editor(file: &std::path::Path) {
                 // handles).
                 let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
                 info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
-                info.fMask = SEE_MASK_CLASSNAME;
+                // NOASYNC: this thread has no message loop and ends right after, which would cut the
+                // opening short where the shell hands the file over in its own time.
+                info.fMask = SEE_MASK_CLASSNAME | SEE_MASK_NOASYNC;
                 info.lpVerb = verb.as_ptr();
                 info.lpFile = path.as_ptr();
                 info.lpClass = class.as_ptr();

@@ -255,6 +255,7 @@ notice-codex-ran = Codex ha eseguito `{ $command }` nella sua sandbox senza chie
 notice-codex-ran-stopped = Codex ha eseguito `{ $command }` nella sua sandbox senza chiedere, quindi non è stato possibile applicare { $rule }. Trek ha fermato il turno.
 notice-rule-yours = la tua regola ({ $rule })
 notice-codex-sandbox-setup = La sandbox di Codex per Windows va configurata una volta, altrimenti i suoi comandi falliscono prima di partire. Esegui codex in un terminale e accetta la configurazione della sandbox che ti propone («{ notice-codex-set-up }» lo fa in quello di Trek), oppure imposta l’accesso di questo thread su Accesso completo.
+notice-codex-set-up = Configura nel terminale
 
 ## OpenCode's two versions on one history
 

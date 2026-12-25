@@ -449,6 +449,129 @@ impl JobKind {
     }
 }
 
+/// How long a background command goes on, as far as its words tell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lasts {
+    /// A build, a test run, a CI watch: it ends by itself.
+    UntilDone,
+    /// A dev server, a file watcher, a log followed: until someone stops it.
+    ForGood,
+    Unknown,
+}
+
+/// How long `command` goes on (or `title`, all that's known of one whose call isn't in the
+/// transcript). Of several programs in one line, one that runs for good decides. `output`: the end
+/// of what it printed, if it was read.
+pub fn lasts(
+    title: &str,
+    command: Option<&str>,
+    kind: BackgroundKind,
+    output: Option<&str>,
+) -> Lasts {
+    let line = command.unwrap_or(title);
+    // `while true` with no way out of it.
+    let endless = ["while true", "while :", "while sleep", "while 1"]
+        .iter()
+        .any(|w| line.contains(w))
+        && !["break", "exit"].iter().any(|w| line.contains(w));
+    let runs = commands(line);
+    // That an agent keeps an eye on it doesn't make a test run start over.
+    let kinds: Vec<_> = runs.iter().map(|run| JobKind::of_run(run, false)).collect();
+    let for_good = |(run, kind): (&Vec<String>, &Option<JobKind>)| match kind {
+        Some(JobKind::Checks) => false,
+        Some(JobKind::DevServer | JobKind::TestWatcher | JobKind::Log | JobKind::Watcher) => true,
+        // Of what it's given only this counts: a package can be called `server`.
+        Some(JobKind::Tests | JobKind::Build) => watches(run),
+        _ => runs_for_good(run),
+    };
+    if endless || runs.iter().zip(&kinds).any(for_good) {
+        return Lasts::ForGood;
+    }
+    if kinds
+        .iter()
+        .flatten()
+        .any(|k| matches!(k, JobKind::Tests | JobKind::Build | JobKind::Checks))
+    {
+        return Lasts::UntilDone;
+    }
+    // What an agent keeps an eye on is a watcher unless it's plainly a job.
+    if kind == BackgroundKind::Monitor || output.is_some_and(says_where_its_served) {
+        return Lasts::ForGood;
+    }
+    Lasts::Unknown
+}
+
+/// A command's output says where it's served: a server, under a name of its own (`./start.sh`).
+pub fn says_where_its_served(output: &str) -> bool {
+    ["://localhost:", "://127.0.0.1:", "://0.0.0.0:", "://[::1]:"]
+        .iter()
+        .any(|at| output.contains(at))
+}
+
+/// It does its job again each time a file changes: `--watch`, `make watch`, `npm run test:watch`.
+fn watches(run: &[String]) -> bool {
+    let words: Vec<&str> = run.iter().map(String::as_str).collect();
+    let Some((program, args)) = words.split_first() else {
+        return false;
+    };
+    ["--watch", "--watchAll"].iter().any(|w| args.contains(w))
+        || args.first() == Some(&"watch")
+        || script(program, args).is_some_and(|name| name.split([':', '-']).any(|w| w == "watch"))
+}
+
+/// The script of the project's own that `npm run …` or its like runs.
+fn script<'a>(program: &str, args: &[&'a str]) -> Option<&'a str> {
+    let runner = matches!(program, "npm" | "pnpm" | "yarn" | "bun");
+    let name = args.iter().find(|a| **a != "run" && !a.starts_with('-'));
+    name.copied().filter(|_| runner)
+}
+
+/// Programs, and ways to run others, that go on until they're stopped, past those `JobKind` names.
+fn runs_for_good(run: &[String]) -> bool {
+    let words: Vec<&str> = run.iter().map(String::as_str).collect();
+    let Some((program, args)) = words.split_first() else {
+        return false;
+    };
+    let program = program.rsplit('/').next().unwrap_or(program);
+    let sub = args.first().copied().unwrap_or_default();
+    let given = |word: &str| args.contains(&word);
+    // `-f`, alone or among others (`-fn`, `-100f`), as `tail` and the logs' readers take it, or
+    // `--follow`, `--follow=name`.
+    let follows = args
+        .iter()
+        .filter_map(|a| a.strip_prefix("--follow"))
+        .any(|how| how.is_empty() || how.starts_with('=') && how != "=false")
+        || args
+            .iter()
+            .any(|a| a.starts_with('-') && !a.starts_with("--") && a.contains(['f', 'F']));
+    match program {
+        // They only go somewhere, or work on files, whatever those are called (`cd server`).
+        "cd" | "pushd" | "mkdir" | "ls" | "cp" | "mv" | "rm" | "cat" | "echo" | "touch" | "git"
+        | "grep" | "rg" | "find" | "test" => return false,
+        "watchexec" | "nodemon" | "entr" | "fswatch" | "ngrok" | "cloudflared" | "caddy"
+        | "nginx" | "redis-server" | "postgres" | "mysqld" | "mongod" => return true,
+        "tail" | "journalctl" => return follows,
+        "docker" | "docker-compose" | "podman" | "kubectl" if given("logs") => return follows,
+        "docker" | "docker-compose" | "podman" if given("up") => {
+            return !given("-d") && !given("--detach");
+        }
+        "kubectl" => return given("port-forward") || given("proxy"),
+        "php" if given("-S") => return true,
+        "tsc" if given("-w") => return true,
+        _ => {}
+    }
+    // What it's told to do comes first, or after what it runs (`python manage.py runserver`): not
+    // what a flag names (`-p server`).
+    let mut told = args.iter().take(2).take_while(|a| !a.starts_with('-'));
+    watches(run)
+        || told.any(|a| matches!(*a, "serve" | "server" | "runserver"))
+        || sub == "dev"
+        || script(program, args).is_some_and(|name| {
+            name.split([':', '-'])
+                .any(|w| matches!(w, "dev" | "serve" | "start"))
+        })
+}
+
 /// The programs a command line runs, each with what it's given: its parts, without what only
 /// leads to a program (`FOO=1`, `until`, `nice -n 10`, `lockf -k <file>`, `sh -c '…'`).
 fn commands(line: &str) -> Vec<Vec<String>> {
@@ -599,7 +722,7 @@ impl Sidebar {
             .why
             .get(&t.id)
             .filter(|w| !(listed && matches!(w, Why::SubAgent)))
-            .map(|w| w.words());
+            .map(|w| w.words().shown().into_owned());
         Card::new(why, self.runs(t, cx), work)
     }
 
@@ -1065,10 +1188,89 @@ fn render(
 #[cfg(test)]
 mod tests {
     // By name: GPUI's prelude has a `test` attribute of its own.
-    use super::{AtWork, Card, Job, Work, Worker, background_words, briefly};
+    use super::{AtWork, Card, Job, Lasts, Work, Worker, background_words, briefly, lasts};
     use std::time::Duration;
     use trek_agents::BackgroundKind;
     use trek_core::AgentId;
+
+    #[test]
+    fn what_ends_by_itself_is_told_from_what_runs_for_good() {
+        let shell = |line: &str| lasts("", Some(line), BackgroundKind::Shell, None);
+        for line in [
+            "cargo build --release",
+            "cd app && npm test",
+            "npm run build:web",
+            "gh run watch 123 --exit-status",
+            "gh pr checks 12 --watch",
+            "xcodebuild test -scheme App | tail -5",
+            "cd server && npm test",
+            "cd dev && make",
+            "cargo test -p server",
+            "npm run build:dev",
+        ] {
+            assert_eq!(shell(line), Lasts::UntilDone, "{line}");
+        }
+        for line in [
+            "npm run dev",
+            "npm run build && npm start",
+            "cargo watch -x build",
+            "vite build --watch",
+            "npm run test:watch",
+            "make watch",
+            "npx webpack serve",
+            "tail -f build.log",
+            "tail -n0 -F build.log",
+            "tail --follow=name build.log",
+            "docker compose up",
+            "docker compose logs -f web",
+            "python3 -m http.server 8000",
+            "python manage.py runserver",
+            "hugo serve",
+            "while true; do date; sleep 5; done",
+        ] {
+            assert_eq!(shell(line), Lasts::ForGood, "{line}");
+        }
+        for line in [
+            "./deploy.sh",
+            "docker compose up -d",
+            "tail -5 build.log",
+            "kubectl logs --follow=false web",
+            "sleep 600",
+            "cd server && ./deploy.sh",
+            "cargo run -p server --bin seed",
+        ] {
+            assert_eq!(shell(line), Lasts::Unknown, "{line}");
+        }
+        // One of the user's own that says where it's served, and what an agent keeps an eye on.
+        let said = Some("ready on http://localhost:4000/");
+        let start = Some("./start.sh");
+        assert_eq!(
+            lasts("Start it", start, BackgroundKind::Shell, said),
+            Lasts::ForGood
+        );
+        assert_eq!(
+            lasts("Errors", start, BackgroundKind::Monitor, None),
+            Lasts::ForGood
+        );
+        let ci = Some("gh run watch 123");
+        assert_eq!(
+            lasts("CI", ci, BackgroundKind::Monitor, None),
+            Lasts::UntilDone
+        );
+        // Kept an eye on, a test run still ends; one that starts over still doesn't.
+        for (line, how) in [
+            ("cargo test", Lasts::UntilDone),
+            ("npx vitest --watch", Lasts::ForGood),
+        ] {
+            let monitor = lasts("Tests", Some(line), BackgroundKind::Monitor, None);
+            assert_eq!(monitor, how, "{line}");
+        }
+        // The call isn't known: its title is all there is (Codex names it by its command).
+        assert_eq!(
+            lasts("cargo test", None, BackgroundKind::Shell, None),
+            Lasts::UntilDone
+        );
+    }
 
     fn worker(name: &str, mins: u64) -> Worker {
         Worker {

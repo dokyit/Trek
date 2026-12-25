@@ -33,7 +33,7 @@ impl Workspace {
             .flatten()
             .map(|offer| tr::Needs {
                 kind: tr::NeedsKind::Failed,
-                text: offer.row_words(),
+                text: offer.row_words().as_str().to_string(),
             })
     }
 

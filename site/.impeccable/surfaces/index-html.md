@@ -17,7 +17,7 @@ Must stay: few words, in short plain sentences, claiming only what the latest re
 
 THESIS: Every agent, one trail, drawn as one ink line down the whole page; its ember dot is the thread that needs you, and it reaches your phone before it rests at Download. The scroll, the copy and the picture are the same story.
 
-OWN-WORLD: Paper (#F2EFF6) and ink (#1F1714) by day, violet-black (#17151F) and pale ink at night, a 512 px paper tooth over both; ember (#EE5A24, #FF7A3D at night) for the dot, the one button, the field's caret and the drawings' one part that needs you. A field of JetBrains Mono characters (the agents' output) at the top and the bottom. Bricolage Grotesque for headlines, Hanken Grotesk for text.
+OWN-WORLD: Paper (#F2EFF6) and ink (#1F1714) by day, violet-black (#17151F) and pale ink at night, a 512 px paper tooth over both; ember (#EE5A24, #FF7A3D at night) for the dot, the one button, the field's caret and the drawings' one part that needs you. A field of JetBrains Mono characters (the agents' output) at the top and the bottom. The system's own face for headlines and text.
 
 STORY: The first screen: the headline, one sentence, one Download, Trek's window on its stand, the field above thinning to the desk. The dot leaves the stand with "Run ./migrate?" and travels the line down to the two phones as they come together; the Allow is tapped. Down the left margin past everything Trek does (Native with a laptop and Trek's notification), round the box of your computer and phone (No account. No Trek server.), to the downloads and the field lying still.
 

@@ -138,6 +138,53 @@ sidebar-auto-settle = Auto-settle behavior
 sidebar-auto-settle-default = Follow Trek's setting
 sidebar-auto-settle-never = Never settle this thread
 
+## What a waiting thread's row says
+
+# $what is one of the messages below it, an asks- one or the agent's own words.
+waiting-for = Waiting: { $what }
+waiting-approval = { $what }?
+waiting-question = a question for you
+waiting-plan = a plan to review
+waiting-sub-agent = Sub-agent needs you
+waiting-failed = Failed: { $error }
+waiting-cut-short = Cut short when Trek closed
+thread-finished = Finished
+
+## What an approval would do, after waiting-for: no capital, no full stop
+
+asks-run = run { $command }
+asks-file = { $action ->
+    [read] read
+    [edit] edit
+   *[write] write
+} { $files }
+asks-files-more = { $file } and { $count } more
+asks-search = search { $query }
+asks-fetch = fetch { $url }
+asks-list = list files { $pattern }
+asks-web = search the web for { $query }
+asks-network = network access to { $host }
+asks-tool = use { $tool }
+asks-unnamed = { $action ->
+    [run] run command
+    [permissions] grant permissions
+    [read] read
+    [edit] edit
+   *[write] write
+}
+
+## A pull request's failing checks
+
+ci-failed-named = CI failed: { $check }{ $more ->
+    [0] {""}
+   *[other] {" "}and { $more } more
+}
+ci-check-failed = { $check }{ $more ->
+    [0] {""}
+   *[other] {" "}and { $more } more
+} failed
+ci-still-failing = CI still failing
+
 ## A project's menu
 
 sidebar-only-this-project = Show only this project

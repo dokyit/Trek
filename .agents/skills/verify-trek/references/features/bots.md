@@ -115,13 +115,13 @@ Bots is a screen under Study: a message page for bots, Trek's own and other plat
 
 **New bot** (`bot-add`, or `bots-empty-add` on the empty page; `bots-hire`):
 
-1. Pick a role (`hire-role-<brief|weekly|inbox|researcher|docs|reviewer|issues|release|flaky|dead-code|stale-docs|study|career|own>`). It fills a name, a character and standing instructions to start from, and for the ones that run by themselves a schedule. Inbox helper shows the owner's Gmail accounts (`hire-use#<n>`, or `hire-no-mail`) and whose emails it starts on (`hire-names`); Career shows its switches (`hire-uses`, `hire-use#<n>`). The three upkeep jobs show a project, a day and an hour, and what they may do (below).
+1. Select a kind in the list (`hire-kinds`, in groups by when it works: On a schedule, When an email comes in, When you ask, then Your own; `trek_core::bots::When`, read from each role's schedule and uses). The preview beside it (`hire-preview`, `bots/kinds.rs`) says who it is, what it does and when; **Make this bot** (`hire-make`) opens its form. Morning check is selected to start with (**Good first bot**, `hire-first`). Up, Down, Home and End walk the list and Enter makes the one selected. The two take the room of the list of bots as well: **Bots** (`hire-back`, once there is a bot) goes back to it. Where both don't fit, a kind pressed (or Enter) opens the preview in the list's place, and **All kinds** (`hire-kinds-back`) or Escape goes back. The kinds are `hire-role-<brief|weekly|inbox|researcher|docs|reviewer|issues|release|flaky|dead-code|stale-docs|study|career|own>`. The form starts with a name, a character and standing instructions, and for the ones that run by themselves a schedule. Inbox helper shows the owner's Gmail accounts (`hire-use#<n>`, or `hire-no-mail`) and whose emails it starts on (`hire-names`); Career shows its switches (`hire-uses`, `hire-use#<n>`). The three upkeep jobs show a project, a day and an hour, and what they may do (below).
 2. Change any of them, and pick the agent it runs on (`hire-agent`). Optionally give it a schedule (`hire-schedule`). **Make** (`hire-go`) and what keeps it from being made stay under the form, however long it is.
 3. Press **Make <name>** (`hire-go`).
 
 **Upkeep jobs** (**Fix flaky tests** `hire-role-flaky`, **Remove dead code** `hire-role-dead-code`, **Update docs** `hire-role-stale-docs`; `trek_core::bots::upkeep`, `bots/upkeep.rs`): each looks after one code project, once a week. The form asks for the project (`hire-project`: Trek's projects that are git repositories, or **Another folder…**), the day (`hire-day`) and the hour (`hire-hour`), and shows the access level (`hire-level#<n>`, Auto to start with) with what the job can't do. Make says "Choose the project it works in." until there is one. Each conversation gets a git worktree of its own (`TrekBot::worktree`), named for the ask; the bot's settings say the project (`bot-project`), and its rules (`bot-rule#<n>`) deny the commands that merge, release or comment. They aren't offered on the phone or to Muse, which have no project to pick. `cargo test -p trek-app --test bot_upkeep` makes one and runs it on the mock agent; whether the work is right takes a real agent (`start --real-agents`).
 
-Picked, a kind's form takes the cards' place; **Pick another kind** (`hire-roles-all`) brings them back.
+A kind's form takes the list's place; **Pick another kind** (`hire-roles-all`) brings the list back, with it selected. `cargo test -p trek-app --test bot_kinds` walks the list.
 
 **Connect** (`hire-connect`, or `bots-empty-connect`; `bot-add-flow`) adds a bot from another platform: pick the platform, paste its credential, check it, pick what to add. MausBot takes no credential: **Connect to MausBot** (`add-check`), then the code MausBot shows beside Allow (`add-mausbot-allow`, `add-mausbot-code`) until the person presses Allow there, then its bots.
 
@@ -207,7 +207,7 @@ The evidence for each verdict is in `docs/bots-research.md`.
 ## Reach it as a user
 
 - **Open it:** choose **Bots** in the sidebar under Study (`open-bots`), or "Bots" in ⌘K.
-- **Make one:** **+** (`bot-add`), a role, then **Make <name>** (`hire-go`).
+- **Make one:** **+** (`bot-add`), a kind, **Make this bot** (`hire-make`), then **Make <name>** (`hire-go`).
 - **Connect one:** **Connect** (`hire-connect`), a platform (`add-platform-<telegram|mausbot|manus|openai|xai|grokbot|custom>`), its credential, **Check** (`add-check`), the bots to add (`add-pick-<n>`), `add-import`. For MausBot, `add-check` is **Connect to MausBot**, then Allow in MausBot.
 - **Give it a task:** pick it (`bot-row-<id>`), type in the composer and press Return or `bot-send`.
 - **Several at once:** `bot-board`.
@@ -252,7 +252,7 @@ The evidence for each verdict is in `docs/bots-research.md`.
 ./.agents/skills/verify-trek/scripts/trek-dev control click group-composer // type @Qu        # suggests Quill
 ./.agents/skills/verify-trek/scripts/trek-dev control click group-header
 ./.agents/skills/verify-trek/scripts/trek-dev screenshot bots-group-settings
-./.agents/skills/verify-trek/scripts/trek-dev control click bot-add // click hire-role-docs
+./.agents/skills/verify-trek/scripts/trek-dev control click bot-add // click hire-role-docs // click hire-make
 ./.agents/skills/verify-trek/scripts/trek-dev screenshot bots-hire
 ```
 

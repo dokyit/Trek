@@ -14,7 +14,8 @@
 #   Trek-<v>-linux-<arch>.AppImage   one file to download and run; updates itself (the update
 #                                    manifest points at it). Mounted by the static type2 runtime:
 #                                    no libfuse2 needed.
-#   trek_<v>_<amd64|arm64>.deb       apt installs it with what it needs; apt updates it
+#   trek_<v>_<amd64|arm64>.deb       apt installs it with what it needs; Trek says when a new
+#                                    one is out (there's no apt repository to update it from)
 #   Trek-<v>-linux-<arch>.tar.gz     the binaries, desktop file and icon, to put anywhere
 #
 # What Trek needs from the system, in every format: glibc 2.35 or later (Ubuntu 22.04, Debian 12,
@@ -210,8 +211,8 @@ Version: $deb_version
 Architecture: $deb_arch
 Maintainer: Trek <support@trekdesktop.com>
 Installed-Size: $size
-Depends: libc6 (>= 2.35), libgtk-3-0, libwebkit2gtk-4.1-0, libsoup-3.0-0, libxkbcommon-x11-0, libxcb1, libfontconfig1, libdbus-1-3, git
-Recommends: libayatana-appindicator3-1, xdg-utils, ca-certificates
+Depends: libc6 (>= 2.35), libstdc++6, libgtk-3-0, libwebkit2gtk-4.1-0, libsoup-3.0-0, libxkbcommon-x11-0, libxcb1, libfontconfig1, libdbus-1-3, git
+Recommends: libayatana-appindicator3-1, libpulse0, xdg-utils, ca-certificates
 Suggests: gnome-keyring
 Section: devel
 Priority: optional
@@ -250,8 +251,8 @@ Trek needs glibc 2.35 or later, GTK 3, WebKitGTK 4.1 and git:
 
 To have it in your app menu, and open trek:// links: copy $app_id.desktop to
 ~/.local/share/applications/ with Exec= set to this folder's trek, and $app_id.png to
-~/.local/share/icons/hicolor/256x256/apps/. This copy doesn't update itself: the AppImage does,
-and apt updates the .deb. https://trekdesktop.com
+~/.local/share/icons/hicolor/256x256/apps/. This copy doesn't update itself: it says in
+Settings > Updates when a new version is out. The AppImage updates itself. https://trekdesktop.com
 EOF
   name="Trek-$version-linux-$arch.tar.gz"
   tar -C "$work/tar" --owner=0 --group=0 --numeric-owner -czf "$out/$name" "trek-$version"

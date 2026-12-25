@@ -715,11 +715,17 @@ impl FakeGh {
         self.dir.join(format!("gh{}", std::env::consts::EXE_SUFFIX))
     }
 
-    /// What `pr view` says next: PR `n` in `state`, its checks green.
+    /// What `pr view` says next: PR `n` in `state`, its checks green. (And merged, once `gh pr
+    /// merge` was asked for.)
     fn pr(&self, n: u64, state: &str) {
-        let check = |name: &str| {
+        self.view("merged.json", n, "MERGED", "SUCCESS");
+        self.view("view.json", n, state, "SUCCESS");
+    }
+
+    fn view(&self, file: &str, n: u64, state: &str, conclusion: &str) {
+        let check = |name: &str, conclusion: &str| {
             serde_json::json!({"__typename": "CheckRun", "name": name, "status": "COMPLETED",
-                "conclusion": "SUCCESS",
+                "conclusion": conclusion,
                 "detailsUrl": "https://github.com/acme/web/actions/runs/45030254358/job/1"})
         };
         let view = serde_json::json!({
@@ -727,9 +733,17 @@ impl FakeGh {
             "url": format!("https://github.com/acme/web/pull/{n}"),
             "state": state, "mergeable": "MERGEABLE", "headRefName": "feat/motion-pass",
             "baseRefName": "main", "headRefOid": "11de3be",
-            "statusCheckRollup": [check("Clippy"), check("Check (Linux, Arm)")], "commits": [],
+            "statusCheckRollup": [check("Clippy", "SUCCESS"), check("Check (Linux, Arm)", conclusion)], "commits": [],
         });
-        std::fs::write(self.dir.join("view.json"), view.to_string()).unwrap();
+        std::fs::write(self.dir.join(file), view.to_string()).unwrap();
+    }
+
+    fn offline(&self) {
+        std::fs::write(self.dir.join("offline"), "").unwrap();
+    }
+
+    fn refuses_merges(&self, why: &str) {
+        std::fs::write(self.dir.join("refuse"), why).unwrap();
     }
 
     /// The dispatched run: listed as started now, and finished `conclusion`.
@@ -1134,9 +1148,11 @@ fn merge_asks_the_gh_the_card_looks_with() {
         let (row, card) = cards(&trek, cx, &id).remove(0);
         assert_eq!(card.phase, Phase::Ready, "{card:?}");
         assert_eq!(gh.calls("pr merge"), 0);
-        // GitHub has it merged once asked.
-        gh.pr(43, "MERGED");
+        // GitHub is asked where it stands, and has it merged once told to.
+        let looks = gh.calls("pr view");
         trek.update(cx, |ws, cx| ws.pr_merge(&id, &row, None, cx));
+        settle(cx).await;
+        assert!(gh.calls("pr view") > looks, "a look before the merge");
         let_watchers_look(cx);
         assert_eq!(gh.calls("--merge --delete-branch"), 1);
         assert_eq!(gh.calls("pr merge"), 1);
@@ -1145,9 +1161,11 @@ fn merge_asks_the_gh_the_card_looks_with() {
         assert_eq!(card.phase, Phase::Merged, "{card:?}");
         assert!(card.branch_deleted && !card.merging, "{card:?}");
         // One that was said yes to for a commit is for that commit.
+        gh.pr(43, "OPEN");
+        let (id, row) = ready_card(&trek, cx, &gh);
         let commit = Some("d29f50a1".to_string());
         trek.update(cx, |ws, cx| ws.pr_merge(&id, &row, commit, cx));
-        let_watchers_look(cx);
+        settle(cx).await;
         assert_eq!(gh.calls("--match-head-commit d29f50a1"), 1);
     });
 }
@@ -1210,7 +1228,6 @@ fn one_press_on_a_card_in_the_other_pane_is_enough() {
                 .expect("the card")
         };
         let pressed_at = head(&trek, cx);
-        gh.pr(43, "MERGED");
         trek.window(cx, |window, cx| {
             window.within("split-pane-left").click(merge, cx)
         });
@@ -1230,5 +1247,320 @@ fn one_press_on_a_card_in_the_other_pane_is_enough() {
             now.origin.y, pressed_at.origin.y,
             "the card didn't move: {now:?}"
         );
+    });
+}
+
+/// What `gh` was asked is back, and what it led to is done.
+async fn settle(cx: &mut gpui_kit::TestAppContext) {
+    for _ in 0..4 {
+        cx.run_until_parked();
+        cx.background_executor
+            .timer(std::time::Duration::from_millis(20))
+            .await;
+    }
+    cx.run_until_parked();
+}
+
+/// The slow watch's next beat.
+async fn beat(cx: &mut gpui_kit::TestAppContext) {
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(31));
+    settle(cx).await;
+}
+
+/// A thread on screen that looked at PR 43, which is ready to merge: (thread, the card's row). Its
+/// watcher is done with it.
+fn ready_card(
+    trek: &common::Trek,
+    cx: &mut gpui_kit::TestAppContext,
+    gh: &FakeGh,
+) -> (String, String) {
+    let id = trek.quiet_thread(cx);
+    let path = gh.path();
+    trek.update(cx, |ws, cx| {
+        ws.pr_checks.set_gh_path(Some(path));
+        ws.navigate(trek_app::workspace::Route::Thread(id.clone()), cx);
+        ws.apply_events(
+            &id,
+            vec![tool("look", "gh pr checks 43"), finished("look", CHECKS_43)],
+            cx,
+        )
+    });
+    let_watchers_look(cx);
+    trek.render(cx);
+    cx.run_until_parked();
+    let (row, card) = cards(trek, cx, &id).remove(0);
+    assert_eq!(card.phase, Phase::Ready, "{card:?}");
+    assert!(trek.read(cx, |ws, _| ws.live[&id].pr_watching.is_empty()));
+    (id, row)
+}
+
+fn phase(trek: &common::Trek, cx: &gpui_kit::TestAppContext, id: &str) -> Phase {
+    cards(trek, cx, id).remove(0).1.phase
+}
+
+fn time_passes(trek: &common::Trek, cx: &mut gpui_kit::TestAppContext, seconds: i64) {
+    trek.update(cx, |ws, _| ws.pr_checks.looks_were(seconds * 1000));
+}
+
+/// The reported case: a pull request merged somewhere Trek doesn't see (the website, a teammate)
+/// after its card's watcher was done. On screen, the card catches up by itself, less and less
+/// often while nothing changes, and stops for good once it's merged.
+#[test]
+fn a_card_on_screen_catches_up_with_a_merge_made_elsewhere() {
+    run(async |cx| {
+        let trek = open(cx);
+        let gh = FakeGh::new("elsewhere");
+        let (id, _) = ready_card(&trek, cx, &gh);
+        // Not again right after its watcher's look.
+        let looks = gh.calls("pr view");
+        beat(cx).await;
+        assert_eq!(gh.calls("pr view"), looks);
+        // A minute on it's looked at, then not for two.
+        time_passes(&trek, cx, 61);
+        beat(cx).await;
+        assert_eq!(gh.calls("pr view"), looks + 1);
+        time_passes(&trek, cx, 61);
+        beat(cx).await;
+        assert_eq!(gh.calls("pr view"), looks + 1);
+        assert_eq!(phase(&trek, cx, &id), Phase::Ready);
+        gh.pr(43, "MERGED");
+        time_passes(&trek, cx, 61);
+        beat(cx).await;
+        assert_eq!(phase(&trek, cx, &id), Phase::Merged);
+        let looks = gh.calls("pr view");
+        time_passes(&trek, cx, 3000);
+        trek.render(cx);
+        beat(cx).await;
+        assert_eq!(gh.calls("pr view"), looks, "nothing left to ask");
+    });
+}
+
+/// Out of sight a card asks nothing; coming back it's looked at at once.
+#[test]
+fn a_card_that_comes_back_on_screen_catches_up_at_once() {
+    use trek_app::workspace::{Route, SettingsPage};
+    run(async |cx| {
+        let trek = open(cx);
+        let gh = FakeGh::new("back");
+        let (id, _) = ready_card(&trek, cx, &gh);
+        trek.update(cx, |ws, cx| {
+            ws.navigate(Route::Settings(SettingsPage::General), cx)
+        });
+        trek.render(cx);
+        gh.pr(43, "MERGED");
+        let looks = gh.calls("pr view");
+        time_passes(&trek, cx, 600);
+        beat(cx).await;
+        beat(cx).await;
+        assert_eq!(gh.calls("pr view"), looks, "nobody sees it");
+        trek.update(cx, |ws, cx| ws.navigate(Route::Thread(id.clone()), cx));
+        trek.render(cx);
+        settle(cx).await;
+        assert_eq!(phase(&trek, cx, &id), Phase::Merged);
+        assert_eq!(gh.calls("pr view"), looks + 1);
+    });
+}
+
+/// Back sooner than its next look was due: it's looked at once the last one isn't fresh any more.
+/// A second window's transcript that closed keeps nothing in sight.
+#[test]
+fn a_card_that_comes_back_doesnt_wait_out_its_minute() {
+    use trek_app::workspace::{Route, SettingsPage};
+    run(async |cx| {
+        let trek = open(cx);
+        let gh = FakeGh::new("back-soon");
+        let (id, row) = ready_card(&trek, cx, &gh);
+        gh.pr(43, "MERGED");
+        let looks = gh.calls("pr view");
+        trek.update(cx, |ws, cx| {
+            ws.navigate(Route::Settings(SettingsPage::General), cx)
+        });
+        trek.render(cx);
+        time_passes(&trek, cx, 31);
+        trek.update(cx, |ws, cx| ws.navigate(Route::Thread(id.clone()), cx));
+        trek.render(cx);
+        settle(cx).await;
+        assert_eq!(gh.calls("pr view"), looks + 1);
+        assert_eq!(phase(&trek, cx, &id), Phase::Merged);
+
+        let rows = vec![row];
+        let view = trek.ws.entity_id();
+        trek.update(cx, |ws, cx| {
+            ws.pr_cards_shown(view, id.clone(), rows.clone(), cx);
+            assert!(ws.pr_checks.shows(view, &id, &rows));
+            ws.pr_checks.closed(view);
+            assert!(ws.pr_checks.shows(view, &id, &[]));
+        });
+    });
+}
+
+/// A script of the project's own merges it: one look as it ends, whoever has the thread open, and
+/// one more for a command that ends while the last look is fresh, once it isn't.
+#[test]
+fn a_command_that_may_have_merged_it_gets_one_look_as_it_ends() {
+    use trek_app::workspace::{Route, SettingsPage};
+    run(async |cx| {
+        let trek = open(cx);
+        let gh = FakeGh::new("script");
+        let (id, _) = ready_card(&trek, cx, &gh);
+        trek.update(cx, |ws, cx| {
+            ws.navigate(Route::Settings(SettingsPage::General), cx)
+        });
+        trek.render(cx);
+        time_passes(&trek, cx, 600);
+        let looks = gh.calls("pr view");
+        let ran = |call: &str, command: &str| vec![tool(call, command), finished(call, "")];
+        // One that has nothing to do with it.
+        trek.update(cx, |ws, cx| ws.apply_events(&id, ran("a", "ls -la"), cx));
+        settle(cx).await;
+        assert_eq!(gh.calls("pr view"), looks);
+        let land = "./script/land.sh 43";
+        trek.update(cx, |ws, cx| ws.apply_events(&id, ran("b", land), cx));
+        settle(cx).await;
+        assert_eq!(gh.calls("pr view"), looks + 1);
+        assert_eq!(phase(&trek, cx, &id), Phase::Ready, "it hadn't");
+        gh.pr(43, "MERGED");
+        trek.update(cx, |ws, cx| ws.apply_events(&id, ran("c", land), cx));
+        settle(cx).await;
+        assert_eq!(gh.calls("pr view"), looks + 1, "too soon after the last");
+        time_passes(&trek, cx, 31);
+        beat(cx).await;
+        assert_eq!(gh.calls("pr view"), looks + 2);
+        assert_eq!(phase(&trek, cx, &id), Phase::Merged);
+    });
+}
+
+/// Merge on a card older than what happened on GitHub: it says that instead of acting.
+#[test]
+fn merge_looks_at_github_before_it_acts() {
+    run(async |cx| {
+        let trek = open(cx);
+        for (name, state, conclusion, then) in [
+            ("merged", "MERGED", "SUCCESS", Phase::Merged),
+            ("closed", "CLOSED", "SUCCESS", Phase::Closed),
+            ("red", "OPEN", "FAILURE", Phase::Open),
+        ] {
+            let gh = FakeGh::new(&format!("before-{name}"));
+            let (id, row) = ready_card(&trek, cx, &gh);
+            gh.view("view.json", 43, state, conclusion);
+            trek.update(cx, |ws, cx| ws.pr_merge(&id, &row, None, cx));
+            settle(cx).await;
+            let card = cards(&trek, cx, &id).remove(0).1;
+            assert_eq!(card.phase, then, "{name}: {card:?}");
+            assert!(!card.merging, "{name}");
+            assert_eq!(gh.calls("pr merge"), 0, "{name}");
+        }
+        // GitHub can't be asked: nothing's done, and the card says so.
+        let gh = FakeGh::new("before-offline");
+        let (id, row) = ready_card(&trek, cx, &gh);
+        gh.offline();
+        trek.update(cx, |ws, cx| ws.pr_merge(&id, &row, None, cx));
+        settle(cx).await;
+        let card = cards(&trek, cx, &id).remove(0).1;
+        assert!(pr_card::says_merge_failed(&card), "{card:?}");
+        assert_eq!(gh.calls("pr merge"), 0);
+    });
+}
+
+/// `gh pr merge` that GitHub refuses leaves the pull request open: the card said Merging for good.
+#[test]
+fn a_merge_that_failed_isnt_merging_for_good() {
+    run(async |cx| {
+        let trek = open(cx);
+        let gh = FakeGh::new("refused");
+        let (id, _) = ready_card(&trek, cx, &gh);
+        trek.update(cx, |ws, cx| {
+            ws.apply_events(
+                &id,
+                vec![
+                    tool("m", "gh pr merge 43 --merge"),
+                    AgentEvent::ToolFinished {
+                        id: "m".into(),
+                        output: "GraphQL: Base branch was modified".into(),
+                        ok: false,
+                    },
+                ],
+                cx,
+            )
+        });
+        assert!(!cards(&trek, cx, &id).remove(0).1.merging);
+        time_passes(&trek, cx, 61);
+        beat(cx).await;
+        let card = cards(&trek, cx, &id).remove(0).1;
+        assert!(!card.merging && card.phase != Phase::Merging, "{card:?}");
+    });
+}
+
+/// Change the card `row` of thread `id` as if something had.
+fn change(
+    trek: &common::Trek,
+    cx: &mut gpui_kit::TestAppContext,
+    (id, row): (&str, &str),
+    f: impl FnOnce(&mut Card),
+) {
+    trek.update(cx, |ws, _| {
+        let live = ws.live.get_mut(id).unwrap();
+        let ix = live
+            .items
+            .iter()
+            .position(|i| matches!(i, Item::Tool { id, .. } if id == row))
+            .unwrap();
+        pr_card::edit(live, ix, f);
+    });
+}
+
+/// GitHub refuses a merge pressed on the card: why stays up long enough to be read, though the
+/// pull request is as ready as before, and then it's Ready again.
+#[test]
+fn why_a_merge_was_refused_can_be_read() {
+    run(async |cx| {
+        let trek = open(cx);
+        let gh = FakeGh::new("refused-press");
+        let (id, row) = ready_card(&trek, cx, &gh);
+        gh.refuses_merges("Base branch was modified");
+        trek.update(cx, |ws, cx| ws.pr_merge(&id, &row, None, cx));
+        settle(cx).await;
+        let looks = gh.calls("pr view");
+        for _ in 0..3 {
+            let_watchers_look(cx);
+        }
+        assert!(gh.calls("pr view") > looks, "its watcher has looked since");
+        let card = cards(&trek, cx, &id).remove(0).1;
+        assert_eq!(card.step, "Merge failed: Base branch was modified");
+        // A minute later.
+        change(&trek, cx, (&id, &row), |c| c.phase_at_ms -= 61_000);
+        let_watchers_look(cx);
+        assert_eq!(phase(&trek, cx, &id), Phase::Ready);
+    });
+}
+
+/// Trek quit while a card was merging: read in again, it's what GitHub says.
+#[test]
+fn a_merge_cut_off_by_quitting_isnt_merging_for_good() {
+    use trek_app::workspace::{Route, SettingsPage};
+    run(async |cx| {
+        let trek = open(cx);
+        let gh = FakeGh::new("cut-off");
+        let (id, row) = ready_card(&trek, cx, &gh);
+        change(&trek, cx, (&id, &row), |c| {
+            c.merging = true;
+            c.phase = Phase::Merging;
+        });
+        // Kept with the next thing that happens.
+        trek.update(cx, |ws, cx| {
+            ws.apply_events(&id, vec![tool("ls", "ls -la"), finished("ls", "")], cx)
+        });
+        beat(cx).await;
+        assert!(cards(&trek, cx, &id).remove(0).1.merging);
+        trek.update(cx, |ws, cx| {
+            ws.navigate(Route::Settings(SettingsPage::General), cx);
+            ws.live.remove(&id);
+            ws.navigate(Route::Thread(id.clone()), cx);
+        });
+        settle(cx).await;
+        let_watchers_look(cx);
+        let card = cards(&trek, cx, &id).remove(0).1;
+        assert!(!card.merging && card.phase == Phase::Ready, "{card:?}");
     });
 }

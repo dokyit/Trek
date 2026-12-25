@@ -53,9 +53,10 @@ pub fn button(ws: Entity<Workspace>, scope: Scope) -> Hub {
 }
 
 /// Whether `scope` has anything for the hub: a thread, or a draft (and the main window's editor
-/// route, which has a folder to open and actions to run, as the title bar always offered).
+/// route, which has a folder to open and actions to run, as the title bar always offered). Not
+/// before there's an agent to work anywhere: the new-thread screen is about setting one up.
 pub fn shown(ws: &Workspace, scope: &Scope) -> bool {
-    subject(ws, scope).is_some()
+    subject(ws, scope).is_some() && !ws.no_agent_yet(scope)
 }
 
 #[derive(IntoElement)]

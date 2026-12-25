@@ -8,6 +8,7 @@ use super::SettingsView;
 use crate::fluent;
 use crate::palette;
 use crate::scale::{radius, text, to_rems};
+use crate::time::Since;
 use crate::ui;
 use crate::workspace::SettingsSection;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -17,6 +18,7 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use trek_core::settings::{Reach, Settings};
+use trek_i18n::t;
 
 /// What the page says before the phone server runs: where each kind of phone gets Trek.
 const PHONE_APP_NOTE: &str = "An iPhone or iPad uses Trek from the App Store. An Android phone uses it in its browser. Turn this on, then pair it.";
@@ -628,13 +630,20 @@ impl SettingsView {
         let paired_row = |d: trek_remote::DeviceInfo, cx: &mut Context<Self>| {
             let online = connected.contains(&d.device_id);
             let seen = match (online, d.last_seen_at) {
-                (true, _) => "Connected now".to_string(),
-                (false, Some(at)) => format!("Last seen {}", crate::time::relative(at)),
-                (false, None) => format!("Paired {}", crate::time::relative(d.paired_at)),
+                (true, _) => t!("mobile-connected-now"),
+                (false, Some(at)) => match crate::time::since(at) {
+                    Since::Now => t!("mobile-seen-now"),
+                    Since::Ago(time) => t!("mobile-seen-ago", time = time.shown()),
+                    Since::On(date) => t!("mobile-seen-on", date = date.shown()),
+                },
+                (false, None) => t!(
+                    "sidebar-phone-paired",
+                    when = crate::time::relative(d.paired_at)
+                ),
             };
             // A phone's browser says so: its name is the phone's ("Pixel 9 (Chrome)").
             let seen = if d.is_web() {
-                format!("Web remote · {seen}")
+                t!("mobile-web-seen", seen = seen)
             } else {
                 seen
             };
@@ -970,12 +979,14 @@ impl SettingsView {
             {
                 step.message.clone().unwrap_or_default()
             }
-            (_, false, Some(last)) => format!(
-                "{} {} · {}",
-                if last.ok { "Last update:" } else { "Last update failed:" },
-                last.line,
-                crate::time::relative(last.at)
-            ),
+            (_, false, Some(last)) => {
+                let when = crate::time::relative(last.at);
+                if last.ok {
+                    t!("mobile-update-last", line = &last.line, when = when)
+                } else {
+                    t!("mobile-update-last-failed", line = &last.line, when = when)
+                }
+            }
             (_, false, None) => {
                 "Kept current every half hour while it's in reach, by the phone updater (ios/scripts/install-phone-update.sh).".to_string()
             }

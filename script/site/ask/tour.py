@@ -4,25 +4,22 @@ import re
 from pathlib import Path
 
 GLYPHS = Path(__file__).resolve().parents[3] / "ios/Trek/Assets.xcassets/Glyphs"
-NAMES = ["Claude Code", "Codex", "OpenCode", "Cursor", "GitHub Copilot",
-         "Kimi", "Qwen Code", "Grok", "Devin", "Goose", "Amp", "Pi"]
-# Trek Plus in US dollars. The support page says the same, and companion.test.mjs holds them together.
-PLUS = {"year": "29.99", "month": "4.99", "once": "79.99"}
+NAMES = ["Claude Code", "Codex", "OpenCode", "Grok Build", "GitHub Copilot",
+         "Kimi", "Qwen Code", "Droid", "Devin", "Goose", "Amp", "Pi"]
 FAQ = [
     ("What does ADE mean?", "ADE is short for agentic development environment, an app where you direct coding agents and review their work. Trek ADE is the app’s full name, Trek for short."),
-    ("What does Trek cost?", "The desktop app is free and open source under Apache 2.0. On iPhone and iPad, Trek is free with one paired computer. "
-     f"Trek Plus is optional there. In the US it costs ${PLUS['year']} a year or ${PLUS['month']} a month, each with a free week, or ${PLUS['once']} once. "
-     "Your agents’ subscriptions and API usage are separate."),
     ("Can I use my existing logins?", "Yes. Trek runs each agent’s own CLI. Sign in as you would in a terminal. You don’t need a Trek account."),
     ("Where does my code go?", "Threads, keys and settings stay on your computer. Prompts and code go to the agents and providers you choose, just as they do in a terminal."),
     ("Which computers can run Trek?", "Trek runs on macOS 13 or later and Windows 11. Linux is available as a preview."),
-    ("Can I follow work from my phone?", "Use Trek for iPhone and iPad, or the web remote on Android. Your agents keep running on your computer."),
 ]
 
 
 def mark(name):
     slug = name.lower().replace(" ", "-")
-    svg = (GLYPHS / f"glyph-{slug}.imageset/{slug}.svg").read_text().strip()
+    if name == "Droid":
+        return '<img class="agent-mark droid" src="/remote/logos/dark/droid.png" width="96" height="96" loading="lazy" alt="">'
+    glyph = "grok" if name == "Grok Build" else slug
+    svg = (GLYPHS / f"glyph-{glyph}.imageset/{glyph}.svg").read_text().strip()
     return svg.replace('<svg ', f'<svg class="agent-mark {slug}" aria-hidden="true" fill="currentColor" ', 1)
 
 
@@ -32,13 +29,13 @@ FIRST = [
     ("job-work", "side-job-work", 272, "Trek with four projects in the sidebar. The open thread is Codex’s finished fix for a checkout timeout. Three other threads are running. Nothing is waiting."),
     ("job-waiting", "side-job-waiting", 272, "The same window. Cut the dashboard’s load time has moved into the Inbox at the top of the sidebar and waits for an answer."),
     ("job-question", "phone-job-question", 359, "The thread Cut the dashboard’s load time. Claude Code has two versions that both work and asks which one ships: Charts last or Last numbers first."),
-    ("job-answered", "phone-job-answered", 359, "The same thread after the answer. Claude Code ships Last numbers first and opens the pull request."),
+    ("job-answered", "phone-job-answered", 359, "Claude Code opened a pull request for Last numbers first. The Inbox has cleared. The passkey and SwiftUI threads are still running."),
 ]
 SAY = [
-    ("At work", "Codex has fixed one bug. Three more threads are running.", "Next"),
-    ("Needs you", "One thread has a question. It moved to the Inbox, at the top.", "Open it"),
-    ("Your call", "Two versions work. Claude Code asks which one ships.", "Answer"),
-    ("Done", "You picked one. Claude Code shipped it, and the rest kept working.", "Replay"),
+    ("At work", "Codex fixed checkout. Three threads are still running."),
+    ("In your Inbox", "Four projects. One question in your Inbox."),
+    ("Your call", "Claude Code asks what the dashboard should show first."),
+    ("Caught up", "Question answered. Two threads still running. You’re caught up."),
 ]
 SPOTS = [
     (1, "Open Cut the dashboard’s load time from the Inbox", (7, 199, 258, 83), (7, 164, 258, 83, 272)),
@@ -56,8 +53,8 @@ def first():
             return f"{src}@1x.webp 1x, {src}.webp 2x"
         load = 'fetchpriority="high"' if i < 2 else 'loading="lazy"'
         pictures.append(f'''<picture data-step="{i}" aria-hidden="{str(i != 1).lower()}">
-          <source width="{nw}" height="487" media="(max-width: 640px) and (prefers-color-scheme: dark)" srcset="/assets/img/ask/{narrow}-night.webp">
-          <source width="{nw}" height="487" media="(max-width: 640px)" srcset="/assets/img/ask/{narrow}-paper.webp">
+          <source width="{nw}" height="487" media="(max-width: 860px) and (prefers-color-scheme: dark)" srcset="/assets/img/ask/{narrow}-night.webp">
+          <source width="{nw}" height="487" media="(max-width: 860px)" srcset="/assets/img/ask/{narrow}-paper.webp">
           <source width="1360" height="850" media="(prefers-color-scheme: dark)" srcset="{both(wide, "night")}">
           <img src="/assets/img/ask/{wide}-paper.webp" srcset="{both(wide, "paper")}" width="1360" height="850" alt="{alt}" {load}></picture>''')
     spots = "".join(
@@ -65,13 +62,12 @@ def first():
         for at, label, box, phone in SPOTS)
     here = ' aria-current="step"'
     dots = "".join(f'<li><button type="button" data-go="{i}" aria-label="Step {i + 1} of {len(SAY)}, {name.lower()}"{here if i == 1 else ""}></button></li>'
-                   for i, (name, _, _) in enumerate(SAY))
-    says = "".join(f'<span data-say="{i}" data-do="{do}"{"" if i == 1 else " hidden"}>{text}</span>' for i, (_, text, do) in enumerate(SAY))
-    return f'''<section class="first" id="first" aria-label="A thread that needs you" data-step="1">
+                   for i, (name, _) in enumerate(SAY))
+    says = " ".join(f'<span data-say="{i}"{"" if i == 1 else " hidden"}>{text}</span>' for i, (_, text) in enumerate(SAY))
+    return f'''<section class="first" id="first" aria-label="How a question reaches your Inbox" data-step="1">
       <div class="first-rail">
         <ol class="first-steps" aria-label="Steps">{dots}</ol>
         <p class="first-say">{says}</p>
-        <button type="button" class="first-do">{SAY[1][2]}</button>
         <span class="vh" role="status"></span>
       </div>
       <div class="first-stage"><div class="viewport"><div class="screen">{"".join(pictures)}{spots}</div></div></div>
@@ -145,39 +141,6 @@ def panel(kind):
       </picture>{"".join(shots)}<span class="vh" role="status"></span></div>'''
 
 
-# The middle of the home page: what agents and computers do together in Trek, each part with the
-# whole window of one real thread (`wide`) and, on a phone, a crop of it at the app's own size
-# (`crop`: a `detail-*` picture and its size in points).
-PARTS = [
-    dict(slug="machines", tab="Computers", wide="job-machines", crop=("job-machines", 272, 332),
-         title="Your other computers",
-         text="Pair another computer that runs Trek. Start a thread there and follow it from here.",
-         alt="A thread that ran on a paired Mac mini, open on this computer. Codex reports a load test in a table. The sidebar lists the Mac mini and its threads under Devices.",
-         links=[]),
-    dict(slug="agents", tab="Agents", wide="job-browser", crop=("job-handed", 359, 286),
-         title="One agent puts others to work",
-         text="Give Claude Code the whole job. It hands parts to Codex and to smaller models, hears back in the same thread, then tries the result in Trek’s Browser.",
-         alt="Claude Code has handed parts of a job to GPT-5.6 Luna, Haiku 5.5 and GPT-5.6 Sol, and two have answered. Beside the chat, Trek’s Browser shows the sign-in page it opened, tried and fixed.",
-         links=[("How agents work together", "/features/delegation/"), ("How the Browser works", "/features/browser/")]),
-    dict(slug="inbox", tab="Inbox", wide="job-inbox", crop=("job-inbox", 272, 366),
-         title="One inbox for every project",
-         text="Questions from every project wait in one list. The rest keep working while you answer.",
-         alt="Two threads from two projects wait in the Inbox at the top of the sidebar. The open one is Codex asking whether to keep iOS 16.",
-         links=[("How the inbox works", "/features/inbox/")]),
-]
-# What a part gains with a later version of Trek: a sentence, and the picture that shows it. `since`
-# is the first release that carries the change: nothing of this shows until the latest release is
-# that one or a newer one. An empty `since` keeps it off the page.
-LATER = {
-    "machines": dict(
-        since="0.4.84",
-        more="An agent can start threads there too, once that computer allows it, and is told when they finish.",
-        wide="job-far", crop=("job-far", 359, 220),
-        alt="Claude Code, on this computer, has started a load test on a paired Mac mini and reports its result in a table. The sidebar lists the Mac mini and that thread under Devices."),
-}
-MIDDLE_TITLE = "Agents and computers, working together"
-
-
 def reached(version, since):
     """True when `version` (the release people can download) is `since` or newer. A beta never counts."""
     def key(v):
@@ -188,44 +151,16 @@ def reached(version, since):
     return have is not None and need is not None and have >= need
 
 
-def released(part, version):
-    """The part as `version` has it: with what `LATER` adds once that release is out."""
-    later = LATER.get(part["slug"])
-    if not later or not reached(version, later["since"]):
-        return part
-    return {**part, **later, "text": f'{part["text"]} {later["more"]}'}
-
-
-def shot(part, extra=""):
-    """The part's window; on a phone, its crop."""
-    src = f"/assets/img/ask/{part['wide']}"
-    name, w, h = part["crop"]
-    return f'''<picture{extra}>
-          <source width="{w}" height="{h}" media="(max-width: 640px) and (prefers-color-scheme: dark)" srcset="/assets/img/ask/detail-{name}-night.webp">
-          <source width="{w}" height="{h}" media="(max-width: 640px)" srcset="/assets/img/ask/detail-{name}-paper.webp">
-          <source width="1360" height="850" media="(prefers-color-scheme: dark)" srcset="{src}-night@1x.webp 1x, {src}-night.webp 2x">
-          <img src="{src}-paper.webp" srcset="{src}-paper@1x.webp 1x, {src}-paper.webp 2x" width="1360" height="850" alt="{part["alt"]}" loading="lazy"></picture>'''
-
-
-def links(part):
-    return "".join(f'<a href="{href}">{text} →</a>' for text, href in part["links"])
-
-
 def stage(version):
-    """One window with a tab for each part. The tabs are radio buttons, so they work without script."""
-    tabs, shots, says, more = [], [], [], []
-    for n, part in enumerate(released(part, version) for part in PARTS):
-        tabs.append(f'<label><input type="radio" name="stage" value="{n}"{" checked" if n == 0 else ""}><span>{part["tab"]}</span></label>')
-        says.append(f'<p data-for="{n}">{part["text"]}</p>')
-        if part["links"]:
-            more.append(f'<p data-for="{n}">{links(part)}</p>')
-        shots.append(shot(part, f' data-for="{n}"'))
-    return f'''<section class="tabstage" id="more" aria-labelledby="stage-title">
-      <h2 id="stage-title">{MIDDLE_TITLE}</h2>
-      <fieldset><legend class="vh">Show</legend>{"".join(tabs)}</fieldset>
-      <div class="tabstage-say">{"".join(says)}</div>
-      <div class="viewport"><div class="screen">{"".join(shots)}</div></div>
-      <div class="tabstage-more">{"".join(more)}</div></section>'''
+    """Illustrated examples. The machine capability is gated on the stable desktop release."""
+    extra = (" An agent can also start a thread there once that computer allows it."
+             if reached(version, "0.4.84") else "")
+    examples = Path(__file__).with_name("examples.html").read_text()
+    return (examples.replace("<!--claude-->", mark("Claude Code"))
+            .replace("<!--codex-->", mark("Codex"))
+            .replace("<!--opencode-->", mark("OpenCode"))
+            .replace("<!--goose-->", mark("Goose"))
+            .replace("<!--remote-->", extra))
 
 
 APP_STORE = "https://apps.apple.com/us/app/trek-coding-agent-inbox/id6844135022"
@@ -252,29 +187,12 @@ def companion():
         <h2 id="mobile-title">Trek for iPhone and iPad</h2>
         <p>Your agents keep running on your computer. Your phone is your inbox and remote. Read a thread, send a follow-up or answer a question away from your desk.</p>
         <a class="store-badge" href="{APP_STORE}"><img src="/assets/img/ask/app-store.svg" width="120" height="40" alt="Download on the App Store"></a>
-        <p>Free with one paired computer. See <a href="#pricing">what Trek Plus adds</a>.</p>
+        <p id="pricing">Pair one computer for free. See <a href="/support/#trek-plus">what Trek Plus adds</a>.</p>
         <p>On Android or another phone, open <a href="/remote/">Trek’s web remote</a> in your browser.</p>
       </div>
-      <div class="handsets">
+      <div class="handsets" data-rise>
         {screen("threads", "Trek’s iPhone inbox with Migrate the schema under Needs you")}
         {screen("approval", "The Migrate the schema thread on iPhone, with a request from Claude Code")}
-      </div>
-    </section>'''
-
-
-def pricing():
-    return f'''<section class="pricing" id="pricing" aria-labelledby="pricing-title">
-      <div>
-        <h2 id="pricing-title">Pricing</h2>
-        <p>Desktop is free. Trek Plus adds more than one computer and starting threads from your phone.</p>
-      </div>
-      <div>
-        <dl>
-          <div><dt>Trek for Mac, Windows and Linux</dt><dd class="what">Every feature, with the agent plans you already have</dd><dd class="cost">Free</dd></div>
-          <div><dt>Trek for iPhone and iPad</dt><dd class="what">One paired computer. Read, reply and approve</dd><dd class="cost">Free</dd></div>
-          <div><dt>Trek Plus</dt><dd class="what">Also voice, themes and every thread in the Live Activity</dd><dd class="cost"><b>${PLUS["year"]}</b> a year <span>or ${PLUS["month"]} a month</span> <span>or ${PLUS["once"]} once</span></dd></div>
-        </dl>
-        <p class="fine">Yearly and monthly start with a free week. You buy <a href="/support/#trek-plus">Trek Plus</a> in the iPhone or iPad app, at your App Store’s price. Your agents’ own plans are separate.</p>
       </div>
     </section>'''
 
@@ -290,37 +208,35 @@ def workspace():
           <summary>{title}</summary><p>{copy}</p>
           <a href="/assets/img/ask/w-{key}-paper.webp" data-full-night="/assets/img/ask/w-{key}-night.webp" aria-label="Enlarge {title} screenshot">
             <picture>
-              <source width="{width}" height="{height}" media="(max-width: 640px) and (prefers-color-scheme: dark)" srcset="/assets/img/ask/detail-{key}-night.webp">
-              <source width="{width}" height="{height}" media="(max-width: 640px)" srcset="/assets/img/ask/detail-{key}-paper.webp">
-              <source width="1360" height="850" media="(prefers-color-scheme: dark)" srcset="/assets/img/ask/w-{key}-night@1x.webp 1x, /assets/img/ask/w-{key}-night.webp 2x">
-            <img src="/assets/img/ask/w-{key}-paper@1x.webp" srcset="/assets/img/ask/w-{key}-paper.webp 2x" loading="lazy" width="1360" height="850" alt="{alt}"></picture><span>Enlarge {title} screenshot ↗</span>
+              <source width="{width}" height="{height}" media="(prefers-color-scheme: dark)" srcset="/assets/img/ask/detail-{key}-night.webp">
+              <img src="/assets/img/ask/detail-{key}-paper.webp" loading="lazy" width="{width}" height="{height}" alt="{alt}"></picture><span>Enlarge {title} screenshot ↗</span>
           </a></details>''' for i, (key, width, height, title, copy, alt) in enumerate(views)) + '</section>'
 
 
 # The first screen's words. The closing band keeps "Every agent. One trail."
-HEADLINE = "Run your coding agents side by side."
-LEDE = "Trek ADE is a free, open-source desktop app for Claude Code, Codex and more. A thread that needs you goes to the top."
+LEDE = ('Trek is a free, open-source desktop app for Claude Code, Codex and more. '
+        'Check <a href="#inbox">one Inbox</a> for questions and approvals instead of watching every thread.')
 
 
 def home(rows, installer, sponsors_enabled, version=""):
     catalog = "".join(f'<h3>{row["name"]}</h3><ul>{row["items"]}</ul>' for row in rows if row["name"] != "Away from your desk")
-    logos = ''.join(f'<li>{mark(n)}{n}</li>' for n in NAMES)
+    logos = ''.join(f'<li><span class="agent-tile">{mark(n)}</span>{n}</li>' for n in NAMES)
+    trio = ''.join(f'<span class="agent-tile">{mark(n)}</span>' for n in ("Claude Code", "Codex", "Grok Build"))
     faq = ''.join(f'<details><summary>{q}</summary><p>{a}</p></details>' for q,a in FAQ)
     return f'''<div class="summit">
     <section class="intro" id="top">
-      <h1>{HEADLINE}</h1>
+      <h1 aria-label="Run your coding agents side by side.">Run your coding agents <span class="together"><a class="agent-trio" href="#agents" aria-label="See supported agents">{trio}</a>side by side.</span></h1>
       <p>{LEDE}</p>
       {installer}
     </section>{first()}</div>
     <div class="route">
-      <section id="agents" class="roster"><h2>Bring your agents</h2><p>Keep the same logins and subscriptions you use in the terminal.</p>
-        <ul>{logos}</ul><p>Also supports Droid, Antigravity CLI and other agents that speak ACP.</p>
+      <section id="agents" class="roster" data-rise><h2>Supported agents</h2><p>Keep the same logins and subscriptions you use in the terminal.</p>
+        <ul data-names>{logos}</ul><p>Also supports Antigravity CLI and other agents that speak ACP.</p>
       </section>
       <div id="features">{stage(version)}</div>
       {companion()}
       {workspace()}
-      {pricing()}
-      <section class="questions" id="private"><h2>Common questions</h2><div>{faq}<details id="compare"><summary>How does Trek compare?</summary><p>Compare agents, platforms and pricing side by side. <a href="/compare/">See the comparison →</a></p></details><details id="every"><summary>What else can Trek do?</summary>{catalog}</details><a href="/support/">Get support →</a></div></section>
+      <section class="questions" id="private"><h2>Using Trek</h2><div>{faq}<details id="compare"><summary>How does Trek compare?</summary><p>Compare agents, platforms and licences side by side. <a href="/compare/">See the comparison →</a></p></details><details id="every"><summary>What else can Trek do?</summary>{catalog}<a href="/features/">Explore features →</a></details><a href="/support/">Get support →</a></div></section>
 {sponsorship() if sponsors_enabled else ""}
     </div>'''
 

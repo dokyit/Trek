@@ -51,7 +51,7 @@ fn asked_for(request: &super::PendingPermission) -> String {
         return request.title.clone();
     }
     let words = super::attention::Why::of_request(request).words();
-    let words = words.strip_prefix("Waiting: ").unwrap_or(&words);
+    let words = words.strip_prefix("Waiting: ").unwrap_or(words.as_str());
     let mut letters = words.chars();
     letters.next().map_or_else(String::new, |first| {
         first.to_uppercase().chain(letters).collect()

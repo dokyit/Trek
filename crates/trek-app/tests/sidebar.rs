@@ -1054,7 +1054,9 @@ fn a_thread_waiting_on_you_is_two_lines_high_and_says_what_it_waits_for() {
         );
         assert!(trek.visible(cx, format!("inbox-needs-{id}")));
         assert_eq!(
-            trek.read(cx, |ws, _| ws.why_needs_you(&id).map(|w| w.words())),
+            trek.read(cx, |ws, _| ws
+                .why_needs_you(&id)
+                .map(|w| w.words().to_string())),
             Some("Waiting: run ./scripts/migrate.sh --apply?".to_string())
         );
     });

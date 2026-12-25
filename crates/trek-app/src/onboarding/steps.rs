@@ -341,6 +341,23 @@ fn span(t: f32, from: f32, to: f32) -> f32 {
     ((t - from) / (to - from)).clamp(0., 1.)
 }
 
+/// The welcome's words beside the picture, and without it; the room between the two and at the
+/// window's sides.
+const WORDS: f32 = 312.;
+const WORDS_ALONE: f32 = 440.;
+const GAP: f32 = 56.;
+const MARGIN: f32 = 48.;
+
+/// Whether a window of `size` at text size `rem` has room for the small Trek beside the
+/// welcome's words. Too narrow or too short, the words stand alone.
+fn shows_picture(size: Size<Pixels>, rem: Pixels) -> bool {
+    use super::picture::{NARROW, TALL};
+    let scale = rem.as_f32() / crate::scale::REM;
+    size.width.as_f32() >= (WORDS + GAP + NARROW) * scale + 2. * MARGIN
+        // The title bar and some air over and under it.
+        && size.height.as_f32() >= TALL * scale + 100.
+}
+
 impl Onboarding {
     /// The intro: the hiker walks the trail up to the signpost as it puts itself up, then the
     /// welcome fades up. With reduce motion, all of it is simply there.
@@ -366,105 +383,108 @@ impl Onboarding {
         let hiker = crate::mascot::crossing(0.65 + 0.35 * eased, walk > 0. && walk < 1., cx);
         let words = span(t, 0.45, 0.8);
         let rise = |el: Div, k: f32| el.opacity(k).mt(px(8. * (1. - k)));
-        let point = |icon: Icon, title: &str, body: &str| {
-            v_flex()
-                .w(px((COLUMN - 20.) / 3.))
-                .flex_none()
-                .gap(px(6.))
-                .p(px(14.))
-                .rounded(px(crate::fluent::surface(radius::CARD)))
-                .bg(look::chip_fill(cx))
-                .child(icon.size(px(16.)).text_color(theme.muted_foreground))
-                .child(
-                    div()
-                        .text_size(px(text::BODY))
-                        .font_medium()
-                        .child(title.to_string()),
-                )
-                .child(
-                    div()
-                        .text_size(px(text::BODY))
-                        .line_height(relative(1.45))
-                        .text_color(theme.muted_foreground)
-                        .child(body.to_string()),
-                )
+        // Beside the words, a small Trek at work, where the window has room for both.
+        let shows = shows_picture(window.viewport_size(), window.rem_size());
+        let trail = h_flex()
+            .items_end()
+            .gap(px(6.))
+            .child(div().w(px(220.)).child(hiker))
+            .child(crate::brand::signpost_draw(
+                SharedString::from(format!("ob-mark-{}", self.run)),
+                px(72.),
+                reduce,
+            ));
+        let sentence = |s: &'static str| {
+            div()
+                .text_size(to_rems(text::HEADING))
+                .line_height(relative(1.5))
+                .child(s)
         };
-        let this = crate::words::words().this_computer;
-        v_flex()
+        let said = rise(v_flex(), words)
+            .max_w_full()
+            .pt(px(28.))
+            .gap(px(12.))
+            .map(|el| {
+                if shows {
+                    el.w(to_rems(WORDS))
+                } else {
+                    el.w(to_rems(WORDS_ALONE)).items_center().text_center()
+                }
+            })
+            .child(
+                div()
+                    .text_size(to_rems(text::DISPLAY))
+                    .line_height(relative(1.25))
+                    .font_semibold()
+                    .child("Welcome to Trek"),
+            )
+            .child(sentence(
+                "Trek runs coding agents such as Claude\u{a0}Code and Codex in one place.",
+            ))
+            .child(
+                sentence("You can use an AI plan you already pay for, or start free.")
+                    .text_color(theme.muted_foreground),
+            );
+        // The one thing to do, on the theme's ember under its own ink (4.5:1 or more in every
+        // theme, `themes` tests). It goes straight to a thread; the steps are there for whoever
+        // wants them first.
+        let start = Button::new("ob-start")
+            .map(|b| crate::ui::ember_button(b, cx))
+            .large()
+            .w(to_rems(220.))
+            .h(to_rems(44.))
+            .label("Get started")
+            .on_click(cx.listener(|this, _, _, cx| this.finish(cx)));
+        let first = Button::new("ob-setup-first")
+            .ghost()
+            .text_color(theme.muted_foreground)
+            .label("Set up first")
+            .tooltip("Theme, agents, keys, local models, approvals and phone, one step at a time")
+            .on_click(cx.listener(|this, _, _, cx| this.advance(cx)));
+        let ways = rise(div(), span(t, 0.7, 1.))
+            .flex()
+            .pt(px(28.))
+            .items_center()
+            .map(|el| {
+                if shows {
+                    el.gap(px(10.))
+                } else {
+                    el.flex_col().gap(px(6.))
+                }
+            })
+            .child(start)
+            .child(first);
+        let column = v_flex()
+            .flex_none()
+            .max_w_full()
+            .when(!shows, |el| el.items_center())
+            .child(trail)
+            .child(said)
+            .child(ways);
+        // It scrolls when even the words are taller than the window, so nothing is cut off.
+        div()
             .id("ob-welcome")
             .test_support()
             .size_full()
-            .items_center()
-            .justify_center()
+            .overflow_y_scroll()
             .child(
                 h_flex()
-                    .items_end()
-                    .gap(px(6.))
-                    .child(div().w(px(220.)).child(hiker))
-                    .child(crate::brand::signpost_draw(
-                        SharedString::from(format!("ob-mark-{}", self.run)),
-                        px(72.),
-                        reduce,
-                    )),
-            )
-            .child(
-                rise(v_flex(), words)
-                    .pt(px(28.))
-                    .items_center()
-                    .gap(px(10.))
-                    .child(
-                        div()
-                            .text_size(px(text::DISPLAY))
-                            .font_semibold()
-                            .child("Welcome to Trek"),
-                    )
-                    .child(
-                        div()
-                            .max_w(px(460.))
-                            .text_center()
-                            .text_size(px(text::TITLE))
-                            .line_height(relative(1.55))
-                            .text_color(theme.muted_foreground)
-                            .child("Every coding agent you use, in one place. Use the AI plan you already pay for, or start free; the rest of setup waits in Settings."),
-                    ),
-            )
-            .child(
-                rise(h_flex(), span(t, 0.6, 0.95))
-                    .items_stretch()
-                    .w(px(COLUMN))
-                    .pt(px(30.))
-                    .gap(px(10.))
-                    .child(point(Icon::new(crate::icons::Mark::Agents), "Your agents", "Claude Code, Codex and more, on a plan you pay for, or free models to start."))
-                    .child(point(Icon::new(crate::assets::Lucide::Laptop), &format!("Kept on {this}"), "Threads, keys and settings stay here. Nothing goes through Trek's servers."))
-                    .child(point(Icon::new(crate::assets::Lucide::ShieldCheck), "You decide", "How much an agent may do on its own, per thread.")),
-            )
-            // The one thing to do: as wide as the cards above it, on the theme's primary fill
-            // under its own ink (4.5:1 or more in every theme, `themes` tests). It goes straight
-            // to a thread; the steps are there for whoever wants them first.
-            .child(
-                rise(v_flex(), span(t, 0.7, 1.))
-                    .w(px(COLUMN))
-                    .pt(px(28.))
-                    .gap(px(6.))
-                    .child(
-                        Button::new("ob-start")
-                            .map(|b| crate::ui::ember_button(b, cx))
-                            .large()
-                            .w_full()
-                            .h(px(44.))
-                            .label("Get started")
-                            .on_click(cx.listener(|this, _, _, cx| this.finish(cx))),
-                    )
-                    .child(
-                        h_flex().w_full().justify_center().child(
-                            Button::new("ob-setup-first")
-                                .ghost()
-                                .small()
-                                .label("Set up first")
-                                .tooltip("Theme, agents, keys, local models, approvals and phone, one step at a time")
-                                .on_click(cx.listener(|this, _, _, cx| this.advance(cx))),
-                        ),
-                    ),
+                    .w_full()
+                    .min_h_full()
+                    .justify_center()
+                    .px(px(MARGIN))
+                    .py(px(24.))
+                    .gap(to_rems(GAP))
+                    .child(column)
+                    .when(shows, |el| {
+                        el.child(
+                            rise(div(), span(t, 0.6, 0.95))
+                                .flex_1()
+                                .min_w_0()
+                                .max_w(to_rems(super::picture::WIDE))
+                                .child(super::picture::small_trek(cx)),
+                        )
+                    }),
             )
             .into_any_element()
     }
@@ -496,7 +516,7 @@ impl Onboarding {
                 div()
                     .text_size(to_rems(text::META))
                     .text_color(theme.muted_foreground)
-                    .child("Clear"),
+                    .child(t!("settings-glass-clear")),
             )
             .child(div().flex_1().child(
                 gpui_kit::component::slider::Slider::new(&self.glass_slider).disabled(!glass),
@@ -505,7 +525,7 @@ impl Onboarding {
                 div()
                     .text_size(to_rems(text::META))
                     .text_color(theme.muted_foreground)
-                    .child("Frosted"),
+                    .child(t!("settings-glass-frosted")),
             );
         let sample = div()
             .mt(px(10.))
@@ -520,8 +540,22 @@ impl Onboarding {
         // Windows starts opaque, with glass to turn on in Settings, so there's no glass to choose.
         if !cfg!(windows) {
             window_rows.extend([
-                row(None, "Liquid glass", t!("platform-glass-note"), switch("ob-glass", glass, |s, v| s.appearance.glass = v), cx).into_any_element(),
-                row(None, "Frost", "Clear lets more of your desktop through; frosted keeps more of the theme's colour.", frost, cx).into_any_element(),
+                row(
+                    None,
+                    t!("settings-glass"),
+                    t!("platform-glass-note"),
+                    switch("ob-glass", glass, |s, v| s.appearance.glass = v),
+                    cx,
+                )
+                .into_any_element(),
+                row(
+                    None,
+                    t!("settings-glass-frost"),
+                    t!("settings-glass-frost-note"),
+                    frost,
+                    cx,
+                )
+                .into_any_element(),
             ]);
         }
         window_rows.push(

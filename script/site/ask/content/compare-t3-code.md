@@ -8,11 +8,10 @@ about: "T3 Code = https://t3.codes/"
 agents: "Claude Code, Codex, Grok Build, OpenCode, ACP agents"
 platforms: "macOS, Windows, Linux, web, iOS and Android"
 licence: "MIT"
-price: "Free"
 date: "2026-12-04"
 checked: "2026-12-16"
 checked_version: "0.4.81"
-title: "Trek vs T3 Code: open-source apps for coding agents compared (2026)"
+title: "Trek vs T3 Code: open-source apps for coding agents"
 description: "How Trek and T3 Code differ in agents, platforms, accounts, worktrees, review and undo. Facts from each product’s own pages, checked 16 December 2026."
 slug: /compare/t3-code/
 ---
@@ -25,9 +24,8 @@ T3 Code is a free, open-source app from T3 Tools that runs the coding agents on 
 
 | | Trek | T3 Code |
 | --- | --- | --- |
-| Agents it runs | Claude Code, Codex, OpenCode, Droid, Cursor, GitHub Copilot and other ACP agents such as Gemini CLI. Also models on an API key, and local models | [Claude Code, Codex, Grok Build, Antigravity, OpenCode, Kiro, Pi, Muse Code, fx and any ACP agent](https://t3.codes/docs), with [GitHub Copilot from the ACP Registry](https://t3.codes/docs/install). [Its Cursor integration is now Grok Build](https://t3.codes/docs/cursor). [API keys and OpenRouter, yes. Local models, no](https://t3.codes/docs/faq) |
+| Agents it runs | Claude Code, Codex, OpenCode, Droid, Grok Build, GitHub Copilot and other ACP agents such as Gemini CLI. Also models on an API key, and local models | [Claude Code, Codex, Grok Build, Antigravity, OpenCode, Kiro, Pi, Muse Code, fx and any ACP agent](https://t3.codes/docs), with [GitHub Copilot from the ACP Registry](https://t3.codes/docs/install). [API keys and OpenRouter, yes. Local models, no](https://t3.codes/docs/faq) |
 | Made by | Toby Dokyi, one developer | [T3 Tools Inc.](https://github.com/pingdotgg/t3code/blob/main/LICENSE) |
-| Price | The desktop app is free, with no paid plan. The iPhone and iPad app is free too, with [optional Trek Plus](/support/#trek-plus) at $4.99 a month or $29.99 a year, each with a 1-week free trial, or $79.99 once (US prices). Your agents’ own plans still apply | [Free. Its relay, T3 Connect, is free for up to 3 host machines](https://t3.codes/docs/faq). [A paid T3 Chat account raises that to 10 or 100](https://t3.codes/docs/remote-access) |
 | Licence | Open source, Apache-2.0 | [Open source, MIT](https://github.com/pingdotgg/t3code/blob/main/LICENSE) |
 | Platforms | macOS 13 or later, Windows 11 x64, Linux (preview). An iPhone and iPad app | [macOS, Windows 10 and 11, Linux, and apps for iPhone, iPad and Android](https://t3.codes/download). [A web app](https://t3.codes/docs) |
 | Account needed | No Trek account. Each agent uses its own login | [A signed-in agent on the host machine](https://t3.codes/docs). A T3 Connect account for [its relay](https://t3.codes/docs/remote-access), [the hosted web app](https://t3.codes/docs/welcome-page) and [phone push](https://t3.codes/docs/mobile-notifications). [Your local network and Tailscale work without it](https://t3.codes/docs/remote-access) |
@@ -73,9 +71,9 @@ Trek is one desktop app, written in Rust on GPUI, with an iPhone and iPad app th
 
 [Its desktop app downloads its runtime to ~/.t3/runtime](https://t3.codes/docs/remote-access) on a Linux or Apple Silicon Mac host, starts or reuses a server, and forwards the ports for you. Trek reaches another computer only when Trek runs there too.
 
-### Does T3 Code still support Cursor?
+### How does T3 Code run Grok Build?
 
-Through Grok Build, which [runs locally on the Cursor SDK bundled with T3 Code](https://t3.codes/docs/providers-grok) and still reads CURSOR_API_KEY.
+T3 Code [runs Grok Build locally through its bundled SDK](https://t3.codes/docs/providers-grok). Sign in through the browser or set CURSOR_API_KEY.
 
 ### Can I move from T3 Code to Trek?
 
@@ -94,7 +92,6 @@ Yes. [T3 Code alternatives](/guides/t3-code-alternatives/) says who should stay 
 - Electron version (desktop package.json): https://github.com/pingdotgg/t3code/blob/main/apps/desktop/package.json
 - Docs: https://t3.codes/docs
 - Install: https://t3.codes/docs/install
-- Cursor: https://t3.codes/docs/cursor
 - Grok Build: https://t3.codes/docs/providers-grok
 - FAQ: https://t3.codes/docs/faq
 - Download: https://t3.codes/download

@@ -394,9 +394,56 @@ impl Workspace {
                 other.key()
             ),
         };
+        let error = Said::from(said).and("\n\n", sign_in_hint(&agent.display_name()));
+        self.failed_turn_demo(agent, None, Item::Error { text: error }, cx)
+    }
+
+    /// A turn on one of OpenCode's free models that OpenCode doesn't offer any more
+    /// (`free-model-demo`), or whose limit is reached (`limited`), with what's free instead.
+    /// Nothing is sent to an agent.
+    #[cfg(feature = "shots")]
+    pub fn free_model_demo(
+        &mut self,
+        limited: bool,
+        cx: &mut gpui_kit::Context<Self>,
+    ) -> anyhow::Result<()> {
+        use trek_core::store::Item;
+        let gone = "opencode/deepseek-v4.1-flash-free";
+        let free = [
+            "opencode/hy4-flash-free",
+            "opencode/muse-ember-1.1-free",
+            "opencode/big-pickle",
+            "opencode/deepseek-v5-free",
+        ];
+        let free = free.map(trek_agents::opencode_free::FreeModel::of);
+        self.free_models = super::FreeList::Listed(free.to_vec());
+        let ended = match limited {
+            // A limit pauses the turn: its row says so, not an error.
+            true => Item::Limit {
+                text: said!("error-free-limit-wait", minutes = 70).to_string(),
+                resets_at: Some(self.now() + 70 * 60_000),
+                scope: trek_core::limit::LimitScope::Other,
+            },
+            false => Item::Error {
+                text: said!("error-free-model-gone", model = gone),
+            },
+        };
+        self.failed_turn_demo(&AgentId::OpenCode, Some(gone.into()), ended, cx)
+    }
+
+    /// A thread on `agent` whose first turn stopped with the row `ended`, opened.
+    #[cfg(feature = "shots")]
+    fn failed_turn_demo(
+        &mut self,
+        agent: &AgentId,
+        model: Option<String>,
+        ended: trek_core::store::Item,
+        cx: &mut gpui_kit::Context<Self>,
+    ) -> anyhow::Result<()> {
+        use trek_core::store::Item;
         let mut prefs = self.draft_prefs.clone();
         prefs.agent = agent.clone();
-        prefs.model = None;
+        prefs.model = model;
         prefs.worktree = false;
         prefs.plan = false;
         let first = "Why does the parser test fail?".to_string();
@@ -409,7 +456,7 @@ impl Workspace {
                 |t| t.title = "Parser test".into(),
                 cx,
             )
-            .map_err(|e| anyhow::anyhow!("sign-in-demo: {e:?}"))?;
+            .map_err(|e| anyhow::anyhow!("a failed turn: {e:?}"))?;
         let at = Some(self.now());
         let live = self.live.entry(thread.clone()).or_default();
         live.items = trek_core::transcript::Transcript::unsaved(vec![
@@ -420,9 +467,7 @@ impl Workspace {
                 resume: None,
                 aside: false,
             },
-            Item::Error {
-                text: Said::from(said).and("\n\n", sign_in_hint(&agent.display_name())),
-            },
+            ended,
         ]);
         live.loaded = true;
         self.navigate(super::Route::Thread(thread), cx);

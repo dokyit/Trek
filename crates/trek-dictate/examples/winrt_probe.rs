@@ -130,6 +130,14 @@ fn dictate() {
     println!();
     println!("Listening through Trek's backend: speak, then press Enter to finish.");
     trek_dictate::keep_data_in(data);
+    // `--listen` is the yes the composer's mic asks for.
+    if let Some(model) = trek_dictate::offer() {
+        println!(
+            "  downloading the speech model first ({} MB)",
+            trek_dictate::megabytes(model.bytes, false)
+        );
+        trek_dictate::agree();
+    }
     let (reply, allowed) = async_channel::bounded(1);
     trek_dictate::ensure_permission(reply);
     // The first time on this PC, the speech model downloads before the mic opens.

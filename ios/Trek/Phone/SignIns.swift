@@ -161,7 +161,10 @@ nonisolated enum SignIns {
         do {
             return try keep(r, provider: attempt.service.id, again: again)
         } catch {
-            _ = await attempt.service.revoke(r, session: session)
+            // A key of the user's own (OpenRouter's) isn't a sign-in: its refusal says where it stays.
+            if await !attempt.service.revoke(r, session: session), service(attempt.service.id) != nil {
+                throw PhoneProviderError(message: "\(error.localizedDescription) To end the sign-in at \(attempt.service.name) too, remove Trek in your account there.")
+            }
             throw error
         }
     }
@@ -183,12 +186,17 @@ nonisolated enum SignIns {
     }
 
     private static func put(_ r: SignInRecord, provider: String, again: String?) throws -> Kept {
+        let taken = PhoneKeys.names().union(names()).filter { AccountKey.base($0) == provider }
+        // Removed while its page was open: it isn't brought back.
+        if let again, !taken.contains(again) {
+            let note = provider == "openrouter" ? " The new key stays in your OpenRouter account until you delete it there." : ""
+            throw PhoneProviderError(message: "That account was removed, so nothing was changed.\(note)")
+        }
         // An account whose owner is known isn't given a sign-in that may be somebody else's.
         if let again, record(again)?.known == true, !r.known {
             let name = PhoneCatalog.provider(provider)?.name ?? "The service"
             throw PhoneProviderError(message: "\(name) didn't say whose account that is, so nothing was changed. Try again.")
         }
-        let taken = PhoneKeys.names().union(names()).filter { AccountKey.base($0) == provider }
         let same = taken.first { name in
             guard let old = record(name) else { return false }
             if let a = old.subject, let b = r.subject { return a == b }
@@ -246,6 +254,21 @@ nonisolated enum SignIns {
     static func dropKey(_ name: String) -> Bool {
         if service(AccountKey.base(name)) != nil { PhoneKeys.keepApart(name) }
         return PhoneKeys.remove(name)
+    }
+
+    /// Takes the account `name` off this device, record and key, and answers with the record, to
+    /// end the sign-in with. False when the Keychain kept any of it: then the record stays too, so
+    /// that the next try still knows what to end.
+    static func remove(_ name: String) -> (gone: Bool, record: SignInRecord?) {
+        whole {
+            let record = record(name)
+            guard forget(name) else { return (false, record) }
+            guard record == nil ? PhoneKeys.remove(name) : dropKey(name) else {
+                if let record { write(record, name) }
+                return (false, record)
+            }
+            return (true, record)
+        }
     }
 
     static func endedWords(_ provider: String) -> PhoneProviderError {

@@ -12,10 +12,17 @@
 //! threads still listed, each less often the longer nothing changes ([`delay_ms`]). Nothing goes
 //! out while offline, nor when GitHub's limit is near; only a plain connection attempt, now and
 //! then, says when to start again.
+//!
+//! It also keeps the cards in sight true, whoever opened their pull request: people merge from the
+//! website, with scripts of their own, or a teammate does. A card on screen that isn't over gets a
+//! look as it comes there and then less and less often ([`glance_ms`]), and one that a command may
+//! have moved (`pr_card::may_have_moved`) gets one as the command ends. That's about 14 calls in a
+//! card's first hour in front of the user and 12 an hour after, 5 and then 2 while another app is in
+//! front, and none out of sight; all within the same count as the rest ([`POLLS_PER_HOUR`]).
 
 use super::{Workspace, WorkspaceEvent};
 use crate::pr_card::{self, Card, CheckState, GhFailure, Kind, Phase};
-use gpui_kit::{Context, Task};
+use gpui_kit::{Context, EntityId, Task};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -23,7 +30,7 @@ use std::time::Duration;
 use trek_core::RunState;
 use trek_core::settings::FollowUp;
 use trek_core::store::{Item, Store, Thread, ToolStatus, now_ms};
-use trek_i18n::said;
+use trek_i18n::{Said, said};
 use trek_remote as tr;
 
 /// How many times a project that asked for it sends a PR's failures by itself.
@@ -37,6 +44,10 @@ const HOUR_MS: i64 = 3_600_000;
 const MINUTE_MS: i64 = 60_000;
 /// How often to ask GitHub how much of its limit is left (asking doesn't count against it).
 const RATE_LOOK_MS: i64 = 15 * MINUTE_MS;
+/// The least time between two looks at one card, whoever asks for them.
+const GAP_MS: i64 = 30_000;
+/// How many of a thread's open cards are kept true for a phone, or another Trek, that has it open.
+const PHONE_CARDS: usize = 2;
 /// Below this share of its limit, polling waits for the limit to reset.
 const RATE_FLOOR_PERCENT: u64 = 20;
 /// A PR nothing has happened on for this long is left alone.
@@ -58,6 +69,38 @@ pub fn delay_ms(pending: bool, quiet_looks: u32, quiet_for_ms: i64) -> i64 {
         (5 * MINUTE_MS, 30 * MINUTE_MS)
     };
     first.saturating_mul(1i64 << quiet_looks.min(8)).min(most)
+}
+
+/// How long after a look a card in sight gets its next: a minute, then twice as long each time
+/// nothing changed, up to five minutes with Trek in front (`front`) and half an hour otherwise.
+pub fn glance_ms(quiet_looks: u32, front: bool) -> i64 {
+    let most = if front { 5 } else { 30 } * MINUTE_MS;
+    (MINUTE_MS << quiet_looks.min(8)).min(most)
+}
+
+/// When a card was last looked at, by its own watcher or a glance.
+#[derive(Debug, Clone, Copy, Default)]
+struct Looked {
+    at: i64,
+    /// Glances since that found nothing new.
+    quiet: u32,
+    /// It came into sight since: the next look needn't wait longer than [`GAP_MS`].
+    back: bool,
+}
+
+impl Looked {
+    /// When a card in sight is looked at next.
+    fn next(&self, front: bool) -> i64 {
+        let wait = match self.back {
+            true => GAP_MS,
+            false => glance_ms(self.quiet, front),
+        };
+        self.at + wait
+    }
+
+    fn came_back(&mut self) {
+        (self.quiet, self.back) = (0, true);
+    }
 }
 
 /// What's been dealt with: this commit's failures, sent or dismissed. A new commit, or another
@@ -191,32 +234,36 @@ pub struct ChecksOffer {
 }
 
 impl ChecksOffer {
-    fn names(&self) -> String {
-        match self.failing.as_slice() {
-            [] => String::new(),
-            [one] => one.clone(),
-            [first, rest @ ..] => format!("{first} and {} more", rest.len()),
-        }
-    }
-
     /// On the thread's row, beside its Send to agent: short, as the row is narrow. That Trek
     /// stopped sending is on the bar and in the transcript.
-    pub fn row_words(&self) -> String {
+    pub fn row_words(&self) -> Said {
         if self.stopped {
-            "CI still failing".to_string()
+            said!("ci-still-failing")
         } else {
-            format!("CI failed: {}", self.names())
+            said!(
+                "ci-failed-named",
+                check = self.first_failing(),
+                more = self.failing.len().saturating_sub(1)
+            )
         }
     }
 
     /// On the Inbox row, where the line is cut at its end and "Send to agent" takes room beside
     /// it: the check's name first, as that's what matters ("clippy failed").
-    pub fn inbox_words(&self) -> String {
+    pub fn inbox_words(&self) -> Said {
         if self.stopped {
-            "CI still failing".to_string()
+            said!("ci-still-failing")
         } else {
-            format!("{} failed", self.names())
+            said!(
+                "ci-check-failed",
+                check = self.first_failing(),
+                more = self.failing.len().saturating_sub(1)
+            )
         }
+    }
+
+    fn first_failing(&self) -> &str {
+        self.failing.first().map_or("", String::as_str)
     }
 
     /// Above the composer, beside "CI failed".
@@ -263,6 +310,12 @@ pub struct PrChecks {
     /// The failure `gh` has been seen to have that the user was told about (no login, no `gh`):
     /// said once, again only after a look has worked in between.
     told: Option<GhFailure>,
+    /// The open pull request cards in sight, by the transcript they're in: its thread, their rows.
+    shown: HashMap<EntityId, (String, Vec<String>)>,
+    /// (thread, row) of the cards a command may have moved: owed a look that starts after it.
+    asked: HashSet<(String, String)>,
+    /// By (thread, row).
+    looked: HashMap<(String, String), Looked>,
 }
 
 impl PrChecks {
@@ -313,7 +366,37 @@ impl PrChecks {
     /// Whether the slow watch has anything to do: a PR to watch, or a pause to see the end of (the
     /// cards' watchers wait on it too, PRs of someone else's among them).
     fn has_work(&self) -> bool {
-        self.pause.is_some() || self.watched.values().any(|v| !v.is_empty())
+        self.pause.is_some()
+            || self.watched.values().any(|v| !v.is_empty())
+            || self.shown.values().any(|(_, rows)| !rows.is_empty())
+            || !self.asked.is_empty()
+    }
+
+    /// Whether transcript `view` was last said to show just `rows` of `thread`.
+    pub fn shows(&self, view: EntityId, thread: &str, rows: &[String]) -> bool {
+        match self.shown.get(&view) {
+            Some((t, r)) => t == thread && r == rows,
+            None => rows.is_empty(),
+        }
+    }
+
+    /// A look at `id`'s card `row` goes out now: what was owed it is paid.
+    pub(super) fn look_begins(&mut self, id: &str, row: &str, now: i64) {
+        let key = (id.to_string(), row.to_string());
+        self.asked.remove(&key);
+        let looked = self.looked.entry(key).or_default();
+        (looked.at, looked.back) = (now, false);
+    }
+
+    /// Transcript `view` is gone, and what it had in sight with it.
+    pub fn closed(&mut self, view: EntityId) {
+        self.shown.remove(&view);
+    }
+
+    /// As if `ms` had passed since every look so far.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn looks_were(&mut self, ms: i64) {
+        self.looked.values_mut().for_each(|l| l.at -= ms);
     }
 
     /// Whether the slow watch has `id`'s card row `row`.
@@ -652,7 +735,7 @@ impl Workspace {
 
     /// The slow watch runs while there's anything to watch.
     fn pr_checks_ensure_poller(&mut self, cx: &mut Context<Self>) {
-        if self.pr_checks.poller.is_some() || !self.pr_checks.has_work() {
+        if self.pr_checks.poller.is_some() || !self.pr_checks_has_work() {
             return;
         }
         self.pr_checks.poller = Some(cx.spawn(async move |this, cx| {
@@ -661,7 +744,7 @@ impl Workspace {
                 let more = this
                     .update(cx, |this, cx| {
                         this.pr_checks_tick(cx);
-                        let more = this.pr_checks.has_work();
+                        let more = this.pr_checks_has_work();
                         if !more {
                             this.pr_checks.poller = None;
                         }
@@ -673,6 +756,209 @@ impl Workspace {
                 }
             }
         }));
+    }
+
+    fn pr_checks_has_work(&self) -> bool {
+        self.pr_checks.has_work() || !self.pr_phone_cards().is_empty()
+    }
+
+    // ---------- Cards in sight ----------
+
+    /// Transcript `view` shows these open pull request cards of `thread` now.
+    pub fn pr_cards_shown(
+        &mut self,
+        view: EntityId,
+        thread: String,
+        rows: Vec<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let had = self.pr_checks.shown.remove(&view);
+        for row in &rows {
+            let there = had
+                .as_ref()
+                .is_some_and(|(t, r)| *t == thread && r.contains(row));
+            if !there
+                && let Some(l) = self
+                    .pr_checks
+                    .looked
+                    .get_mut(&(thread.clone(), row.clone()))
+            {
+                l.came_back();
+            }
+        }
+        if rows.is_empty() {
+            return;
+        }
+        self.pr_checks.shown.insert(view, (thread, rows));
+        self.pr_checks_ensure_poller(cx);
+        self.pr_glance(cx);
+    }
+
+    /// `thread` is in front of someone again: its cards are looked at as if just drawn, once what
+    /// brought it there is done.
+    pub fn pr_came_back(&mut self, thread: &str, cx: &mut Context<Self>) {
+        for ((id, _), l) in &mut self.pr_checks.looked {
+            if id == thread {
+                l.came_back();
+            }
+        }
+        let this = cx.weak_entity();
+        cx.defer(move |cx| {
+            let _ = this.update(cx, |this, cx| {
+                this.pr_checks_ensure_poller(cx);
+                this.pr_glance(cx);
+            });
+        });
+    }
+
+    /// A command that just ended may have moved these cards of `thread`: a look now, or as soon as
+    /// the last one is [`GAP_MS`] old.
+    pub(super) fn pr_ask(&mut self, thread: &str, rows: Vec<String>, cx: &mut Context<Self>) {
+        if rows.is_empty() || crate::machines::is_remote(thread) {
+            return;
+        }
+        let rows = rows.into_iter().map(|row| (thread.to_string(), row));
+        self.pr_checks.asked.extend(rows);
+        self.pr_checks_ensure_poller(cx);
+        self.pr_glance(cx);
+    }
+
+    /// The latest open cards of the threads a phone, or a Trek paired with this one, has open:
+    /// they're shown there, and only this computer asks GitHub about them.
+    fn pr_phone_cards(&self) -> Vec<(String, String)> {
+        let Some(remote) = self.remote.as_ref() else {
+            return vec![];
+        };
+        remote
+            .watched
+            .keys()
+            .filter_map(|id| Some((id, self.live.get(id).filter(|l| l.loaded)?)))
+            .flat_map(|(id, live)| {
+                pr_card::open_prs(live)
+                    .take(PHONE_CARDS)
+                    .map(move |(row, _)| (id.clone(), row))
+            })
+            .collect()
+    }
+
+    /// The card whose look is most overdue, of those a command may have moved and those in sight.
+    fn pr_glance_due(&mut self, now: i64, front: bool) -> Option<(String, String, Card)> {
+        let seen: HashSet<EntityId> = self
+            .pr_checks
+            .shown
+            .iter()
+            .filter(|(_, (id, _))| self.on_screen(id) || self.bot_chat_shows(id))
+            .map(|(view, _)| *view)
+            .collect();
+        // A transcript that went without a last frame says nothing: it's known by its thread.
+        self.pr_checks.shown.retain(|view, _| seen.contains(view));
+        // Long enough ago to be looked at again whatever it was.
+        self.pr_checks.looked.retain(|_, l| now - l.at < HOUR_MS);
+        let looked = |key: &(String, String)| self.pr_checks.looked.get(key).copied();
+        let mut due: HashMap<(String, String), i64> = HashMap::new();
+        for key in &self.pr_checks.asked {
+            due.insert(key.clone(), looked(key).map_or(0, |l| l.at + GAP_MS));
+        }
+        let phones = self.pr_phone_cards().into_iter().map(|key| (key, false));
+        let shown = self.pr_checks.shown.values().flat_map(|(id, rows)| {
+            rows.iter()
+                .map(move |row| ((id.clone(), row.clone()), front))
+        });
+        for (key, front) in shown.chain(phones) {
+            let at = looked(&key).map_or(0, |l| l.next(front));
+            due.entry(key)
+                .and_modify(|before| *before = at.min(*before))
+                .or_insert(at);
+        }
+        let mut due: Vec<_> = due.into_iter().filter(|(_, at)| *at <= now).collect();
+        due.sort_by(|(a, at), (b, bt)| at.cmp(bt).then_with(|| a.cmp(b)));
+        for ((id, row), _) in due {
+            // Its own watcher looks every few seconds, and pays what's owed too.
+            let live = self.live.get(&id).filter(|_| self.thread(&id).is_some());
+            if live.is_some_and(|l| l.pr_watching.contains_key(&row)) {
+                continue;
+            }
+            match self.pr_card_at(&id, &row).filter(pr_card::can_have_news) {
+                Some(card) => return Some((id, row, card)),
+                // It's over, or its thread isn't read in.
+                None => _ = self.pr_checks.asked.remove(&(id, row)),
+            }
+        }
+        None
+    }
+
+    /// The card `row` of thread `id`, as it is now.
+    pub(super) fn pr_card_at(&self, id: &str, row: &str) -> Option<Card> {
+        self.live.get(id)?.items.iter().find_map(|i| match i {
+            Item::Tool { id, detail, .. } if id == row => pr_card::read(id, detail),
+            _ => None,
+        })
+    }
+
+    /// Look at the card in sight that's most overdue, if one is and GitHub may be asked now. When
+    /// it's back the next one's turn comes, so several drawn together all catch up.
+    pub(super) fn pr_glance(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.pr_checks.looking {
+            return false;
+        }
+        let now = now_ms();
+        let front = cx.active_window().is_some();
+        let Some((id, row, card)) = self.pr_glance_due(now, front) else {
+            return false;
+        };
+        let gh = self.pr_checks.gh_path().is_some() || trek_core::detect::which("gh").is_some();
+        if !gh || !self.pr_checks.take_poll(now) {
+            return false;
+        }
+        let owed = self.pr_checks.asked.contains(&(id.clone(), row.clone()));
+        self.pr_checks.look_begins(&id, &row, now);
+        let (merging, url) = (card.merging, card.url.clone());
+        self.pr_checks_look(card, now, cx, move |this, result, cx| {
+            let next = match result {
+                Some(Ok(next)) => next,
+                // The look didn't go out: what a command asked for is still owed.
+                None => {
+                    if owed {
+                        this.pr_checks.asked.insert((id, row));
+                    }
+                    return;
+                }
+                Some(Err(failure)) => {
+                    this.pr_checks.gh_failed(failure, url.as_deref(), now_ms());
+                    this.pr_glanced(&id, &row, false);
+                    // GitHub wasn't reached: what a command asked for is still owed.
+                    if owed && matches!(failure, GhFailure::Offline | GhFailure::RateLimited) {
+                        this.pr_checks.asked.insert((id, row));
+                    }
+                    return;
+                }
+            };
+            this.pr_checks.gh_fine();
+            let Some(card) = this.pr_card_at(&id, &row) else {
+                return;
+            };
+            // Merge was pressed, gave up or went through while GitHub was asked: what it said is
+            // older.
+            if (card.merging != merging || card.phase.terminal()) && !next.phase.terminal() {
+                return;
+            }
+            this.pr_checks_write_card(&id, &row, &next, cx);
+            this.pr_glanced(&id, &row, card != next);
+            this.pr_checks_saw(&id, &row, &next, cx);
+        });
+        true
+    }
+
+    /// A glance is back: the next comes sooner when it found something new.
+    fn pr_glanced(&mut self, id: &str, row: &str, changed: bool) {
+        let key = (id.to_string(), row.to_string());
+        if let Some(l) = self.pr_checks.looked.get_mut(&key) {
+            l.quiet = if changed {
+                0
+            } else {
+                l.quiet.saturating_add(1)
+            };
+        }
     }
 
     fn pr_checks_save(&self, id: &str, url: &str) {
@@ -1058,22 +1344,55 @@ impl Workspace {
             }
             return;
         }
+        // What the user can see, or was just told, comes first.
+        if self.pr_glance(cx) {
+            return;
+        }
         let Some((id, url)) = self.pr_checks_due(now) else {
             return;
         };
         if !self.pr_checks.take_poll(now) {
             return;
         }
+        let Some((row, mut card)) = self
+            .pr_checks
+            .get_mut(&id, &url)
+            .map(|w| (w.row.clone(), w.card.clone()))
+        else {
+            return;
+        };
+        self.pr_checks.look_begins(&id, &row, now);
+        // A merge under way, or over, is the card's to know.
+        let merging = self.pr_card_at(&id, &row).map(|c| c.merging);
+        card.merging = merging.unwrap_or(card.merging);
+        self.pr_checks_look(card, now, cx, move |this, result, cx| {
+            let Some(result) = result else {
+                return;
+            };
+            let now = this.pr_card_at(&id, &row).map(|c| c.merging);
+            let over = matches!(&result, Ok(next) if next.phase.terminal());
+            if now == merging || over || result.is_err() {
+                this.pr_checks_looked(&id, &url, result, cx);
+            }
+        });
+    }
+
+    /// Ask GitHub about `card`, the one look at a time (`looking`), and hand on what it says. Now
+    /// and then it's asked first how much of its limit is left; near the end of that the look
+    /// doesn't go out (`None`).
+    fn pr_checks_look(
+        &mut self,
+        card: Card,
+        now: i64,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, Option<Result<Card, GhFailure>>, &mut Context<Self>) + 'static,
+    ) {
         self.pr_checks.looking = true;
         let gh_path = self.pr_checks.gh_path();
         let look_at_rate = now - self.pr_checks.rate_looked_at >= RATE_LOOK_MS;
         if look_at_rate {
             self.pr_checks.rate_looked_at = now;
         }
-        let Some(card) = self.pr_checks.get_mut(&id, &url).map(|w| w.card.clone()) else {
-            self.pr_checks.looking = false;
-            return;
-        };
         let task = cx.spawn(async move |this, cx| {
             let (result, rate) = cx
                 .background_executor()
@@ -1104,9 +1423,8 @@ impl Workspace {
                 if let Some(rate) = rate {
                     this.pr_checks.rate_seen(&rate);
                 }
-                if let Some(result) = result {
-                    this.pr_checks_looked(&id, &url, result, cx);
-                }
+                then(this, result, cx);
+                this.pr_glance(cx);
             });
         });
         self.keep(task);
@@ -1210,7 +1528,8 @@ impl Workspace {
             return;
         };
         let same = live.items.get(ix).is_some_and(|i| match i {
-            Item::Tool { id, detail, .. } => pr_card::read(id, detail).is_some_and(|c| c == *next),
+            Item::Tool { id, detail, .. } => pr_card::read(id, detail)
+                .is_some_and(|c| c == *next || pr_card::failure_stays(&c, next, now_ms())),
             _ => false,
         });
         if same {
@@ -1228,6 +1547,8 @@ impl Workspace {
             id: id.to_string(),
             appended: false,
         });
+        // The composer's chip mirrors it.
+        cx.notify();
         self.persist_soon(id, cx);
     }
 }
@@ -1307,6 +1628,14 @@ mod tests {
         );
         // However long it goes on, the arithmetic holds.
         assert_eq!(delay_ms(false, u32::MAX, i64::MAX / 2), HOUR_MS);
+    }
+
+    #[test]
+    fn a_card_in_sight_is_looked_at_less_and_less_often() {
+        let every =
+            |front| -> Vec<i64> { (0..7).map(|n| glance_ms(n, front) / MINUTE_MS).collect() };
+        assert_eq!(every(true), [1, 2, 4, 5, 5, 5, 5]);
+        assert_eq!(every(false), [1, 2, 4, 8, 16, 30, 30]);
     }
 
     #[test]

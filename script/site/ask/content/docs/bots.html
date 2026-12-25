@@ -1,0 +1,15 @@
+{"slug":"bots","order":6,"group":"Working in Trek","date":"2026-12-22","h1":"Bots","description":"Give a recurring job to a bot. Its standing instructions describe how to work, and each message gives it a particular task."}
+<h2 id="create">Create a bot</h2>
+<ol>
+<li>Open <strong>Bots</strong> in the sidebar and choose <strong>New bot</strong>. Pick a starting role. You can change it before saving.</li>
+<li>Give it a name, such as “Release reader”. Under Standing instructions, write “Summarize user-visible changes. Link each point to a commit. Leave the files unchanged.”</li>
+<li>Choose the folder under <strong>Works in</strong> and the agent you want to use. Choose Make followed by the bot’s name.</li>
+</ol>
+
+<h2 id="test">Try one request</h2>
+<p>Open the bot and ask “What changed in the latest commit?” Compare the answer with the commit. If the answer includes too much detail, adjust the standing instructions and try again.</p>
+<p>Open the bot’s settings to check its level and connections. Start with Supervised and enable only the tools and accounts the task needs. A request for approval waits for your answer.</p>
+
+<h2 id="schedule">Schedule a routine</h2>
+<p>Open the bot’s settings and find <strong>Schedule</strong>. Set <strong>When</strong> it runs and fill in <strong>What it does each time</strong> with a complete request, such as “Summarize yesterday’s commits in this project.” Choose <strong>Save</strong>. Leave the computer awake with Trek running.</p>
+<p>Check the bot’s chat for its answer or a request that needs you. Choose <strong>Pause</strong> to suspend the schedule while changing the routine, then <strong>Resume</strong> when it’s ready.</p>

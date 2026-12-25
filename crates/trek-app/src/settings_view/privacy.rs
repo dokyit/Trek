@@ -10,6 +10,7 @@ use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex};
 use gpui_kit::*;
 use std::sync::atomic::{AtomicBool, Ordering};
+use trek_i18n::t;
 use trek_telemetry::{Blocked, Consent};
 
 /// What was last sent is on show.
@@ -129,11 +130,10 @@ impl SettingsView {
         let sent = status.as_ref().and_then(|s| s.last_sent.clone());
         let showing = SHOWING_SENT.load(Ordering::Relaxed) && sent.is_some();
         let sent_line = match &sent {
-            Some(s) => format!(
-                "{}, {} {}, as it went (Trek's project key shortened).",
-                super::relative_ago(s.at * 1000),
-                s.events,
-                if s.events == 1 { "event" } else { "events" }
+            Some(s) => t!(
+                "settings-privacy-last-sent-what",
+                when = crate::time::in_a_sentence(s.at * 1000),
+                count = s.events
             ),
             None => "Nothing has been sent from here.".to_string(),
         };

@@ -298,8 +298,9 @@ const FADE_ENDS: f32 = 24.;
 
 /// Over the whole list, inside what scrolls: a fade into `bg` along the lower edge of what's in
 /// sight while there's more below, as the tabs fade where they're cut off. Nothing when it all
-/// fits. Measured as it's drawn, so it keeps up with the scroll and the window's size.
-fn more_below(bg: Hsla) -> impl IntoElement {
+/// fits. Measured as it's drawn, so it keeps up with the scroll and the window's size. `round`: the
+/// lower corners' radius, where the edge is a card's own.
+pub(crate) fn more_below(bg: Hsla, round: Pixels) -> impl IntoElement {
     canvas(
         |_, _, _| {},
         move |list, _, window, _| {
@@ -313,14 +314,16 @@ fn more_below(bg: Hsla) -> impl IntoElement {
                 point(seen.left(), seen.bottom() - height),
                 size(seen.size.width, height),
             );
-            window.paint_quad(fill(
-                edge,
-                linear_gradient(
-                    180.,
-                    linear_color_stop(bg.opacity(0.), 0.),
-                    linear_color_stop(bg.opacity((below / FADE_ENDS).min(1.)), 1.),
-                ),
-            ));
+            let fade = linear_gradient(
+                180.,
+                linear_color_stop(bg.opacity(0.), 0.),
+                linear_color_stop(bg.opacity((below / FADE_ENDS).min(1.)), 1.),
+            );
+            window.paint_quad(fill(edge, fade).corner_radii(Corners {
+                bottom_left: round,
+                bottom_right: round,
+                ..Default::default()
+            }));
         },
     )
     .absolute()
@@ -406,7 +409,7 @@ pub fn open_card_for(earlier: Consent, window: &mut Window, cx: &mut App) {
                         ),
                     )
                     // Last, so it's drawn over the rest.
-                    .child(more_below(cx.theme().background)),
+                    .child(more_below(cx.theme().background, px(0.))),
             )
             // Outside what scrolls: in a small window the choice stays in sight.
             .footer(

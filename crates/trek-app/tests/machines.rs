@@ -266,6 +266,37 @@ fn b_message(
     })
 }
 
+/// No agent here, but the new thread starts on a paired machine, with that one's agents: nothing
+/// has to be set up first. Back on this computer, there is, and the chip that says where a thread
+/// starts stays in reach.
+#[test]
+fn a_new_thread_on_a_paired_machine_needs_no_agent_here() {
+    run(async |cx| {
+        let trek = open(cx);
+        let link = serve_as_machine_b(&trek, cx);
+        pair(&trek, cx, link).await;
+        let project = trek.project.clone();
+        trek.update(cx, |ws, cx| {
+            ws.mock_agent = false;
+            ws.agents.clear();
+            ws.navigate(
+                Route::Draft {
+                    project: Some(project.clone()),
+                },
+                cx,
+            );
+            ws.set_draft_machine(Some(&project), Some("machine-b".into()), cx);
+        });
+        trek.render(cx);
+        assert!(!trek.visible(cx, "no-agent") && !trek.visible(cx, "connect-agent"));
+        assert!(trek.visible(cx, "machine-chip"));
+        trek.update(cx, |ws, cx| ws.set_draft_machine(Some(&project), None, cx));
+        trek.render(cx);
+        assert!(trek.visible(cx, "no-agent") && trek.visible(cx, "connect-agent"));
+        assert!(trek.visible(cx, "machine-chip"));
+    });
+}
+
 /// His case (0.4.60 refused it): a 2.6 MB .mov from this Mac and a picture, attached to a new
 /// thread set to run on the paired machine. Both go there first, in the tile's progress, and the
 /// thread starts on B with B's own copies: the video mentioned by B's path to it, the picture

@@ -440,6 +440,10 @@ jobs:
       - name: Display
         run: script/linux/headless.sh --size 1920x1200 --keep >> "$GITHUB_ENV"
 
+      # A microphone, and somebody talking into it, for dictation's check.
+      - name: Microphone
+        run: script/linux/virtual-mic.sh "Please read the project notes and fix the broken test." >> "$GITHUB_ENV"
+
       - name: Build trek-mcp
         run: |
           cargo build --locked -p trek-mcp
@@ -457,6 +461,16 @@ jobs:
           echo "RUNTIME=$runtime" >> "$GITHUB_ENV"
           cargo build -p trek-parity --bin parity-live --locked
           cargo run -q -p trek-parity --bin parity-live --locked -- --shot-dir "$runtime/shot" --report live-linux.md --ci --skip "status-icon=the runner has no desktop to host a tray icon (no StatusNotifierWatcher on its session bus)" --skip "heic-photos=Linux has no HEIF encoder to make the photo the check attaches (and Trek doesn't convert HEIC there: the ledger's note)" --skip "rendering-cost=Mesa's software OpenGL on the runner draws a few frames a second, under the frame counts the check holds a GPU to" --skip "no-runtime-to-install=Trek links the desktop's GTK and WebKitGTK on Linux (partial: the ledger's note), which the check's Windows and Mac halves have no Linux twin for"
+
+      # The speech model dictation's check downloaded, over recordings: a WAV, and a video as
+      # agents watch it. These tests pass as skipped where there's no model, so skipping fails here.
+      - name: Transcripts with dictation's model
+        run: |
+          export TREK_DICTATION_DIR="$RUNTIME/data/dictation"
+          ls -l "$TREK_DICTATION_DIR"
+          cargo test --locked -p trek-dictate -p trek-mcp --lib --bins dictations_model -- --nocapture > transcripts.log 2>&1 || { cat transcripts.log; exit 1; }
+          cat transcripts.log
+          ! grep -q "^skipped" transcripts.log
 
       - name: Report
         if: always()

@@ -12,8 +12,9 @@
 //!
 //! Nothing here reaches an agent: the page is Trek's own, and no tool or transcript reads it.
 
-use super::{SettingsView, relative_ago};
+use super::SettingsView;
 use crate::scale::text;
+use crate::time::in_a_sentence;
 use crate::ui;
 use crate::workspace::SettingsSection;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -27,6 +28,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use trek_core::settings::Settings;
+use trek_i18n::t;
 use trek_passkeys::vault::{Entry, Vault, VaultError};
 use zeroize::Zeroizing;
 
@@ -575,12 +577,15 @@ impl SettingsView {
             } else {
                 entry.username.clone()
             }];
-            about.push(format!(
-                "added {}",
-                relative_ago(entry.created as i64 * 1000)
+            about.push(t!(
+                "passwords-added",
+                when = in_a_sentence(entry.created as i64 * 1000)
             ));
             if let Some(used) = entry.last_used {
-                about.push(format!("last filled {}", relative_ago(used as i64 * 1000)));
+                about.push(t!(
+                    "passwords-last-filled",
+                    when = in_a_sentence(used as i64 * 1000)
+                ));
             }
             if !entry.source.is_empty() {
                 about.push(entry.source.clone());

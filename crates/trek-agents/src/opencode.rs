@@ -472,7 +472,7 @@ fn is_1x_version(version: &str) -> bool {
 }
 
 /// Whether the OpenCode at `bin` (`stamp`: which install it is) is 1.x. Asked once per install.
-async fn is_1x(bin: &Path, stamp: String) -> bool {
+pub(crate) async fn is_1x(bin: &Path, stamp: String) -> bool {
     static SEEN: std::sync::Mutex<Vec<(String, bool)>> = std::sync::Mutex::new(Vec::new());
     let seen = |s: &String| {
         SEEN.lock()

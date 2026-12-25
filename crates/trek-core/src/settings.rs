@@ -1363,6 +1363,9 @@ pub struct Browser {
     /// engine, with its scriptlets and element hiding). Off (blocking) unless the user turns it
     /// off; sites in `ad_allow` are let through either way.
     pub blocker_off: bool,
+    /// Linux: the user turned that blocker on, where the menu says what it downloads. Until then
+    /// it is off there and fetches nothing. A Mac doesn't ask, and leaves this alone.
+    pub blocker_agreed: bool,
     /// The user's own filters (the element picker's `site##selector` lines, and any they add),
     /// read by Trek's ad blocker with uBlock Origin's lists.
     pub my_filters: Vec<String>,

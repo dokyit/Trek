@@ -277,8 +277,8 @@ same code, done there too, or recorded in the ledger.
   attach dialog asking GPUI whether mixed picking works (`can_select_mixed_files_and_dirs`).
 - **Backends behind a boundary, with a fake.** Dictation keeps the composer's API (`available`,
   `ensure_permission`, `start`, `Dictation`), whichever engine is behind it: Apple's Speech
-  framework, Whisper on a Windows PC, or Windows' own recognizer for a packaged Trek. What the
-  Windows engines decide (speech detection, how passes add up to the text, what a download's
+  framework, Whisper on Windows and Linux, or Windows' own recognizer for a packaged Trek. What the
+  on-device engine and Windows' decide (speech detection, how passes add up to the text, what a download's
   response means, the sentences) is in modules compiled on every platform, so the Mac's CI tests
   it too. A test fake drives the voice UI, the model's download included, with no microphone.
 - **Native code takes the runtime Trek ships with.** C or C++ built from source into the Windows
@@ -317,6 +317,29 @@ same code, done there too, or recorded in the ledger.
   binds Windows' keys on a Mac (Ctrl+K, Alt+Shift+E, Ctrl+F4 are tested on both CIs). A link test
   on Windows makes a junction (`mklink /J`), which needs no privilege, where the Mac makes a
   symlink; one that needs a file symlink skips that case where the process may not make one.
+
+### What WebKitGTK can't do
+
+On Linux the Browser is WebKitGTK (`webkit2gtk-4.1`, its GTK 3 build). Two of the Browser's features
+need something it doesn't have. Checked on 2026-12-24 against WebKitGTK's release notes, API
+reference and bug tracker, up to 2.54.6, the newest stable release:
+
+- **Extensions.** WebKitGTK runs none. [2.52](https://webkitgtk.org/2026/03/18/webkitgtk-2.52-highlights.html)
+  added the first piece, a `WebExtension` class that reads an extension's manifest, in the GTK 4 API
+  only ([its reference](https://webkitgtk.org/reference/webkitgtk/stable/class.WebExtension.html), for
+  2.54.6; the [GTK 3 one](https://webkitgtk.org/reference/webkit2gtk/stable/), last published for
+  2.42.5, has no such class). Nothing in 2.52's or 2.54's notes loads an extension into a page. So
+  Trek offers none on Linux.
+- **Passkeys.** No stable release through
+  [2.54.6](https://webkitgtk.org/2026/12/23/webkitgtk2.54.6-released.html) mentions WebAuthn, and the
+  request for it, [bug 205350](https://bugs.webkit.org/show_bug.cgi?id=205350), is still open. A page
+  that offers a passkey has to be signed in to another way, or in another browser. Trek's own
+  authenticator (macOS) could answer pages here too; that isn't built.
+
+Content rules, which the ad blocker needs, are there: `WebKitUserContentFilterStore`
+([reference](https://webkitgtk.org/reference/webkit2gtk/stable/class.UserContentFilterStore.html)),
+since 2.24. None of this was measured in a running page; look again when a new WebKitGTK series
+comes out.
 
 ## What comes next
 

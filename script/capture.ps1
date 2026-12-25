@@ -101,7 +101,8 @@ function Build-Trek {
     $bin = Join-Path $target 'debug\trek.exe'
     if ($env:BUILD -eq '0') { return $bin }
     Say 'capture: building trek --features shots'
-    & cargo build -p trek-app --features shots -q | Out-Host
+    # Under this PC's build lock, one cargo at a time (exit 75: another build has it).
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\lib\cargo-lock.ps1" cargo build -p trek-app --features shots -q | Out-Host
     if ($LASTEXITCODE -ne 0) { Die 'cargo build failed' }
     if (-not (Test-Path $bin)) { Die "$bin missing after build" }
     $bin

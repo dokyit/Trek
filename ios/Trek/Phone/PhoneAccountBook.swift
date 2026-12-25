@@ -139,21 +139,28 @@ final class PhoneAccountBook {
     }
 
     /// Keeps a pasted key: on the account `name`, on the one that already has that very key, or as
-    /// one more. Answers with the account's name; nil when the Keychain didn't take it.
+    /// one more. Answers with the account's name; nil when the Keychain didn't take it, or `name`
+    /// was removed meanwhile.
     func save(_ key: String, for p: PhoneProviderInfo, in name: String? = nil, label: String = "", synced: Bool) -> String? {
         let key = key.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { return nil }
-        let mine = of(p.id).map(\.name)
-        let place = name ?? mine.first { PhoneKeys.key($0) == key } ?? AccountKey.next(for: p.id, taken: Set(mine))
-        // The very key a sign-in gave is still that sign-in.
         var old: SignInRecord?
-        let saved = SignIns.whole {
+        // Where it goes is looked up in the same go as a removal, before anything is written.
+        let saved: String? = SignIns.whole {
+            let mine = PhoneAccount.of(p.id).map(\.name)
+            if let name, !mine.contains(name) { return nil }
+            let place = name ?? mine.first { PhoneKeys.key($0) == key } ?? AccountKey.next(for: p.id, taken: Set(mine))
+            // The very key a sign-in gave is still that sign-in.
             old = SignIns.record(place).flatMap { $0.token == key ? nil : $0 }
-            guard PhoneKeys.save(key, for: place, synced: synced) else { return false }
+            guard PhoneKeys.save(key, for: place, synced: synced) else { return nil }
             if old != nil { SignIns.forget(place) }
-            return true
+            return place
         }
-        guard saved else { return nil }
+        guard let place = saved else {
+            // The list may still show one that's gone.
+            reload()
+            return nil
+        }
         notes[p.id] = nil
         if let old {
             Task {
@@ -230,11 +237,7 @@ final class PhoneAccountBook {
     /// too, after it's gone from here.
     func remove(_ a: PhoneAccount) async {
         await SignInTokens.shared.settled(a.name)
-        var record: SignInRecord?
-        let gone = SignIns.whole {
-            record = SignIns.record(a.name)
-            return SignIns.forget(a.name) && (record == nil ? PhoneKeys.remove(a.name) : SignIns.dropKey(a.name))
-        }
+        let (gone, record) = SignIns.remove(a.name)
         guard gone else {
             notes[a.provider] = "The Keychain kept \(title(a)). Try again."
             return

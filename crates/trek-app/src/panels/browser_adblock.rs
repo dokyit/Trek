@@ -2,7 +2,7 @@
 //! .crx of it). Nothing of uBlock Origin ships with Trek (it's GPL, its lists GPL / CC-BY-SA):
 //! what's imported stays in the user's data folder.
 //!
-//! - macOS: WKWebView runs no extensions, so the extension's declarativeNetRequest rulesets (and
+//! - macOS and Linux: WebKit runs no Manifest V2 extensions, so the extension's declarativeNetRequest rulesets (and
 //!   the site-specific element hiding in its bundled filter lists) are converted to WebKit content
 //!   rules (`convert`), written to `adblock/rules.json`, and compiled by WebKit into a store of
 //!   Trek's own (`adblock/compiled`), once: a list is found again by its identifier, a hash of
@@ -17,22 +17,28 @@
 
 #[cfg_attr(windows, allow(dead_code))] // Windows installs the extension instead.
 pub mod convert;
-/// Trek's own blocker (macOS): uBlock Origin's lists, its scriptlets, Brave's engine.
-#[cfg(target_os = "macos")]
+/// Trek's own blocker (macOS, Linux): uBlock Origin's lists, its scriptlets, Brave's engine.
+#[cfg(not(windows))]
 pub mod engine;
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))] // Only the Mac's blocker reads them.
+#[cfg_attr(windows, allow(dead_code))] // Windows has no blocker of Trek's own to read them.
 pub mod lists;
 #[cfg(target_os = "macos")]
 pub mod page;
-#[cfg(target_os = "macos")]
+#[cfg(target_os = "linux")]
+#[path = "browser_adblock/page_gtk.rs"]
+pub mod page;
+#[cfg(not(windows))]
 pub mod scriptlets;
+#[cfg(target_os = "linux")]
+#[path = "browser_adblock/webkitgtk.rs"]
+pub mod webkit;
 
 use crate::workspace::{Workspace, WorkspaceEvent};
 use gpui_kit::*;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
-#[cfg(target_os = "macos")]
+#[cfg(not(windows))]
 use std::time::Duration;
 
 /// Where the ad blocker keeps what it imported and compiled.
@@ -469,20 +475,20 @@ fn fnv1a(bytes: &[u8]) -> u64 {
 #[cfg(windows)]
 const EXTENSION_FOLDER: &str = "ublock-origin-imported";
 
-/// The ad blocker every Browser shares: what's imported, and (macOS) the compiled lists.
+/// The ad blocker every Browser shares: what's imported, and (macOS, Linux) the compiled lists.
 pub struct AdBlocker {
     pub imported: Option<Imported>,
     /// What's under way ("Importing…"), while something is.
     pub busy: Option<&'static str>,
     pub error: Option<String>,
-    /// The compiled lists (macOS), for the views.
-    #[cfg(target_os = "macos")]
+    /// The compiled lists (macOS, Linux), for the views.
+    #[cfg(not(windows))]
     lists: Vec<webkit::List>,
     /// The sites allowed in the lists compiled (`None`: nothing compiled yet).
-    #[cfg(target_os = "macos")]
+    #[cfg(not(windows))]
     built_for: Option<Vec<String>>,
     /// The sites the lists should allow (the last asked for).
-    #[cfg(target_os = "macos")]
+    #[cfg(not(windows))]
     wanted: Vec<String>,
     /// An extension imported and waiting for a Browser view to install it into (Windows).
     #[cfg(windows)]
@@ -490,20 +496,20 @@ pub struct AdBlocker {
     /// Where to say how an import went, once it's ready (or failed).
     announce: Option<WeakEntity<Workspace>>,
     _task: Option<Task<()>>,
-    /// Trek's own blocker (macOS): where it stands, and its work under way.
-    #[cfg(target_os = "macos")]
+    /// Trek's own blocker (macOS, Linux): where it stands, and its work under way.
+    #[cfg(not(windows))]
     pub blocker: Blocker,
-    #[cfg(target_os = "macos")]
+    #[cfg(not(windows))]
     blocker_task: Option<Task<()>>,
-    #[cfg(target_os = "macos")]
+    #[cfg(not(windows))]
     blocker_lists: Vec<webkit::List>,
     /// Looks at the lists again every few hours while Trek runs (they change daily).
-    #[cfg(target_os = "macos")]
+    #[cfg(not(windows))]
     blocker_timer: Option<Task<()>>,
 }
 
-/// Where Trek's own blocker stands (macOS), for the menu and Settings.
-#[cfg(target_os = "macos")]
+/// Where Trek's own blocker stands (macOS, Linux), for the menu and Settings.
+#[cfg(not(windows))]
 #[derive(Debug, Clone, Default)]
 pub struct Blocker {
     /// What's under way ("Fetching uBlock Origin's lists…"), while something is.
@@ -526,7 +532,7 @@ pub struct Blocker {
 
 /// Where Trek's own blocker keeps its lists, uBlock Origin's release and its compiled lists'
 /// prefix in WebKit's store.
-#[cfg(target_os = "macos")]
+#[cfg(not(windows))]
 pub const BLOCKER_PREFIX: &str = "trek-blocker-";
 
 struct Shared(Entity<AdBlocker>);
@@ -542,31 +548,31 @@ impl AdBlocker {
             imported: load_state(&dir()),
             busy: None,
             error: None,
-            #[cfg(target_os = "macos")]
+            #[cfg(not(windows))]
             lists: vec![],
-            #[cfg(target_os = "macos")]
+            #[cfg(not(windows))]
             built_for: None,
-            #[cfg(target_os = "macos")]
+            #[cfg(not(windows))]
             wanted: vec![],
             #[cfg(windows)]
             pending: None,
             announce: None,
             _task: None,
-            #[cfg(target_os = "macos")]
+            #[cfg(not(windows))]
             blocker: Blocker::default(),
-            #[cfg(target_os = "macos")]
+            #[cfg(not(windows))]
             blocker_task: None,
-            #[cfg(target_os = "macos")]
+            #[cfg(not(windows))]
             blocker_lists: vec![],
-            #[cfg(target_os = "macos")]
+            #[cfg(not(windows))]
             blocker_timer: None,
         });
         cx.set_global(Shared(entity.clone()));
         entity
     }
 
-    /// The lists for the views (macOS): empty until compiled.
-    #[cfg(target_os = "macos")]
+    /// The lists for the views (macOS, Linux): empty until compiled.
+    #[cfg(not(windows))]
     pub fn lists(&self) -> &[webkit::List] {
         &self.lists
     }
@@ -577,7 +583,7 @@ impl AdBlocker {
         self.pending.take()
     }
 
-    /// Import the extension at `path`; then (macOS) compile its rules with `allowed` sites let
+    /// Import the extension at `path`; then (macOS, Linux) compile its rules with `allowed` sites let
     /// through, or (Windows) leave it for a Browser to install.
     pub fn import(
         &mut self,
@@ -606,7 +612,7 @@ impl AdBlocker {
                 match result {
                     Ok(imported) => {
                         this.imported = Some(imported);
-                        #[cfg(target_os = "macos")]
+                        #[cfg(not(windows))]
                         {
                             this.built_for = None;
                             this.compile(allowed, cx);
@@ -639,14 +645,14 @@ impl AdBlocker {
         }
     }
 
-    /// Forget the import: its rules, its compiled lists (macOS) or its copy (Windows: the
+    /// Forget the import: its rules, its compiled lists (macOS, Linux) or its copy (Windows: the
     /// extension itself is removed from the Extensions page).
     pub fn remove(&mut self, cx: &mut Context<Self>) {
         self.imported = None;
         self.error = None;
         self.busy = None;
         self._task = None;
-        #[cfg(target_os = "macos")]
+        #[cfg(not(windows))]
         {
             self.lists.clear();
             self.built_for = None;
@@ -664,7 +670,7 @@ impl AdBlocker {
 
     /// Have the lists let `allowed` sites through (compiling them when that changed; a set
     /// compiled before is found again at once).
-    #[cfg(target_os = "macos")]
+    #[cfg(not(windows))]
     pub fn compile(&mut self, allowed: Vec<String>, cx: &mut Context<Self>) {
         self.wanted = allowed.clone();
         if self.imported.as_ref().is_none_or(|i| i.extension)
@@ -722,8 +728,16 @@ impl AdBlocker {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(not(windows))]
 impl AdBlocker {
+    /// The user turned the blocker on: a build that failed is tried again now, not at the next
+    /// check hours from now.
+    pub fn retry_failed(&mut self) {
+        if self.blocker.error.is_some() {
+            self.blocker.built = None;
+        }
+    }
+
     /// Run Trek's own blocker as the settings say: `on`, with `allowed` sites let through and the
     /// user's own filters `mine`. The first time (and when its lists are due, or `refresh`), it
     /// fetches uBlock Origin's lists and release, reads its scriptlets, builds the engine and
@@ -739,6 +753,10 @@ impl AdBlocker {
     ) {
         self.blocker.last = Some((on, allowed.clone(), mine.clone()));
         if !on {
+            // A build under way ends here: its lists would go on views that are to have none.
+            self.blocker_task = None;
+            self.blocker.busy = None;
+            self.blocker.wanted = None;
             page::set(false, allowed, None, self.blocker_lists.clone());
             cx.notify();
             return;
@@ -825,9 +843,20 @@ impl AdBlocker {
     }
 }
 
+/// Stops what runs on Trek's runtime when it goes.
+#[cfg(not(windows))]
+struct StopOnDrop(tokio::task::AbortHandle);
+
+#[cfg(not(windows))]
+impl Drop for StopOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
 /// The menu's line on Trek's blocker: "9 lists · 312,000 network filters → 140,000 WebKit rules ·
 /// 160 scriptlets (uBlock Origin 1.77.2)".
-#[cfg(target_os = "macos")]
+#[cfg(not(windows))]
 pub fn blocker_summary(stats: &engine::Stats, state: &Blocker) -> String {
     let mut line = format!(
         "{} lists · {} network filters → {} WebKit rules",
@@ -848,7 +877,7 @@ pub fn blocker_summary(stats: &engine::Stats, state: &Blocker) -> String {
 }
 
 /// What a build of Trek's blocker came to.
-#[cfg(target_os = "macos")]
+#[cfg(not(windows))]
 struct Built {
     stats: engine::Stats,
     release: String,
@@ -858,7 +887,7 @@ struct Built {
 
 /// Build Trek's blocker: fetch what's due, read the scriptlets, build the engine and compile the
 /// WebKit lists.
-#[cfg(target_os = "macos")]
+#[cfg(not(windows))]
 async fn build_blocker(
     base: PathBuf,
     mine: Vec<String>,
@@ -872,17 +901,19 @@ async fn build_blocker(
             cx.notify();
         });
     };
-    // The lists and uBlock Origin's release, from the web, on Trek's runtime.
+    // The lists and uBlock Origin's release, from the web, on Trek's runtime. Turned off
+    // meanwhile, this is dropped, and the downloads stop with it.
     let (tx, rx) = async_channel::bounded(1);
-    {
+    let _fetching = {
         let base = base.clone();
-        trek_core::runtime().spawn(async move {
+        let fetching = trek_core::runtime().spawn(async move {
             let (fetched, failed) = lists::refresh(&base, refresh).await;
             // The pinned release (fetched once, checked against its hash).
             let release = scriptlets::fetch(&base).await;
             let _ = tx.send((fetched, failed, release)).await;
         });
-    }
+        StopOnDrop(fetching.abort_handle())
+    };
     let (_fetched, failed, release) = rx
         .recv()
         .await
@@ -910,7 +941,12 @@ async fn build_blocker(
                 match bundled {
                     Ok(script) => {
                         let answer = cx
-                            .update(|_| page::evaluate(script))
+                            .update(|_cx| {
+                                // A Browser with no view yet hasn't started it.
+                                #[cfg(target_os = "linux")]
+                                crate::linux_gtk::ready(_cx);
+                                page::evaluate(script)
+                            })
                             .recv()
                             .await
                             .map_err(|_| "WebKit didn't answer.".to_string())
@@ -993,6 +1029,20 @@ async fn build_blocker(
     ))
 }
 
+/// Whether a page on `url` is blocked on: the blocker `on`, and its site not let through.
+#[cfg(not(windows))]
+fn blocks(on: bool, allowed: &[String], url: &str) -> bool {
+    // Not a web page (Trek's own, a file): nothing to block or hide.
+    on && site_of(url).is_some_and(|site| !allowed.contains(&site))
+}
+
+/// Whether Trek's own blocker is on: on a Mac unless turned off; on Linux once the user has turned
+/// it on, where the menu says what that downloads. Nothing is fetched before.
+#[cfg(not(windows))]
+pub fn blocker_on(settings: &trek_core::settings::Browser) -> bool {
+    !settings.blocker_off && (settings.blocker_agreed || !cfg!(target_os = "linux"))
+}
+
 /// Turn the ad blocker on or off for every Browser (the setting, then each Browser's views).
 pub fn set_enabled(ws: &Entity<Workspace>, on: bool, cx: &mut App) {
     let allowed = ws.update(cx, |ws, cx| {
@@ -1001,11 +1051,11 @@ pub fn set_enabled(ws: &Entity<Workspace>, on: bool, cx: &mut App) {
         ws.settings.browser.ad_allow.clone()
     });
     AdBlocker::get(cx).update(cx, |a, cx| {
-        #[cfg(target_os = "macos")]
+        #[cfg(not(windows))]
         if on {
             a.compile(allowed, cx);
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(windows)]
         let _ = (a, allowed);
         cx.notify();
     });
@@ -1059,6 +1109,11 @@ pub mod webkit {
     use std::time::{Duration, Instant};
 
     pub type List = Retained<WKContentRuleList>;
+
+    /// Whether `a` and `b` are the same compiled list.
+    pub fn same(a: &List, b: &List) -> bool {
+        Retained::as_ptr(a) == Retained::as_ptr(b)
+    }
 
     pub struct Loaded {
         pub lists: Vec<List>,
@@ -1263,6 +1318,17 @@ mod tests {
     use serde_json::Value;
     use std::io::Write as _;
     use std::path::{Path, PathBuf};
+
+    #[cfg(not(windows))]
+    #[test]
+    fn linux_blocks_only_once_turned_on() {
+        let mut b = trek_core::settings::Browser::default();
+        assert_eq!(super::blocker_on(&b), cfg!(target_os = "macos"));
+        b.blocker_agreed = true;
+        assert!(super::blocker_on(&b));
+        b.blocker_off = true;
+        assert!(!super::blocker_on(&b));
+    }
 
     fn scratch(name: &str) -> PathBuf {
         let dir =

@@ -212,7 +212,7 @@ fn main() {
     // Trek: built for the x86-64 baseline ggml enables without native tuning (SSE4.2, AVX, AVX2
     // with FMA and F16C, BMI2), not for the machine building it: a release built on a runner with
     // AVX-512 would stop with an illegal instruction on most laptops. trek-dictate checks the
-    // processor has these before it loads the model (`windows::whisper::can_run`). GGML_NATIVE=ON
+    // processor has these before it loads the model (`local::whisper::can_run`). GGML_NATIVE=ON
     // in the environment still wins (the loop below), for a build that only runs where it's made.
     config.define("GGML_NATIVE", "OFF");
 

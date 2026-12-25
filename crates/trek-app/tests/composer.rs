@@ -1161,6 +1161,40 @@ fn the_voice_toolbar_moves_through_its_states() {
     );
     assert_eq!(v.phase, Phase::Listening);
 
+    // A model to say yes to first (Linux): the row asks, ✕ says no and nothing was started, the
+    // button (and only that) agrees and asks anew, and an answer to the first ask is stale.
+    let mut v = Voice::default();
+    v.step(Event::Mic);
+    assert_eq!(v.step(Event::Offer(147_951_465)), Effect::default());
+    assert!(v.phase == Phase::Offering && v.row() && !v.active());
+    let (says, button) = v.offering().expect("what it asks");
+    assert!(says.starts_with("Dictation needs a speech model on this "));
+    assert_eq!(button, "Download 141 MB");
+    assert_eq!(v.step(Event::Background), Effect::default(), "it waits");
+    assert_eq!(
+        v.step(Event::Cancel),
+        Effect {
+            end: true,
+            ..Default::default()
+        },
+        "nothing to abandon"
+    );
+    assert!(v.phase == Phase::Idle && v.offering().is_none());
+    v.step(Event::Mic);
+    v.step(Event::Offer(147_951_465));
+    let first = v.take;
+    assert_eq!(v.step(Event::Mic), Effect::default(), "not a yes");
+    assert_eq!(v.phase, Phase::Offering);
+    assert_eq!(
+        v.step(Event::Confirm),
+        Effect {
+            agree: true,
+            ask: true,
+            ..Default::default()
+        }
+    );
+    assert!(v.phase == Phase::Asking && v.take > first);
+
     // The preview splices at the caret with a space either side as needed, on a char boundary.
     let mut v = Voice::default();
     v.step(Event::Started {
@@ -1887,6 +1921,50 @@ fn a_take_waiting_for_its_speech_model_shows_the_download() {
         trek.render(cx);
         assert_eq!(voice_preview(&trek, cx).0, "Note: Make it so");
         assert_eq!(dictation.abandoned(), 1, "nothing more was given up");
+    });
+}
+
+/// Where dictation needs a download the user has to say yes to (Windows, Linux), the first click of
+/// the mic asks in the voice row, with its size: no leaves everything as it was, yes downloads and listens.
+#[test]
+fn a_speech_model_is_asked_about_before_it_downloads() {
+    use trek_app::composer::voice::Phase;
+    use trek_app::dictate::{Heard, fake};
+    run(async |cx| {
+        let dictation = fake::install();
+        dictation.offer_model(147_951_465);
+        let trek = open(cx);
+        trek.type_text(cx, "Note:");
+        trek.click(cx, "dictate");
+        trek.render(cx);
+        assert_eq!(voice_phase(&trek, cx), Phase::Offering);
+        assert!(
+            trek.visible(cx, "voice-row")
+                && trek.visible(cx, "voice-offering")
+                && trek.visible(cx, "voice-cancel")
+                && trek.visible(cx, "voice-confirm")
+        );
+        let asks = cx.read(|cx| trek.root.read(cx).composer.read(cx).voice_offering_text());
+        assert_eq!(asks.expect("a question").1, "Download 141 MB");
+        assert!(!dictation.agreed() && !dictation.mic_open());
+        assert_eq!(dictation.waiting(), 0, "nothing was asked of the system");
+
+        // Esc is ✕: not now. The text is as it was, and the next click asks again.
+        trek.press(cx, "escape");
+        trek.render(cx);
+        assert_eq!(voice_phase(&trek, cx), Phase::Idle);
+        assert!(!dictation.agreed() && trek.visible(cx, "dictate"));
+        assert_eq!(trek.composer_text(cx), "Note:");
+
+        trek.click(cx, "dictate");
+        trek.render(cx);
+        trek.click(cx, "voice-confirm");
+        trek.render(cx);
+        assert!(dictation.agreed());
+        assert_eq!(voice_phase(&trek, cx), Phase::Listening);
+        dictation.hear(Heard::Partial("make it so".into()));
+        trek.render(cx);
+        assert_eq!(voice_preview(&trek, cx).0, "Note: Make it so");
     });
 }
 

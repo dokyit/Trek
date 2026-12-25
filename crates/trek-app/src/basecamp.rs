@@ -2586,9 +2586,11 @@ fn needs_row(
         .into_any_element()
 }
 
-/// "$1.28", or "—" when none of it has a price.
+/// "$1.28", "free" when it's known to have cost nothing, or "—" when none of it has a price.
 pub fn cost(spend: &Spend) -> String {
-    if spend.priced() {
+    if spend.priced() && spend.usd() == 0.0 {
+        "free".to_string()
+    } else if spend.priced() {
         crate::cost::usd(spend.usd())
     } else {
         "—".to_string()
@@ -3808,7 +3810,7 @@ pub fn tokens_note(recap: &basecamp::Recap, when: &str) -> String {
     let partial = recap
         .tokens_partial()
         .then(|| format!("{} of {} threads", recap.threads_with_tokens, recap.threads));
-    if !recap.spend.priced() {
+    if recap.spend.usd() == 0.0 {
         return match partial {
             Some(p) => format!("From {p}"),
             None if recap.tokens.cache_read > 0 => {
@@ -3949,6 +3951,21 @@ mod tests {
             &[fusion, thread(AgentId::Acp("kimi".into()))],
         );
         assert_eq!(tokens_note(&r, "today"), "From 1 of 2 threads");
+        assert_eq!(super::cost(&r.spend), "—");
+        // A free model's: free, and no "$0.00".
+        let mut free = thread(AgentId::OpenCode);
+        free.usage = vec![row(
+            &free,
+            "opencode/hy4-flash-free",
+            TokenUsage {
+                input: 2_000,
+                ..Default::default()
+            },
+            Some(trek_core::UsageCost::reported(0.0)),
+        )];
+        let r = Recap::compute(window, at + 5_000, &[free]);
+        assert_eq!(super::cost(&r.spend), "free");
+        assert_eq!(tokens_note(&r, "today"), "As your agents reported them");
     }
 
     #[test]

@@ -16,6 +16,7 @@ pub mod mcp_oauth;
 pub mod mcp_remote;
 pub mod mock;
 mod opencode;
+pub mod opencode_free;
 mod rules;
 #[cfg(not(any(test, feature = "stand-ins")))]
 mod stand_in;

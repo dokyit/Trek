@@ -292,8 +292,9 @@ impl SettingsView {
             .into_any_element()
     }
 
-    /// Where dictation runs a speech model of its own (Windows, on the PC): which one, whether
-    /// it's downloaded, and a way to remove it (the mic downloads it again when it's next used).
+    /// Where dictation runs a speech model of its own (Windows and Linux, on the computer): which
+    /// one, whether it's downloaded, and a way to remove it (the mic downloads it again when it's
+    /// next used).
     fn dictation_row(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let model = crate::dictate::model()?;
         let size = format!("{} MB", crate::dictate::megabytes(model.bytes, false));
@@ -955,64 +956,64 @@ impl SettingsView {
         ];
 
         page.extend([
-                Self::heading("Material", cx),
-                ui::group(
-                    vec![
-                        Self::row(
-                            "Liquid glass",
-                            if covered {
-                                "Your desktop shows through the window, blurred. Hidden while the background art fills the window.".to_string()
-                            } else {
-                                t!("platform-glass-note")
-                            },
-                            self.switch("glass", glass, |s, v| s.appearance.glass = v),
-                            cx,
-                        ),
-                        Self::row(
-                            "Frost",
-                            "Clear lets more of your desktop through; frosted keeps more of the theme's colour.",
-                            h_flex()
-                                .id("glass-frost")
-                                .test_support()
-                                .w(px(280.))
-                                .gap(px(10.))
-                                .when(!glass, |el| el.opacity(0.45))
-                                .child(
-                                    div()
-                                        .text_size(to_rems(text::META))
-                                        .text_color(cx.theme().muted_foreground)
-                                        .child("Clear"),
-                                )
-                                .child(
-                                    div().flex_1().child(
-                                        gpui_kit::component::slider::Slider::new(&self.glass_slider)
-                                            .disabled(!glass),
-                                    ),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(to_rems(text::META))
-                                        .text_color(cx.theme().muted_foreground)
-                                        .child("Frosted"),
-                                )
-                                .child(
-                                    div()
-                                        .w(px(34.))
-                                        .text_size(to_rems(text::META))
-                                        .text_right()
-                                        .font_family(cx.theme().mono_font_family.clone())
-                                        .child(format!(
-                                            "{:.0}%",
-                                            super::frost_of(s.appearance.glass_tint)
-                                        )),
-                                )
-                                .into_any_element(),
-                            cx,
-                        ),
-                    ],
-                    cx,
-                ),
-            ]);
+            Self::heading("Material", cx),
+            ui::group(
+                vec![
+                    Self::row(
+                        t!("settings-glass"),
+                        if covered {
+                            t!("settings-glass-covered")
+                        } else {
+                            t!("platform-glass-note")
+                        },
+                        self.switch("glass", glass, |s, v| s.appearance.glass = v),
+                        cx,
+                    ),
+                    Self::row(
+                        t!("settings-glass-frost"),
+                        t!("settings-glass-frost-note"),
+                        h_flex()
+                            .id("glass-frost")
+                            .test_support()
+                            .w(px(280.))
+                            .gap(px(10.))
+                            .when(!glass, |el| el.opacity(0.45))
+                            .child(
+                                div()
+                                    .text_size(to_rems(text::META))
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(t!("settings-glass-clear")),
+                            )
+                            .child(
+                                div().flex_1().child(
+                                    gpui_kit::component::slider::Slider::new(&self.glass_slider)
+                                        .disabled(!glass),
+                                ),
+                            )
+                            .child(
+                                div()
+                                    .text_size(to_rems(text::META))
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(t!("settings-glass-frosted")),
+                            )
+                            .child(
+                                div()
+                                    .w(px(34.))
+                                    .text_size(to_rems(text::META))
+                                    .text_right()
+                                    .font_family(cx.theme().mono_font_family.clone())
+                                    .child(format!(
+                                        "{:.0}%",
+                                        super::frost_of(s.appearance.glass_tint)
+                                    )),
+                            )
+                            .into_any_element(),
+                        cx,
+                    ),
+                ],
+                cx,
+            ),
+        ]);
 
         page.extend(self.text_size_section(s, cx));
         page.extend(self.background_section(s, cx));
@@ -2067,6 +2068,7 @@ impl SettingsView {
                     .into_any_element(),
             );
         }
+        let by_hand = self.workspace.read(cx).updates_by_hand();
         page.push(ui::group(
             vec![
                 Self::row(
@@ -2082,14 +2084,17 @@ impl SettingsView {
                     cx,
                 ),
                 Self::row("Check automatically", "Every 15 minutes, in the background.", self.switch("auto-check", s.updates.auto_check, |s, v| s.updates.auto_check = v), cx),
+            ]
+            .into_iter()
+            // Not for a .deb or the tarball, which nothing is downloaded for.
+            .chain((!by_hand).then(|| {
                 Self::row(
                     "Download automatically",
                     "Gets the update ready in the background. It installs when you restart or quit Trek, never while an agent is working.",
                     self.switch("auto-dl", s.updates.auto_download, |s, v| s.updates.auto_download = v),
                     cx,
-                ),
-            ]
-            .into_iter()
+                )
+            }))
             .chain(cfg!(windows).then(|| {
                 Self::row(
                     "Update while Trek is closed",

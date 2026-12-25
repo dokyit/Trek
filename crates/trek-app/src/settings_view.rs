@@ -62,6 +62,7 @@ use crate::fluent::{self, PillExt as _};
 use crate::icons::Mark;
 use crate::palette;
 use crate::scale::{radius, text, to_rems};
+use crate::time::in_a_sentence;
 use crate::ui;
 use crate::ui::KeyboardReachable as _;
 use crate::workspace::{
@@ -1326,11 +1327,6 @@ impl SettingsView {
     fn adblock_rows(&self, s: &Settings, cx: &mut Context<Self>) -> Vec<AnyElement> {
         use crate::panels::browser_adblock::{self, AdBlocker};
         use gpui_kit::component::Disableable as _;
-        // Linux's WebKitGTK takes neither the content rules macOS compiles uBlock Origin's lists
-        // into nor WebView2's extensions: nothing to import them into.
-        if crate::words::is_linux() {
-            return vec![];
-        }
         let blocker = AdBlocker::get(cx);
         let blocker = blocker.read(cx);
         let (imported, busy, error) = (
@@ -1354,6 +1350,8 @@ impl SettingsView {
         let what = if crate::words::is_windows() {
             "Block ads with your own copy of uBlock Origin: pick its folder. It works until Edge \
              drops Manifest V2 extensions, planned for 2027."
+        } else if crate::words::is_linux() {
+            "Block ads with your own copy of uBlock Origin: pick its folder."
         } else {
             "Block ads with your own copy of uBlock Origin: pick its folder, or a .zip or .crx of it."
         };
@@ -1489,13 +1487,18 @@ impl SettingsView {
             .into_iter()
             .enumerate()
             .map(|(ix, passkey)| {
-                let mut about = vec![format!(
-                    "{} · added {}",
-                    passkey.account(),
-                    relative_ago(passkey.created as i64 * 1000)
-                )];
+                let mut about = vec![
+                    passkey.account().to_string(),
+                    t!(
+                        "passwords-added",
+                        when = in_a_sentence(passkey.created as i64 * 1000)
+                    ),
+                ];
                 if let Some(used) = passkey.last_used {
-                    about.push(format!("last used {}", relative_ago(used as i64 * 1000)));
+                    about.push(t!(
+                        "settings-passkeys-used",
+                        when = in_a_sentence(used as i64 * 1000)
+                    ));
                 }
                 about.push(format!("kept in the {}", trek_passkeys::kept_in(&passkey)));
                 let (view, site) = (cx.entity().downgrade(), passkey.rp_id.clone());
@@ -2226,11 +2229,12 @@ impl SettingsView {
         let last = crate::agent_updates::summary(
             u,
             &crate::agent_updates::not_checked(ws),
-            &relative_ago(u.checked_at),
+            &in_a_sentence(u.checked_at),
         );
-        let description = format!(
-            "At launch and every 12 hours, Trek checks each agent CLI against where it came from (npm, {} or its maker) and each agent added from the ACP Registry against the registry. Updates wait for running turns to end. {last}",
-            t!("platform-package-manager")
+        let description = t!(
+            "settings-agent-updates-note",
+            manager = t!("platform-package-manager"),
+            last = last
         );
         let controls = h_flex()
             .gap(px(10.))
@@ -2239,7 +2243,7 @@ impl SettingsView {
                     .small()
                     .outline()
                     .loading(checking)
-                    .label("Check now")
+                    .label(t!("settings-check-now"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.workspace
                             .update(cx, |ws, cx| ws.check_agent_updates(true, cx))
@@ -3229,19 +3233,6 @@ fn confirm_delete_passkey(
     });
 }
 
-/// When something happened, in a sentence: "just now", "3h ago", "on Sep 12".
-fn relative_ago(ms: i64) -> String {
-    match crate::time::relative(ms) {
-        r if r == "now" => "just now".into(),
-        r if r.ends_with(|c: char| c.is_ascii_alphabetic())
-            && r.starts_with(|c: char| c.is_ascii_digit()) =>
-        {
-            format!("{r} ago")
-        }
-        r => format!("on {r}"),
-    }
-}
-
 /// How Settings names and explains each kind of session the import leaves out.
 fn left_out_rule(rule: Skip) -> (&'static str, &'static str) {
     match rule {
@@ -3424,6 +3415,11 @@ impl Render for SettingsView {
         {
             self.landing.set(Some(asked));
         }
+        let blurb = if page == SettingsPage::Updates && self.workspace.read(cx).updates_by_hand() {
+            t!("settings-blurb-updates-by-hand")
+        } else {
+            page_blurb(page).into_owned()
+        };
         div()
             .id("settings-content")
             .test_support()
@@ -3444,7 +3440,7 @@ impl Render for SettingsView {
                                 .font_semibold()
                                 .child(page.title()),
                         )
-                        .when(!page_blurb(page).is_empty(), |el| {
+                        .when(!blurb.is_empty(), |el| {
                             el.child(
                                 div()
                                     .pt(px(6.))
@@ -3452,7 +3448,7 @@ impl Render for SettingsView {
                                     .text_size(px(text::BODY))
                                     .line_height(relative(1.5))
                                     .text_color(cx.theme().muted_foreground)
-                                    .child(page_blurb(page).into_owned()),
+                                    .child(blurb),
                             )
                         })
                         .child(div().h(px(28.)))

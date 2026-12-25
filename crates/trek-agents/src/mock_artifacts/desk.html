@@ -77,21 +77,33 @@
   box('monitor', 0.2, 1.24, -0.12, 0.92, 0.52, 0.025);
 
   const shader = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
-  const prog = gl.createProgram();
-  gl.attachShader(prog, shader(gl.VERTEX_SHADER, `
-    attribute vec3 p; attribute vec3 n; attribute vec3 c; uniform mat4 m; varying vec3 v;
-    void main() { float l = 0.38 + 0.62 * max(dot(n, normalize(vec3(0.45, 0.8, 0.55))), 0.0) + 0.12 * max(-n.y, 0.0);
-      v = c * l; gl_Position = m * vec4(p, 1.0); }`));
-  gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, `precision mediump float; varying vec3 v; void main() { gl_FragColor = vec4(v, 1.0); }`));
-  gl.linkProgram(prog);
-  gl.useProgram(prog);
-  const attr = (name, data) => {
-    const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW);
-    const at = gl.getAttribLocation(prog, name); gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, 3, gl.FLOAT, false, 0, 0);
+  // The graphics can be lost at any moment, even as the page starts (its process has just ended):
+  // then nothing is drawn until they're back.
+  let uM = null;
+  const setUp = () => {
+    const prog = gl.createProgram();
+    gl.attachShader(prog, shader(gl.VERTEX_SHADER, `
+      attribute vec3 p; attribute vec3 n; attribute vec3 c; uniform mat4 m; varying vec3 v;
+      void main() { float l = 0.38 + 0.62 * max(dot(n, normalize(vec3(0.45, 0.8, 0.55))), 0.0) + 0.12 * max(-n.y, 0.0);
+        v = c * l; gl_Position = m * vec4(p, 1.0); }`));
+    gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, `precision mediump float; varying vec3 v; void main() { gl_FragColor = vec4(v, 1.0); }`));
+    gl.linkProgram(prog);
+    gl.useProgram(prog);
+    const attr = (name, data) => {
+      const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW);
+      const at = gl.getAttribLocation(prog, name); gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, 3, gl.FLOAT, false, 0, 0);
+    };
+    attr('p', pos); attr('n', nrm); attr('c', col);
+    gl.enable(gl.DEPTH_TEST);
+    uM = gl.getUniformLocation(prog, 'm');
   };
-  attr('p', pos); attr('n', nrm); attr('c', col);
-  const uM = gl.getUniformLocation(prog, 'm');
-  gl.enable(gl.DEPTH_TEST);
+  const start = () => {
+    if (gl.isContextLost()) return;
+    try { setUp(); } catch (e) { if (!gl.isContextLost()) throw e; }
+  };
+  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); uM = null; });
+  canvas.addEventListener('webglcontextrestored', () => { start(); draw(); });
+  start();
 
   // Camera: orbit (yaw, pitch, distance) round a target; presets glide.
   const views = {
@@ -121,6 +133,7 @@
   function draw() { if (!queued) { queued = true; requestAnimationFrame(frame); } }
   function frame(now) {
     queued = false;
+    if (!uM) return;
     if (to) {
       const k = Math.min(1, (now - t0) / 650), e = 1 - Math.pow(1 - k, 3);
       for (const key of ['yaw', 'pitch', 'dist']) cam[key] = from[key] + (to[key] - from[key]) * e;

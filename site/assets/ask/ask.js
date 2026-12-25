@@ -223,7 +223,7 @@
   addEventListener("resize", () => sets.forEach(thumb));
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => sets.forEach(thumb));
 
-  detect().then((who) => {
+  if (sets.length) detect().then((who) => {
     if (who.build === "mac-intel" || who.build === "linux-arm") swapFor(who.build);
     choose(who.key);
     for (const set of sets) set.classList.add("is-set");
@@ -396,16 +396,15 @@
   /* ---- 2. the first screen's window ---- */
   // Four captures of one thread: at work, waiting in the Inbox, open with its question, done. The
   // page is written on the second, the one that waits. With motion it starts on the first and the
-  // thread arrives once; after that only the visitor moves it on.
+  // thread arrives. Only explicit choices move the page or announce a caption.
   for (const first of all(".first")) {
     const screen = first.querySelector(".screen");
     const shots = all("picture[data-step]", screen);
     const spots = all("[data-at]", screen);
     const dots = all("[data-go]", first);
     const says = all("[data-say]", first);
-    const act = first.querySelector(".first-do");
     const status = first.querySelector("[role=status]");
-    const narrow = matchMedia("(max-width: 640px)");
+    const narrow = matchMedia("(max-width: 860px)");
     const last = shots.length - 1;
     let step = 1, arrive;
     function place() {
@@ -422,44 +421,59 @@
       for (const shot of shots) shot.setAttribute("aria-hidden", String(Number(shot.dataset.step) !== n));
       for (const spot of spots) spot.hidden = Number(spot.dataset.at) !== n;
       dots.forEach((dot, i) => {
-        dot.parentElement.classList.toggle("is-past", i < n);
         if (i === n) dot.setAttribute("aria-current", "step"); else dot.removeAttribute("aria-current");
       });
       for (const say of says) say.hidden = Number(say.dataset.say) !== n;
-      act.textContent = says[n].dataset.do;
+      play();
       if (said) status.textContent = says[n].textContent;
       // On a phone the thread's question can open under the edge of the screen.
-      const spot = said && spots.find((s) => !s.hidden);
+      const spot = said && !first.querySelector(".first-steps :focus-visible") && spots.find((s) => !s.hidden);
       if (spot) requestAnimationFrame(() => {
         const box = spot.getBoundingClientRect();
         if (box.bottom > innerHeight - 12 || box.top < 12) spot.scrollIntoView({ block: "center", behavior: calm ? "auto" : "smooth" });
       });
     }
-    const next = () => go(step === last ? 0 : step + 1, true);
-    act.addEventListener("click", () => {
-      const again = step === last;
-      next();
-      // Replay starts at work and the thread arrives again; with reduced motion the key moves it on.
-      if (again && !calm) arrive = setTimeout(() => go(1, true), 1600);
-    });
+    const motion = matchMedia("(prefers-reduced-motion: reduce)");
+    let visible = false, pointing = false, chosen = false;
+    function play() {
+      clearTimeout(arrive);
+      if (!visible || document.hidden || pointing || motion.matches || first.matches(":focus-within")) return;
+      arrive = setTimeout(() => go((step + 1) % shots.length), step === last ? 4400 : 2800);
+    }
+    const next = () => go((step + 1) % shots.length, true);
     for (const spot of spots) spot.addEventListener("click", next);
-    for (const dot of dots) dot.addEventListener("click", () => go(Number(dot.dataset.go), true));
+    dots.forEach((dot, i) => {
+      dot.addEventListener("click", () => go(i, true));
+      dot.addEventListener("keydown", event => {
+        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        const delta = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+        if (!delta) return;
+        event.preventDefault();
+        const target = (i + delta + dots.length) % dots.length;
+        dots[target].focus();
+        go(target, true);
+      });
+    });
+    // Resting on the picture doesn't stop it. A button under the pointer does, and so does a step
+    // someone chose, until the pointer leaves.
+    first.addEventListener("pointermove", e => {
+      if (e.pointerType === "touch") return;
+      const over = chosen || !!e.target.closest("button");
+      if (pointing !== over) { pointing = over; play(); }
+    });
+    first.addEventListener("click", e => { chosen ||= !!e.target.closest("button"); });
+    first.addEventListener("pointerleave", () => { pointing = chosen = false; play(); });
+    first.addEventListener("focusin", play);
+    first.addEventListener("focusout", () => queueMicrotask(play));
+    document.addEventListener("visibilitychange", play);
+    motion.addEventListener("change", () => motion.matches ? go(1) : play());
     narrow.addEventListener("change", place);
     place();
-    if (calm) go(1);
-    else {
-      go(0);
-      // The thread arrives once the window has been in view for a moment.
-      // (enough of it that the Inbox shows: it sits lower in the phone's picture).
-      const start = () => { arrive = setTimeout(() => { if (step === 0) go(1); }, 2400); };
-      if ("IntersectionObserver" in window) {
-        new IntersectionObserver((es, io) => {
-          if (!es.some((e) => e.intersectionRatio >= (narrow.matches ? 0.55 : 0.36))) return;
-          io.disconnect();
-          start();
-        }, { threshold: [0.36, 0.55] }).observe(screen);
-      } else start();
-    }
+    go(motion.matches ? 1 : 0);
+    new IntersectionObserver(entries => {
+      visible = entries.at(-1).isIntersecting;
+      play();
+    }).observe(screen);
     first.classList.add("is-live");
   }
 
@@ -586,6 +600,137 @@
   }
 
   /* ---- 3. the page ---- */
+  // Native fragment links own history, focus and scrolling, including with script off.
+  for (const nav of all('nav[aria-label="On this page"]')) {
+    const button = nav.querySelector("button");
+    const list = nav.querySelector("div");
+    const sections = all('a[href^="#"]', nav).map(link => ({
+      link, target: document.getElementById(decodeURIComponent(link.hash.slice(1)))
+    })).filter(s => s.target);
+    if (!sections.length) continue;
+
+    let active, frame, atEnd = false, chosen = location.hash;
+    function update() {
+      frame = null;
+      const offset = parseFloat(getComputedStyle(root).scrollPaddingTop) || 0;
+      const line = offset + Math.min(96, innerHeight * 0.12);
+      let current = sections[0], top = -Infinity;
+      for (const section of sections) {
+        const y = section.target.getBoundingClientRect().top;
+        // Comparison cards can start on the same row. Prefer the one explicitly linked.
+        if (y <= line && (y > top || (y === top && section.link.hash === location.hash))) {
+          current = section;
+          top = y;
+        }
+      }
+      // Several headings can share the last scroll position. Honour a direct
+      // link there, then forget it once the reader scrolls back up.
+      const end = scrollY + innerHeight >= root.scrollHeight - 2;
+      if (end) {
+        const linked = sections.find(s => s.link.hash === chosen);
+        if (linked && linked.target.getBoundingClientRect().top >= offset - 2) current = linked;
+        else if (scrollY > 0) current = sections.at(-1);
+      } else if (atEnd) {
+        chosen = "";
+      }
+      atEnd = end;
+      if (current !== active) {
+        active?.link.removeAttribute("aria-current");
+        active = current;
+        active.link.setAttribute("aria-current", "location");
+        button.textContent = active.link.textContent;
+      }
+      // Only move the list. scrollIntoView here would move the article as well.
+      const box = active.link.getBoundingClientRect(), bounds = list.getBoundingClientRect();
+      if (box.top < bounds.top) list.scrollTop += box.top - bounds.top;
+      if (box.bottom > bounds.bottom) list.scrollTop += box.bottom - bounds.bottom;
+      if (box.left < bounds.left) list.scrollLeft += box.left - bounds.left;
+      if (box.right > bounds.right) list.scrollLeft += box.right - bounds.right;
+    }
+    function schedule() {
+      if (!frame) frame = requestAnimationFrame(update);
+    }
+    function expand(open) {
+      button.setAttribute("aria-expanded", String(open));
+      schedule();
+    }
+    button.addEventListener("click", () => expand(button.getAttribute("aria-expanded") !== "true"));
+    list.addEventListener("click", e => {
+      const link = e.target.closest("a");
+      if (!link) return;
+      chosen = link.hash;
+      expand(false);
+    });
+    addEventListener("hashchange", () => { chosen = location.hash; schedule(); });
+    nav.addEventListener("keydown", e => {
+      if (e.key === "Escape") { expand(false); button.focus(); }
+    });
+    document.addEventListener("pointerdown", e => { if (!nav.contains(e.target)) expand(false); });
+    for (const event of ["scroll", "resize", "pageshow"]) addEventListener(event, schedule);
+    new ResizeObserver(schedule).observe(document.body);
+    update();
+  }
+
+  const search = document.querySelector(".search");
+  if (search) {
+    const trigger = document.querySelector(".find");
+    const input = search.querySelector("input");
+    const items = all("a", search);
+    const results = () => items.filter(a => !a.hidden);
+    function filter() {
+      const terms = input.value.toLowerCase().trim().split(/\s+/);
+      for (const a of items) {
+        const text = a.textContent.toLowerCase() + " " + trekDocsIndex[a.getAttribute("href")];
+        a.hidden = !terms.every(term => text.includes(term));
+      }
+      search.querySelector("p").hidden = !!results().length;
+      search.querySelector("nav").scrollTop = 0;
+    }
+    function open() {
+      search.showModal();
+      input.select();
+    }
+    trigger.hidden = false;
+    trigger.addEventListener("click", open);
+    input.addEventListener("input", filter);
+    search.addEventListener("click", e => {
+      if (e.target.closest("button, a") || e.target === search) search.close();
+    });
+    document.addEventListener("keydown", e => {
+      if (!search.open) {
+        if (e.key === "/" || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k")) {
+          e.preventDefault();
+          open();
+        }
+      } else if (e.key === "Enter" && e.target === input) {
+        results()[0]?.click();
+      } else if (["ArrowUp", "ArrowDown"].includes(e.key)) {
+        e.preventDefault();
+        const links = results();
+        const i = links.indexOf(document.activeElement);
+        (links[i + (e.key === "ArrowDown" ? 1 : -1)] || input).focus();
+      }
+    });
+    for (const pre of all(".prose pre")) {
+      const bar = document.createElement("div");
+      bar.className = "command";
+      const button = document.createElement("button");
+      button.textContent = "Copy";
+      button.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(pre.textContent);
+          button.textContent = "Copied";
+        } catch {
+          getSelection().selectAllChildren(pre);
+          button.textContent = "Selected";
+        }
+        setTimeout(() => button.textContent = "Copy", 2000);
+      });
+      pre.before(bar);
+      bar.append(pre, button);
+    }
+  }
+
   // Code or a table that scrolls sideways can be reached and scrolled from the keyboard, for as
   // long as there is something to scroll.
   if ("ResizeObserver" in window) {
@@ -624,7 +769,7 @@
     }, { rootMargin: "0px 0px -8% 0px", threshold: 0.08 });
     for (const ul of all("[data-names]")) all("li", ul).forEach((li, n) => li.style.setProperty("--n", String(n)));
     root.classList.add("is-armed");
-    for (const el of all("[data-rise], .q")) io.observe(el);
+    for (const el of all("[data-rise], [data-animate]")) io.observe(el);
   }
 
   // The closing answer arrives word by word when it is reached.

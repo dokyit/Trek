@@ -570,6 +570,134 @@ fn the_mac_stays_awake_exactly_while_agents_work() {
     });
 }
 
+/// A command an agent left running, after its turn: a build keeps the computer awake until it has
+/// ended, was stopped, lost its agent or ran past the limit; a server never does.
+#[test]
+fn a_build_left_running_keeps_the_mac_awake_and_a_server_doesnt() {
+    use std::time::{Duration, Instant};
+    use trek_agents::{AgentEvent, BackgroundKind, BackgroundTask};
+    use trek_app::workspace::{AWAKE_FOR_A_GUESS, AWAKE_FOR_A_JOB};
+    run(async |cx| {
+        let trek = open_with(cx, |s| s.general.prevent_sleep_while_running = true);
+        cx.update(|cx| trek_app::system::init(trek.ws.clone(), cx));
+        let id = trek.send(cx, "hello");
+        trek.wait_done(cx, &id, RunState::Idle).await;
+        let held = |cx: &gpui_kit::TestAppContext| cx.active_idle_sleep_preventions();
+        assert_eq!(held(cx), 0);
+        // What Claude Code reports: the agent's words for it, and the call that has the command.
+        let leaves = |cx: &mut gpui_kit::TestAppContext, commands: &[&str]| {
+            let mut events = vec![];
+            for command in commands {
+                events.push(AgentEvent::ToolStarted {
+                    id: format!("call {command}"),
+                    title: "Run command".into(),
+                    detail: command.to_string(),
+                });
+                events.push(AgentEvent::ToolFinished {
+                    id: format!("call {command}"),
+                    output: "Command running in background".into(),
+                    ok: true,
+                });
+            }
+            let tasks = commands.iter().map(|command| BackgroundTask {
+                id: command.to_string(),
+                kind: BackgroundKind::Shell,
+                title: "Something for later".into(),
+                call: Some(format!("call {command}")),
+                readable: false,
+                stoppable: true,
+            });
+            events.push(AgentEvent::Background(tasks.collect()));
+            // The calls were a turn of the agent's own, and it's over.
+            events.push(AgentEvent::TurnComplete { error: None });
+            trek.update(cx, |ws, cx| ws.apply_events(&id, events, cx));
+            cx.run_until_parked();
+        };
+        // `false`: this computer hasn't been up that long, so there's no such moment (Windows).
+        let began = |cx: &mut gpui_kit::TestAppContext, ago: Duration| {
+            if Instant::now().checked_sub(ago).is_none() {
+                return false;
+            }
+            trek.update(cx, |ws, cx| {
+                for b in &mut ws.live.get_mut(&id).unwrap().background {
+                    b.started = Instant::now().checked_sub(ago).unwrap();
+                }
+                cx.notify();
+            });
+            cx.run_until_parked();
+            true
+        };
+
+        leaves(cx, &["npm run dev"]);
+        assert_eq!(held(cx), 0, "a server runs for good");
+        leaves(cx, &["npm run dev", "cargo build --release"]);
+        assert_eq!(held(cx), 1, "a build beside it");
+        assert!(
+            !trek.read(cx, |ws, _| ws.any_turn_running()),
+            "it's no turn"
+        );
+        leaves(cx, &["npm run dev"]);
+        assert_eq!(held(cx), 0, "the build ended");
+
+        // Off: never. On again: held again.
+        leaves(cx, &["cargo test"]);
+        for (on, holds) in [(false, 0), (true, 1)] {
+            trek.update(cx, |ws, cx| {
+                ws.settings.general.prevent_sleep_while_running = on;
+                cx.notify();
+            });
+            assert_eq!(held(cx), holds);
+        }
+
+        // Up to the limit, which passes with nothing else going on in Trek. One that can't be told
+        // has a shorter one.
+        let minute = Duration::from_secs(60);
+        if began(cx, AWAKE_FOR_A_JOB - minute) {
+            assert_eq!(held(cx), 1);
+        }
+        if began(cx, AWAKE_FOR_A_JOB + minute) {
+            assert_eq!(held(cx), 0, "it hangs");
+        }
+        leaves(cx, &["./deploy.sh"]);
+        assert_eq!(held(cx), 1);
+        let left = Duration::from_secs(2);
+        if began(cx, AWAKE_FOR_A_GUESS - left) {
+            assert_eq!(held(cx), 1);
+            std::thread::sleep(left);
+            cx.executor().advance_clock(left);
+            cx.run_until_parked();
+            assert_eq!(held(cx), 0, "nothing had to happen for it to let go");
+        }
+
+        // It says where it's served: a server after all, let go with nothing else going on.
+        leaves(cx, &["./start.sh"]);
+        assert_eq!(held(cx), 1);
+        let output = "ready on http://localhost:4000/".to_string();
+        let said = AgentEvent::TaskOutput {
+            id: "./start.sh".into(),
+            output,
+        };
+        trek.update(cx, |ws, cx| ws.apply_events(&id, vec![said], cx));
+        cx.run_until_parked();
+        assert_eq!(held(cx), 0);
+
+        // Stopped by the user.
+        leaves(cx, &["cargo build"]);
+        assert_eq!(held(cx), 1);
+        trek.update(cx, |ws, cx| ws.stop_background(&id, "cargo build", cx));
+        cx.run_until_parked();
+        assert_eq!(held(cx), 0);
+        // Its agent's process is gone.
+        leaves(cx, &["cargo clippy"]);
+        assert_eq!(held(cx), 1);
+        trek.update(cx, |ws, cx| {
+            ws.apply_events(&id, vec![AgentEvent::Exited], cx)
+        });
+        cx.run_until_parked();
+        assert_eq!(held(cx), 0);
+    });
+}
+
 #[test]
 fn the_dock_shows_the_app_icon_picked_in_appearance() {
     use trek_app::system::APP_ICON;

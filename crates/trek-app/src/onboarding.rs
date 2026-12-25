@@ -16,6 +16,7 @@
 //! accent colour is kept for the primary button, the progress and the selected choice.
 
 mod helper;
+mod picture;
 mod steps;
 
 pub(crate) use steps::node_setup_card;

@@ -153,6 +153,57 @@ sidebar-auto-settle = Conclusione automatica
 sidebar-auto-settle-default = Segui l’impostazione di Trek
 sidebar-auto-settle-never = Non concludere mai questo thread
 
+## What a waiting thread's row says
+
+waiting-for = In attesa: { $what }
+waiting-approval = { $what }?
+waiting-question = una domanda per te
+waiting-plan = un piano da rivedere
+waiting-sub-agent = Un subagente richiede il tuo intervento
+waiting-failed = Non riuscito: { $error }
+waiting-cut-short = Interrotto alla chiusura di Trek
+thread-finished = Completato
+
+## What an approval would do, after waiting-for: no capital, no full stop
+
+asks-run = eseguire { $command }
+asks-file = { $action ->
+    [read] leggere
+    [edit] modificare
+   *[write] scrivere
+} { $files }
+asks-files-more = { $file } e { $count ->
+    [one] un altro
+   *[other] altri { $count }
+}
+asks-search = cercare { $query }
+asks-fetch = aprire { $url }
+asks-list = elencare i file { $pattern }
+asks-web = cercare sul web { $query }
+asks-network = accesso di rete a { $host }
+asks-tool = usare { $tool }
+asks-unnamed = { $action ->
+    [run] eseguire un comando
+    [permissions] concedere autorizzazioni
+    [read] leggere un file
+    [edit] modificare un file
+   *[write] scrivere un file
+}
+
+## A pull request's failing checks
+
+ci-failed-named = CI non riuscita: { $check }{ $more ->
+    [0] {""}
+    [one] {" "}e un altro
+   *[other] {" "}e altri { $more }
+}
+ci-check-failed = { $check }{ $more ->
+    [0] {""}
+    [one] {" "}e un altro
+   *[other] {" "}e altri { $more }
+} in errore
+ci-still-failing = CI ancora non riuscita
+
 ## A project's menu
 
 sidebar-only-this-project = Mostra solo questo progetto
