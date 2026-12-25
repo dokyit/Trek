@@ -5288,34 +5288,6 @@ impl BrowserPanel {
         use trek_core::settings::PageScheme;
         let scheme = self.page_scheme(cx);
         let forcing = self.workspace.read(cx).settings.browser.force_dark;
-        let segment =
-            |id: &'static str, s: PageScheme, label: &'static str, cx: &mut Context<Self>| {
-                let on = s == scheme;
-                h_flex()
-                    .id(id)
-                    .test_support()
-                    .h(px(24.))
-                    .px(px(8.))
-                    .gap(px(6.))
-                    .rounded(px(fluent::pick(fluent::THUMB_RADIUS, radius::CONTROL)))
-                    .text_size(to_rems(text::META))
-                    .cursor_pointer()
-                    .when(on, |el| {
-                        el.bg(theme.popover)
-                            .text_color(theme.foreground)
-                            .when(!fluent::WINDOWS, |el| el.shadow_xs())
-                    })
-                    .when(!on, |el| {
-                        el.text_color(muted)
-                            .hover(|st| st.text_color(theme.foreground))
-                    })
-                    .child(Icon::new(scheme_icon(s)).xsmall())
-                    .child(label)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        cx.stop_propagation();
-                        this.set_page_scheme(s, cx);
-                    }))
-            };
         let scheme_row = h_flex()
             .px(px(12.))
             .h(px(36.))
@@ -5323,21 +5295,24 @@ impl BrowserPanel {
             .text_size(to_rems(text::LABEL))
             .child(Icon::new(scheme_icon(scheme)).small().text_color(muted))
             .child(div().flex_1().child("Pages"))
-            .child(
-                h_flex()
-                    .p(px(2.))
-                    .gap(px(2.))
-                    .rounded(px(fluent::control(radius::BUTTON)))
-                    .bg(theme.foreground.opacity(0.06))
-                    .child(segment("browser-scheme-auto", PageScheme::Auto, "Auto", cx))
-                    .child(segment(
-                        "browser-scheme-light",
-                        PageScheme::Light,
-                        "Light",
-                        cx,
-                    ))
-                    .child(segment("browser-scheme-dark", PageScheme::Dark, "Dark", cx)),
-            )
+            .child(ui::segmented(
+                "browser-pages",
+                vec![
+                    (PageScheme::Auto, "Auto"),
+                    (PageScheme::Light, "Light"),
+                    (PageScheme::Dark, "Dark"),
+                ],
+                scheme,
+                {
+                    let this = cx.entity().downgrade();
+                    move |scheme, _, cx| {
+                        cx.stop_propagation();
+                        this.update(cx, |this, cx| this.set_page_scheme(scheme, cx))
+                            .ok();
+                    }
+                },
+                cx,
+            ))
             .into_any_element();
         let force_row = ui::menu_row("browser-force-dark", false, cx)
             .test_support()
@@ -5617,36 +5592,15 @@ impl BrowserPanel {
     ) -> AnyElement {
         let theme = cx.theme().clone();
         let active = id == self.active;
-        let muted = theme.muted_foreground;
-        h_flex()
-            .id(("browser-tab", id as usize))
+        ui::tab(h_flex().id(("browser-tab", id as usize)), active, cx)
             .group("browser-tab")
             .relative()
             .flex_1()
             .min_w(px(72.))
             .max_w(px(220.))
-            .h(px(28.))
             .pl(px(8.))
             .pr(px(4.))
             .gap(px(6.))
-            .rounded(px(fluent::control(radius::BUTTON)))
-            .cursor_pointer()
-            .text_size(px(text::BODY))
-            .border_1()
-            .when(active, |el| {
-                el.bg(theme.popover)
-                    .border_color(theme.border)
-                    .text_color(theme.foreground)
-                    .when(!fluent::WINDOWS, |el| el.shadow_xs())
-            })
-            .when(!active, |el| {
-                el.border_color(transparent_black())
-                    .text_color(muted)
-                    .hover(|s| {
-                        s.bg(theme.foreground.opacity(0.05))
-                            .text_color(theme.foreground)
-                    })
-            })
             .child(
                 div()
                     .flex_none()

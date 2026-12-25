@@ -12,9 +12,10 @@
 //! `note_images`).
 
 use crate::fluent::{self, ControlExt as _};
-use crate::scale::{radius, text, to_rems};
+use crate::scale::{height, radius, space, text, to_rems};
 use crate::ui::Tip as _;
 use crate::workspace::Workspace;
+use gpui_kit::component::face;
 use gpui_kit::component::input::{
     Input, InputEvent, InputState, Redo, Textarea, TextareaState, Undo,
 };
@@ -1166,6 +1167,7 @@ impl NotesView {
             );
         }
         let theme = cx.theme().clone();
+        let (track, thumb) = (face::track(cx), face::thumb(theme.foreground, cx));
         let options: [(Mode, Icon, &'static str); 3] = [
             (
                 Mode::Write,
@@ -1185,13 +1187,12 @@ impl NotesView {
         ];
         h_flex()
             .flex_none()
-            .h(px(30.))
-            .p(px(2.))
-            .gap(px(2.))
-            .rounded(px(fluent::control(radius::BUTTON)))
-            .bg(theme.foreground.opacity(0.05))
-            .border_1()
-            .border_color(theme.foreground.opacity(0.06))
+            .h(px(height::SMALL))
+            .p(px(space::HAIR))
+            .gap(px(space::HAIR))
+            .rounded(px(fluent::control(radius::CONTROL)))
+            .bg(track.fill)
+            .shadow(track.ring())
             .children(
                 options
                     .into_iter()
@@ -1207,9 +1208,9 @@ impl NotesView {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .rounded(px(fluent::pick(fluent::THUMB_RADIUS, radius::CONTROL)))
+                            .rounded(px(radius::TAG))
                             .cursor_pointer()
-                            .when(selected, |el| el.bg(theme.foreground.opacity(0.12)))
+                            .when(selected, |el| el.bg(thumb.fill))
                             .child(icon.small().text_color(if selected {
                                 theme.foreground
                             } else {

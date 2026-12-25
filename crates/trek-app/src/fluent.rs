@@ -16,8 +16,6 @@ pub const WINDOWS: bool = cfg!(windows);
 
 /// A control's corners: buttons, chips, inputs, menu rows, tags and tiles.
 pub const CONTROL_RADIUS: f32 = radius::TAG;
-/// A segmented control's thumb: the same corners as its track, the smallest on the scale.
-pub const THUMB_RADIUS: f32 = radius::TAG;
 /// A card's, flyout's or dialog's corners.
 // scale: ok, Windows 11's own corner for a surface
 pub const SURFACE_RADIUS: f32 = 8.;

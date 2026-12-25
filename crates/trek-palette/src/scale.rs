@@ -312,15 +312,9 @@ mod tests {
         ".mb(", ".ml(", ".mr(", ".gap(", ".gap_x(", ".gap_y(",
     ];
 
-    /// The files whose room is all on the scale. Add one when you've converted it.
-    const ROOM_DONE: [&str; 1] = ["trek-app/src/composer/look.rs"];
-
-    /// How many paddings, gaps and margins written out in the UI's code are off the scale. It
-    /// only goes down: lower it when you convert some.
-    const ROOM_OFF_SCALE: usize = 948;
-
-    /// New room comes from [`space`]: the count of the ones that don't never grows, and the
-    /// files converted so far have none.
+    /// Room comes from [`space`]: every padding, gap and margin written out in the UI's code is a
+    /// step of it, unless its line says [`OK`] and why (words that start past a mark, a page's
+    /// own margins, a rule under a mark's middle).
     #[test]
     fn room_comes_from_the_scale() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
@@ -343,18 +337,9 @@ mod tests {
                 }
             }
         }
-        let done: Vec<_> = off
-            .iter()
-            .filter(|o| ROOM_DONE.iter().any(|f| o.starts_with(&format!("{f}:"))))
-            .collect();
         assert!(
-            done.is_empty(),
-            "off the scale in a converted file: {done:#?}"
-        );
-        assert!(
-            off.len() <= ROOM_OFF_SCALE,
-            "{} off the scale, {ROOM_OFF_SCALE} at most: give new room with scale::space",
-            off.len()
+            off.is_empty(),
+            "off the scale, give room with scale::space: {off:#?}"
         );
     }
 
