@@ -596,7 +596,7 @@ fn quiet_button(
         .test_support()
         .aria_label(label)
         .flex_none()
-        .h(px(22.))
+        .h(px(24.))
         .px(px(6.))
         .rounded(px(crate::fluent::control(radius::CONTROL)))
         .cursor_pointer()

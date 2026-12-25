@@ -1122,7 +1122,7 @@ fn link(id: &'static str) -> Stateful<Div> {
     h_flex()
         .id(id)
         .flex_none()
-        .h(px(22.))
+        .h(px(24.))
         .px(px(8.))
         .gap(px(4.))
         .items_center()

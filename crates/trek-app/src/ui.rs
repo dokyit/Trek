@@ -470,7 +470,7 @@ pub fn nav_row(
         .id(id)
         .relative()
         .px(px(8.))
-        .h(px(30.))
+        .h(px(28.))
         .gap(px(8.))
         .rounded(px(fluent::control(radius::BUTTON)))
         .cursor_pointer()

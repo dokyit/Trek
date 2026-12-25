@@ -592,7 +592,7 @@ impl Render for ServerCard {
             .when(!self.compact(), |el| el.max_w(width))
             .max_h(tall)
             .gap(gap)
-            .p(px(if self.compact() { 10. } else { 12. }))
+            .p(px(if self.compact() { 8. } else { 12. }))
             .rounded(px(fluent::surface(theme.radius_lg.as_f32())))
             .border_1()
             .border_color(fluent::stroke(tone.opacity(0.6), cx))

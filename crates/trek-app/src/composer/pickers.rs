@@ -8,7 +8,7 @@ use super::{default_model, fast_tier, hand_icon, look, model_name, same_model};
 use crate::fluent;
 use crate::mentions::{self, PickIcon, PickItem, PickKind, Trigger};
 use crate::palette;
-use crate::scale::{radius, space, text, to_rems};
+use crate::scale::{height, radius, space, text, to_rems};
 use crate::ui::Tip as _;
 use crate::ui::{self, Pill};
 use crate::workspace::{
@@ -276,8 +276,8 @@ pub fn context_ring(used: u64, window: u64, cx: &App) -> AnyElement {
     h_flex()
         .id("context-ring")
         .test_support()
-        .h(px(30.))
-        .min_w(px(30.))
+        .h(px(height::REGULAR))
+        .min_w(px(height::REGULAR))
         .px(px(8.))
         .gap(px(6.))
         .flex_none()
@@ -1107,7 +1107,7 @@ fn model_panel<H: PickerHost>(
                     // In the scrolling list, or the list shrinks it away.
                     .flex_none()
                     .px(px(8.))
-                    .pt(px(if i == 0 { 6. } else { 14. }))
+                    .pt(px(if i == 0 { 6. } else { 12. }))
                     .pb(px(2.))
                     .text_size(px(text::LABEL))
                     .text_color(theme.muted_foreground)
@@ -1144,7 +1144,7 @@ fn model_panel<H: PickerHost>(
                     .px(px(8.))
                     .bg(look::card_fill(cx).blend(look::chip_fill(cx)))
             } else {
-                full.h(px(26.))
+                full.h(px(28.))
                     .px(px(8.))
                     .bg(theme.popover)
                     .text_color(theme.popover_foreground)
@@ -2044,7 +2044,7 @@ pub fn picker<H: PickerHost>(host: &H, cx: &mut Context<H>) -> Option<AnyElement
                 v_flex()
                     .id("picker-list")
                     .test_support()
-                    .gap(px(if files { 2. } else { 10. }))
+                    .gap(px(if files { 2. } else { 8. }))
                     .max_h(px(if files { 300. } else { 290. }))
                     .overflow_y_scroll()
                     .track_scroll(&p.picker_scroll)

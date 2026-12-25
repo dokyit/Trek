@@ -79,7 +79,7 @@ impl Composer {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded_full()
+                    .rounded(px(crate::scale::radius::TAG))
                     .hover(|s| s.bg(theme.foreground.opacity(0.08)))
                     .child(
                         Icon::new(IconName::Close)

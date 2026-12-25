@@ -456,7 +456,7 @@ impl CloneSheet {
                             .id(("clone-file", ix))
                             .test_support()
                             .px(px(8.))
-                            .h(px(26.))
+                            .h(px(28.))
                             .gap(px(8.))
                             .cursor_pointer()
                             .text_size(px(text::BODY))

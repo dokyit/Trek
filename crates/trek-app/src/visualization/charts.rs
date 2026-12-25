@@ -1362,7 +1362,7 @@ pub(super) fn table_view(
         let el = el
             .min_w_0()
             .px(px(EDGE))
-            .when(after_figures, |el| el.pl(px(EDGE * 2.4)));
+            .when(after_figures, |el| el.pl(px(EDGE * 2.4))); // scale: ok, figures stand clear of the words after them
         let el = el
             .flex_grow(widths[c])
             .flex_shrink(1.)
@@ -1641,7 +1641,7 @@ pub(super) fn heatmap(
     let (faint, full) = (0.07, 0.92);
     let scale = h_flex()
         .gap(px(8.))
-        .pl(px(label_w + 3.))
+        .pl(px(label_w + 4.))
         .font_features(figures())
         .text_size(px(text::META))
         .text_color(look.muted)
@@ -1775,7 +1775,7 @@ pub(super) fn treemap(
                             el.child(
                                 v_flex()
                                     .px(px(8.))
-                                    .py(px(if th > 40. { 7. } else { 4. }))
+                                    .py(px(if th > 40. { 6. } else { 4. })) // scale: ok, by the tile's height
                                     .opacity(arrive)
                                     .child(
                                         div()

@@ -3371,7 +3371,7 @@ pub fn card(ix: usize, card: &Card, actions: Actions, clock: f32, cx: &App) -> A
             .with_animation(
                 SharedString::from(format!("pr-card-enter-{ix}-{}", card.created_ms)),
                 crate::motion::timed(crate::motion::ENTER),
-                |el, t| el.opacity(t).mt(px(2. + crate::motion::RISE * (1. - t))),
+                |el, t| el.opacity(t).mt(px(2. + crate::motion::RISE * (1. - t))), // scale: ok, eased into place
             )
             .into_any_element()
     } else {
@@ -5283,7 +5283,7 @@ fn footer(
             .pl(px(16.))
             .pr(px(16.))
             .pt(px(24.))
-            .pb(px(if chips.is_empty() { 11. } else { 15. }))
+            .pb(px(if chips.is_empty() { 12. } else { 16. }))
             .child(
                 h_flex()
                     .w_full()
@@ -5339,7 +5339,7 @@ fn footer(
                     h_flex()
                         .pl(px(34.)) // scale: ok, under the words, past the mark
                         .mt(px(6.))
-                        .gap(px(4.))
+                        .gap(px(12.))
                         .flex_wrap()
                         .items_center()
                         .children(chips),
@@ -5397,14 +5397,9 @@ fn file_chip(path: &str, resolved: Option<bool>, hue: &Hues, ink: &Ink, cx: &App
     h_flex()
         .id(SharedString::from(format!("pr-file-{path}")))
         .flex_none()
-        .h(px(21.))
-        .px(px(8.))
+        .h(px(20.))
         .gap(px(6.))
         .items_center()
-        .rounded_control()
-        .border_1()
-        .border_color(ink.hair.opacity(fluent::pick(1., 0.8)))
-        .bg(ink.card)
         .text_size(px(text::BODY))
         .when(!tag.is_empty(), |el| {
             el.child(
@@ -5447,14 +5442,9 @@ fn step_chip(stage: &Stage, hue: &Hues, ink: &Ink) -> AnyElement {
     };
     h_flex()
         .flex_none()
-        .h(px(21.))
-        .px(px(8.))
+        .h(px(20.))
         .gap(px(6.))
         .items_center()
-        .rounded_control()
-        .border_1()
-        .border_color(ink.hair.opacity(fluent::pick(1., 0.8)))
-        .bg(ink.card)
         .text_size(px(text::BODY))
         .child(
             div()

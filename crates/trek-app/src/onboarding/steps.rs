@@ -198,7 +198,7 @@ fn command_chip(id: &str, command: &str, cx: &App) -> AnyElement {
     h_flex()
         .mt(px(4.))
         .min_w_0()
-        .h(px(26.))
+        .h(px(28.))
         .pl(px(8.))
         .pr(px(2.))
         .gap(px(4.))
@@ -381,7 +381,7 @@ impl Onboarding {
         let eased = walk * walk * (3. - 2. * walk);
         let hiker = crate::mascot::crossing(0.65 + 0.35 * eased, walk > 0. && walk < 1., cx);
         let words = span(t, 0.45, 0.8);
-        let rise = |el: Div, k: f32| el.opacity(k).mt(px(8. * (1. - k)));
+        let rise = |el: Div, k: f32| el.opacity(k).mt(px(8. * (1. - k))); // scale: ok, eased into place
         // Beside the words, a small Trek at work, where the window has room for both.
         let shows = shows_picture(window.viewport_size(), window.rem_size());
         let trail = h_flex()

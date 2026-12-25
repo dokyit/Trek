@@ -439,7 +439,7 @@ pub(super) fn timeline(
                                 .bg(look.gap.blend(color.opacity(presence)))
                                 .flex()
                                 .items_center()
-                                .px(px(if place == Words::Inside { 7. } else { 0. }))
+                                .px(px(if place == Words::Inside { 6. } else { 0. }))
                                 .overflow_hidden()
                                 .when(place == Words::Inside, |el| {
                                     el.child(said().font_medium().opacity(grown))
@@ -461,11 +461,11 @@ pub(super) fn timeline(
                         .items_center()
                         .opacity(grown);
                     if place == Words::After {
-                        el.left(relative(frac(end))).right_0().pl(px(point + 5.))
+                        el.left(relative(frac(end))).right_0().pl(px(point + 4.))
                     } else {
                         el.right(relative(1. - l))
                             .max_w(px(need + point))
-                            .pr(px(point + 5.))
+                            .pr(px(point + 4.))
                     }
                     .child(said())
                     .into_any_element()
@@ -923,7 +923,7 @@ pub(super) fn flow(nodes: &[FlowNode], edges: &[FlowEdge], frame: &Frame, cx: &A
                     .w_full()
                     .max_w(px(max_node))
                     .h_full()
-                    .px(px(inner - 1.))
+                    .px(px(inner))
                     .rounded(px(radius::BUTTON))
                     .border_1()
                     .border_color(if hovered {
@@ -1381,7 +1381,7 @@ pub(super) fn layers(layers: &[Layer], frame: &Frame, cx: &App) -> AnyElement {
                         .min_w_0()
                         .gap(px(4.))
                         // A slab is taller than a short row: its corners need the room.
-                        .py(px(if narrow { 10. } else { 22. }))
+                        .py(px(if narrow { 8. } else { 24. }))
                         .children(row_els),
                 ),
         )

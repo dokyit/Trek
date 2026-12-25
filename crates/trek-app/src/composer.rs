@@ -3666,7 +3666,7 @@ impl Composer {
         let options = crate::study::options_row(&ws, kind, refocus, cx);
         v_flex()
             .px(px(look::PAD))
-            .pt(px(look::PAD - 1.))
+            .pt(px(look::PAD))
             .gap(px(8.))
             .child(
                 h_flex()
@@ -6186,7 +6186,7 @@ impl Render for Composer {
                     } else {
                         look::PAD - look::INPUT_INSET
                     }))
-                    .pt(px(if text_first { look::PAD - 7. } else { 2. }))
+                    .pt(px(if text_first { look::PAD - 7. } else { 2. })) // scale: ok, the field has room of its own over its words
                     .text_size(rems(look::TEXT))
                     .when(self.voice.active(), |el| el.pb(px(6.)))
                     .when(self.voice.phase == voice::Phase::Sending, |el| {

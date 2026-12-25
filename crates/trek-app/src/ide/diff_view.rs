@@ -1273,7 +1273,7 @@ impl DiffView {
                 .id(id)
                 .test_support()
                 .flex_none()
-                .h(px(22.))
+                .h(px(24.))
                 .px(px(8.))
                 .gap(px(4.))
                 .items_center()

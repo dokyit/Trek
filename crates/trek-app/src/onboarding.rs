@@ -945,7 +945,7 @@ impl Render for Onboarding {
                 if reduce {
                     el.opacity(t)
                 } else {
-                    el.opacity(t).mt(px(10. * (1. - t)))
+                    el.opacity(t).mt(px(10. * (1. - t))) // scale: ok, eased into place
                 }
             },
         );

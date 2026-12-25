@@ -673,7 +673,7 @@ impl SettingsView {
             .id(SharedString::from(format!("shortcut-keys-{}", c.name)))
             .test_support()
             .min_w(px(96.))
-            .h(px(30.))
+            .h(px(28.))
             .px(px(6.))
             .flex()
             .items_center()

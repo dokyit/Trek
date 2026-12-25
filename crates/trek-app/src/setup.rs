@@ -894,7 +894,7 @@ fn footer(
     h_flex()
         .flex_wrap()
         // The buttons' own padding makes up the rest: their words start where the title does.
-        .px(px(PANEL_PAD - 7.))
+        .px(px(PANEL_PAD - 8.))
         .py(px(8.))
         .gap(px(2.))
         .when(others, |el| el.child(toggle))

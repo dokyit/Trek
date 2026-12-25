@@ -753,7 +753,7 @@ impl Mock<'_> {
                 let status = h_flex()
                     .w_full()
                     .h(px(if phone { 34. } else { 26. }))
-                    .px(px(if phone { 24. } else { 18. }))
+                    .px(px(if phone { 24. } else { 16. }))
                     .justify_between()
                     .child(
                         div()
@@ -873,7 +873,7 @@ impl Mock<'_> {
                 div()
                     .w_full()
                     .max_w(px(if phone { 296. } else { 560. }))
-                    .p(px(if phone { 7. } else { 10. }))
+                    .p(px(if phone { 6. } else { 8. }))
                     // scale: ok, a device's frame
                     .rounded(px(if phone { 38. } else { 24. }))
                     .border_1()

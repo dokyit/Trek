@@ -2006,7 +2006,7 @@ impl Render for CommandPalette {
                     ui::menu_surface(cx)
                         .id("palette")
                         .test_support()
-                        .when(t < 1., |el| el.opacity(t).mt(px(-8. * (1. - t))))
+                        .when(t < 1., |el| el.opacity(t).mt(px(-8. * (1. - t)))) // scale: ok, eased into place
                         .w(px(WIDTH))
                         .max_w(relative(0.9))
                         .p_0()

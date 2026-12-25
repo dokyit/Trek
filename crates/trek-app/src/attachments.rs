@@ -1177,7 +1177,7 @@ pub fn sent_file_chip(id: impl Into<ElementId>, path: &Path, cx: &App) -> AnyEle
             .items_center()
             .flex_none()
             .h(size * 1.62)
-            .gap(size * 0.34)
+            .gap(size * 0.34) // scale: ok, in proportion to its text
             .text_color(t.ink)
             .text_size(size)
             .font_family(cx.theme().mono_font_family.clone())

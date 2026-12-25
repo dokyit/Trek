@@ -1601,8 +1601,8 @@ impl BotsView {
         h_flex()
             .flex_none()
             .h(px(60.))
-            .px(px(if narrow { 14. } else { 20. }))
-            .gap(px(if narrow { 6. } else { 10. }))
+            .px(px(if narrow { 12. } else { 16. }))
+            .gap(px(if narrow { 6. } else { 8. }))
             .border_b_1()
             .border_color(theme.foreground.opacity(0.06))
             .children(self.list_button(cx))
@@ -5013,11 +5013,11 @@ fn mine(text_: &str, compact: bool, cx: &App) -> AnyElement {
     h_flex()
         .w_full()
         .justify_end()
-        .pl(px(if compact { 24. } else { 80. }))
+        .pl(px(if compact { 24. } else { 64. })) // scale: ok, what's left free beside a message
         .child(
             div()
                 .min_w_0()
-                .px(px(if compact { 10. } else { 14. }))
+                .px(px(if compact { 8. } else { 12. }))
                 .py(px(if compact { 6. } else { 8. }))
                 .rounded(px(radius::CARD))
                 .bg(theme.secondary)
@@ -5042,12 +5042,12 @@ fn reply(
     let theme = cx.theme();
     v_flex()
         .w_full()
-        .pr(px(if compact { 0. } else { 60. }))
+        .pr(px(if compact { 0. } else { 64. })) // scale: ok, what's left free beside a message
         .child(
             v_flex()
                 .gap(px(4.))
-                .px(px(if compact { 10. } else { 14. }))
-                .py(px(if compact { 8. } else { 10. }))
+                .px(px(if compact { 8. } else { 12. }))
+                .py(px(if compact { 6. } else { 8. }))
                 .rounded(px(radius::CARD))
                 .bg(portrait::tint(bot, theme.foreground).opacity(0.11))
                 .when(named, |el| {
@@ -5103,12 +5103,12 @@ fn person(name: &str, text_: &str, compact: bool, cx: &App) -> AnyElement {
     let theme = cx.theme();
     v_flex()
         .w_full()
-        .pr(px(if compact { 0. } else { 60. }))
+        .pr(px(if compact { 0. } else { 64. })) // scale: ok, what's left free beside a message
         .child(
             v_flex()
                 .gap(px(4.))
-                .px(px(if compact { 10. } else { 14. }))
-                .py(px(if compact { 8. } else { 10. }))
+                .px(px(if compact { 8. } else { 12. }))
+                .py(px(if compact { 6. } else { 8. }))
                 .rounded(px(radius::CARD))
                 .border_1()
                 .border_color(theme.foreground.opacity(0.09))
@@ -5312,7 +5312,7 @@ fn result_card(
             .when(!compact, |el| el.max_w(px(420.)))
             .gap(px(8.))
             .px(px(if compact { 8. } else { 12. }))
-            .py(px(if compact { 7. } else { 9. }))
+            .py(px(if compact { 6. } else { 8. }))
             .rounded(px(radius::CARD))
             .border_1()
             .border_color(theme.foreground.opacity(0.09))

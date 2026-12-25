@@ -934,7 +934,7 @@ impl SettingsView {
                 rows.push(
                     div()
                         .w_full()
-                        .pl(px(LOGO + 10.))
+                        .pl(px(LOGO + 8.))
                         .pb(px(12.))
                         .child(self.mcp_tools_panel(at, m, check, cx))
                         .into_any_element(),

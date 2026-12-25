@@ -835,23 +835,12 @@ impl Render for RightPanel {
                     View::Plugin(host) => host.read(cx).title().into(),
                     _ => t.tool.label().into(),
                 };
-                h_flex()
-                    .id(("panel-tab", id as usize))
+                crate::ui::tab(h_flex().id(("panel-tab", id as usize)), is_active, cx)
                     .test_support()
                     .group("panel-tab")
-                    .h(px(28.))
-                    .pl(px(if icon_only { 8. } else { 10. }))
+                    .pl(px(8.))
                     .pr(px(if icon_only { 8. } else { 4. }))
                     .gap(px(6.))
-                    .rounded(px(fluent::control(radius::BUTTON)))
-                    .flex_none()
-                    .cursor_pointer()
-                    .text_size(to_rems(text::LABEL))
-                    .when(is_active, |el| el.bg(theme.foreground.opacity(0.08)))
-                    .when(!is_active, |el| {
-                        el.text_color(theme.muted_foreground)
-                            .hover(|s| s.bg(theme.foreground.opacity(0.05)))
-                    })
                     .when(icon_only, {
                         let label = label.clone();
                         move |el| el.tip(label.clone())

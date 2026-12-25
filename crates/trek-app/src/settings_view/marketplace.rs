@@ -1186,7 +1186,7 @@ impl IntegrationsSheet {
                 .id(id)
                 .test_support()
                 .w_full()
-                .h(px(30.))
+                .h(px(28.))
                 .px(px(8.))
                 .gap_2()
                 .rounded(px(radius::CONTROL))

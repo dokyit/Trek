@@ -19,7 +19,7 @@ pub use system::ASKED as SHARE_ASKED;
 
 use crate::composer::look;
 use crate::fluent;
-use crate::scale::{radius, text};
+use crate::scale::{height, radius, text};
 use crate::workspace::{Workspace, WorkspaceEvent};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::spinner::Spinner;
@@ -451,8 +451,8 @@ fn choice(
     on_pick: impl Fn(&mut ShareSheet, &mut Window, &mut Context<ShareSheet>) + 'static,
     cx: &mut Context<ShareSheet>,
 ) -> AnyElement {
-    let fill = look::chip_fill(cx);
-    let hover = look::pressed(cx);
+    let fill = crate::ui::chosen_place(cx);
+    let hover = look::chip_fill(cx);
     let theme = cx.theme().clone();
     h_flex()
         .id(id)
@@ -466,7 +466,7 @@ fn choice(
         .rounded(px(fluent::control(radius::BUTTON)))
         .cursor_pointer()
         .when(chosen, |el| el.bg(fill))
-        .hover(move |s| s.bg(if chosen { fill } else { hover.opacity(0.6) }))
+        .hover(move |s| s.bg(if chosen { fill } else { hover }))
         .children(fluent::selection_bar(chosen, cx))
         .child(
             div()
@@ -583,15 +583,14 @@ impl ShareSheet {
                                         .test_support()
                                         .flex_1()
                                         .min_w_0()
-                                        .h(px(30.))
+                                        .h(px(height::SMALL))
                                         .px(px(8.))
                                         .flex()
                                         .items_center()
                                         .rounded(px(fluent::control(radius::BUTTON)))
                                         .border_1()
                                         .border_color(look::hairline(cx))
-                                        .bg(look::chip_fill(cx))
-                                        .text_size(px(text::BODY))
+                                        .text_size(px(text::LABEL))
                                         .child(div().truncate().child(g.url.clone())),
                                 )
                                 .child(

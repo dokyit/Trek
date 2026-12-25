@@ -6572,7 +6572,7 @@ impl ThreadView {
                         .justify_center()
                         .items_center()
                         .bg(bg)
-                        .pb(px(4. * (1. - shown)))
+                        .pb(px(4. * (1. - shown))) // scale: ok, eased into place
                         .child(button),
                 )
                 .into_any_element(),

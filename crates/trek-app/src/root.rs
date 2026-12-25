@@ -1060,7 +1060,7 @@ impl WindowTitle {
                                             .id("command-center")
                                             .test_support()
                                             .w_full()
-                                            .h(px(26.))
+                                            .h(px(24.))
                                             .px(px(8.))
                                             .gap(px(8.))
                                             .items_center()
@@ -3694,7 +3694,7 @@ impl TrekWindow {
                             div()
                                 .w(px(sidebar_width))
                                 .h_full()
-                                .ml(px(-sidebar_width * (1. - shown)))
+                                .ml(px(-sidebar_width * (1. - shown))) // scale: ok, eased into place
                                 .child(sidebar),
                         )
                         .into_any_element()
@@ -3708,7 +3708,7 @@ impl TrekWindow {
                     .h_full()
                     .pr_2()
                     .pb_2()
-                    .when(shown < 1., |el| el.pl(px(8. * (1. - shown))))
+                    .when(shown < 1., |el| el.pl(px(8. * (1. - shown)))) // scale: ok, eased into place
                     .child(
                         div()
                             .size_full()

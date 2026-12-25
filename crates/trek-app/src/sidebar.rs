@@ -2626,7 +2626,7 @@ impl Sidebar {
                     v_flex()
                         .id(SharedString::from(row_id.clone()))
                         .test_support()
-                        .gap(px(if many { 6. } else { 10. }))
+                        .gap(px(if many { 6. } else { 8. }))
                         .child(crate::limit_bar::provider_header(
                             &agent,
                             label,
@@ -3192,7 +3192,7 @@ impl Sidebar {
                             .test_support()
                             .flex_none()
                             .px(px(6.))
-                            .h(px(22.))
+                            .h(px(24.))
                             .flex()
                             .items_center()
                             .rounded(px(fluent::control(radius::CONTROL)))

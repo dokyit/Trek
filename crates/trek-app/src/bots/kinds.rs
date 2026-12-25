@@ -316,8 +316,8 @@ impl BotsView {
                     .w_full()
                     .flex_none()
                     // A row's fill reaches past the words over it.
-                    .px(side - px(10.))
-                    .pt(px(if none { 24. } else { 14. }))
+                    .px(side - px(12.))
+                    .pt(px(if none { 24. } else { 16. }))
                     .pb(px(16.))
                     .when(!none, |el| {
                         el.child(
@@ -542,8 +542,8 @@ impl BotsView {
                     ))
                     .child(
                         div()
-                            .pt(px(if short { 6. } else { 10. }))
-                            .pb(px(if short { 12. } else { 20. }))
+                            .pt(px(if short { 6. } else { 12. }))
+                            .pb(px(if short { 12. } else { 16. }))
                             .text_size(px(text::DISPLAY_S))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_center()
@@ -596,7 +596,7 @@ impl BotsView {
                 el.track_focus(&self.kinds.focus).child(
                     h_flex()
                         .flex_none()
-                        .px(self.form_margin() - px(10.))
+                        .px(self.form_margin() - px(12.))
                         .pt(px(12.))
                         .child(
                             Button::new("hire-kinds-back")

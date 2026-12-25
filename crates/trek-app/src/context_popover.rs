@@ -1189,9 +1189,8 @@ impl Card {
             .test_support()
             .flex_none()
             .h(px(28.))
-            // Windows' stroke comes out of the padding, so the button stays the same width.
-            .pl(px(fluent::pick(11.5, 12.5)))
-            .pr(px(fluent::pick(10., 11.)))
+            .pl(px(12.))
+            .pr(px(12.))
             .items_center()
             .rounded_control()
             .when(fluent::WINDOWS, |el| el.border_1().border_color(ink.edge))
