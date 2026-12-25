@@ -182,9 +182,10 @@ impl WakeHost {
     }
 
     /// The system says it woke. Whether that's news: it may say so well after the wake was noticed,
-    /// when a device may be connected already.
-    fn told_awake(&mut self, now: Instant) -> bool {
-        self.naps.slept() || !self.just_woke(now)
+    /// when a device may be connected already. With `standby` (Windows) it also says so as a Modern
+    /// Standby begins, or after one that never stopped Trek: only what `naps` saw counts there.
+    fn told_awake(&mut self, standby: bool, now: Instant) -> bool {
+        self.naps.slept() || (!standby && !self.just_woke(now))
     }
 
     fn just_woke(&self, now: Instant) -> bool {
@@ -324,7 +325,8 @@ impl Workspace {
     /// The system says it woke (macOS stays silent when it wakes with the screen off, and Windows
     /// may in Modern Standby, which `naps` notices).
     pub fn system_woke(&mut self, cx: &mut Context<Self>) {
-        let news = (self.remote.as_mut()).is_some_and(|r| r.wake.told_awake(Instant::now()));
+        let news = (self.remote.as_mut())
+            .is_some_and(|r| (r.wake).told_awake(wake::INSTANT_COUNTS_SLEEP, Instant::now()));
         self.stay_for_devices(news, cx);
     }
 
@@ -473,12 +475,26 @@ mod tests {
         let mut h = WakeHost::default();
         let t = Instant::now();
         let at = |s| t + Duration::from_secs(s);
-        assert!(h.told_awake(at(0)), "nobody had noticed");
+        assert!(h.told_awake(false, at(0)), "nobody had noticed");
         h.stay(true, false, at(0));
         h.device("a", true);
-        let news = h.told_awake(at(9));
+        let news = h.told_awake(false, at(9));
         assert!(!news, "it's the wake noticed before");
         assert!(h.stay(news, false, at(9)) && h.staying());
-        assert!(h.told_awake(at(500)), "another wake");
+        assert!(h.told_awake(false, at(500)), "another wake");
+    }
+
+    #[test]
+    fn windows_saying_it_woke_isnt_a_wake_when_trek_never_stopped() {
+        let mut h = WakeHost::default();
+        let t = Instant::now();
+        h.device("a", true);
+        assert!(!h.told_awake(true, t), "the screen went off, no more");
+        assert!(!h.stay(false, true, t) && !h.staying());
+        assert!(h.here.contains("a"), "it's connected as it was");
+        // Stopped for two minutes: a wake, and said once.
+        h.naps = wake::Naps::stopped_for(Duration::from_secs(120));
+        assert!(h.told_awake(true, t));
+        assert!(!h.told_awake(true, t));
     }
 }

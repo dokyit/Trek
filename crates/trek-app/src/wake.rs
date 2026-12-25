@@ -554,21 +554,36 @@ fn linux_setup(wakeup: Option<&str>, wired: bool) -> Setup {
 ///
 /// On macOS and Linux `Instant` stands still in sleep, so the clock on the wall gets ahead of it.
 /// On Windows it counts sleep too, and the clock that doesn't (`QueryUnbiasedInterruptTime`) goes on
-/// through much of a Modern Standby. But nothing asks in either kind of sleep, where Windows stops
-/// desktop apps: there a long time since last asked is the sleep.
+/// through much of a Modern Standby. But nothing asks while Windows has desktop apps stopped, in
+/// either kind of sleep: there a long time since last asked is the sleep. A standby through which
+/// Trek went on running is none.
 #[derive(Debug, Default)]
 pub struct Naps(Option<(SystemTime, Instant)>);
 
 /// A shorter sleep than this isn't noticed.
 const NAP: Duration = Duration::from_secs(20);
 
+/// `Instant` goes on while the computer sleeps.
+pub const INSTANT_COUNTS_SLEEP: bool = cfg!(windows);
+
 impl Naps {
     /// Whether it slept since last asked.
     pub fn slept(&mut self) -> bool {
-        self.slept_by(SystemTime::now(), Instant::now(), cfg!(windows))
+        self.slept_by(SystemTime::now(), Instant::now(), INSTANT_COUNTS_SLEEP)
     }
 
-    /// `counts_sleep`: `up` goes on while the computer sleeps.
+    /// Last asked before a sleep of `gap` that ends now.
+    #[cfg(test)]
+    pub fn stopped_for(gap: Duration) -> Self {
+        let up = Instant::now();
+        let up = match INSTANT_COUNTS_SLEEP {
+            true => up.checked_sub(gap).expect("up for longer than that"),
+            false => up,
+        };
+        Self(Some((SystemTime::now() - gap, up)))
+    }
+
+    /// `counts_sleep`: as `INSTANT_COUNTS_SLEEP`.
     fn slept_by(&mut self, wall: SystemTime, up: Instant, counts_sleep: bool) -> bool {
         let before = self.0.replace((wall, up));
         before.is_some_and(|(wall0, up0)| {

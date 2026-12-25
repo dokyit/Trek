@@ -241,6 +241,9 @@ the packet then wakes nothing.
 | Windows with Modern Standby | `GetPwrCapabilities` (`AoAc`) | A network cable, or to keep a laptop plugged in. It's never sure: `wake_armed` leaves out adapters that can wake it, and Device Manager may have no box to tick |
 | Linux | `/sys/class/net/<adapter>/device/power/wakeup` | Wake-on-LAN turned on with `ethtool` (which takes an administrator to read, so it's never sure) |
 
+A PC with Modern Standby may turn its screen off and go on running Trek. It answers then, so it shows
+as connected and there's nothing to wake: Wake shows once it stops answering.
+
 On Wi-Fi a computer often can't be woken, and a laptop often only while it's plugged in. A computer
 that's shut down usually can't be. Only IPv4 networks are used. Two networks with the same private
 addresses can't be told apart, so Wake may show on the wrong one and do nothing.
@@ -250,7 +253,8 @@ paired device connects after the wake, Trek holds that off for the first two min
 turn that runs then (`remote/wake.rs`). A connection from before the sleep doesn't count, so a Mac
 that wakes by itself for upkeep goes back to sleep as it would. A system may not say it woke, so
 Trek also notices by its clocks (`wake::Naps`); on Windows, where they count sleep, by its own tick
-having stopped for more than 20 seconds.
+having stopped for more than 20 seconds. Windows' own word that it woke isn't enough: it also comes as
+a standby begins.
 
 ## The same components (0.4.84)
 
