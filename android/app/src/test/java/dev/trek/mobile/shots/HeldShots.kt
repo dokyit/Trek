@@ -25,6 +25,7 @@ import dev.trek.mobile.ui.Tab
 import dev.trek.mobile.ui.TrekRoot
 import dev.trek.mobile.ui.theme.TrekTheme
 import java.io.File
+import java.net.BindException
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CoroutineScope
@@ -157,8 +158,16 @@ class HeldShots(private val name: String, private val mode: String) {
                 settle(2)
                 compose.onNodeWithTag("held-cancel").assertIsDisplayed()
                 until("asked to wake it") { "wake" in laptop!!.heard }
-                // It wakes.
-                val back = Computer("studio", "Studio", studio.server.port)
+                // It wakes. Its port may be another connection's for a moment meanwhile.
+                lateinit var back: Computer
+                until("back on its port") {
+                    try {
+                        back = Computer("studio", "Studio", studio.server.port)
+                        true
+                    } catch (_: BindException) {
+                        false
+                    }
+                }
                 until("sent") { "send" in back.heard }
                 settle(8)
                 assertEquals(1, back.heard.count { it == "send" })
