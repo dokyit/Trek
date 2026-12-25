@@ -307,8 +307,9 @@ doesn't have the thread takes no message for it, whoever sends it.
 - Fetching can be called off (Cancel): B goes on with it. When B can't be reached, the way back failed, or
   B hasn't said for a minute whether it took it, "Go on here without it" opens the thread with its folder
   as it left. If the folder can't be put back as it was, the thread stays closed and says which file is in
-  the way. When A never comes for it, "Keep it here" opens it on B. Either way the two go on apart from
-  then on.
+  the way. Once somebody has committed on work that was being put in place, or put it on another branch,
+  the folder is theirs as it is: the thread opens, and says where the files as they left are kept. When A
+  never comes for it, "Keep it here" opens it on B. Either way the two go on apart from then on.
 - If the records can't be read as Trek starts, no thread opens by itself until they can, on a computer a
   thread was ever moved from or to.
 
