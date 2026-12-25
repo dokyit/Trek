@@ -4595,9 +4595,12 @@ impl BrowserPanel {
         for tab in &self.tabs {
             let raw = tab.view.read(cx).raw();
             if native::address(raw).is_some_and(|u| from_view(u).starts_with("trek://")) {
+                // The mark is the theme's too: its post is cream on Night, near-black on Paper.
                 let _ = raw.evaluate_script(&format!(
-                    "document.documentElement.style.cssText = {};",
-                    serde_json::Value::String(vars.clone())
+                    "document.documentElement.style.cssText = {}; \
+                     document.querySelectorAll('.brand img').forEach(i => i.src = '/{}');",
+                    serde_json::Value::String(vars.clone()),
+                    mark_address(&vars)
                 ));
             }
         }

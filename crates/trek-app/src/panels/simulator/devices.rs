@@ -1138,6 +1138,7 @@ impl Render for AddSheet {
         };
         let primary: AnyElement = if has_runtime {
             Button::new("sim-add-create")
+                .small()
                 .primary()
                 .label(if self.creating {
                     "Creating…"
@@ -1151,6 +1152,7 @@ impl Render for AddSheet {
         } else if catalog.as_ref().is_some_and(|c| c.is_ok()) && downloading != Some(platform) {
             let panel = self.panel.clone();
             Button::new("sim-add-download")
+                .small()
                 .primary()
                 .icon(Lucide::Download)
                 .label(format!("Download {}", platform.name()))
@@ -1212,7 +1214,8 @@ impl Render for AddSheet {
                     .justify_end()
                     .child(
                         Button::new("sim-add-cancel")
-                            .outline()
+                            .small()
+                            .ghost()
                             .label("Cancel")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     )

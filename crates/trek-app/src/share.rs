@@ -862,7 +862,7 @@ impl Render for ShareSheet {
                     .child(
                         Button::new("share-done")
                             .small()
-                            .outline()
+                            .ghost()
                             .label("Done")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     )

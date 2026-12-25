@@ -690,12 +690,14 @@ impl SettingsView {
                         .gap_2()
                         .child(
                             Button::new("paper-learn")
+                                .small()
                                 .ghost()
                                 .label("Learn more")
                                 .on_click(|_, _, cx| cx.open_url(trek_core::paper::DOCS)),
                         )
                         .child(
                             Button::new("paper-done")
+                                .small()
                                 .map(|b| if step_left { b.outline() } else { b.primary() })
                                 .label("Done")
                                 .on_click(move |_, window, cx| {
@@ -1261,6 +1263,7 @@ impl SettingsView {
                 .footer(
                     gpui_kit::component::dialog::DialogFooter::new().child(
                         Button::new("figma-done")
+                            .small()
                             .primary()
                             .label("Done")
                             .on_click(|_, window, cx| window.close_dialog(cx)),

@@ -263,7 +263,7 @@ fn a_long_branch_name_shortens_before_the_terminal() {
     run(async |cx| {
         let trek = open(cx);
         two_branches(&trek.project);
-        let long = format!("feature/{}", "a-very-long-name-".repeat(16));
+        let long = format!("feature-{}", "a-very-long-name-".repeat(16));
         let long = long.trim_end_matches('-');
         git(&trek.project, &["switch", "-qc", long]);
         trek.update(cx, |ws, cx| ws.refresh_git_at(trek.project.clone(), cx));

@@ -174,12 +174,17 @@ pub fn open_new_branch_dialog(
                 DialogFooter::new()
                     .gap_2()
                     .child(
-                        DialogClose::new()
-                            .child(Button::new("cancel-new-branch").outline().label("Cancel")),
+                        DialogClose::new().child(
+                            Button::new("cancel-new-branch")
+                                .small()
+                                .ghost()
+                                .label("Cancel"),
+                        ),
                     )
                     .child(
                         DialogAction::new().child(
                             Button::new("do-new-branch")
+                                .small()
                                 .primary()
                                 .label("Create")
                                 .on_click(move |_, window, cx| {

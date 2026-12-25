@@ -23,8 +23,9 @@ thread_local! {
     /// The strip is drawn afresh each frame and there's one (in the main window): where it's
     /// scrolled to lives here.
     static SCROLL: ScrollHandle = ScrollHandle::new();
-    /// The tab last brought into view, so a new front tab is scrolled to once, not every frame.
-    static SHOWN_FRONT: RefCell<Option<(String, usize, bool)>> = const { RefCell::new(None) };
+    /// The tab last brought into view, with its title (a thread is named after its first message,
+    /// which makes its tab wider), so the front tab is scrolled to once, not every frame.
+    static SHOWN_FRONT: RefCell<Option<(String, SharedString, usize, bool)>> = const { RefCell::new(None) };
     /// What the strip was last drawn with: whether it overflowed, and was scrolled off its start
     /// or its end. Measured after layout; a change draws it again (`watch_overflow`).
     static DRAWN: Cell<(bool, bool, bool)> = const { Cell::new((false, false, false)) };
@@ -221,7 +222,8 @@ pub fn strip(workspace: &Entity<Workspace>, cx: &App) -> Option<AnyElement> {
         None => draft.then_some(count),
     };
     if let Some(ix) = front_ix {
-        let key = (front.clone().unwrap_or_default(), count, over);
+        let title = items.get(ix).map(|t| t.1.clone()).unwrap_or_default();
+        let key = (front.clone().unwrap_or_default(), title, count, over);
         if SHOWN_FRONT.with(|s| s.borrow().as_ref() != Some(&key)) {
             SHOWN_FRONT.with(|s| *s.borrow_mut() = Some(key));
             scroll.scroll_to_item(ix);

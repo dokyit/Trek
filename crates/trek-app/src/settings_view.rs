@@ -3157,12 +3157,17 @@ fn confirm_remove(
             .footer(
                 DialogFooter::new()
                     .child(
-                        DialogClose::new()
-                            .child(Button::new("remove-agent-cancel").outline().label("Cancel")),
+                        DialogClose::new().child(
+                            Button::new("remove-agent-cancel")
+                                .small()
+                                .ghost()
+                                .label("Cancel"),
+                        ),
                     )
                     .child(
                         DialogAction::new().child(
                             Button::new("remove-agent-ok")
+                                .small()
                                 .with_variant(gpui_kit::component::button::ButtonVariant::Danger)
                                 .label("Remove")
                                 .on_click(move |_, _, cx| {
@@ -3201,11 +3206,11 @@ fn confirm_delete_passkey(
                 DialogFooter::new()
                     .child(
                         DialogClose::new()
-                            .child(Button::new("passkey-delete-cancel").outline().label("Cancel")),
+                            .child(Button::new("passkey-delete-cancel").small().ghost().label("Cancel")),
                     )
                     .child(
                         DialogAction::new().child(
-                            Button::new("passkey-delete-ok")
+                            Button::new("passkey-delete-ok").small()
                                 .with_variant(gpui_kit::component::button::ButtonVariant::Danger)
                                 .label("Delete")
                                 .on_click(move |_, _, cx| {

@@ -420,18 +420,21 @@ impl SettingsView {
                         .gap_2()
                         .child(
                             Button::new("asc-keys-page")
+                                .small()
                                 .ghost()
                                 .label("Make a key")
                                 .on_click(|_, _, cx| cx.open_url(asc::KEYS_PAGE)),
                         )
                         .child(
                             Button::new("asc-about")
+                                .small()
                                 .ghost()
                                 .label("About asc-mcp")
                                 .on_click(|_, _, cx| cx.open_url(asc::REPO)),
                         )
                         .child(
                             Button::new("asc-done")
+                                .small()
                                 .primary()
                                 .label("Done")
                                 .on_click(|_, window, cx| window.close_dialog(cx)),
