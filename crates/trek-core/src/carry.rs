@@ -684,7 +684,6 @@ mod tests {
             ));
             let _ = std::fs::remove_dir_all(&root);
             std::fs::create_dir_all(&root).unwrap();
-            let root = std::fs::canonicalize(&root).unwrap();
             let (a, b) = (root.join("a"), root.join("b"));
             std::fs::create_dir_all(&a).unwrap();
             git(&a, &["init", "-q", "-b", "main"]);
@@ -695,11 +694,12 @@ mod tests {
             write(&a, ".gitignore", "*.log\n.env\n");
             git(&a, &["add", "-A"]);
             git(&a, &["commit", "-qm", "first"]);
+            // Set as it's cloned: Windows' git would check the files out with other line ends.
+            let (from, to) = (a.to_str().unwrap(), b.to_str().unwrap());
             git(
                 &root,
-                &["clone", "-q", a.to_str().unwrap(), b.to_str().unwrap()],
+                &["clone", "-q", "-c", "core.autocrlf=false", from, to],
             );
-            git(&b, &["config", "core.autocrlf", "false"]);
             // A's own work: a commit nobody else has, and files not committed.
             git(&a, &["checkout", "-qb", "work"]);
             write(&a, "commit.txt", "committed\n");
