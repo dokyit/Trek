@@ -4,7 +4,7 @@
 
 use crate::fluent::{self, ControlExt as _};
 use crate::palette;
-use crate::scale::{height, radius, space, text};
+use crate::scale::{height, radius, space, text, to_rems};
 use gpui_kit::component::{ActiveTheme as _, face, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;

@@ -11,7 +11,7 @@
 //! them as tiles under the text, and a click opens the image viewer or Quick Look (see
 //! `note_images`).
 
-use crate::fluent::{self, ControlExt as _};
+use crate::fluent;
 use crate::scale::{height, radius, space, text, to_rems};
 use crate::ui::Tip as _;
 use crate::workspace::Workspace;
