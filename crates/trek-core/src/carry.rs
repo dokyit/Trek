@@ -190,23 +190,29 @@ fn files_now(repo: &Repo, seed: Option<&str>) -> Result<(String, Vec<String>)> {
     }
     // What git couldn't read is still changed against the index it was to go into: the work
     // isn't whole without it.
-    let unread = repo.run_raw(Some(&index), &["diff-files", "--name-only", "-z"], None)?;
-    if let Some(path) = unread
-        .split('\0')
-        .find(|p| !p.is_empty() && !new.contains(p))
-    {
+    let differs = |more: &[&str]| -> Result<Vec<String>> {
+        let args = [&["diff-files", "--name-only", "-z"], more].concat();
+        let out = repo.run_raw(Some(&index), &args, None)?;
+        let paths = out.split('\0').filter(|p| !p.is_empty());
+        Ok(paths.map(str::to_string).collect())
+    };
+    let unread = differs(&["--ignore-submodules=dirty"])?;
+    if let Some(path) = unread.iter().find(|p| !new.contains(&p.as_str())) {
         bail!("git couldn't read {path}");
     }
+    // What isn't committed inside a submodule is another repository's.
+    let mut stays = differs(&[])?;
+    stays.retain(|p| !unread.contains(p));
     let left = repo.run_raw(
         Some(&index),
         &["ls-files", "-z", "--others", "--exclude-standard"],
         None,
     )?;
-    let mut stays: Vec<String> = left
-        .split('\0')
-        .filter(|p| !p.is_empty())
-        .map(str::to_string)
-        .collect();
+    stays.extend(
+        (left.split('\0'))
+            .filter(|p| !p.is_empty())
+            .map(str::to_string),
+    );
     stays.sort();
     stays.dedup();
     Ok((tree, stays))
@@ -298,8 +304,11 @@ pub fn known(dir: &Path, asked: &[String]) -> Result<Vec<String>> {
         return Ok(vec![]);
     }
     // Those no ref leads to are only left over: git may drop them, or what came before them.
-    let input = there.join("\n") + "\n--not\n--all\n";
-    let loose = repo.run(None, &["rev-list", "--stdin"], Some(input.as_bytes()))?;
+    // As arguments: git before 2.42 takes no options from its input.
+    let mut args = vec!["rev-list"];
+    args.extend(&there);
+    args.extend(["--not", "--all"]);
+    let loose = repo.run(None, &args, None)?;
     let loose: std::collections::HashSet<&str> = loose.lines().collect();
     Ok(there
         .into_iter()
@@ -407,7 +416,9 @@ pub fn check_out(project: &Path, wt: &Worktree, work: &Work, copy: &[String]) ->
         ],
         None,
     );
-    let done = made.and_then(|_| {
+    // Nothing was made: whatever is at that path is another thread's.
+    made?;
+    let done = (|| {
         let there = repo(&wt.path).context("the new worktree can't be opened")?;
         there.run(
             None,
@@ -423,13 +434,10 @@ pub fn check_out(project: &Path, wt: &Worktree, work: &Work, copy: &[String]) ->
             None,
         )?;
         there.run(None, &["-c", &hooks, "reset", "-q"], None)
-    });
+    })();
     if let Err(e) = done {
-        // Only what was made just now: the branch is there only if git made it for this.
-        if wt.path.exists() {
-            let _ = main.run(None, &["worktree", "remove", "--force", &path], None);
-            let _ = main.run(None, &["branch", "-D", "-q", &wt.branch], None);
-        }
+        let _ = main.run(None, &["worktree", "remove", "--force", &path], None);
+        let _ = main.run(None, &["branch", "-D", "-q", &wt.branch], None);
         return Err(e);
     }
     worktree::copy_files(project, &wt.path, copy);
@@ -457,7 +465,11 @@ pub fn landing(dir: &Path, sent: &Work, back: &Work) -> Result<Landing> {
     if blocked(dir).is_some() || repo.branch() != sent.branch {
         return Ok(Landing::Changed);
     }
-    let (head, (tree, _)) = (head(&repo)?, files_now(&repo, None)?);
+    let head = head(&repo)?;
+    // One that can't be read whole isn't known to be as it was left.
+    let Ok((tree, _)) = files_now(&repo, None) else {
+        return Ok(Landing::Changed);
+    };
     let (left, came) = (repo.tree_of(&sent.files)?, repo.tree_of(&back.files)?);
     Ok(if head == back.head && tree == came {
         Landing::Done
@@ -1099,6 +1111,48 @@ mod tests {
         receive(&t.b, ID, Way::Out, &bundle, &pack.work).unwrap();
         assert!(check_out(&t.b, &t.wt(), &pack.work, &[]).is_err());
         assert_eq!(git(&t.b, &["rev-parse", "trek/work"]), at);
+    }
+
+    #[test]
+    fn work_that_cant_be_checked_out_leaves_another_threads_folder_alone() {
+        let t = Two::new();
+        let sent = t.go().work;
+        write(&t.wt().path, "mine.txt", "somebody's\n");
+        // The same name again: that folder and branch are the first thread's.
+        assert!(check_out(&t.b, &t.wt(), &sent, &[]).is_err());
+        assert_eq!(
+            read(&t.wt().path, "mine.txt").as_deref(),
+            Some("somebody's\n")
+        );
+        assert!(!git(&t.b, &["branch", "--list", "trek/work"]).is_empty());
+    }
+
+    #[test]
+    fn changes_inside_a_submodule_stay_and_dont_stop_the_rest() {
+        let t = Two::new();
+        let module = t.root.join("module");
+        std::fs::create_dir_all(&module).unwrap();
+        git(&module, &["init", "-q", "-b", "main"]);
+        write(&module, "lib.txt", "lib\n");
+        git(&module, &["add", "-A"]);
+        git(&module, &["commit", "-qm", "lib"]);
+        let from = module.to_str().unwrap();
+        let add = ["-c", "protocol.file.allow=always", "submodule", "add", "-q"];
+        git(&t.a, &[&add[..], &[from, "lib"]].concat());
+        git(&t.a, &["commit", "-qm", "with lib"]);
+        write(&t.a, "lib/lib.txt", "changed inside\n");
+        assert_eq!(preview(&t.a).unwrap().stays, ["lib"]);
+        let sent = t.go().work;
+        write(&t.wt().path, "kept.txt", "from there\n");
+        let back = t.come(&sent);
+        let landing = landing(&t.a, &sent, &back).unwrap();
+        assert_eq!(landing, Landing::Same);
+        put_back(&t.a, landing, &sent, &back).unwrap();
+        assert_eq!(read(&t.a, "kept.txt").as_deref(), Some("from there\n"));
+        assert_eq!(
+            read(&t.a, "lib/lib.txt").as_deref(),
+            Some("changed inside\n")
+        );
     }
 
     #[test]

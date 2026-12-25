@@ -211,6 +211,10 @@ pub fn copy_files(repo: &Path, dest: &Path, entries: &[String]) -> Vec<String> {
         if !src.exists() || dst.exists() || !ok(repo, &["check-ignore", "-q", "--", entry]) {
             continue;
         }
+        // A folder on the way that's a link leads out of the worktree.
+        if through_a_link(dest, rel) {
+            continue;
+        }
         let done = if src.is_dir() {
             walkdir::WalkDir::new(&src).into_iter().flatten().all(|e| {
                 let to = dst.join(e.path().strip_prefix(&src).unwrap_or(e.path()));
@@ -230,6 +234,15 @@ pub fn copy_files(repo: &Path, dest: &Path, entries: &[String]) -> Vec<String> {
         }
     }
     copied
+}
+
+/// Whether one of the folders on the way to `rel` in `dest` is a symbolic link.
+fn through_a_link(dest: &Path, rel: &Path) -> bool {
+    let mut at = dest.to_path_buf();
+    rel.components().any(|part| {
+        at.push(part);
+        std::fs::symlink_metadata(&at).is_ok_and(|m| m.file_type().is_symlink())
+    })
 }
 
 /// A file the thread changed, against its base.
@@ -841,6 +854,25 @@ mod tests {
                 .starts_with("The repository has no commits yet"),
             "{empty}"
         );
+    }
+
+    /// A copied file never goes through a link the checked out files have in its place.
+    #[cfg(unix)]
+    #[test]
+    fn copied_files_never_leave_the_worktree() {
+        let root = tmp().join("links");
+        let (repo, wt, out) = (root.join("repo"), root.join("wt"), root.join("out"));
+        for d in [&repo.join("config"), &wt, &out] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        git(&repo, &["init", "-q"]).unwrap();
+        std::fs::write(repo.join(".gitignore"), ".env\n").unwrap();
+        std::fs::write(repo.join(".env"), "A=1\n").unwrap();
+        std::fs::write(repo.join("config/.env"), "B=1\n").unwrap();
+        std::os::unix::fs::symlink(&out, wt.join("config")).unwrap();
+        let copied = copy_files(&repo, &wt, &[".env".into(), "config/.env".into()]);
+        assert_eq!(copied, [".env"]);
+        assert!(!out.join(".env").exists());
     }
 
     /// This test run's temp folder: repos, their worktrees and remotes all live in it. Folders
