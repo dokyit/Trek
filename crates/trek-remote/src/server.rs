@@ -1908,6 +1908,8 @@ fn runs_long(msg: &ClientMessage) -> bool {
         msg,
         ClientMessage::CloneProject(_)
             | ClientMessage::PhoneSignIn(_)
+            | ClientMessage::CarryTake(_)
+            | ClientMessage::CarryBack(_)
             | ClientMessage::GitCommit(_)
             | ClientMessage::GitPush(_)
             | ClientMessage::WorktreeMerge { .. }
@@ -2145,6 +2147,24 @@ async fn call<H: RemoteHost>(
             .await
             .map(|can| ServerMessage::WakePeers { can }),
         ClientMessage::Wake(req) => host.wake(req).await.map(|()| ack(None)),
+        ClientMessage::CarryAsk(req) => match req.check() {
+            Ok(()) => host
+                .carry_ask(req)
+                .await
+                .map(|known| ServerMessage::CarryReady { known }),
+            Err(why) => Err(HostError::bad_request(why)),
+        },
+        ClientMessage::CarryTake(req) => match req.check() {
+            Ok(()) => host.carry_take(req).await.map(|id| ack(Some(id))),
+            Err(why) => Err(HostError::bad_request(why)),
+        },
+        ClientMessage::CarryState(req) => host.carry_state(req).await.map(|id| ack(Some(id))),
+        ClientMessage::CarryBack(req) => host.carry_back(req).await.map(ServerMessage::CarryPack),
+        ClientMessage::CarryPiece(req) => {
+            host.carry_piece(req).await.map(ServerMessage::CarryBytes)
+        }
+        ClientMessage::CarryDone(req) => host.carry_done(req).await.map(|()| ack(None)),
+        ClientMessage::CarryStay(req) => host.carry_stay(req).await.map(|()| ack(None)),
         ClientMessage::AgentSignIn { agent } => host.agent_sign_in(agent).await.map(|()| ack(None)),
         other => Err(HostError::bad_request(format!(
             "Unexpected \"{}\"",
@@ -2532,6 +2552,12 @@ fn from_device(mut msg: ClientMessage, device_id: &str) -> ClientMessage {
     match &mut msg {
         ClientMessage::WakePeers(req) => req.from = device_id.to_string(),
         ClientMessage::Wake(req) => req.from = device_id.to_string(),
+        ClientMessage::CarryTake(req) => req.from = device_id.to_string(),
+        ClientMessage::CarryState(req)
+        | ClientMessage::CarryBack(req)
+        | ClientMessage::CarryDone(req)
+        | ClientMessage::CarryStay(req) => req.from = device_id.to_string(),
+        ClientMessage::CarryPiece(req) => req.from = device_id.to_string(),
         _ => {}
     }
     msg

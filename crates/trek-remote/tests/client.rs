@@ -63,6 +63,9 @@ fn item(id: &str, seq: u64, text: &str) -> Item {
     }
 }
 
+/// What a carried thread's work comes back as.
+const PACKED: &[u8] = b"a bundle";
+
 impl RemoteHost for Host {
     async fn snapshot(&self) -> HostResult<Snapshot> {
         Ok(Snapshot {
@@ -129,6 +132,34 @@ impl RemoteHost for Host {
             .map(|id| (req.from.clone(), id.clone()))
             .collect();
         Ok(can)
+    }
+    async fn carry_take(&self, req: CarryTake) -> HostResult<String> {
+        self.record(format!("take {} from {}", req.move_id, req.from));
+        Ok("t-carried".into())
+    }
+    async fn carry_back(&self, req: CarryMove) -> HostResult<CarryPack> {
+        self.record(format!("back {} from {}", req.move_id, req.from));
+        Ok(CarryPack {
+            work: CarryWork {
+                head: "a".repeat(40),
+                files: "b".repeat(40),
+                branch: None,
+            },
+            bundle: PACKED.len() as u64,
+            transcript: 0,
+            handover: String::new(),
+            stays: vec![],
+        })
+    }
+    /// Two bytes at a time.
+    async fn carry_piece(&self, req: CarryPiece) -> HostResult<CarryBytes> {
+        use base64::Engine as _;
+        let from = req.offset as usize;
+        let piece = &PACKED[from..(from + 2).min(PACKED.len())];
+        Ok(CarryBytes {
+            offset: req.offset,
+            data: base64::engine::general_purpose::STANDARD.encode(piece),
+        })
     }
     async fn wake(&self, req: WakeRequest) -> HostResult<()> {
         self.record(format!("wake {} for {}", req.host_id, req.from));
@@ -1325,4 +1356,70 @@ async fn a_computer_says_it_is_going_to_sleep() {
         matches!(e, Event::Message(ServerMessage::GoingToSleep)).then_some(())
     })
     .await;
+}
+
+#[tokio::test]
+async fn a_thread_is_taken_and_its_work_comes_back_in_pieces() {
+    let b = machine().await;
+    let (to_b, _events, _) = paired_client(&b, "machine-a").await;
+    let id = "0b9d4c1e-5a51-4a0e-9d86-0c7f1a2b3c4d";
+    let take = CarryTake {
+        move_id: id.into(),
+        project_id: "p".into(),
+        work: CarryWork {
+            head: "a".repeat(40),
+            files: "b".repeat(40),
+            branch: None,
+        },
+        bundle: id.into(),
+        transcript: None,
+        title: "Fix".into(),
+        agent: "claude".into(),
+        model: None,
+        effort: None,
+        access: Access::Supervised,
+        handover: String::new(),
+        message: "Carry on".into(),
+        rules: vec![],
+        kept_from_muse: false,
+        computer: "Laptop".into(),
+        from: "someone else".into(),
+    };
+    assert_eq!(to_b.carry_take(take.clone()).await.unwrap(), "t-carried");
+    let bad = CarryTake {
+        move_id: "nope".into(),
+        ..take
+    };
+    assert!(
+        to_b.carry_take(bad).await.is_err(),
+        "never reaches the host"
+    );
+    let pack = to_b.carry_back(id).await.unwrap();
+    assert_eq!(
+        b.host.calls(),
+        [
+            format!("take {id} from machine-a"),
+            format!("back {id} from machine-a")
+        ],
+        "who asks is the server's word"
+    );
+    let dir = std::env::temp_dir().join(format!("trek-carry-client-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let into = dir.join("work.bundle");
+    let mut seen = vec![];
+    to_b.carry_file(id, CarryFile::Bundle, pack.bundle, &into, |n, of| {
+        seen.push((n, of))
+    })
+    .await
+    .unwrap();
+    assert_eq!(std::fs::read(&into).unwrap(), PACKED);
+    assert_eq!(seen, [(2, 8), (4, 8), (6, 8), (8, 8)]);
+    // A length other than the one it said is no pack.
+    let short = dir.join("short.bundle");
+    assert!(
+        to_b.carry_file(id, CarryFile::Bundle, 3, &short, |_, _| {})
+            .await
+            .is_err()
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }

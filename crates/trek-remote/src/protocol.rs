@@ -10,6 +10,7 @@ use trek_i18n::Said;
 mod agent_threads;
 mod bot_chats;
 mod cards;
+mod carry;
 mod composer_bars;
 mod from_here;
 mod integrations;
@@ -30,6 +31,7 @@ mod wake;
 pub use agent_threads::*;
 pub use bot_chats::*;
 pub use cards::*;
+pub use carry::*;
 pub use composer_bars::*;
 pub use from_here::*;
 pub use integrations::*;
@@ -360,6 +362,24 @@ pub enum ClientMessage {
     WakePeers(WakePeersRequest),
     /// Wake one of them (feature `wake`).
     Wake(WakeRequest),
+    // A thread carried here from another of the user's computers, and back (`carry.rs`; feature
+    // `carry`).
+    /// Which of these commits a project has (answered with `carry_ready`).
+    CarryAsk(CarryAsk),
+    /// Take a thread over (answered with `ack {thread_id}`).
+    CarryTake(CarryTake),
+    /// Whether a thread was taken, when the answer to `carry_take` was lost (answered with
+    /// `ack {thread_id}`; `not_found`: it wasn't, and now won't be; `conflict`: it's being taken).
+    CarryState(CarryMove),
+    /// Stop the thread here and pack what it did (answered with `carry_pack`).
+    CarryBack(CarryMove),
+    /// A piece of what was packed (answered with `carry_bytes`).
+    CarryPiece(CarryPiece),
+    /// It's in place on the other computer, which has the thread now (answered with `ack`;
+    /// `conflict`: the person had this one keep it meanwhile).
+    CarryDone(CarryMove),
+    /// It couldn't be put in place there: the thread goes on here (answered with `ack`).
+    CarryStay(CarryMove),
     /// Start an agent's own sign-in on this computer, where its page or terminal opens and where
     /// what it gives stays (answered with `ack`; feature `agent_sign_in`).
     AgentSignIn {
@@ -477,6 +497,13 @@ impl ClientMessage {
             Self::WakeInfo => "wake_info",
             Self::WakePeers(_) => "wake_peers",
             Self::Wake(_) => "wake",
+            Self::CarryAsk(_) => "carry_ask",
+            Self::CarryTake(_) => "carry_take",
+            Self::CarryState(_) => "carry_state",
+            Self::CarryBack(_) => "carry_back",
+            Self::CarryPiece(_) => "carry_piece",
+            Self::CarryDone(_) => "carry_done",
+            Self::CarryStay(_) => "carry_stay",
             Self::AgentSignIn { .. } => "agent_sign_in",
         }
     }
@@ -520,6 +547,8 @@ impl ClientMessage {
                 | Self::WakeInfo
                 // Meeting computers that don't answer takes seconds.
                 | Self::WakePeers(_)
+                | Self::CarryAsk(_)
+                | Self::CarryPiece(_)
         )
     }
 }
@@ -909,6 +938,9 @@ pub mod feature {
     /// `wake_info`, `wake_peers`, `wake`, `wake_card` and the push `going_to_sleep`: waking a
     /// computer that's asleep over its local network (`wake.rs`).
     pub const WAKE: &str = "wake";
+    /// `carry_ask`, `carry_take`, `carry_state`, `carry_back`, `carry_piece`, `carry_done` and
+    /// `carry_stay`: another Trek's thread goes on here, files and all, and back (`carry.rs`).
+    pub const CARRY: &str = "carry";
 
     /// Every feature above, for a Mac that serves them all.
     pub const ALL: &[&str] = &[
@@ -959,6 +991,7 @@ pub mod feature {
         TURN_DIFF,
         TOOL_OUTPUT,
         WAKE,
+        CARRY,
     ];
 }
 
@@ -1403,6 +1436,12 @@ pub enum ServerMessage {
     },
     /// The reply to `wake_peers`: the ids of the computers this one could wake now.
     WakePeers { can: Vec<String> },
+    /// The reply to `carry_ask`: those of the commits the project has, all their history with them.
+    CarryReady { known: Vec<String> },
+    /// The reply to `carry_back`.
+    CarryPack(CarryPack),
+    /// The reply to `carry_piece`.
+    CarryBytes(CarryBytes),
     /// The system is about to sleep: the connection goes quiet because of that, not a network.
     GoingToSleep,
 }
