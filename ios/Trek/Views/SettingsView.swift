@@ -521,7 +521,7 @@ private struct MachineLabel: View {
                 Text(link.name).font(.ui(.headline))
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Circle().fill(MachineStatus.color(link, demo: model.mode == .demo)).frame(width: 7, height: 7)
-                    Text(model.mode == .demo ? "Demo · sample data" : link.isPhone ? "Models that run without a computer" : link.connectionText)
+                    Text(model.mode == .demo ? "Demo · sample data" : link.isPhone ? "Models that run without a computer" : link.bannerWords)
                         .font(.ui(.subheadline)).foregroundStyle(Trek.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -574,8 +574,9 @@ struct MachineView: View {
 
             if model.mode == .live {
                 Section {
-                    switch link.connection {
+                    switch link.bannerState {
                     case .offline:
+                        if let wake = model.wakeAction(link) { Button("Wake", action: wake) }
                         Button("Try now") { model.retryNow(link) }
                     case .unauthorized, .identityChanged:
                         Button("Pair again") { model.pairAgain(link) }
@@ -713,7 +714,7 @@ private struct MachineSummary: View {
                     .multilineTextAlignment(.center)
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Circle().fill(MachineStatus.color(link, demo: model.mode == .demo)).frame(width: 7, height: 7)
-                    Text(model.mode == .demo ? "Demo · sample data" : link.connectionText)
+                    Text(model.mode == .demo ? "Demo · sample data" : link.bannerWords)
                         .font(.ui(.subheadline)).foregroundStyle(Trek.muted)
                         .multilineTextAlignment(.center)
                 }

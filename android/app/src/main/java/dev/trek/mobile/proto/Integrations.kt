@@ -562,6 +562,7 @@ data class IntegrationIcon(
 val ClientMessage.carriesSecret: Boolean
     get() = when (this) {
         is CheckBot -> secret != null
+        is ClientMessage.WakePeers -> true
         is DoBotAction -> action is BotAction.SetKey
         is DoPhoneSignIn -> step !is PhoneSignInStep.Cancel
         is DoConnectionAction -> action is ConnectionAction.Add || action is ConnectionAction.SetClient || action is ConnectionAction.SetValues
@@ -569,7 +570,8 @@ val ClientMessage.carriesSecret: Boolean
         else -> false
     }
 
-/** Only asks: when no answer comes, there's nothing that may have gone through. */
+/** Only asks: when no answer comes, there's nothing that may have gone through (and waking twice does no harm). */
 val ClientMessage.onlyReads: Boolean
     get() = this is GetBots || this is GetGitStatus || this is GetGitDiff || this is TurnDiff || this is GetToolOutput || this is GetGitBranches || this is GetConnections || this is GetConnectionCatalog || (this is CheckBot && platform == null) ||
-        this is ClientMessage.TurnPreview || this is ClientMessage.BackgroundOutput
+        this is ClientMessage.TurnPreview || this is ClientMessage.BackgroundOutput ||
+        this is ClientMessage.WakePeers || this is ClientMessage.Wake

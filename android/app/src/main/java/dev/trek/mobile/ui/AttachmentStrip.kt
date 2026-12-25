@@ -234,11 +234,11 @@ private fun ProgressRing(fraction: Float, size: androidx.compose.ui.unit.Dp, on:
 
 /** The composer's +. */
 @Composable
-fun AttachButton(attached: ComposerAttachments, uploads: Boolean, enabled: Boolean, onNotice: (String) -> Unit) =
+fun AttachButton(attached: ComposerAttachments, uploads: Boolean, enabled: Boolean, onNotice: (String) -> Unit, onGlass: Boolean = false) =
     AttachPicker(attached, uploads, onNotice) { pick ->
         val source = remember { MutableInteractionSource() }
         Box(
-            Modifier.size(44.dp).pressable(source, small = true).glass()
+            Modifier.size(44.dp).pressable(source, small = true).then(if (onGlass) Modifier else Modifier.glass())
                 .clickable(source, indication = null, role = Role.Button, enabled = enabled, onClick = pick)
                 .semantics { contentDescription = attachWords(uploads) }.testTag("attach"),
             contentAlignment = Alignment.Center,

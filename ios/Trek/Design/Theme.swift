@@ -551,6 +551,12 @@ enum When {
         time.string(from: Date(timeIntervalSince1970: Double(ms) / 1000))
     }
 
+    /// After "It went to sleep": "at 10:42" today, else with its day ("Mon 10:42").
+    static func at(_ ms: Int64, now: Date = .now) -> String {
+        let time = hour(ms), whole = clock(ms, now: now)
+        return time == whole ? "at \(time)" : whole
+    }
+
     static func duration(_ secs: Int) -> String {
         if secs < 60 { return "\(secs)s" }
         if secs < 3600 { return "\(secs / 60)m \(secs % 60)s" }

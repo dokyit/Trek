@@ -854,7 +854,7 @@ nonisolated enum ReplyTimeout {
         case .subscribe, .transcriptBefore, .ping, .machineInfo, .usage, .basecamp, .notes, .note, .gitStatus, .gitDiff,
              .gitBranches, .commands, .settings, .backgroundOutput, .icon, .contextCard, .turnPreview, .subAgent,
              .switchPreview, .rules, .ruleTest, .bots, .connections, .connectionCatalog, .integrationIcon,
-             .botChat, .botPage, .toolOutput, .turnDiff:
+             .botChat, .botPage, .toolOutput, .turnDiff, .wake:
             return read
         case .botCheck(let platform, _, _, _):
             // Asking how a check stands only reads; checking a credential asks its platform.
@@ -954,6 +954,10 @@ nonisolated enum ServerMessage {
     case connectionCatalog(re: String?, ConnectionCatalog)
     /// A sign-in's page to open here, or how it went (`phone_sign_in`).
     case phoneSignIn(re: String?, PhoneSignInReply)
+    /// The ids of the computers it could wake now (`wake_peers`).
+    case wakePeers(re: String?, can: [String])
+    /// It's about to sleep.
+    case goingToSleep
     case unknown(String)
 
     private struct Raw: Decodable {
@@ -1063,6 +1067,10 @@ nonisolated enum ServerMessage {
         case "connections": return .connections(re: r.re, try decoder.decode(ConnectionsList.self, from: data))
         case "phone_sign_in": return .phoneSignIn(re: r.re, try decoder.decode(PhoneSignInReply.self, from: data))
         case "connection_catalog": return .connectionCatalog(re: r.re, try decoder.decode(ConnectionCatalog.self, from: data))
+        case "wake_peers":
+            nonisolated struct Can: Decodable { var can: [String]? }
+            return .wakePeers(re: r.re, can: try decoder.decode(Can.self, from: data).can ?? [])
+        case "going_to_sleep": return .goingToSleep
         default: return .unknown(r.type)
         }
     }
@@ -1258,6 +1266,10 @@ nonisolated enum ClientMessage {
     case phoneSignIn(PhoneSignInStep)
     /// A listed server's logo, a bot's picture, one of Trek's characters (`icon`).
     case integrationIcon(integration: String?, bot: String?, pal: Int?)
+    /// This phone's other computers, introduced to one that may be asked to wake them (Wake.swift).
+    case wakePeers([WakePeer])
+    /// Wake one of those: acked once the packet has gone out.
+    case wake(hostId: String)
 
     static let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0"
     /// What this app can do that an older one couldn't, where the Mac has to know: show one of
@@ -1394,6 +1406,10 @@ nonisolated enum ClientMessage {
             o = integrationsJSON
         case .botChat, .botSend, .botSeen, .botPage:
             o = botChatsJSON
+        case .wakePeers(let peers):
+            o = ["type": "wake_peers", "peers": peers.map(\.json)]
+        case .wake(let hostId):
+            o = ["type": "wake", "host_id": hostId]
         }
         if let id { o["id"] = id }
         return o

@@ -3388,6 +3388,8 @@ fn run(ws: &Entity<Workspace>, verb: &str, arg: &str, cx: &mut App) -> anyhow::R
     // leave` undoes it all, as forgetting the machine in Settings does and its revoking this
     // computer as a device: no machine in Devices, no draft set to start there, no pairing left
     // on the phone server (the steps after start where these found the app).
+    // `pair-self sleep`: that machine says it's going to sleep and stops answering, `pair-self wake`:
+    // it answers again, and `pair-self wont-wake`: it says it's set not to be woken.
     /// When `pair-self` paired (ms; 0: it isn't), for `leave` to know what it started.
     static PAIRED_SELF_AT: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
     if verb == "pair-self" && arg == "leave" {
@@ -3413,6 +3415,19 @@ fn run(ws: &Entity<Workspace>, verb: &str, arg: &str, cx: &mut App) -> anyhow::R
         });
         cx.refresh_windows();
         return Ok(());
+    }
+    if verb == "pair-self" && matches!(arg, "sleep" | "wake" | "wont-wake") {
+        return ws.update(cx, |ws, cx| {
+            if arg == "wake" {
+                return ws.start_loopback_remote(cx);
+            }
+            let host = crate::remote::host_info().id;
+            ws.shot_machine_wakes(&host, arg == "sleep", cx)?;
+            if arg == "sleep" {
+                ws.loopback_sleeps(cx);
+            }
+            Ok(())
+        });
     }
     if verb == "pair-self" {
         ws.update(cx, |ws, cx| -> anyhow::Result<()> {

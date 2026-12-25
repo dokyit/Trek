@@ -72,6 +72,29 @@ final class HostLink: Identifiable, Equatable {
     var notesDeleted: Set<String> = []
     var macSettings: MacSettings?
 
+    // MARK: Waking (Wake.swift)
+
+    /// The ids of the computers it could wake now, as it last said on this connection.
+    var canWake: Set<String> = []
+    /// It's being woken: which tap of Wake.
+    var waking: Int?
+    /// Since when (`now`).
+    var wakingSince: TimeInterval?
+    /// Why the last Wake didn't bring it back, until it's heard from or looked for again.
+    var wakeFailed: String?
+    /// When it said it was going to sleep (ms), once its connection went after that.
+    var sleptAt: Int64?
+    /// It was looked for and didn't answer, and hasn't since.
+    var lost = false
+    /// When its connection went (ms), as long as it's gone; nil when this phone wasn't there to see it.
+    var offlineSince: Int64?
+    /// Its list has come over the connection it has now.
+    @ObservationIgnored var listedNow = false
+    /// It said it's going to sleep, and is still connected.
+    @ObservationIgnored var sleepSaid: TimeInterval?
+    /// Bumped by each introduction: an answer to an earlier one no longer counts.
+    @ObservationIgnored var introduced = 0
+
     // MARK: Requests and replies (request ids are per connection)
 
     private var nextRequest = 1
@@ -219,6 +242,8 @@ final class HostLink: Identifiable, Equatable {
         case .answer(_, _, .secret): false
         // Nor a yes to a server: it's for the thing as it stood on the card.
         case .answer(_, _, .server): false
+        // Nor waking another computer: the next connection introduces them afresh.
+        case .wakePeers, .wake: false
         default: true
         }
     }

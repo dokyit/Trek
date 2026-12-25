@@ -639,6 +639,11 @@ pub fn ruling<'a>(req: &'a HostRequest, facts: Facts) -> Ruling<'a> {
             } = req;
             thread(Never, thread_id)
         }
+        // Hardware addresses, and packets sent to the person's other computers: between their
+        // computers only.
+        HostRequest::WakeInfo { reply: _ }
+        | HostRequest::WakePeers { req: _, reply: _ }
+        | HostRequest::Wake { req: _, reply: _ } => trek(Never),
         // Whose account the computer's agents run on is the person's to say.
         HostRequest::AgentSignIn { agent: _, reply: _ } => trek(Never),
     }

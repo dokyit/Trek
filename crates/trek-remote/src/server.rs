@@ -1231,7 +1231,7 @@ async fn connected<H: RemoteHost>(
         web,
     } = link;
     allowance.set(MAX_PRE_AUTH);
-    let Some(auth) = authenticate(&mut ws, peer, &via, &inner, deadline, web).await else {
+    let Some(auth) = authenticate(&mut ws, peer, &via, &inner, &*host, deadline, web).await else {
         return;
     };
     allowance.set(usize::MAX);
@@ -1356,11 +1356,12 @@ fn web_push(
 }
 
 /// Wait for `pair` or `hello`; anything else (or nothing before `deadline`) closes the socket.
-async fn authenticate(
+async fn authenticate<H: RemoteHost>(
     ws: &mut Ws,
     peer: SocketAddr,
     via: &str,
     inner: &Inner,
+    host: &H,
     deadline: tokio::time::Instant,
     web: bool,
 ) -> Option<Authenticated> {
@@ -1410,6 +1411,31 @@ async fn authenticate(
                 return None;
             }
         };
+        // Another computer, vouched for by one paired here: it's told how to wake this one, and
+        // nothing else.
+        if let ClientMessage::WakeCard { device_id, ticket } = &msg {
+            // Only over the app's own encrypted link, as its adapters are nobody else's to read.
+            let vouched =
+                inner.tls.is_some() && !web && inner.lock().registry.vouches(device_id, ticket);
+            if !vouched {
+                tracing::info!(%peer, via, "wake card refused");
+                reject(ws, re, ErrorCode::Unauthorized, "Not vouched for").await;
+                return None;
+            }
+            match tokio::time::timeout_at(deadline, host.wake_info()).await {
+                Ok(Ok(info)) => {
+                    tracing::info!(%peer, via, device_id, "wake card given");
+                    let card = ServerMessage::WakeCard {
+                        host_id: inner.config.host.id.clone(),
+                        adapters: info.adapters,
+                    };
+                    let _ = send(ws, ServerEnvelope::reply(re, card)).await;
+                    close(ws, CloseCode::Normal, "").await;
+                }
+                _ => reject(ws, re, ErrorCode::HostError, "Can't say").await,
+            }
+            return None;
+        }
         let (protocol, device_id, app_version, platform, can) = match &msg {
             ClientMessage::Pair {
                 protocol,
@@ -2113,6 +2139,12 @@ async fn call<H: RemoteHost>(
             .map(ServerMessage::PhoneSignIn),
         ClientMessage::AgentThread(req) => host.agent_thread(req).await.map(|id| ack(Some(id))),
         ClientMessage::AgentSend(req) => host.agent_send(req).await.map(ServerMessage::AgentSent),
+        ClientMessage::WakeInfo => host.wake_info().await.map(ServerMessage::WakeInfo),
+        ClientMessage::WakePeers(req) => host
+            .wake_peers(req)
+            .await
+            .map(|can| ServerMessage::WakePeers { can }),
+        ClientMessage::Wake(req) => host.wake(req).await.map(|()| ack(None)),
         ClientMessage::AgentSignIn { agent } => host.agent_sign_in(agent).await.map(|()| ack(None)),
         other => Err(HostError::bad_request(format!(
             "Unexpected \"{}\"",
@@ -2175,7 +2207,9 @@ impl Session {
         watchers: &Watchers,
     ) -> Vec<ServerEnvelope> {
         match msg {
-            ClientMessage::Pair { .. } | ClientMessage::Hello { .. } => {
+            ClientMessage::Pair { .. }
+            | ClientMessage::Hello { .. }
+            | ClientMessage::WakeCard { .. } => {
                 vec![error(re, ErrorCode::BadRequest, "Already authenticated")]
             }
             ClientMessage::Ping => vec![ServerEnvelope::reply(re, ServerMessage::Pong)],
@@ -2407,6 +2441,7 @@ impl Session {
                 None => return Vec::new(),
             },
             HostEvent::PhoneUpdate(update) => ServerMessage::PhoneUpdate(update),
+            HostEvent::GoingToSleep => ServerMessage::GoingToSleep,
         };
         vec![ServerEnvelope::push(msg)]
     }
@@ -2492,6 +2527,16 @@ fn signs_in_on_the_phone(inner: &Inner, web: bool) -> bool {
     inner.tls.is_some() && !web
 }
 
+/// `msg` with who asks filled in, where the host has to know.
+fn from_device(mut msg: ClientMessage, device_id: &str) -> ClientMessage {
+    match &mut msg {
+        ClientMessage::WakePeers(req) => req.from = device_id.to_string(),
+        ClientMessage::Wake(req) => req.from = device_id.to_string(),
+        _ => {}
+    }
+    msg
+}
+
 async fn run_session<H: RemoteHost>(ws: &mut Ws, inner: &Inner, host: Arc<H>, auth: Authenticated) {
     let mut session = Session::default();
     session_loop(ws, inner, host, auth, &mut session).await;
@@ -2546,7 +2591,7 @@ async fn session_loop<H: RemoteHost>(
                         }
                         (re, Ok(msg)) => {
                             tracing::trace!(device_id, kind = msg.kind(), "request");
-                            session.on_request(re, msg, &jobs, watchers)
+                            session.on_request(re, from_device(msg, &device_id), &jobs, watchers)
                         }
                         (re, Err(bad)) => vec![error(re, ErrorCode::BadRequest, bad.message)],
                     },

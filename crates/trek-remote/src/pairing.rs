@@ -625,6 +625,14 @@ impl DeviceRegistry {
             .is_some_and(|d| verify_token(token, &d.token_sha256))
     }
 
+    /// Whether `ticket` is what paired device `device_id` vouches for another computer with.
+    pub fn vouches(&self, device_id: &str, ticket: &str) -> bool {
+        self.devices
+            .iter()
+            .find(|d| d.device_id == device_id)
+            .is_some_and(|d| crate::wake::ticket_is(ticket, &d.token_sha256))
+    }
+
     /// Record that the device was seen at `now`.
     pub fn touch(&mut self, device_id: &str, now: i64) {
         if let Some(d) = self.devices.iter_mut().find(|d| d.device_id == device_id) {

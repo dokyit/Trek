@@ -1019,7 +1019,9 @@ impl SettingsView {
         let this = crate::words::words().this_computer;
         let mut out = vec![Self::heading("Machines", cx)];
         let ws = self.workspace.read(cx);
-        let machines: Vec<(String, String, bool, String)> = ws
+        // (id, name, reachable, where it stands, Wake's label when it's offered or under way)
+        type Row = (String, String, bool, String, Option<bool>);
+        let machines: Vec<Row> = ws
             .machines
             .list
             .iter()
@@ -1028,7 +1030,13 @@ impl SettingsView {
                 // Where it stands: connected on which address, or since when it isn't, and
                 // why and what to do when Trek can tell.
                 let seen = match crate::machines::offline_note(m, &ws.machines.here, this) {
-                    None => format!("Connected now · {route}"),
+                    None => match m.wake_advice().filter(|_| m.never_wakes()) {
+                        Some(advice) => format!(
+                            "Connected now · {route}. {} to wake it from here.",
+                            advice.trim_end_matches('.')
+                        ),
+                        None => format!("Connected now · {route}"),
+                    },
                     Some(note) => note,
                 };
                 (
@@ -1036,6 +1044,10 @@ impl SettingsView {
                     m.entry.name.clone(),
                     m.reachable(),
                     seen,
+                    match m.waking() {
+                        true => Some(true),
+                        false => ws.can_wake(m.id()).then_some(false),
+                    },
                 )
             })
             .collect();
@@ -1044,9 +1056,20 @@ impl SettingsView {
         } else {
             let rows = machines
                 .into_iter()
-                .map(|(id, name, reachable, seen)| {
+                .map(|(id, name, reachable, seen, waking)| {
                     let ws = self.workspace.clone();
                     let host = id.clone();
+                    let wake = waking.map(|waking| {
+                        let (ws, host) = (self.workspace.clone(), id.clone());
+                        Button::new(SharedString::from(format!("machine-wake-{id}")))
+                            .small()
+                            .outline()
+                            .label(if waking { "Waking…" } else { "Wake" })
+                            .disabled(waking)
+                            .on_click(move |_, _, cx| {
+                                ws.update(cx, |ws, cx| ws.wake_machine(&host, cx))
+                            })
+                    });
                     Self::row(
                         h_flex()
                             .id(SharedString::from(format!("machine-row-{id}")))
@@ -1059,13 +1082,15 @@ impl SettingsView {
                             )
                             .child(name),
                         seen,
-                        Button::new(SharedString::from(format!("machine-forget-{id}")))
-                            .small()
-                            .ghost()
-                            .label("Forget")
-                            .on_click(move |_, _, cx| {
-                                ws.update(cx, |ws, cx| ws.forget_machine(&host, cx))
-                            }),
+                        h_flex().gap(px(6.)).children(wake).child(
+                            Button::new(SharedString::from(format!("machine-forget-{id}")))
+                                .small()
+                                .ghost()
+                                .label("Forget")
+                                .on_click(move |_, _, cx| {
+                                    ws.update(cx, |ws, cx| ws.forget_machine(&host, cx))
+                                }),
+                        ),
                         cx,
                     )
                 })

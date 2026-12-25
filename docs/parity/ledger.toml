@@ -1735,6 +1735,19 @@ code = ["crates/trek-app/src/machines.rs", "crates/trek-app/src/machines/clone.r
 tests = ["crates/trek-app/tests/remote.rs", "crates/trek-app/src/machines/clone.rs"]
 
 [[feature]]
+id = "machine-wake"
+area = "Machines"
+what = "A paired computer that's asleep is woken over its local network, from here or by another paired one"
+macos = "yes"
+windows = "yes"
+linux = "partial"
+live = ["route no-project", "pair-self", "wait 4000", "route settings:phone", "wait 300", "count machine-wake-* 0", "pair-self sleep", "wait 7000", "reveal machine-wake-*", "count machine-wake-* 1", "pair-self wake", "wait 10000", "count machine-wake-* 0", "pair-self leave", "wait 800"]
+how = { macos = "Adapters from getifaddrs, their hardware addresses from networksetup where macOS hides them (from 27); whether it's set to be woken from pmset (womp). A Mac the network woke is kept up by the system's NetworkClientActive assertion while a paired device uses it.", windows = "Adapters from GetAdaptersAddresses; whether one may wake the PC from powercfg /devicequery wake_armed. The firmware's own setting can't be read, so the line names it.", linux = "Adapters from getifaddrs and /sys/class/net; the driver's Wake-on-LAN setting takes an administrator to read, so Trek is never sure and says so only when waking is off for the device." }
+note = "Trek reads the settings and never changes them. The packet, its three sends and the relay by another computer are tested on every CI over the loopback (trek-remote's client tests, tests/machines.rs). No computer that was really asleep has been woken by a test: that needs one of your own (docs/MULTI-MACHINE.md, Waking a computer)."
+code = ["crates/trek-app/src/wake.rs", "crates/trek-app/src/machines/wake.rs", "crates/trek-app/src/remote/wake.rs", "crates/trek-app/src/composer/machine_wake.rs", "crates/trek-remote/src/wake.rs", "crates/trek-remote/src/protocol/wake.rs"]
+tests = ["crates/trek-app/tests/machines.rs", "crates/trek-app/src/wake.rs", "crates/trek-app/src/remote/wake.rs", "crates/trek-remote/tests/client.rs"]
+
+[[feature]]
 id = "machine-files"
 area = "Machines"
 what = "Files and pictures attached here go with a thread on another machine"

@@ -286,6 +286,7 @@ listed, so an older Mac (no list) simply doesn't show them. The protocol version
 | `agent_threads` | `agent_thread` and `agent_send`: threads another Trek's agents start and message here (0.4.84; see "Threads another computer's agents start") |
 | `turn_diff` | `turn_diff`: what a turn did to one of its files (0.4.84; see "The rest of a turn") |
 | `tool_output` | `tool_output`: a call's output whole, when its row has only the end of it (0.4.84; see "The rest of a turn") |
+| `wake` | `wake_info`, `wake_peers`, `wake`, `wake_card` and the push `going_to_sleep`: a computer that's asleep woken by another on its network (see "Waking a computer") |
 | `agent_sign_in` | `agent_sign_in`: an agent's own sign-in opened on this computer, asked for from a phone (see "Signing in to an agent from the phone") |
 | `bot_chats` | `bot_chat`, `bot_send`, `bot_seen`, `bot_page`, and what each bot of `bots` says beside its state: Bots as chats (0.4.84; see "Bots as chats") |
 | `study` | `new_thread.study` (`learn`, `practice`, `quiz`, `solve`…): a study session started as the Mac's Study screen starts one, in the learner's study folder (`project_id`, `worktree`, `access` and `plan` don't apply). Its question cards arrive in answers as `trek-html` pages (`<meta name="trek-bare">`) whose `trek.send` posts the answer as the user's next message; the phone hands each the replies sent after it (`trek.replies`) so an answered card shows its answer again |
@@ -1521,6 +1522,35 @@ sub-agents), its last 256 KiB at most. `total` is the whole's length in bytes.
   → {"type":"tool_output","re":"9","thread_id":"t","call_id":"call_7","output":"…","total":7812}
 ```
 
+#### Waking a computer
+
+Feature `wake`; how it works is in docs/MULTI-MACHINE.md, "Waking a computer". A phone can't send
+the packet, so it asks a computer that's connected to wake one that isn't.
+
+```json
+{"type":"wake_info","id":"1"}
+  → {"type":"wake_info","re":"1","adapters":[{"mac":"a4:83:e7:00:11:22","ip":"192.168.1.20","prefix":24,"wired":true}],
+     "can":"plugged_in","turn_on":"Keep it plugged in: on battery it doesn't wake."}
+{"type":"wake_peers","id":"2","peers":[{"id":"<host id>","name":"Studio","fingerprint":"<64 hex>","routes":["192.168.1.20:7420"],"ticket":"<64 hex>"}]}
+  → {"type":"wake_peers","re":"2","can":["<host id>"]}
+{"type":"wake","id":"3","host_id":"<host id>"}
+  → {"type":"ack","re":"3"}
+```
+
+- `wake_peers` names the other computers the sender is paired with (16 at most, 8 routes each), in
+  place of those it named before. `ticket` is SHA-256, in lowercase hex, of `trek-wake:` followed by
+  the lowercase hex SHA-256 of the sender's token for **that** computer. The answer, which can take
+  seconds, is the ids that could be woken from here now. Sent on connecting, and again whenever
+  another computer connects, so that each meets the others while they're awake.
+- `wake` answers `ack` once the packet went out. Whether the computer woke shows when it answers.
+  Errors: `not_found` (never introduced, or never met), `conflict` (not on its network now),
+  `rate_limited` (more than six a minute). The message is a clause: "Couldn't wake Studio: …".
+- `can` is `yes`, `plugged_in`, `no` or `unsure`; read any other as `unsure`.
+- `going_to_sleep` is pushed as the computer's system goes to sleep. Best effort: without it, a
+  connection that drops says nothing of why.
+- `wake_card {device_id, ticket}` comes in place of `hello`, only over TLS, from the computer that
+  was asked. It's answered with `wake_card {host_id, adapters}` and the connection closes.
+
 **`bots`**: the Mac's sidebar › Bots. `bots` lists each bot with how it stands (`state`
 `connected` · `working` · `needs_you` · `paused` · `needs_key` · `signed_out` · `error`, and the
 Mac's `words`), where it lives (`platform`), its picture (`avatar`, an `icon` hash), and what can be
@@ -1708,7 +1738,7 @@ pub trait RemoteHost: Send + Sync + 'static {
     fn set_prefs, thread_action, usage, basecamp, notes, note, create_note, save_note, delete_note,
        git_status, git_diff, git_commit, git_push, git_branches, git_switch, worktree_merge,
        worktree_remove, commands, settings, set_settings, turn_action, …, media, context_card,
-       turn_preview, turn_diff, tool_output, upload_part, side_chat
+       turn_preview, turn_diff, tool_output, upload_part, side_chat, wake_info, wake_peers, wake
     // Defaults built on `transcript`:
     fn transcript_for(&self, thread_id, after_seq, limit)   // what `subscribe` calls
     fn transcript_before(&self, thread_id, before, limit)   // a page, cut from the whole transcript
@@ -2216,8 +2246,7 @@ Where the phone was paired doesn't matter: it looks for the Mac afresh wherever 
 
 Editing files or browsing the tree from the phone; terminals; side-by-side diffs; file attachments
 from the phone; unlocking Full access, API keys, accounts and the phone server remotely; cloud execution;
-Android (later: Kotlin on the same protocol); waking a sleeping Mac (show "Mac asleep since 14:02"
-instead and queue).
+Android (later: Kotlin on the same protocol).
 
 ## Open questions
 

@@ -375,6 +375,16 @@ sealed interface ClientMessage {
         }
     }
 
+    /** The phone's other computers, for this one to wake (feature `wake`): it replaces what this phone said before. */
+    data class WakePeers(val peers: List<WakePeer>) : ClientMessage {
+        override fun encode(id: String?) = obj("wake_peers", id) { put("peers", buildJsonArray { peers.forEach { add(it.json()) } }) }
+    }
+
+    /** Wake another of the phone's computers: answered with `ack` once the packet left. */
+    data class Wake(val hostId: String) : ClientMessage {
+        override fun encode(id: String?) = obj("wake", id) { put("host_id", hostId) }
+    }
+
     data object Ping : ClientMessage {
         override fun encode(id: String?) = obj("ping", id) {}
     }
@@ -391,6 +401,33 @@ internal inline fun obj(type: String, id: String?, body: kotlinx.serialization.j
         id?.let { put("id", it) }
         body()
     }.toString()
+
+/** A computer this phone is paired with, as it's introduced to another (`wake_peers`). */
+data class WakePeer(
+    val id: String,
+    val name: String,
+    /** The SHA-256 of its certificate, 64 hex characters. */
+    val fingerprint: String,
+    val routes: List<String>,
+    /** What shows it that this phone is paired with it. A secret: never logged. */
+    val ticket: String,
+) {
+    fun json(): JsonObject = buildJsonObject {
+        put("id", id)
+        put("name", name)
+        put("fingerprint", fingerprint)
+        put("routes", buildJsonArray { routes.forEach { add(JsonPrimitive(it)) } })
+        put("ticket", ticket)
+    }
+
+    override fun toString() = "WakePeer($id)"
+
+    companion object {
+        /** The most computers one `wake_peers` introduces, and the most routes for each. */
+        const val MOST = 16
+        const val MOST_ROUTES = 8
+    }
+}
 
 /** What the Mac sends. Types this app doesn't know come back as [Unknown] and are ignored. */
 sealed interface ServerMessage {
@@ -444,6 +481,10 @@ sealed interface ServerMessage {
     data class UploadProgress(override val re: String?, val uploadId: String, val received: Long, val total: Long, val done: Boolean) : ServerMessage
     /** The reply to `attachment`: one image of a message, base64; `cut` when it's only the top of a long one. */
     data class AttachmentImage(override val re: String?, val threadId: String, val itemId: String, val index: Int, val data: String, val cut: Boolean) : ServerMessage
+    /** The reply to `wake_peers`: the computers it could wake now, by id. */
+    data class WakePeers(override val re: String?, val can: List<String>) : ServerMessage
+    /** The computer is about to sleep. */
+    data object GoingToSleep : ServerMessage
     data class Unknown(val type: String, override val re: String?) : ServerMessage
     /** A reply read by the screen that asked: usage, search results, Basecamp, notes. */
     data class Reply(val type: String, override val re: String?, val raw: JsonObject) : ServerMessage {
@@ -479,6 +520,8 @@ sealed interface ServerMessage {
                     "ack" -> Ack(re, o.str("thread_id"), o.str("text"), o)
                     "error" -> Error(re, o.str("code") ?: "host_error", o.str("message") ?: "")
                     "pong" -> Pong(re)
+                    "wake_peers" -> WakePeers(re, o.strings("can"))
+                    "going_to_sleep" -> GoingToSleep
                     "settings" -> Settings(
                         re, o.bool("session_approvals"), o.str("default_agent"), o.str("default_model"), o.str("default_effort"), o.str("follow_up"),
                         o.bool("phone_rules"), runCatching { wireJson.decodeFromJsonElement<ComputerSettings>(o) }.getOrNull(),

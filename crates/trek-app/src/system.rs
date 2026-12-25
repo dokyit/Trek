@@ -52,6 +52,17 @@ pub fn init(workspace: Entity<Workspace>, cx: &mut App) {
         language: None,
     };
     follow_reduce_motion(&workspace, cx);
+    // The other computers and phones connected hear of a sleep before the connection drops.
+    let sleeps = workspace.downgrade();
+    cx.on_system_sleep(move |cx| {
+        let _ = sleeps.update(cx, |ws, _| ws.system_sleeps());
+    })
+    .detach();
+    let wakes = workspace.downgrade();
+    cx.on_system_wake(move |cx| {
+        let _ = wakes.update(cx, |ws, cx| ws.system_woke(cx));
+    })
+    .detach();
     sync(&workspace, &mut applied, cx);
     cx.observe(&workspace, move |workspace, cx| {
         sync(&workspace, &mut applied, cx)
@@ -136,7 +147,8 @@ fn sync(workspace: &Entity<Workspace>, applied: &mut Applied, cx: &mut App) {
     if crate::motion::pace() != pace {
         crate::motion::set_pace(pace);
     }
-    let awake = ws.settings.general.prevent_sleep_while_running && ws.any_turn_running();
+    let awake = (ws.settings.general.prevent_sleep_while_running && ws.any_turn_running())
+        || ws.stays_for_devices();
     let badge = if ws.settings.notifications.dock_badge {
         ws.needs_you_count()
     } else {

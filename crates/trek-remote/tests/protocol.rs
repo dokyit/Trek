@@ -1622,7 +1622,7 @@ fn parity_requests_and_replies() {
         r#"{"type":"background_output","re":"5","thread_id":"t","task_id":"b1"}"#,
         r#"{"type":"icon","re":"7","agent":"acp:mistral-vibe","hash":"0f3a","png":"iVBORw0K","template":true}"#,
         r#"{"type":"ack","re":"2","text":"and open a PR"}"#,
-        r#"{"type":"welcome","re":"1","protocol":1,"host":{"id":"h","name":"Mac","version":"0.4.0"},"features":["search","sub_agents","snooze","mark_unread","delete","regenerate_title","use_reset","queue_action","attachment","background","icon","basecamp_v2","note_images","machines","note_files","card_actions","update_phone","media","limit_actions","context_card","turn_preview","consult","resume_interrupted","uploads","side_chat","sub_agent_view","failed_checks","rules","continue_on_account","compact_offer","switch_preview","diff_viewed","machine_files","secret_answer","bots","connections","phone_sign_in","study","server_answer","queue_send","long_pictures","agent_threads","agent_sign_in","bot_chats","turn_diff","tool_output"]}"#,
+        r#"{"type":"welcome","re":"1","protocol":1,"host":{"id":"h","name":"Mac","version":"0.4.0"},"features":["search","sub_agents","snooze","mark_unread","delete","regenerate_title","use_reset","queue_action","attachment","background","icon","basecamp_v2","note_images","machines","note_files","card_actions","update_phone","media","limit_actions","context_card","turn_preview","consult","resume_interrupted","uploads","side_chat","sub_agent_view","failed_checks","rules","continue_on_account","compact_offer","switch_preview","diff_viewed","machine_files","secret_answer","bots","connections","phone_sign_in","study","server_answer","queue_send","long_pictures","agent_threads","agent_sign_in","bot_chats","turn_diff","tool_output","wake"]}"#,
         r#"{"type":"usage","re":"9","providers":[{"agent":{"key":"codex","name":"Codex","logo":"codex"},"plan":"ChatGPT Pro","limits":[],
             "resets":[{"id":"rc-1","title":"Full reset (Weekly + 5 hr)","expires_at":1791030000000}]},
             {"agent":{"key":"acp:devin","name":"Devin"},"limits":[],"no_limits":true,"as_of":1791020000000,"today":"Today in Trek: 12K tokens"}],"picked":true}"#,
@@ -2901,4 +2901,29 @@ fn an_answered_request_is_part_of_the_page_it_was_asked_on() {
         ["i1", "ra", "i2"]
     );
     assert_eq!(ids(transcript.page_before("i3", 1).unwrap()), ["i2"]);
+}
+
+#[test]
+fn waking_a_computer() {
+    let ask = client_round_trip(
+        r#"{"type":"wake_peers","id":"1","peers":[{"id":"studio-id","name":"Studio","fingerprint":"ab","routes":["192.168.1.20:7420"],"ticket":"cd"}]}"#,
+    );
+    let ClientMessage::WakePeers(req) = ask.msg else {
+        panic!("{ask:?}");
+    };
+    assert!(
+        !format!("{req:?}").contains("cd"),
+        "the ticket isn't logged"
+    );
+    client_round_trip(r#"{"type":"wake_info","id":"2"}"#);
+    client_round_trip(r#"{"type":"wake","id":"3","host_id":"studio-id"}"#);
+    client_round_trip(r#"{"type":"wake_card","id":"4","device_id":"a","ticket":"cd"}"#);
+    server_round_trip(
+        r#"{"type":"wake_info","re":"2","adapters":[{"mac":"a4:83:e7:00:11:22","ip":"192.168.1.20","prefix":24,"wired":true}],"can":"plugged_in","turn_on":"Turn on Wake for network access."}"#,
+    );
+    server_round_trip(r#"{"type":"wake_peers","re":"1","can":["studio-id"]}"#);
+    server_round_trip(r#"{"type":"going_to_sleep"}"#);
+    // A newer computer's word for it is one this Trek doesn't know.
+    let info: WakeInfo = serde_json::from_str(r#"{"can":"on_tuesdays"}"#).unwrap();
+    assert_eq!(info.can, WakeCan::Unsure);
 }

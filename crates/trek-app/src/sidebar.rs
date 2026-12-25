@@ -3923,7 +3923,7 @@ impl Render for Sidebar {
         // what needs the user in the Inbox. One that can't be reached says since when, and why when
         // Trek can tell. Then the phones paired with this one. Both are Devices: places, not
         // projects, so a device's glyph stands where a project's badge would.
-        let machines: Vec<(String, String, bool, Option<String>, Vec<Thread>)> = {
+        let machines: Vec<(String, String, bool, Option<String>, bool, Vec<Thread>)> = {
             let ws = self.workspace.read(cx);
             let this = crate::words::words().this_computer;
             ws.machines
@@ -3935,6 +3935,7 @@ impl Render for Sidebar {
                         m.entry.name.clone(),
                         m.reachable(),
                         crate::machines::offline_note(m, &ws.machines.here, this),
+                        ws.can_wake(m.id()),
                         m.listed().into_iter().cloned().collect::<Vec<_>>(),
                     )
                 })
@@ -3970,7 +3971,7 @@ impl Render for Sidebar {
         };
         let mut devices = v_flex().w_full();
         let mut device_count = 0;
-        for (host, name, reachable, offline, threads) in machines {
+        for (host, name, reachable, offline, can_wake, threads) in machines {
             let total = threads.len();
             let mut threads: Vec<Thread> = row_order(
                 threads
@@ -4030,17 +4031,36 @@ impl Render for Sidebar {
             let mut group = v_flex().w_full().pb(px(look::GROUP_GAP)).child(header);
             device_count += 1;
             if let Some(note) = offline {
+                let ws = self.workspace.clone();
+                let wakes = host.clone();
                 group = group.child(
-                    div()
+                    h_flex()
                         .id(SharedString::from(format!("machine-offline-{host}")))
                         .test_support()
                         .mx_2()
                         .pl(px(TEXT_INSET))
-                        .pr_3()
+                        .pr(px(ROW_INSET))
                         .pb_1()
+                        .gap_2()
+                        .items_start()
                         .text_size(px(look::META_SIZE))
                         .text_color(theme.muted_foreground.opacity(0.85))
-                        .child(note),
+                        .child(div().flex_1().min_w_0().child(note))
+                        .when(can_wake, |el| {
+                            el.child(
+                                div()
+                                    .id(SharedString::from(format!("machine-side-wake-{host}")))
+                                    .test_support()
+                                    .flex_none()
+                                    .cursor_pointer()
+                                    .text_color(theme.foreground)
+                                    .hover(|s| s.underline())
+                                    .child("Wake")
+                                    .on_click(move |_, _, cx| {
+                                        ws.update(cx, |ws, cx| ws.wake_machine(&wakes, cx))
+                                    }),
+                            )
+                        }),
                 );
             }
             for t in &threads {

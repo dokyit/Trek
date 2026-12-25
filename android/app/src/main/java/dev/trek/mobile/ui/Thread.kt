@@ -98,6 +98,7 @@ import dev.trek.mobile.net.ConnectionState
 import dev.trek.mobile.model.Confirmation
 import dev.trek.mobile.model.RowAction
 import dev.trek.mobile.model.TurnRows
+import dev.trek.mobile.model.canWakeHeld
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import dev.trek.mobile.proto.Consult
@@ -287,6 +288,9 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
     val attached = remember(key) { model.attachments(key) }
     // The draft changed behind this screen (a message with files went, or one came back): shown as it is.
     LaunchedEffect(key) { model.draftResets.collect { if (it == key) text = model.draft(key) } }
+    // What's attached changed: a message that waits for its computer isn't the one that was to go.
+    LaunchedEffect(key) { snapshotFlow { attached.photos.map { it.id } + attached.files.map { it.id } }.collect { model.held.edited(key) } }
+    val holding by model.held.all.collectAsStateWithLifecycle()
     // The messages' images, from a computer that sends them.
     val pictures = remember(key, serves("attachment")) {
         if (serves("attachment")) MessagePictures { item, index, px, long -> model.attachment(key, item, index, px, long) } else null
@@ -611,6 +615,46 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
                         )
                     }
                 }
+                // Sends what's in the box, as it is when it runs: at the tap, or once a computer that
+                // was asleep is back.
+                fun deliver() {
+                    val typed = text.trim()
+                    val photos = attached.photos.toList()
+                    val files = attached.files.toList()
+                    val mode = ComposerRules.mode(model.row(key)?.thread?.runState == RunState.WORKING, picked, model.followUp.value.name)
+                    val words = typed.ifEmpty {
+                        Uploads.caption(photos.size, files.count { it.video }, files.count { !it.video })
+                    }
+                    val asking = consult.takeIf { it.with.isNotEmpty() && host?.features?.contains("consult") == true }
+                    // Sent while at the latest: the message joins the end and the reader with it,
+                    // as following does. Sent from further up: the reader keeps their place.
+                    if (files.isEmpty()) {
+                        text = ""
+                        model.keepDraft(key, "")
+                        attached.photos.clear()
+                        busy = true
+                        // Sent from the app's own scope: a message that doesn't go comes back in
+                        // the draft, ahead of anything typed since, and its photos with it, even
+                        // if this screen went.
+                        model.sendLater(key, words, mode, asking, photos) { failed ->
+                            if (failed != null) text = model.draft(key)
+                            else if (asking != null && consult == asking) consult = Consult()
+                            scope.launch {
+                                // The button turns to Stop as the turn runs: a quick second tap
+                                // on Send mustn't stop it.
+                                if (failed == null) delay(500)
+                                busy = false
+                            }
+                        }
+                    } else {
+                        // Videos and files go up first, a piece at a time; the message waits as it
+                        // is, and stays in the composer if they, or it, don't go.
+                        model.sendWithFiles(key, words, typed, mode, asking, photos, files) { failed ->
+                            if (failed == null && asking != null && consult == asking) consult = Consult()
+                        }
+                    }
+                }
+                val waits = holding[key]
                 Composer(
                     text = text,
                     onText = { text = it; model.keepDraft(key, it, secret = secret) },
@@ -647,37 +691,8 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
                             sideAsk = aside
                             return@beforeSharing
                         }
-                        val words = typed.ifEmpty {
-                            Uploads.caption(photos.size, files.count { it.video }, files.count { !it.video })
-                        }
-                        val asking = consult.takeIf { it.with.isNotEmpty() && host?.features?.contains("consult") == true }
-                        // Sent while at the latest: the message joins the end and the reader with it,
-                        // as following does. Sent from further up: the reader keeps their place.
-                        if (files.isEmpty()) {
-                            text = ""
-                            model.keepDraft(key, "")
-                            attached.photos.clear()
-                            busy = true
-                            // Sent from the app's own scope: a message that doesn't go comes back in
-                            // the draft, ahead of anything typed since, and its photos with it, even
-                            // if this screen went.
-                            model.sendLater(key, words, mode, asking, photos) { failed ->
-                                if (failed != null) text = model.draft(key)
-                                else if (asking != null && consult == asking) consult = Consult()
-                                scope.launch {
-                                    // The button turns to Stop as the turn runs: a quick second tap
-                                    // on Send mustn't stop it.
-                                    if (failed == null) delay(500)
-                                    busy = false
-                                }
-                            }
-                        } else {
-                            // Videos and files go up first, a piece at a time; the message waits as it
-                            // is, and stays in the composer if they, or it, don't go.
-                            model.sendWithFiles(key, words, typed, mode, asking, photos, files) { failed ->
-                                if (failed == null && asking != null && consult == asking) consult = Consult()
-                            }
-                        }
+                        // Its computer doesn't answer: the message stays, and the composer says what can be done.
+                        if (model.held.canHold(key)) model.held.hold(key, ::deliver) else deliver()
                     } } },
                     onStop = {
                         busy = true
@@ -687,6 +702,13 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
                         }
                     },
                     focusRequest = focusRequest,
+                    notice = if (waits == null || host == null) null else ({
+                        HeldNotice(
+                            waits, host, room = (cardsMax - 140.dp).coerceAtLeast(140.dp),
+                            onWake = { model.wake(host.hostId) }.takeIf { ui.canWakeHeld(host) },
+                            onTryNow = { model.tryNow(host.hostId) }, onKeep = { model.held.drop(key) },
+                        )
+                    }),
                 )
             }
         }
