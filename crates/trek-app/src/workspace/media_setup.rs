@@ -111,12 +111,4 @@ impl Workspace {
         });
         self.keep(task);
     }
-
-    /// Put away what's shown about a failed download.
-    pub fn dismiss_media_setup(&mut self, cx: &mut gpui_kit::Context<Self>) {
-        if matches!(self.media_setup, Some(MediaSetup::Failed { .. })) {
-            self.media_setup = None;
-            cx.notify();
-        }
-    }
 }

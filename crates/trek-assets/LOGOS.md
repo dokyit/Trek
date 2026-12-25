@@ -130,6 +130,7 @@ Trek keeps is thesvg's own MIT notice (in `assets/logos/README.md`), and the lic
 | `integrations/revenuecat.svg` | [revenuecat](https://thesvg.org/icon/revenuecat) | default | CC0-1.0 | tile #FFFFFF |
 | `integrations/roboflow.svg` | [roboflow](https://thesvg.org/icon/roboflow) | default | CC0-1.0 | tile #6706CE, mark #FFFFFF |
 | `integrations/sanity.svg` | [sanity](https://thesvg.org/icon/sanity) | default | MIT | tile #0D0E12 |
+| `integrations/searchconsole.svg` | [google-search-console](https://thesvg.org/icon/google-search-console) | default | CC0-1.0 | tile #FFFFFF |
 | `integrations/sentry.svg` | [sentry](https://thesvg.org/icon/sentry) | default | CC0-1.0 | tile #FFFFFF |
 | `integrations/sequentialthinking.svg` | [model-context-protocol](https://thesvg.org/icon/model-context-protocol) | light | CC0-1.0 | tile #FFFFFF |
 | `integrations/sharepoint.svg` | [microsoft-sharepoint](https://thesvg.org/icon/microsoft-sharepoint) | default | MIT | tile #FFFFFF |

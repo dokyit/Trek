@@ -1,12 +1,17 @@
 package dev.trek.mobile.model
 
+import dev.trek.mobile.phone.AccountKey
 import dev.trek.mobile.phone.CustomServer
 import dev.trek.mobile.phone.PhoneAgents
+import dev.trek.mobile.phone.PhoneCatalog
+import dev.trek.mobile.phone.PhoneProviderInfo
 import dev.trek.mobile.phone.ThisDevice
 import dev.trek.mobile.proto.AgentRef
 import dev.trek.mobile.proto.AnswerResponse
 import dev.trek.mobile.proto.ClientMessage
+import dev.trek.mobile.proto.HomeMessage
 import dev.trek.mobile.proto.OpenSideChat
+import dev.trek.mobile.proto.ThreadAction
 import dev.trek.mobile.proto.wireJson
 import java.time.Instant
 import java.time.ZoneId
@@ -37,6 +42,10 @@ data class SharingRecipient(
     val local: Boolean = false,
     /** Sent by this phone itself, straight to the provider, with no computer between. */
     val direct: Boolean = false,
+    /** Paid by a plan or an account of the user's there, not an API key's bill. */
+    val onAccount: Boolean = false,
+    /** That company passes it to whoever runs the model. */
+    val passesOn: Boolean = false,
     /** On the user's ChatGPT plan, not an API key: its own yes, as the account is another. */
     val chatGPT: Boolean = false,
     /** A server the user added: its host and port. A yes is for that address. */
@@ -54,11 +63,16 @@ data class SharingRecipient(
             chatGPT -> DIRECT + CHATGPT
             server != null -> DIRECT + SERVER + server
             // A yes to a computer's agent isn't one to this phone's own calls, nor the other way round.
-            else -> (if (direct) DIRECT else "") + (company?.lowercase(Locale.ROOT) ?: OTHER)
+            !direct -> base
+            // One that passes it on is asked about by that: an earlier yes that didn't say so (only
+            // Hugging Face's did) isn't one.
+            else -> DIRECT + base + if (passesOn && company != "Hugging Face") PASSED_ON else ""
         }
+    private val base: String get() = company?.lowercase(Locale.ROOT) ?: OTHER
 
     companion object {
         private const val DIRECT = "phone:"
+        private const val PASSED_ON = "+"
         private const val SERVER = "server:"
         private const val CHATGPT = "chatgpt"
         const val LOCAL = "local"
@@ -82,21 +96,34 @@ data class SharingRecipient(
                 "direct:mistral" -> "Mistral"
                 "direct:groq" -> "Groq"
                 "direct:huggingface" -> "Hugging Face"
+                "direct:kimi-code" -> "Kimi"
+                "direct:minimax" -> "MiniMax"
+                "direct:opencode-go" -> "OpenCode"
+                "direct:ollama-cloud" -> "Ollama"
+                "direct:kilo" -> "Kilo"
+                "direct:nanogpt" -> "NanoGPT"
                 else -> null
             })
         }
 
         fun of(agent: AgentRef?): SharingRecipient = of(agent?.key, agent?.name)
 
-        /** The recipient for an agent this phone runs itself; `server`: the user's own it stands for, if it does. */
+        /**
+         * The recipient for an agent this phone runs itself; `server`: the user's own it stands for, if it
+         * does. A yes is to the company, whichever of the user's accounts there it goes to.
+         */
         fun onPhone(key: String?, name: String?, server: CustomServer?): SharingRecipient = when {
-            key == PhoneAgents.CHATGPT -> SharingRecipient(name, "OpenAI", direct = true, chatGPT = true)
+            PhoneAgents.isChatGPT(key) -> SharingRecipient(name, "OpenAI", direct = true, chatGPT = true)
             server != null -> SharingRecipient(server.name, direct = true, server = server.place, nearby = server.isNearby)
-            else -> of(key, name).copy(direct = true)
+            else -> PhoneCatalog.ofAgent(key).let { p ->
+                of(key?.let(AccountKey::base), name)
+                    .copy(direct = true, onAccount = p != null && p.pays != PhoneProviderInfo.Pays.KEY, passesOn = p?.passesOn == true)
+            }
         }
 
         /** How a kept yes names it in Settings. */
         fun label(id: String): String = when {
+            id.startsWith(DIRECT) && id.endsWith(PASSED_ON) -> label(id.removeSuffix(PASSED_ON))
             id.startsWith(DIRECT) -> "${label(id.removePrefix(DIRECT))} from this ${ThisDevice.NOUN}"
             id.startsWith(SERVER) -> id.removePrefix(SERVER)
             else -> when (id) {
@@ -108,6 +135,9 @@ data class SharingRecipient(
                 "openrouter" -> "OpenRouter"
                 "deepseek" -> "DeepSeek"
                 "xai" -> "xAI"
+                "minimax" -> "MiniMax"
+                "opencode" -> "OpenCode"
+                "nanogpt" -> "NanoGPT"
                 else -> id.replaceFirstChar { it.uppercase() }
             }
         }
@@ -187,10 +217,10 @@ data class SharingWords(
                 )
                 r.direct -> SharingWords(
                     "Send to $company?",
-                    "$STRAIGHT $company, a cloud AI service, ${if (company == HUGGING_FACE) "on your Hugging Face account" else "with your own API key"}.",
-                    if (company == HUGGING_FACE) "Hugging Face passes it to the company that runs the model you picked, and each has its own privacy terms."
-                    else "$company answers it under that key's account and its own privacy terms.",
-                    "$TREK Your key stays on this ${ThisDevice.NOUN}, encrypted.",
+                    "$STRAIGHT $company, a cloud AI service, ${if (r.onAccount) "on your $company account" else "with your own API key"}.",
+                    if (r.passesOn) "$company passes it to the company that runs the model you picked, and each has its own privacy terms."
+                    else "$company answers it under that account and its own privacy terms.",
+                    "$TREK Your ${if (r.onAccount) "sign-in or key" else "key"} stays on this ${ThisDevice.NOUN}, encrypted.",
                 )
                 else -> {
                     val who = r.agent ?: "the agent you chose there"
@@ -207,8 +237,6 @@ data class SharingWords(
                 }
             }
         }
-
-        private const val HUGGING_FACE = "Hugging Face"
     }
 }
 
@@ -266,6 +294,7 @@ sealed interface SharedWith {
 /** Null for everything that carries none of the user's words (taps, reads, settings). */
 val ClientMessage.sharedWith: SharedWith?
     get() = when (this) {
+        is dev.trek.mobile.proto.BotSend -> SharedWith.Agent("bot:$bot")
         is ClientMessage.Send -> SharedWith.Thread(threadId)
         is ClientMessage.NewThread -> SharedWith.Agent(agent)
         is ClientMessage.Answer -> when (val r = response) {
@@ -278,6 +307,7 @@ val ClientMessage.sharedWith: SharedWith?
         }
         // Asked again: the conversation goes to the agent once more.
         is ClientMessage.TurnAction -> if (action == "retry") SharedWith.Thread(threadId) else null
+        is HomeMessage.Act -> if (action == ThreadAction.TryAgain || action is ThreadAction.ContinueOnAccount) SharedWith.Thread(threadId) else null
         is ClientMessage.QueueAction -> if (edit != null || kind == "send") SharedWith.Thread(threadId) else null
         is OpenSideChat -> if (text != null) SharedWith.Thread(threadId) else null
         is ClientMessage.SubAgentAction -> if (text.isNullOrEmpty()) null else SharedWith.Thread(threadId)

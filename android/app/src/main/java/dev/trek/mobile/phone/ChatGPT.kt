@@ -72,13 +72,15 @@ data class ChatGPTAccount(
 
     fun withoutTokens() = copy(idToken = null, accessToken = null, refreshToken = null, expires = null, refreshAfter = null, scopes = emptyList())
 
-    private val plain: String get() = email ?: name ?: "ChatGPT account"
-
     /**
      * The account as lists show it: its email or name, and the end of its client id where another
      * account here has the same (one person's account in two workspaces).
      */
-    fun label(all: List<ChatGPTAccount>): String = if (all.any { it.id != id && it.plain == plain }) "$plain · ${clientID.takeLast(4)}" else plain
+    fun label(all: List<ChatGPTAccount>): String {
+        // As the other services' unnamed ones: "ChatGPT", or "ChatGPT 2" where there are several.
+        val plain = email ?: name ?: return all.map { it.id }.sorted().indexOf(id).let { if (all.size > 1 && it >= 0) "ChatGPT ${it + 1}" else "ChatGPT" }
+        return if (all.any { it.id != id && (it.email ?: it.name) == plain }) "$plain · ${clientID.takeLast(4)}" else plain
+    }
 
     // Never in a log by accident.
     override fun toString() = "ChatGPTAccount"
@@ -91,10 +93,28 @@ class ChatGPTVault(private val box: SealedBox, private val prefs: Prefs) {
     fun accounts(): List<ChatGPTAccount> = box.names(ACCOUNT).mapNotNull { box.readAs<ChatGPTAccount>(it) }
     fun account(id: String): ChatGPTAccount? = box.readAs(ACCOUNT + id)
     fun save(a: ChatGPTAccount): Boolean = box.writeAs(ACCOUNT + a.id, a)
+    @Synchronized
     fun forget(id: String): Boolean = box.remove(ACCOUNT + id)
 
     /** Which account is in use isn't a secret. */
-    private val chosen: String? get() = prefs.string(ACTIVE)
+    private val picked: String? get() = prefs.string(ACTIVE)
+
+    /**
+     * The id of the account chosen, whether or not it can run now; before any was, the one there is.
+     * Null when the one chosen is gone: nothing is put on another in its place.
+     */
+    fun chosen(): String? {
+        val id = picked ?: return active()?.id ?: last()?.id
+        return id.takeIf { account(it) != null }
+    }
+
+    /** `id` was signed in to: new threads use it only when nothing else can take them. */
+    fun settle(id: String) {
+        // Said from the first on: which one is used never hangs on the order they're listed in.
+        if (picked == null) setActive(accounts().firstOrNull { it.ready && it.id != id }?.id ?: id)
+        else if (active() == null) setActive(id)
+    }
+
     fun setActive(id: String) = prefs.set(ACTIVE, id)
 
     /**
@@ -103,12 +123,12 @@ class ChatGPTVault(private val box: SealedBox, private val prefs: Prefs) {
      */
     fun active(): ChatGPTAccount? {
         val able = accounts().filter { it.ready }
-        val chosen = chosen ?: return able.firstOrNull()
-        return able.firstOrNull { it.id == chosen }
+        val id = picked ?: return able.firstOrNull()
+        return able.firstOrNull { it.id == id }
     }
 
     /** The account Continue with ChatGPT signs in to again: the last one used, else any kept. */
-    fun last(): ChatGPTAccount? = accounts().let { all -> all.firstOrNull { it.id == chosen } ?: all.firstOrNull() }
+    fun last(): ChatGPTAccount? = accounts().let { all -> all.firstOrNull { it.id == picked } ?: all.firstOrNull() }
 
     /**
      * This phone's `ext_agent_host_id`: made once, before the first sign-in, then the same for every
@@ -263,11 +283,17 @@ class ChatGPTService(
             clientID, who.subject, who.email ?: attempt.account?.email, who.name ?: attempt.account?.name,
             idToken, tokens.access, tokens.refresh, tokens.expires, tokens.refreshAfter, tokens.scopes.orEmpty(),
         )
-        if (!vault.save(account)) throw PhoneProviderError("This phone didn't keep the sign-in. Try again.")
-        vault.pending = null
-        // One with plan use off doesn't take the place of one that works.
-        if (account.ready || vault.active() == null) vault.setActive(account.id)
-        return account
+        synchronized(vault) {
+            if (attempt.account == null || vault.account(account.id) != null) {
+                if (!vault.save(account)) throw PhoneProviderError("This phone didn't keep the sign-in. Try again.")
+                vault.pending = null
+                vault.settle(account.id)
+                return account
+            }
+        }
+        // Removed while the browser was open. End the new session outside the vault lock.
+        tokens.refresh?.let { revoke(it, clientID) }
+        throw PhoneProviderError("That account was removed, so nothing was changed.")
     }
 
     /**
@@ -330,7 +356,8 @@ class ChatGPTService(
         val fresh = current.copy(
             accessToken = t.access, expires = t.expires, refreshAfter = t.refreshAfter, refreshToken = t.refresh ?: current.refreshToken, scopes = t.scopes ?: current.scopes,
         )
-        if (!vault.save(fresh)) throw PhoneProviderError("This phone didn't keep the renewed ChatGPT sign-in. Try again.")
+        // Only over the sign-in it renewed: another may have been finished this moment.
+        if (!synchronized(vault) { if (vault.account(a.id)?.refreshToken != refresh) throw signedOut() else vault.save(fresh) }) throw PhoneProviderError("This phone didn't keep the renewed ChatGPT sign-in. Try again.")
         return t.access
     }
 
@@ -355,8 +382,12 @@ class ChatGPTService(
      */
     suspend fun signOut(id: String): Boolean = scope.async {
         synchronized(refreshing) { refreshing[id] }?.let { runCatching { it.await() } }
-        val a = vault.account(id) ?: return@async true
-        vault.save(a.withoutTokens())
+        val a = synchronized(vault) {
+            val current = vault.account(id) ?: return@async true
+            if (!vault.save(current.withoutTokens()))
+                throw PhoneProviderError("This phone couldn't sign out of ChatGPT. Try again.")
+            current
+        }
         a.refreshToken?.let { revoke(it, a.clientID) } ?: true
     }.await()
 

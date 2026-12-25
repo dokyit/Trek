@@ -81,6 +81,12 @@ class PhoneKeys(private val box: SealedBox, private val changed: (String) -> Uni
 
     fun remove(provider: String): Boolean = save("", provider)
 
+    /** A renewed token in the place of the one under `name`, telling nobody: it's the same account. */
+    fun renew(key: String, name: String): Boolean = sendable(key) && key.isNotEmpty() && box.write(PREFIX + name, key)
+
+    /** The accounts, and servers of the user's own, that have a key. */
+    fun names(): Set<String> = box.names(PREFIX).map { it.removePrefix(PREFIX) }.filterTo(mutableSetOf()) { has(it) }
+
     companion object {
         private const val PREFIX = "key:"
 

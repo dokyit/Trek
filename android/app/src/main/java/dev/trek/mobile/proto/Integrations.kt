@@ -55,6 +55,16 @@ data class BotRow(
     val avatar: String? = null,
     /** Checked on the computer; shown as it is, never as Markdown or a link. */
     val answer: String? = null,
+    val last: BotLast? = null,
+    val unread: Int = 0,
+    val thread_id: String? = null,
+    val about_thread_id: String? = null,
+    val look: BotLook? = null,
+    val lead: Boolean = false,
+    val schedule: String? = null,
+    val next_run: Long? = null,
+    val doing: String? = null,
+    val since: Long? = null,
 )
 
 @Serializable
@@ -562,6 +572,6 @@ val ClientMessage.carriesSecret: Boolean
 
 /** Only asks: when no answer comes, there's nothing that may have gone through (and waking twice does no harm). */
 val ClientMessage.onlyReads: Boolean
-    get() = this is GetBots || this is GetGitStatus || this is GetGitDiff || this is GetGitBranches || this is GetConnections || this is GetConnectionCatalog || (this is CheckBot && platform == null) ||
+    get() = this is GetBots || this is GetGitStatus || this is GetGitDiff || this is TurnDiff || this is GetToolOutput || this is GetGitBranches || this is GetConnections || this is GetConnectionCatalog || (this is CheckBot && platform == null) ||
         this is ClientMessage.TurnPreview || this is ClientMessage.BackgroundOutput ||
         this is ClientMessage.WakePeers || this is ClientMessage.Wake

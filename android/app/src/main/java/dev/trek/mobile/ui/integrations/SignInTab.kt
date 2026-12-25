@@ -36,7 +36,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 class SignInTab(private val app: Context, private val front: StateFlow<Boolean>) : SignInBrowser {
 
-    override suspend fun show(page: String) = withContext(Dispatchers.Main) {
+    override suspend fun show(page: String) = show(page, false)
+
+    override suspend fun show(page: String, fresh: Boolean) = withContext(Dispatchers.Main) {
         // Asked for as the user left: it opens when they're back, never over another app.
         front.first { it }
         val from = over.get() ?: throw RequestFailed("The sign-in page didn't open. Try again.")
@@ -45,7 +47,7 @@ class SignInTab(private val app: Context, private val front: StateFlow<Boolean>)
         SignInService.start(app)
         try {
             try {
-                from.startActivity(tab(from, page))
+                from.startActivity(tab(from, page, fresh))
             } catch (_: ActivityNotFoundException) {
                 throw RequestFailed("This phone has no browser to sign in with.")
             }
@@ -67,9 +69,11 @@ class SignInTab(private val app: Context, private val front: StateFlow<Boolean>)
         }
     }
 
-    private fun tab(from: Context, page: String) = Intent(Intent.ACTION_VIEW, Uri.parse(page)).apply {
+    private fun tab(from: Context, page: String, fresh: Boolean) = Intent(Intent.ACTION_VIEW, Uri.parse(page)).apply {
         // What makes a browser show it as a tab over the app that asked.
         putExtras(Bundle().apply { putBinder("android.support.customtabs.extra.SESSION", null) })
+        // One more account: none of those the browser knows. A browser that can't do it leaves it out.
+        if (fresh) putExtra("androidx.browser.customtabs.extra.ENABLE_EPHEMERAL_BROWSING", true)
         // The browser, even where an app has taken the page's address for itself.
         val any = Intent(Intent.ACTION_VIEW, Uri.parse("https://")).addCategory(Intent.CATEGORY_BROWSABLE)
         val browser = from.packageManager.resolveActivity(any, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName

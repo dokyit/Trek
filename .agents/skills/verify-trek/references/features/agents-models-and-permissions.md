@@ -29,7 +29,7 @@ Open **Settings → Agents & Subscriptions**, **Models** (API providers first, t
 ## Reach it with the CLI
 
 ```sh
-./.agents/skills/verify-trek/scripts/trek-dev open settings:agents-&-subscriptions
+./.agents/skills/verify-trek/scripts/trek-dev open settings:agents
 ./.agents/skills/verify-trek/scripts/trek-dev screenshot agents
 ./.agents/skills/verify-trek/scripts/trek-dev open settings:permissions
 ./.agents/skills/verify-trek/scripts/trek-dev send "permission"   # the mock asks to run a command: card, "Always allow…", and a typed reply
@@ -47,7 +47,7 @@ A registry agent's update end to end, with no network and no agent of yours: `TR
 ```sh
 python3 -I evidence/registry-fixture/make.py 1.0.0   # a stand-in ACP agent: 1.0.0 with 3 models, 1.1.0 with 6
 TREK_ACP_REGISTRY="$PWD/evidence/registry-fixture/registry.json" ./.agents/skills/verify-trek/scripts/trek-dev start
-./.agents/skills/verify-trek/scripts/trek-dev open settings:agents-&-subscriptions
+./.agents/skills/verify-trek/scripts/trek-dev open settings:agents
 ./.agents/skills/verify-trek/scripts/trek-dev control click add-agent
 ./.agents/skills/verify-trek/scripts/trek-dev control click registry-add-stand-in-agent   # Signed in · 3 models · v1.0.0
 python3 -I evidence/registry-fixture/make.py 1.1.0                                          # the registry now lists 1.1.0

@@ -6385,8 +6385,10 @@ impl Workspace {
             .iter()
             .filter_map(|t| t.worktree.clone())
             .collect();
+        // A bot's is named for what it's asked, not for who it is.
+        let hint = trek_core::bots::TrekBot::asked(text);
         let planned = match (p.worktree && !chat).then(|| {
-            trek_core::worktree::plan(&trek_core::worktree::worktrees_dir(), &cwd, text, &taken)
+            trek_core::worktree::plan(&trek_core::worktree::worktrees_dir(), &cwd, hint, &taken)
         }) {
             Some(Err(e)) => return Err(MakeThreadError::Worktree(e.to_string())),
             Some(Ok(wt)) => Some(wt),

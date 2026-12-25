@@ -3,7 +3,8 @@
 Every method here installs the latest stable release from
 [GitHub Releases](https://github.com/dokyit/Trek/releases/latest), checks the download's SHA-256 before
 installing it, and does nothing when that version is installed already. Once installed, Trek updates
-itself from **Settings › Updates** whichever way it came (apt updates the `.deb`).
+itself from **Settings › Updates** (from a `.deb`, Trek says when a new version is out, and you download
+and install its `.deb`).
 
 | Platform | Command |
 | --- | --- |
@@ -37,7 +38,7 @@ digest GitHub keeps of each download) and installs it:
   (`~/.local/share/applications/dev.trek.Trek.desktop`) and its icon. Trek needs GTK 3, WebKitGTK 4.1
   and git (`sudo apt install libgtk-3-0 libwebkit2gtk-4.1-0 git` on Ubuntu).
 - **Linux with `--deb`**: the `.deb` through `apt-get` (with `sudo` unless run as root), which brings
-  what Trek needs; apt updates it with the rest of the system. On a Chromebook, turn on Linux first
+  what Trek needs; to update, install the new version's `.deb`. On a Chromebook, turn on Linux first
   (**Settings › About ChromeOS › Developers**): its container is Debian, so `--deb` is the one to use,
   run in its terminal.
 
@@ -56,7 +57,8 @@ curl -fsSL https://trekdesktop.com/install.sh | sh -s -- --dry-run
 | `--force` | | Reinstall even when that version is installed |
 
 To uninstall: drag Trek to the Bin (macOS); `rm ~/.local/bin/trek ~/.local/bin/trek.version
-~/.local/share/applications/dev.trek.Trek.desktop` (the AppImage); `sudo apt remove trek` (the `.deb`).
+~/.local/share/applications/dev.trek.Trek.desktop
+~/.local/share/icons/hicolor/256x256/apps/dev.trek.Trek.png` (the AppImage); `sudo apt remove trek` (the `.deb`).
 
 ## Homebrew (macOS)
 

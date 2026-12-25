@@ -252,14 +252,15 @@ A failed check's report is in the run's summary; each attempt keeps its own arti
 
 `.github/workflows/release.yml`:
 
-- **`ci-passed`**: the macOS, Intel and Windows builds wait for it. It looks up the CI workflow's
+- **`ci-passed`**: the macOS, Intel, Windows and Linux builds wait for it. It looks up the CI workflow's
   completed runs that tested the code being released and fails unless one passed: a run of the
   commit itself, or the run of the pull request it merged when the tree that run tested is the
   release commit's tree (`script/ci-gate.py`; docs/RELEASING.md, "The CI gate"). Dry runs aren't
   held up. `skip_ci_check` is the emergency override, and it's visible in the run's inputs.
 - **`complete`**: after the publish jobs, whatever became of them. It checks that the release has
   every platform's archive, signature, disk image or installer, and that its `<channel>.json`
-  lists `darwin-aarch64`, `darwin-x86_64` and `windows-x86_64` for this version. A release left
+  lists `darwin-aarch64`, `darwin-x86_64`, `windows-x86_64`, `linux-x86_64` and `linux-aarch64` for this
+  version. A release left
   without a platform says which, in red, instead of looking whole.
 
 ### The pull request template

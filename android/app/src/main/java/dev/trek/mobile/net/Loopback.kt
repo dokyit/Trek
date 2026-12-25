@@ -22,6 +22,9 @@ interface SignInBrowser {
     /** Opens `page` and returns once the user has closed it. A [RequestFailed] when it can't be shown. */
     suspend fun show(page: String)
 
+    /** `fresh`: with nobody signed in to it yet, where the browser can. */
+    suspend fun show(page: String, fresh: Boolean) = show(page)
+
     /** Its answer has come: takes the page away, if it's still there. */
     fun close() {}
 }
@@ -50,7 +53,7 @@ object LoopbackSignIn {
      * `state` is this attempt's: its address, or null when the page was closed first. [PortTaken]
      * when it has to be `port` and that can't be had.
      */
-    suspend fun run(browser: SignInBrowser, path: String, state: String, port: Int? = null, url: (Int) -> String): HttpUrl? {
+    suspend fun run(browser: SignInBrowser, path: String, state: String, port: Int? = null, fresh: Boolean = false, url: (Int) -> String): HttpUrl? {
         val listener = LoopbackListener(path) { OAuthCallback(it)["state"] == state }
         val got = try {
             listener.start(port)
@@ -59,7 +62,7 @@ object LoopbackSignIn {
         }
         try {
             return coroutineScope {
-                val sheet = async { browser.show(url(got)) }
+                val sheet = async { browser.show(url(got), fresh) }
                 try {
                     select<HttpUrl?> {
                         listener.callback.onAwait { it }

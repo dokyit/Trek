@@ -79,6 +79,7 @@ fun BotsPage(model: AppModel, nav: Nav, hostId: String) {
             state.loadBots()
         }
     }
+    if ("bot_chats" in host.features && list != null) return BotHome(model, nav, host, list)
     FormPage("Bots", nav::pop, subtitle = host.name, large = true) {
         section(
             "Bots",

@@ -38,6 +38,13 @@ class NewThreadStartTest {
         assertEquals(Choice(), NewThreadStart.choice(emptyList(), null, null, null))
     }
 
+    /** A plan none is in use of (the one that was has to be signed in to again) isn't started on unasked. */
+    @Test fun anAgentNobodyChoseIsntStartedOn() {
+        val unchosen = agents.map { it.copy(unchosen = it.key == "claude-code") }
+        assertEquals(Choice("codex"), NewThreadStart.choice(unchosen, null, null, null))
+        assertEquals(Choice(), NewThreadStart.choice(unchosen.take(1), null, null, null))
+    }
+
     @Test fun aDefaultTheComputerNoLongerOffersFallsBack() {
         // An agent it doesn't list (removed since): the first one.
         assertEquals(Choice("claude-code"), start("gemini", "gemini-4", "high"))

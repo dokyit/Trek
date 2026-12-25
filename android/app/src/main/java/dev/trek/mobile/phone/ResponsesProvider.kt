@@ -25,25 +25,17 @@ class ResponsesProvider(
     private val http: OkHttpClient,
     /** Waits before another try, in seconds (tests don't). */
     private val pause: suspend (Int) -> Unit = { delay(it * 1000L) },
-    /** Told when the plan's limit is reached (true) and when an answer came whole (false). */
-    private val limited: (Boolean) -> Unit = {},
     /** A token that's good now; `refused`, the one that just wasn't. */
     private val token: suspend (refused: String?) -> String,
 ) : PhoneProvider {
     override fun answer(ask: PhoneAsk): Flow<PhoneEvent> = streamed(http, { "ChatGPT couldn't be reached: ${it.words()}" }) { opener ->
-        try {
-            open(opener, body(account, ask).body()).use { r ->
-                val parser = ResponsesStream(account, ask.model)
-                r.body!!.source().eachLine { line ->
-                    if (line.startsWith("data:")) for (out in parser.take(line.drop(5).trim())) send(out)
-                    !parser.completed
-                }
-                if (!parser.completed) throw PhoneProviderError("The answer from ChatGPT stopped part way.")
+        open(opener, body(account, ask).body()).use { r ->
+            val parser = ResponsesStream(account, ask.model)
+            r.body!!.source().eachLine { line ->
+                if (line.startsWith("data:")) for (out in parser.take(line.drop(5).trim())) send(out)
+                !parser.completed
             }
-            limited(false)
-        } catch (e: Limit) {
-            limited(true)
-            throw e
+            if (!parser.completed) throw PhoneProviderError("The answer from ChatGPT stopped part way.")
         }
     }
 
@@ -56,7 +48,7 @@ class ResponsesProvider(
         var busy = 0
         while (true) {
             val token = token(refused)
-            val r = opener.open(Request.Builder().url(endpoint).header("Authorization", "Bearer $token").header("Accept", "text/event-stream").post(body).build())
+            val r = opener.open(Request.Builder().url(endpoint).header("Authorization", "Bearer $token").header("Accept", "text/event-stream").post(body.once()).build())
             if (r.code == 200) return r
             val said = r.use { it.errorWords() }
             when {
@@ -68,7 +60,7 @@ class ResponsesProvider(
     }
 
     /** The plan's limit, or this app's share of it. */
-    class Limit : PhoneProviderError("Usage limit reached. Look at your plan's limit and Trek's in ChatGPT's settings.")
+    class Limit : PhoneLimitReached("Usage limit reached. Look at your plan's limit and Trek's in ChatGPT's settings.")
 
     /**
      * An answer's items as they came, to send back unchanged, and whose they are. An object, so

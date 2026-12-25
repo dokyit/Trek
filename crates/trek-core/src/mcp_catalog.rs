@@ -19,6 +19,11 @@
 //! tools terms of 2026-11-24 rule out for agents) and Meet (`meetmcp.googleapis.com` lists no
 //! tools).
 //!
+//! Google Search Console (2026-12-24): Google's own server, live but not in its documentation yet.
+//! It lists two tools to anyone, both read-only (the sites, and their search traffic), and its
+//! sign-in's metadata (RFC 9728) names the `webmasters` scopes; Trek asks for the read-only one,
+//! with the user's own client.
+//!
 //! Microsoft 365 (2026-12-05): Microsoft's own servers (Work IQ, Agent 365, the Enterprise
 //! server) take only work accounts with an admin's consent, an app registered in Entra and
 //! Copilot billing, so they aren't listed. Softeria's open-source `ms-365-mcp-server` (MIT,
@@ -247,6 +252,21 @@ pub static GOOGLE_CLOUD: ClientSetup = ClientSetup {
         "Copy the client's ID and secret into the fields below.",
     ],
     otherwise: "Your Google account needs the MCP Tool User role (roles/mcp.toolUser) in the project, as well as a role for the product itself (BigQuery User, Cloud Run Viewer, and so on).",
+    trek: None,
+};
+
+/// Google's OAuth clients, for Search Console's own MCP server: the same Desktop app client as the
+/// others, in a project with the Search Console API turned on. Trek's client doesn't ask for it.
+pub static GOOGLE_SEARCH: ClientSetup = ClientSetup {
+    vendor: "google",
+    name: "Google",
+    console: "https://console.cloud.google.com/auth/clients/create",
+    steps: &[
+        "In a Google Cloud project of yours, make an OAuth client of type Desktop app (the one you made for Google Workspace or Google Cloud will do).",
+        "Turn on the Search Console API in that project: console.cloud.google.com/apis/library/searchconsole.googleapis.com.",
+        "Copy the client's ID and secret into the fields below, then sign in with the Google account that has your site in Search Console.",
+    ],
+    otherwise: "While the project's consent screen is in testing, add your account as a test user; Google then ends the sign-in after 7 days. Published, it lasts. In a Workspace organisation, choose Internal.",
     trek: None,
 };
 
@@ -1296,6 +1316,20 @@ pub const ENTRIES: &[Entry] = &[
         access: Access::SignIn,
         docs: "https://docs.fireflies.ai/getting-started/mcp-configuration",
         category: Category::Comms,
+        asks: &[],
+        note: None,
+    },
+    Entry {
+        id: "searchconsole",
+        name: "Search Console",
+        url: "https://searchconsole.googleapis.com/mcp",
+        about: "Your sites' clicks, searches and pages in Google Search, for SEO.",
+        access: Access::OwnClient {
+            setup: &GOOGLE_SEARCH,
+            scope: "https://www.googleapis.com/auth/webmasters.readonly",
+        },
+        docs: "https://developers.google.com/webmaster-tools",
+        category: Category::Analytics,
         asks: &[],
         note: None,
     },
@@ -4201,6 +4235,27 @@ mod tests {
             );
             assert!(e.url.ends_with(".googleapis.com/mcp"), "{id}");
         }
+    }
+
+    /// Search Console only reads, with the user's own Google client: Trek's never asks for it.
+    #[test]
+    fn search_console_signs_in_read_only_with_your_own_client() {
+        with_trek_clients_for_tests(true);
+        let e = by_id("searchconsole").unwrap();
+        let Access::OwnClient { setup, scope } = e.access else {
+            panic!("signs in as the user's own Google client");
+        };
+        assert_eq!(setup, &GOOGLE_SEARCH);
+        assert_eq!(setup.vendor, GOOGLE.vendor, "one client serves them all");
+        assert!(setup.trek_client().is_none());
+        assert_eq!(scope, "https://www.googleapis.com/auth/webmasters.readonly");
+        for asked in ["search console", "seo", "google search"] {
+            assert!(
+                search(asked).iter().any(|e| e.id == "searchconsole"),
+                "{asked}"
+            );
+        }
+        with_trek_clients_for_tests(false);
     }
 
     /// Nothing listed is a second way to what Settings › Connections › Apps already connects

@@ -76,6 +76,10 @@ sealed interface PhoneEvent {
     data class Reasoning(val text: String) : PhoneEvent
     /** The model calls a tool; the host runs it and asks again with the result. */
     data class Call(val call: PhoneToolCall) : PhoneEvent
+    /** Something the user should know about the answer: another model took it over, or it ran out of room. */
+    data class Notice(val words: String) : PhoneEvent
+    /** The provider stopped the answer, and why in words. A refused [Done] follows. */
+    data class Declined(val words: String) : PhoneEvent
     /** The answer is complete: its content to keep (JSON, for the next turn), and its token counts. */
     data class Done(val raw: String?, val input: Int = 0, val output: Int = 0, val refused: Boolean = false) : PhoneEvent
 }
@@ -90,6 +94,8 @@ data class PhoneAsk(
     val tools: List<PhoneToolSpec> = emptyList(),
     /** The turn's last answer: the tools stay described (the conversation has their calls) but none may be called. */
     val final: Boolean = false,
+    /** The thread this is, the same for every request of it (OpenCode asks for it). */
+    val thread: String? = null,
 )
 
 interface PhoneProvider {

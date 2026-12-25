@@ -28,6 +28,7 @@ import dev.trek.mobile.ui.phone.ServerPage
 import dev.trek.mobile.ui.phone.ProviderPage
 import dev.trek.mobile.ui.phone.ProvidersPage
 import dev.trek.mobile.ui.phone.PhoneModelsPage
+import dev.trek.mobile.ui.phone.SubscriptionsPage
 import dev.trek.mobile.R
 import dev.trek.mobile.model.AppModel
 import dev.trek.mobile.ui.integrations.AccountPage
@@ -62,6 +63,8 @@ import dev.trek.mobile.ui.theme.TrekType
 object Places {
     /** The computer's bots (`IntegrationPlace(kind: .bots)`). */
     const val BOTS = "bots"
+    const val BOT_CHAT = "bot-chat"
+    const val BOT_NEW = "bot-new"
     /** One bot's page, about a computer and the bot. */
     const val BOT = "bot"
     /** Muse's page, about a computer. */
@@ -98,8 +101,9 @@ object Places {
     const val RULES = "rules"
     /** Send feedback. */
     const val FEEDBACK = "feedback"
-    /** This phone's own models: what's set up, the providers, one of them, a server (none: adding one), the ChatGPT plan. */
+    /** This phone's own models: what's set up, the subscriptions, the services with a key, one of them, a server (none: adding one), the ChatGPT plan. */
     const val PHONE_MODELS = "phone-models"
+    const val SUBSCRIPTIONS = "subscriptions"
     const val PROVIDERS = "providers"
     const val PROVIDER = "provider"
     const val SERVER = "server"
@@ -113,6 +117,8 @@ fun PlaceBody(model: AppModel, place: Screen.Place, nav: Nav) {
     when (place.route) {
         // Not about a computer yet: the one that has bots, or a list to pick from.
         Places.BOTS -> if (host == null) IntegrationPlace(model, nav, IntegrationKind.Bots) else BotsPage(model, nav, host)
+        Places.BOT_CHAT -> dev.trek.mobile.ui.integrations.BotConversationPage(model, nav, host.orEmpty(), place.arg(1).orEmpty(), place.arg(2))
+        Places.BOT_NEW -> dev.trek.mobile.ui.integrations.NewBot(model, nav, host.orEmpty())
         Places.BOT -> BotPage(model, nav, host.orEmpty(), place.arg(1).orEmpty())
         Places.MUSE -> MusePage(model, nav, host.orEmpty())
         Places.ADD_BOT -> AddBotPage(model, nav, host.orEmpty())
@@ -134,6 +140,7 @@ fun PlaceBody(model: AppModel, place: Screen.Place, nav: Nav) {
         Places.RULES -> RulesPage(model, nav, host.orEmpty())
         Places.FEEDBACK -> FeedbackPage(model, nav)
         Places.PHONE_MODELS -> PhoneModelsPage(model, nav)
+        Places.SUBSCRIPTIONS -> SubscriptionsPage(model, nav)
         Places.PROVIDERS -> ProvidersPage(model, nav)
         Places.PROVIDER -> ProviderPage(model, nav, place.arg(0).orEmpty())
         Places.SERVER -> ServerPage(model, nav, place.arg(0))

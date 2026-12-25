@@ -38,7 +38,7 @@ internal class DemoData(val now: Long) {
 
     private val efforts = listOf("low", "medium", "high", "xhigh", "max")
 
-    val agents = listOf(
+    var agents = listOf(
         agent("claude-code", "Claude Code", "claude-opus-5-5", "claude-code",
             "claude-opus-5-5" to "Opus 5.5", "claude-sonnet-5-5" to "Sonnet 5.5", "claude-haiku-4-5" to "Haiku 4.5"),
         agent("codex", "Codex", "gpt-6-astra", "codex",
@@ -179,6 +179,43 @@ internal class DemoData(val now: Long) {
         threads.sortBy { ORDER.indexOf(it.id).let { i -> if (i < 0) ORDER.size else i } }
     }
 
+    // The iPhone demo sends these rows once, when the user first asks for Bots.
+    private var botsLoaded = false
+
+    fun seedBotChats(): List<ThreadSummary> {
+        if (botsLoaded) return emptyList()
+        botsLoaded = true
+        val start = threads.size
+        fun bot(id: String, title: String, state: String = "idle", ago: Long = 70, needs: Needs? = null) {
+            threads += t(id, title, "", "claude-code", "claude-opus-5-5", state, needs,
+                section = when (state) { "working" -> "working"; "needs-you" -> "inbox"; else -> "settled" },
+                branch = null, since = if (state == "working") ago else null, ago = ago,
+                activity = if (state == "working") "Reading the third page" else null)
+        }
+        bot("t-fern", "Compare three plans", "working", 4)
+        add("t-fern", user("Put together this week's reading list.", now - 1440 * m))
+        add("t-fern", assistant("The weekly reading list is ready: eight links, and two are worth your time. Both are about pricing a small team’s tools, which you asked me to watch."))
+        add("t-fern", turnEnd(60, now - 1439 * m))
+        add("t-fern", user("Compare the three plans on the pages I sent. Which one fits a team of five?", now - 4 * m))
+        add("t-fern", assistant("I’ll read all three and line them up by seats, storage and price."))
+        add("t-fern", tool("web", "Fetch", "northwind.example/pricing"))
+        add("t-fern", tool("web", "Fetch", "harbor.example/plans"))
+        add("t-fern", tool("web", "Fetch", "cedar.example/teams", "running"))
+        bot("t-hazel", "This morning's reports", "needs-you", 5, Needs("approval", "May I close the two reports that say the same thing?"))
+        add("t-hazel", user("Go through this morning's reports.", now - 5 * m))
+        add("t-hazel", assistant("Seven new reports since yesterday. Five are labelled and passed on. Two say what an older one already says: the export button does nothing in a shared folder. May I close the two reports that say the same thing?"))
+        add("t-hazel", Item("rr-hazel", kind = "approval", request_id = "r-hazel", title = "Run a command",
+            detail = "gh issue close 219 221 --reason duplicate", state = "pending"))
+        for (job in botJobs) {
+            val done = now - job.minutes * m
+            bot(job.id, job.title, if (job.failed) "failed" else "idle", job.minutes)
+            add(job.id, user(job.ask, done))
+            add(job.id, if (job.failed) error(job.answer) else assistant(job.answer))
+            if (!job.failed) add(job.id, turnEnd(64, done + 64_000))
+        }
+        return threads.drop(start)
+    }
+
     private fun seed() {
         threads += listOf(
             t("t-inbox", "Snoozed threads raise their hand", "p-trek", "claude-code", "claude-opus-5-5", "working",
@@ -250,6 +287,11 @@ internal class DemoData(val now: Long) {
             // On an agent added on the computer; its prompt cache has run out.
             t("t-worktree", "Explain the worktree cleanup job", "p-api", "acp:mistral-vibe", "devstral-2", "idle", section = "inbox",
                 branch = "main", ago = 60 * 3).copy(
+                cut_short = DemoSwitches.cut?.let { how ->
+                    dev.trek.mobile.proto.CutShort(if (how == "failed") "failed" else "offered", "Reopens its Mistral Vibe session",
+                        waiting = how == "waiting", asked = "Run the cleanup job on the staging box?",
+                        why = if (how == "failed") "Its session is gone, and starting again from a recap failed." else null)
+                },
                 context = ContextUse(128_400, 200_000, 64),
                 compact_offer = CompactOffer(
                     128_400, 200_000, last_active = now - 180 * 60_000L, lapses_at = now - 120 * 60_000L,
@@ -306,6 +348,7 @@ internal class DemoData(val now: Long) {
             // Stopped at its agent's usage limit, with a message waiting for the reset.
             t("t-limit", "Port the docs search to Rust", "p-atlas", "claude-code", "claude-opus-5-5", "idle", section = "inbox",
                 branch = "feat/search-rs", ago = 4).copy(
+                pause = dev.trek.mobile.proto.LimitPause(now + 134 * m, other_account = dev.trek.mobile.proto.OtherAccount("acct-work", "Work")),
                 context = ContextUse(88_000, 200_000, 44), cost = plan,
                 queued = listOf(Queued("Then wire it into the docs build.", reset = true)),
             ),

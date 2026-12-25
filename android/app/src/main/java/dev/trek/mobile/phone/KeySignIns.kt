@@ -51,22 +51,30 @@ object OpenRouterSignIn {
             .addQueryParameter("state", state)
             .build().toString()
 
+        /** Whether a link is this sign-in's: another app's, or an old page's, isn't. */
+        fun answers(callback: String): Boolean {
+            val values = values(callback) ?: return false
+            return callback.substringBefore('?') == CALLBACK && values["state"] == state
+        }
+
+        private fun values(callback: String) = runCatching { OAuthCallback("https://callback.invalid/?${callback.substringAfter('?', "")}".asUrl()) }.getOrNull()
+
         /** The code in the callback, when it answers this sign-in. */
         fun code(callback: String): String {
             if (!callback.startsWith(CALLBACK)) throw PhoneProviderError("OpenRouter answered at an unexpected address.")
-            val values = runCatching { OAuthCallback("https://callback.invalid/?${callback.substringAfter('?', "")}".asUrl()) }.getOrNull()
+            val values = values(callback)
             val code = values?.get("code") ?: throw PhoneProviderError("OpenRouter didn't sign you in (it was cancelled or refused).")
             if (values["state"] != state) throw PhoneProviderError("That answer was for another sign-in. Try again.")
             return code
         }
     }
 
-    /** Signs in over the app: the user's key, or null when the page was closed first. */
-    suspend fun run(browser: SignInBrowser, http: OkHttpClient): String? {
+    /** Signs in over the app: a key on the user's account, or null when the page was closed first. */
+    suspend fun run(browser: SignInBrowser, http: OkHttpClient, fresh: Boolean = false): SignInRecord? {
         val request = Request()
         val callback = coroutineScope {
-            val answer = async(start = CoroutineStart.UNDISPATCHED) { links.first() }
-            val sheet = async { browser.show(request.url) }
+            val answer = async(start = CoroutineStart.UNDISPATCHED) { links.first(request::answers) }
+            val sheet = async { browser.show(request.url, fresh) }
             try {
                 select<String?> {
                     answer.onAwait { it }
@@ -80,15 +88,15 @@ object OpenRouterSignIn {
         return key(request.code(callback), request.verifier, http)
     }
 
-    /** Trades the code for the user's key. */
-    suspend fun key(code: String, verifier: String, http: OkHttpClient, base: String = "https://openrouter.ai"): String {
+    /** Trades the code for the user's key, and OpenRouter's id for whose it is. */
+    suspend fun key(code: String, verifier: String, http: OkHttpClient, base: String = "https://openrouter.ai"): SignInRecord {
         val request = okhttp3.Request.Builder().url("$base/api/v1/auth/keys")
-            .post(buildJsonObject { put("code", code); put("code_verifier", verifier); put("code_challenge_method", "S256") }.body()).build()
+            .post(buildJsonObject { put("code", code); put("code_verifier", verifier); put("code_challenge_method", "S256") }.body().once()).build()
         val heard = try { http.within(30).ask(request) } catch (e: IOException) { throw PhoneProviderError("OpenRouter couldn't be reached: ${e.words()}") }
         val o = parseObject(heard.body)
         val key = o?.text("key")
         if (heard.status != 200 || key.isNullOrEmpty()) throw PhoneProviderError("OpenRouter didn't give a key (${heard.status}). ${o?.obj("error")?.text("message").orEmpty()}".trim())
-        return key
+        return SignInRecord(token = key, subject = o.text("user_id")?.ifEmpty { null })
     }
 }
 
@@ -102,17 +110,27 @@ sealed interface PhoneKeyCheck {
     data class Unchecked(val why: String) : PhoneKeyCheck
 
     companion object {
-        /** `keep` says, when the answer comes, whether it still matters (the key wasn't replaced meanwhile): if not, the list isn't kept. */
-        suspend fun run(p: PhoneProviderInfo, key: String, http: OkHttpClient, lists: PhoneModelLists, hub: String = HuggingFace.SITE, keep: () -> Boolean = { true }): PhoneKeyCheck {
+        /**
+         * The list is kept for the account `name`. `keep` says, when the answer comes, whether it still
+         * matters (the key wasn't replaced meanwhile): if not, the list isn't kept. `hub` and `usage`:
+         * where Hugging Face says whose a token is, and where a service tells of its use (tests' own).
+         */
+        suspend fun run(
+            p: PhoneProviderInfo, key: String, http: OkHttpClient, lists: PhoneModelLists, name: String = p.id,
+            hub: String = HuggingFace.SITE, usage: String? = null, keep: () -> Boolean = { true },
+        ): PhoneKeyCheck {
             // OkHttp refuses such a header, and names what's in it: it never gets that far.
-            if (!PhoneKeys.sendable(key)) return Refused(PhoneKeys.notWhole("key"))
+            if (!PhoneKeys.sendable(key)) return Refused(PhoneKeys.notWhole(p.noun))
             val anthropic = p.wire == PhoneProviderInfo.Wire.ANTHROPIC
-            fun bearer(url: String) = okhttp3.Request.Builder().url(url).header("Authorization", "Bearer $key").build()
-            val request = if (anthropic) okhttp3.Request.Builder().url(p.baseURL + "/v1/models").header("x-api-key", key).header("anthropic-version", "2023-06-01").build()
-            else bearer(p.baseURL + "/models")
+            fun bearer(url: String) = okhttp3.Request.Builder().url(url).header("Authorization", "Bearer $key").header("User-Agent", PhoneCatalog.userAgent).build()
+            val request = if (anthropic) okhttp3.Request.Builder().url(p.baseURL + "/v1/models").header("x-api-key", key)
+                .header("anthropic-version", "2023-06-01").header("User-Agent", PhoneCatalog.userAgent).build()
+            else bearer(p.baseURL + if (p.id == "nanogpt") "/models?detailed=true" else "/models")
             return try {
                 val list = http.within(if (anthropic) 15 else 30).ask(request)
                 if (list.status in listOf(400, 401, 403)) return Refused("${p.name} refused this key.")
+                // A plan's own list needn't be there: its models are known.
+                if (list.status == 404 && p.starters.isNotEmpty()) return Works(p.starters.size)
                 if (list.status != 200) return Unchecked("${p.name} answered ${list.status}; the key is saved and will be tried when you send.")
                 // Anthropic's own list doesn't say which efforts a model takes: its models stay the named ones.
                 if (anthropic) return Works(p.starters.size)
@@ -127,9 +145,16 @@ sealed interface PhoneKeyCheck {
                     if (s == 401 || s == 403) return Refused("Hugging Face refused this token.")
                     if (s != 200) return Unchecked("Hugging Face answered $s about the token; it's saved and will be tried when you send.")
                 }
+                // And these, whose usage only a good key may read.
+                if (p.id in listOf("opencode-go", "ollama-cloud", "nanogpt")) PhoneUsage.request(p.id, key, usage)?.let { ask ->
+                    val s = http.within(15).ask(ask).status
+                    if (s == 403 && p.id == "opencode-go") return Refused("This key's workspace has no Go subscription.")
+                    if (s == 401 || s == 403) return Refused("${p.name} refused this key.")
+                    if (s != 200 && s != 429) return Unchecked("${p.name} answered $s about the key; it's saved and will be tried when you send.")
+                }
                 val models = PhoneCatalog.models(list.body, p.id)
-                if (models.isNotEmpty() && keep()) lists.store(models, p.id)
-                Works(models.size)
+                if (models.isNotEmpty() && keep()) lists.store(models, name)
+                Works(models.size.takeIf { it > 0 } ?: p.starters.size)
             } catch (_: IOException) {
                 Unchecked("${p.name} couldn't be reached; the key is saved and will be tried when you send.")
             }

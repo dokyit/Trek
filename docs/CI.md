@@ -33,8 +33,8 @@ The first job, **Plan** (`script/ci-plan.py`, tests in `script/tests/ci-plan.py`
   changes, and on a push, a dispatch or `ci:full`; no crate reads it, so it builds no Rust.
 - **Moved files** count at both paths (`git diff --no-renames`).
 - Docs, the site, `ios/` and the like that no crate reads build nothing; scripts run the script tests
-  (`Scripts (…)`). There are no path filters on the triggers: a push to main of the docs alone runs
-  the Plan job and nothing else.
+  (`Scripts (…)`). There are no path filters on the triggers: a pull request of docs alone runs no
+  build jobs (a push to main runs the full suite).
 
 - **A pull request labelled `ci:linux`** (and not `ci:full`, which wins): the same crates, on Linux only:
   tests, Clippy, doc tests, the Linux script tests and the checks that need no build. No macOS, no

@@ -487,6 +487,11 @@ jobs:
         if: needs.plan.outputs.full == 'true'
         run: cargo test --config "$CI_PROFILE" --locked -p gpui-base -p trek-assets --features trek-assets/test-support --lib
 
+      # Nor is what runs the tests' apps, where a deadlock hangs any of them.
+      - name: Test (vendored GPUI test scheduler)
+        if: needs.plan.outputs.full == 'true'
+        run: cargo test --config "$CI_PROFILE" --locked -p gpui-pre-scheduler --lib
+
       - uses: ./.github/actions/rust-cache-save
         with:
           key: ${{ steps.setup.outputs.key }}

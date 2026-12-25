@@ -19,6 +19,8 @@ import dev.trek.mobile.proto.IntegrationIcon
 import dev.trek.mobile.proto.ProjectRef
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -65,6 +67,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import dev.trek.mobile.R
+import dev.trek.mobile.phone.AccountKey
 import dev.trek.mobile.ui.theme.LocalCalm
 import dev.trek.mobile.ui.theme.TrekType
 import androidx.compose.foundation.background
@@ -134,6 +137,30 @@ fun Modifier.glass(shape: Shape = CircleShape, onCard: Boolean = false, solid: B
         this.shadow(if (c.dark) 10.dp else 8.dp, shape, ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = if (c.dark) 0.35f else 0.12f))
             .clip(shape).background(c.glass(over ?: LocalGlassGround.current ?: c.window).let { if (solid) it.copy(alpha = 1f) else it }).border(0.5.dp, c.glassRim, shape)
     }
+}
+
+/** Soft contact shadow for floating controls. Keep the centre clear for translucent fills. */
+internal fun Modifier.controlShadow(corner: Dp? = null): Modifier = drawWithCache {
+    val radius = corner?.toPx() ?: size.minDimension / 2
+    val bounds = android.graphics.RectF(0f, 0f, size.width, size.height)
+    val outline = android.graphics.Path().apply { addRoundRect(bounds, radius, radius, android.graphics.Path.Direction.CW) }
+    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        setShadowLayer(12.dp.toPx(), 0f, 3.dp.toPx(), if (corner == null) 0x10000000 else 0x20000000)
+    }
+    onDrawBehind {
+        val canvas = drawContext.canvas.nativeCanvas
+        val save = canvas.save()
+        canvas.clipOutPath(outline)
+        canvas.drawRoundRect(bounds, radius, radius, paint)
+        canvas.restoreToCount(save)
+    }
+}
+
+/** Floating navigation controls sit above the page even when the platform omits elevation shadows. */
+internal fun Modifier.toolbarGlass(): Modifier = composed {
+    val c = Trek.colors
+    controlShadow().clip(CircleShape).background(c.glass(LocalGlassGround.current ?: c.window))
+        .border(.5.dp, c.glassRim, CircleShape)
 }
 
 /** This colour with some white in it: glass's light from above. */
@@ -232,7 +259,7 @@ fun GlassCircle(
 fun GlassCircle(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, onGlass: Boolean = false, mark: @Composable () -> Unit) {
     val source = remember { MutableInteractionSource() }
     Box(
-        modifier.size(44.dp).pressable(source, small = true).then(if (onGlass) Modifier else Modifier.glass()).alpha(if (enabled) 1f else 0.45f)
+        modifier.size(44.dp).pressable(source, small = true).then(if (onGlass) Modifier else Modifier.toolbarGlass()).alpha(if (enabled) 1f else 0.45f)
             .clickable(source, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
@@ -382,7 +409,8 @@ private fun agentIcon(key: String, hash: String): IconStore.Icon? {
 /** Which bundled logo an agent key draws (Trek on iPhone's `AgentLogo`). */
 object AgentLogos {
     private val aliases = mapOf(
-        "phone:chatgpt" to "openai", "gemini-cli" to "gemini", "copilot" to "github-copilot",
+        "phone:chatgpt" to "openai", "kimi-code" to "kimi", "opencode-go" to "opencode", "ollama-cloud" to "ollama",
+        "antigravity" to "gemini", "gemini-cli" to "gemini", "copilot" to "github-copilot",
         "qwen" to "qwen-code", "factory" to "droid",
     )
     private val known = mapOf(
@@ -395,9 +423,13 @@ object AgentLogos {
         "mistral" to R.drawable.logo_mistral, "ollama" to R.drawable.logo_ollama, "openai" to R.drawable.logo_openai,
         "opencode" to R.drawable.logo_opencode, "openrouter" to R.drawable.logo_openrouter, "pi" to R.drawable.logo_pi,
         "qwen-code" to R.drawable.logo_qwen_code, "xai" to R.drawable.logo_xai,
+        "kilo" to R.drawable.logo_kilo,
+        "minimax" to R.drawable.logo_minimax,
+        "nanogpt" to R.drawable.logo_nanogpt,
     )
 
-    fun name(key: String): String {
+    fun name(agent: String): String {
+        val key = AccountKey.base(agent)
         val id = key.removePrefix("acp:").removePrefix("direct:")
         return aliases[key] ?: aliases[id] ?: id
     }
@@ -412,6 +444,9 @@ object AgentLogos {
         "mistral" to R.drawable.logo_mistral_dark, "ollama" to R.drawable.logo_ollama_dark, "openai" to R.drawable.logo_openai_dark,
         "opencode" to R.drawable.logo_opencode_dark, "openrouter" to R.drawable.logo_openrouter_dark, "pi" to R.drawable.logo_pi_dark,
         "qwen-code" to R.drawable.logo_qwen_code_dark, "xai" to R.drawable.logo_xai_dark,
+        "kilo" to R.drawable.logo_kilo_dark,
+        "minimax" to R.drawable.logo_minimax_dark,
+        "nanogpt" to R.drawable.logo_nanogpt_dark,
     )
 
     private val glyphs = mapOf(
@@ -424,6 +459,9 @@ object AgentLogos {
         "ollama" to R.drawable.glyph_ollama, "openai" to R.drawable.glyph_openai, "opencode" to R.drawable.glyph_opencode,
         "openrouter" to R.drawable.glyph_openrouter, "pi" to R.drawable.glyph_pi, "qwen-code" to R.drawable.glyph_qwen_code,
         "xai" to R.drawable.glyph_xai,
+        "kilo" to R.drawable.glyph_kilo,
+        "minimax" to R.drawable.glyph_minimax,
+        "nanogpt" to R.drawable.glyph_nanogpt,
     )
 
     /** Its outline in one colour, as a menu's symbols are drawn. */

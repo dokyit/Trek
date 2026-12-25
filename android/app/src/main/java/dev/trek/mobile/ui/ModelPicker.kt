@@ -64,6 +64,11 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.trek.mobile.R
+import dev.trek.mobile.phone.AccountKey
+import dev.trek.mobile.phone.PhoneAgents
+import dev.trek.mobile.phone.PhoneModels
+import dev.trek.mobile.ui.phone.ChatGPTPlanRow
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.trek.mobile.model.ModelNaming
 import dev.trek.mobile.proto.AgentOption
 import dev.trek.mobile.proto.ModelOption
@@ -91,6 +96,8 @@ fun ModelPickerSheet(
     onModel: (agent: String, model: String) -> Unit,
     onEffort: (String) -> Unit,
     onDismiss: () -> Unit,
+    /** This phone's own accounts, where the thread runs on it. */
+    phone: PhoneModels? = null,
 ) {
     val c = Trek.colors
     val view = LocalView.current
@@ -99,9 +106,12 @@ fun ModelPickerSheet(
     val efforts = current?.efforts.orEmpty()
     var rail by rememberSaveable { mutableStateOf<String?>(null) }
     val shown = agents.firstOrNull { it.key == (rail ?: agentKey) } ?: agent
-    // Tall enough for every agent on the rail and the longest list, up to most of the screen.
+    val groups = remember(agents) { AgentGroup.of(agents) }
+    // Tall enough for every service on the rail and the longest list, up to most of the screen.
     val list = (agents.maxOfOrNull { it.models.size } ?: 0) * 52 + 40
-    val fit = (96 + maxOf(agents.size * 56 + 8, list) + if (efforts.isEmpty()) 16 else 128).coerceAtMost(640)
+    val plan = if (agents.any { PhoneAgents.isChatGPT(it.key) }) 44 else 0
+    val several = if (groups.any { it.agents.size > 1 }) 56 else 0
+    val fit = (96 + maxOf(groups.size * 56 + 8, list + plan + several) + if (efforts.isEmpty()) 16 else 128).coerceAtMost(640)
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = c.raised, dragHandle = { SheetGrabber() }) {
@@ -115,7 +125,7 @@ fun ModelPickerSheet(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         AgentLogo(agent?.logo ?: agentKey, 13.dp)
                         Text(
-                            listOfNotNull(agent?.name, current?.name, effort?.let(::effortLabel)).filter { it.isNotEmpty() }.joinToString(" · "),
+                            listOfNotNull(agent?.name, agent?.account, current?.name, effort?.let(::effortLabel)).filter { it.isNotEmpty() }.joinToString(" · "),
                             style = TrekType.footnote, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                     }
@@ -129,13 +139,25 @@ fun ModelPickerSheet(
                 ) { Symbol(R.drawable.ic_checkmark, 15f, c.text) }
             }
             Row(Modifier.fillMaxWidth().weight(1f)) {
-                Rail(agents, shown?.key, agentKey) { rail = it }
+                Rail(groups, shown?.key, agentKey) { rail = it }
                 Box(Modifier.padding(vertical = 4.dp).width(0.5.dp).fillMaxHeight().background(c.border))
                 AnimatedContent(
                     shown, Modifier.weight(1f).fillMaxHeight(), contentKey = { it?.key }, label = "models",
                     transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(200)) },
                 ) { a ->
-                    if (a != null) Models(a, chosen = current.takeIf { a.key == agentKey }) { m ->
+                    if (a != null) Models(
+                        a, chosen = current.takeIf { a.key == agentKey }, accounts = groups.firstOrNull { a in it.agents }?.agents.orEmpty(), phone = phone,
+                        // A thread on the service moves to the account picked, on the same model.
+                        onAccount = { to ->
+                            val onIt = groups.any { g -> to in g.agents && g.agents.any { it.key == agentKey } }
+                            rail = to.key
+                            val m = to.models.firstOrNull { it.id == current?.id } ?: ModelNaming.defaultModel(to)
+                            if (onIt && to.key != agentKey && m != null) {
+                                Haptics.tick(view)
+                                onModel(to.key, m.id)
+                            }
+                        },
+                    ) { m ->
                         Haptics.tick(view)
                         onModel(a.key, m.id)
                     }
@@ -169,15 +191,17 @@ internal fun SheetGrabber() =
 internal val ModelOption.name: String get() = label.ifEmpty { ModelNaming.display(id) }
 
 @Composable
-private fun Rail(agents: List<AgentOption>, browsing: String?, own: String, onPick: (String) -> Unit) {
+private fun Rail(groups: List<AgentGroup>, browsing: String?, own: String, onPick: (String) -> Unit) {
     val c = Trek.colors
     val shape = RoundedCornerShape(14.dp)
     Column(
         Modifier.width(74.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        for (a in agents) {
-            val on = a.key == browsing
+        for (g in groups) {
+            // The thread's own account where it's of this service, else the first.
+            val a = g.agents.firstOrNull { it.key == own } ?: g.agents[0]
+            val on = g.agents.any { it.key == browsing }
             Box(Modifier.size(50.dp)) {
                 Box(
                     Modifier.fillMaxSize()
@@ -197,7 +221,9 @@ private fun Rail(agents: List<AgentOption>, browsing: String?, own: String, onPi
 }
 
 @Composable
-private fun Models(agent: AgentOption, chosen: ModelOption?, onPick: (ModelOption) -> Unit) {
+private fun Models(
+    agent: AgentOption, chosen: ModelOption?, accounts: List<AgentOption>, phone: PhoneModels?, onAccount: (AgentOption) -> Unit, onPick: (ModelOption) -> Unit,
+) {
     val c = Trek.colors
     var query by rememberSaveable(agent.key) { mutableStateOf("") }
     val long = agent.models.size > SEARCH_FROM
@@ -209,6 +235,8 @@ private fun Models(agent: AgentOption, chosen: ModelOption?, onPick: (ModelOptio
             agent.name, style = TrekType.inter(13f, FontWeight.SemiBold), color = c.muted,
             modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 6.dp).semantics { heading() },
         )
+        if (accounts.size > 1) AccountMenu(phone, agent, accounts, onAccount)
+        if (phone != null && PhoneAgents.isChatGPT(agent.key)) ChatGPTPlanRow(phone, agent.key, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp))
         if (agent.models.isEmpty()) Text("No models on offer.", style = TrekType.subheadline, color = c.muted, modifier = Modifier.padding(12.dp))
         if (long) SearchModels(query, "Search ${agent.models.size} models") { query = it }
         // A search only narrows a list that shows its field.
@@ -236,6 +264,43 @@ private fun Models(agent: AgentOption, chosen: ModelOption?, onPick: (ModelOptio
                 }
             }
         }
+    }
+}
+
+/** Which account of the service. */
+@Composable
+private fun AccountMenu(phone: PhoneModels?, shown: AgentOption, accounts: List<AgentOption>, onPick: (AgentOption) -> Unit) {
+    val c = Trek.colors
+    val out = phone?.book?.state?.collectAsStateWithLifecycle()?.value?.out.orEmpty()
+    var open by remember { mutableStateOf(false) }
+    val name = shown.account ?: shown.name
+    val limited = shown.key in out
+    Box(Modifier.padding(start = 2.dp, end = 2.dp, bottom = 8.dp)) {
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(c.text.copy(alpha = 0.06f))
+                .clickable(role = Role.DropdownList) { open = true }
+                .clearAndSetSemantics { contentDescription = "Account: $name${if (limited) ", limit reached" else ""}" }.testTag("model-account")
+                .padding(horizontal = 10.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Symbol(R.drawable.ic_person_crop_circle, 15f, c.muted)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(name, style = TrekType.inter(15f, FontWeight.Medium), color = c.text, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                if (limited) Text("Limit reached", style = TrekType.caption, color = c.caution)
+            }
+            Symbol(R.drawable.ic_chevron_up_chevron_down, 11f, c.muted)
+        }
+        TrekMenu(open, { open = false }) {
+            for (a in accounts) CheckRow("${a.account ?: a.name}${if (a.key in out) " · Limit reached" else ""}", a.key == shown.key) { open = false; onPick(a) }
+        }
+    }
+}
+
+/** A service in the picker's rail: one logo, whichever of its accounts are on this phone. A computer names no accounts, so there each agent is its own. */
+internal data class AgentGroup(val id: String, val agents: List<AgentOption>) {
+    companion object {
+        fun of(agents: List<AgentOption>): List<AgentGroup> =
+            agents.groupBy { if (it.account == null) it.key else AccountKey.base(it.key) }.map { (id, of) -> AgentGroup(id, of) }
     }
 }
 

@@ -16,8 +16,8 @@ sealed interface Block {
     /** A run of steps: "Thought once · edited 2 files". */
     data class Steps(val items: List<Item>) : Block {
         override val id: String get() = "g-" + items.first().id
-        val running: Boolean get() = items.any { it.kind == "tool" && it.status == "running" }
-        val failed: Int get() = items.count { it.kind == "tool" && it.status == "failed" }
+        val running: Boolean get() = items.any { it.kind == "tool" && !it.interrupted && it.status == "running" }
+        val failed: Int get() = items.count { it.kind == "tool" && !it.interrupted && it.status == "failed" }
         val summary: String get() = StepWords.summary(items)
     }
 
@@ -90,7 +90,7 @@ object StepWords {
     /** A step opens to more: a thought's words, a tool's output, or a detail too long for its line. */
     fun hasMore(item: Item): Boolean =
         if (item.kind == "reasoning") !item.text.isNullOrBlank()
-        else !item.output.isNullOrEmpty() || (item.detail?.length ?: 0) > 38
+        else (item.output_len ?: 0) > 0 || !item.output.isNullOrEmpty() || (item.detail?.length ?: 0) > 38
 
     /** "171K", "1.2K", "1.2M": a token count, short. */
     fun tokens(n: Long): String = when {

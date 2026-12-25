@@ -63,7 +63,7 @@ A *personal plan* is Antigravity (always), or Gemini CLI signed in with a Google
 | Trek's own bots (Study › Bots): a bot's conversations, its routine on a schedule, its follow-up messages | **Blocked**: not offered as a bot's agent, refused when a bot is made or changed to use it, and a bot that falls back to it as the default agent doesn't start and says why | Allowed | `workspace/bots.rs` `bot_agents`, `bot_add_trek`, `bot_configure`, `bot_start_thread`, `bot_send` |
 | Bots on other platforms (Telegram, Manus, OpenAI, xAI, Grok Bot, OpenAI-compatible) | Not affected: they run on their own services, never on a Google agent in Trek | — | — |
 | Routines or other scheduled runs | None exist on main. Any that come must call `check` with `Driver::Schedule` | — | — |
-| Several accounts, rotation | **None**: accounts exist only for Claude Code and Codex (`accounts::supported`) | — | `trek-core/src/accounts.rs` |
+| Several accounts, rotation | **None**: accounts exist only for Claude Code, Codex and Grok (`accounts::supported`) | — | `trek-core/src/accounts.rs` |
 | History import from `~/.gemini` | **None**: Trek imports Claude Code, Codex and OpenCode history only | — | `trek-core/src/import` |
 | Reading, copying or forwarding Google sign-in files | **Never**. A test fails if any code names one. | — | `trek-parity/tests/google_sign_in_files.rs` `no_code_reads_googles_sign_in_files` |
 | Machines (another computer's Trek) | The other Trek applies the same checks to its own agents | Same | — |

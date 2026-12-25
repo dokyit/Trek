@@ -3753,8 +3753,6 @@ dependencies = [
 [[package]]
 name = "gpui-pre-scheduler"
 version = "0.3.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8049963b716df01b67b58f86000597f222d5b31b15b35069b23a3b07f3c68352"
 dependencies = [
  "async-task",
  "backtrace",
@@ -10581,10 +10579,8 @@ dependencies = [
  "notify 9.0.0",
  "objc2 0.6.4",
  "objc2-app-kit 0.3.2",
- "objc2-avf-audio",
  "objc2-cloud-kit",
  "objc2-foundation 0.3.2",
- "objc2-speech",
  "objc2-user-notifications",
  "objc2-web-kit",
  "png 0.18.1",
@@ -10597,15 +10593,12 @@ dependencies = [
  "ring",
  "ropey",
  "rusqlite",
- "rust-embed",
  "semver",
  "serde",
  "serde_json",
  "sha2 0.11.3",
  "tokio",
  "tracing",
- "tracing-log",
- "tracing-subscriber",
  "tray-icon",
  "tree-sitter-c",
  "tree-sitter-c-sharp 0.24.0",
@@ -11107,7 +11100,6 @@ dependencies = [
 name = "trek-telemetry"
 version = "0.4.83"
 dependencies = [
- "anyhow",
  "async-channel",
  "chrono",
  "futures",
@@ -11115,7 +11107,6 @@ dependencies = [
  "minidump-processor",
  "minidump-unwind",
  "minidumper-child",
- "regex",
  "reqwest",
  "sentry",
  "serde",

@@ -115,9 +115,11 @@ Bots is a screen under Study: a message page for bots, Trek's own and other plat
 
 **New bot** (`bot-add`, or `bots-empty-add` on the empty page; `bots-hire`):
 
-1. Pick a role (`hire-role-<brief|weekly|inbox|researcher|docs|reviewer|issues|release|study|career|own>`). It fills a name, a character and standing instructions to start from, and for the ones that run by themselves a schedule. Inbox helper shows the owner's Gmail accounts (`hire-use#<n>`, or `hire-no-mail`) and whose emails it starts on (`hire-names`); Career shows its switches (`hire-uses`, `hire-use#<n>`).
+1. Pick a role (`hire-role-<brief|weekly|inbox|researcher|docs|reviewer|issues|release|flaky|dead-code|stale-docs|study|career|own>`). It fills a name, a character and standing instructions to start from, and for the ones that run by themselves a schedule. Inbox helper shows the owner's Gmail accounts (`hire-use#<n>`, or `hire-no-mail`) and whose emails it starts on (`hire-names`); Career shows its switches (`hire-uses`, `hire-use#<n>`). The three upkeep jobs show a project, a day and an hour, and what they may do (below).
 2. Change any of them, and pick the agent it runs on (`hire-agent`). Optionally give it a schedule (`hire-schedule`). **Make** (`hire-go`) and what keeps it from being made stay under the form, however long it is.
 3. Press **Make <name>** (`hire-go`).
+
+**Upkeep jobs** (**Fix flaky tests** `hire-role-flaky`, **Remove dead code** `hire-role-dead-code`, **Update docs** `hire-role-stale-docs`; `trek_core::bots::upkeep`, `bots/upkeep.rs`): each looks after one code project, once a week. The form asks for the project (`hire-project`: Trek's projects that are git repositories, or **Another folder…**), the day (`hire-day`) and the hour (`hire-hour`), and shows the access level (`hire-level#<n>`, Auto to start with) with what the job can't do. Make says "Choose the project it works in." until there is one. Each conversation gets a git worktree of its own (`TrekBot::worktree`), named for the ask; the bot's settings say the project (`bot-project`), and its rules (`bot-rule#<n>`) deny the commands that merge, release or comment. They aren't offered on the phone or to Muse, which have no project to pick. `cargo test -p trek-app --test bot_upkeep` makes one and runs it on the mock agent; whether the work is right takes a real agent (`start --real-agents`).
 
 Picked, a kind's form takes the cards' place; **Pick another kind** (`hire-roles-all`) brings them back.
 

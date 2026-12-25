@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.DropdownMenu
@@ -46,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -290,11 +292,11 @@ fun BoxScope.TabBar(bars: BottomBars, tabs: List<Tab>, tab: Tab, kept: Tab, need
     Box(foot) {
         Box(
             Modifier.between(bars.fold, bars.fold, { Frame(it - OpenSide - 62.dp, 62.dp, 62.dp, FoldedMiddle) }, { Frame(it - FoldedSide - FoldedHeight, FoldedHeight, FoldedHeight, FoldedMiddle) })
-                .graphicsLayer { alpha = (bars.fold.value * 3).coerceIn(0f, 1f) }.glass(CircleShape),
+                .graphicsLayer { alpha = (bars.fold.value * 3).coerceIn(0f, 1f) }.toolbarGlass(),
         )
     }
     Box(foot) {
-        Box(Modifier.between(bars.fold, bars.fold, { Frame(OpenSide, it - OpenSide * 2, 62.dp, FoldedMiddle) }, { Frame(FoldedSide, FoldedHeight, FoldedHeight, FoldedMiddle) }).glass(CircleShape))
+        Box(Modifier.between(bars.fold, bars.fold, { Frame(OpenSide, it - OpenSide * 2, 62.dp, FoldedMiddle) }, { Frame(FoldedSide, FoldedHeight, FoldedHeight, FoldedMiddle) }).toolbarGlass())
     }
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     BoxWithConstraints(foot.padding(bottom = 12.dp).height(62.dp).testTag("tab-bar")) {
@@ -315,6 +317,8 @@ fun BoxScope.TabBar(bars: BottomBars, tabs: List<Tab>, tab: Tab, kept: Tab, need
                     // The pill is wider than its tab, reaching under the ones beside it, as on the iPhone,
                     // and stops short of the bar's ends. The longest name's is wider yet.
                     Modifier.weight(1f).fillMaxHeight()
+                        // Threads' badge extends into the next slot. Paint it above every selection pill.
+                        .zIndex(if (t == Tab.Threads && needsYou > 0) 1f else 0f)
                         .drawBehind {
                             val shown = leaving(bars.fold.value)
                             if (!chosen || shown == 0f) return@drawBehind
@@ -363,16 +367,17 @@ fun BoxScope.TabBar(bars: BottomBars, tabs: List<Tab>, tab: Tab, kept: Tab, need
                                 val more = (TrekType.grown(12f) - 12f).coerceAtLeast(0f)
                                 val high = 18.dp + (more * 1.3f).dp
                                 Text(
-                                    if (needsYou > 99) "99+" else "$needsYou",
+                                    if (needsYou > 999) "999+" else "$needsYou",
                                     style = TrekType.inter(12f, FontWeight.Medium).fixedAt(12f + more * 0.9f), color = Color.White,
                                     textAlign = TextAlign.Center,
                                     // The tab's own description says the count: the badge isn't read twice.
-                                    modifier = Modifier.clearAndSetSemantics {}.align(Alignment.TopStart).offset(x = sym(TabSymbol, t.factor) - 3.dp, y = (-5).dp)
+                                    modifier = Modifier.clearAndSetSemantics {}.align(Alignment.TopStart).offset(x = sym(TabSymbol, t.factor) - 7.dp, y = (-4).dp)
                                         // Closer over the symbol in its circle.
                                         .graphicsLayer {
                                             translationX = (if (rtl) 6.5.dp else (-6.5).dp).toPx() * bars.fold.value
                                             translationY = (-1.5).dp.toPx() * bars.fold.value
                                         }
+                                        .width(18.dp).wrapContentWidth(Alignment.Start, unbounded = true)
                                         .clip(CircleShape).background(Badge).height(high).widthIn(min = high).padding(horizontal = 5.dp).wrapContentHeight(),
                                 )
                             }
@@ -424,7 +429,7 @@ fun BoxScope.NewThreadPill(bars: BottomBars, working: Int, waiting: List<HostThr
     Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(WindowInsets.navigationBars.asPaddingValues())) {
         Row(
             Modifier.between(bars.pill, bars.drop, { Frame(OpenSide, it - OpenSide * 2, 50.dp, TabBarRoom + 7.dp + 25.dp) }, { Frame(side, it - side * 2, FoldedHeight, FoldedMiddle) })
-                .glass(CircleShape)
+                .toolbarGlass()
                 .testTag("new-thread-pill"),
             verticalAlignment = Alignment.CenterVertically,
         ) {

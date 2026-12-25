@@ -76,6 +76,6 @@ Gemini CLI and Antigravity signed in with a Google account (Antigravity always; 
 An isolated run has no Google agent signed in, and a check must never sign in to Google. `crates/trek-app/tests/google_agents.rs` drives each path with Antigravity and Gemini CLI marked signed in: one on a personal plan, one on an API key. If `agy` happens to be installed and signed in on the machine, the note shows live:
 
 ```sh
-./.agents/skills/verify-trek/scripts/trek-dev route settings:agents
-./.agents/skills/verify-trek/scripts/trek-dev count 'google-note-*' 1+
+./.agents/skills/verify-trek/scripts/trek-dev open settings:agents
+./.agents/skills/verify-trek/scripts/trek-dev control count 'google-note-*' 1+
 ```

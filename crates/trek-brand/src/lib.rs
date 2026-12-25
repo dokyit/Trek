@@ -264,8 +264,8 @@ fn paint_mark(bounds: Bounds<Pixels>, colours: [Hsla; 2], drawn: Drawn, window: 
     );
 }
 
-/// The mark, `size` wide, in the theme's colours. Up to [`SMALL`] points it's the small mark
-/// ([`small_mark`]), drawn pixel by pixel; above that the signpost itself.
+/// The mark, `size` wide, in the theme's colours. Up to [`SMALL`] points it's the small mark,
+/// drawn pixel by pixel; above that the signpost itself.
 pub fn logo_mark(size: Pixels) -> AnyElement {
     mark(size, 1.)
 }
@@ -297,13 +297,6 @@ fn mark(size: Pixels, strength: f32) -> AnyElement {
             )
             .into_any_element()
     }
-}
-
-/// The signpost drawn for small sizes (the title bar's 16 pt), where the full drawing, scaled
-/// down, blurs: pixel by pixel, from a grid of 16 a side a point a pixel and of 32 from two
-/// pixels a point. Its box is put on whole device pixels.
-pub fn small_mark(side: Pixels) -> impl IntoElement {
-    small(side, 1.)
 }
 
 fn small(side: Pixels, strength: f32) -> impl IntoElement {

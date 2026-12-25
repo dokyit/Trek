@@ -89,6 +89,7 @@ import dev.trek.mobile.model.ModelNaming
 import dev.trek.mobile.model.NewThreadStart
 import dev.trek.mobile.model.StudyKind
 import dev.trek.mobile.model.needsUpdateLine
+import dev.trek.mobile.phone.AccountLabels
 import dev.trek.mobile.phone.PhoneAgents
 import dev.trek.mobile.phone.ThisDevice
 import dev.trek.mobile.proto.Access
@@ -115,7 +116,10 @@ private const val LARGE_TEXT = 1.6f
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NewThreadSheet(model: AppModel, onClosed: () -> Unit, onStarted: (String) -> Unit, onSetUp: () -> Unit, startStudy: StudyKind? = null, startOn: String? = null) {
+fun NewThreadSheet(model: AppModel, onClosed: () -> Unit, onStarted: (String) -> Unit, onSetUp: () -> Unit, startStudy: StudyKind? = null, startOn: String? = null,
+    /** Starts it on that one of the machine's agents (a plan picked in Settings). */
+    startAgent: String? = null,
+) {
     val c = Trek.colors
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
@@ -135,7 +139,7 @@ fun NewThreadSheet(model: AppModel, onClosed: () -> Unit, onStarted: (String) ->
     }
     FullSheet(sheet, ::closed, c.window, Modifier.testTag("new-thread-sheet")) {
         NewThreadBody(
-            model, focus, activity, startStudy, startOn, onSetUp,
+            model, focus, activity, startStudy, startOn, startAgent, onSetUp,
             // Whatever cuts the slide short (a finger on the sheet), what follows it still happens.
             onClose = { scope.launch { try { sheet.hide() } finally { closed() } } },
             onStarted = { scope.launch { try { sheet.hide() } finally { onStarted(it) } } },
@@ -145,7 +149,7 @@ fun NewThreadSheet(model: AppModel, onClosed: () -> Unit, onStarted: (String) ->
 
 @Composable
 private fun NewThreadBody(
-    model: AppModel, focus: FocusRequester, activity: FragmentActivity?, startStudy: StudyKind?, startOn: String?, onSetUp: () -> Unit, onClose: () -> Unit, onStarted: (String) -> Unit,
+    model: AppModel, focus: FocusRequester, activity: FragmentActivity?, startStudy: StudyKind?, startOn: String?, startAgent: String?, onSetUp: () -> Unit, onClose: () -> Unit, onStarted: (String) -> Unit,
 ) {
     val ui by model.ui.collectAsStateWithLifecycle()
     val c = Trek.colors
@@ -173,8 +177,9 @@ private fun NewThreadBody(
     LaunchedEffect(host?.hostId, projects.isEmpty()) { if (projectId == null) projectId = projects.firstOrNull()?.id }
 
     // The computer's own defaults hold until an agent, model or effort is picked here.
-    var picked by rememberSaveable(host?.hostId) { mutableStateOf(false) }
-    var pickedAgent by rememberSaveable(host?.hostId) { mutableStateOf<String?>(null) }
+    val given = startAgent.takeIf { host?.hostId == startOn }
+    var picked by rememberSaveable(host?.hostId) { mutableStateOf(given != null) }
+    var pickedAgent by rememberSaveable(host?.hostId) { mutableStateOf(given) }
     var pickedModel by rememberSaveable(host?.hostId) { mutableStateOf<String?>(null) }
     var pickedEffort by rememberSaveable(host?.hostId) { mutableStateOf<String?>(null) }
     val now = if (picked) NewThreadStart.Choice(pickedAgent, pickedModel, pickedEffort)
@@ -185,9 +190,9 @@ private fun NewThreadBody(
         pickedEffort = choice.effort
         picked = true
     }
-    val agent = agents.firstOrNull { it.key == now.agent } ?: agents.firstOrNull()
+    val agent = agents.firstOrNull { it.key == now.agent } ?: agents.firstOrNull { !it.unchosen }
     val runs = ModelNaming.current(now.model, agent)
-    val modelLabel = runs?.name ?: agent?.name ?: "Agent"
+    val modelLabel = runs?.name ?: agent?.name ?: if (onPhone) "Pick a model" else "Agent"
 
     var accessWire by rememberSaveable { mutableStateOf<String?>(null) }
     val mayRunFree = host != null && host.hostId in ui.fullAccess
@@ -224,7 +229,8 @@ private fun NewThreadBody(
         host == null -> "No machine is paired."
         needsModel -> "Set up a model first."
         !host.connected -> "${host.name} isn't connected. Start the thread once it is."
-        agent == null -> "${host.name} hasn't listed its agents yet."
+        agents.isEmpty() -> "${host.name} hasn't listed its agents yet."
+        agent == null -> "Pick a model to start."
         noStudyHere -> host.needsUpdateLine("Study")
         else -> null
     }
@@ -276,14 +282,11 @@ private fun NewThreadBody(
                 style = TrekType.subheadline, color = c.muted, textAlign = TextAlign.Center,
             )
             val phone = model.phone
-            if (phone != null && onPhone && study == null && agent?.key == PhoneAgents.CHATGPT) {
-                val limits by phone.accounts.state.collectAsStateWithLifecycle()
-                ChatGPTPlanRow(limits.limited, compact = true)
-            }
+            if (phone != null && onPhone && study == null && agent != null && PhoneAgents.isChatGPT(agent.key)) ChatGPTPlanRow(phone, agent.key)
             if (needsModel) EmberButton("Set up a model on this ${ThisDevice.NOUN}", onSetUp, Modifier.testTag("set-up-model"), icon = R.drawable.ic_key)
             else blocker?.let {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Symbol(if (noStudyHere) R.drawable.ic_arrow_down_circle else R.drawable.ic_wifi_exclamationmark, 13f, c.caution)
+                    Symbol(if (noStudyHere) R.drawable.ic_arrow_down_circle else if (agent == null && agents.isNotEmpty()) R.drawable.lucide_box else R.drawable.ic_wifi_exclamationmark, 13f, c.caution)
                     Text(it, style = TrekType.footnote, color = c.caution, textAlign = TextAlign.Center, modifier = Modifier.testTag("cant-start"))
                 }
             }
@@ -353,9 +356,10 @@ private fun NewThreadBody(
                         for (p in projects) CheckRow(p.name, p.id == project?.id) { projectId = p.id; close() }
                         CheckRow("No project", project == null, R.drawable.ic_tray) { projectId = ""; close() }
                     }
-                    Chip("Model: $modelLabel", "pick-agent", onClick = { if (agent != null) choosingModel = true }) {
+                    Chip("Model: $modelLabel${agent?.account?.let { ", account $it" } ?: ""}", "pick-agent", onClick = { if (agents.isNotEmpty()) choosingModel = true }) {
                         if (agent != null) AgentLogo(agent.logo ?: agent.key, 17.dp)
                         ChipText(modelLabel)
+                        agent?.account?.let { ChipText(AccountLabels.short(it), c.muted) }
                         now.effort?.let { ChipText(effortLabel(it), c.muted) }
                         Symbol(R.drawable.ic_chevron_down, 9f, c.muted)
                     }
@@ -413,10 +417,11 @@ private fun NewThreadBody(
         Toasts(snack)
     }
 
-    if (choosingModel && agent != null) ModelPickerSheet(
-        agents, agent.key, now.model, now.effort,
+    if (choosingModel && agents.isNotEmpty()) ModelPickerSheet(
+        agents, agent?.key.orEmpty(), now.model, now.effort,
         onModel = { a, m -> pick(now.copy(agent = a, model = m)) },
-        onEffort = { pick(now.copy(agent = agent.key, effort = it)) },
+        onEffort = { pick(now.copy(agent = agent?.key, effort = it)) },
+        phone = model.phone.takeIf { onPhone },
         onDismiss = { choosingModel = false },
     )
 }

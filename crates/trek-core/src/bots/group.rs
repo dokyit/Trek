@@ -299,13 +299,6 @@ impl Group {
         out
     }
 
-    /// Put work back as not sent (its thread couldn't start).
-    pub fn unsend(&mut self, bot: &str) {
-        if let Some(o) = self.outs.iter_mut().find(|o| o.bot == bot && o.sent) {
-            o.sent = false;
-        }
-    }
-
     /// `bot` answered the work it was sent, in `thread`: its answer becomes a line, the bots it
     /// names get their parts (within the guardrails), and a round it finishes goes back to its
     /// owner.

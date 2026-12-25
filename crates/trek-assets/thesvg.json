@@ -407,6 +407,9 @@
   "sanity": {
    "slug": "sanity"
   },
+  "searchconsole": {
+   "slug": "google-search-console"
+  },
   "sentry": {
    "slug": "sentry"
   },

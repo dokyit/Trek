@@ -243,6 +243,10 @@ pub struct TrekBot {
     /// The folder it works in (none: a folder of its own, like a chat).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<PathBuf>,
+    /// Each of its conversations gets a git worktree of its own off `project`, so it never works
+    /// among the owner's changes (`super::upkeep`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub worktree: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schedule: Option<Schedule>,
     /// What a scheduled (or Run now) run is asked.

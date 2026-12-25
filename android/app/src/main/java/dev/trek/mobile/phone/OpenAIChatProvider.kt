@@ -18,19 +18,28 @@ class OpenAIChatProvider(
     private val provider: PhoneProviderInfo,
     private val key: String,
     private val http: OkHttpClient,
-    /** A sign-in's token, renewed first when it's about to run out. */
-    private val renewed: (suspend () -> String?)? = null,
+    /**
+     * How much of the account is used, where its service says: asked when it's refused for going too
+     * fast, which some also say at a plan's limit.
+     */
+    private val usage: (suspend () -> AccountUsage?)? = null,
+    /** A sign-in's token as it is now, in place of `key`; `refused`, the one that just wasn't taken. */
+    private val renewed: (suspend (refused: String?) -> String?)? = null,
 ) : PhoneProvider {
     override fun answer(ask: PhoneAsk): Flow<PhoneEvent> = streamed(http, ::unreached) { opener ->
-        val key = renewed?.invoke() ?: key
+        // None: signed out, or removed, since the turn began.
+        var key = if (renewed == null) key else renewed.invoke(null) ?: throw SignIns.ended(provider.id)
+        var again = renewed != null
         var offered = ask.tools
         while (true) {
             val request = Request.Builder().url(provider.baseURL + "/chat/completions").header("Accept", "text/event-stream")
                 .apply {
                     if (key.isNotEmpty()) header("Authorization", "Bearer $key")
+                    if (!provider.id.startsWith(CustomServers.PREFIX)) header("User-Agent", PhoneCatalog.userAgent)
+                    if (provider.id == "opencode-go" && ask.thread != null) header("x-opencode-session", ask.thread)
                     if (provider.id == "openrouter") header("HTTP-Referer", "https://trekdesktop.com").header("X-Title", "Trek")
                 }
-                .post(body(provider, ask.copy(tools = offered)).body()).build()
+                .post(body(provider, ask.copy(tools = offered)).body().once()).build()
             val response = opener.open(request)
             if (response.code != 200) {
                 val said = response.use { it.errorWords() }
@@ -39,7 +48,17 @@ class OpenAIChatProvider(
                     offered = emptyList()
                     continue
                 }
-                throw PhoneProviderError(explain(provider, response.code, said))
+                // A sign-in's token can be ended before its time: a new one, once.
+                if (response.code == 401 && again) {
+                    again = false
+                    val new = renewed?.invoke(key)
+                    if (new != null && new != key) {
+                        key = new
+                        continue
+                    }
+                }
+                limit(response.code, said)?.let { throw it }
+                throw PhoneProviderError(explain(provider, response.code, said, signedIn = renewed != null))
             }
             response.use { r ->
                 val parser = OpenAIChatStream()
@@ -52,6 +71,16 @@ class OpenAIChatProvider(
             }
             return@streamed
         }
+    }
+
+    /** The account ran out (its plan's limit, its credit), as against going too fast. */
+    private suspend fun limit(status: Int, body: String): PhoneLimitReached? {
+        if (status != 402 && status != 429 && !(status == 403 && usage != null)) return null
+        val l = body.lowercase()
+        val says = status == 402 || (status == 429 && listOf("usage limit", "insufficient_quota", "credit balance", "usage balance").any { it in l })
+        val now = usage?.invoke()
+        if (!says && now?.out != true) return null
+        return PhoneLimitReached(explain(provider, 402, body), now?.takeIf { it.out }?.resets)
     }
 
     private fun unreached(e: IOException): String {
@@ -74,8 +103,8 @@ class OpenAIChatProvider(
                 if (ask.final) put("tool_choice", "none")
             }
             if (!ask.effort.isNullOrEmpty()) when (provider.id) {
-                "openrouter" -> put("reasoning", buildJsonObject { put("effort", ask.effort) })
-                "openai", "google", HuggingFace.ID -> put("reasoning_effort", ask.effort)
+                "openrouter", "kilo" -> put("reasoning", buildJsonObject { put("effort", ask.effort) })
+                "openai", "google", HuggingFace.ID, "nanogpt", "opencode-go", "kimi-code" -> put("reasoning_effort", ask.effort)
             }
         }
 
@@ -130,13 +159,15 @@ class OpenAIChatProvider(
         }
 
         /** An error answer in words (`direct/failure.rs`'s classes). */
-        fun explain(provider: PhoneProviderInfo, status: Int, body: String): String {
+        fun explain(provider: PhoneProviderInfo, status: Int, body: String, signedIn: Boolean = false): String {
             // `{"error":{"message":…}}`, `{"message":…}`, `{"detail":…}`, or Google's `[{"error":{"message":…}}]`.
             val json = parseJson(body)
             val o = json as? JsonObject ?: (json as? JsonArray)?.firstOrNull() as? JsonObject
             val detail = o?.obj("error")?.text("message") ?: o?.text("error") ?: o?.text("message") ?: o?.text("detail") ?: ""
             val name = provider.name
             val own = when {
+                status == 401 && signedIn -> "$name refused the sign-in. Sign in again in Settings › ${ThisDevice.NAME} › $name."
+                status == 402 && provider.pays == PhoneProviderInfo.Pays.PLAN -> "Your $name plan's usage limit was reached. $detail"
                 provider.id.startsWith(CustomServers.PREFIX) -> when (status) {
                     401, 403 -> "$name refused the key, or wants one. Check it in Settings › ${ThisDevice.NAME}. $detail"
                     404 -> "$name doesn't have that model. Pick another in the model menu. $detail"

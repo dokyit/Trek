@@ -301,7 +301,7 @@ class IntegrationsTest {
         val demo = DemoIntegrations(0)
         assertEquals(MuseState.connected, demo.botsList().muse?.state)
         fun list(m: ClientMessage) = (demo.answer(m) as ServerMessage.Reply).read<BotsList>()
-        assertEquals(5, list(GetBots).bots.size)
+        assertEquals(8, list(GetBots).bots.size)
         assertEquals(BotState.paused, list(DoBotAction(BotAction.Pause("bot-lead"))).bots.first { it.id == "bot-lead" }.state)
         assertEquals("Sage", list(HireBot(BotHire(name = "Sage"))).bots.first().name)
         assertEquals(MuseState.off, list(DoBotAction(BotAction.TurnOff("bot-muse"))).muse?.state)
@@ -315,7 +315,7 @@ class IntegrationsTest {
     @Test fun aRoleFillsInTheNewBot() {
         val roles = DemoIntegrations(0).botsList().roles
         val lead = BotHire().from(roles.first { it.key == "lead" }, "claude")
-        assertTrue(lead.name == "Lead" && lead.role == "Lead" && lead.agent == "claude" && lead.pal == 1)
+        assertTrue(lead.name == "Alder" && lead.role == "Lead" && lead.agent == "claude" && lead.pal == 6)
         val own = lead.copy(agent = "codex").from(roles.first { it.key == "own" }, "claude")
         assertTrue(own.name.isEmpty() && own.role.isEmpty() && own.agent == "codex")
     }

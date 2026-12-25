@@ -341,7 +341,7 @@ macOS needs full Xcode (GPUI compiles Metal shaders); Windows needs Visual Studi
 ```sh
 git clone https://github.com/dokyit/Trek && cd Trek
 cargo run -p trek-app        # debug build
-cargo test --workspace       # what CI runs
+cargo test --workspace       # every test (CI runs them with cargo-nextest)
 git config core.hooksPath script/hooks   # pre-push: rustfmt and the site's stamps (TREK_PRE_PUSH_FULL=1 adds what compiles)
 ```
 

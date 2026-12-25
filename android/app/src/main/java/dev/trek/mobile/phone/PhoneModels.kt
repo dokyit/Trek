@@ -21,32 +21,45 @@ class PhoneModels(prefs: Prefs, box: SealedBox, http: OkHttpClient, scope: Corou
     private val _version = MutableStateFlow(0)
     /** Goes up when a key, a sign-in, a server or a list of models changes. */
     val version: StateFlow<Int> = _version.asStateFlow()
-    private fun changed() = _version.update { it + 1 }
+    private var made = false
+    private fun changed() {
+        if (made) book.reload()
+        _version.update { it + 1 }
+    }
 
     val http = http.forProviders()
     val keys = PhoneKeys(box) { changed() }
     val lists = PhoneModelLists(prefs)
     val tools = PhoneTools(http)
     val servers = CustomServers(prefs, keys, lists) { changed() }
-    val huggingFace = HuggingFace(box, keys, lists, this.http, scope)
+    private val labels = AccountLabels(prefs)
+    private val limits = PhoneLimits(prefs) { changed() }
+    private val tally = PhoneTally(prefs)
+    private val signIns = SignIns(box, keys)
+    private val tokens = SignInTokens(signIns, keys, this.http, scope)
+    /** Every account but ChatGPT's. */
+    val book = PhoneAccountBook(keys, signIns, tokens, lists, labels, AccountDefaults(prefs), limits, tally, this.http, scope) { changed() }
     private val chatGPT = ChatGPTService(ChatGPTVault(box, prefs), this.http, scope, changed = ::planChanged)
-    val accounts: ChatGPTAccounts = ChatGPTAccounts(chatGPT, prefs, lists) { changed() }
+    val accounts: ChatGPTAccounts = ChatGPTAccounts(chatGPT, prefs, lists, labels, limits, tally) { changed() }
 
     private fun planChanged() {
         accounts.reload()
         changed()
     }
 
-    /** A sign-in in the browser, by provider: it goes on, and says how it ended, when its page was drawn anew. */
-    class SignIn(val busy: Boolean, val trouble: String? = null)
-    private val _signIns = MutableStateFlow<Map<String, SignIn>>(emptyMap())
-    val signIns: StateFlow<Map<String, SignIn>> = _signIns.asStateFlow()
-    fun signIn(provider: String, now: SignIn?) = _signIns.update { if (now == null) it - provider else it + (provider to now) }
+    /** What an account answered here in the last seven days, in words. */
+    fun week(agent: String): String? = tally.week(agent).words
 
-    fun agent(p: PhoneProviderInfo): AgentOption? {
-        if (p.id == "anthropic") return PhoneAgents.anthropicAgent()
-        val models = lists.models(p).ifEmpty { return null }
-        return AgentOption(p.agentKey, p.name, models.first().id, models, p.id)
+    /**
+     * A provider called with the user's key or sign-in, offering the models its list names. For
+     * `account`, called `label` where there's more than one.
+     */
+    fun agent(p: PhoneProviderInfo, account: PhoneAccount? = null, label: String? = null): AgentOption? {
+        val agent = if (p.id == "anthropic") PhoneAgents.anthropicAgent() else {
+            val models = lists.models(p, account?.name ?: p.id).ifEmpty { return null }
+            AgentOption(p.agentKey, p.name, models.first().id, models, p.id)
+        }
+        return agent.copy(key = account?.agentKey ?: agent.key, account = label)
     }
 
     /** A server the user added, once it has a model to offer. */
@@ -57,36 +70,54 @@ class PhoneModels(prefs: Prefs, box: SealedBox, http: OkHttpClient, scope: Corou
 
     /**
      * Those set up now: the user's ChatGPT plan once they've signed in (they chose it, so it's the
-     * default), then each provider with a key, in the desktop's order, and their own servers.
+     * default), then each account of each provider, in the desktop's order, and their own servers. An
+     * agent for every account.
      */
-    fun available(): List<AgentOption> =
-        listOfNotNull(accounts.agent()) + PhoneCatalog.providers.filter { keys.has(it.id) }.mapNotNull(::agent) + servers.all().mapNotNull(::agent)
+    fun available(): List<AgentOption> {
+        val chatGPT = accounts.agents()
+        // While none is in use, another account's plan isn't what a new thread starts on.
+        val first = chatGPT.any { !it.unchosen }
+        val keyed = book.all().groupBy { it.provider }.flatMap { (provider, mine) ->
+            mine.filter { !it.ended }.mapNotNull { a ->
+                agent(PhoneCatalog.provider(provider)!!, a, if (mine.size > 1) a.title(mine) else null)?.copy(unchosen = mine[0].ended)
+            }
+        }
+        val others = keyed + servers.all().mapNotNull(::agent)
+        return if (first) chatGPT + others else others + chatGPT
+    }
+
+    fun pinned(agent: String): String = accounts.pinned(agent)
+
+    /** Whether `agent`'s account is on this phone and has to be signed in to again. */
+    fun signedOut(agent: String): Boolean {
+        if (PhoneAgents.isChatGPT(agent)) return AccountKey.slot(agent)?.let { chatGPT.vault.account(it) != null } ?: true
+        return PhoneCatalog.ofAgent(agent) != null && signIns.record(agent.removePrefix("direct:"))?.ended == true
+    }
+
+    /** The agents at their limit now. */
+    fun out(): Set<String> = limits.out()
+    fun ranOut(agent: String, until: Long?) = limits.mark(agent, until)
+    fun answered(agent: String) = limits.clear(agent)
+    fun used(agent: String, tokens: Int) = tally.add(agent, tokens)
 
     /** What a server listed just now, kept: the model menu changes. */
     fun listed(s: CustomServer, models: List<ModelOption>) { lists.store(models, s.keyName); changed() }
 
     fun provider(agent: String): PhoneProvider? {
-        if (agent == PhoneAgents.CHATGPT) {
-            val a = chatGPT.vault.active() ?: return null
-            return ResponsesProvider(a.id, chatGPT.endpoints.api + "/responses", http, limited = accounts::reached) { chatGPT.token(a.id, it) }
+        if (PhoneAgents.isChatGPT(agent)) {
+            val id = AccountKey.slot(agent) ?: chatGPT.vault.active()?.id ?: return null
+            if (chatGPT.vault.account(id)?.ready != true) return null
+            return ResponsesProvider(id, chatGPT.endpoints.api + "/responses", http) { chatGPT.token(id, it) }
         }
         // Many of the user's own have no key.
         servers.ofAgent(agent)?.let { return OpenAIChatProvider(it.info, keys.key(it.keyName).orEmpty(), http) }
-        val p = PhoneCatalog.providers.firstOrNull { it.agentKey == agent } ?: return null
-        val key = keys.key(p.id) ?: return null
-        return when {
-            p.id == HuggingFace.ID -> OpenAIChatProvider(p, key, http) { huggingFace.token() }
-            p.wire == PhoneProviderInfo.Wire.ANTHROPIC -> AnthropicProvider(key, http)
-            else -> OpenAIChatProvider(p, key, http)
-        }
-    }
-
-    /** Asks a provider about its key. A list that comes for a key replaced meanwhile isn't kept. */
-    suspend fun check(p: PhoneProviderInfo): PhoneKeyCheck? {
-        val key = try { if (p.id == HuggingFace.ID) huggingFace.token() else keys.key(p.id) } catch (e: PhoneProviderError) {
-            return PhoneKeyCheck.Refused(e.message)
-        } ?: return null
-        return PhoneKeyCheck.run(p, key, http, lists) { keys.key(p.id) == key }.also { changed() }
+        val p = PhoneCatalog.ofAgent(agent) ?: return null
+        val account = agent.removePrefix("direct:")
+        val key = keys.key(account) ?: return null
+        if (p.wire == PhoneProviderInfo.Wire.ANTHROPIC) return AnthropicProvider(key, http)
+        val usage: (suspend () -> AccountUsage?)? = if (p.id in PhoneUsage.TOLD) ({ PhoneUsage.read(account, tokens, http) }) else null
+        val renewed: (suspend (String?) -> String?)? = if (signIns.record(account) != null) ({ tokens.token(account, it) }) else null
+        return OpenAIChatProvider(p, key, http, usage, renewed)
     }
 
     /** Reads the lists that were never read or are hours old: true when one changed. */
@@ -98,9 +129,13 @@ class PhoneModels(prefs: Prefs, box: SealedBox, http: OkHttpClient, scope: Corou
 
     private suspend fun refreshMissing(): Boolean {
         var read = false
-        for (p in PhoneCatalog.providers) {
-            if (p.wire != PhoneProviderInfo.Wire.OPENAI_CHAT || !keys.has(p.id) || lists.cached(p.id).isNotEmpty()) continue
-            if ((check(p) as? PhoneKeyCheck.Works)?.models?.let { it > 0 } == true) read = true
+        for (a in book.all()) {
+            val p = PhoneCatalog.provider(a.provider) ?: continue
+            if (a.ended || p.wire != PhoneProviderInfo.Wire.OPENAI_CHAT || lists.cached(a.name).isNotEmpty()) continue
+            val key = try { tokens.token(a.name) } catch (_: PhoneProviderError) { null } ?: continue
+            // A list that comes for a key replaced meanwhile isn't kept.
+            val found = PhoneKeyCheck.run(p, key, http, lists, a.name) { keys.key(a.name) == key }
+            if (found is PhoneKeyCheck.Works && found.models > 0) read = true
         }
         // The user's own servers: what they serve changes as models are loaded there.
         for (id in servers.all().filter { lists.stale(it.keyName) }.map { it.id }) {
@@ -114,5 +149,9 @@ class PhoneModels(prefs: Prefs, box: SealedBox, http: OkHttpClient, scope: Corou
         return read
     }
 
-    init { accounts.reload() }
+    init {
+        accounts.reload()
+        book.reload()
+        made = true
+    }
 }

@@ -8,6 +8,7 @@ import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLException
+import javax.net.ssl.SSLHandshakeException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -26,7 +27,9 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.Response
+import okio.BufferedSink
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -59,8 +62,8 @@ open class PhoneProviderError(message: String) : Exception(message) {
     override val message: String get() = super.message!!
 }
 
-/** An answer as it came: its status and its words. */
-internal class Heard(val status: Int, val body: String)
+/** An answer as it came: its status, its words, and how long it asks to be left alone (seconds). */
+internal class Heard(val status: Int, val body: String, val retryAfter: Double? = null)
 
 /** Waits for a call's answer; one that's no longer wanted is stopped. */
 internal suspend fun Call.await(): Response = suspendCancellableCoroutine { c ->
@@ -72,13 +75,25 @@ internal suspend fun Call.await(): Response = suspendCancellableCoroutine { c ->
 }
 
 internal suspend fun OkHttpClient.ask(request: Request): Heard = newCall(request).await().use { r ->
-    Heard(r.code, withContext(Dispatchers.IO) { r.body?.string().orEmpty() })
+    Heard(r.code, withContext(Dispatchers.IO) { r.body?.string().orEmpty() }, r.header("Retry-After")?.toDoubleOrNull())
 }
 
 /** A form as OAuth's endpoints take it. */
 internal fun form(url: HttpUrl, fields: List<Pair<String, String>>): Request = Request.Builder().url(url)
     .header("Accept", "application/json")
-    .post(FormBody.Builder().apply { fields.forEach { (k, v) -> add(k, v) } }.build()).build()
+    .post(FormBody.Builder().apply { fields.forEach { (k, v) -> add(k, v) } }.build().once()).build()
+
+/**
+ * Sent once: OkHttp would send a request again by itself when the connection breaks after it went
+ * out. A code or a renewal token shown twice ends the sign-in it's for, and an answer asked for
+ * twice is paid for twice.
+ */
+internal fun RequestBody.once(): RequestBody = object : RequestBody() {
+    override fun contentType() = this@once.contentType()
+    override fun contentLength() = this@once.contentLength()
+    override fun writeTo(sink: BufferedSink) = this@once.writeTo(sink)
+    override fun isOneShot() = true
+}
 
 /**
  * The client the phone calls providers with. Nothing of an account stays in a cache or a cookie,
@@ -92,6 +107,12 @@ internal fun OkHttpClient.forProviders(): OkHttpClient = newBuilder()
 
 /** The same client, giving up sooner: for a list or a sign-in, which answer at once or not at all. */
 internal fun OkHttpClient.within(seconds: Long): OkHttpClient = newBuilder().callTimeout(seconds, TimeUnit.SECONDS).build()
+
+/**
+ * The same client on connections of its own. One kept from before may be closed at the other end
+ * already, which looks the same as a request that went out and got no answer.
+ */
+internal fun OkHttpClient.afresh(): OkHttpClient = newBuilder().connectionPool(okhttp3.ConnectionPool(0, 1, TimeUnit.SECONDS)).build()
 
 private object StayPut : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
@@ -117,6 +138,10 @@ internal val IOException.noRoute: Boolean
     get() = generateSequence<Throwable>(this) { it.cause }.take(8).any { e ->
         e is NoRouteToHostException || e.message.orEmpty().let { "ENETUNREACH" in it || "EHOSTUNREACH" in it }
     }
+
+/** It never left this phone, so nothing was spent and it can be asked again. */
+internal val IOException.neverSent: Boolean
+    get() = noRoute || this is UnknownHostException || this is ConnectException || this is SSLHandshakeException
 
 /** Why the network didn't do it. */
 internal fun IOException.words(): String = if (noRoute) "This phone couldn't get there." else when (this) {

@@ -389,7 +389,7 @@ class SwipeAction(val title: String, val color: Color, val onClick: () -> Unit)
  * actions of the row, which takes them from [LocalRowActions]: [RowBody] does.
  */
 @Composable
-fun Swipeable(actions: List<SwipeAction>, content: @Composable () -> Unit) {
+fun Swipeable(actions: List<SwipeAction>, fullSwipe: Boolean = true, content: @Composable () -> Unit) {
     if (actions.isEmpty()) return content()
     val scope = rememberCoroutineScope()
     val x = remember { Animatable(0f) }
@@ -418,7 +418,7 @@ fun Swipeable(actions: List<SwipeAction>, content: @Composable () -> Unit) {
                     Orientation.Horizontal,
                     onDragStopped = { v ->
                         when {
-                            width > 0 && -x.value > width * 0.62f -> { Haptics.tick(view); close(); actions.first().onClick() }
+                            fullSwipe && width > 0 && -x.value > width * 0.62f -> { Haptics.tick(view); close(); actions.first().onClick() }
                             v < -600 || (v < 600 && -x.value > open / 2) -> x.animateTo(-open, spring(dampingRatio = 0.9f, stiffness = 500f))
                             else -> x.animateTo(0f, spring(dampingRatio = 0.9f, stiffness = 500f))
                         }

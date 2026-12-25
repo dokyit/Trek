@@ -128,7 +128,7 @@ fun SubAgentSheet(model: AppModel, target: SubAgentTarget, onDismiss: () -> Unit
         containerColor = with(Trek.colors) { if (dark) raised else window }, dragHandle = null,
     ) {
         SubAgentPage(
-            target.link, log, failure, sending, onDone = onDismiss,
+            target.link, log, failure, sending, onDone = onDismiss, output = { ToolOutputRest(model, target.key, it) },
             onStop = { steer("stop") },
             onSend = { text, failed -> steer("message", text, failed) },
         )
@@ -145,6 +145,7 @@ fun SubAgentPage(
     onDone: () -> Unit,
     onStop: () -> Unit,
     onSend: (String, failed: () -> Unit) -> Unit,
+    output: @Composable (Item) -> Unit = {},
 ) {
     val c = Trek.colors
     val link = log?.link ?: first
@@ -174,7 +175,7 @@ fun SubAgentPage(
         ) {
             Header(link)
             when {
-                log != null -> Content(log, onDone)
+                log != null -> Content(log, onDone, output)
                 failure != null -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(painterResource(R.drawable.ic_exclamationmark_triangle), null, tint = c.muted, modifier = Modifier.size(sym(15f)))
                     Text(failure, style = TrekType.subheadline, color = c.muted)
@@ -244,7 +245,7 @@ private fun Header(link: SubAgentLink?) {
 
 /** What it was told, where it stands, its steps, and its answer once it's done. */
 @Composable
-private fun Content(log: SubAgentView, onDone: () -> Unit) {
+private fun Content(log: SubAgentView, onDone: () -> Unit, output: @Composable (Item) -> Unit) {
     val c = Trek.colors
     log.prompt?.takeIf { it.isNotEmpty() }?.let { prompt ->
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -269,7 +270,7 @@ private fun Content(log: SubAgentView, onDone: () -> Unit) {
         Text("Nothing yet: its steps show here as it takes them.", style = TrekType.footnote, color = c.muted)
     }
     if (log.steps.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        for (item in log.steps) Step(item)
+        for (item in log.steps) Step(item, output)
     }
     val answer = log.answer
     if (!answer.isNullOrEmpty() && !log.link.live()) Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -279,12 +280,12 @@ private fun Content(log: SubAgentView, onDone: () -> Unit) {
 }
 
 @Composable
-private fun Step(item: Item) {
+private fun Step(item: Item, output: @Composable (Item) -> Unit) {
     when (item.kind) {
         "assistant" -> Markdown(item.text.orEmpty(), size = 15f)
         // A message it was sent, from here or from the computer.
         "user" -> TranscriptItem(item)
-        "tool" -> StepRow(item)
+        "tool" -> StepRow(item, output)
         else -> Unit
     }
 }

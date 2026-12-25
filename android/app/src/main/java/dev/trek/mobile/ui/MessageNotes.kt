@@ -42,6 +42,7 @@ fun MessageNotes(parts: MessageText, agents: List<AgentOption>) {
         Modifier.fillMaxWidth().padding(start = 48.dp).testTag("message-notes"),
         horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
+        parts.bot?.let { Text("Sent with $it’s instructions", style = style, color = c.muted) }
         if (parts.context.isNotEmpty() || parts.ask) {
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 if (parts.ask) Note("Ask", R.drawable.ic_questionmark_bubble)

@@ -80,7 +80,7 @@ To check the display itself: `start`, then `windows` must say `all_on_test_displ
 
 ## Development environment
 
-Trek development requires Apple-silicon macOS 13+, stable Rust, full Xcode, and Xcode's Metal Toolchain. On Xcode 26+, install a missing Metal compiler once with:
+Trek development runs on macOS 13+ (Apple silicon or Intel), Windows 11 (`scripts/trek-dev.ps1`) or Linux (CONTRIBUTING.md lists each toolchain). macOS needs stable Rust, full Xcode, and Xcode's Metal Toolchain. On Xcode 26+, install a missing Metal compiler once with:
 
 ```sh
 xcodebuild -downloadComponent MetalToolchain

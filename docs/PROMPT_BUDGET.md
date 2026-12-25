@@ -492,16 +492,16 @@ costs nothing until it's read.
 
 - `crates/trek-app/src/workspace/prompt_budget.rs` builds the notes with `agent_notes`, the function
   `session_notes` uses, for default settings and with a verification skill, and asserts their size
-  (3,250 and 3,700 chars since 2026-11-13: the notes are 2,997 and 3,441 with the Trek themes
+  (3,500 and 3,950 chars today; 3,250 and 3,700 were set on 2026-11-13, when the notes were 2,997 and 3,441 with the Trek themes
   sentence, about 8% under each; on 2026-11-26, measured with `TREK_PROMPT_DUMP`, 3,249 and
   3,697: one and three characters of headroom, so the next sentence added needs one taken out
   or a new budget), that the wrapper stays small,
   and that each piece goes in once. It also builds Codex's first-message notes with
   `trek_agents::message_notes`: the tool-search line is held to 335 chars (220 until 2026-12-03) and
-  Codex's notes with everything on to 4,150 (4,000 until then; 3,944 on 2026-11-26).
+  Codex's notes with everything on to 4,350 (4,000 until 2026-12-03; 3,944 on 2026-11-26).
 - `crates/trek-mcp/src/main.rs`, `prompt_budget`: each family's server instructions and tool schemas,
   as `initialize` and `tools/list` return them, against a per-family budget, and all of them
-  together (45,000 chars since 2026-11-13; 46,200 since elements; 40,500 before). Since
+  together (54,500 chars today). Since
   2026-11-14 also the iPhone's family before a phone is connected (`phone-setup`: 300 and 700
   chars, 232 and 451 today). The tables above are as measured on their days: by 2026-11-26
   trek-orchestrate had 14 tools (the transcript pair and `request_secret` came after) and

@@ -70,7 +70,7 @@ class TranscriptResetTest {
 
     @Test fun aHoleTooBigToFillDropsWhatWasKept() {
         val store = loaded(Transcripts.of(40), 200)
-        val now = Transcripts.of(200, ended = true)
+        val now = Transcripts.of(2600, ended = true)
         val after = store.transcript(reset = true, items = Transcripts.last(now, 60), seq = 10_000, more = true)
         assertEquals(Transcripts.last(now, 60).map(ThreadStore::mark), after.says())
         assertNull(after.gap)

@@ -34,6 +34,16 @@ import org.junit.Test
  * key, their wires and model lists, OpenRouter's sign-in, and the tools a turn can call.
  */
 class PhoneModelsTest {
+    @Test fun onlyAMatchingCallbackEndsOpenRouterSignIn() {
+        val request = OpenRouterSignIn.Request()
+        val back = OpenRouterSignIn.CALLBACK
+        assertFalse(request.answers(back))
+        assertFalse(request.answers("$back?error=cancelled"))
+        assertFalse(request.answers("$back?code=old&state=other"))
+        assertTrue(request.answers("$back?error=cancelled&state=${request.state}"))
+        assertTrue(request.answers("$back?code=ok&state=${request.state}"))
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     @After fun stop() = scope.cancel()
 
@@ -51,7 +61,7 @@ class PhoneModelsTest {
         val cloud = chunks.filter { "local: true" !in it }.map { it.field("id") to it.field("base_url") }
         assertEquals(8, cloud.size)
         assertEquals("same providers, same order, same addresses", cloud, PhoneCatalog.desktop.map { it.id to it.baseURL })
-        assertEquals("and Hugging Face's Inference Providers", cloud.map { it.first } + "huggingface", PhoneCatalog.providers.map { it.id })
+        assertEquals("and the ones only the phone offers", cloud.map { it.first } + "huggingface" + PhoneCatalog.plans.map { it.id }, PhoneCatalog.providers.map { it.id })
         for (p in PhoneCatalog.providers) assertNotNull("${p.id} has its logo", AgentLogos.of(p.agentKey))
     }
 
@@ -89,7 +99,10 @@ class PhoneModelsTest {
         phone.keys.save(made("key"), p.id)
         assertNotNull(phone.provider("direct:groq"))
         assertEquals(listOf("direct:groq"), phone.available().map { it.key })
-        assertEquals("Anthropic's named models", 4, phone.agent(provider("anthropic"))?.models?.size)
+        assertEquals(
+            "Anthropic's newest, the default first", listOf("claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5", "claude-fable-5-2"),
+            phone.agent(provider("anthropic"))?.models?.take(4)?.map { it.id },
+        )
     }
 
     @Test fun theChatWireSendsPicturesToolCallsAndTheirResults() {
@@ -185,10 +198,12 @@ class PhoneModelsTest {
         feed("""{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_1","name":"web_fetch","input":{}}}""")
         feed("""{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"url\": \"https://"}}""")
         feed("""{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"x.org\"}"}}""")
-        val call = (feed("""{"type":"content_block_stop","index":0}""").single() as PhoneEvent.Call).call
-        assertTrue(call.id == "toolu_1" && call.input.text("url") == "https://x.org")
+        assertTrue("not before the answer is known to stand", feed("""{"type":"content_block_stop","index":0}""").isEmpty())
         feed("""{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":9}}""")
-        val done = feed("""{"type":"message_stop"}""").single() as PhoneEvent.Done
+        val end = feed("""{"type":"message_stop"}""")
+        val call = (end.first() as PhoneEvent.Call).call
+        assertTrue(call.id == "toolu_1" && call.input.text("url") == "https://x.org")
+        val done = end.last() as PhoneEvent.Done
         assertTrue(done.input == 5 && done.output == 9 && !done.refused)
         val blocks = json("blocks" to parseJson(done.raw!!)).objects("blocks")!!
         assertEquals("the call goes back whole", "https://x.org", blocks[0].obj("input")?.text("url"))

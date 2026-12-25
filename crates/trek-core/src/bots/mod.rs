@@ -41,6 +41,7 @@ pub mod responses;
 pub mod schedule;
 pub mod store;
 pub mod telegram;
+pub mod upkeep;
 
 use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
@@ -84,6 +85,8 @@ pub enum Uses {
     Mail,
     /// The CV, the GitHub profile and the job search (`crate::desk`).
     Career,
+    /// A code project to work in, each run in a worktree of its own (`upkeep`).
+    Project,
 }
 
 /// The roles New bot offers; the last, Your own, starts blank. Each is a place to start from:
@@ -207,6 +210,51 @@ pub const ROLES: &[Role] = &[
         uses: Uses::Nothing,
     },
     Role {
+        key: "flaky",
+        title: "Fix flaky tests",
+        blurb: "Each week, finds a test that fails now and then, and fixes the cause.",
+        name: "Cedar",
+        pal: 6,
+        instructions: upkeep::FLAKY_TESTS,
+        schedule: "mondays 09:00",
+        routine: "Find one flaky test and fix its cause.",
+        asks: &[
+            "Find one flaky test and fix its cause.",
+            "Find out why this test is flaky: ",
+        ],
+        uses: Uses::Project,
+    },
+    Role {
+        key: "dead-code",
+        title: "Remove dead code",
+        blurb: "Each week, removes a little code that nothing uses.",
+        name: "Bracken",
+        pal: 3,
+        instructions: upkeep::DEAD_CODE,
+        schedule: "mondays 09:00",
+        routine: "Find code nothing uses and remove it.",
+        asks: &[
+            "Find code nothing uses and remove it.",
+            "Is this still used anywhere: ",
+        ],
+        uses: Uses::Project,
+    },
+    Role {
+        key: "stale-docs",
+        title: "Update docs",
+        blurb: "Each week, corrects docs the code no longer matches.",
+        name: "Sedge",
+        pal: 8,
+        instructions: upkeep::DOCS,
+        schedule: "mondays 09:00",
+        routine: "Find docs the code no longer matches and correct them.",
+        asks: &[
+            "Find docs the code no longer matches and correct them.",
+            "Check this page against the code: ",
+        ],
+        uses: Uses::Project,
+    },
+    Role {
         key: partner::KEY,
         title: "Study partner",
         blurb: "Tutors you as Study does, from your phone too.",
@@ -246,7 +294,7 @@ pub const ROLES: &[Role] = &[
     },
 ];
 
-/// The roles that need no switch of their own: what's offered where there's nowhere to show one
+/// The roles that need nothing given to them: what's offered where there's nowhere to give it
 /// (the phone, Muse).
 pub fn plain_roles() -> impl Iterator<Item = &'static Role> {
     ROLES.iter().filter(|r| r.uses == Uses::Nothing)

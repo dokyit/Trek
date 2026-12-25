@@ -2130,7 +2130,7 @@ tests = ["crates/trek-agents/src/lib.rs", "crates/trek-agents/src/tests_cmd_args
 [[feature]]
 id = "mcp-sign-in"
 area = "Agents"
-what = "Remote MCP servers: sign in from Settings › Connections (OAuth in the browser), add a well-known one in a click from the page or the integrations sheet (209 servers with their makers' logos, by category, searchable; a command names its runtime and asks for its keys first; Microsoft 365's servers sign in with a code; Google Colab's works through a page in the user's browser, and an agent that doesn't look again for the tools that brings reaches them through `trek-mcp filter`), switch a server's tools on or off; a signed-in server reaches every agent through Trek, which keeps its token"
+what = "Remote MCP servers: sign in from Settings › Connections (OAuth in the browser), add a well-known one in a click from the page or the integrations sheet (210 servers with their makers' logos, by category, searchable; a command names its runtime and asks for its keys first; Microsoft 365's servers sign in with a code; Google Colab's works through a page in the user's browser, and an agent that doesn't look again for the tools that brings reaches them through `trek-mcp filter`), switch a server's tools on or off; a signed-in server reaches every agent through Trek, which keeps its token"
 macos = "yes"
 windows = "yes"
 linux = "yes"
@@ -3392,6 +3392,29 @@ what = "A bot's file tools and commands never read the CV"
 macos = "crates/trek-agents/src/claude.rs::a_bots_file_tools_never_read_the_cv"
 windows = "crates/trek-agents/src/claude.rs::a_bots_file_tools_never_read_the_cv"
 linux = "crates/trek-agents/src/claude.rs::a_bots_file_tools_never_read_the_cv"
+
+[[feature]]
+id = "bot-upkeep"
+area = "Notes"
+what = "Weekly upkeep jobs for a code project in New bot: Fix flaky tests, Remove dead code and Update docs. The owner picks the project, the day and the hour, and what it may do is said before it's made; each run works in a git worktree of its own and ends in one draft pull request at most, or in a report where the project has no remote"
+macos = "yes"
+windows = "yes"
+linux = "yes"
+live = ["route project:{project}", "wait 300", "route bots", "wait 300", "bots demo", "wait 600", "click bot-add", "wait 300", "count hire-role-flaky 1", "count hire-role-dead-code 1", "count hire-role-stale-docs 1", "click hire-role-flaky", "wait 300", "count hire-project 1", "count hire-day 1", "count hire-hour 1", "count hire-level* 3+", "click hire-go", "wait 300", "count add-error 1", "click hire-roles-all", "wait 300"]
+code = ["crates/trek-core/src/bots/upkeep.rs", "crates/trek-app/src/bots/upkeep.rs"]
+tests = ["crates/trek-app/tests/bot_upkeep.rs", "crates/trek-core/src/bots/upkeep.rs"]
+
+[[feature.promise]]
+what = "An upkeep job isn't made without a project, runs nothing before its day, and never works in the owner's checkout"
+macos = "crates/trek-app/tests/bot_upkeep.rs::a_job_is_made_with_a_project_and_a_day_and_runs_in_its_own_worktree"
+windows = "crates/trek-app/tests/bot_upkeep.rs::a_job_is_made_with_a_project_and_a_day_and_runs_in_its_own_worktree"
+linux = "crates/trek-app/tests/bot_upkeep.rs::a_job_is_made_with_a_project_and_a_day_and_runs_in_its_own_worktree"
+
+[[feature.promise]]
+what = "The GitHub, GitLab and git commands that merge, release, tag, comment or push to the main branch are refused to an upkeep job"
+macos = "crates/trek-core/src/bots/upkeep.rs::a_job_cant_merge_release_or_comment"
+windows = "crates/trek-core/src/bots/upkeep.rs::a_job_cant_merge_release_or_comment"
+linux = "crates/trek-core/src/bots/upkeep.rs::a_job_cant_merge_release_or_comment"
 
 [[feature]]
 id = "bot-events"

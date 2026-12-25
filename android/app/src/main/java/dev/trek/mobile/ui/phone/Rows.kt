@@ -3,7 +3,9 @@ package dev.trek.mobile.ui.phone
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -31,7 +33,7 @@ import dev.trek.mobile.ui.theme.Trek
 import dev.trek.mobile.ui.theme.TrekType
 
 /** Where a row's words start after its 30dp logo. */
-private val AfterLogo = 16.dp + 30.dp + 14.dp
+internal val AfterLogo = 16.dp + 30.dp + 14.dp
 
 /** "3 models", "1 model". */
 internal fun models(n: Int) = "$n model${if (n == 1) "" else "s"}"
@@ -76,7 +78,7 @@ internal fun RowsScope.said(text: String, icon: Int, points: Float, style: TextS
 
 @Composable
 internal fun Said(text: String, icon: Int, points: Float, style: TextStyle, tint: Color, modifier: Modifier = Modifier, column: Dp = 24.dp, gap: Dp = 16.dp) {
-    androidx.compose.foundation.layout.Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.widthIn(min = column), contentAlignment = Alignment.Center) {
             Icon(painterResource(icon), null, tint = tint, modifier = Modifier.size((points * 1.2f).dp))
         }
@@ -84,3 +86,17 @@ internal fun Said(text: String, icon: Int, points: Float, style: TextStyle, tint
         Text(text, style = style, color = tint)
     }
 }
+
+/** Two things beside each other, one over the other with large text. `fills`: the first takes the room there is. */
+@Composable
+internal fun BesideOrOver(gap: Dp, fills: Boolean, first: @Composable (Modifier) -> Unit, second: @Composable () -> Unit) {
+    if (TrekType.scale >= LARGE_TEXT) Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+        first(Modifier)
+        second()
+    } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap)) {
+        first(Modifier.weight(1f, fills))
+        second()
+    }
+}
+
+private const val LARGE_TEXT = 1.6f

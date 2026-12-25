@@ -531,7 +531,7 @@ sealed interface ServerMessage {
                     "usage", "search_results", "basecamp", "notes", "note", "machine_info", "sub_agent",
                     "bots", "bot_check", "bot_chat", "bot_page", "connections", "connection_catalog",
                     "phone_sign_in", "icon",
-                    "rules", "rule_test", "git_status", "git_diff", "git_branches",
+                    "rules", "rule_test", "git_status", "git_diff", "git_branches", "tool_output",
                     "commands", "side_chat", "switch_preview", "turn_preview", "background_output", "media",
                     "note_asset", "note_image", "note_file_chunk" -> Reply(type, re, o)
                     else -> Unknown(type, re)

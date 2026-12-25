@@ -44,12 +44,16 @@ import dev.trek.mobile.ui.place
 import dev.trek.mobile.ui.theme.TrekTheme
 import java.io.File
 import java.nio.file.Files
+import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.After
 import org.junit.Rule
 import dev.trek.mobile.ui.Breath
@@ -146,7 +150,15 @@ class ScreenShots(private val name: String, private val mode: String) {
             Triple("markdown", Tab.Threads, thread("t-markdown")),
             Triple("math", Tab.Threads, thread("t-math")),
             Triple("viz", Tab.Threads, thread("t-viz")),
+            Triple("turn-files", Tab.Threads, thread("t-tailscale")),
+            Triple("turn-diff", Tab.Threads, thread("t-tailscale")),
+            Triple("tool-output", Tab.Threads, thread("t-tailscale")),
             Triple("changes", Tab.Threads, thread("t-wrap")),
+            Triple("paused", Tab.Threads, thread("t-limit")),
+            Triple("interrupted", Tab.Threads, thread("t-worktree")),
+            Triple("failed-resume", Tab.Threads, thread("t-worktree")),
+            Triple("linked", Tab.Threads, thread("t-split")),
+            Triple("started-by", Tab.Threads, thread("t-split-docs")),
             Triple("failed", Tab.Threads, thread("t-vite")),
             // The rows around messages: confirming an undo, a queued message's menu, what runs in the background.
             Triple("turn-confirm", Tab.Threads, thread("t-vite")),
@@ -166,10 +178,18 @@ class ScreenShots(private val name: String, private val mode: String) {
             Triple("card-run-failed", Tab.Threads, thread(DemoCards.THREAD)),
             Triple("card-release-building", Tab.Threads, thread(DemoCards.THREAD)),
             Triple("card-release-published", Tab.Threads, thread(DemoCards.THREAD)),
-            bots("bots-list"),
+            bots("bots-list"), bots("bots-larger"),
+            bots("bots-only"), bots("bots-empty"), bots("bots-many"), bots("bots-old"), bots("bots-large"), bots("bots-key-page", place(Places.BOT_CHAT, DemoHost.ID, "bot-manus", "page")),
+            bots("bots-long-page", place(Places.BOT_CHAT, DemoHost.ID, "bot-numbers", "page")),
+            bots("bots-chat", place(Places.BOT_CHAT, DemoHost.ID, "bot-fern")),
+            bots("bots-page", place(Places.BOT_CHAT, DemoHost.ID, "bot-fern", "page")),
+            bots("bots-outside", place(Places.BOT_CHAT, DemoHost.ID, "bot-tg")),
+            bots("bots-hazel", place(Places.BOT_CHAT, DemoHost.ID, "bot-hazel")),
+            bots("bots-first", place(Places.BOT_CHAT, DemoHost.ID, "bot-lead")),
+            bots("bots-new", place(Places.BOT_NEW, DemoHost.ID)),
             bots("bots-list-end"),
             bots("bots-detail", bot("bot-lead")),
-            bots("bots-detail-paused", bot("bot-scout")),
+            bots("bots-detail-paused", bot("bot-moss")),
             bots("bots-detail-key", bot("bot-manus")),
             bots("bots-detail-answer", bot("bot-routine")),
             bots("bots-remove", bot("bot-lead")),
@@ -206,6 +226,12 @@ class ScreenShots(private val name: String, private val mode: String) {
             phone("phone-providers", place(Places.PROVIDERS)),
             phone("phone-provider", place(Places.PROVIDERS), place(Places.PROVIDER, "anthropic")),
             phone("phone-server", place(Places.SERVER)),
+            phone("phone-subscriptions", place(Places.SUBSCRIPTIONS)),
+            phone("phone-subscriptions-end", place(Places.SUBSCRIPTIONS)),
+            phone("phone-kilo", place(Places.PROVIDER, "kilo")),
+            phone("phone-nanogpt", place(Places.PROVIDER, "nanogpt")),
+            phone("phone-huggingface", place(Places.PROVIDER, "huggingface")),
+            phone("phone-accounts", place(Places.PROVIDER, "minimax")),
             phone("phone-chatgpt", place(Places.CHATGPT)),
             Triple("sharing", Tab.Threads, thread("t-wrap")),
             Triple("sharing-phone", Tab.Threads, emptyList()),
@@ -266,7 +292,9 @@ class ScreenShots(private val name: String, private val mode: String) {
             "usage-end" to { onNodeWithTag("usage-list").performTouchInput { swipeUp() } },
             "usage-confirm" to { onNodeWithTag("use-reset").performScrollTo().performClick() },
             "usage-sheet" to { onNodeWithTag("usage").performClick() },
-            "bots-list-end" to { end() },
+            "turn-diff" to { onNodeWithTag("changed-crates/trek-remote/src/pairing.rs").performClick() },
+            "tool-output" to { onNodeWithTag("toggle-steps").performClick() },
+            "bots-list-end" to { repeat(3) { onNodeWithTag("bot-list").performTouchInput { swipeUp() } } },
             "settings-2" to { onNodeWithTag("form-list").performScrollToKey("integrations-top") },
             "settings-3" to { onNodeWithTag("form-list").performScrollToKey("approvals-top") },
             "settings-end" to { end() },
@@ -277,6 +305,7 @@ class ScreenShots(private val name: String, private val mode: String) {
             "appearance-own" to { onNodeWithTag("form-list").performScrollToKey("own-top") },
             "study-start-end" to { end() },
             "phone-models-end" to { end() },
+            "phone-subscriptions-end" to { end() },
             "computer-2" to { onNodeWithTag("form-list").performScrollToKey("interruptions-top") },
             "computer-end" to { end() },
             "computer-rules-end" to { end() },
@@ -309,6 +338,7 @@ class ScreenShots(private val name: String, private val mode: String) {
 
         /** What Settings › Appearance has, for the screens that show it. */
         private val settings: Map<String, Map<String, String>> = mapOf(
+            "bots-larger" to mapOf(AppearanceKey.TEXT_SIZE to "xxLarge"),
             "appearance-own" to mapOf(AppearanceKey.BACKGROUND to "builtin:dawn", AppearanceKey.TEXT_SIZE to "xLarge"),
         ) + drawn
 
@@ -345,13 +375,29 @@ class ScreenShots(private val name: String, private val mode: String) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    @After fun stop() = scope.cancel()
+    @After fun stop() { scope.cancel(); dev.trek.mobile.demo.DemoSwitches.bots = null; dev.trek.mobile.demo.DemoSwitches.cut = null }
+
+    /** The services themselves are never asked: this answers for them, the second account at its limit. */
+    private val services = OkHttpClient.Builder().addInterceptor { chain ->
+        val r = chain.request()
+        val out = "#b" in r.header("Authorization").orEmpty()
+        val resets = System.currentTimeMillis() + 130 * 60_000
+        val body = if (r.url.encodedPath.endsWith("/models")) """{"data":[{"id":"MiniMax-M4"}]}"""
+        else """{"base_resp":{"status_code":0},"model_remains":[{"current_interval_status":${if (out) 2 else 1},"current_interval_used_percent":${if (out) 100 else 38},"end_time":$resets,"current_weekly_status":1,"current_weekly_used_percent":61,"weekly_end_time":${resets + 3 * 86_400_000}}]}"""
+        Response.Builder().request(r).protocol(Protocol.HTTP_1_1).code(200).message("OK").body(body.toResponseBody()).build()
+    }.build()
 
     private fun demo(): AppModel {
         val dir = Files.createTempDirectory("trek").toFile()
         val http = OkHttpClient()
         val phone = if (!name.startsWith("phone-")) null
-        else PhoneModels(MapPrefs(), SealedBox(File(dir, "phone.bin"), Plain), http, scope, PhoneStore(File(dir, "PhoneThreads")))
+        else PhoneModels(MapPrefs(), SealedBox(File(dir, "phone.bin"), Plain), services, scope, PhoneStore(File(dir, "PhoneThreads"))).also {
+            if (name != "phone-accounts") return@also
+            for ((account, label) in listOf("minimax" to "Default", "minimax#b" to "Work")) {
+                it.keys.save("made-$account-${UUID.randomUUID()}", account)
+                it.book.rename(account, label)
+            }
+        }
         return AppModel(PairingStore(File(dir, "p.bin"), Plain), http, scope, "shots", { "Phone" }, phone = phone)
             .also { it.startDemo(if (name.endsWith("-no-threads")) DemoStage.EMPTY else DemoStage.BUSY, second = name.endsWith("-two-machines")) }
     }
@@ -365,6 +411,12 @@ class ScreenShots(private val name: String, private val mode: String) {
     @Test fun screen() {
         val (_, tab, start) = screens.first { it.first == name }
         DemoCards.held = name.removePrefix("card-").takeIf { name.startsWith("card-") }
+        dev.trek.mobile.demo.DemoSwitches.bots = name.removePrefix("bots-").takeIf { name.startsWith("bots-") }
+        dev.trek.mobile.demo.DemoSwitches.cut = when (name) {
+            "interrupted" -> "waiting"
+            "failed-resume" -> "failed"
+            else -> null
+        }
         val model = demo()
         settings[name]?.forEach { (key, value) -> model.looks.set(key, value) }
         // Dark as the phone is set dark: the logos and backdrops have night versions too.

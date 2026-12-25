@@ -28,6 +28,23 @@ class ThreadActions(private val model: AppModel) {
         }
     }
 
+    /** Hide the offer while its reply travels. A later event for this thread always wins. */
+    fun interrupted(row: HostThread, action: ThreadAction) {
+        val before = row.thread.cut_short ?: return
+        if (before.state == "resuming") return
+        val dismiss = action == ThreadAction.DismissInterrupted
+        val pending = if (dismiss) null else before.copy(state = "resuming")
+        val changed = row.thread.copy(cut_short = pending, cut_left = dismiss)
+        model.patchRow(row.key) { if (it == row.thread) changed else it }
+        if (model.row(row.key)?.thread !== changed) return
+        model.inBackground {
+            try { request(row, action) } catch (e: RequestFailed) {
+                model.patchRow(row.key) { if (it === changed) row.thread else it }
+                model.notice(e.message ?: "The computer didn't take that.")
+            }
+        }
+    }
+
     fun pin(row: HostThread) = act(row, ThreadAction.Pin, "Pinned")
     fun unpin(row: HostThread) = act(row, ThreadAction.Unpin)
     fun rename(row: HostThread, title: String) = act(row, ThreadAction.Rename(title))
@@ -82,10 +99,8 @@ class ThreadActions(private val model: AppModel) {
         }
     }
 
-    private suspend fun request(row: HostThread, action: ThreadAction) {
-        val link = model.connection(row.hostId) ?: throw RequestFailed("That computer isn't paired any more.")
-        link.request(HomeMessage.Act(row.thread.id, action), timeoutMs = 60_000)
-    }
+    /** Asks before it goes, where it sends the conversation on (Try again). */
+    private suspend fun request(row: HostThread, action: ThreadAction) = model.tell(row.hostId, HomeMessage.Act(row.thread.id, action), timeoutMs = 60_000)
 
     companion object {
         /** "Snoozed for 1 hour", "Snoozed until tomorrow morning". */

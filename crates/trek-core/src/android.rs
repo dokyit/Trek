@@ -78,11 +78,6 @@ impl Sdk {
         self.emulator().is_file()
     }
 
-    /// Whether it's the one Trek downloaded.
-    pub fn is_trek_own(&self) -> bool {
-        self.root == own_sdk_dir()
-    }
-
     /// A `Command` for one of its programs, with the SDK named in its environment (the emulator
     /// finds its system images through it).
     fn command(&self, program: &Path) -> std::process::Command {

@@ -35,6 +35,7 @@ mod phone;
 mod portrait;
 mod scene;
 pub(crate) mod staff;
+mod upkeep;
 pub(crate) use cast::Character;
 pub(crate) use phone::{look, preview, starts, step, wants};
 use portrait::{Mood, portrait};
@@ -98,7 +99,8 @@ struct Hiring {
     error: Option<String>,
     /// The schedule fields are open.
     schedule: bool,
-    /// The folder it works in (a Study partner's study folder; none: its own).
+    /// The folder it works in (a Study partner's study folder, an upkeep job's project; none:
+    /// its own).
     folder: Option<std::path::PathBuf>,
     /// What it's given from the start, for a role that needs something (`trek_core::bots::Uses`).
     access: Access,
@@ -618,10 +620,15 @@ impl BotsView {
         // nudge on the schedule. Any role's is shown, so it can be changed or cleared.
         let before = self.hiring.as_ref().and_then(|h| h.role.or(h.before));
         let is_partner = |r: &Job| r.key == trek_core::bots::partner::KEY;
+        // Another upkeep job in its place keeps the project, the day and the level picked.
+        let upkeep = role.uses == Uses::Project;
+        let same = upkeep && before.is_some_and(|r| r.uses == Uses::Project);
         let anew = !role.schedule.is_empty()
             || before.is_some_and(|r| is_partner(r) || !r.schedule.is_empty());
         if anew {
-            f.schedule.set(role.schedule, window, cx);
+            if !same {
+                f.schedule.set(role.schedule, window, cx);
+            }
             f.routine.set(role.routine, window, cx);
         }
         let partner = is_partner(role).then(crate::study_partner::template);
@@ -641,10 +648,16 @@ impl BotsView {
                 h.avatar = Avatar::available(&self.workspace.read(cx).bots.bots, role.pal);
             }
             h.error = error;
-            h.folder = partner.and_then(Result::ok).map(|t| t.folder);
+            let kept = h.folder.take().filter(|_| same);
+            h.folder = kept.or(partner.and_then(Result::ok).map(|t| t.folder));
             // One the owner typed stays, and stays in sight.
             h.schedule = h.folder.is_some() || !role.schedule.is_empty() || (h.schedule && !anew);
-            h.access = Access::safe();
+            if !same {
+                h.access = match upkeep {
+                    true => trek_core::bots::upkeep::access(),
+                    false => Access::safe(),
+                };
+            }
             if role.uses == Uses::Career {
                 for s in [trek_core::desk::CV, trek_core::desk::JOBS] {
                     h.access.set(s, true);
@@ -1107,6 +1120,14 @@ impl BotsView {
                 return;
             }
         };
+        let upkeep = hiring.role.is_some_and(|r| r.uses == Uses::Project);
+        if upkeep && hiring.folder.is_none() {
+            if let Some(h) = self.hiring.as_mut() {
+                h.error = Some("Choose the project it works in.".into());
+            }
+            cx.notify();
+            return;
+        }
         let mail = hiring.role.is_some_and(|r| r.uses == Uses::Mail);
         let (people, about) = (self.fields.people.value(cx), self.fields.about.value(cx));
         // Named, but nowhere to look: it would never start.
@@ -1145,6 +1166,7 @@ impl BotsView {
                 Avatar::Pal(n) => Some(Avatar::available(&self.workspace.read(cx).bots.bots, n)),
             },
             project: hiring.folder.clone(),
+            worktree: upkeep,
             access: Some(hiring.access.clone()),
             career: hiring.role.is_some_and(|r| r.uses == Uses::Career),
         };
@@ -3073,6 +3095,22 @@ impl BotsView {
                 cx,
             ));
         }
+        if let Some(project) = bot
+            .trek
+            .as_ref()
+            .and_then(|t| t.project.as_ref().filter(|_| t.worktree))
+        {
+            body.push(field_row(
+                "Works in",
+                div()
+                    .id("bot-project")
+                    .test_support()
+                    .text_size(px(text::BODY))
+                    .child(trek_core::paths::tildify(project))
+                    .into_any_element(),
+                cx,
+            ));
+        }
         if let Some(t) = &bot.trek {
             let next = t
                 .schedule
@@ -3530,7 +3568,7 @@ impl BotsView {
         let ws = self.workspace.read(cx);
         // Each one's name in its session, what the owner sees, and a line about it.
         let offered: Vec<(String, String, String)> = match role.uses {
-            Uses::Nothing => return vec![],
+            Uses::Nothing | Uses::Project => return vec![],
             Uses::Career => (trek_core::desk::SERVERS.into_iter())
                 .filter(|s| *s != trek_core::desk::PROFILE || ws.github_ready())
                 .map(|s| {
@@ -3757,6 +3795,7 @@ impl BotsView {
             );
         }
         if let Some(role) = role {
+            let upkeep = role.uses == Uses::Project;
             let picker = self.avatar_picker(None, &now, cx);
             body.push(
                 h_flex()
@@ -3776,13 +3815,17 @@ impl BotsView {
                     )
                     .into_any_element(),
             );
+            // What there is to decide comes before the words, which are long.
+            if upkeep {
+                body.extend(self.hire_upkeep(cx));
+            }
             body.push(field_row("Role", self.fields.role.view("Role"), cx));
             body.push(field_row(
                 "Standing instructions",
                 self.fields.instructions.view("Standing instructions"),
                 cx,
             ));
-            if let Some(folder) = &folder {
+            if let Some(folder) = folder.as_ref().filter(|_| !upkeep) {
                 body.push(field_row(
                     "Works in",
                     div()
@@ -3844,11 +3887,13 @@ impl BotsView {
                 cx,
             ));
             if schedule {
-                body.push(field_row(
-                    "When it runs",
-                    self.fields.schedule.view("Schedule"),
-                    cx,
-                ));
+                if !upkeep {
+                    body.push(field_row(
+                        "When it runs",
+                        self.fields.schedule.view("Schedule"),
+                        cx,
+                    ));
+                }
                 body.push(field_row(
                     "What it does each time",
                     self.fields.routine.view("Routine"),

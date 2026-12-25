@@ -10,6 +10,9 @@ import dev.trek.mobile.model.Look
 import dev.trek.mobile.model.MacLook
 import dev.trek.mobile.net.ConnectionState
 import dev.trek.mobile.net.HostLink
+import dev.trek.mobile.phone.ComputerPlan
+import dev.trek.mobile.proto.AgentOption
+import dev.trek.mobile.proto.ModelOption
 import dev.trek.mobile.net.RequestFailed
 import dev.trek.mobile.net.TrekConnection
 import dev.trek.mobile.proto.AddNoteImage
@@ -102,17 +105,21 @@ class DemoHost(
             listener.onState(ConnectionState.Searching("Connecting…"))
             delay(150)
             listener.onState(ConnectionState.Connected(ADDRESS))
-            listener.onWelcome(HostInfo(id, name, VERSION), ADDRESS, emptyList(), FEATURES)
+            listener.onWelcome(HostInfo(id, name, VERSION), ADDRESS, emptyList(), if (DemoSwitches.bots == "old") FEATURES - "bot_chats" else FEATURES)
             synchronized(lock) {
-                // Sub-agents' threads aren't listed: they come as unlisted rows, as a computer sends them.
-                // Side chats are in neither: their thread's sheet finds them.
-                val (unlisted, listed) = data.threads.filter { it.id !in data.sideOf }.partition { it.parent_id != null }
-                deliver(ServerMessage.Snapshot(listed, data.projects, data.agents, unlisted, look = MacLook.of(Look.Trek, null), release = release()))
+                snapshot()
                 cards.start()
                 // The answer being written goes on, unless a picture holds it still.
                 data.streaming?.let { (tid, _, _) -> if (!DemoSwitches.still) later(tid, 1_000) { streamAnswer() } }
             }
         }
+    }
+
+    private fun snapshot() {
+        // Sub-agents' threads aren't listed: they come as unlisted rows, as a computer sends them.
+        // Side chats are in neither: their thread's sheet finds them.
+        val (unlisted, listed) = data.threads.filter { it.id !in data.sideOf }.partition { it.parent_id != null }
+        deliver(ServerMessage.Snapshot(listed, data.projects, data.agents, unlisted, look = MacLook.of(Look.Trek, null), release = release()))
     }
 
     override fun stop() {
@@ -145,6 +152,10 @@ class DemoHost(
             if (!started) throw RequestFailed("$name isn't connected.")
             if (DemoSwitches.asksFail && (message is GetBots || message is GetRules || message is ClientMessage.Basecamp || message is ClientMessage.Settings)) {
                 throw RequestFailed("$name didn't answer.", "timed_out")
+            }
+            if (message is GetBots && integrations.showsBotChats) {
+                data.seedBotChats().forEach { deliver(ServerMessage.Thread(it)) }
+                integrations.followThreads(::thread)
             }
             answer(message)
         }
@@ -191,6 +202,16 @@ class DemoHost(
             reply
         }
         is ClientMessage.TranscriptBefore -> ServerMessage.TranscriptPage(null, m.threadId, emptyList(), false)
+        is dev.trek.mobile.proto.BotSend -> {
+            val bot = integrations.botsList().bots.firstOrNull { it.id == m.bot }
+                ?: throw RequestFailed("No such bot", "not_found")
+            if (!bot.on) throw RequestFailed("Resume this bot to send.", "conflict")
+            if (bot.platform == "trek") {
+                val reply = newThread(ClientMessage.NewThread("", "claude-code", null, m.text, false))
+                integrations.started(m.bot, (reply as ServerMessage.Ack).threadId!!, m.text)
+                reply
+            } else integrations.send(m)
+        }
         is ClientMessage.Send -> {
             val t = thread(m.threadId) ?: throw RequestFailed("That thread isn't here any more.", "not_found")
             // Files that went up first: mentioned after the words, as a computer does.
@@ -284,6 +305,16 @@ class DemoHost(
             ack(t.id)
         }
         is HomeMessage.Act -> act(m.threadId, m.action)
+        is HomeMessage.AgentSignIn -> {
+            val plan = ComputerPlan.all.firstOrNull { m.agent in it.agents }
+            if (plan != null) later("sign-in", 4_000) {
+                if (data.agents.none { it.key == m.agent }) {
+                    data.agents += AgentOption(m.agent, plan.name, "default", listOf(ModelOption("default", plan.name)), plan.id)
+                    snapshot()
+                }
+            }
+            ack(null)
+        }
         is HomeMessage.UseReset -> {
             reads.useReset(m.creditId)
             ack(null)
@@ -486,6 +517,23 @@ class DemoHost(
                     deliver(ServerMessage.ThreadRemoved(gone))
                 }
             }
+            ThreadAction.DismissInterrupted -> update(tid) { it.copy(cut_short = null, cut_left = it.cut_short != null || it.cut_left) }
+            ThreadAction.ResumeInterrupted -> {
+                val cut = t.cut_short ?: throw RequestFailed("Nothing to resume.", "conflict")
+                update(tid) { it.copy(cut_short = cut.copy(state = "resuming")) }
+                later(tid, 900) { working(tid, "Reopening its session") }
+            }
+            ThreadAction.ResumeAtReset, ThreadAction.CancelResume ->
+                update(tid) { it.copy(pause = it.pause?.copy(resume = action == ThreadAction.ResumeAtReset)) }
+            ThreadAction.SnoozeUntilReset -> update(tid) { it.copy(snoozed_until = it.pause?.resets_at, section = "snoozed") }
+            ThreadAction.TryAgain -> working(tid, "Continuing")
+            is ThreadAction.ContinueOnAccount -> {
+                val other = t.pause?.other_account ?: throw RequestFailed("No other account is available.", "conflict")
+                if (action.account != other.account) throw RequestFailed("That account is unavailable.", "conflict")
+                val waiting = t.queued.firstOrNull()?.text ?: "Carry on."
+                update(tid) { it.copy(pause = null, queued = it.queued.drop(1), needs = null) }
+                answer(ClientMessage.Send(tid, waiting, null))
+            }
             ThreadAction.Pin -> update(tid) { it.copy(pinned = true, section = "pinned") }
             ThreadAction.Unpin, ThreadAction.Unsettle -> update(tid) { it.copy(pinned = false, section = "inbox") }
             ThreadAction.Settle, ThreadAction.Archive -> update(tid) { it.copy(pinned = false, section = "settled") }
@@ -580,7 +628,10 @@ class DemoHost(
             item.kind == "approval" && allowed -> {
                 val run = data.tool("command", "Run", item.detail.orEmpty(), "running")
                 append(tid, run)
-                if (tid == "t-profile-bench") later(tid, 2_200) {
+                if (tid == "t-hazel") later(tid, 2_200) {
+                    replace(tid, run.copy(status = "done", output = "Closed #219 and #221."))
+                    finish(tid, "I closed both duplicate reports and left the original open.", 3)
+                } else if (tid == "t-profile-bench") later(tid, 2_200) {
                     replace(tid, run.copy(status = "done", output = "transcript_scroll/3000  time: [11.8 ms 12.1 ms 12.5 ms]"))
                     finish(tid, "Scrolling 3,000 items takes **12.1 ms** a frame, over the 8.3 ms a 120 Hz screen allows. Most of it is text layout in `thread_view.rs`.", 41)
                 } else later(tid, 2_200) {
@@ -705,6 +756,7 @@ class DemoHost(
     }
 
     private fun finish(tid: String, text: String, took: Int) {
+        integrations.finished(tid, text)
         append(tid, data.assistant(text))
         append(tid, data.turnEnd(took, System.currentTimeMillis()))
         turns.remove(tid)
@@ -719,7 +771,7 @@ class DemoHost(
     private fun working(tid: String, activity: String) {
         update(tid) {
             it.copy(
-                run_state = "working", needs = null, activity = activity, working_since = System.currentTimeMillis(),
+                run_state = "working", needs = null, cut_short = null, cut_left = false, pause = null, activity = activity, working_since = System.currentTimeMillis(),
                 section = if (it.pinned) "pinned" else "working",
             )
         }
@@ -776,6 +828,7 @@ class DemoHost(
         const val PC = "demo-pc"
         const val PC_NAME = "Studio PC"
         val FEATURES = listOf(
+            "bot_chats", "turn_diff", "tool_output", "resume_interrupted", "limit_actions", "continue_on_account", "agent_sign_in",
             "queue_action", "consult", "search", "sub_agents", "sub_agent_view", "snooze", "mark_unread", "delete", "regenerate_title", "bots", "study",
             "card_actions", "uploads", "attachment", "basecamp_v2", "use_reset", "media", "note_images", "note_files",
             "diff_viewed", "secret_answer", "server_answer", "connections", "rules", "side_chat", "switch_preview",

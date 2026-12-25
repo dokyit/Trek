@@ -341,7 +341,7 @@ What it does:
    code-signing identity (ad-hoc releases are refused).
 2. Sets `[workspace.package] version` in `Cargo.toml` for the build (undone afterwards unless a stable
    release commits it).
-3. Runs `script/bundle.sh` with `TREK_RELEASE_BUILD=1`: release build of `trek` and `trek-mcp`, icon,
+3. Runs `script/bundle.sh` with `TREK_RELEASE_BUILD=1`: release build of `trek`, `trek-mcp` and `trek-apple`, icon,
    `Info.plist` (`CFBundleVersion` carries the full semver; the updater checks it; `TrekRelease` marks it
    as a release), code signing. With the `TREK_NOTARY_*` variables set (a Developer ID identity only),
    `script/notarize.sh` then notarizes the app and staples the ticket to it, before it's archived.
@@ -382,8 +382,9 @@ What it does:
    `release-notes.md` is the GitHub release's body: `notes.md`, a blank line and an **Install** block with
    one bullet per platform. The Mac bullet sends people to the disk image first (open it, drag Trek to
    Applications), gives the Open Anyway path for the first launch (left out when the release was
-   notarized), and names the `.app.tar.gz` as the same app in an archive; the Windows one gives the
-   zip, the folder rule (see "Windows" below) and the SmartScreen step. The wording lives in one place,
+   notarized), and names the `.app.tar.gz` as the same app in an archive; the Windows one leads with
+   the installer (`Trek-Setup-x86_64.exe`) and the SmartScreen step, and offers the zip with its folder rule
+   (see "Windows" below). The wording lives in one place,
    `trek_install_block` in `script/lib/notes.sh`; `README.md`'s Install sections say the same things, so
    change them together. A `--notes` file that already has an install block (a `## Install` heading, or a
    `**Windows**:` line) keeps its own, and the log says so. Each publish replaces the body whole, so a
@@ -415,26 +416,27 @@ no terminal; otherwise it's asked for), `TREK_RELEASE_REPO` (default `dokyit/Tre
 ## Publishing from anywhere
 
 `.github/workflows/release.yml` publishes a whole release without the Mac in the loop: its macOS job runs
-`release.sh` on GitHub's macOS runner, exactly as above, then it calls `release-windows.yml` for the
-Windows half. Start it from any machine with `gh`, or with **Run workflow** on the repository's Actions
+`release.sh` on GitHub's macOS runner, exactly as above, while its Windows `build` job runs
+`release.ps1` alongside; a `publish` job then attaches the Windows half. Start it from any machine with `gh`, or with **Run workflow** on the repository's Actions
 tab:
 
 **The first time**, in this order: add the secrets (below), run a dry run, then the real run.
 
 ```sh
-gh workflow run release.yml --ref windows-port -f version=0.4.1-beta.4 -f channel=beta -f dry_run=true  # publish nothing
-gh workflow run release.yml --ref windows-port -f version=0.4.1-beta.4 -f channel=beta                  # the real thing
+gh workflow run release.yml --ref main -f version=0.4.1-beta.4 -f channel=beta -f dry_run=true  # publish nothing
+gh workflow run release.yml --ref main -f version=0.4.1-beta.4 -f channel=beta                  # the real thing
 ```
 
-`--ref` is the branch the workflow file is on and the release is built from. Once `release.yml` is on the
-default branch, `--ref` can go for a release from there, and the **Run workflow** button on the Actions tab
+`--ref` is the branch the workflow file is on and the release is built from; without it, that is the
+default branch, and the **Run workflow** button on the Actions tab
 is the sure way to start it (GitHub documents `workflow_dispatch` as a default-branch feature).
 
 Inputs: `version`, `channel` (stable, beta or nightly; stable by default), `notes` (Markdown, used as
 `--notes`: required for stable and beta, and checked before anything is built, "Release notes" above;
 empty for a nightly means its pull requests' own lines, or its one line; the install block is added to the release body either way;
 `-F notes=@dist/release-notes/<version>.md` sends a file), `dry_run`, and the two overrides for an emergency fix, `skip_ci_check` and
-`skip_beta_check` ("The beta gate" above). Run it on the branch you release
+`skip_beta_check` ("The beta gate" above), and `accepted_advisories` (dependency security notices to
+release in spite of). Run it on the branch you release
 from: a stable release commits `Release v<version>` to that branch and pushes it (as the runner's
 `github-actions[bot]`, so CI doesn't run on that commit, and a protected branch would refuse the push
 before anything is published), and a beta or nightly is built from its head. The macOS job and the Windows `build` job run in
@@ -706,7 +708,7 @@ set as well: the workflow still imports it (and falls back to it if the Develope
 ## Windows
 
 The Mac's `release.sh` publishes first - it creates the release and its `<channel>.json`. Windows then
-attaches to the same release: `.github/workflows/release-windows.yml` runs on `windows-latest` and never
+attaches to the same release: `.github/workflows/release-windows.yml` runs on `windows-2022` and never
 creates a release itself; it fails if the tag's release doesn't exist yet. The order matters in both
 directions: `release.sh` writes `<channel>.json` with only the Mac's entry, so a Mac publish (a new
 beta or nightly, or a re-run of one) drops the Windows entry until the workflow runs again.
@@ -714,18 +716,19 @@ beta or nightly, or a re-run of one) drops the Windows entry until the workflow 
 - **Stable**: publishing the `v<version>` release triggers the workflow automatically.
 - **Beta / nightly**: run it by hand once the Mac's prerelease exists under the moving `beta`/`nightly`
   tag: `gh workflow run release-windows.yml -f version=0.3.0-beta.1 -f channel=beta`.
-- **From `release.yml`**: it runs right after the macOS job, whatever the channel. A release that run
+- **From `release.yml`**: it doesn't call this workflow; its own `build` and `publish` jobs run
+  `script/release.ps1`, whatever the channel. A release that run
   creates raises no `release: published` event (GitHub doesn't start workflows for its own token's
   events), so a stable release isn't attached twice.
 
 The job checks out the version's tag (`v<version>`; the moving `nightly` tag for nightlies), builds
-`cargo build --release --locked -p trek-app -p trek-mcp`, smokes it with `cargo test -p trek-core
---locked`, packs `Trek-<version>-windows-x86_64.zip` - flat: `trek.exe`, `trek-mcp.exe` and
+`cargo build --release --locked -p trek-app -p trek-mcp -p trek-update` (with `-SkipTests`, so without
+the `cargo test -p trek-core` smoke test), packs `Trek-<version>-windows-x86_64.zip` - flat: `trek.exe`, `trek-mcp.exe` and
 `trek-update.exe`, nothing else - and signs it with the same minisign key (trusted comment `Trek
 <version> windows-x86_64 built=<seconds>`). It then downloads the release's `<channel>.json`, adds or replaces the
 `windows-x86_64` entry (keeping the Mac's; a version mismatch, or a manifest with no `darwin-*` entry
 because the Mac hasn't published, fails the job before anything is uploaded) and uploads the zip, its
-`.minisig` and finally the manifest, with `--clobber`. On beta and nightly it also deletes the previous
+`.minisig`, the installer `Trek-Setup-x86_64.exe`, the symbols (`.pdb.zip`) and finally the manifest, with `--clobber`. On beta and nightly it also deletes the previous
 build's Windows zip, as `release.sh` does for the Mac's. The merge lives in
 `script/lib/release-manifest.ps1`, shared between the workflow and `script/release.ps1`;
 `script/tests/release-manifest.Tests.ps1` covers it and runs in CI's Windows job.
@@ -748,7 +751,7 @@ reuses the binaries already in the release target dir for exercising the script 
 
 Windows binaries are **not Authenticode-signed** - there is no certificate yet - so SmartScreen shows a
 one-time warning on first launch (**More info** > **Run anyway**). The minisign signature still gates
-updates: the updater verifies it before touching the install folder. To install, the user unzips into a
+updates: the updater verifies it before touching the install folder. To install, the user runs `Trek-Setup-x86_64.exe`, or unzips the zip into a
 folder of its own that Windows doesn't guard, such as `C:\Users\<you>\Trek` or
 `%LOCALAPPDATA%\Programs\Trek` (not Documents, Desktop, Downloads or `Program Files`), and runs
 `trek.exe`; `trek-update.exe` swaps the install folder on update, which is why it must stay
@@ -875,8 +878,8 @@ The isolated app reports to environment `dev` whatever the profile says, and 8 s
 
 ## How an update installs
 
-1. Check: on launch, then every hour by the wall clock (sleep counts) on every channel, and at once when
-   the channel changes. A failed check, or a download that failed for network reasons, is retried after
+1. Check: on launch, then every 15 minutes by the wall clock (sleep counts) on every channel, when Trek
+   comes to the front and the last check is at least 5 minutes old, and at once when the channel changes. A failed check, or a download that failed for network reasons, is retried after
    an hour; a newer version without this platform's build yet after 15 minutes; a release that doesn't
    verify waits a day. Checks go on while an update is staged and waiting for a restart: a newer release
    replaces it (the staged copy is deleted). Changing the channel keeps an update the new channel also

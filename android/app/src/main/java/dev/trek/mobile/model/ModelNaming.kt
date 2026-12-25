@@ -66,7 +66,8 @@ object NewThreadStart {
     data class Choice(val agent: String? = null, val model: String? = null, val effort: String? = null)
 
     fun choice(agents: List<AgentOption>, defaultAgent: String?, defaultModel: String?, defaultEffort: String?): Choice {
-        val agent = agents.firstOrNull { it.key == defaultAgent } ?: return Choice(agents.firstOrNull()?.key)
+        val chosen = agents.filter { !it.unchosen }
+        val agent = chosen.firstOrNull { it.key == defaultAgent } ?: return Choice(chosen.firstOrNull()?.key)
         // A default the agent no longer offers falls back to the agent's own.
         val model = defaultModel?.let { id -> agent.models.firstOrNull { ModelNaming.same(id, it.id) } }
         val efforts = (model ?: ModelNaming.defaultModel(agent))?.efforts.orEmpty()

@@ -386,8 +386,14 @@ class AppModel(
         val generation = store.generation
         scope.launch {
             try {
-                val reply = conn.request(ClientMessage.TranscriptBefore(threadId, gap.before, limit = gap.limit), timeoutMs = 20_000)
-                if (reply is ServerMessage.TranscriptPage) flow.update { it.copy(store = it.store.fill(reply.items, generation)) }
+                val pages = gap.bridge { before, limit ->
+                    val current = flow.value.store
+                    if (current.generation != generation || current.gap != gap) return@launch
+                    val reply = conn.request(ClientMessage.TranscriptBefore(threadId, before, limit), timeoutMs = 20_000)
+                    if (reply !is ServerMessage.TranscriptPage || reply.threadId != threadId) throw RequestFailed("Couldn't read earlier messages.")
+                    reply
+                }
+                flow.update { if (it.store.gap == gap) it.copy(store = it.store.fill(pages, generation)) else it }
             } catch (e: RequestFailed) {
                 // Not checked: what was kept stays, unless it would sit across a hole.
                 flow.update { ui ->
@@ -682,6 +688,13 @@ class AppModel(
     suspend fun tell(hostId: String, message: ClientMessage, timeoutMs: Long = 30_000) {
         val conn = connections[hostId] ?: throw RequestFailed("That computer isn't paired any more.")
         carry(hostId, conn, message, timeoutMs)
+    }
+
+    suspend fun sendToBot(hostId: String, message: dev.trek.mobile.proto.BotSend): String? {
+        val conn = connections[hostId] ?: throw RequestFailed("That computer isn't paired any more.")
+        val ack = carry(hostId, conn, message, 60_000) as? ServerMessage.Ack
+            ?: throw RequestFailed("The computer didn't confirm the message.", RequestFailed.UNSURE)
+        return ack.threadId
     }
 
     private val integrations = java.util.concurrent.ConcurrentHashMap<String, Integrations>()
@@ -1235,6 +1248,12 @@ class AppModel(
             PhoneHost(models.threads, scope, listener, object : PhoneAnswers {
                 override fun agents() = models.available()
                 override fun provider(agent: String) = models.provider(agent)
+                override fun pinned(agent: String) = models.pinned(agent)
+                override fun signedOut(agent: String) = models.signedOut(agent)
+                override fun out() = models.out()
+                override fun ranOut(agent: String, until: Long?) = models.ranOut(agent, until)
+                override fun answered(agent: String) = models.answered(agent)
+                override fun used(agent: String, tokens: Int) = models.used(agent, tokens)
                 override fun recipient(agent: String): String = recipient(PhoneHost.HOST_ID, AgentRef(agent)).id
                 override fun mayShare(agent: String): Boolean = sharing.allows(recipient(PhoneHost.HOST_ID, AgentRef(agent)))
                 override suspend fun run(call: PhoneToolCall, limit: Int) = models.tools.run(call, limit)

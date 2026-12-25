@@ -472,11 +472,6 @@ impl Telegram {
         }
     }
 
-    /// The bot's updates go to a webhook at `url` (empty: none).
-    pub fn set_webhook(&self, url: &str) {
-        self.lock().webhook = url.to_string();
-    }
-
     /// The next call is told to wait `seconds` (a 429).
     pub fn limit_next(&self, seconds: u64) {
         self.lock().limited = Some(seconds);

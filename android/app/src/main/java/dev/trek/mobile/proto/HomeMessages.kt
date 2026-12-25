@@ -14,6 +14,9 @@ data class UpdatePhone(val version: String?) : ClientMessage {
 }
 
 object Feature {
+    const val LIMIT_ACTIONS = "limit_actions"
+    const val CONTINUE_ON_ACCOUNT = "continue_on_account"
+    const val AGENT_SIGN_IN = "agent_sign_in"
     const val SEARCH = "search"
     const val SUB_AGENTS = "sub_agents"
     const val SNOOZE = "snooze"
@@ -45,6 +48,10 @@ sealed interface ThreadAction {
     fun json(): JsonObject = buildJsonObject { put("kind", kind); fill() }
 
     private data class Plain(override val kind: String) : ThreadAction
+    data class ContinueOnAccount(val account: String?) : ThreadAction {
+        override val kind get() = "continue_on_account"
+        override fun JsonObjectBuilder.fill() { account?.let { put("account", it) } }
+    }
     data class Rename(val title: String) : ThreadAction {
         override val kind get() = "rename"
         override fun JsonObjectBuilder.fill() { put("title", title) }
@@ -74,6 +81,12 @@ sealed interface ThreadAction {
         val Wake: ThreadAction = Plain("wake")
         val MarkUnread: ThreadAction = Plain("mark_unread")
         val RegenerateTitle: ThreadAction = Plain("regenerate_title")
+        val ResumeInterrupted: ThreadAction = Plain("resume_interrupted")
+        val DismissInterrupted: ThreadAction = Plain("dismiss_interrupted")
+        val ResumeAtReset: ThreadAction = Plain("resume_at_reset")
+        val CancelResume: ThreadAction = Plain("cancel_resume")
+        val TryAgain: ThreadAction = Plain("try_again")
+        val SnoozeUntilReset: ThreadAction = Plain("snooze_until_reset")
         val Compact: ThreadAction = Plain("compact")
     }
 }
@@ -89,6 +102,10 @@ sealed interface HomeMessage : ClientMessage {
 
     data object MachineInfo : HomeMessage {
         override fun encode(id: String?) = obj("machine_info", id) {}
+    }
+
+    data class AgentSignIn(val agent: String) : HomeMessage {
+        override fun encode(id: String?) = obj("agent_sign_in", id) { put("agent", agent) }
     }
 
     /** Spend one of the resets an agent granted. */

@@ -13,6 +13,8 @@ Third-party materials bundled in this repository:
   crates of xim-rs (Riey and contributors, github.com/Riey/xim-rs), the last in Zed's version, MIT
   (a LICENSE in each). vendor/gpui-pre-linux — a patched copy of GPUI's Linux platform (Zed
   Industries), Apache-2.0.
+* vendor/gpui-pre-scheduler — a patched copy of GPUI's scheduler (Zed Industries), Apache-2.0
+  (vendor/gpui-pre-scheduler/LICENSE-APACHE).
 * crates/trek-assets/assets/file-icons — Catppuccin file icons, MIT
   (crates/trek-assets/assets/file-icons/LICENSE).
 * crates/trek-assets/assets/fonts — Inter (The Inter Project Authors) and JetBrains Mono

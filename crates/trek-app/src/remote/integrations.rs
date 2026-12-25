@@ -631,6 +631,7 @@ impl Workspace {
                 }
             }),
             project,
+            worktree: false,
             access: None,
             career: false,
         };

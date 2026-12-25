@@ -13,7 +13,7 @@
 //! 2. `start_copy`: leave `relocated-from` in the updates folder and start the copy's helper, which
 //!    waits for this process to exit (as for an update's restart) and starts the copy. The caller
 //!    quits.
-//! 3. `at_launch` (`take_relocation`): the copy, at its launch, finds the note and says where it
+//! 3. `at_launch`: the copy, at its launch, finds the note and says where it
 //!    runs now, and keeps a note of the old copy until it is dealt with; `remove_old_copy` is the
 //!    button on the toast and on the Updates page.
 
@@ -363,13 +363,9 @@ pub struct Moved {
     pub to: PathBuf,
 }
 
-/// Once, at launch: the note a Trek that moved left, if it is this one that runs from the folder
-/// it went to. (Another Trek sharing the data folder, a build run from a checkout, leaves it for
-/// the one it names.)
-pub fn take_relocation() -> Option<Moved> {
-    take_relocation_in(&crate::paths::updates_dir(), &install_root()?)
-}
-
+/// The note a Trek that moved left, read once, if it is this one that runs from the folder it went
+/// to. (Another Trek sharing the data folder, a build run from a checkout, leaves it for the one
+/// it names.)
 fn take_relocation_in(updates: &Path, here: &Path) -> Option<Moved> {
     let marker = updates.join(MOVED_MARKER);
     let text = std::fs::read_to_string(&marker).ok()?;
@@ -400,7 +396,7 @@ pub struct Relocated {
 }
 
 /// At launch: the move that brought Trek here, and the old copy that still stands. The note of the
-/// move (`take_relocation`) is read once, so the old copy is kept in a note of its own until it is
+/// move is read once, so the old copy is kept in a note of its own until it is
 /// dealt with (removed, or dismissed on the Updates page) and offered again at each launch.
 pub fn at_launch() -> Option<Relocated> {
     at_launch_in(&crate::paths::updates_dir(), &install_root()?)

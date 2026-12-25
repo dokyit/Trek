@@ -44,7 +44,8 @@ data class ThreadStore(
             for (i in items) s = s.upsert(i)
             return s.copy(seq = maxOf(seq, s.seq), loaded = true)
         }
-        var s = when (val f = if (loaded) fit(items, this.items) else Fit.Rewritten) {
+        val f = if (loaded) fit(items, this.items) else Fit.Rewritten
+        var s = when (f) {
             is Fit.Continues -> copy(items = closingMissed(this.items.take(f.keep), items), gap = null)
             Fit.Covers -> copy(items = emptyList(), more = more, gap = null)
             Fit.Rewritten -> {
@@ -53,21 +54,26 @@ data class ThreadStore(
                 var kept = if (start == null || !more) emptyList()
                 else this.items.filter { !it.id.startsWith("r") && (position(it.id) ?: Long.MAX_VALUE) < start }
                 val top = kept.filter { it.id.startsWith("i") }.mapNotNull { position(it.id) }.maxOrNull()
-                val missing = if (start != null && top != null) maxOf(0, (start - top - 1).toInt()) else 0
+                val missing = if (start != null && top != null) (start - top - 1).coerceIn(0L, BRIDGE.toLong() + 1).toInt() else 0
                 // The page's first item is the one held under its id: nothing before it moved, so
                 // what was kept stands. Otherwise (items dropped or added before it, or a hole) it's
                 // checked against the items before the page, and the missing ones come with them.
                 val stands = first != null && this.items.any { it.id == first.id && same(it, first) }
                 val limit = missing + CHECK
-                // Too far behind to fill in one page: what was kept would sit across a hole.
-                if (missing > 0 && limit > MAX_FILL) kept = emptyList()
+                // Bound the whole catch-up, even for an implausibly large id.
+                if (missing > BRIDGE) kept = emptyList()
                 ThreadStore(
                     items = kept, more = if (kept.isEmpty()) more else this.more, generation = generation + 1,
                     gap = if (kept.isNotEmpty() && first != null && (missing > 0 || !stands)) Gap(first.id, minOf(limit, MAX_FILL), missing) else null,
                 )
             }
         }
-        for (i in items) s = s.upsert(i)
+        val page = when (f) {
+            is Fit.Continues -> keepingAnswered(this.items.drop(f.keep), items)
+            Fit.Covers -> keepingAnswered(this.items, items)
+            Fit.Rewritten -> items
+        }
+        for (i in page) s = s.upsert(i)
         for (newer in this.items.filter { it.seq > seq }) s = s.upsert(newer)
         return s.copy(seq = maxOf(seq, s.seq), loaded = true)
     }
@@ -135,6 +141,7 @@ data class ThreadStore(
     companion object {
         /** The most items one page fills in after a page sent whole (the computer's `transcript_before` limit). */
         const val MAX_FILL = 500
+        const val BRIDGE = 12_000
 
         /** How many items kept below a page sent whole are checked against the computer's. */
         const val CHECK = 100
@@ -208,6 +215,21 @@ data class ThreadStore(
             if (id.length > 1 && (id[0] == 'i' || id[0] == 'c')) id.substring(1).toLongOrNull() else null
 
         /** `kept` with each request still waiting there but not open in `open` (a page carries every open one) closed. */
+        /** Older computers can omit answers after a reconnect. Preserve their place only on a matching page. */
+        fun keepingAnswered(replaced: List<Item>, page: List<Item>): List<Item> {
+            val sent = page.mapTo(hashSetOf()) { it.id }
+            val after = mutableMapOf<String, MutableList<Item>>()
+            var previous: String? = null
+            for (item in replaced) {
+                if (item.kind == "approval" || item.kind == "question" || item.kind == "plan") {
+                    if (!item.isPendingRequest && item.id !in sent && previous != null)
+                        after.getOrPut(previous) { mutableListOf() }.add(item)
+                } else if (item.id in sent) previous = item.id
+            }
+            if (after.isEmpty()) return page
+            return buildList { for (item in page) { add(item); addAll(after[item.id].orEmpty()) } }
+        }
+
         private fun closingMissed(kept: List<Item>, open: List<Item>): List<Item> {
             val stillOpen = open.filter { it.isPendingRequest }.mapTo(HashSet()) { it.id }
             return kept.filter { !it.isPendingRequest || it.id in stillOpen }

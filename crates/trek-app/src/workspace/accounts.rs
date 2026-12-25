@@ -203,12 +203,7 @@ impl Workspace {
         }
     }
 
-    /// `account_choices` for the agent `scope` runs.
-    pub fn account_choices_in(&self, scope: &Scope) -> Vec<AccountChoice> {
-        self.account_choices_for(scope, &self.prefs_in(scope).agent)
-    }
-
-    /// `account_choices_in` for `agent`, the one `scope`'s menus show (a switch waiting included).
+    /// `account_choices` for `agent`, the one `scope`'s menus show (a switch waiting included).
     pub fn account_choices_for(&self, scope: &Scope, agent: &AgentId) -> Vec<AccountChoice> {
         if self.on_other_machine(scope) {
             return vec![];

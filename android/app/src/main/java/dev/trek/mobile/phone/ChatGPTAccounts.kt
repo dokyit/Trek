@@ -19,24 +19,33 @@ data class ChatGPTState(
     val signingIn: Boolean = false,
     /** Account ids whose sign-out is under way. */
     val leaving: Set<String> = emptySet(),
-    val readingModels: Boolean = false,
+    /** Account ids whose models are being read. */
+    val reading: Set<String> = emptySet(),
+    /** The user's own names, by account id. */
+    val labels: Map<String, String> = emptyMap(),
     /** What went wrong last, or what the user should know (a sign-out OpenAI didn't confirm). */
     val note: String? = null,
-    /** OpenAI said the plan's limit was reached; gone with the next answer, or another account. */
-    val limited: Boolean = false,
     /** The first sign-in with plan use on: said once, ever. */
     val welcoming: Boolean = false,
 ) {
-    fun label(a: ChatGPTAccount): String = a.label(all)
+    fun label(a: ChatGPTAccount): String = labels[a.id] ?: a.label(all)
+
+    /** The account `agent` runs on: the one in its key, else the one in use. */
+    fun of(agent: String?): ChatGPTAccount? {
+        if (!PhoneAgents.isChatGPT(agent)) return null
+        val id = AccountKey.slot(agent!!) ?: return active
+        return all.firstOrNull { it.id == id }
+    }
     /** Accounts with a session, then those kept to sign in to again. */
     val signedIn: List<ChatGPTAccount> get() = all.filter { it.signedIn }
-    /** With nobody signed in, Continue with ChatGPT is the last one's way back. */
-    val others: List<ChatGPTAccount> get() = all.filter { !it.signedIn && (signedIn.isNotEmpty() || it.id != last?.id) }
+    /** The one new threads use, then the others signed in, then those kept to sign in to again. */
+    val listed: List<ChatGPTAccount> get() = signedIn.sortedByDescending { it.id == active?.id } + all.filter { !it.signedIn }
 }
 
 /** What the user does with their ChatGPT accounts. The tokens stay in [ChatGPTService]. */
 class ChatGPTAccounts(
     private val service: ChatGPTService, private val prefs: Prefs, private val lists: PhoneModelLists,
+    private val names: AccountLabels, private val limits: PhoneLimits, private val tally: PhoneTally,
     /** The phone's agents changed: its host lists them again. */
     private val changed: () -> Unit,
 ) {
@@ -48,15 +57,18 @@ class ChatGPTAccounts(
         val all = vault.accounts()
         val active = vault.active()
         val last = vault.last()
-        _state.update { it.copy(all = all, active = active, last = last) }
+        val labels = all.mapNotNull { a -> names.label(list(a.id))?.let { a.id to it } }.toMap()
+        _state.update { it.copy(all = all, active = active, last = last, labels = labels) }
     }
 
     private fun announce() { reload(); changed() }
     fun clearNote() = _state.update { it.copy(note = null) }
     fun welcomed() = _state.update { it.copy(welcoming = false) }
-    fun reached(limit: Boolean) = _state.update { it.copy(limited = limit) }
 
-    /** Signs in to `account` again, or (null) adds one. `consent`: the user is turning plan use on. */
+    /**
+     * Signs in to `account` again, or (null) adds one. `consent`: the user is turning plan use on.
+     * Another one is signed in to in a browser with nobody in it, so it isn't the same one again.
+     */
     suspend fun signIn(account: ChatGPTAccount?, browser: SignInBrowser, consent: Boolean = false) {
         if (!claim { it.copy(signingIn = true, note = null).takeIf { _ -> !it.signingIn } }) return
         // A client id kept from a sign-in that didn't finish gets one more try. If that one ends without
@@ -67,10 +79,10 @@ class ChatGPTAccounts(
             val host = vault.hostID() ?: throw PhoneProviderError("This phone didn't keep the sign-in. Try again.")
             val attempt = ChatGPTSignIn(account, vault.pending, host, consent)
             // Closed by the user: nothing to say.
-            val callback = LoopbackSignIn.run(browser, ChatGPTSignIn.CALLBACK_PATH, attempt.state) { attempt.url(service.endpoints, it) } ?: return
+            val callback = LoopbackSignIn.run(browser, ChatGPTSignIn.CALLBACK_PATH, attempt.state, fresh = account == null && _state.value.all.isNotEmpty()) { attempt.url(service.endpoints, it) } ?: return
             val done = service.finish(attempt, callback)
             signedIn = true
-            _state.update { it.copy(limited = false) }
+            limits.clear(PhoneAgents.chatGPT(done.id))
             reload()
             readModels(done)
             announce()
@@ -100,11 +112,10 @@ class ChatGPTAccounts(
         }
     }
 
-    /** Turns run on this account from now on. */
+    /** New threads start on this account from now on. A thread that's there stays on its own. */
     suspend fun use(a: ChatGPTAccount) {
         if (!a.ready) return
         vault.setActive(a.id)
-        reached(false)
         announce()
         readModels(a)
     }
@@ -114,9 +125,11 @@ class ChatGPTAccounts(
         try {
             val confirmed = service.signOut(a.id)
             lists.forget(list(a.id))
-            reached(false)
+            limits.clear(PhoneAgents.chatGPT(a.id))
             announce()
             if (!confirmed) say("Signed out on this ${ThisDevice.NOUN}. ChatGPT couldn't be told, so also disconnect Trek in ChatGPT's settings.")
+        } catch (e: PhoneProviderError) {
+            say(e.message)
         } finally {
             _state.update { it.copy(leaving = it.leaving - a.id) }
         }
@@ -126,12 +139,19 @@ class ChatGPTAccounts(
     fun forget(a: ChatGPTAccount) {
         if (a.signedIn) return
         vault.forget(a.id)
-        reload()
+        names.set(null, list(a.id))
+        tally.forget(PhoneAgents.chatGPT(a.id))
+        announce()
+    }
+
+    /** The user's own name for it; null or empty is its email again. */
+    fun rename(a: ChatGPTAccount, label: String?) {
+        names.set(label, list(a.id))
+        announce()
     }
 
     suspend fun readModels(a: ChatGPTAccount) {
-        if (!a.ready) return
-        _state.update { it.copy(readingModels = true) }
+        if (!a.ready || !claim { if (a.id in it.reading) null else it.copy(reading = it.reading + a.id) }) return
         try {
             val models = service.models(a.id)
             if (models.isEmpty()) say("ChatGPT listed no models for this account.")
@@ -142,26 +162,42 @@ class ChatGPTAccounts(
             val ended = _state.value.all.any { it.id == a.id && !it.signedIn }
             say(if (ended) "The sign-in to ${_state.value.label(a)} has ended. Sign in to it again." else e.message)
         } finally {
-            _state.update { it.copy(readingModels = false) }
+            _state.update { it.copy(reading = it.reading - a.id) }
         }
     }
 
-    /** The active account's models, read again when they were never read or are hours old: true when they changed. */
+    /** Each account's models, read again when they were never read or are hours old: true when any changed. */
     suspend fun refreshModels(): Boolean {
-        val a = vault.active() ?: return false
-        if (!lists.stale(list(a.id))) return false
-        val models = try { service.models(a.id) } catch (_: PhoneProviderError) { return false }
-        if (models.isEmpty()) return false
-        val changed = models != lists.cached(list(a.id))
-        lists.store(models, list(a.id))
+        var changed = false
+        for (a in vault.accounts()) {
+            if (!a.ready || !lists.stale(list(a.id))) continue
+            val models = try { service.models(a.id) } catch (_: PhoneProviderError) { continue }
+            if (models.isEmpty()) continue
+            if (models != lists.cached(list(a.id))) changed = true
+            lists.store(models, list(a.id))
+        }
         return changed
     }
 
-    fun agent(): AgentOption? {
-        val a = vault.active() ?: return null
-        val models = lists.cached(list(a.id)).ifEmpty { return null }
-        return AgentOption(PhoneAgents.CHATGPT, "ChatGPT", models.first().id, models, "openai")
+    /** An agent for each account that can run, the one in use first. */
+    fun agents(): List<AgentOption> {
+        val all = vault.accounts()
+        val active = vault.active()?.id
+        return all.filter { it.ready }.sortedByDescending { it.id == active }.mapNotNull { a ->
+            val models = lists.cached(list(a.id)).ifEmpty { return@mapNotNull null }
+            AgentOption(
+                PhoneAgents.chatGPT(a.id), "ChatGPT", models.first().id, models, "openai", unchosen = active == null,
+                account = if (all.size > 1) names.label(list(a.id)) ?: a.label(all) else null,
+            )
+        }
     }
+
+    /**
+     * `agent` with its account said, where it isn't: a thread doesn't change plans because another
+     * account was chosen for new ones, nor because the one it's on has to be signed in to again.
+     */
+    fun pinned(agent: String): String =
+        if (!PhoneAgents.isChatGPT(agent) || AccountKey.slot(agent) != null) agent else vault.chosen()?.let(PhoneAgents::chatGPT) ?: agent
 
     companion object {
         private const val WELCOMED = "chatgpt.welcomed"

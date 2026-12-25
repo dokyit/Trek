@@ -284,8 +284,8 @@ to a picked folder, a push to GitHub, an MCP tool marked destructive ask first u
 
 ## Data and sync
 
-Phase 1 keeps phone threads on the phone: one JSON file per thread under Application
-Support/PhoneThreads (summary + items), written after each change, read at launch. Not in iCloud
+Phase 1 keeps phone threads on the phone: a folder per thread under Application
+Support/PhoneThreads (`thread.json`: summary + items; plus the pictures sent), written after each change, read at launch. Not in iCloud
 Backup's way: it's small and the user's.
 
 Sync has two different jobs, and they want different tools:

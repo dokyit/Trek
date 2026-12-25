@@ -167,11 +167,6 @@ impl FeedbackSheet {
             .update(cx, |m, cx| m.set_value(text.to_string(), window, cx));
     }
 
-    pub fn set_email(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.email
-            .update(cx, |m, cx| m.set_value(text.to_string(), window, cx));
-    }
-
     fn set_kind(&mut self, kind: Kind, window: &mut Window, cx: &mut Context<Self>) {
         self.kind = kind;
         self.message

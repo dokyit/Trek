@@ -519,10 +519,10 @@ fun ChangedFileRow(file: ChangedFile, modifier: Modifier = Modifier) {
     }
 }
 
-/** A file's mark on its row: a page. */
+/** Use the same file type icon in the turn, the file list and its diff. */
 @Composable
 internal fun FileMark(path: String, size: Dp) {
-    Icon(painterResource(R.drawable.ic_doc_text), null, tint = Trek.colors.muted, modifier = Modifier.requiredSize(size))
+    FileBadge(path, size)
 }
 
 /** The tag after a file's name: "new", "deleted", or "from <old name>" for a renamed one. */

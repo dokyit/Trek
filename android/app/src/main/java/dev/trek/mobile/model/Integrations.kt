@@ -5,6 +5,9 @@ import dev.trek.mobile.net.RequestFailed
 import dev.trek.mobile.net.SignInBrowser
 import dev.trek.mobile.proto.AddBots
 import dev.trek.mobile.proto.BotAction
+import dev.trek.mobile.proto.BotChat
+import dev.trek.mobile.proto.BotSend
+import dev.trek.mobile.proto.BotUnsent
 import dev.trek.mobile.proto.BotCheckReply
 import dev.trek.mobile.proto.BotHire
 import dev.trek.mobile.proto.BotsList
@@ -58,6 +61,60 @@ class Integrations(
     private val state: () -> ConnectionState? = { null },
     private val serves: (String) -> Boolean = { false },
 ) {
+    // A first send may be acknowledged before the list has caught up.
+    private val _started = MutableStateFlow(emptyMap<String, String>())
+    val started = _started.asStateFlow()
+    fun rememberThread(bot: String, thread: String) = _started.update { it + (bot to thread) }
+    fun forgetThread(bot: String) = _started.update { it - bot }
+
+    private val _talk = MutableStateFlow(emptyMap<BotTarget, TalkDraft>())
+    internal val talk = _talk.asStateFlow()
+    internal fun keep(target: BotTarget, draft: TalkDraft) = _talk.update {
+        if (draft == TalkDraft()) it - target else it + (target to draft)
+    }
+
+    /** Each reply owns its completion. A slow read receipt must never gate the next send. */
+    internal fun sendReply(
+        target: BotTarget, chat: BotChat?, text: String, retry: String?,
+        deliver: suspend (BotSend) -> String?, accepted: suspend (String?) -> Unit, notice: (String) -> Unit,
+    ) {
+        if (chat != null && (chat.bot_id != target.bot || chat.conversation != target.conversation)) return
+        val draft = talk.value[target] ?: TalkDraft()
+        if (draft.busy || text.isBlank()) return
+        if (retry == null) {
+            if (text != (draft.failed?.text ?: draft.text)) return
+        } else {
+            val entry = chat?.unsent?.firstOrNull { it.id == retry } ?: return
+            if (draft.failed != null || !draft.available(entry) || text != entry.text) return
+        }
+        val reply = PendingReply(text, chat?.messages?.lastOrNull()?.id, chat?.unsent.orEmpty().map { it.id }.toSet(), retry)
+        keep(target, draft.copy(text = if (retry == null && draft.failed == null) "" else draft.text,
+            failed = null, pending = draft.pending + reply))
+        scope.launch(main()) {
+            val thread = try {
+                deliver(BotSend(target.bot, target.conversation, text))
+            } catch (e: RequestFailed) {
+                val current = talk.value[target] ?: return@launch
+                // Polling can confirm delivery before the request itself times out.
+                if (current.pending.none { it === reply }) return@launch
+                if (e.code == RequestFailed.UNSURE) {
+                    keep(target, current.finish(reply, Delivery.Unconfirmed))
+                } else {
+                    val failed = if (retry == null) BotUnsent("local", text, e.message.orEmpty(), System.currentTimeMillis()) else null
+                    keep(target, current.finish(reply, null).copy(failed = failed))
+                    if (retry != null) notice(e.message.orEmpty())
+                }
+                return@launch
+            }
+            talk.value[target]?.let { current ->
+                // A bot on this computer opens a thread. Only external chats echo sent messages.
+                val next = current.finish(reply, if (chat == null) null else Delivery.Accepted)
+                keep(target, if (retry == null) next else next.copy(taken = next.taken + retry))
+            }
+            try { accepted(thread) } catch (e: RequestFailed) { notice(e.message.orEmpty()) }
+        }
+    }
+
     private val _bots = MutableStateFlow(Asked<BotsList>())
     val bots: StateFlow<Asked<BotsList>> = _bots.asStateFlow()
     private val _connections = MutableStateFlow(Asked<ConnectionsList>())

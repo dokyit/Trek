@@ -79,6 +79,16 @@ internal class DemoGit(
             reply("git_branches", BRANCHES)
         }
         is GetGitDiff -> reply("git_diff", diff(m.path))
+        is dev.trek.mobile.proto.TurnDiff -> {
+            val change = data.items[m.thread]?.firstOrNull { it.id == m.item && it.kind == "changes" }
+            if (change?.files?.none { it.path == m.path } != false) throw RequestFailed("This file wasn't changed in that turn.", "not_found")
+            reply("git_diff", diff(m.path))
+        }
+        is dev.trek.mobile.proto.GetToolOutput -> {
+            val item = data.items[m.thread]?.firstOrNull { it.call_id == m.call } ?: throw RequestFailed("No such call.", "not_found")
+            val output = item.output.orEmpty()
+            reply("tool_output", dev.trek.mobile.proto.ToolOutput(m.thread, m.call, output, output.toByteArray().size.toLong()))
+        }
         is GitCommit -> if (m.message.isBlank()) throw RequestFailed("Write a commit message first.", "bad_request") else ack()
         is GitPush -> ack()
         is GitSwitch -> {

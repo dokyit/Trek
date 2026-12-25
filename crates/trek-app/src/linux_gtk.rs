@@ -121,6 +121,3 @@ pub fn indicator_library() -> bool {
         })
     })
 }
-
-/// Why a web view can't open here, in a sentence for the panel that would show it.
-pub const NO_WEB_VIEWS: &str = "Web pages open inside Trek on X11. In a Wayland session, start Trek with WAYLAND_DISPLAY unset to use them, or open the page in your browser.";

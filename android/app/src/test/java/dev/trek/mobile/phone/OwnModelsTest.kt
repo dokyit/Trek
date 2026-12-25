@@ -153,7 +153,7 @@ class OwnModelsTest {
     // The account
 
     @Test fun huggingFacesSignInIsTreksOwnClientWithNoSecret() {
-        val a = HuggingFace.Attempt()
+        val a = SignInAttempt(HuggingFaceSignIn())
         val page = a.url(50_000)
         val url = page.toHttpUrl()
         fun q(name: String) = url.queryParameter(name)

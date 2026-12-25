@@ -71,7 +71,9 @@ internal class Asked(request: RecordedRequest) {
     val path: String = request.path.orEmpty()
     val host: String = request.getHeader("Host").orEmpty()
     val auth: String? = request.getHeader("Authorization")
-    private val body: String = request.body.readUtf8()
+    private val headers = request.headers
+    fun header(name: String): String? = headers[name]
+    val body: String = request.body.readUtf8()
     /** What was posted, as a form. */
     val form: Map<String, String>
         get() = "http://form.invalid/?$body".toHttpUrl().let { u -> u.queryParameterNames.associateWith { u.queryParameter(it).orEmpty() } }

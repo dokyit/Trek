@@ -26,7 +26,7 @@ Ask an agent to watch a file or a link ("what happens in ~/Movies/bug.mov around
 ./.agents/skills/verify-trek/scripts/trek-dev open draft
 ./.agents/skills/verify-trek/scripts/trek-dev send "mock:video"
 ./.agents/skills/verify-trek/scripts/trek-dev control artifacts           # the player cards, live or not, their frames
-./.agents/skills/verify-trek/scripts/trek-dev screenshot
+./.agents/skills/verify-trek/scripts/trek-dev screenshot video
 ```
 
 `mock:video` needs ffmpeg on the PATH. It makes a 6-second test pattern with a tone once, at `<isolated data dir>/mock-video/clip.mp4`, calls the session's real `trek-video` server on it (`fps` 1, no transcript: six frames), shows that as a `mcp__trek-video__watch_video` row, and answers with `[The test clip](<path>)`. So one turn shows both players: the one under the tool row with its six-frame strip, and the one in the answer. Without ffmpeg it says so. The isolated app hands sessions `trek-video` only when the bundled or built `trek-mcp` is next to the binary (`cargo build -p trek-mcp`).

@@ -1080,15 +1080,6 @@ pub fn locked() -> Vec<String> {
         .collect()
 }
 
-/// Unlock every account found locked (one macOS prompt each, unless the user picks Always
-/// Allow); how many of them read now. Off the main thread, as [`unlock`].
-pub fn unlock_all() -> usize {
-    locked()
-        .iter()
-        .filter(|a| matches!(unlock(a), Lookup::Found(_)))
-        .count()
-}
-
 /// The in-memory store of an isolated process. `TREK_TEST_LOCKED_KEYS` (comma-separated
 /// accounts) starts it with those saved by "another build" for the verify app to show; tests
 /// plant them with [`plant_locked`].

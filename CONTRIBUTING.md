@@ -81,7 +81,9 @@ cargo fmt --all
 cargo test --workspace
 ```
 
-CI runs both on macOS, Windows and Linux (`cargo fmt --all -- --check`, `cargo test --workspace --locked`).
+CI checks formatting once (`cargo fmt --all -- --check`) and runs the tests on macOS, Windows and Linux
+with `cargo nextest`, plus the doc tests; a pull request usually tests only the crates it affects
+([docs/CI.md](docs/CI.md)).
 `crates/trek-app/tests` holds headless UI tests: Trek's real views on GPUI's test platform,
 with an in-memory database and the mock agent.
 

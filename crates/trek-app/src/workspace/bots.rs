@@ -160,6 +160,8 @@ pub struct NewTrekBot {
     /// The folder it works in (none: a folder of its own for each conversation). The study
     /// folder makes its conversations study sessions (a Study partner, `bots::partner`).
     pub project: Option<PathBuf>,
+    /// Each conversation works in a git worktree of its own off `project` (`bots::upkeep`).
+    pub worktree: bool,
     /// Its access level and connections (`None`: the safe set).
     pub access: Option<bots::access::Access>,
     /// It's made from the Career template, whatever of it is turned on.
@@ -845,6 +847,7 @@ impl Workspace {
             schedule: new.schedule,
             routine: new.routine.trim().to_string(),
             project: new.project,
+            worktree: new.worktree,
             // Its own access, from the safe set: no connections until the owner gives some.
             access: Some(new.access.unwrap_or_default()),
             career: new.career,
@@ -1349,7 +1352,7 @@ impl Workspace {
         if let Some(e) = trek.effort.as_deref().and_then(Effort::parse) {
             prefs.effort = e;
         }
-        prefs.worktree = false;
+        prefs.worktree = trek.worktree && trek.project.is_some();
         prefs.plan = false;
         prefs.hand_holding = self.bot_level(&trek.access.clone().unwrap_or_default());
         if let Some(why) = Self::bot_refusal(&prefs.agent, trek.project.as_deref()) {

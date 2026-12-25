@@ -173,7 +173,7 @@ private fun RowsScope.machine(h: HostUi, ui: UiState, onClick: () -> Unit) =
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(h.name, style = TrekType.headline, color = c.label)
             StatusLine(h, if (h.isPhone) "Models that run without a computer" else h.words)
-            val runs = if (h.isPhone) agents.joinToString(" · ") { it.name }.ifEmpty { "No model set up yet" }
+            val runs = if (h.isPhone) agents.map { it.name }.distinct().joinToString(" · ").ifEmpty { "No model set up yet" }
             else SettingsGlance.runs(h.version, agents.size, ui.projects[h.hostId].orEmpty().size)
             runs?.let { Text(it, style = TrekType.footnote, color = c.muted) }
         }

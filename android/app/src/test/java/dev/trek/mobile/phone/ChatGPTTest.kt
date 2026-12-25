@@ -38,6 +38,32 @@ import org.junit.Test
  * wire. Every token and key is made here as the test runs.
  */
 class ChatGPTTest {
+    @Test fun signOutCanBeRetriedAfterAVaultWriteFails() = timed {
+        val prefs = MapPrefs()
+        val file = java.io.File(folder(), "vault")
+        val vault = ChatGPTVault(box(file), prefs)
+        val a = account()
+        assertTrue(vault.save(a))
+        val blocked = java.io.File(file.parentFile, "vault.tmp")
+        assertTrue(blocked.mkdir())
+        Web { says("") }.use { web ->
+            val accounts = ChatGPTAccounts(service(web, vault), prefs, PhoneModelLists(prefs), AccountLabels(prefs),
+                PhoneLimits(prefs), PhoneTally(prefs)) {}
+            accounts.reload()
+            accounts.signOut(a)
+            assertTrue(accounts.state.value.note.orEmpty().contains("Try again"))
+            assertTrue(accounts.state.value.leaving.isEmpty())
+            assertTrue(accounts.state.value.signedIn.single().id == a.id)
+            assertTrue(web.asked.isEmpty())
+            assertTrue(blocked.delete())
+            accounts.signOut(a)
+            assertNull(accounts.state.value.note)
+            assertTrue(accounts.state.value.signedIn.isEmpty())
+            assertEquals(1, web.asked.size)
+            assertFalse(ChatGPTVault(box(file), prefs).account(a.id)!!.signedIn)
+        }
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     @After fun stop() = scope.cancel()
     private val http = OkHttpClient().forProviders()
@@ -192,6 +218,71 @@ class ChatGPTTest {
         }
     }
 
+    @Test fun aLateSignInCannotBringBackARemovedChatGPTAccount() = timed {
+        val vault = vault()
+        val issuer = Issuer()
+        val prefs = MapPrefs()
+        Web { says("", 500) }.use { web ->
+            val service = service(web, vault)
+            val accounts = ChatGPTAccounts(service, prefs, PhoneModelLists(prefs), AccountLabels(prefs), PhoneLimits(prefs), PhoneTally(prefs)) {}
+            for (remove in listOf(false, true)) {
+                val a = account().withoutTokens()
+                assertTrue(vault.save(a))
+                val attempt = ChatGPTSignIn(a, null, "x")
+                attempt.url(endpoints(web.base), 9)
+                val id = issuer.token(claims(mapOf("aud" to a.id, "nonce" to attempt.nonce), web.base))
+                val refresh = made("refresh")
+                val tokens = json("access_token" to made("access"), "refresh_token" to refresh, "id_token" to id, "expires_in" to 3600)
+                web.answer = { when (it.path) {
+                    "/jwks" -> says(issuer.keys)
+                    "/revoke" -> says("")
+                    else -> says(tokens.toString())
+                } }
+                val callback = "${attempt.redirect}?code=c&state=${attempt.state}".toHttpUrl()
+                if (!remove) {
+                    assertTrue(service.finish(attempt, callback).signedIn)
+                    assertEquals(refresh, vault.account(a.id)?.refreshToken)
+                    continue
+                }
+                accounts.forget(a)
+                val error = fails<PhoneProviderError> { service.finish(attempt, callback) }
+                assertTrue(error.message.contains("removed"))
+                assertNull(vault.account(a.id))
+                val revoke = web.asked.single { it.path == "/revoke" }.form
+                assertEquals(refresh, revoke["token"])
+                assertEquals(a.id, revoke["client_id"])
+            }
+        }
+    }
+
+    /** One login, two workspaces: OpenAI's answer doesn't say which one an account is. */
+    @Test fun aRemovedAccountsThreadsGoToNoOtherAccountOfTheSameLogin() = timed {
+        val vault = vault()
+        val issuer = Issuer()
+        val prefs = MapPrefs()
+        val own = account(id = "own")
+        for (a in listOf(account(id = "work"), own)) vault.save(a)
+        vault.setActive("work")
+        Web { says("", 500) }.use { web ->
+            val service = service(web, vault)
+            val accounts = ChatGPTAccounts(service, prefs, PhoneModelLists(prefs), AccountLabels(prefs), PhoneLimits(prefs), PhoneTally(prefs)) {}
+            val thread = accounts.pinned(PhoneAgents.CHATGPT)
+            assertEquals(PhoneAgents.chatGPT("work"), thread)
+            vault.forget("work")
+            // The one that stayed, signed in to again; then one more of that login.
+            for ((known, client) in listOf(own to "own", null to "third")) {
+                val attempt = ChatGPTSignIn(known, null, "x")
+                attempt.url(endpoints(web.base), 9)
+                val token = issuer.token(claims(mapOf("aud" to client, "nonce" to attempt.nonce), web.base))
+                val tokens = json("access_token" to made("access"), "id_token" to token, "expires_in" to 3600, "scope" to ChatGPTSignIn.SCOPES.joinToString(" "))
+                web.answer = { if (it.path == "/jwks") says(issuer.keys) else says(tokens.toString()) }
+                val a = service.finish(attempt, "${attempt.redirect}?code=c&state=${attempt.state}&client_id=$client".toHttpUrl())
+                assertTrue(a.id == client && a.subject == own.subject && a.ready)
+                assertEquals(client, thread, accounts.pinned(thread))
+            }
+        }
+    }
+
     @Test fun aSignInWithoutPlanUseRunsNothing() {
         val v = vault()
         val a = account(plan = false)
@@ -208,14 +299,15 @@ class ChatGPTTest {
         v.save(work)
         v.save(own)
         v.setActive(work.id)
-        assertEquals(work.id, v.active()?.id)
+        v.settle(own.id)
+        assertEquals("one more account doesn't take new threads over", work.id, v.active()?.id)
         v.save(work.withoutTokens())
         assertNull("not the other one", v.active())
         assertEquals("it's the one to sign in to again", work.id, v.last()?.id)
         v.forget(work.id)
         assertNull(v.active())
-        v.setActive(own.id)
-        assertEquals(own.id, v.active()?.id)
+        v.settle(own.id)
+        assertEquals("signing in to it when none can run is choosing it", own.id, v.active()?.id)
     }
 
     // Tokens
@@ -388,17 +480,14 @@ class ChatGPTTest {
         p.answer(PhoneAsk("gpt-6", null, "", listOf(PhoneMessage(PhoneMessage.Role.USER, "q")))).toList().filterIsInstance<PhoneEvent.Text>().joinToString("") { it.text }
 
     @Test fun aRefusedTokenIsRenewedOnceAndTheLimitIsSaid() = timed {
-        val limits = CopyOnWriteArrayList<Boolean>()
         val half = "data: {\"type\":\"response.output_text.delta\",\"delta\":\"ok\"}\n\n"
         val whole = "${half}data: {\"type\":\"response.completed\",\"response\":{}}\n\n"
         Web { if (it.auth == "Bearer old") says("{}", 401) else says(whole) }.use { web ->
-            val p = ResponsesProvider("me", "${web.base}/v1/responses", http, pause = {}, limited = { limits.add(it) }) { refused -> if (refused == null) "old" else "new" }
+            val p = ResponsesProvider("me", "${web.base}/v1/responses", http, pause = {}) { refused -> if (refused == null) "old" else "new" }
             assertEquals("ok", collect(p))
             assertEquals(2, web.asked.size)
-            assertEquals(listOf(false), limits.toList())
             web.answer = { says("""{"error":{"code":"subscription_sharing_usage_limit_exceeded","message":"x"}}""", 429) }
-            assertTrue(fails<PhoneProviderError> { collect(p) }.message.startsWith("Usage limit reached"))
-            assertEquals(listOf(false, true), limits.toList())
+            assertTrue(fails<PhoneLimitReached> { collect(p) }.message.startsWith("Usage limit reached"))
             // Busy: tried again, then said. A stream that stops half way isn't an answer.
             web.asked.clear()
             web.answer = { says("{}", 503) }

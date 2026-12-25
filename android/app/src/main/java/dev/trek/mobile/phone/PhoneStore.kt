@@ -36,6 +36,13 @@ data class PhoneThread(
      * answer's words, thinking and calls go back together, its `raw` under the round's id.
      */
     val rounds: Map<String, String> = emptyMap(),
+    /**
+     * The notices that say an answer was stopped by the provider's safety check, by item id: the model
+     * is told so in their place.
+     */
+    val declined: List<String> = emptyList(),
+    /** Items the model no longer gets: a stopped turn that had the next one stopped too. */
+    val leftOut: List<String> = emptyList(),
 )
 
 /**

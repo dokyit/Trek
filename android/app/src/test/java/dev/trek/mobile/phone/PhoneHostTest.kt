@@ -1,15 +1,18 @@
 package dev.trek.mobile.phone
 
+import dev.trek.mobile.model.MapPrefs
 import dev.trek.mobile.net.RequestFailed
 import dev.trek.mobile.net.TrekConnection
 import dev.trek.mobile.proto.AgentOption
 import dev.trek.mobile.proto.AgentRef
 import dev.trek.mobile.proto.ClientMessage
 import dev.trek.mobile.proto.HomeMessage
+import dev.trek.mobile.proto.ImageUpload
 import dev.trek.mobile.proto.Item
 import dev.trek.mobile.proto.ModelOption
 import dev.trek.mobile.proto.NoteReply
 import dev.trek.mobile.proto.NotesReply
+import dev.trek.mobile.proto.OtherAccount
 import dev.trek.mobile.proto.ServerMessage
 import dev.trek.mobile.proto.ThreadAction
 import dev.trek.mobile.proto.ThreadSummary
@@ -21,10 +24,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
@@ -80,6 +85,11 @@ class PhoneHostTest {
         @Volatile var given = PhoneTools.ALL
         @Volatile var recipient: (String) -> String = { it }
         @Volatile var mayShare: (String) -> Boolean = { true }
+        @Volatile var providers: (String) -> PhoneProvider? = { provider }
+        @Volatile var pinned: (String) -> String = { it }
+        val changed = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
+        val limits = PhoneLimits(MapPrefs())
+        val tally = PhoneTally(MapPrefs())
         @Volatile var runner: (PhoneToolCall, Int) -> ToolAnswer = { _, _ -> ToolAnswer("page", false) }
         val heard = CopyOnWriteArrayList<ServerMessage>()
         val scripted get() = provider as Scripted
@@ -87,7 +97,13 @@ class PhoneHostTest {
         suspend fun act(tid: String, action: ThreadAction) = host.request(HomeMessage.Act(tid, action), 5_000)
 
         override fun agents() = agents
-        override fun provider(agent: String): PhoneProvider? = provider
+        override fun provider(agent: String): PhoneProvider? = providers(agent)
+        override fun pinned(agent: String) = pinned.invoke(agent)
+        override fun out() = limits.out()
+        override fun ranOut(agent: String, until: Long?) = limits.mark(agent, until)
+        override fun answered(agent: String) = limits.clear(agent)
+        override fun used(agent: String, tokens: Int) = tally.add(agent, tokens)
+        override val changes: Flow<*> get() = changed
         override fun recipient(agent: String) = recipient.invoke(agent)
         override fun mayShare(agent: String) = mayShare.invoke(agent)
         override fun tools() = given
@@ -293,7 +309,7 @@ class PhoneHostTest {
         assertEquals("another host may own the store now", "Hi", Harness(root = h.root).snapshot().first().title)
     }
 
-    @Test fun whatThePhoneCantDoIsntOffered() = assertEquals(listOf("delete"), PhoneHost.FEATURES)
+    @Test fun whatThePhoneCantDoIsntOffered() = assertEquals(listOf("delete", "limit_actions", "continue_on_account"), PhoneHost.FEATURES)
 
     // Tools
 
@@ -473,6 +489,247 @@ class PhoneHostTest {
         val t = wireJson.decodeFromString<PhoneThread>(old.toString())
         assertEquals(tid, t.summary.id)
         assertTrue(t.calls.isEmpty() && t.rounds.isEmpty() && t.items.isNotEmpty())
+    }
+
+    // Pictures and effort
+
+    /** Both were dropped on the way to a model on the phone itself, with nothing said. */
+    @Test fun picturesAndTheEffortChosenReachTheModel() = runBlocking {
+        val h = Harness()
+        val picture = ImageUpload("image/png", java.util.Base64.getEncoder().encodeToString(byteArrayOf(1, 2, 3)))
+        val new = ClientMessage.NewThread("", agent.key, "claude-sonnet-5-6", "look", false, effort = "low", images = listOf(picture))
+        val tid = (h.host.request(new) as ServerMessage.Ack).threadId!!
+        h.idle(tid)
+        val asked = h.scripted.asked.single()
+        assertEquals("low", asked.effort)
+        assertEquals(listOf("image/png" to picture.data), asked.messages.single().pictures.map { it.mime to it.base64 })
+        h.host.request(ClientMessage.Send(tid, "and this", null, images = listOf(picture)))
+        h.until("second") { h.scripted.asked.size == 2 && h.row(tid)?.run_state == "idle" }
+        assertEquals("the first one goes along again", listOf(1, 0, 1), h.scripted.asked[1].messages.map { it.pictures.size })
+    }
+
+    @Test fun newThreadsStartOnOpusAtMediumEffort() {
+        assertEquals("claude-opus-5-6", agent.default_model)
+        fun usual(id: String) = PhoneHost.effort(null, agent.models.first { it.id == id })
+        assertEquals("medium" to "high", usual("claude-opus-5-6") to usual("claude-fable-5-2"))
+        assertEquals("max", PhoneHost.effort("max", agent.models.first()))
+        assertEquals("high", PhoneHost.effort(null, ModelOption("gpt-5.6-sol", "Sol", listOf("low", "high"))))
+    }
+
+    // Stopped by a safety check
+
+    private val stopped = listOf(PhoneEvent.Text("Well"), PhoneEvent.Declined("Stopped."), PhoneEvent.Done(null, 1, 1, refused = true))
+    private val fine = listOf(PhoneEvent.Text("Sure."), PhoneEvent.Done("""[{"type":"text","text":"Sure."}]""", 1, 1))
+
+    /** Sends `text` and waits for the turn to end. */
+    private suspend fun say(text: String, tid: String, h: Harness) {
+        val before = h.scripted.asked.size
+        h.heard.clear()
+        h.send(tid, text)
+        h.until("answer to $text") { h.scripted.asked.size > before && h.row(tid)?.run_state == "idle" }
+    }
+
+    @Test fun aStoppedAnswerIsToldToTheModelAndLeftOutIfItHappensAgain() = runBlocking {
+        val note = AnthropicProvider.DECLINED_NOTE
+        val h = Harness(Scripted(listOf(stopped, stopped, fine, stopped, fine, stopped, fine)))
+        fun texts(n: Int) = h.scripted.asked[n].messages.map { it.text }
+        val tid = h.start("one")
+        assertTrue(h.items(tid).any { it.kind == "notice" && it.text == "Stopped." })
+        // The next message carries the note. Stopped again: once more, without the first stopped turn.
+        say("two", tid, h)
+        assertEquals(3, h.scripted.asked.size)
+        assertEquals(listOf("one", "Well", "$note\n\ntwo"), texts(1))
+        assertEquals(listOf("two"), texts(2))
+        // An answer came since, so this stop is that message's own.
+        say("three", tid, h)
+        assertEquals(4, h.scripted.asked.size)
+        say("four", tid, h)
+        assertEquals(listOf("two", "Sure.", "three", "Well", "$note\n\nfour"), texts(4))
+        // Another model gets the question as it was asked.
+        say("five", tid, h)
+        h.host.request(ClientMessage.SetPrefs(tid, model = "claude-sonnet-5-6"))
+        say("again", tid, h)
+        assertEquals(listOf("two", "Sure.", "three", "Well", "$note\n\nfour", "Sure.", "five\n\nagain"), texts(6))
+        assertEquals("it reads back", 1, Harness(root = h.root).snapshot().size)
+    }
+
+    /** The work done before a stop isn't thrown away for a second one: only a message that got nowhere is left out. */
+    @Test fun workDoneBeforeAStopStaysWhenTheNextIsStoppedToo() = runBlocking {
+        fun call(id: String) = listOf(
+            PhoneEvent.Call(PhoneToolCall(id, "web_fetch", """{"url":"https://swift.org"}""")),
+            PhoneEvent.Done("""[{"type":"tool_use","id":"$id","name":"web_fetch","input":{"url":"https://swift.org"}}]""", 1, 1),
+        )
+        val h = Harness(Scripted(listOf(call("c1"), stopped, stopped, stopped, fine, stopped, call("c2"), stopped, stopped, fine)))
+        h.runner = { c, _ -> ToolAnswer("found by ${c.id}", false) }
+        fun sent(n: Int) = h.scripted.asked[n].messages.joinToString("\n") { it.text }
+        suspend fun told(tid: String) = h.items(tid).any { it.kind == "notice" && it.text == "Stopped." + AnthropicProvider.DECLINED_AGAIN }
+        val tid = h.start("one")
+        assertFalse(told(tid))
+        say("two", tid, h)
+        assertEquals("not asked again", 3, h.scripted.asked.size)
+        assertTrue("it says the work is still there", told(tid))
+        say("three", tid, h)
+        assertEquals(5, h.scripted.asked.size)
+        assertTrue("two" in sent(3) && "two" !in sent(4) && "found by c1" in sent(4) && "one" in sent(4))
+        // A round answered since the last stop: that one isn't why this one was stopped.
+        say("four", tid, h)
+        say("five", tid, h)
+        assertEquals(8, h.scripted.asked.size)
+        say("six", tid, h)
+        assertEquals(9, h.scripted.asked.size)
+        assertTrue("four" in sent(8) && "found by c2" in sent(8))
+        // Another model has the work, and isn't told of either stop.
+        h.host.request(ClientMessage.SetPrefs(tid, model = "claude-sonnet-5-6"))
+        say("seven", tid, h)
+        assertTrue("found by c2" in sent(9) && "six" in sent(9))
+        assertFalse(AnthropicProvider.DECLINED_NOTE in h.scripted.asked[9].messages.last().text)
+    }
+
+    /** Claude refuses its own thinking once anything before it changed, so the date can't. */
+    @Test fun aLaterDayIsSaidInItsMessageNotInTheInstructions() {
+        val start = 1_760_000_000_000
+        val later = start + 2 * 86_400_000
+        val t = PhoneThread(ThreadSummary("t", "T", agent = AgentRef(agent.key, agent.name)), listOf(
+            Item("i1", 1, at = start, kind = "user", text = "a"), Item("i2", 2, at = start, kind = "assistant", text = "b"),
+            Item("i3", 3, at = later, kind = "user", text = "c"), Item("i4", 4, at = later, kind = "assistant", text = "d"),
+            Item("i5", 5, at = later, kind = "user", text = "e"),
+        ))
+        assertEquals(listOf("a", "b", "(Sent on ${PhoneHost.day(later)}.)\n\nc", "d", "e"), Harness().host.conversation(t).map { it.text })
+        assertTrue(PhoneHost.day(start) in PhoneHost.system(emptyList(), PhoneHost.day(start)))
+    }
+
+    // Several accounts
+
+    private val work = AgentOption("direct:groq", "Groq", "m1", listOf(ModelOption("m1", "M1")), account = "Work")
+    private val own = AgentOption("direct:groq#b", "Groq", "m0", listOf(ModelOption("m0", "M0"), ModelOption("m1", "M1")), account = "Own")
+    private fun roomy() = Scripted(listOf(listOf(PhoneEvent.Text("Done."), PhoneEvent.Done(null, 5, 2))))
+
+    /** Answers nothing until the test says how it ends. */
+    private class Held : PhoneProvider {
+        val asked = CompletableDeferred<Unit>()
+        val end = CompletableDeferred<Unit>()
+        override fun answer(ask: PhoneAsk): Flow<PhoneEvent> = flow { asked.complete(Unit); end.await() }
+    }
+
+    /** A host with two accounts of one service, `first` answering for the first one. */
+    private suspend fun two(first: PhoneProvider, second: PhoneProvider): Pair<Harness, String> {
+        val h = Harness()
+        h.agents = listOf(work, own)
+        h.providers = { if (it == own.key) second else first }
+        val tid = (h.host.request(ClientMessage.NewThread("", work.key, "m1", "hi", false)) as ServerMessage.Ack).threadId!!
+        return h to tid
+    }
+
+    private suspend fun paused(second: PhoneProvider): Pair<Harness, String> {
+        val out = Scripted(listOf(listOf(PhoneEvent.Text("Half an ans"))), PhoneLimitReached("Usage limit reached.", System.currentTimeMillis() + 3_600_000))
+        return two(out, second).also { (h, tid) -> h.until("paused") { h.row(tid)?.pause != null } }
+    }
+
+    @Test fun anAccountAtItsLimitPausesTheThreadAndStaysOnItUntilTheUserSays() = runBlocking {
+        val second = roomy()
+        val (h, tid) = paused(second)
+        val row = h.row(tid)!!
+        assertTrue(row.run_state == "idle" && row.needs?.kind == "limit" && row.pause?.resets_at != null)
+        assertEquals(OtherAccount(own.key, "Own"), row.pause?.other_account)
+        assertTrue("nothing moves to another plan by itself", row.agent.key == work.key && second.asked.isEmpty())
+        assertEquals(setOf(work.key), h.limits.out())
+        assertTrue(h.items(tid).any { it.kind == "limit" && it.text == "Usage limit reached." })
+
+        h.act(tid, ThreadAction.ContinueOnAccount(own.key))
+        h.until("answered") { second.asked.isNotEmpty() && h.row(tid)?.run_state == "idle" }
+        val after = h.row(tid)!!
+        assertTrue("the same model, where that account has it", after.agent.key == own.key && after.pause == null && after.needs == null && after.model == "m1")
+        assertEquals("the half answer goes along, and is carried on with",
+            listOf(PhoneMessage.Role.USER, PhoneMessage.Role.ASSISTANT, PhoneMessage.Role.USER), second.asked[0].messages.map { it.role })
+        assertTrue(h.items(tid).any { it.kind == "notice" && it.text == "Continued on Own" })
+        assertEquals(PhoneTally.Week(1, 7), h.tally.week(own.key))
+    }
+
+    @Test fun tryAgainRunsTheSameTurnOnTheSameAccount() = runBlocking {
+        val second = roomy()
+        val (h, tid) = paused(second)
+        h.providers = { second }
+        h.act(tid, ThreadAction.TryAgain)
+        h.until("answered") { h.row(tid)?.run { pause == null && run_state == "idle" } == true }
+        assertTrue("an answer lets the account go", h.row(tid)?.agent?.key == work.key && h.limits.out().isEmpty())
+        assertEquals(1, h.items(tid).count { it.kind == "user" })
+    }
+
+    @Test fun anAccountThatsGoneOrOfAnotherServiceIsntContinuedOn() = runBlocking {
+        val second = roomy()
+        val (h, tid) = paused(second)
+        for (account in listOf("${work.key}#gone", "direct:another", null)) refused { h.act(tid, ThreadAction.ContinueOnAccount(account)) }
+        // Nor one the user hasn't agreed to send to.
+        h.mayShare = { false }
+        refused { h.act(tid, ThreadAction.ContinueOnAccount(own.key)) }
+        assertTrue(h.row(tid)?.agent?.key == work.key && second.asked.isEmpty())
+    }
+
+    /** The thread was moved to an account with room before the first one's limit came. */
+    @Test fun aLimitOfTheAccountAThreadWasMovedFromDoesntPauseIt() = runBlocking {
+        val held = Held()
+        val second = roomy()
+        val (h, tid) = two(held, second)
+        held.asked.await()
+        h.host.request(ClientMessage.SetPrefs(tid, agent = own.key))
+        h.send(tid, "and this", "queue")
+        held.end.completeExceptionally(PhoneLimitReached("Usage limit reached."))
+        h.until("answered") { second.asked.isNotEmpty() && h.row(tid)?.run_state == "idle" }
+        assertTrue(h.row(tid)?.pause == null && "and this" in second.asked[0].messages.last().text)
+        assertEquals(setOf(work.key), h.limits.out())
+    }
+
+    /** The account a thread was on was removed: another of the same service isn't used in its place. */
+    @Test fun aThreadWhoseAccountIsGoneAsksWhichToCarryOnWith() = runBlocking {
+        val second = roomy()
+        val (h, tid) = two(hello(), second)
+        h.idle(tid)
+        h.agents = listOf(own)
+        h.providers = { if (it == own.key) second else null }
+        h.send(tid, "more")
+        h.until("failed") { h.row(tid)?.run_state == "failed" }
+        assertTrue(second.asked.isEmpty() && h.row(tid)?.agent?.key == work.key)
+        assertTrue(h.items(tid).any { it.kind == "error" && "Pick another in the model menu" in it.text.orEmpty() })
+        h.host.request(ClientMessage.SetPrefs(tid, agent = own.key))
+        h.send(tid, "more")
+        h.until("answered") { second.asked.size == 1 }
+    }
+
+    /** Signed out as a tool ran: the turn asks nothing more with that account. */
+    @Test fun aTurnStopsWhenItsAccountIsSignedOut() = runBlocking {
+        val h = Harness(Scripted(listOf(asksForAPage(), fine)))
+        h.runner = { _, _ -> h.providers = { null }; ToolAnswer("a page", false) }
+        val tid = h.begin("read it")
+        h.until("stopped") { h.row(tid)?.run_state == "failed" }
+        assertEquals(1, h.scripted.asked.size)
+    }
+
+    /** Threads from before ChatGPT could have several accounts stay on the one they've been on. */
+    @Test fun earlierChatGPTThreadsAreOnTheAccountTheyRanOn() = runBlocking {
+        val h = Harness()
+        h.agents = listOf(AgentOption(PhoneAgents.CHATGPT, "ChatGPT", "m1", listOf(ModelOption("m1", "M1"))))
+        val tid = (h.host.request(ClientMessage.NewThread("", PhoneAgents.CHATGPT, "m1", "hi", false)) as ServerMessage.Ack).threadId!!
+        h.idle(tid)
+        val now = PhoneAgents.chatGPT("a")
+        h.pinned = { if (it == PhoneAgents.CHATGPT) now else it }
+        h.changed.emit(Unit)
+        h.until("on its account") { h.heard.filterIsInstance<ServerMessage.Snapshot>().lastOrNull()?.threads?.firstOrNull { it.id == tid }?.agent?.key == now }
+    }
+
+    /** Two messages sent while it answered, one a photo alone: neither is lost, nor sent again. */
+    @Test fun whatWaitsAtALimitIsAnsweredWhenTheUserCarriesOn() = runBlocking {
+        val held = Held()
+        val second = roomy()
+        val (h, tid) = two(held, second)
+        held.asked.await()
+        h.send(tid, "and this", "queue")
+        h.host.request(ClientMessage.Send(tid, "", "queue", images = listOf(ImageUpload("image/png", java.util.Base64.getEncoder().encodeToString(byteArrayOf(1, 2))))))
+        held.end.completeExceptionally(PhoneLimitReached("Usage limit reached."))
+        h.until("paused") { h.row(tid)?.pause != null }
+        h.act(tid, ThreadAction.ContinueOnAccount(own.key))
+        h.until("answered") { second.asked.isNotEmpty() && h.row(tid)?.run_state == "idle" }
+        val last = second.asked.single().messages.last()
+        assertTrue("and this" in last.text && last.pictures.size == 1)
     }
 
     private companion object { const val HELLO = """[{"type":"text","text":"Hello there."}]""" }
