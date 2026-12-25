@@ -2463,7 +2463,12 @@ fn option_toggle(
         .gap(px(6.))
         .rounded_control()
         .when(on, |el| el.bg(ui::chosen_place(cx)))
-        .when(!on, |el| el.hover(|s| s.bg(theme.foreground.opacity(0.04))))
+        .when(!on, |el| {
+            el.hover(|s| {
+                s.bg(theme.foreground.opacity(0.04))
+                    .text_color(theme.foreground)
+            })
+        })
         .text_size(px(text::LABEL))
         .text_color(if on {
             theme.foreground
@@ -2471,7 +2476,6 @@ fn option_toggle(
             theme.muted_foreground
         })
         .cursor_pointer()
-        .hover(|s| s.text_color(theme.foreground))
         .tip(tip)
         .when(on, |el| el.child(Icon::new(L::Check).size(px(12.))))
         .child(label)
