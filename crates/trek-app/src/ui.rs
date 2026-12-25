@@ -456,6 +456,10 @@ pub trait Tip: StatefulInteractiveElement + Sized {
 
 impl<E: StatefulInteractiveElement> Tip for E {}
 
+/// A [`nav_row`]'s sides, and between its icon and its words: with the 15 px icon its words start
+/// where a thread's title does (`sidebar::look::TEXT_INSET`).
+const NAV_INSET: f32 = 10.;
+
 /// A plain sidebar row: icon, label, optional shortcut hint.
 pub fn nav_row(
     id: impl Into<ElementId>,
@@ -469,9 +473,9 @@ pub fn nav_row(
     h_flex()
         .id(id)
         .relative()
-        .px(px(8.))
+        .px(px(NAV_INSET))
         .h(px(28.))
-        .gap(px(8.))
+        .gap(px(NAV_INSET))
         .rounded(px(fluent::control(radius::BUTTON)))
         .cursor_pointer()
         .keyboard_reachable(cx)
@@ -1221,13 +1225,14 @@ impl Pill {
         self
     }
 
-    /// May shrink (its text truncating) when the row runs out of room.
     /// Its words follow the text size chosen in Settings. The composer's don't: what its row
     /// keeps is counted in fixed widths.
     pub fn grows(mut self) -> Self {
         self.grows = true;
         self
     }
+
+    /// May shrink (its text truncating) when the row runs out of room.
     pub fn flexible(mut self) -> Self {
         self.flexible = true;
         self
@@ -1566,7 +1571,7 @@ pub fn menu_row(id: impl Into<ElementId>, active: bool, cx: &App) -> Stateful<Di
         .id(id)
         .relative()
         .px(px(8.))
-        .min_h(px(34.))
+        .min_h(px(28.))
         .gap(px(8.))
         .rounded(px(fluent::control(radius::BUTTON)))
         .text_size(to_rems(text::LABEL))

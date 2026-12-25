@@ -11,7 +11,7 @@ use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
-use gpui_kit::component::{ActiveTheme as _, IconName, h_flex};
+use gpui_kit::component::{ActiveTheme as _, IconName, Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::path::PathBuf;
@@ -658,16 +658,20 @@ pub fn open_rename_dialog(
                     .gap_2()
                     .child(
                         gpui_kit::component::dialog::DialogClose::new()
-                            .child(Button::new("cancel-rename").outline().label("Cancel")),
+                            .child(Button::new("cancel-rename").small().ghost().label("Cancel")),
                     )
-                    .child(gpui_kit::component::dialog::DialogAction::new().child(
-                        Button::new("do-rename").primary().label("Rename").on_click(
-                            move |_, _, cx| {
-                                let title = input2.read(cx).value().to_string();
-                                ws.update(cx, |ws, cx| ws.rename(&id, title, cx));
-                            },
+                    .child(
+                        gpui_kit::component::dialog::DialogAction::new().child(
+                            Button::new("do-rename")
+                                .small()
+                                .primary()
+                                .label("Rename")
+                                .on_click(move |_, _, cx| {
+                                    let title = input2.read(cx).value().to_string();
+                                    ws.update(cx, |ws, cx| ws.rename(&id, title, cx));
+                                }),
                         ),
-                    )),
+                    ),
             )
     });
 }

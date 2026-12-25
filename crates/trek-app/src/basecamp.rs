@@ -1162,7 +1162,12 @@ impl Basecamp {
                 h_flex()
                     .gap(px(12.))
                     .flex_wrap()
-                    .child(section_title("Over time", None, cx))
+                    .child(
+                        div()
+                            .text_size(px(text::TITLE))
+                            .font_semibold()
+                            .child("Over time"),
+                    )
                     .child(div().flex_1())
                     .child(ui::segmented(
                         "basecamp-metric",

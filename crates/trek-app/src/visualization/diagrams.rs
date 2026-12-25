@@ -429,7 +429,7 @@ pub(super) fn timeline(
                         .h(px(BAR))
                         .left(relative(l))
                         .w(relative((r - l).max(0.)))
-                        .min_w(px(3.))
+                        .min_w(px(4.))
                         // Bars that touch keep a hairline between them.
                         .pr(px(2.))
                         .child(
@@ -622,7 +622,7 @@ pub(super) fn flow(nodes: &[FlowNode], edges: &[FlowEdge], frame: &Frame, cx: &A
         + 28.;
     let max_node = need.clamp(112., 240.);
     let inner = if narrow { 7. } else { 12. };
-    let room = max_node.min(slot_px - pad * 2.) - inner * 2.;
+    let room = max_node.min(slot_px - pad * 2.) - (inner + 1.) * 2.;
     // A name too long for that takes two lines rather than losing its end.
     let two = nodes
         .iter()

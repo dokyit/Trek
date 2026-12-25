@@ -270,7 +270,7 @@ impl Toasts {
                         .id("toast-error")
                         .test_support()
                         .absolute()
-                        .top(px(18.))
+                        .top(px(16.))
                         .left_4()
                         .child(Icon::new(IconName::CircleX).text_color(theme.red)),
                 )

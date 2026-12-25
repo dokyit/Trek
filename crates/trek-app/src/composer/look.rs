@@ -219,6 +219,32 @@ pub fn chip_button(
         )
 }
 
+/// A menu's trigger that shortens when its row runs out of room. The menu wraps the control in a
+/// box of its own, and that box is what has to give way.
+pub fn gives_way(control: impl IntoElement) -> AnyElement {
+    div().min_w_0().child(control).into_any_element()
+}
+
+/// The box a message to a bot is written in: the composer's own fill, line and shadow.
+pub fn message_box(cx: &App) -> Div {
+    v_flex()
+        .w_full()
+        .p(px(ROW_START))
+        .gap(px(space::XS))
+        .rounded(px(RADIUS))
+        .border_1()
+        .border_color(ring(cx))
+        .bg(card_fill(cx))
+        .shadow(card_shadow(cx))
+}
+
+/// The field in a [`message_box`]: its text starts over the first icon under it.
+pub fn message_field() -> Div {
+    div()
+        .mx(px(PAD - INPUT_INSET - ROW_START))
+        .text_size(px(text::BODY))
+}
+
 /// Send, Stop, the mic, ✕ and ✓: a control's square, for the caller to fill.
 pub fn square(id: impl Into<ElementId>) -> Stateful<Div> {
     div()

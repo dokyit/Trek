@@ -491,7 +491,7 @@ fn choice(
                         .font_weight(FontWeight::MEDIUM)
                         .child(label.into()),
                 )
-                .child(note(detail, cx)),
+                .child(note(detail, cx).text_color(crate::ui::muted_in(chosen, cx))),
         )
         .when(chosen, |el| {
             el.child(
@@ -861,12 +861,14 @@ impl Render for ShareSheet {
                     .pt(px(12.))
                     .child(
                         Button::new("share-done")
+                            .small()
                             .outline()
                             .label("Done")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     )
                     .child(
                         Button::new("share-primary")
+                            .small()
                             .primary()
                             .label(primary)
                             .disabled(primary_off)

@@ -1704,6 +1704,29 @@ mod tests {
         }
     }
 
+    /// A theme of the user's own may pick an accent its page swallows, or one as light as the
+    /// knob: the switch still shows, on and off.
+    #[test]
+    fn a_switch_shows_whatever_a_theme_s_accent_is() {
+        use gpui_kit::component::face::{contrast, switch_tracks};
+        let c = |hex: u32| -> Hsla { rgb(hex).into() };
+        let knob = white();
+        for (page, ink) in [
+            (0x0A101C, 0xE3E8F2),
+            (0xFFFFFF, 0x171B24),
+            (0xFAF6EA, 0x2A2A20),
+        ] {
+            for accent in [0x10182A, 0xFAFAFA, 0xFFE94D, 0x000000, 0x3B82F6, 0x7F7F7F] {
+                let (off, on) = switch_tracks(c(page), c(ink), c(accent), knob);
+                for (name, track) in [("off", off), ("on", on)] {
+                    let who = format!("{name}, accent {accent:06X} on {page:06X}");
+                    assert!(contrast(track, knob) >= 3., "the knob: {who}");
+                    assert!(contrast(track, c(page)) >= 3., "the track: {who}");
+                }
+            }
+        }
+    }
+
     /// A row's name and what's beside it (a time, a count) read on the fill of the chosen row.
     #[test]
     fn a_chosen_row_s_words_read_in_every_look() {

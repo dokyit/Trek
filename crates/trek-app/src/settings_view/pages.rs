@@ -2978,11 +2978,12 @@ impl SettingsView {
                         .gap_2()
                         .child(
                             gpui_kit::component::dialog::DialogClose::new()
-                                .child(Button::new("skill-cancel").outline().label("Cancel")),
+                                .child(Button::new("skill-cancel").small().ghost().label("Cancel")),
                         )
                         .child(
                             gpui_kit::component::dialog::DialogAction::new().child(
                                 Button::new("skill-create")
+                                    .small()
                                     .primary()
                                     .label("Create and open")
                                     .on_click(move |_, window, cx| {

@@ -1489,6 +1489,10 @@ pub(super) fn ink_on(ground: Hsla) -> Hsla {
     }
 }
 
+/// Between two cells of a heatmap, and the narrowest a cell gets.
+const CELL_GAP: f32 = 4.;
+const CELL_MIN: f32 = 14.;
+
 pub(super) fn heatmap(
     x_labels: &[String],
     y_labels: &[String],
@@ -1528,12 +1532,12 @@ pub(super) fn heatmap(
         .clamp(28., if frame.narrow() { 76. } else { 150. });
     let cols = x_labels.len().max(1);
     // Cells keep a size that can be told apart and pointed at: past it the grid scrolls sideways.
-    let cell_w = ((frame.width - label_w) / cols as f32 - 3.).max(14.);
-    let every = (40. / (cell_w + 3.)).ceil().max(1.) as usize;
+    let cell_w = ((frame.width - label_w) / cols as f32 - CELL_GAP).max(CELL_MIN);
+    let every = (40. / (cell_w + CELL_GAP)).ceil().max(1.) as usize;
     let numbers = cell_w >= 40.;
     let hovered = frame.hover.map(|h| (h / cols, h % cols));
     let header = h_flex()
-        .gap(px(4.))
+        .gap(px(CELL_GAP))
         .child(div().w(px(label_w)).flex_none())
         // Where not every column has room for its name, each takes the columns it skips.
         .children(
@@ -1544,9 +1548,11 @@ pub(super) fn heatmap(
                 .map(|(c, label)| {
                     let el = if every > 1 {
                         let over = every.min(cols - c) as f32;
-                        div().flex_none().w(px(over * (cell_w + 3.) - 3.))
+                        div()
+                            .flex_none()
+                            .w(px(over * (cell_w + CELL_GAP) - CELL_GAP))
                     } else {
-                        div().flex_1().min_w(px(14.)).text_center()
+                        div().flex_1().min_w(px(CELL_MIN)).text_center()
                     };
                     let el = el.truncate().text_size(px(text::META)).text_color(
                         if hovered.is_some_and(|h| h.1 == c) {
@@ -1561,7 +1567,7 @@ pub(super) fn heatmap(
     let rows = values.iter().enumerate().map(|(r, row)| {
         let label = y_labels.get(r).cloned().unwrap_or_default();
         h_flex()
-            .gap(px(4.))
+            .gap(px(CELL_GAP))
             .child(
                 frame.named(
                     div()
@@ -1609,7 +1615,7 @@ pub(super) fn heatmap(
                     .test_support()
                     .relative()
                     .flex_1()
-                    .min_w(px(14.))
+                    .min_w(px(CELL_MIN))
                     .h(px(28.))
                     .rounded(px(radius::TAG))
                     // A cell with no value is a gap, not the palest colour.
@@ -1641,7 +1647,7 @@ pub(super) fn heatmap(
     let (faint, full) = (0.07, 0.92);
     let scale = h_flex()
         .gap(px(8.))
-        .pl(px(label_w + 4.))
+        .pl(px(label_w + CELL_GAP))
         .font_features(figures())
         .text_size(px(text::META))
         .text_color(look.muted)
@@ -1670,7 +1676,7 @@ pub(super) fn heatmap(
                 .overflow_x_scroll()
                 .child(
                     v_flex()
-                        .min_w(px(label_w + cols as f32 * 17.))
+                        .min_w(px(label_w + cols as f32 * (CELL_MIN + CELL_GAP)))
                         .gap(px(2.))
                         .child(header)
                         .child(

@@ -2451,18 +2451,10 @@ impl BotsView {
             .px(px(16.))
             .pb(px(16.))
             .child(
-                v_flex()
+                crate::composer::look::message_box(cx)
                     .id("bot-composer")
                     .test_support()
-                    .w_full()
                     .max_w(px(CHAT_W))
-                    .p(px(12.))
-                    .gap(px(8.))
-                    .rounded(px(crate::fluent::surface(radius::CARD)))
-                    .border_1()
-                    .border_color(theme.foreground.opacity(0.09))
-                    .bg(theme.background)
-                    .shadow_sm()
                     .when(paused, |el| {
                         el.child(
                             h_flex()
@@ -2517,11 +2509,9 @@ impl BotsView {
                         ))
                     })
                     .child(
-                        div()
+                        crate::composer::look::message_field()
                             .id("bot-message-input")
                             .test_support()
-                            .px(px(4.))
-                            .text_size(px(text::BODY))
                             .child(
                                 Textarea::new(&self.fields.message)
                                     .aria_label(ask_words(bot))
@@ -2536,7 +2526,8 @@ impl BotsView {
                                 el.child(
                                     ui::icon_button(
                                         "bot-attach",
-                                        crate::assets::Lucide::Paperclip,
+                                        Icon::new(crate::assets::Lucide::Paperclip)
+                                            .text_color(theme.muted_foreground),
                                         "Attach files",
                                     )
                                     .on_click(cx.listener(
@@ -3486,9 +3477,9 @@ impl BotsView {
                     .role(Role::Button)
                     .aria_label(cast::CAST[n as usize - 1].name)
                     .p(px(2.))
-                    .rounded(px(crate::fluent::surface(radius::CARD)))
+                    .rounded(px(crate::fluent::control(radius::CONTROL)))
                     .cursor_pointer()
-                    .border_2()
+                    .border_1()
                     .border_color(ring(current == Some(n)))
                     .hover(|s| s.bg(theme.foreground.opacity(0.05)))
                     .child(portrait(
@@ -3521,9 +3512,9 @@ impl BotsView {
                         .pr(px(12.))
                         .py(px(4.))
                         .gap(px(6.))
-                        .rounded(px(crate::fluent::surface(radius::CARD)))
+                        .rounded(px(crate::fluent::control(radius::CONTROL)))
                         .cursor_pointer()
-                        .border_2()
+                        .border_1()
                         .border_color(ring(on == dressed))
                         .hover(|s| s.bg(theme.foreground.opacity(0.05)))
                         .child(avatar_of(&choice, 30.))

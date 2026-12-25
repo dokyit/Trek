@@ -223,7 +223,7 @@ impl<T: Styled + Sized> ThemeStyled for T {
         self.bg(theme.popover)
             .text_color(theme.popover_foreground)
             .shadow(popover_shadow(popover_ring(cx), 1.))
-            .rounded(theme.radius)
+            .rounded(theme.radius_lg)
     }
 }
 

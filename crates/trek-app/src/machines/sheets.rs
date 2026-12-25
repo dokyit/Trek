@@ -205,8 +205,8 @@ impl Render for PairSheet {
                     .border_t_1()
                     .border_color(theme.foreground.opacity(0.07))
                     .pt(px(12.))
-                    .child(Button::new("pair-cancel").outline().label("Cancel").on_click(|_, window, cx| window.close_dialog(cx)))
-                    .child(Button::new("pair-submit").primary().label("Pair").disabled(busy).on_click(cx.listener(|this, _, _, cx| this.pair(cx)))),
+                    .child(Button::new("pair-cancel").small().ghost().label("Cancel").on_click(|_, window, cx| window.close_dialog(cx)))
+                    .child(Button::new("pair-submit").small().primary().label("Pair").disabled(busy).on_click(cx.listener(|this, _, _, cx| this.pair(cx)))),
             )
     }
 }
@@ -528,7 +528,7 @@ impl Render for CloneSheet {
                 .gap(px(12.))
                 .child(div().text_size(px(text::HEADING)).font_semibold().child("Add to another machine"))
                 .child(note("No machine is paired with Trek here yet. Pair one in Settings › Phone & Machines, then come back.", cx))
-                .child(h_flex().justify_end().child(Button::new("clone-pair-first").primary().label("Open Phone & Machines").on_click(move |_, window, cx| {
+                .child(h_flex().justify_end().child(Button::new("clone-pair-first").small().primary().label("Open Phone & Machines").on_click(move |_, window, cx| {
                     window.close_dialog(cx);
                     ws.update(cx, |ws, cx| ws.navigate(Route::Settings(SettingsPage::Mobile), cx));
                 })))
@@ -657,9 +657,10 @@ impl Render for CloneSheet {
                     .border_t_1()
                     .border_color(theme.foreground.opacity(0.07))
                     .pt(px(12.))
-                    .child(Button::new("clone-cancel").outline().label(if running { "Close" } else { "Cancel" }).on_click(|_, window, cx| window.close_dialog(cx)))
+                    .child(Button::new("clone-cancel").small().ghost().label(if running { "Close" } else { "Cancel" }).on_click(|_, window, cx| window.close_dialog(cx)))
                     .child(
                         Button::new("clone-submit")
+                            .small()
                             .primary()
                             .label(format!("Clone to {}", target_name.unwrap_or_else(|| "it".into())))
                             .disabled(!can_clone)

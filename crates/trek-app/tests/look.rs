@@ -69,10 +69,10 @@ fn the_command_pill_holds_its_text_on_both_platforms() {
             .expect("the command pill is on screen");
         assert_eq!(
             pill.size.height,
-            px(26.),
-            "the pill is 26 px tall at every font"
+            px(24.),
+            "the pill is 24 px tall, a small control's height, at every font"
         );
-        // Inside its border, the tallest face the pill sets (the label is Inter at 12.5 px, the
+        // Inside its border, the tallest face the pill sets (the label is Inter at 13 px, the
         // folder's name medium weight) must fit from ascender to descender, on this platform's
         // text system.
         let inner = pill.size.height.as_f32() - 2.;
@@ -81,7 +81,7 @@ fn the_command_pill_holds_its_text_on_both_platforms() {
             for weight in [FontWeight::NORMAL, FontWeight::MEDIUM] {
                 let id = text.resolve_font(&Font { weight, ..font(UI) });
                 let natural =
-                    text.ascent(id, px(12.5)).as_f32() + text.descent(id, px(12.5)).abs().as_f32();
+                    text.ascent(id, px(13.)).as_f32() + text.descent(id, px(13.)).abs().as_f32();
                 assert!(
                     natural <= inner,
                     "{weight:?}: {natural} px of type in a {inner} px pill"

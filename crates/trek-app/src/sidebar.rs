@@ -2264,7 +2264,7 @@ impl Sidebar {
                                     .id("usage-left")
                                     .test_support()
                                     .text_size(to_rems(text::META))
-                                    .text_color(theme.muted_foreground)
+                                    .text_color(ui::muted_in(usage_open, cx))
                                     .child(t!(
                                         "usage-left",
                                         left = format!("{:.0}", (100. - peak).clamp(0., 100.))

@@ -154,6 +154,7 @@ impl DialogButtonProps {
         DialogButton {
             anchor_key: "dialog-ok-anchor",
             button: Button::new("ok")
+                .small()
                 .label(ok_text)
                 .with_variant(self.ok_variant.unwrap_or(ButtonVariant::Primary)),
             action: Rc::new(Confirm { secondary: false }),
@@ -170,6 +171,7 @@ impl DialogButtonProps {
         DialogButton {
             anchor_key: "dialog-cancel-anchor",
             button: Button::new("cancel")
+                .small()
                 .label(cancel_text)
                 .with_variant(self.cancel_variant.unwrap_or_default()),
             action: Rc::new(Cancel),

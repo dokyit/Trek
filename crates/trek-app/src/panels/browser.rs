@@ -5092,7 +5092,7 @@ impl BrowserPanel {
                         .id("browser-blocker-status")
                         .test_support()
                         .px(px(12.))
-                        .pl(px(36.)) // scale: ok, under the words, past the mark
+                        .pl(px(32.))
                         .pb(px(6.))
                         .text_size(to_rems(text::META))
                         .text_color(muted)
@@ -5198,7 +5198,7 @@ impl BrowserPanel {
                     .id("browser-adblock-status")
                     .test_support()
                     .px(px(12.))
-                    .pl(px(36.)) // scale: ok, under the words, past the mark
+                    .pl(px(32.))
                     .pb(px(6.))
                     .text_size(to_rems(text::META))
                     .text_color(muted)
@@ -5252,9 +5252,9 @@ impl BrowserPanel {
                 }))
         };
         let zoom_row = h_flex()
-            .px(px(12.))
-            .h(px(34.))
-            .gap(px(12.))
+            .px(px(8.))
+            .h(px(28.))
+            .gap(px(8.))
             .text_size(to_rems(text::LABEL))
             .child(Icon::new(Lucide::ZoomIn).small().text_color(muted))
             .child(div().flex_1().child("Zoom"))
@@ -5289,9 +5289,9 @@ impl BrowserPanel {
         let scheme = self.page_scheme(cx);
         let forcing = self.workspace.read(cx).settings.browser.force_dark;
         let scheme_row = h_flex()
-            .px(px(12.))
-            .h(px(36.))
-            .gap(px(12.))
+            .px(px(8.))
+            .h(px(28.))
+            .gap(px(8.))
             .text_size(to_rems(text::LABEL))
             .child(Icon::new(scheme_icon(scheme)).small().text_color(muted))
             .child(div().flex_1().child("Pages"))
@@ -5718,6 +5718,7 @@ impl BrowserPanel {
         let muted = theme.muted_foreground;
         let tab = self.active_tab();
         let zoom = tab.map(|t| t.zoom).unwrap_or(1.0);
+        let edge = gpui_kit::component::face::field(cx);
         let pill = h_flex()
             .id("browser-url")
             .test_support()
@@ -5731,8 +5732,7 @@ impl BrowserPanel {
             .border_1();
         if self.editing {
             return pill
-                .bg(theme.foreground.opacity(0.08))
-                .border_color(crate::palette::accent(cx).opacity(0.55))
+                .border_color(theme.ring)
                 .child(Icon::new(Lucide::Search).xsmall().text_color(muted))
                 .child(
                     div()
@@ -5809,10 +5809,10 @@ impl BrowserPanel {
                 )
                 .into_any_element()
         };
-        pill.bg(theme.foreground.opacity(0.06))
-            .border_color(transparent_black())
+        pill.bg(edge.rest.fill)
+            .border_color(edge.rest.edge)
             .cursor_text()
-            .hover(|s| s.bg(theme.foreground.opacity(0.09)))
+            .hover(move |s| s.bg(edge.hover.fill).border_color(edge.hover.edge))
             .child(div().flex_1().min_w_0().overflow_hidden().child(content))
             .when((zoom - 1.0).abs() > 0.001, |el| {
                 el.child(

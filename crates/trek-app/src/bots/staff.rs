@@ -1185,20 +1185,12 @@ impl BotsView {
             .px(px(16.))
             .pb(px(16.))
             .child(
-                v_flex()
+                crate::composer::look::message_box(cx)
                     .id("staff-composer")
                     .test_support()
-                    .w_full()
                     .max_w(px(CHAT_W))
-                    .p(px(12.))
-                    .gap(px(8.))
-                    .rounded(px(crate::fluent::surface(radius::CARD)))
-                    .border_1()
-                    .border_color(theme.foreground.opacity(0.09))
-                    .bg(theme.background)
-                    .shadow_sm()
                     .child(
-                        div().px(px(4.)).text_size(px(text::BODY)).child(
+                        crate::composer::look::message_field().child(
                             Textarea::new(&self.fields.message)
                                 .aria_label("Ask the staff")
                                 .appearance(false)

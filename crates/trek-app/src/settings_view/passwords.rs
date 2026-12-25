@@ -747,13 +747,15 @@ fn confirm_delete(
                     .child(
                         DialogClose::new().child(
                             Button::new("password-delete-cancel")
-                                .outline()
+                                .small()
+                                .ghost()
                                 .label("Cancel"),
                         ),
                     )
                     .child(
                         DialogAction::new().child(
                             Button::new("password-delete-ok")
+                                .small()
                                 .with_variant(gpui_kit::component::button::ButtonVariant::Danger)
                                 .label("Delete")
                                 .on_click(move |_, _, cx| {

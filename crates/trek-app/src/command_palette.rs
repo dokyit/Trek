@@ -1878,7 +1878,7 @@ impl CommandPalette {
             .rounded(px(crate::fluent::control(radius::BUTTON)))
             .text_size(px(text::BODY))
             .cursor_pointer()
-            .when(selected, |el| el.bg(theme.list_active))
+            .when(selected, |el| el.bg(crate::ui::chosen_place(cx)))
             .children(crate::fluent::selection_bar(selected, cx))
             .child(
                 div()

@@ -358,6 +358,7 @@ pub fn open_card_for(earlier: Consent, window: &mut Window, cx: &mut App) {
         let choice = |id: &'static str, label: &'static str, yes: bool| {
             div().flex_1().child(
                 Button::new(id)
+                    .small()
                     .outline()
                     .w_full()
                     .label(label)

@@ -4058,7 +4058,7 @@ impl ThreadView {
                                 .overflow_y_scroll()
                                 .px_3()
                                 .py_2()
-                                .rounded(px(fluent::surface(theme.radius.as_f32())))
+                                .rounded(px(fluent::surface(radius::CARD)))
                                 .border_1()
                                 .border_color(fluent::stroke(palette::red(cx).opacity(0.5), cx))
                                 .bg(if fluent::WINDOWS {

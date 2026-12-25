@@ -4591,7 +4591,7 @@ impl Composer {
 
     // ---------- project + clone ----------
 
-    fn project_chip(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn project_chip(&self, cx: &mut Context<Self>) -> AnyElement {
         let ws = self.workspace.read(cx);
         let project = ws.draft_project_in(&self.scope);
         let label = project
@@ -4616,7 +4616,7 @@ impl Composer {
             .collect();
         let ws_entity = self.workspace.clone();
         let composer = cx.entity();
-        look::chip_button(
+        let picker = look::chip_button(
             gpui_kit::component::button::Button::new("project-picker"),
             vec![
                 Icon::new(IconName::FolderOpen)
@@ -4685,7 +4685,8 @@ impl Composer {
                             crate::clone_dialog::open(ws, window, cx)
                         }),
                 )
-        })
+        });
+        look::gives_way(picker)
     }
 
     /// Where a draft runs: the project folder, or a worktree of its own (git projects). A quiet
@@ -4902,7 +4903,7 @@ impl Composer {
                     (0, a) => Some(format!("↑{a}")),
                     (c, a) => Some(format!("{c} changed · ↑{a}")),
                 };
-                Some(
+                Some(look::gives_way(
                     look::chip_button(
                         gpui_kit::component::button::Button::new("branch-chip"),
                         vec![
@@ -4918,60 +4919,62 @@ impl Composer {
                     )
                     .min_w_0()
                     .flex_shrink(1.)
-                    .dropdown_menu_with_anchor(Anchor::TopLeft, move |mut menu, _, cx| {
-                        // Read as the menu opens: an agent may have started since the chip drew.
-                        let blocked = cwd
-                            .as_deref()
-                            .and_then(|c| ws_entity.read(cx).switch_blocked(c));
-                        menu = menu
-                            .min_w(px(220.))
-                            .max_h(px(320.))
-                            .scrollable(true)
-                            .when(fluent::WINDOWS, |menu| {
-                                menu.check_side(gpui_kit::component::Side::Right)
-                            })
-                            .label(blocked.clone().unwrap_or_else(|| "Switch branch".into()));
-                        if let Some(cwd) = cwd.clone() {
-                            let ws = ws_entity.clone();
-                            menu = menu.item(
-                                PopupMenuItem::new("New branch…")
-                                    .disabled(blocked.is_some())
-                                    .on_click(move |_, window, cx| {
-                                        crate::panels::git::open_new_branch_dialog(
-                                            ws.clone(),
-                                            cwd.clone(),
-                                            window,
-                                            cx,
-                                        )
-                                    }),
-                            );
-                        }
-                        for b in branches.clone() {
-                            let (ws, cwd) = (ws_entity.clone(), cwd.clone());
-                            let is_current = Some(&b) == current.as_ref();
-                            // Git won't check out a branch another worktree has (a worktree thread's).
-                            let taken = elsewhere.contains(&b);
-                            let label = match (Some(&b) == default.as_ref(), taken) {
-                                (_, true) => format!("{b}  (in another worktree)"),
-                                (true, false) => format!("{b}  (default)"),
-                                (false, false) => b.clone(),
-                            };
-                            menu = menu.item(
-                                PopupMenuItem::new(label)
-                                    .checked(is_current)
-                                    .disabled(!is_current && (taken || blocked.is_some()))
-                                    .on_click(move |_, _, cx| {
-                                        let b = b.clone();
-                                        if let Some(cwd) = cwd.clone() {
-                                            ws.update(cx, |ws, cx| ws.switch_branch(cwd, b, cx))
-                                        }
-                                    }),
-                            );
-                        }
-                        menu
-                    })
-                    .into_any_element(),
-                )
+                    .dropdown_menu_with_anchor(
+                        Anchor::TopLeft,
+                        move |mut menu, _, cx| {
+                            // Read as the menu opens: an agent may have started since the chip drew.
+                            let blocked = cwd
+                                .as_deref()
+                                .and_then(|c| ws_entity.read(cx).switch_blocked(c));
+                            menu = menu
+                                .min_w(px(220.))
+                                .max_h(px(320.))
+                                .scrollable(true)
+                                .when(fluent::WINDOWS, |menu| {
+                                    menu.check_side(gpui_kit::component::Side::Right)
+                                })
+                                .label(blocked.clone().unwrap_or_else(|| "Switch branch".into()));
+                            if let Some(cwd) = cwd.clone() {
+                                let ws = ws_entity.clone();
+                                menu = menu.item(
+                                    PopupMenuItem::new("New branch…")
+                                        .disabled(blocked.is_some())
+                                        .on_click(move |_, window, cx| {
+                                            crate::panels::git::open_new_branch_dialog(
+                                                ws.clone(),
+                                                cwd.clone(),
+                                                window,
+                                                cx,
+                                            )
+                                        }),
+                                );
+                            }
+                            for b in branches.clone() {
+                                let (ws, cwd) = (ws_entity.clone(), cwd.clone());
+                                let is_current = Some(&b) == current.as_ref();
+                                // Git won't check out a branch another worktree has (a worktree thread's).
+                                let taken = elsewhere.contains(&b);
+                                let label = match (Some(&b) == default.as_ref(), taken) {
+                                    (_, true) => format!("{b}  (in another worktree)"),
+                                    (true, false) => format!("{b}  (default)"),
+                                    (false, false) => b.clone(),
+                                };
+                                menu = menu.item(
+                                    PopupMenuItem::new(label)
+                                        .checked(is_current)
+                                        .disabled(!is_current && (taken || blocked.is_some()))
+                                        .on_click(move |_, _, cx| {
+                                            let b = b.clone();
+                                            if let Some(cwd) = cwd.clone() {
+                                                ws.update(cx, |ws, cx| ws.switch_branch(cwd, b, cx))
+                                            }
+                                        }),
+                                );
+                            }
+                            menu
+                        },
+                    ),
+                ))
                 .map(|branch| {
                     // What's changed, beside the branch: it opens Source control, where they are.
                     // Uncommitted work is normal, not a warning: quiet, like the branch's details.
@@ -5025,7 +5028,7 @@ impl Composer {
         let on_machine = self.on_machine_chip(cx);
         // A thread in no project on another machine runs in its home folder there, not "Local".
         let place = (!(elsewhere && draft_project.is_none())).then_some(place);
-        let project = with_project.then(|| self.project_chip(cx).into_any_element());
+        let project = with_project.then(|| self.project_chip(cx));
         // Over the user's art each chip sits on the card's own ground, as it does in the card.
         let on_art = self.workspace.read(cx).draft_on_art(&self.scope);
         let grounded = |id: &'static str, chip: Option<AnyElement>| {
@@ -5036,7 +5039,6 @@ impl Composer {
                 look::ground(div(), cx)
                     .id(id)
                     .test_support()
-                    .flex()
                     .min_w_0()
                     .child(chip)
                     .into_any_element()
@@ -5589,8 +5591,8 @@ impl Render for Composer {
             .flatten()
             .filter(|p| crate::system::lately::exists(&p.join(".git"), cx));
 
-        // Model pill + menu, access pill + menu (`pickers`). Short labels (Consult, Plan) stay
-        // until the card is side-bar narrow; the access level's long one goes first.
+        // Model pill + menu, access pill + menu (`pickers`). Short labels (Consult, Plan) go
+        // first; the access level's stays until the card is side-bar narrow.
         // The account's name beside the model's takes room of its own: short of it, the pill
         // would cut the model's name to fit it.
         let account_room = self.width.get() >= px(narrow_below + ACCOUNT_ROOM);

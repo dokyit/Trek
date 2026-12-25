@@ -348,7 +348,6 @@ impl ServerCard {
         cx: &mut Context<Self>,
     ) -> impl Styled + IntoElement + use<> {
         let theme = cx.theme().clone();
-        let accent = palette::accent(cx);
         let several = matches!(field.kind, Kind::Several { .. });
         let on = match self.picked.get(&field.key) {
             Some(Value::Array(all)) => all.contains(&value),
@@ -369,16 +368,11 @@ impl ServerCard {
                 true => gpui_kit::accesskit::Toggled::True,
                 false => gpui_kit::accesskit::Toggled::False,
             })
-            .px(px(12.))
-            .py(px(6.))
+            .px(px(8.))
+            .py(px(4.))
             .gap(px(8.))
             .rounded(px(fluent::control(radius::BUTTON)))
-            .border_1()
-            .border_color(match on {
-                true => accent.opacity(0.7),
-                false => theme.foreground.opacity(0.1),
-            })
-            .when(on, |el| el.bg(accent.opacity(0.08)))
+            .when(on, |el| el.bg(crate::ui::chosen_place(cx)))
             .child(mark)
             .child(
                 div()

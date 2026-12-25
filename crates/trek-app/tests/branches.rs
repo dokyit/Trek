@@ -255,3 +255,27 @@ fn git_errors_read_as_sentences_with_the_files_they_name() {
     );
     assert_eq!(git_error("", "git switch failed"), "git switch failed");
 }
+
+/// A branch with a long name is cut short on the line under the composer: it never runs on over
+/// what ends the line, and the whole name is in its menu.
+#[test]
+fn a_long_branch_name_shortens_before_the_terminal() {
+    run(async |cx| {
+        let trek = open(cx);
+        two_branches(&trek.project);
+        let long = format!("feature/{}", "a-very-long-name-".repeat(16));
+        let long = long.trim_end_matches('-');
+        git(&trek.project, &["switch", "-qc", long]);
+        trek.update(cx, |ws, cx| ws.refresh_git_at(trek.project.clone(), cx));
+        on_branch(&trek, cx, long).await;
+        // The composer hears of its width as it's drawn, and draws again.
+        trek.render(cx);
+        let lead = trek.bounds(cx, "composer-lead").expect("the lead");
+        let branch = trek.bounds(cx, "branch-chip").expect("the branch");
+        let terminal = trek.bounds(cx, "open-terminal").expect("Terminal");
+        assert!(
+            branch.right() <= lead.right() && lead.right() <= terminal.left(),
+            "{branch:?} in {lead:?}, before {terminal:?}"
+        );
+    });
+}

@@ -912,6 +912,7 @@ impl SettingsView {
                 .footer(
                     gpui_kit::component::dialog::DialogFooter::new().child(
                         Button::new("secrets-managers-done")
+                            .small()
                             .primary()
                             .label("Done")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
@@ -965,6 +966,7 @@ impl SettingsView {
                 .gap_2()
                 .child(
                     Button::new("secrets-sheet-docs")
+                        .small()
                         .ghost()
                         .label("Its CLI's docs")
                         .on_click(move |_, _, cx| cx.open_url(install_page(provider))),
@@ -976,6 +978,7 @@ impl SettingsView {
                 .footer(
                     footer.child(
                         Button::new("secrets-sheet-done")
+                            .small()
                             .primary()
                             .label("Done")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
@@ -1000,12 +1003,14 @@ impl SettingsView {
                         .gap_2()
                         .child(
                             Button::new("secrets-activity-export")
+                                .small()
                                 .ghost()
                                 .label("Export CSV…")
                                 .on_click(move |_, _, cx| csv.update(cx, |s, cx| s.export(cx))),
                         )
                         .child(
                             Button::new("secrets-activity-done")
+                                .small()
                                 .primary()
                                 .label("Done")
                                 .on_click(|_, window, cx| window.close_dialog(cx)),
@@ -1036,13 +1041,15 @@ fn confirm_remove_key(
                     .child(
                         DialogClose::new().child(
                             Button::new("secrets-keychain-remove-cancel")
-                                .outline()
+                                .small()
+                                .ghost()
                                 .label("Cancel"),
                         ),
                     )
                     .child(
                         DialogAction::new().child(
                             Button::new("secrets-keychain-remove-ok")
+                                .small()
                                 .with_variant(gpui_kit::component::button::ButtonVariant::Danger)
                                 .label("Remove")
                                 .on_click(move |_, _, cx| {
@@ -1197,7 +1204,8 @@ impl KeySheet {
             .gap_2()
             .child(
                 Button::new("secrets-sheet-cancel")
-                    .outline()
+                    .small()
+                    .ghost()
                     .label("Cancel")
                     .on_click(|_, window, cx| window.close_dialog(cx)),
             )

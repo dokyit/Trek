@@ -46,17 +46,17 @@ pub const SECONDARY: f32 = 0.8;
 pub fn secondary(cx: &App) -> Hsla {
     cx.theme().muted_foreground.opacity(SECONDARY)
 }
-/// [`secondary`] in a row, which is full strength on the open one's fill.
+/// [`secondary`] in a row, a step firmer on the open one's fill.
 pub fn secondary_in(open: bool, cx: &App) -> Hsla {
     if open {
-        cx.theme().muted_foreground
+        crate::ui::muted_in(true, cx)
     } else {
         secondary(cx)
     }
 }
 /// The row that's open, a thread's as a page's: one fill for both.
 pub fn chosen_row(cx: &App) -> Hsla {
-    cx.theme().foreground.opacity(0.08)
+    crate::ui::chosen_place(cx)
 }
 /// The Inbox has no fill of its own: a row in it that's open is the filled one, as anywhere else.
 pub const INBOX_WASH: f32 = 0.;

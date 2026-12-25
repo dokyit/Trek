@@ -29,7 +29,7 @@ Windows keeps its own: 4 for controls, 8 for cards (`crates/trek-app/src/fluent.
 | Link | Goes somewhere, inside a sentence | `.link()` |
 
 Two heights: 24 beside other things (a settings row, a card's or a dialog's foot, the title bar),
-28 for the composer's row and for tabs. An icon alone inside a row or a field takes 20. No gradient, no light edge, no shadow. Only what floats
+28 for the composer's row, a menu's rows and tabs. An icon alone inside a row or a field takes 20. No gradient, no light edge, no shadow. Only what floats
 over the page casts a shadow: a menu, a dialog, the composer.
 
 ## The rest of the family
@@ -46,6 +46,7 @@ over the page casts a shadow: a menu, a dialog, the composer.
   whose colours would hide the knob or the track gets a deeper one.
 - **Check box and radio button** (`ui::check_mark`, `ui::pick_mark`): an empty outline when off,
   filled when on.
+- **Menu** (the kit's `PopupMenu`, `ui::menu_row`): corner 10, 28 from one row to the next, their corners 6.
 - **Keyboard:** a ring on whatever has it.
 - An empty check box, radio button or switch and the keyboard's ring are 3:1 or more against the
   page: off has to be seen too. The line round a button or a field is softer, as its words say
@@ -80,7 +81,9 @@ A number that isn't a step says why on its line, `// scale: ok, under the words,
 Every control is an icon and its words, with no shape at rest. When room runs out, Consult and
 Plan lose their words first and the access level last. **How** a message runs is in the box (+,
 model, consult, access, plan); **where** it runs is the line under it (project, computer, Local or
-Worktree, branch).
+Worktree, branch). A pane too narrow for that line has it over the box.
+
+A box to write to a bot in is the same box: `composer::look::message_box`.
 
 ## Tests
 
