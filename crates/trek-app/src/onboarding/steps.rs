@@ -1363,7 +1363,6 @@ impl Onboarding {
     pub(super) fn approvals_step(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let current = self.workspace.read(cx).settings.general.hand_holding;
-        let accent = palette::accent(cx);
         let rows: Vec<AnyElement> = HandHolding::ALL
             .into_iter()
             .map(|h| {

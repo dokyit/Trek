@@ -4904,9 +4904,6 @@ impl ThreadView {
             .collect::<Vec<_>>()
             .into_iter();
         let theme = cx.theme().clone();
-        // A chosen answer wears the accent (the ink, or a theme's own); ember is kept for the card's
-        // main button.
-        let accent = palette::accent(cx);
         let tone = palette::needs_you(cx);
         let complete = self.card_answers(&request_id, &questions, cx).is_some();
         let picks = self

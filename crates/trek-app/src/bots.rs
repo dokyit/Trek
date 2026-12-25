@@ -2067,7 +2067,6 @@ impl BotsView {
     }
 
     fn chat(&mut self, bot: &Bot, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme().clone();
         let (conflict, error, log, offline) = {
             let ws = self.workspace.read(cx);
             (
