@@ -1266,7 +1266,11 @@ pub fn chosen_place(cx: &App) -> Hsla {
 
 /// A tab in a strip: the thread's, a tool's, an open file's, a chat's, a shell's. Words with no
 /// shape until it's the one shown.
-pub fn tab<E: Styled + InteractiveElement + FluentBuilder>(el: E, on: bool, cx: &App) -> E {
+pub fn tab<E: Styled + InteractiveElement + gpui_kit::prelude::FluentBuilder>(
+    el: E,
+    on: bool,
+    cx: &App,
+) -> E {
     let theme = cx.theme();
     let (ink, hover) = (theme.foreground, theme.foreground.opacity(0.04));
     el.flex()
