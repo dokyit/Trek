@@ -213,6 +213,9 @@ final class AppModel {
     /// The clock `seen` runs on, and its timer (a test runs time by hand).
     @ObservationIgnored var now: () -> TimeInterval = { Date().timeIntervalSinceReferenceDate }
     @ObservationIgnored var after: (_ delay: TimeInterval, _ work: @escaping @MainActor () -> Void) -> Void = { Timeline().after($0, $1) }
+    /// Bumped by each introduction asked for, and each tap of Wake (Wake.swift).
+    @ObservationIgnored var introductions = 0
+    @ObservationIgnored var wakes = 0
 
     /// `drafts`: where unsent text is kept (tests keep theirs apart, or in memory).
     init(drafts: DraftStore = DraftStore(), plus: PlusStore? = nil) {
@@ -538,6 +541,7 @@ final class AppModel {
 
     /// The user asked to try a host again now (its connection banner).
     func retryNow(_ link: HostLink) {
+        link.wakeFailed = nil
         link.backend.reconnect()
     }
 
@@ -584,6 +588,9 @@ final class AppModel {
     func detach(_ link: HostLink) {
         link.backend.stop()
         links.removeAll { $0 === link }
+        link.waking = nil
+        for (id, box) in composers where link.owns(id) { box.held = nil }
+        introduceSoon()
         // What waited on its answers settles first, while the composers and `sending` it settles
         // into are still here: a message that went comes back to its draft with what was typed
         // after it, rather than the draft kept from before.
@@ -611,7 +618,7 @@ final class AppModel {
         gitUnavailable = gitUnavailable.filter { !$0.key.owned(by: link) }
     }
 
-    private func attach(_ link: HostLink) {
+    func attach(_ link: HostLink) {
         if let at = links.firstIndex(where: { $0.id == link.id }) {
             links[at].backend.stop()
             links[at] = link
@@ -629,6 +636,8 @@ final class AppModel {
             let was = link.connection
             link.connection = state
             if was == .connected, state != .connected { link.failPending() }
+            link.wakeMoved(from: was, watched: self.sceneActive)
+            self.heldMoved(on: link, from: was)
             if state == .connected {
                 // Resubscribe after a reconnect, from where we were.
                 for s in self.stores.values where s.subscribed && link.owns(s.id) { self.resubscribe(s, on: link) }
@@ -636,6 +645,7 @@ final class AppModel {
                 self.loadSettings(on: link)
                 // What screens asked for while this host couldn't answer, asked again.
                 self.reloadAsked(link)
+                self.introduceSoon()
             }
         }
         b.start()
@@ -723,6 +733,7 @@ final class AppModel {
     }
 
     func handle(_ message: ServerMessage, from link: HostLink) {
+        link.heard(message)
         switch message {
         case .paired(_, _, let host, let features, _), .welcome(_, let host, let features, _):
             link.host = host
@@ -756,6 +767,8 @@ final class AppModel {
             learnIcons()
             // The thread being read came back unread (a list sent afresh after events were missed).
             if let top = screens.last, link.owns(top), thread(top)?.unseen == true { noteSeen(top) }
+            link.listedNow = true
+            sendHeld(on: link)
         case .thread(let incoming):
             let t = qualify(incoming, on: link)
             if unlisted[t.id] != nil { unlisted[t.id] = nil }
@@ -822,7 +835,7 @@ final class AppModel {
              .turnPreview(let re, _), .toolOutput(let re, _), .uploadProgress(let re, _), .sideChat(let re, _), .subAgent(let re, _),
              .switchPreview(let re, _), .rules(let re, _), .ruleTest(let re, _), .bots(let re, _), .botCheck(let re, _),
              .connections(let re, _), .connectionCatalog(let re, _), .phoneSignIn(let re, _), .botChat(let re, _),
-             .botPage(let re, _):
+             .botPage(let re, _), .wakePeers(let re, _):
             link.reply(re, message)
         case .unlisted(let t):
             setUnlisted(qualify(t, on: link))
@@ -831,7 +844,7 @@ final class AppModel {
         case .error(let re, let code, let text):
             // One of the phone's own (an answer it couldn't read) with no one waiting: nothing to say.
             if let re, link.hasReply(re) { link.reply(re, message) } else if code != .unauthorized, !code.isLocal { show(text, error: true) }
-        case .unknown:
+        case .goingToSleep, .unknown:
             break
         }
     }
@@ -1143,6 +1156,8 @@ final class AppModel {
         if holder == Self.onScreen {
             let was = screens.last
             screens.removeAll { $0 == tid }
+            // Left, nothing goes from it by itself: what was typed waits as its draft.
+            composers[tid]?.held = nil
             // A sheet over another thread closed (a side chat): that thread is the one being read
             // again, with whatever happened in it meanwhile.
             if let top = screens.last, top != was { opened(top) }

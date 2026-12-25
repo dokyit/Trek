@@ -98,6 +98,20 @@ data class HostUi(
     val lookHeard: Boolean = false,
     /** The newest Trek it knows of, once its snapshot has come. */
     val release: TrekRelease? = null,
+    /** The computers it said it could wake now, while it's connected ([Waking]). */
+    val canWake: Set<String> = emptySet(),
+    /** It's being woken: which tap of Wake this is. */
+    val waking: Int? = null,
+    /** Since when (ms). */
+    val wakingSince: Long? = null,
+    /** Why waking it didn't work, until it's tried again or answers. */
+    val wakeFailed: String? = null,
+    /** When it said it was going to sleep, before its connection went (ms). */
+    val sleptAt: Long? = null,
+    /** It was looked for and didn't answer, and hasn't since. */
+    val lost: Boolean = false,
+    /** When its connection went (ms), as long as it's gone; null when this phone wasn't there to see it. */
+    val offlineSince: Long? = null,
 ) {
     val kind: MachineKind get() = MachineKind.of(platform)
     val connected: Boolean get() = state is ConnectionState.Connected
@@ -105,6 +119,8 @@ data class HostUi(
     val isAway: Boolean get() = !connected && state != ConnectionState.Stopped && !(hostId == DemoHost.ID && version == null)
     /** No "New thread" while the computer can't be trusted or has refused this phone. */
     val canStart: Boolean get() = state !is ConnectionState.IdentityChanged && state !is ConnectionState.Unauthorized
+    /** Nothing answers where it was, and it isn't being woken. Not one that answered and refused. */
+    val unreachable: Boolean get() = waking == null && state is ConnectionState.Searching && (state.waiting || wakeFailed != null)
     /** It answers, but its owner hasn't let this phone in yet. */
     val notLetIn: Boolean get() = state is ConnectionState.Refused
     /** This phone itself, its models' own machine ([PhoneHost]), and not a computer. */
@@ -262,6 +278,8 @@ class AppModel(
     fun closeThread(key: String) {
         val (hostId, threadId) = split(key) ?: return
         open.remove(key)
+        // Left, nothing goes from it by itself: what was typed waits as its draft.
+        held.drop(key)
         connections[hostId]?.send(ClientMessage.Unsubscribe(threadId))
     }
 
@@ -273,6 +291,7 @@ class AppModel(
     private val seen = SeenPolicy()
     @Volatile private var showing: String? = null
     private val _front = MutableStateFlow(true)
+    @Volatile private var frontSince = 0L
     /** The app is in front of the user. */
     val front: StateFlow<Boolean> = _front.asStateFlow()
     private val active get() = _front.value
@@ -292,6 +311,7 @@ class AppModel(
 
     /** The app came to the front or went away. */
     fun active(front: Boolean) {
+        if (front && !_front.value) frontSince = System.currentTimeMillis()
         _front.value = front
         // What's typed and not sent, written before Android can end the app.
         if (!front) draftStore.flush()
@@ -410,6 +430,7 @@ class AppModel(
             if (offDisk.remove(key)) offDiskSending.add(key)
         } else if (secret) offDisk.add(key)
         if (key !in offDisk) draftStore.set(key, text)
+        held.edited(key)
     }
 
     private fun forgetDraft(key: String) {
@@ -417,6 +438,7 @@ class AppModel(
         offDisk.remove(key)
         offDiskSending.remove(key)
         draftStore.clear(key)
+        held.drop(key)
     }
 
     /**
@@ -1151,6 +1173,34 @@ class AppModel(
 
     fun connection(hostId: String): HostLink? = connections[hostId]
 
+    private val waking = Waking(
+        scope, { _ui.value.hosts }, ::setHost, store::all,
+        ask = { id, message, timeout -> (connections[id] ?: throw RequestFailed("That computer isn't paired any more.")).request(message, timeout) },
+        redial = { connections[it]?.redial() },
+        woken = { held.waking(it) },
+        notWoken = { id, why -> held.failed(id, why) },
+        // Found gone as the app came back to the front, it may have gone long before.
+        watched = { active && System.currentTimeMillis() - frontSince > 10_000 },
+    )
+
+    /** Messages whose computer didn't answer, and what became of them. */
+    val held: HeldSends = HeldSends(
+        scope, ::hostNow,
+        box = { key -> attachments(key).let { a -> HeldSend.Box(draft(key).trim(), a.photos.map { it.id } + a.files.map { it.id }) } },
+        // Nor while a secret is asked for there: the words may be the secret, typed in the wrong place.
+        open = { key -> open.containsKey(key) && row(key)?.thread?.let { it.secret == null } == true && !attachments(key).uploading },
+        main = { work -> later { work() } },
+    )
+
+    /** "Wake": the computers that can wake it are asked to, and it's looked for until it answers. */
+    fun wake(hostId: String) = waking.wake(hostId)
+
+    /** "Try now" on a computer's banner: it's looked for at once. */
+    fun tryNow(hostId: String) {
+        waking.tryingAgain(hostId)
+        connections[hostId]?.wake()
+    }
+
     /** What Search was last told, and by which computer: it's there again after a thread, or a turn of the phone. */
     val searched = MutableStateFlow<Pair<String, SearchReply>?>(null)
 
@@ -1283,7 +1333,11 @@ class AppModel(
             name = { _ui.value.hosts.firstOrNull { it.hostId == hostId }?.name ?: p.name },
             listener = object : TrekConnection.Listener {
                 override fun onState(state: ConnectionState) {
-                    if (current()) setHost(hostId) { it.copy(state = state) }
+                    if (!current()) return
+                    val was = _ui.value.hosts.firstOrNull { it.hostId == hostId }?.state ?: return
+                    setHost(hostId) { it.copy(state = state) }
+                    waking.moved(hostId, was, state)
+                    held.moved(hostId, was, state)
                 }
                 override fun onWelcome(host: HostInfo, address: String, routes: List<String>, features: List<String>) {
                     if (!current()) return
@@ -1295,7 +1349,10 @@ class AppModel(
                     loadPlatform(hostId)
                 }
                 override fun onMessage(message: ServerMessage) {
-                    if (current()) received(hostId, message)
+                    if (!current()) return
+                    waking.heard(hostId, message)
+                    received(hostId, message)
+                    if (message is ServerMessage.Snapshot) held.listed(hostId)
                 }
             },
         )
@@ -1551,6 +1608,7 @@ class AppModel(
 
     /** Look for a computer afresh, after "Identity changed" (which waking doesn't retry). */
     fun retry(hostId: String) {
+        waking.tryingAgain(hostId)
         store.all().firstOrNull { it.hostId == hostId }?.let(::connect)
     }
 
@@ -1581,6 +1639,7 @@ class AppModel(
         connections.remove(hostId)?.stop()
         // What was typed for its threads and never sent goes with the pairing.
         drafts.keys.removeAll { it.startsWith("$hostId:") }
+        held.all.value.keys.filter { it.startsWith("$hostId:") }.forEach(held::drop)
         draftStore.forget(hostId)
         searched.update { it?.takeIf { (from) -> from != hostId } }
         _ui.update { s ->
@@ -1593,6 +1652,7 @@ class AppModel(
                 agents = s.agents - hostId,
             )
         }
+        waking.introduceSoon()
     }
 
     private fun Pairing.toUi(state: ConnectionState) = HostUi(hostId, name, state, transport, address, platform = platform)

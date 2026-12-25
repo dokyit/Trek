@@ -260,18 +260,19 @@ struct BotsAway: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        ConnectionBanner(state: link.connection, detail: link.connectionText, host: link.name,
-                         retry: { model.retryNow(link) }, pairAgain: { model.pairAgain(link) },
-                         opensSettings: link.detailOpensSettings, notLetIn: link.notLetIn, floats: true)
+        ConnectionBanner(state: link.bannerState, detail: link.bannerWords, host: link.name,
+                         retry: { model.retryNow(link) }, wake: model.wakeAction(link), pairAgain: { model.pairAgain(link) },
+                         opensSettings: link.bannerOpensSettings, notLetIn: link.notLetIn, floats: true)
     }
 }
 
 extension HostLink {
-    /// It can't be reached (not while it's still connecting).
+    /// It can't be reached (not while it's still connecting, unless it's being woken).
     var away: Bool {
-        switch connection {
+        switch bannerState {
         case .offline, .unauthorized, .identityChanged: true
-        case .idle, .connecting, .connected: false
+        case .connecting: waking != nil
+        case .idle, .connected: false
         }
     }
 }

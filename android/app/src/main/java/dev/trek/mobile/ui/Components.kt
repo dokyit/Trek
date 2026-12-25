@@ -145,7 +145,7 @@ internal fun Color.lit(amount: Float): Color = Color(
 @Composable
 private fun Capsule(
     text: String, onClick: () -> Unit, modifier: Modifier, enabled: Boolean,
-    fill: Color?, ink: Color, weight: FontWeight, icon: Int? = null, short: String? = null,
+    fill: Color?, ink: Color, weight: FontWeight, icon: Int? = null, shorter: List<String> = emptyList(),
 ) {
     val source = remember { MutableInteractionSource() }
     val shape = CircleShape
@@ -171,15 +171,18 @@ private fun Capsule(
             Symbol(it, 17f, color)
             Spacer(Modifier.width(8.dp))
         }
-        // Where the whole label doesn't fit, the short one (never cut off with an ellipsis), checked
-        // at each width as iOS's ViewThatFits does.
+        // Where the whole label doesn't fit, the first shorter one that does (never cut off with an
+        // ellipsis, nor broken in a word), checked at each width as iOS's ViewThatFits does.
         val style = TrekType.inter(17f, weight)
-        if (short == null) Text(text, style = style, color = color, maxLines = 1)
+        if (shorter.isEmpty()) Text(text, style = style, color = color, maxLines = 1)
         else {
             val measurer = rememberTextMeasurer()
             BoxWithConstraints(contentAlignment = Alignment.Center) {
-                val whole = measurer.measure(text, style, maxLines = 1, softWrap = false).size.width
-                Text(if (whole <= constraints.maxWidth) text else short, style = style, color = color, maxLines = 1, softWrap = false)
+                val fits = (listOf(text) + shorter).firstOrNull { measurer.measure(it, style, softWrap = false).size.width <= constraints.maxWidth } ?: shorter.last()
+                Text(
+                    fits, Modifier.semantics { if (fits != text) contentDescription = text }, style = style, color = color, softWrap = false,
+                    maxLines = fits.count { it == '\n' } + 1, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
             }
         }
     }
@@ -188,17 +191,17 @@ private fun Capsule(
 /** Ember: the action on what needs you, and Send. Dark text on it in both modes. */
 @Composable
 fun EmberButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, icon: Int? = null, short: String? = null) =
-    Capsule(text, onClick, modifier, enabled, Trek.colors.ember, Trek.colors.onEmber, FontWeight.SemiBold, icon, short)
+    Capsule(text, onClick, modifier, enabled, Trek.colors.ember, Trek.colors.onEmber, FontWeight.SemiBold, icon, listOfNotNull(short))
 
 /** The screen's main button when nothing needs the user: the ink, filled. */
 @Composable
-fun InkButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, icon: Int? = null) =
-    Capsule(text, onClick, modifier, enabled, Trek.colors.text, Trek.colors.window, FontWeight.SemiBold, icon)
+fun InkButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, icon: Int? = null, shorter: List<String> = emptyList()) =
+    Capsule(text, onClick, modifier, enabled, Trek.colors.text, Trek.colors.window, FontWeight.SemiBold, icon, shorter)
 
 /** A glass button in the ink: never competes with what needs the user. */
 @Composable
-fun QuietButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color? = null, icon: Int? = null, enabled: Boolean = true) =
-    Capsule(text, onClick, modifier, enabled, null, color ?: Trek.colors.text, FontWeight.Normal, icon)
+fun QuietButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color? = null, icon: Int? = null, enabled: Boolean = true, shorter: List<String> = emptyList(), weight: FontWeight = FontWeight.Normal) =
+    Capsule(text, onClick, modifier, enabled, null, color ?: Trek.colors.text, weight, icon, shorter)
 
 /**
  * An iPhone symbol's size here: its points times its drawing's factor, from the icon table (1.2

@@ -631,6 +631,8 @@ nonisolated extension ClientMessage {
         case .connectionAction(.add), .connectionAction(.setClient), .connectionAction(.setValues): true
         case .phoneSignIn(let step): step.carriesSecret
         case .answer(_, _, .secret(let value)): value != nil
+        // The tickets of the phone's other computers (Wake.swift).
+        case .wakePeers: true
         default: false
         }
     }

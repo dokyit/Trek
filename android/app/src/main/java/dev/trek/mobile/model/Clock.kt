@@ -45,6 +45,22 @@ object Clock {
     /** "Tue 9:00 AM". */
     fun weekday(at: ZonedDateTime): String = at.format(pattern(if (hours24) "EEE HH:mm" else "EEE h:mm a"))
 
+    /** When something happened: "9:00 AM" today, "Tue 9:00 AM" this week, else "Oct 3, 9:00 AM". */
+    fun day(ms: Long, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): String {
+        val at = Instant.ofEpochMilli(ms).atZone(zone)
+        return when {
+            at.toLocalDate() == Instant.ofEpochMilli(now).atZone(zone).toLocalDate() -> time(at)
+            now - ms < 6 * 86_400_000L -> weekday(at)
+            else -> at.format(pattern(if (hours24) "MMM d, HH:mm" else "MMM d, h:mm a"))
+        }
+    }
+
+    /** After "It went to sleep": "at 9:00 AM" today, else with its day ("Tue 9:00 AM"). */
+    fun at(ms: Long, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): String {
+        val whole = day(ms, now, zone)
+        return if (whole == time(Instant.ofEpochMilli(ms).atZone(zone))) "at $whole" else whole
+    }
+
     /** Tomorrow at 9:00, what the snooze picker starts at. */
     fun tomorrowMorning(now: ZonedDateTime = ZonedDateTime.now()): ZonedDateTime =
         now.plusDays(1).with(LocalTime.of(9, 0)).truncatedTo(ChronoUnit.MINUTES)

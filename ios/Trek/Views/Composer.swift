@@ -22,6 +22,9 @@ struct Composer: View {
     /// The keyboard wrote back the message just sent and the draft was emptied
     /// (`ComposerState.echoDropped`): the field showing the words is emptied too.
     var echoDropped: (count: Int, text: String) = (0, "")
+    /// What's typed didn't go, and why (`HeldNotice`): over the box, the two on one card. Its own
+    /// buttons send meanwhile.
+    var notice: HeldNotice? = nil
     var send: () -> Void
     var stop: () -> Void
     @FocusState private var focused: Bool
@@ -44,6 +47,50 @@ struct Composer: View {
     private var empty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && photos.isEmpty && files.isEmpty }
 
     var body: some View {
+        // The notice comes and goes over the row, which stays the same one: the field keeps its caret.
+        VStack(spacing: 0) {
+            if let notice {
+                VStack(spacing: 0) {
+                    notice
+                    Rectangle().fill(Trek.border).frame(height: 0.75)
+                }
+                .background(Trek.foreground.opacity(0.05), in: Self.lid)
+                .transition(.opacity)
+            }
+            row
+                .padding(notice == nil ? 0 : 4)
+        }
+        // One card then, as a request's is: read, so nothing shows through it. The row has no glass of its own.
+        .background {
+            if notice != nil {
+                GlassLook.panel.fill(Trek.elevated).shadow(color: .black.opacity(0.1), radius: 16, y: 6)
+                    .overlay { GlassLook.panel.strokeBorder(Trek.foreground.opacity(0.12), lineWidth: 1) }
+                    .glassRim(GlassLook.panel)
+                    .transition(.opacity)
+            }
+        }
+        // With Reduce Motion the field takes the full width, or gives it back, at once.
+        .transaction(value: voice.listening) { if !motion { $0.animation = nil } }
+        .animation(.glass(motion), value: Shape(listening: voice.listening, working: working, empty: empty,
+                                                attached: photos.count + files.count))
+        .onChange(of: focusRequest) { focused = true }
+        .onChange(of: echoDropped.count) { FieldEcho.clear(echoDropped.text) }
+        // Listening can't carry on in the background; keep the words rather than lose them.
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active && voice.listening { keepDictation(focus: false) }
+        }
+        // Leaving the thread stops the engine and keeps the words in the draft.
+        .onDisappear { if voice.listening { keepDictation(focus: false) } }
+    }
+
+    /// The top of the card, down to the line under the notice.
+    private static var lid: UnevenRoundedRectangle {
+        let r = Trek.corner(GlassLook.corner)
+        return UnevenRoundedRectangle(topLeadingRadius: r, topTrailingRadius: r, style: .continuous)
+    }
+
+    /// The +, and the field with its buttons.
+    private var row: some View {
         GlassEffectContainer(spacing: GlassLook.gap) {
             HStack(alignment: .bottom, spacing: GlassLook.gap) {
                 // While dictating the capsule takes the full width: the + flows into it, and
@@ -55,8 +102,8 @@ struct Composer: View {
                             .foregroundStyle(ink)
                             .frame(width: 44, height: 44)
                     }
-                    .glassEffect(.regular.interactive(), in: .circle)
-                    .glassRim(Circle())
+                    .glassEffect(notice == nil ? .regular.interactive() : .identity, in: .circle)
+                    .glassRim(Circle(), shown: notice == nil)
                     .glassEffectID("attach", in: glass)
                     .glassEffectTransition(motion ? .matchedGeometry : .materialize)
                     .disabled(uploading)
@@ -122,7 +169,7 @@ struct Composer: View {
                         }
                     }
                     .padding(.vertical, 11)
-                    .padding(.leading, 16)
+                    .padding(.leading, notice == nil ? 16 : 4)
 
                     if voice.listening {
                         Button {
@@ -186,33 +233,21 @@ struct Composer: View {
                             }
                             .foregroundStyle(stops ? Trek.background : Trek.onEmber)
                             .frame(width: 34, height: 34)
-                            .background(Circle().fill(!working && empty ? Trek.muted.opacity(0.35) : stops ? Trek.foreground : Trek.ember))
+                            .background(Circle().fill(!working && empty || notice != nil ? Trek.muted.opacity(0.35) : stops ? Trek.foreground : Trek.ember))
                         }
                         .buttonStyle(.pressRound)
-                        .disabled(!working && empty || uploading)
+                        .disabled(!working && empty || uploading || notice != nil)
                         .padding(5)
                         .accessibilityLabel(uploading ? "Sending its files" : working && empty ? "Stop" : "Send")
                     }
                 }
                 // Not `.interactive()`: its touch tracking took a tap on a menu row over the
                 // capsule (the + menu's, the follow-up menu's) and the row never chose.
-                .glassEffect(.regular, in: GlassLook.panel)
-                .glassRim(GlassLook.panel)
+                .glassEffect(notice == nil ? .regular : .identity, in: GlassLook.panel)
+                .glassRim(GlassLook.panel, shown: notice == nil)
                 .glassEffectID("field", in: glass)
             }
         }
-        // With Reduce Motion the field takes the full width, or gives it back, at once.
-        .transaction(value: voice.listening) { if !motion { $0.animation = nil } }
-        .animation(.glass(motion), value: Shape(listening: voice.listening, working: working, empty: empty,
-                                                attached: photos.count + files.count))
-        .onChange(of: focusRequest) { focused = true }
-        .onChange(of: echoDropped.count) { FieldEcho.clear(echoDropped.text) }
-        // Listening can't carry on in the background; keep the words rather than lose them.
-        .onChange(of: scenePhase) { _, phase in
-            if phase != .active && voice.listening { keepDictation(focus: false) }
-        }
-        // Leaving the thread stops the engine and keeps the words in the draft.
-        .onDisappear { if voice.listening { keepDictation(focus: false) } }
     }
 
     /// Typed words plain, the interim dictation italic and muted (a TextField can't style a range,

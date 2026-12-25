@@ -1251,6 +1251,8 @@ struct ConnectionBanner: View {
     var detail: String? = nil
     var host: String?
     var retry: (() -> Void)? = nil
+    /// Offered beside Try now when another of the user's computers can wake it.
+    var wake: (() -> Void)? = nil
     /// Offered when the Mac refused this iPhone (revoked, or a code that didn't work).
     var pairAgain: (() -> Void)? = nil
     /// The words say to turn something on in iOS Settings (Local Network): Open Settings, as
@@ -1261,6 +1263,7 @@ struct ConnectionBanner: View {
     /// Under a thread's title, over its conversation: glass. In a list it's one of its cards.
     var floats = false
     @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var waiting: Bool { if case .offline = state { true } else { false } }
     /// The Mac won't have this iPhone as it is: forgotten, or its certificate changed.
@@ -1272,34 +1275,17 @@ struct ConnectionBanner: View {
     }
 
     var body: some View {
-        HStack(spacing: 10) {
-            if state == .connecting {
-                ProgressView().controlSize(.small)
+        Group {
+            if wake != nil, waiting, !opensSettings {
+                // Two buttons: under the words where the three don't fit on one line.
+                ViewThatFits(in: .horizontal) {
+                    beside
+                    over
+                }
+            } else if typeSize.isAccessibilitySize {
+                over
             } else {
-                Image(systemName: notLetIn ? "exclamationmark.bubble" : "wifi.exclamationmark").foregroundStyle(Trek.caution)
-            }
-            VStack(alignment: .leading, spacing: 1) {
-                Text(host ?? "Your Mac").font(.ui(.subheadline).weight(.semibold))
-                // Changes in place: a cross-fade drew the old words and the new ones over each
-                // other (seen on iOS 27.2, the row resizing under it), and they change often.
-                Text(detail ?? state.label).font(.ui(.caption)).foregroundStyle(Trek.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .contentTransition(.identity)
-                    .transaction { $0.animation = nil }
-            }
-            Spacer()
-            if refused, let pairAgain {
-                Button("Pair again", action: pairAgain)
-                    .font(.ui(.subheadline).weight(.semibold))
-                    .buttonStyle(.content)
-            } else if waiting, opensSettings, let url = URL(string: UIApplication.openSettingsURLString) {
-                Button("Open Settings") { openURL(url) }
-                    .font(.ui(.subheadline).weight(.semibold))
-                    .buttonStyle(.content)
-            } else if waiting, let retry {
-                Button("Try now", action: retry)
-                    .font(.ui(.subheadline).weight(.semibold))
-                    .buttonStyle(.content)
+                beside
             }
         }
         .padding(12)
@@ -1307,6 +1293,68 @@ struct ConnectionBanner: View {
         .onTapGesture { if waiting { retry?() } }
         .modifier(BannerGround(floats: floats))
         .accessibilityElement(children: .combine)
+    }
+
+    private var beside: some View {
+        HStack(spacing: 10) {
+            mark
+            words
+            Spacer()
+            HStack(spacing: 8) { buttons }
+        }
+    }
+
+    private var over: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            mark
+            VStack(alignment: .leading, spacing: 10) {
+                words
+                // At the largest sizes one over the other.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { buttons }
+                    VStack(alignment: .leading, spacing: 8) { buttons }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    @ViewBuilder private var mark: some View {
+        if state == .connecting {
+            ProgressView().controlSize(.small)
+        } else {
+            Image(systemName: notLetIn ? "exclamationmark.bubble" : "wifi.exclamationmark").foregroundStyle(Trek.caution)
+        }
+    }
+
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(host ?? "Your Mac").font(.ui(.subheadline).weight(.semibold))
+            // Changes in place: a cross-fade drew the old words and the new ones over each
+            // other (seen on iOS 27.2, the row resizing under it), and they change often.
+            Text(detail ?? state.label).font(.ui(.caption)).foregroundStyle(Trek.muted)
+                .fixedSize(horizontal: false, vertical: true)
+                .contentTransition(.identity)
+                .transaction { $0.animation = nil }
+        }
+    }
+
+    @ViewBuilder private var buttons: some View {
+        if refused, let pairAgain {
+            button("Pair again", pairAgain)
+        } else if waiting, opensSettings, let url = URL(string: UIApplication.openSettingsURLString) {
+            button("Open Settings") { openURL(url) }
+        } else if waiting, let retry {
+            if let wake { button("Wake", wake) }
+            button("Try now", retry)
+        }
+    }
+
+    /// Its label stays on one line, whole.
+    private func button(_ label: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) { Text(label).lineLimit(1).fixedSize() }
+            .font(.ui(.subheadline).weight(.semibold))
+            .buttonStyle(.content)
     }
 }
 
@@ -1409,10 +1457,10 @@ struct ThreadsHeader: View {
                     if case .identityChanged(let expected, let seen) = link.connection {
                         IdentityChangedCard(host: link.name, expected: expected, seen: seen) { model.pairAgain(link) }
                     } else {
-                        ConnectionBanner(state: link.connection, detail: link.connectionText,
+                        ConnectionBanner(state: link.bannerState, detail: link.bannerWords,
                                          host: link.name,
-                                         retry: { model.retryNow(link) }, pairAgain: { model.pairAgain(link) },
-                                         opensSettings: link.detailOpensSettings, notLetIn: link.notLetIn)
+                                         retry: { model.retryNow(link) }, wake: model.wakeAction(link), pairAgain: { model.pairAgain(link) },
+                                         opensSettings: link.bannerOpensSettings, notLetIn: link.notLetIn)
                     }
                 }
                 .padding(.horizontal, 16)

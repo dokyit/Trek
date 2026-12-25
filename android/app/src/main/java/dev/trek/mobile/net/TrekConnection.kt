@@ -215,6 +215,10 @@ class TrekConnection(
         scope.launch { rouse() }
     }
 
+    override fun redial() {
+        scope.launch { if (live == null) rouse() }
+    }
+
     private fun rouse() {
         if (stopped) return
         val link = live

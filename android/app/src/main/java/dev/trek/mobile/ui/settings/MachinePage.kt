@@ -43,6 +43,7 @@ import dev.trek.mobile.model.ThreadGroups
 import dev.trek.mobile.model.ThreadSections
 import dev.trek.mobile.model.isDemo
 import dev.trek.mobile.model.link
+import dev.trek.mobile.model.offersWake
 import dev.trek.mobile.model.waitingWords
 import dev.trek.mobile.net.Address
 import dev.trek.mobile.net.ConnectionState
@@ -112,7 +113,7 @@ fun MachinePage(model: AppModel, nav: Nav, hostId: String) {
             }
             link("Plan usage", "Each plan's limits, and when they reset", R.drawable.ic_gauge_with_dots_needle_33percent, key = "usage", tag = "plan-usage") { nav.push(place(Places.USAGE, hostId)) }
         }
-        if (!h.isDemo) connection(h, model.routes(hostId), word, retry = { model.retry(hostId) }) { nav.push(Screen.ScanAgain(h.name)) }
+        if (!h.isDemo) connection(h, model.routes(hostId), word, retry = { model.retry(hostId) }, wake = { model.wake(hostId) }.takeIf { ui.offersWake(h) }) { nav.push(Screen.ScanAgain(h.name)) }
         section(
             footer = "New threads, the composer, the inbox, hand-holding, and the $word's own alerts and theme. Each change goes to the $word at once.", key = "settings",
         ) {
@@ -136,7 +137,7 @@ fun MachinePage(model: AppModel, nav: Nav, hostId: String) {
 }
 
 /** Each way to it, the one in use ticked, and how the link is protected. */
-private fun FormScope.connection(h: HostUi, routes: List<String>, word: String, retry: () -> Unit, pairAgain: () -> Unit) {
+private fun FormScope.connection(h: HostUi, routes: List<String>, word: String, retry: () -> Unit, wake: (() -> Unit)?, pairAgain: () -> Unit) {
     val changed = h.state as? ConnectionState.IdentityChanged
     section(
         "Connection",
@@ -145,7 +146,10 @@ private fun FormScope.connection(h: HostUi, routes: List<String>, word: String, 
         key = "connection",
     ) {
         when (h.link) {
-            LinkState.OFFLINE -> action("Try now", key = "retry", tag = "retry", onClick = retry)
+            LinkState.OFFLINE -> {
+                wake?.let { action("Wake", key = "wake", tag = "wake", onClick = it) }
+                action("Try now", key = "retry", tag = "retry", onClick = retry)
+            }
             LinkState.REFUSED, LinkState.IDENTITY_CHANGED -> action("Pair again", key = "pair-again", tag = "pair-again", onClick = pairAgain)
             else -> {}
         }

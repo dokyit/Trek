@@ -110,6 +110,8 @@ fun Composer(
     dictation: Dictation? = null,
     /** Raised to bring the keyboard up (a message taken back to edit). */
     focusRequest: Int = 0,
+    /** What's typed didn't go, and why ([HeldNotice]): over the box, the two on one card. Its own buttons send meanwhile. */
+    notice: (@Composable () -> Unit)? = null,
 ) {
     val c = Trek.colors
     val view = LocalView.current
@@ -168,15 +170,22 @@ fun Composer(
     // caret at their end, so what's typed next follows them.
     var field by remember { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
     val shown = if (field.text == text) field else TextFieldValue(text, TextRange(text.length)).also { field = it }
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+    val panel = RoundedCornerShape(Trek.corner(22f))
+    Column(modifier.fillMaxWidth().then(if (notice == null) Modifier else Modifier.glass(panel))) {
+    if (notice != null) {
+        Box(Modifier.background(c.text.copy(alpha = 0.05f))) { notice() }
+        Box(Modifier.fillMaxWidth().height(0.75.dp).background(c.border))
+    }
+    // One card then, and the row has no glass of its own.
+    Row(Modifier.fillMaxWidth().padding(if (notice == null) 0.dp else 4.dp), verticalAlignment = Alignment.Bottom) {
         // While dictating the capsule takes the full width.
         AnimatedVisibility(!voice.listening, enter = fadeIn() + expandHorizontally(), exit = fadeOut() + shrinkHorizontally()) {
             Box(Modifier.padding(end = 8.dp).alpha(if (uploading) 0.5f else 1f)) {
-                AttachButton(attached, uploads, enabled = !uploading, onNotice = onNotice)
+                AttachButton(attached, uploads, enabled = !uploading, onNotice = onNotice, onGlass = notice != null)
             }
         }
-        Row(Modifier.weight(1f).glass(RoundedCornerShape(Trek.corner(22f))), verticalAlignment = Alignment.Bottom) {
-            Column(Modifier.weight(1f).padding(start = 16.dp, top = 11.dp, bottom = 11.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(Modifier.weight(1f).then(if (notice == null) Modifier.glass(panel) else Modifier), verticalAlignment = Alignment.Bottom) {
+            Column(Modifier.weight(1f).padding(start = if (notice == null) 16.dp else 4.dp, top = 11.dp, bottom = 11.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 if (!attached.isEmpty) AttachmentStrip(attached, locked = uploading)
                 AnimatedVisibility(working, enter = fadeIn(), exit = fadeOut()) { ModeChip(mode, onMode) }
                 if (voice.listening) {
@@ -229,7 +238,7 @@ fun Composer(
                 ) { Icon(painterResource(R.drawable.ic_mic), null, tint = c.text.copy(alpha = 0.8f), modifier = Modifier.size(sym(15f))) }
                 // Send is the screen's one main button: ember. Stop is ink. Nothing to send: a muted circle.
                 val stops = button == ComposerRules.Button.STOP
-                val fill = when (button) {
+                val fill = if (notice != null) c.muted.copy(alpha = 0.35f) else when (button) {
                     ComposerRules.Button.SEND -> c.ember
                     ComposerRules.Button.STOP -> c.text
                     ComposerRules.Button.OFF -> c.muted.copy(alpha = 0.35f)
@@ -237,7 +246,7 @@ fun Composer(
                 RoundButton(
                     if (uploading) "Sending its files" else if (stops) "Stop" else "Send", if (stops) "stop" else "send", fill,
                     Modifier.padding(start = 7.dp, top = 5.dp, bottom = 5.dp, end = 5.dp),
-                    enabled = !busy && !uploading && button != ComposerRules.Button.OFF,
+                    enabled = !busy && !uploading && notice == null && button != ComposerRules.Button.OFF,
                     onClick = {
                         if (stops) {
                             Haptics.tick(view)
@@ -256,6 +265,7 @@ fun Composer(
                 }
             }
         }
+    }
     }
 }
 

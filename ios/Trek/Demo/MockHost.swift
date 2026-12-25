@@ -505,6 +505,9 @@ final class MockHost: Backend {
             takeIntegrations(message, id: id)
         case .botChat, .botSend, .botSeen, .botPage:
             takeBotChats(message, id: id)
+        case .wakePeers, .wake:
+            // It doesn't list `wake`: never asked.
+            break
         }
     }
 

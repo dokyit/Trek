@@ -96,6 +96,7 @@ import dev.trek.mobile.model.ThreadGrouping
 import dev.trek.mobile.model.ThreadGroups
 import dev.trek.mobile.model.ThreadSections
 import dev.trek.mobile.model.UiState
+import dev.trek.mobile.model.offersWake
 import dev.trek.mobile.net.ConnectionState
 import dev.trek.mobile.ui.form.label
 import dev.trek.mobile.ui.form.sectionName
@@ -104,6 +105,8 @@ import dev.trek.mobile.ui.theme.TrekType
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+/** From this text size a card's one button goes under its words too. */
+private const val LARGE_TEXT = 1.6f
 /** Quiet threads a project shows before "Show more", and settled ones. */
 private const val QUIET_SHOWN = 3
 private const val SETTLED_SHOWN = 5
@@ -278,7 +281,7 @@ fun HomeScreen(ui: UiState, model: AppModel, onOpen: (String) -> Unit, onNewThre
                     Box(Modifier.animateItem().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp)) {
                         val state = h.state
                         if (state is ConnectionState.IdentityChanged) IdentityChangedCard(h.name, state, onPairAgain)
-                        else ConnectionBanner(h, onRetry = { model.connection(h.hostId)?.wake() }, onPairAgain = onPairAgain)
+                        else ConnectionBanner(h, onRetry = { model.tryNow(h.hostId) }, onPairAgain = onPairAgain, onWake = { model.wake(h.hostId) }.takeIf { ui.offersWake(h) })
                     }
                 }
 
@@ -575,28 +578,41 @@ private fun MachineChips(hosts: List<HostUi>, picked: String?, modifier: Modifie
 /**
  * What a connection is doing, above the list, with the threads it last sent still under it. While
  * it waits to look again, "Try now" (or a tap on it) looks at once; a computer that refused this
- * phone offers to pair again.
+ * phone offers to pair again. "Wake" is beside it when another computer can wake this one.
  */
 @Composable
-internal fun ConnectionBanner(h: HostUi, onRetry: () -> Unit, onPairAgain: () -> Unit) {
+internal fun ConnectionBanner(h: HostUi, onRetry: () -> Unit, onPairAgain: () -> Unit, onWake: (() -> Unit)? = null) {
     val c = Trek.colors
-    val searching = h.state as? ConnectionState.Searching
-    val waiting = searching?.waiting == true || h.notLetIn
-    Row(
-        Modifier.fillMaxWidth().glass(RoundedCornerShape(Trek.corner(16f))).then(if (waiting) Modifier.clickable(onClick = onRetry) else Modifier)
-            .padding(12.dp).testTag("connection-${h.hostId}"),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        if (searching != null && !searching.waiting) Spinner(c.muted)
-        // Body size and the words' own colour: what the iPhone's glass makes of its caution.
-        else Symbol(if (h.notLetIn) R.drawable.ic_exclamationmark_bubble else R.drawable.ic_wifi_exclamationmark, 18.5f, c.text)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(h.name, style = TrekType.inter(15f, FontWeight.SemiBold), color = c.text)
-            Text(h.stateWords(), style = TrekType.caption, color = c.muted)
+    val waiting = h.unreachable || h.notLetIn
+    val both = waiting && onWake != null
+    // Two buttons go under the words where the three don't fit on one line; one stays beside them till large text.
+    @OptIn(ExperimentalLayoutApi::class)
+    val buttons: (@Composable () -> Unit)? = if (!waiting && h.state !is ConnectionState.Unauthorized) null else ({
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (h.state is ConnectionState.Unauthorized) GlassWords("Pair again", onPairAgain)
+            else {
+                onWake?.let { GlassWords("Wake", it) }
+                GlassWords("Try now", onRetry)
+            }
         }
-        if (h.state is ConnectionState.Unauthorized) GlassWords("Pair again", onPairAgain)
-        else if (waiting) GlassWords("Try now", onRetry)
-    }
+    })
+    LineOrUnder(
+        mark = {
+            if (h.state is ConnectionState.Searching && !waiting) Spinner(c.muted)
+            // Body size and the words' own colour: what the iPhone's glass makes of its caution.
+            else Symbol(if (h.notLetIn) R.drawable.ic_exclamationmark_bubble else R.drawable.ic_wifi_exclamationmark, 18.5f, c.text)
+        },
+        words = {
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(h.name, style = TrekType.inter(15f, FontWeight.SemiBold), color = c.text)
+                Text(h.stateWords(), style = TrekType.caption, color = c.muted)
+            }
+        },
+        rest = buttons,
+        Modifier.glass(RoundedCornerShape(Trek.corner(16f))).then(if (waiting) Modifier.clickable(onClick = onRetry) else Modifier)
+            .padding(12.dp).testTag("connection-${h.hostId}"),
+        beside = !both && LocalDensity.current.fontScale < LARGE_TEXT, under = 10.dp,
+    )
 }
 
 /** A small glass button of words, for a card. */
@@ -604,7 +620,7 @@ internal fun ConnectionBanner(h: HostUi, onRetry: () -> Unit, onPairAgain: () ->
 private fun GlassWords(text: String, onClick: () -> Unit) {
     Box(
         Modifier.glass(CircleShape, onCard = true).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 12.dp, vertical = 7.dp),
-    ) { Text(text, style = TrekType.inter(15f, FontWeight.SemiBold), color = Trek.colors.text, maxLines = 1) }
+    ) { Text(text, style = TrekType.inter(15f, FontWeight.SemiBold), color = Trek.colors.text, maxLines = 1, softWrap = false) }
 }
 
 /**

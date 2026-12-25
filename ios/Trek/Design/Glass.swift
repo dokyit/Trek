@@ -71,7 +71,7 @@ extension View {
 
     /// With Increase Contrast, a line round a piece of glass: the system's own edge there is
     /// fainter against a dark page than it is without the setting.
-    func glassRim(_ shape: some InsettableShape) -> some View { modifier(GlassRim(shape: shape)) }
+    func glassRim(_ shape: some InsettableShape, shown: Bool = true) -> some View { modifier(GlassRim(shape: shape, shown: shown)) }
 
     /// What a typed answer goes in, on a card.
     func fieldGround(radius: CGFloat = 8) -> some View {
@@ -100,11 +100,12 @@ extension View {
 
 private struct GlassRim<S: InsettableShape>: ViewModifier {
     var shape: S
+    var shown: Bool
     @Environment(\.colorSchemeContrast) private var contrast
 
     func body(content: Content) -> some View {
         content.overlay {
-            if contrast == .increased {
+            if shown, contrast == .increased {
                 shape.strokeBorder(Trek.foreground.opacity(0.6), lineWidth: 1).allowsHitTesting(false).accessibilityHidden(true)
             }
         }

@@ -103,6 +103,8 @@ nonisolated enum MacFeature: String, CaseIterable {
     case turnDiff = "turn_diff"
     /// `tool_output`: a call's output whole, when its row has only the end of it.
     case toolOutput = "tool_output"
+    /// `wake_peers` and `wake`: it can wake another of this phone's computers (Wake.swift).
+    case wake
 }
 
 /// The Mac's snooze menu.
