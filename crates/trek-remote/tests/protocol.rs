@@ -1623,7 +1623,7 @@ fn parity_requests_and_replies() {
         r#"{"type":"background_output","re":"5","thread_id":"t","task_id":"b1"}"#,
         r#"{"type":"icon","re":"7","agent":"acp:mistral-vibe","hash":"0f3a","png":"iVBORw0K","template":true}"#,
         r#"{"type":"ack","re":"2","text":"and open a PR"}"#,
-        r#"{"type":"welcome","re":"1","protocol":1,"host":{"id":"h","name":"Mac","version":"0.4.0"},"features":["search","sub_agents","snooze","mark_unread","delete","regenerate_title","use_reset","queue_action","attachment","background","icon","basecamp_v2","note_images","machines","note_files","card_actions","update_phone","media","limit_actions","context_card","turn_preview","consult","resume_interrupted","uploads","side_chat","sub_agent_view","failed_checks","rules","continue_on_account","compact_offer","switch_preview","diff_viewed","machine_files","secret_answer","bots","connections","phone_sign_in","study","server_answer","queue_send","long_pictures","agent_threads","agent_sign_in","bot_chats","turn_diff","tool_output"]}"#,
+        r#"{"type":"welcome","re":"1","protocol":1,"host":{"id":"h","name":"Mac","version":"0.4.0"},"features":["search","sub_agents","snooze","mark_unread","delete","regenerate_title","use_reset","queue_action","attachment","background","icon","basecamp_v2","note_images","machines","note_files","card_actions","update_phone","media","limit_actions","context_card","turn_preview","consult","resume_interrupted","uploads","side_chat","sub_agent_view","failed_checks","rules","continue_on_account","compact_offer","switch_preview","diff_viewed","machine_files","secret_answer","bots","connections","phone_sign_in","study","server_answer","queue_send","long_pictures","agent_threads","agent_sign_in","bot_chats","turn_diff","tool_output","carry"]}"#,
         r#"{"type":"usage","re":"9","providers":[{"agent":{"key":"codex","name":"Codex","logo":"codex"},"plan":"ChatGPT Pro","limits":[],
             "resets":[{"id":"rc-1","title":"Full reset (Weekly + 5 hr)","expires_at":1791030000000}]},
             {"agent":{"key":"acp:devin","name":"Devin"},"limits":[],"no_limits":true,"as_of":1791020000000,"today":"Today in Trek: 12K tokens"}],"picked":true}"#,
@@ -2903,4 +2903,38 @@ fn an_answered_request_is_part_of_the_page_it_was_asked_on() {
         ["i1", "ra", "i2"]
     );
     assert_eq!(ids(transcript.page_before("i3", 1).unwrap()), ["i2"]);
+}
+
+#[test]
+fn carrying_a_thread_to_another_computer_and_back() {
+    let id = "0b9d4c1e-5a51-4a0e-9d86-0c7f1a2b3c4d";
+    let (a, b) = ("a".repeat(40), "b".repeat(40));
+    client_round_trip(&format!(
+        r#"{{"type":"carry_ask","id":"1","project_id":"p","commits":["{a}"]}}"#
+    ));
+    server_round_trip(&format!(
+        r#"{{"type":"carry_ready","re":"1","known":["{a}"]}}"#
+    ));
+    let take = client_round_trip(&format!(
+        r#"{{"type":"carry_take","id":"2","move_id":"{id}","project_id":"p","work":{{"head":"{a}","files":"{b}","branch":"work"}},"bundle":"{id}","transcript":"{id}","title":"Fix the parser","agent":"claude","model":"m","effort":"high","access":"supervised","handover":"The private story.","message":"Carry on","rules":[{{"kind":"command","pattern":"rm *","action":"deny"}}],"kept_from_muse":true,"computer":"Laptop"}}"#
+    ));
+    let ClientMessage::CarryTake(req) = take.msg else {
+        panic!("{take:?}");
+    };
+    assert_eq!(req.check(), Ok(()));
+    for (n, kind) in ["carry_state", "carry_back", "carry_done", "carry_stay"]
+        .iter()
+        .enumerate()
+    {
+        client_round_trip(&format!(
+            r#"{{"type":"{kind}","id":"{n}","move_id":"{id}"}}"#
+        ));
+    }
+    server_round_trip(&format!(
+        r#"{{"type":"carry_pack","re":"4","work":{{"head":"{a}","files":"{b}"}},"bundle":12,"transcript":3,"handover":"What happened.","stays":["movie.mov"]}}"#
+    ));
+    client_round_trip(&format!(
+        r#"{{"type":"carry_piece","id":"5","move_id":"{id}","file":"transcript","offset":0}}"#
+    ));
+    server_round_trip(r#"{"type":"carry_bytes","re":"5","offset":0,"data":"aGkh"}"#);
 }

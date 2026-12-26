@@ -593,6 +593,60 @@ fn what_leaves_the_computer_or_deletes_needs_a_tap() {
 }
 
 #[test]
+fn moving_threads_between_computers_is_not_muses() {
+    let work = CarryWork {
+        head: "a".repeat(40),
+        files: "b".repeat(40),
+        branch: None,
+    };
+    let moved = || CarryMove {
+        move_id: "m".into(),
+        from: String::new(),
+    };
+    let ask = CarryAsk {
+        project_id: "p1".into(),
+        commits: vec![],
+    };
+    let take = CarryTake {
+        move_id: "m".into(),
+        project_id: "p1".into(),
+        work,
+        bundle: "u".into(),
+        transcript: None,
+        title: "T".into(),
+        agent: "claude".into(),
+        model: None,
+        effort: None,
+        access: Access::Supervised,
+        plan: false,
+        handover: String::new(),
+        message: "go".into(),
+        rules: vec![],
+        kept_from_muse: false,
+        stays: vec![],
+        computer: "Laptop".into(),
+        from: String::new(),
+    };
+    let piece = CarryPiece {
+        move_id: "m".into(),
+        file: CarryFile::Bundle,
+        offset: 0,
+        from: String::new(),
+    };
+    for req in [
+        ask!(CarryAsk { req: ask }),
+        ask!(CarryTake { req: take }),
+        ask!(CarryState { req: moved() }),
+        ask!(CarryBack { req: moved() }),
+        ask!(CarryPiece { req: piece }),
+        ask!(CarryDone { req: moved() }),
+        ask!(CarryStay { req: moved() }),
+    ] {
+        assert_eq!(class(req, HELD), Class::Never);
+    }
+}
+
+#[test]
 fn a_folder_is_one_threads_or_one_projects() {
     let both = GitTarget {
         thread_id: Some(t()),

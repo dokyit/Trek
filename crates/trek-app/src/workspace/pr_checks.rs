@@ -1272,7 +1272,7 @@ impl Workspace {
     fn pr_checks_run_auto(&mut self, cx: &mut Context<Self>) {
         let mut steps = vec![];
         for (id, list) in &self.pr_checks.watched {
-            if !self.pr_checks_auto_on(id) {
+            if !self.pr_checks_auto_on(id) || self.carry_closed(id) {
                 continue;
             }
             let free = self.pr_checks_thread_free(id);

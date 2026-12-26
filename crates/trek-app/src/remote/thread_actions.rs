@@ -78,7 +78,7 @@ impl Workspace {
         let Some(t) = self.thread(&id).cloned() else {
             return drop(reply.send(Err(tr::HostError::not_found("No such thread"))));
         };
-        let sub_agents = self.sub_agents_note(&id, "deleted");
+        let sub_agents = self.leave_note(&id, "deleted");
         let sharers = self.worktree_sharers(&id);
         // A worktree another app keeps stays, like one a sharer works in.
         let keeps = !sharers.is_empty() || self.worktree_owner(&id).is_some();

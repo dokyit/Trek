@@ -286,6 +286,7 @@ listed, so an older Mac (no list) simply doesn't show them. The protocol version
 | `agent_threads` | `agent_thread` and `agent_send`: threads another Trek's agents start and message here (0.4.84; see "Threads another computer's agents start") |
 | `turn_diff` | `turn_diff`: what a turn did to one of its files (0.4.84; see "The rest of a turn") |
 | `tool_output` | `tool_output`: a call's output whole, when its row has only the end of it (0.4.84; see "The rest of a turn") |
+| `carry` | `carry_ask`, `carry_take`, `carry_state`, `carry_back`, `carry_piece`, `carry_done`, `carry_stay`: a thread's work moved from another Trek to this one, and back (see "Carrying a thread"). Not for phones |
 | `agent_sign_in` | `agent_sign_in`: an agent's own sign-in opened on this computer, asked for from a phone (see "Signing in to an agent from the phone") |
 | `bot_chats` | `bot_chat`, `bot_send`, `bot_seen`, `bot_page`, and what each bot of `bots` says beside its state: Bots as chats (0.4.84; see "Bots as chats") |
 | `study` | `new_thread.study` (`learn`, `practice`, `quiz`, `solve`…): a study session started as the Mac's Study screen starts one, in the learner's study folder (`project_id`, `worktree`, `access` and `plan` don't apply). Its question cards arrive in answers as `trek-html` pages (`<meta name="trek-bare">`) whose `trek.send` posts the answer as the user's next message; the phone hands each the replies sent after it (`trek.replies`) so an answered card shows its answer again |
@@ -1526,6 +1527,42 @@ sub-agents), its last 256 KiB at most. `total` is the whole's length in bytes.
   → {"type":"tool_output","re":"9","thread_id":"t","call_id":"call_7","output":"…","total":7812}
 ```
 
+#### Carrying a thread
+
+Feature `carry`, between two computers; how it works is in docs/MULTI-MACHINE.md, "Continuing a
+thread on another computer".
+
+```json
+{"type":"carry_ask","id":"1","project_id":"p","commits":["<commit>"]}
+  → {"type":"carry_ready","re":"1","known":["<commit>"]}
+{"type":"carry_take","id":"2","move_id":"<uuid>","project_id":"p","work":{"head":"<commit>","files":"<commit>","branch":"main"},
+ "bundle":"<upload>","transcript":"<upload>","title":"Fix the parser","agent":"claude","access":"supervised","plan":true,
+ "handover":"…","message":"Carry on where you left off.","rules":[…],"computer":"Laptop"}
+  → {"type":"ack","re":"2","thread_id":"t"}
+{"type":"carry_state","id":"3","move_id":"<uuid>"} → {"type":"ack","re":"3","thread_id":"t"}
+{"type":"carry_back","id":"4","move_id":"<uuid>"}
+  → {"type":"carry_pack","re":"4","work":{…},"bundle":48213,"transcript":9120,"handover":"…","stays":["a.key"],
+     "branches":["try"],"stashes":1,"queued":["then the docs"],"pictures":1,"muse":true}
+{"type":"carry_piece","id":"5","move_id":"<uuid>","file":"bundle","offset":0}
+  → {"type":"carry_bytes","re":"5","offset":0,"data":"<base64>"}
+{"type":"carry_done","id":"6","move_id":"<uuid>"} → {"type":"ack","re":"6"}
+```
+
+- `move_id` is a lower-case UUID the sender makes up. `carry_take` again with the same one answers with
+  the same thread. Every request but `carry_ask` is answered only for the device that sent that move.
+- `commits` are 256 at most; `known` are those the project has with all their history.
+- `files` is a commit of the working tree on top of `head`. `bundle` and `transcript` of a
+  `carry_take` are uploads (`upload_part`); of a `carry_pack` they're lengths in bytes.
+- For computers alone: from a device paired as a phone, or that never said what it is, each of these is
+  `bad_request`.
+- `stays` (of `carry_take` and `carry_pack`) names files that didn't come along. Of a `carry_pack`,
+  `branches` and `stashes` were made there and stay too, `queued` are messages that waited there and go on
+  here, `pictures` counts those that stay because they have pictures, and `muse` says Muse had a say in
+  the thread there. Each is left out when it's empty.
+- `carry_state`: `not_found` means it wasn't taken and never will be, `conflict` that it's being taken.
+- `carry_stay` in place of `carry_done` says it couldn't be put in place, and the thread goes on.
+  `carry_done` answers `conflict` when the person had it kept there meanwhile.
+
 **`bots`**: the Mac's sidebar › Bots. `bots` lists each bot with how it stands (`state`
 `connected` · `working` · `needs_you` · `paused` · `needs_key` · `signed_out` · `error`, and the
 Mac's `words`), where it lives (`platform`), its picture (`avatar`, an `icon` hash), and what can be
@@ -1713,7 +1750,8 @@ pub trait RemoteHost: Send + Sync + 'static {
     fn set_prefs, thread_action, usage, basecamp, notes, note, create_note, save_note, delete_note,
        git_status, git_diff, git_commit, git_push, git_branches, git_switch, worktree_merge,
        worktree_remove, commands, settings, set_settings, turn_action, …, media, context_card,
-       turn_preview, turn_diff, tool_output, upload_part, side_chat
+       turn_preview, turn_diff, tool_output, upload_part, side_chat,
+       carry_ask, carry_take, carry_state, carry_back, carry_piece, carry_done, carry_stay
     // Defaults built on `transcript`:
     fn transcript_for(&self, thread_id, after_seq, limit)   // what `subscribe` calls
     fn transcript_before(&self, thread_id, before, limit)   // a page, cut from the whole transcript

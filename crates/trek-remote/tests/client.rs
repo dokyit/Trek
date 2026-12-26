@@ -20,7 +20,12 @@ struct Host {
     calls: Mutex<Vec<String>>,
     /// Files sent with `upload_part`, put together, by upload id.
     uploads: Mutex<std::collections::HashMap<String, Kept>>,
+    /// [`SLOW`] was called off.
+    off: tokio::sync::Notify,
 }
+
+/// A move whose work takes until it's called off to pack.
+const SLOW: &str = "5e2f8a10-7c3b-4d6e-8f90-1a2b3c4d5e6f";
 
 impl Host {
     fn record(&self, call: String) {
@@ -61,6 +66,9 @@ fn item(id: &str, seq: u64, text: &str) -> Item {
     }
 }
 
+/// What a carried thread's work comes back as.
+const PACKED: &[u8] = b"a bundle";
+
 impl RemoteHost for Host {
     async fn snapshot(&self) -> HostResult<Snapshot> {
         Ok(Snapshot {
@@ -97,6 +105,49 @@ impl RemoteHost for Host {
             platform: "macos".into(),
             trek_version: "0.4.7".into(),
             home: "/Users/me".into(),
+        })
+    }
+    async fn carry_take(&self, req: CarryTake) -> HostResult<String> {
+        self.record(format!("take {} from {}", req.move_id, req.from));
+        Ok("t-carried".into())
+    }
+    async fn carry_back(&self, req: CarryMove) -> HostResult<CarryPack> {
+        self.record(format!("back {} from {}", req.move_id, req.from));
+        if req.move_id == SLOW {
+            self.off.notified().await;
+        }
+        Ok(CarryPack {
+            work: CarryWork {
+                head: "a".repeat(40),
+                files: "b".repeat(40),
+                branch: None,
+            },
+            bundle: PACKED.len() as u64,
+            transcript: 0,
+            handover: String::new(),
+            stays: vec![],
+            branches: vec![],
+            stashes: 0,
+            queued: vec![],
+            pictures: 0,
+            muse: false,
+        })
+    }
+    async fn carry_stay(&self, req: CarryMove) -> HostResult<()> {
+        self.record(format!("stay {} from {}", req.move_id, req.from));
+        if req.move_id == SLOW {
+            self.off.notify_one();
+        }
+        Ok(())
+    }
+    /// Two bytes at a time.
+    async fn carry_piece(&self, req: CarryPiece) -> HostResult<CarryBytes> {
+        use base64::Engine as _;
+        let from = req.offset as usize;
+        let piece = &PACKED[from..(from + 2).min(PACKED.len())];
+        Ok(CarryBytes {
+            offset: req.offset,
+            data: base64::engine::general_purpose::STANDARD.encode(piece),
         })
     }
     async fn clone_project(
@@ -1208,4 +1259,143 @@ async fn a_suggested_route_is_dialled_and_kept_once_it_answers_as_the_machine() 
         "the address it had is kept too: {:?}",
         kept.routes
     );
+}
+
+#[tokio::test]
+async fn a_thread_is_taken_and_its_work_comes_back_in_pieces() {
+    let b = machine().await;
+    let (to_b, _events, _) = paired_client(&b, "machine-a").await;
+    let id = "0b9d4c1e-5a51-4a0e-9d86-0c7f1a2b3c4d";
+    let take = CarryTake {
+        move_id: id.into(),
+        project_id: "p".into(),
+        work: CarryWork {
+            head: "a".repeat(40),
+            files: "b".repeat(40),
+            branch: None,
+        },
+        bundle: id.into(),
+        transcript: None,
+        title: "Fix".into(),
+        agent: "claude".into(),
+        model: None,
+        effort: None,
+        access: Access::Supervised,
+        plan: false,
+        handover: String::new(),
+        message: "Carry on".into(),
+        rules: vec![],
+        kept_from_muse: false,
+        stays: vec![],
+        computer: "Laptop".into(),
+        from: "someone else".into(),
+    };
+    assert_eq!(to_b.carry_take(take.clone()).await.unwrap(), "t-carried");
+    let bad = CarryTake {
+        move_id: "nope".into(),
+        ..take
+    };
+    assert!(
+        to_b.carry_take(bad).await.is_err(),
+        "never reaches the host"
+    );
+    let pack = to_b.carry_back(id).await.unwrap();
+    assert_eq!(
+        b.host.calls(),
+        [
+            format!("take {id} from machine-a"),
+            format!("back {id} from machine-a")
+        ],
+        "who asks is the server's word"
+    );
+    let dir = std::env::temp_dir().join(format!("trek-carry-client-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let into = dir.join("work.bundle");
+    let mut seen = vec![];
+    to_b.carry_file(id, CarryFile::Bundle, pack.bundle, &into, |n, of| {
+        seen.push((n, of))
+    })
+    .await
+    .unwrap();
+    assert_eq!(std::fs::read(&into).unwrap(), PACKED);
+    assert_eq!(seen, [(2, 8), (4, 8), (6, 8), (8, 8)]);
+    // A length other than the one it said is no pack.
+    let short = dir.join("short.bundle");
+    assert!(
+        to_b.carry_file(id, CarryFile::Bundle, 3, &short, |_, _| {})
+            .await
+            .is_err()
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Asked back and then left there: it's left there, however long what was asked before it takes.
+#[tokio::test]
+async fn a_thread_left_there_isnt_fetched_by_an_older_request() {
+    let b = machine().await;
+    let to_b = std::sync::Arc::new(
+        Client::connect_with(
+            b.routes(),
+            &b.identity.fingerprint,
+            b.pair_auth("machine-a"),
+            ClientOptions {
+                platform: Some("macos".into()),
+                ..quick()
+            },
+        )
+        .unwrap(),
+    );
+    connected(&mut to_b.events().unwrap()).await;
+    let id = "0b9d4c1e-5a51-4a0e-9d86-0c7f1a2b3c4d";
+    let ask = async |id: &'static str| {
+        let to_b = to_b.clone();
+        let asked = tokio::spawn(async move { to_b.carry_back(id).await });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        asked
+    };
+    let slow = ask(SLOW).await;
+    let older = ask(id).await;
+    to_b.carry_stay(id).await.unwrap();
+    let newer = ask(id).await;
+    to_b.carry_stay(SLOW).await.unwrap();
+    assert!(slow.await.unwrap().is_ok());
+    assert!(older.await.unwrap().is_err());
+    assert!(newer.await.unwrap().is_ok());
+    let a = "from machine-a";
+    assert_eq!(
+        b.host.calls(),
+        [
+            format!("back {SLOW} {a}"),
+            format!("stay {id} {a}"),
+            format!("stay {SLOW} {a}"),
+            format!("back {id} {a}"),
+        ]
+    );
+}
+
+/// Moving a thread is between computers: a phone's word for it goes nowhere.
+#[tokio::test]
+async fn a_phone_cant_move_a_thread() {
+    let b = machine().await;
+    let id = "0b9d4c1e-5a51-4a0e-9d86-0c7f1a2b3c4d";
+    for platform in [Some("ios"), Some("android"), Some("web"), None] {
+        let device = format!("phone-{}", platform.unwrap_or("old"));
+        let phone = Client::connect_with(
+            b.routes(),
+            &b.identity.fingerprint,
+            b.pair_auth(&device),
+            ClientOptions {
+                platform: platform.map(str::to_string),
+                ..quick()
+            },
+        )
+        .unwrap();
+        connected(&mut phone.events().unwrap()).await;
+        assert!(phone.carry_ask("p", vec![]).await.is_err());
+        assert!(phone.carry_back(id).await.is_err());
+        assert!(phone.carry_state(id).await.is_err());
+        assert!(phone.carry_done(id).await.is_err());
+        assert!(phone.carry_stay(id).await.is_err());
+    }
+    assert_eq!(b.host.calls(), Vec::<String>::new());
 }

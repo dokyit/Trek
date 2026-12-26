@@ -12,6 +12,7 @@
 //! to the machine as protocol messages (`send`, `interrupt`, `answer`, `set_prefs`, `thread_action`).
 //! Nothing of theirs is ever written to the local store; the machine owns the thread.
 
+pub mod carry_sheet;
 pub mod clone;
 pub mod earlier;
 pub mod files;
@@ -1820,6 +1821,9 @@ impl Workspace {
             Err(e) => machine.reach = Reach::Stopped(e.to_string()),
         }
         self.machines.list.push(machine);
+        if connected {
+            self.carry_settle(&host, cx);
+        }
         for tid in reopen {
             self.follow_machine_thread(&local_id(&host, &tid), cx);
         }
@@ -1879,6 +1883,7 @@ impl Workspace {
                 if let Some(client) = client {
                     self.fetch_machine_info(host, client, cx);
                 }
+                self.carry_settle(host, cx);
             }
             Event::Disconnected { .. } => {
                 let Some(m) = self.machines.get_mut(host) else {

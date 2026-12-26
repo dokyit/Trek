@@ -1392,6 +1392,28 @@ impl Workspace {
             tr::HostRequest::AgentSend { req, reply } => {
                 let _ = reply.send(self.agent_send_from_machine(req, cx));
             }
+            // A thread carried here from another of the user's computers, and back (feature
+            // `carry`, `workspace::carry::here`).
+            tr::HostRequest::CarryAsk { req, reply } => self.remote_carry_ask(req, reply, cx),
+            tr::HostRequest::CarryTake { req, reply } => {
+                match hand_holding(req.access, &self.settings) {
+                    Ok(access) => self.remote_carry_take(req, access, reply, cx),
+                    Err(e) => {
+                        let _ = reply.send(Err(e));
+                    }
+                }
+            }
+            tr::HostRequest::CarryState { req, reply } => {
+                let _ = reply.send(self.remote_carry_state(req));
+            }
+            tr::HostRequest::CarryBack { req, reply } => self.remote_carry_back(req, reply, cx),
+            tr::HostRequest::CarryPiece { req, reply } => self.remote_carry_piece(req, reply, cx),
+            tr::HostRequest::CarryDone { req, reply } => {
+                let _ = reply.send(self.remote_carry_done(req, cx));
+            }
+            tr::HostRequest::CarryStay { req, reply } => {
+                let _ = reply.send(self.remote_carry_stay(req, cx));
+            }
             tr::HostRequest::Answer { req, reply } => {
                 let _ = reply.send(self.remote_answer(req, cx));
             }
@@ -1639,6 +1661,9 @@ impl Workspace {
         let Some(t) = self.thread(&req.thread_id).cloned() else {
             return Err(tr::HostError::not_found("No such thread"));
         };
+        if let Some(why) = self.carry_closed_why(&t.id) {
+            return Err(tr::HostError::conflict(why));
+        }
         // A secret's card is up: what was typed may be the secret, pasted in the wrong place. It
         // goes in the card on this computer, and nowhere from here (not even a queue).
         if self.asks_for_secret(&t.id) {

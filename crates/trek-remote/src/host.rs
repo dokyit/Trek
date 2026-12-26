@@ -32,6 +32,7 @@ use crate::protocol::{
     CardActionRequest, CloneProjectRequest, FileUpload, MachineInfo, PhoneUpdate, ServerMessage,
     UpdatePhoneRequest,
 };
+use crate::protocol::{CarryAsk, CarryBytes, CarryMove, CarryPack, CarryPiece, CarryTake};
 use crate::protocol::{ContextCard, Media, MediaRequest, TurnPreview, TurnPreviewRequest};
 use crate::protocol::{SideChat, SideChatRequest, UploadPart, UploadProgress};
 use crate::protocol::{SubAgentActionRequest, SubAgentRequest, SubAgentView};
@@ -649,6 +650,50 @@ pub trait RemoteHost: Send + Sync + 'static {
         unsupported("sign in to an agent")
     }
 
+    // A thread carried here from another of the user's computers, and back (feature `carry`).
+
+    /// Which of the commits the project has.
+    fn carry_ask(&self, req: CarryAsk) -> impl Future<Output = HostResult<Vec<String>>> + Send {
+        let _ = req;
+        unsupported("carry threads on")
+    }
+
+    /// Take the thread: its id here, once its files are in place and it has started.
+    fn carry_take(&self, req: CarryTake) -> impl Future<Output = HostResult<String>> + Send {
+        let _ = req;
+        unsupported("carry threads on")
+    }
+
+    /// The thread a move made here (see [`crate::protocol::ClientMessage::CarryState`]).
+    fn carry_state(&self, req: CarryMove) -> impl Future<Output = HostResult<String>> + Send {
+        let _ = req;
+        unsupported("carry threads on")
+    }
+
+    /// Stop the thread and pack what it did.
+    fn carry_back(&self, req: CarryMove) -> impl Future<Output = HostResult<CarryPack>> + Send {
+        let _ = req;
+        unsupported("carry threads on")
+    }
+
+    /// A piece of what was packed.
+    fn carry_piece(&self, req: CarryPiece) -> impl Future<Output = HostResult<CarryBytes>> + Send {
+        let _ = req;
+        unsupported("carry threads on")
+    }
+
+    /// The other computer has the thread now.
+    fn carry_done(&self, req: CarryMove) -> impl Future<Output = HostResult<()>> + Send {
+        let _ = req;
+        unsupported("carry threads on")
+    }
+
+    /// The other computer couldn't take it back: it goes on here.
+    fn carry_stay(&self, req: CarryMove) -> impl Future<Output = HostResult<()>> + Send {
+        let _ = req;
+        unsupported("carry threads on")
+    }
+
     /// No phone has `thread_id` open any more (its last subscriber unsubscribed or went away):
     /// the host can stop following its transcript. A `transcript` call for it after this starts
     /// following it again. Called as it happens, in order with the calls that follow.
@@ -1012,6 +1057,41 @@ pub enum HostRequest {
     },
     AgentSignIn {
         agent: String,
+        reply: Reply<()>,
+    },
+    /// See [`RemoteHost::carry_ask`].
+    CarryAsk {
+        req: CarryAsk,
+        reply: Reply<Vec<String>>,
+    },
+    /// See [`RemoteHost::carry_take`].
+    CarryTake {
+        req: CarryTake,
+        reply: Reply<String>,
+    },
+    /// See [`RemoteHost::carry_state`].
+    CarryState {
+        req: CarryMove,
+        reply: Reply<String>,
+    },
+    /// See [`RemoteHost::carry_back`].
+    CarryBack {
+        req: CarryMove,
+        reply: Reply<CarryPack>,
+    },
+    /// See [`RemoteHost::carry_piece`].
+    CarryPiece {
+        req: CarryPiece,
+        reply: Reply<CarryBytes>,
+    },
+    /// See [`RemoteHost::carry_done`].
+    CarryDone {
+        req: CarryMove,
+        reply: Reply<()>,
+    },
+    /// See [`RemoteHost::carry_stay`].
+    CarryStay {
+        req: CarryMove,
         reply: Reply<()>,
     },
     /// No phone's: see [`crate::staff`].
@@ -1475,6 +1555,41 @@ impl RemoteHost for ChannelHost {
 
     async fn agent_send(&self, req: AgentSendRequest) -> HostResult<AgentSent> {
         self.call(|reply| HostRequest::AgentSend { req, reply })
+            .await
+    }
+
+    async fn carry_ask(&self, req: CarryAsk) -> HostResult<Vec<String>> {
+        self.call(|reply| HostRequest::CarryAsk { req, reply })
+            .await
+    }
+
+    async fn carry_take(&self, req: CarryTake) -> HostResult<String> {
+        self.call(|reply| HostRequest::CarryTake { req, reply })
+            .await
+    }
+
+    async fn carry_state(&self, req: CarryMove) -> HostResult<String> {
+        self.call(|reply| HostRequest::CarryState { req, reply })
+            .await
+    }
+
+    async fn carry_back(&self, req: CarryMove) -> HostResult<CarryPack> {
+        self.call(|reply| HostRequest::CarryBack { req, reply })
+            .await
+    }
+
+    async fn carry_piece(&self, req: CarryPiece) -> HostResult<CarryBytes> {
+        self.call(|reply| HostRequest::CarryPiece { req, reply })
+            .await
+    }
+
+    async fn carry_done(&self, req: CarryMove) -> HostResult<()> {
+        self.call(|reply| HostRequest::CarryDone { req, reply })
+            .await
+    }
+
+    async fn carry_stay(&self, req: CarryMove) -> HostResult<()> {
+        self.call(|reply| HostRequest::CarryStay { req, reply })
             .await
     }
 

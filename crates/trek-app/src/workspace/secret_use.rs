@@ -1009,7 +1009,7 @@ impl Workspace {
             if seen.contains(&id) {
                 continue;
             }
-            if self.muse_had_a_say(&id) {
+            if self.muse_had_a_say(&id) || self.carry_muse(&id) {
                 return true;
             }
             if let Some(t) = self.thread(&id) {

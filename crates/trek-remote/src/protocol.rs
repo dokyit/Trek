@@ -10,6 +10,7 @@ use trek_i18n::Said;
 mod agent_threads;
 mod bot_chats;
 mod cards;
+mod carry;
 mod composer_bars;
 mod from_here;
 mod integrations;
@@ -29,6 +30,7 @@ mod viewed;
 pub use agent_threads::*;
 pub use bot_chats::*;
 pub use cards::*;
+pub use carry::*;
 pub use composer_bars::*;
 pub use from_here::*;
 pub use integrations::*;
@@ -345,6 +347,24 @@ pub enum ClientMessage {
     AgentThread(AgentThreadRequest),
     /// A message from an agent on the computer that asks (answered with `agent_sent`).
     AgentSend(AgentSendRequest),
+    // A thread carried here from another of the user's computers, and back (`carry.rs`; feature
+    // `carry`).
+    /// Which of these commits a project has (answered with `carry_ready`).
+    CarryAsk(CarryAsk),
+    /// Take a thread over (answered with `ack {thread_id}`).
+    CarryTake(CarryTake),
+    /// Whether a thread was taken, when the answer to `carry_take` was lost (answered with
+    /// `ack {thread_id}`; `not_found`: it wasn't, and now won't be; `conflict`: it's being taken).
+    CarryState(CarryMove),
+    /// Stop the thread here and pack what it did (answered with `carry_pack`).
+    CarryBack(CarryMove),
+    /// A piece of what was packed (answered with `carry_bytes`).
+    CarryPiece(CarryPiece),
+    /// It's in place on the other computer, which has the thread now (answered with `ack`;
+    /// `conflict`: the person had this one keep it meanwhile).
+    CarryDone(CarryMove),
+    /// It couldn't be put in place there: the thread goes on here (answered with `ack`).
+    CarryStay(CarryMove),
     /// Start an agent's own sign-in on this computer, where its page or terminal opens and where
     /// what it gives stays (answered with `ack`; feature `agent_sign_in`).
     AgentSignIn {
@@ -458,6 +478,13 @@ impl ClientMessage {
             Self::PhoneSignIn(_) => "phone_sign_in",
             Self::AgentThread(_) => "agent_thread",
             Self::AgentSend(_) => "agent_send",
+            Self::CarryAsk(_) => "carry_ask",
+            Self::CarryTake(_) => "carry_take",
+            Self::CarryState(_) => "carry_state",
+            Self::CarryBack(_) => "carry_back",
+            Self::CarryPiece(_) => "carry_piece",
+            Self::CarryDone(_) => "carry_done",
+            Self::CarryStay(_) => "carry_stay",
             Self::AgentSignIn { .. } => "agent_sign_in",
         }
     }
@@ -498,6 +525,8 @@ impl ClientMessage {
                 | Self::BotPage { .. }
                 | Self::Connections
                 | Self::ConnectionCatalog
+                | Self::CarryAsk(_)
+                | Self::CarryPiece(_)
         )
     }
 }
@@ -888,6 +917,9 @@ pub mod feature {
     /// `tool_output`, and a tool item's `output_len`: a call's output beyond the end its item
     /// carries (`thread_truth.rs`).
     pub const TOOL_OUTPUT: &str = "tool_output";
+    /// `carry_ask`, `carry_take`, `carry_state`, `carry_back`, `carry_piece`, `carry_done` and
+    /// `carry_stay`: another Trek's thread goes on here, files and all, and back (`carry.rs`).
+    pub const CARRY: &str = "carry";
 
     /// Every feature above, for a Mac that serves them all.
     pub const ALL: &[&str] = &[
@@ -937,6 +969,7 @@ pub mod feature {
         BOT_CHATS,
         TURN_DIFF,
         TOOL_OUTPUT,
+        CARRY,
     ];
 }
 
@@ -1372,6 +1405,12 @@ pub enum ServerMessage {
     PhoneSignIn(PhoneSignIn),
     /// The reply to `agent_send`.
     AgentSent(AgentSent),
+    /// The reply to `carry_ask`: those of the commits the project has, all their history with them.
+    CarryReady { known: Vec<String> },
+    /// The reply to `carry_back`.
+    CarryPack(CarryPack),
+    /// The reply to `carry_piece`.
+    CarryBytes(CarryBytes),
 }
 
 /// The reply to `search`: title matches first (best first), then message matches.

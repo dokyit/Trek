@@ -56,8 +56,9 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 
 use crate::protocol::{
-    ClientEnvelope, ClientMessage, CloneProjectRequest, ErrorCode, FileUpload, HostInfo,
-    MachineInfo, PROTOCOL_VERSION, PutFile, PutFilesRequest, ServerEnvelope, ServerMessage,
+    CarryAsk, CarryFile, CarryMove, CarryPack, CarryPiece, CarryTake, ClientEnvelope,
+    ClientMessage, CloneProjectRequest, ErrorCode, FileUpload, HostInfo, MachineInfo,
+    PROTOCOL_VERSION, PutFile, PutFilesRequest, ServerEnvelope, ServerMessage,
 };
 
 /// The largest message taken from the machine (above anything it sends; one over it ends the
@@ -314,6 +315,13 @@ impl std::fmt::Debug for Client {
     }
 }
 
+fn carry_move(id: &str) -> CarryMove {
+    CarryMove {
+        move_id: id.to_string(),
+        from: String::new(),
+    }
+}
+
 impl Client {
     /// Connect to the machine at the first of `routes` (`host:port`) that answers, accepting only
     /// a certificate whose SHA-256 is `fingerprint`, and authenticate with `auth`. Returns at
@@ -462,6 +470,123 @@ impl Client {
     pub async fn machine_info(&self) -> Result<MachineInfo, ClientError> {
         match self.request(ClientMessage::MachineInfo).await? {
             ServerMessage::MachineInfo(info) => Ok(info),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Which of `commits` the machine's project has (feature `carry`).
+    pub async fn carry_ask(
+        &self,
+        project_id: &str,
+        commits: Vec<String>,
+    ) -> Result<Vec<String>, ClientError> {
+        let req = CarryAsk {
+            project_id: project_id.to_string(),
+            commits,
+        };
+        match self.request(ClientMessage::CarryAsk(req)).await? {
+            ServerMessage::CarryReady { known } => Ok(known),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Have the machine take a thread over: its id there. Any error but [`ClientError::Server`]
+    /// leaves open whether it did ([`Client::carry_state`] says).
+    pub async fn carry_take(&self, take: CarryTake) -> Result<String, ClientError> {
+        self.thread_id(ClientMessage::CarryTake(take)).await
+    }
+
+    /// The thread move `id` made there, if it did.
+    pub async fn carry_state(&self, id: &str) -> Result<String, ClientError> {
+        self.thread_id(ClientMessage::CarryState(carry_move(id)))
+            .await
+    }
+
+    /// Have the machine stop move `id`'s thread and pack what it did.
+    pub async fn carry_back(&self, id: &str) -> Result<CarryPack, ClientError> {
+        match self
+            .request(ClientMessage::CarryBack(carry_move(id)))
+            .await?
+        {
+            ServerMessage::CarryPack(pack) => Ok(pack),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Say that move `id`'s work is in place here, and its thread with it.
+    pub async fn carry_done(&self, id: &str) -> Result<(), ClientError> {
+        match self
+            .request(ClientMessage::CarryDone(carry_move(id)))
+            .await?
+        {
+            ServerMessage::Ack { .. } => Ok(()),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Say that move `id`'s work can't be put in place here: its thread goes on there.
+    pub async fn carry_stay(&self, id: &str) -> Result<(), ClientError> {
+        match self
+            .request(ClientMessage::CarryStay(carry_move(id)))
+            .await?
+        {
+            ServerMessage::Ack { .. } => Ok(()),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Write `file` of move `id`'s pack, `total` bytes long, to `into` (a new file, its user's
+    /// alone; run it where a blocking write is fine). `progress` hears the bytes in after each
+    /// piece. A machine that sends more, or stops short, is an error.
+    pub async fn carry_file(
+        &self,
+        id: &str,
+        file: CarryFile,
+        total: u64,
+        into: &std::path::Path,
+        mut progress: impl FnMut(u64, u64),
+    ) -> Result<(), ClientError> {
+        use base64::Engine as _;
+        use std::io::Write as _;
+        if total > crate::protocol::MAX_UPLOAD {
+            return Err(ClientError::TooLarge(total as usize));
+        }
+        let unwritten =
+            |e: std::io::Error| ClientError::Invalid(format!("Couldn't write it here: {e}"));
+        let mut out = trek_private::create_new(into).map_err(unwritten)?;
+        let mut offset = 0u64;
+        while offset < total {
+            let piece = ClientMessage::CarryPiece(CarryPiece {
+                move_id: id.to_string(),
+                file,
+                offset,
+                from: String::new(),
+            });
+            let got = match self.request(piece).await? {
+                ServerMessage::CarryBytes(got) if got.offset == offset => got,
+                other => return Err(unexpected(&other)),
+            };
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(&got.data)
+                .map_err(|e| ClientError::Unexpected(format!("a piece isn't base64: {e}")))?;
+            if bytes.is_empty() || bytes.len() as u64 > total - offset {
+                return Err(ClientError::Unexpected(
+                    "the machine sent another length than it said".into(),
+                ));
+            }
+            out.write_all(&bytes).map_err(unwritten)?;
+            offset += bytes.len() as u64;
+            progress(offset, total);
+        }
+        out.sync_all().map_err(unwritten)
+    }
+
+    async fn thread_id(&self, msg: ClientMessage) -> Result<String, ClientError> {
+        match self.request(msg).await? {
+            ServerMessage::Ack {
+                thread_id: Some(id),
+                ..
+            } => Ok(id),
             other => Err(unexpected(&other)),
         }
     }

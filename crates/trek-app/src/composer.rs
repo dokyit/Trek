@@ -35,6 +35,7 @@ use trek_core::settings::FollowUp;
 use trek_core::store::Item;
 use trek_core::{AgentId, Effort, HandHolding, RunState};
 
+mod carry_bar;
 mod checks_bar;
 mod compact_chip;
 pub(crate) mod look;
@@ -6223,6 +6224,12 @@ impl Render for Composer {
         let status_chips = self.chip_row(running, window, cx);
         let picker = pickers::picker(self, cx);
         let drop_tint = palette::accent(cx);
+        // Another of the user's computers has the thread: where it is, in place of the prompt.
+        let carried = thread
+            .as_ref()
+            .and_then(|t| Some((t.id.clone(), self.workspace.read(cx).carry_bar(&t.id)?)));
+        let closed = carried.is_some();
+        let carried = carried.map(|(id, bar)| self.carry_bar(&id, bar, compact, cx));
         let card = div()
             .id("composer-card")
             .test_support()
@@ -6265,6 +6272,10 @@ impl Render for Composer {
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                 this.add_paths(paths.paths(), window, cx)
             }));
+        let card = match carried {
+            Some(bar) => bar,
+            None => card.into_any_element(),
+        };
 
         // Status strip under the card (threads and drafts). Over the user's art, each end of it on
         // the card's own ground.
@@ -6544,7 +6555,7 @@ impl Render for Composer {
                         el.child(div().h(px(crate::plugins::focus::CLEARANCE)).flex_none())
                     })
                     // On Study the agent shows in the model pill; the strip would float alone.
-                    .when(!study, |el| el.children(status)),
+                    .when(!study && !closed, |el| el.children(status)),
             )
     }
 }

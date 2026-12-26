@@ -35,6 +35,7 @@ const OF_A_THREAD: &[&str] = &[
     "interrupted_turns",
     "awaited_threads",
     "left_cut_off",
+    "carried",
 ];
 
 /// Delete what's kept of thread `id`, its own row aside.

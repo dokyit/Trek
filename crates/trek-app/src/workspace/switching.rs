@@ -343,7 +343,7 @@ impl Workspace {
     }
 
     /// A handover of `id`'s conversation from `from` to `to`'s `model`.
-    fn handover(
+    pub(super) fn handover(
         &self,
         id: &str,
         thread: &Thread,
@@ -426,7 +426,7 @@ impl Workspace {
     }
 
     /// How the transcript's handoff row would name `agent` on `model`.
-    fn switch_name(&self, agent: &AgentId, model: Option<String>) -> String {
+    pub(super) fn switch_name(&self, agent: &AgentId, model: Option<String>) -> String {
         let models = self.models_for(agent);
         let model = model.or_else(|| self.default_model_for(agent).map(|m| m.id));
         crate::thread_view::handoff_name(
