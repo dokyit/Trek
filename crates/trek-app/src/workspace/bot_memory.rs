@@ -32,6 +32,21 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Take in the notes bot `id` has on the computer that ran its schedule (`Memory::come_home`).
+    /// On the disk when this returns: that computer forgets them then.
+    pub(super) fn bot_memory_come_home(
+        &mut self,
+        id: &str,
+        theirs: &[String],
+        same: bool,
+    ) -> std::io::Result<()> {
+        let mut m = self.bot_memory(id);
+        m.come_home(theirs, same);
+        memory::save_for_certain(id, &m)?;
+        self.bots.memories.borrow_mut().insert(id.to_string(), m);
+        Ok(())
+    }
+
     pub fn bot_memory_add(&mut self, id: &str, text: &str, cx: &mut Context<Self>) -> bool {
         let mut added = false;
         self.bot_memory_change(id, cx, |m| added = m.add(text, None));

@@ -3210,6 +3210,17 @@ fn run(ws: &Entity<Workspace>, verb: &str, arg: &str, cx: &mut App) -> anyhow::R
     if verb == "privacy-demo" {
         return privacy_demo(ws, arg, cx);
     }
+    // `bots away ask`: the question another computer's schedule waits on, now. By itself it waits
+    // for Trek's window to be in front, which the isolated app's never is.
+    if (verb, arg.trim()) == ("bots", "away ask") {
+        let w = ws.read(cx);
+        let (Some(main), Some(q)) = (w.main_window, w.schedule_question()) else {
+            anyhow::bail!("bots away ask: no schedule waits for a yes here");
+        };
+        return main.update(cx, |_, window, cx| {
+            crate::bots::runs_on::question(ws, q, window, cx)
+        });
+    }
     if verb == "pr-demo" {
         pr_demo(ws, arg, cx);
         return Ok(());
@@ -3461,6 +3472,9 @@ fn run(ws: &Entity<Workspace>, verb: &str, arg: &str, cx: &mut App) -> anyhow::R
     // leave` undoes it all, as forgetting the machine in Settings does and its revoking this
     // computer as a device: no machine in Devices, no draft set to start there, no pairing left
     // on the phone server (the steps after start where these found the app).
+    // `pair-self sleep`: that machine says it's going to sleep and stops answering; `pair-self wake`:
+    // it answers again. `power standby|standby-battery|mains|battery`: this computer's power, as
+    // the system would say it (`standby`: one that pauses Trek while it sleeps).
     /// When `pair-self` paired (ms; 0: it isn't), for `leave` to know what it started.
     static PAIRED_SELF_AT: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
     if verb == "pair-self" && arg == "leave" {
@@ -3485,6 +3499,27 @@ fn run(ws: &Entity<Workspace>, verb: &str, arg: &str, cx: &mut App) -> anyhow::R
             ws.cancel_pairing(cx);
         });
         cx.refresh_windows();
+        return Ok(());
+    }
+    if verb == "pair-self" && matches!(arg, "sleep" | "wake") {
+        return ws.update(cx, |ws, cx| {
+            if arg == "wake" {
+                return ws.start_loopback_remote(cx);
+            }
+            ws.loopback_sleeps(cx);
+            Ok(())
+        });
+    }
+    if verb == "power" {
+        let (pauses, plugged_in) = match arg {
+            "standby" => (true, true),
+            "standby-battery" => (true, false),
+            "mains" => (false, true),
+            "battery" => (false, false),
+            _ => anyhow::bail!("power standby|standby-battery|mains|battery"),
+        };
+        let now = crate::power::Power { plugged_in, pauses };
+        ws.update(cx, |ws, cx| ws.power_is(now, cx));
         return Ok(());
     }
     if verb == "pair-self" {
@@ -5815,6 +5850,11 @@ fn run(ws: &Entity<Workspace>, verb: &str, arg: &str, cx: &mut App) -> anyhow::R
             // (`Workspace::events_demo` has the verbs).
             ("bots", n) if n.starts_with("events ") => {
                 ws.events_demo(n["events ".len()..].trim(), cx)?
+            }
+            // `bots away …`: a made-up bot whose schedule can go to a paired computer
+            // (`Workspace::schedules_demo` has the verbs).
+            ("bots", n) if n.starts_with("away ") => {
+                ws.schedules_demo(n["away ".len()..].trim(), cx)?
             }
             // `bots connect-telegram <file>`: connect a real Telegram bot whose token is the
             // file's contents, for a check against Telegram itself. The token is never on a

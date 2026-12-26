@@ -265,7 +265,7 @@ impl Workspace {
 
     /// End `id`'s agent session. The task finishes once the session has (its events stop), or
     /// after a few seconds if it doesn't say.
-    fn end_session(&mut self, id: &str, cx: &mut Context<Self>) -> Task<()> {
+    pub(super) fn end_session(&mut self, id: &str, cx: &mut Context<Self>) -> Task<()> {
         let Some(live) = self.live.get_mut(id) else {
             return Task::ready(());
         };
@@ -308,6 +308,10 @@ impl Workspace {
         let Some((project, wt)) = self.worktree_of(id).or_else(|| self.stored_worktree(id)) else {
             return Task::ready(Err(anyhow::anyhow!("This thread has no worktree.")));
         };
+        if self.carry_placing(id) {
+            let why = self.carry_closed_why(id).unwrap_or_default();
+            return Task::ready(Err(anyhow::anyhow!(why)));
+        }
         // Brought over from another app, which goes on using it: Trek never deletes it, whichever
         // way this was reached.
         if let Some(app) = self.worktree_apps.owner(&wt.path) {

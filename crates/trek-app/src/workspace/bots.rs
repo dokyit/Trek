@@ -339,10 +339,19 @@ impl Workspace {
 
     /// [`Self::bots_save`], for what may only go on once it's on disk.
     pub(super) fn bots_saved(&self) -> std::io::Result<()> {
+        self.bots_saved_by(bots::store::save)
+    }
+
+    /// [`Self::bots_saved`], for a step another computer acts on: losing power doesn't undo it.
+    pub(super) fn bots_saved_for_certain(&self) -> std::io::Result<()> {
+        self.bots_saved_by(bots::store::save_for_certain)
+    }
+
+    fn bots_saved_by(&self, save: fn(&[Bot]) -> std::io::Result<()>) -> std::io::Result<()> {
         if self.seal_pending() || self.second_here() {
             return Err(std::io::Error::other(super::bot_staff::ELSEWHERE));
         }
-        bots::store::save(&self.bots_for_the_file())?;
+        save(&self.bots_for_the_file())?;
         self.seal_the_bots();
         Ok(())
     }
@@ -437,7 +446,8 @@ impl Workspace {
             if last.is_some_and(|id| self.bot_thread_unseen(id)) {
                 return Status::Done;
             }
-            if t.schedule.is_some() {
+            // Wherever that runs.
+            if self.schedule_times(bot).0.is_some() {
                 return Status::Scheduled;
             }
             return match last {
@@ -929,6 +939,15 @@ impl Workspace {
         if let Err(e) = self.bots_are_here() {
             return self.bot_failed(id, e.to_string(), cx);
         }
+        // Another computer that has its schedule, or that it's from, is to know.
+        if let Err(e) = self.schedule_drop_bot(id, cx) {
+            return self.bot_failed(id, e, cx);
+        }
+        self.bot_remove_now(id, cx);
+    }
+
+    /// `bot_remove`, once other computers are to hear of it.
+    pub(super) fn bot_remove_now(&mut self, id: &str, cx: &mut Context<Self>) {
         self.staff_count_gone(id);
         // It stops first, while Trek still knows which threads are its and what it may do there.
         self.staff_drop_bot(id, cx);
@@ -1254,7 +1273,9 @@ impl Workspace {
         effort: Option<Effort>,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
-        if let Some(why) = agent.as_ref().and_then(|a| Self::bot_refusal(a, None)) {
+        if let Some(why) = (self.schedule_fixed(id))
+            .or_else(|| agent.as_ref().and_then(|a| Self::bot_refusal(a, None)))
+        {
             return Err(why);
         }
         let Some(b) = self.bot_mut(id) else {
@@ -1409,7 +1430,7 @@ impl Workspace {
     }
 
     /// The first look for agents since Trek opened isn't over: one that's missing may be found.
-    fn agents_still_unknown(&self) -> bool {
+    pub(super) fn agents_still_unknown(&self) -> bool {
         self.detecting && !self.looked
     }
 
@@ -1615,6 +1636,9 @@ impl Workspace {
             return Task::ready(Err("That bot is gone.".into()));
         };
         if bot.platform == Platform::Trek {
+            if let Some(why) = self.schedule_fixed(id) {
+                return Task::ready(Err(why));
+            }
             if let Some(why) = trek.as_ref().and_then(|t| {
                 let agent = t.agent.as_deref().map(AgentId::from_key)?;
                 Self::bot_refusal(&agent, t.project.as_deref())
@@ -1773,6 +1797,16 @@ impl Workspace {
     }
 
     fn bot_set_paused(&mut self, id: &str, paused: bool, cx: &mut Context<Self>) {
+        // Another computer runs its schedule, and is to hear. Or it's another computer's, and the
+        // person here has the last word on it here.
+        if !self.schedule_pause(id, paused, cx) || !self.schedule_held_here(id, paused, cx) {
+            return;
+        }
+        self.bot_paused_as(id, paused, cx);
+    }
+
+    /// `bot_set_paused`, whoever said so.
+    pub(super) fn bot_paused_as(&mut self, id: &str, paused: bool, cx: &mut Context<Self>) {
         if let Some(b) = self.bot_mut(id) {
             b.paused = paused;
         }
@@ -1801,15 +1835,34 @@ impl Workspace {
         }));
     }
 
-    /// Whether bot `id`'s run that's due starts now: its agent can run, and `ran` (which sets when
-    /// it last ran, and gives what that was) is on disk, so it never happens twice. If not, the
-    /// run waits, and the bot says why once. One that starts is had whatever comes of it: a bot
-    /// that may not run on its agent says so once, not every tick until the next.
-    pub(super) fn bot_run_is_had(
+    /// `bot_run_is_had`, for a run that's written down in the bots' own file: `ran` sets when it
+    /// last ran, and gives what that was.
+    pub(super) fn bot_own_run_is_had(
         &mut self,
         id: &str,
         now: i64,
         ran: impl Fn(&mut TrekBot, Option<i64>) -> Option<i64>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let keep = |ws: &mut Self| {
+            let t = |ws: &mut Self, at| Some(ran(ws.bot_mut(id)?.trek.as_mut()?, at));
+            let before = t(ws, Some(now)).ok_or("the bot is gone")?;
+            ws.bots_saved().map_err(|e| {
+                t(ws, before);
+                e.to_string()
+            })
+        };
+        self.bot_run_is_had(id, keep, cx)
+    }
+
+    /// Whether bot `id`'s run that's due starts now: its agent can run, and `keep` wrote down that
+    /// it ran, so it never happens twice. If not, the run waits, and the bot says why once. One
+    /// that starts is had whatever comes of it: a bot that may not run on its agent says so once,
+    /// not every tick until the next.
+    pub(super) fn bot_run_is_had(
+        &mut self,
+        id: &str,
+        keep: impl FnOnce(&mut Self) -> Result<(), String>,
         cx: &mut Context<Self>,
     ) -> bool {
         let Some(trek) = self.bot(id).and_then(|b| b.trek.as_ref()) else {
@@ -1824,15 +1877,7 @@ impl Workspace {
             }
             return false;
         }
-        let Some(before) =
-            (self.bot_mut(id).and_then(|b| b.trek.as_mut())).map(|t| ran(t, Some(now)))
-        else {
-            return false;
-        };
-        if let Err(e) = self.bots_saved() {
-            if let Some(t) = self.bot_mut(id).and_then(|b| b.trek.as_mut()) {
-                ran(t, before);
-            }
+        if let Err(e) = keep(self) {
             let why =
                 format!("Its run is due, but Trek couldn't write that down, so it waits: {e}");
             self.bot_run_waits(id, why, cx);
@@ -1874,9 +1919,10 @@ impl Workspace {
         }
     }
 
-    /// Whether bot `b`'s schedule is due.
+    /// Whether bot `b`'s schedule is due, and this computer's to run.
     fn routine_due(&self, b: &Bot, now: i64) -> bool {
         !self.bot_halted(b)
+            && !self.schedule_closed(&b.id)
             && b.trek.as_ref().is_some_and(|t| {
                 !t.routine.trim().is_empty()
                     && (t.schedule).is_some_and(|s| s.due(now, t.last_run.unwrap_or(b.created)))
@@ -1894,7 +1940,11 @@ impl Workspace {
                     (b.trek.as_ref()).is_some_and(|t| self.bot_agent_missing(t).is_some());
                 agents |= missing;
                 match w.run {
-                    true => !self.routine_due(b, now) && !self.weekly_due(b, now),
+                    true => {
+                        !self.routine_due(b, now)
+                            && !self.weekly_due(b, now)
+                            && !self.schedule_here_due(b, now)
+                    }
                     false => !missing,
                 }
             })
@@ -1925,7 +1975,7 @@ impl Workspace {
         self.waits_tick(now, cx);
         for id in due {
             let ran = |t: &mut TrekBot, at| std::mem::replace(&mut t.last_run, at);
-            if !self.bot_run_is_had(&id, now, ran, cx) {
+            if !self.bot_own_run_is_had(&id, now, ran, cx) {
                 continue;
             }
             let routine = self
@@ -1935,6 +1985,7 @@ impl Workspace {
                 .unwrap_or_default();
             self.bot_start_thread(&id, &routine, vec![], true, cx);
         }
+        self.schedules_tick(now, cx);
         self.weekly_tick(now, cx);
         self.events_tick(now, cx);
         let reading: Vec<String> = self

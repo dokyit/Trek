@@ -357,6 +357,7 @@ impl Workspace {
         if text.trim_start().starts_with('/') {
             return text;
         }
+        let text = self.carry_prompt(id, text);
         self.cut_off_over(id);
         let Some(offer) = self.interrupted.get_mut(id) else {
             return text;

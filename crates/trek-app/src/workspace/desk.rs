@@ -737,6 +737,9 @@ impl Workspace {
 
     /// Turn bot `id`'s weekly check on or off.
     pub fn bot_set_weekly(&mut self, id: &str, on: bool, cx: &mut Context<Self>) {
+        if on && self.schedule_holds(id, cx) {
+            return;
+        }
         let Some(t) = self.bot_mut(id).and_then(|b| b.trek.as_mut()) else {
             return;
         };
@@ -783,7 +786,7 @@ impl Workspace {
                 let w = t.weekly.as_mut()?;
                 Some(std::mem::replace(&mut w.last, at?))
             };
-            if !self.bot_run_is_had(&id, now, ran, cx) {
+            if !self.bot_own_run_is_had(&id, now, ran, cx) {
                 continue;
             }
             self.bot_note(&id, "Its weekly check", false);

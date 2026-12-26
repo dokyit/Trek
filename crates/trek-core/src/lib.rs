@@ -10,6 +10,7 @@ pub mod artifact;
 pub mod basecamp;
 pub mod bots;
 pub mod browser_tabs;
+pub mod carry;
 pub mod catalog;
 pub mod changelog;
 pub mod changes;

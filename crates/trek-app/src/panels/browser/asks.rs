@@ -59,7 +59,7 @@ pub enum AskKind {
 pub(super) const BAR_HEIGHT: f32 = 104.;
 
 /// How long a question's buttons ignore clicks after what's asked there changes.
-pub(super) const BAR_SETTLES: std::time::Duration = std::time::Duration::from_millis(400);
+pub(super) const BAR_SETTLES: std::time::Duration = crate::ui::QUESTION_SETTLES;
 
 /// What stands above the page, top to bottom: each thing moves the buttons under it.
 #[derive(Clone, Debug, PartialEq)]

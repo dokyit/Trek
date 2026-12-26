@@ -1568,6 +1568,10 @@ pub fn radio_mark(on: bool, hover_group: Option<&'static str>, cx: &App) -> Div 
         })
 }
 
+/// How long the buttons of a question that comes up by itself take no click, so one that was meant
+/// for what stood there before doesn't answer it.
+pub const QUESTION_SETTLES: std::time::Duration = std::time::Duration::from_millis(400);
+
 /// What a card that waits on the user wears, whatever it asks (an approval, a question, a plan, a
 /// secret): ember's line and a breath of it as its ground.
 pub fn needs_you_card<E: Styled>(card: E, cx: &App) -> E {

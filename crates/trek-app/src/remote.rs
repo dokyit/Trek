@@ -519,6 +519,29 @@ impl AddressInputs {
     }
 }
 
+/// How many looks in a row a computer that had a default route goes without one before its other
+/// addresses are taken for it.
+const ROUTELESS_LOOKS: u32 = 12;
+
+/// A computer whose network isn't up yet (just woken, say) has no default route, and an adapter
+/// that leads to no other computer (a VM's own network) may be the only one with an address. Phones
+/// keep the address they have through that. Looks are counted, not time: a computer that sleeps
+/// again meanwhile hasn't looked.
+#[derive(Default)]
+struct Routeless(u32);
+
+impl Routeless {
+    /// Whether `now`, which isn't `seen`, is a network still coming up.
+    fn waits(&mut self, seen: &AddressInputs, now: &AddressInputs) -> bool {
+        if seen.default_route.is_none() || now.default_route.is_some() {
+            self.0 = 0;
+            return false;
+        }
+        self.0 += 1;
+        self.0 < ROUTELESS_LOOKS
+    }
+}
+
 /// The IPv4 address the operating system would use for its default route, `None` without one. UDP
 /// `connect` only asks the routing table for a source address; it sends no packet. An error is
 /// having no socket to ask with.
@@ -694,6 +717,8 @@ fn interface_addresses() -> Vec<(String, Ipv4Addr)> {
     if_addrs::get_if_addrs()
         .unwrap_or_default()
         .into_iter()
+        // One that's down can keep the address it last had.
+        .filter(|i| i.is_oper_up())
         .filter_map(|i| match i.addr {
             if_addrs::IfAddr::V4(a) if !a.ip.is_loopback() => Some((i.name, a.ip)),
             _ => None,
@@ -1030,6 +1055,7 @@ impl Workspace {
                             push_changes(cx.weak_entity(), cx),
                             hear_notices(cx.weak_entity(), handle.notices(), cx),
                             follow_addresses(cx.weak_entity(), address_inputs, cx),
+                            crate::power::follow(cx.weak_entity(), cx),
                         ];
                         // After `hear_notices` subscribed: phones that connected before it did
                         // were announced to no one, and are taken from the server instead.
@@ -1199,6 +1225,23 @@ impl Workspace {
         Ok(())
     }
 
+    /// `pair-self sleep`: this Trek's phone server says its computer is going to sleep, and stops.
+    #[cfg(feature = "shots")]
+    pub fn loopback_sleeps(&mut self, cx: &mut Context<Self>) {
+        self.system_sleeps();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(500))
+                .await;
+            let _ = this.update(cx, |ws, cx| {
+                // Off, as its switch would be: the next change of a setting would start the real one.
+                ws.settings.mobile.enabled = false;
+                ws.stop_remote(cx);
+            });
+        })
+        .detach();
+    }
+
     fn stop_remote(&mut self, cx: &mut Context<Self>) {
         if let Some(remote) = self.remote.take() {
             remote.handle.shutdown();
@@ -1250,6 +1293,7 @@ impl Workspace {
     /// its token's hash goes, and the server turns it away the next time it starts and the device
     /// connects. A server starting just then takes it off too, once it's up.
     pub fn revoke_device(&mut self, device_id: &str, cx: &mut Context<Self>) {
+        self.schedules_device_gone(device_id, cx);
         if let Some(remote) = self.remote.as_mut() {
             remote.handle.revoke(device_id);
             remote.read_devices();
@@ -1340,6 +1384,7 @@ impl Workspace {
                         snapshot.full_access,
                         &snapshot.release,
                         &snapshot.look,
+                        &snapshot.power,
                     )));
                 }
                 let _ = reply.send(Ok(snapshot));
@@ -1391,6 +1436,33 @@ impl Workspace {
             }
             tr::HostRequest::AgentSend { req, reply } => {
                 let _ = reply.send(self.agent_send_from_machine(req, cx));
+            }
+            // A thread carried here from another of the user's computers, and back (feature
+            // `carry`, `workspace::carry::here`).
+            tr::HostRequest::CarryAsk { req, reply } => self.remote_carry_ask(req, reply, cx),
+            tr::HostRequest::CarryTake { req, reply } => {
+                match hand_holding(req.access, &self.settings) {
+                    Ok(access) => self.remote_carry_take(req, access, reply, cx),
+                    Err(e) => {
+                        let _ = reply.send(Err(e));
+                    }
+                }
+            }
+            tr::HostRequest::CarryState { req, reply } => {
+                let _ = reply.send(self.remote_carry_state(req));
+            }
+            tr::HostRequest::CarryBack { req, reply } => self.remote_carry_back(req, reply, cx),
+            tr::HostRequest::CarryPiece { req, reply } => self.remote_carry_piece(req, reply, cx),
+            tr::HostRequest::CarryDone { req, reply } => {
+                let _ = reply.send(self.remote_carry_done(req, cx));
+            }
+            tr::HostRequest::CarryStay { req, reply } => {
+                let _ = reply.send(self.remote_carry_stay(req, cx));
+            }
+            // A bot's schedule from another of the user's computers (feature `schedules`,
+            // `workspace::schedules::there`).
+            tr::HostRequest::Schedule { req, reply } => {
+                let _ = reply.send(self.remote_schedule(req, cx));
             }
             tr::HostRequest::Answer { req, reply } => {
                 let _ = reply.send(self.remote_answer(req, cx));
@@ -1639,6 +1711,9 @@ impl Workspace {
         let Some(t) = self.thread(&req.thread_id).cloned() else {
             return Err(tr::HostError::not_found("No such thread"));
         };
+        if let Some(why) = self.carry_closed_why(&t.id) {
+            return Err(tr::HostError::conflict(why));
+        }
         // A secret's card is up: what was typed may be the secret, pasted in the wrong place. It
         // goes in the card on this computer, and nowhere from here (not even a queue).
         if self.asks_for_secret(&t.id) {
@@ -2745,6 +2820,7 @@ impl Workspace {
             unlisted,
             release: Some(phone_update::release(&self.updater)),
             look: Some(self.remote_look(cx)),
+            power: self.power.and_then(crate::power::Power::told),
         }
     }
 
@@ -3368,7 +3444,8 @@ impl Workspace {
         let choices = self.remote_choices();
         let release = Some(phone_update::release(&self.updater));
         let look = Some(self.remote_look(cx));
-        let choices_key = hash(&(&choices.0, &choices.1, choices.2, &release, &look));
+        let power = self.power.and_then(crate::power::Power::told);
+        let choices_key = hash(&(&choices.0, &choices.1, choices.2, &release, &look, &power));
         let snapshot = (remote.snapshot_key != Some(choices_key)).then(|| {
             let threads: Vec<tr::ThreadSummary> = self
                 .remote_threads()
@@ -3385,6 +3462,7 @@ impl Workspace {
                 unlisted,
                 release,
                 look,
+                power,
             }
         });
         let Some(remote) = self.remote.as_mut() else {
@@ -4308,15 +4386,24 @@ fn follow_addresses(
     cx: &mut Context<Workspace>,
 ) -> Task<()> {
     cx.spawn(async move |_, cx: &mut AsyncApp| {
+        let mut routeless = Routeless::default();
         loop {
             cx.background_executor().timer(ADDRESSES_EVERY).await;
             let now = cx
                 .background_executor()
                 .spawn(async { AddressInputs::look() })
                 .await;
-            let Some(now) = now.filter(|now| *now != seen) else {
+            // Can't be told now: neither a change nor the same.
+            let Some(now) = now else {
                 continue;
             };
+            if now == seen {
+                routeless = Routeless::default();
+                continue;
+            }
+            if routeless.waits(&seen, &now) {
+                continue;
+            }
             seen = now;
             let input = seen.clone();
             let found = cx
@@ -4414,6 +4501,32 @@ pub mod tests {
         );
         assert!(!is_trek_command("fix the /permissions page"));
         assert!(!is_trek_command("plain words"));
+    }
+
+    #[test]
+    fn a_network_still_coming_up_is_no_new_address() {
+        use super::{AddressInputs, ROUTELESS_LOOKS, Routeless};
+        let on = |interfaces: &[(&str, &str)], route: Option<&str>| AddressInputs {
+            interfaces: interfaces
+                .iter()
+                .map(|(name, ip)| (name.to_string(), ip.parse().unwrap()))
+                .collect(),
+            default_route: route.map(|ip| ip.parse().unwrap()),
+        };
+        // A VM's own adapter, under a name that doesn't say so.
+        let vm = ("Ethernet 3", "192.168.56.1");
+        let wifi = on(&[vm, ("Wi-Fi", "192.168.1.20")], Some("192.168.1.20"));
+        let woken = on(&[vm], None);
+        let elsewhere = on(&[vm, ("Wi-Fi", "10.0.0.7")], Some("10.0.0.7"));
+        let mut r = Routeless::default();
+        assert!(r.waits(&wifi, &woken));
+        assert!(!r.waits(&wifi, &elsewhere), "another network, at once");
+        for _ in 1..ROUTELESS_LOOKS {
+            assert!(r.waits(&wifi, &woken), "counted from the start again");
+        }
+        assert!(!r.waits(&wifi, &woken), "a network with no way out of it");
+        // Without a route before either, any change is one.
+        assert!(!r.waits(&woken, &on(&[vm, ("Wi-Fi", "10.0.0.7")], None)));
     }
 
     #[test]
