@@ -11,6 +11,7 @@ use trek_agents::Command;
 use trek_core::AgentId;
 use trek_core::agent_update::{Install, Outcome, Snapshot};
 use trek_core::store::now_ms;
+use trek_i18n::{said, t};
 
 /// Why an agent's update hasn't started yet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -195,7 +196,7 @@ impl Workspace {
                 let mut outcomes = outcomes.into_iter();
                 for id in &ids {
                     let outcome = outcomes.next().unwrap_or_else(|| Outcome::Failed {
-                        summary: "Trek lost track of this update.".into(),
+                        summary: said!("agent-update-lost"),
                         output: String::new(),
                     });
                     this.agent_updated(id, outcome, cx);
@@ -247,9 +248,11 @@ impl Workspace {
                 {
                     a.version = Some(version.clone());
                 }
-                format!("{name} updated to {version}.")
+                t!("agent-updated", agent = name, version = version)
             }
-            Outcome::Failed { summary, .. } => format!("Couldn't update {name}: {summary}"),
+            Outcome::Failed { summary, .. } => {
+                t!("agent-update-failed", agent = name, why = summary.shown())
+            }
         };
         let installed = matches!(outcome, Outcome::Updated { .. });
         if let Outcome::Updated { version, .. } = &outcome

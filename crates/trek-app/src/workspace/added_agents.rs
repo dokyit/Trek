@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use trek_core::AgentId;
 use trek_core::detect::{Availability, DetectedAgent};
 use trek_core::registry::{self, AddedAgent, Progress, Registry};
+use trek_i18n::{Said, said, t};
 
 /// The registry as Trek last read it, and the installs under way.
 #[derive(Default)]
@@ -33,16 +34,22 @@ impl Install {
     /// What a row says while it runs: "Downloading 42%", "Unpacking…".
     pub fn label(&self) -> String {
         match self {
-            Install::Running(None) => "Starting…".into(),
+            Install::Running(None) => t!("connections-starting"),
             Install::Running(Some(Progress::Downloading {
                 done,
                 total: Some(total),
-            })) if *total > 0 => format!("Downloading {}%", (done * 100 / total).min(100)),
+            })) if *total > 0 => t!(
+                "install-downloading",
+                percent = (done * 100 / total).min(100)
+            ),
             Install::Running(Some(Progress::Downloading { done, .. })) => {
-                format!("Downloading {:.1} MB", *done as f64 / 1e6)
+                t!(
+                    "install-downloading-size",
+                    size = format!("{:.1}", *done as f64 / 1e6)
+                )
             }
-            Install::Running(Some(Progress::Unpacking)) => "Unpacking…".into(),
-            Install::Running(Some(Progress::Fetching)) => "Fetching with npx…".into(),
+            Install::Running(Some(Progress::Unpacking)) => t!("browser-extensions-unpacking"),
+            Install::Running(Some(Progress::Fetching)) => t!("install-fetching"),
             Install::Failed(e) => e.clone(),
         }
     }
@@ -147,7 +154,9 @@ impl Workspace {
             {
                 let _ = tx
                     .send(Loaded::Fetched(
-                        registry::fetch().await.map_err(|e| format!("{e:#}")),
+                        registry::fetch()
+                            .await
+                            .map_err(|e| registry::why(&e).shown().into_owned()),
                     ))
                     .await;
             }
@@ -242,7 +251,7 @@ impl Workspace {
                     .map(|(added, _)| added),
                 None => registry::install(&agent, &progress).await,
             }
-            .map_err(|e| format!("{e:#}"));
+            .map_err(|e| registry::why(&e).shown().into_owned());
             let _ = tx.send(Step::Done(done)).await;
         });
         let id = id.to_string();
@@ -273,9 +282,9 @@ impl Workspace {
                 self.put_added(added, cx);
                 cx.emit(WorkspaceEvent::Toast {
                     message: if updated {
-                        format!("{name} is up to date")
+                        t!("agent-up-to-date", agent = name)
                     } else {
-                        format!("{name} is ready in Trek")
+                        t!("agent-added", agent = name)
                     },
                     undo: None,
                 });
@@ -305,10 +314,11 @@ impl Workspace {
                     for (kept, _) in &secrets[..at] {
                         registry::delete_secret(&id, kept);
                     }
-                    anyhow::bail!(
-                        "Couldn't keep {name} in {}: {e}",
-                        crate::words::words().your_credential_store
-                    );
+                    anyhow::bail!(said!(
+                        "agent-add-secret-not-kept",
+                        name = name,
+                        error = Said::of(e.as_ref())
+                    ));
                 }
             }
             Ok(())
@@ -417,7 +427,7 @@ impl Workspace {
         self.keychain.push(move || registry::remove(&agent));
         self.sync_added_agents(cx);
         cx.emit(WorkspaceEvent::Toast {
-            message: format!("Removed {name}"),
+            message: t!("agent-removed", agent = name),
             undo: None,
         });
     }

@@ -5,6 +5,7 @@
 //! Trek loses its macOS permissions until it restarts, so nothing here installs and then waits.
 
 use crate::{UpdateAction, UpdateStatus, UpdateView};
+use trek_i18n::t;
 
 /// What a restart would cut short right now.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -26,30 +27,46 @@ impl Running {
 
     /// "2 threads", "1 thread and the iPhone update", "Trek's work".
     fn named(self) -> String {
-        let chats = match self.chats {
-            0 => None,
-            1 => Some("1 thread".to_string()),
-            n => Some(format!("{n} threads")),
-        };
-        let others = self.phone.then_some("the iPhone update");
-        match (chats, others) {
-            (Some(c), Some(o)) => format!("{c} and {o}"),
-            (Some(c), None) => c,
-            (None, Some(o)) => o.to_string(),
-            (None, None) => "Trek's work".to_string(),
+        match (self.chats, self.phone) {
+            (0, true) => t!("updater-work-phone"),
+            (0, false) => t!("updater-work-trek"),
+            (_, true) => t!("updater-work-both", threads = self.threads()),
+            (_, false) => self.threads(),
         }
     }
 
-    /// Whether what `named` says takes "finish" rather than "finishes".
-    fn many(self) -> bool {
-        self.chats > 1 || (self.chats == 1 && self.phone)
+    /// "2 threads".
+    fn threads(self) -> String {
+        t!("updater-work-threads", count = self.chats)
+    }
+
+    /// "2 threads are running."
+    fn runs(self) -> String {
+        match (self.chats, self.phone) {
+            (0, true) => t!("updater-phone-running"),
+            (0, false) => t!("updater-trek-running"),
+            (_, true) => t!("updater-both-running", threads = self.threads()),
+            (n, false) => t!("updater-threads-running", count = n),
+        }
+    }
+
+    /// Whether what `named` says is plural, as the messages with `$many` ask.
+    fn many(self) -> &'static str {
+        if self.chats > 1 || (self.chats == 1 && self.phone) {
+            "yes"
+        } else {
+            "no"
+        }
     }
 }
 
-/// "Installs when 2 chats finish".
+/// "Installs when 2 threads finish".
 fn installs_when(running: Running) -> String {
-    let finish = if running.many() { "finish" } else { "finishes" };
-    format!("Installs when {} {finish}", running.named())
+    t!(
+        "updater-installs-when",
+        work = running.named(),
+        many = running.many()
+    )
 }
 
 /// How things stand when a restart is asked for or due.
@@ -88,21 +105,15 @@ impl Moment {
 
     /// What Install now costs, in a sentence; `None` when nothing is lost by it.
     fn cost(self) -> Option<String> {
-        let edits = (self.unsaved > 0).then(|| {
-            if self.unsaved == 1 {
-                "unsaved edits in 1 file are lost".to_string()
-            } else {
-                format!("unsaved edits in {} files are lost", self.unsaved)
-            }
-        });
-        match (self.running.any(), edits) {
-            (true, Some(edits)) => Some(format!(
-                "Install now stops {} first, and {edits}.",
-                self.running.named()
+        match (self.running.any(), self.unsaved) {
+            (true, 0) => Some(t!("updater-now-stops", work = self.running.named())),
+            (true, files) => Some(t!(
+                "updater-now-stops-edits",
+                work = self.running.named(),
+                files = files
             )),
-            (true, None) => Some(format!("Install now stops {} first.", self.running.named())),
-            (false, Some(edits)) => Some(format!("With Install now, {edits}.")),
-            (false, None) => None,
+            (false, 0) => None,
+            (false, files) => Some(t!("updater-now-edits", files = files)),
         }
     }
 }
@@ -136,30 +147,25 @@ pub fn with_running(
             // Restart is the user's own say-so, and means what it says.
             if !moment.running.any() && moment.unsaved == 0 {
                 if put_off {
-                    view.line =
-                        format!("Trek {version} installs when you quit. Restart whenever suits.");
+                    view.line = t!("updater-on-quit-whenever", version = version);
                 }
                 return view;
             }
             let first = if put_off {
-                format!("Trek {version} installs when you quit.")
+                t!("updater-on-quit", version = version)
             } else {
-                format!("Trek {version} is ready.")
+                t!("updater-is-ready", version = version)
             };
             let running = moment.running;
-            let (wait, runs) = if running.any() {
-                let verb = if running.many() { "are" } else { "is" };
+            let (wait, line) = if running.any() {
                 (
                     installs_when(running),
-                    format!(" {} {verb} running.", upper_first(&running.named())),
+                    format!("{first} {}", running.runs()),
                 )
             } else {
-                (
-                    "Installs once your edits are saved".to_string(),
-                    String::new(),
-                )
+                (t!("updater-once-saved"), first)
             };
-            view.line = format!("{first}{runs}");
+            view.line = line;
             view.secondary = Some(UpdateAction::InstallNow);
             view.choices = Some(Choices {
                 wait,
@@ -173,21 +179,26 @@ pub fn with_running(
             if view.action == Some(UpdateAction::RestartNow) =>
         {
             let (line, wait) = match moment.hold() {
-                Some(Hold::Work) => {
-                    let wait = installs_when(moment.running);
-                    (format!("Trek {version} {}.", lower_first(&wait)), wait)
-                }
+                Some(Hold::Work) => (
+                    t!(
+                        "updater-version-installs-when",
+                        version = version,
+                        work = moment.running.named(),
+                        many = moment.running.many()
+                    ),
+                    installs_when(moment.running),
+                ),
                 Some(Hold::Unsaved) => (
-                    format!("Trek {version} installs once your edits are saved."),
-                    "Installs once your edits are saved".to_string(),
+                    t!("updater-version-once-saved", version = version),
+                    t!("updater-once-saved"),
                 ),
                 Some(Hold::Typing) => (
-                    format!("Trek {version} installs once you've stopped typing."),
-                    "Installs once you've stopped typing".to_string(),
+                    t!("updater-version-once-typed", version = version),
+                    t!("updater-once-typed"),
                 ),
                 None => (
-                    format!("Trek {version} installs in a moment."),
-                    "Installs in a moment".to_string(),
+                    t!("updater-version-in-a-moment", version = version),
+                    t!("updater-in-a-moment"),
                 ),
             };
             view.line = line;
@@ -202,22 +213,6 @@ pub fn with_running(
             view
         }
         _ => view,
-    }
-}
-
-fn lower_first(s: &str) -> String {
-    let mut chars = s.chars();
-    match chars.next() {
-        Some(c) => c.to_lowercase().chain(chars).collect(),
-        None => String::new(),
-    }
-}
-
-fn upper_first(s: &str) -> String {
-    let mut chars = s.chars();
-    match chars.next() {
-        Some(c) => c.to_uppercase().chain(chars).collect(),
-        None => String::new(),
     }
 }
 

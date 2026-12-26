@@ -2271,16 +2271,16 @@ impl SettingsView {
             )
             .child(self.switch("agent-updates-auto", on, |s, v| s.updates.check_agents = v));
         let mut rows = vec![Self::row(
-            "Check for agent updates",
+            t!("settings-agent-updates-check"),
             description,
             controls,
             cx,
         )];
         rows.extend(crate::agent_updates::rows(&self.workspace, cx));
         let heading = if first {
-            Self::first_heading("Agent updates", cx)
+            Self::first_heading(&t!("agent-updates-title"), cx)
         } else {
-            Self::heading("Agent updates", cx)
+            Self::heading(&t!("agent-updates-title"), cx)
         };
         let mut out = vec![heading, ui::group(rows, cx)];
         if listed {
@@ -2293,7 +2293,7 @@ impl SettingsView {
                             .flex_1()
                             .text_size(px(text::BODY))
                             .text_color(cx.theme().muted_foreground)
-                            .child(crate::agent_updates::WHY),
+                            .child(crate::agent_updates::why()),
                     )
                     .children(crate::agent_updates::update_all(&self.workspace, cx))
                     .into_any_element(),

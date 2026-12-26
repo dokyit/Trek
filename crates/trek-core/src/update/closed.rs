@@ -149,6 +149,7 @@ pub async fn update_windows(apply: bool) -> Result<String> {
 pub mod task {
     use anyhow::{Result, bail};
     use std::path::Path;
+    use trek_i18n::said;
 
     /// Its name in Task Scheduler (a capture build uses another: it mustn't touch the installed
     /// Trek's).
@@ -181,12 +182,16 @@ pub mod task {
     pub fn register(name: &str, trek_mcp: &Path) -> Result<()> {
         let out = schtasks(&create_args(name, trek_mcp))?;
         if !out.status.success() {
-            bail!(
-                "Task Scheduler said no: {}",
-                String::from_utf8_lossy(&out.stderr).trim()
-            );
+            bail!(refused(&out));
         }
         Ok(())
+    }
+
+    fn refused(out: &std::process::Output) -> trek_i18n::Said {
+        said!(
+            "update-error-scheduler",
+            error = String::from_utf8_lossy(&out.stderr).trim()
+        )
     }
 
     /// The task `name` gone (nothing to do when there's none).
@@ -194,10 +199,7 @@ pub mod task {
         if registered(name) {
             let out = schtasks(&["/Delete", "/TN", name, "/F"].map(String::from))?;
             if !out.status.success() {
-                bail!(
-                    "Task Scheduler said no: {}",
-                    String::from_utf8_lossy(&out.stderr).trim()
-                );
+                bail!(refused(&out));
             }
         }
         Ok(())

@@ -11111,6 +11111,7 @@ version = "0.4.83"
 dependencies = [
  "tracing",
  "trek-core",
+ "trek-i18n",
  "windows 0.62.2",
 ]
 
@@ -11172,6 +11173,7 @@ dependencies = [
  "semver",
  "tracing",
  "trek-core",
+ "trek-i18n",
  "trek-shortcuts",
  "trek-words",
 ]
