@@ -602,20 +602,21 @@ fn a_plugged_in_computer_stays_reachable_when_asked_to() {
         power(cx, true, false);
         assert_eq!(held(cx), 1, "plugged in again");
 
-        // Where picking Sleep ends what's held, it's asked for anew at every look, never twice over.
+        // What's held is left alone, on a computer whose sleep pauses Trek too: a sleep somebody
+        // picks is theirs. It's asked for anew once that's over, never twice over.
         cx.set_idle_sleep_prevention_fails(true);
         power(cx, true, true);
-        assert_eq!(held(cx), 0);
-        cx.set_idle_sleep_prevention_fails(false);
-        power(cx, true, false);
-        assert_eq!(
-            held(cx),
-            0,
-            "not elsewhere: that sleep is over once it's back"
-        );
         power(cx, true, true);
         assert_eq!(held(cx), 1);
-        power(cx, true, true);
+        trek.update(cx, |ws, cx| {
+            ws.system_sleeps();
+            ws.system_wakes(cx);
+        });
+        assert_eq!(held(cx), 0, "asked anew, and it wouldn't");
+        cx.set_idle_sleep_prevention_fails(false);
+        trek.update(cx, |ws, cx| ws.system_wakes(cx));
+        assert_eq!(held(cx), 1);
+        trek.update(cx, |ws, cx| ws.system_wakes(cx));
         assert_eq!(held(cx), 1);
 
         // A system that won't isn't taken to hold it. Settings says so, and it's asked again.

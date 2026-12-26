@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import Trek
 
-/// A computer that Windows pauses while it sleeps on battery: the phone says so, and what to do.
+/// A computer that Windows pauses while it sleeps: the phone says so, and what to do.
 @MainActor
 struct AsleepTests {
     /// Runs what's due by hand.
@@ -98,12 +98,19 @@ struct AsleepTests {
         #expect(link.connectionText.hasPrefix("Went to sleep at "))
     }
 
-    @Test func pluggedInItsSleepDoesntPauseIt() {
-        let (model, link, _) = link(onBattery)
-        model.handle(.goingToSleep(onBattery), from: link)
-        model.handle(.snapshot(Snapshot(threads: [], projects: [], agents: [], power: HostPower(pauses: true, onBattery: false))), from: link)
+    /// Somebody picked Sleep on one that's plugged in.
+    @Test func pluggedInItSaysNothingOfABattery() {
+        let pluggedIn = HostPower(pauses: true, onBattery: false)
+        let (model, link, clock) = link(pluggedIn)
+        model.handle(.goingToSleep(pluggedIn), from: link)
         drops(link)
-        #expect(link.connectionText.hasPrefix("This Wi-Fi may not"))
+        #expect(link.connectionText.hasPrefix("Went to sleep at "))
+        #expect(link.connectionText.hasSuffix(". Windows pauses Trek while it sleeps. Press a key on it to go on."))
+        returns(link)
+        clock.pass(HostLink.settled)
+        clock.pass(10)
+        drops(link)
+        #expect(link.connectionText == "No answer. If it’s asleep, press a key on it: Windows pauses Trek while it sleeps.")
     }
 
     @Test func oneThatSaysNothingOfItsSleepIsAsItWas() {

@@ -1859,12 +1859,12 @@ code = ["crates/trek-app/src/system.rs", "crates/trek-core/src/paths.rs"]
 [[feature]]
 id = "stay-reachable"
 area = "App"
-what = "Stay reachable while plugged in (Settings › Phone & Machines, off by default): the computer doesn't sleep by itself while phones and computers can connect. One that Windows pauses while it sleeps on battery tells them beforehand, and they say to press a key on it"
+what = "Stay reachable while plugged in (Settings › Phone & Machines, off by default): the computer doesn't sleep by itself while phones and computers can connect. One that Windows pauses while it sleeps tells them beforehand, and they say to press a key on it"
 macos = "yes"
 windows = "yes"
 linux = "partial"
-how = { macos = "IOKit says whether it's plugged in; an NSActivity holds off the idle sleep. Choosing Sleep or closing the lid still works.", windows = "GetSystemPowerStatus says whether it's plugged in, GetPwrCapabilities whether it has Modern Standby; PowerSetRequest (system required) holds the sleep off, asked for again every 5 seconds with Modern Standby, since choosing Sleep drops it there.", linux = "/sys/class/power_supply says whether it's plugged in; the desktop portal's Inhibit holds off the suspend." }
-note = "Windows: not tried yet on a PC with Modern Standby after Sleep is chosen. Linux: a desktop whose portal has no Inhibit sleeps as usual."
+how = { macos = "IOKit says whether it's plugged in; an NSActivity holds off the idle sleep. Choosing Sleep or closing the lid still works.", windows = "GetSystemPowerStatus says whether it's plugged in, GetPwrCapabilities whether it has Modern Standby; PowerSetRequest (system required) holds off the sleep that comes by itself, asked for anew after a wake, since choosing Sleep drops it with Modern Standby.", linux = "/sys/class/power_supply says whether it's plugged in; the desktop portal's Inhibit holds off the suspend." }
+note = "Windows, tried on a PC with Modern Standby: choosing Sleep pauses Trek at once on battery; plugged in, it went on answering for minutes one time and was paused at once another, so the row promises nothing of a chosen Sleep. That it doesn't sleep by itself while plugged in is still being tried there. Linux: a desktop whose portal has no Inhibit sleeps as usual."
 code = ["crates/trek-app/src/power.rs", "crates/trek-app/src/machines/asleep.rs"]
 live = ["pair-web", "wait 800", "route settings:phone", "wait 400", "reveal mobile-stay-reachable", "count mobile-stay-reachable 1"]
 tests = ["crates/trek-app/tests/alerts.rs", "crates/trek-app/tests/machines/asleep.rs"]

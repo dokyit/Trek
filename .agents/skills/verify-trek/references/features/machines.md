@@ -52,7 +52,7 @@ $T control pair-self wake                      # reachable again only once it ha
 $T control pair-self leave
 ```
 
-**Stay reachable while plugged in** is `mobile-stay-reachable` in Settings › Phone & Machines, shown while "Let your phone connect" is on; its words follow the kind of sleep (`power standby`, `power mains`). The log says `stay reachable: true` as it takes hold and `false` as it lets go.
+**Stay reachable while plugged in** is `mobile-stay-reachable` in Settings › Phone & Machines, shown while "Let your phone connect" is on. The log says `stay reachable: true` as it takes hold and `false` as it lets go.
 
 ### Files and pictures to a thread on B
 

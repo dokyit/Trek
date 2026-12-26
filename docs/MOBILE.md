@@ -452,8 +452,8 @@ computer whose sleep pauses Trek (Windows'
 Modern Standby) also has `"power":{"pauses":true,"on_battery":true}` in its snapshot, sent again as
 it's plugged in or unplugged; others leave it out. The phone keeps it with the pairing, and says
 "Went to sleep at 8:54 PM. Windows pauses Trek while it sleeps on battery. Press a key on it to go
-on." where it would say it can't reach the computer ([MULTI-MACHINE.md](MULTI-MACHINE.md), "Asleep,
-or paused"). Older phones ignore both.
+on." where it would say it can't reach the computer, without "on battery" for one that's plugged in
+([MULTI-MACHINE.md](MULTI-MACHINE.md), "Asleep, or paused"). Older phones ignore both.
 
 #### The Mac's look
 

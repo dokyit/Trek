@@ -23,20 +23,22 @@ extension HostLink {
     /// One that said it would sleep, and whose connection holds, is asked after this.
     static let stillHere: TimeInterval = 45
 
-    /// Trek there is paused for as long as it sleeps, as it last said of itself.
-    var pauses: Bool { paired.power.map { $0.pauses && $0.onBattery } ?? false }
+    /// Trek there is paused as it sleeps, as it last said of itself.
+    var pauses: Bool { paired.power?.pauses ?? false }
 
     /// What to say of it while it can't be reached, when a sleep would explain that.
     var asleepText: String? {
         guard pauses, !notLetIn, !detailOpensSettings else { return nil }
+        let pausesTrek = paired.power?.onBattery == true
+            ? "Windows pauses Trek while it sleeps on battery." : "Windows pauses Trek while it sleeps."
         switch connection {
         case .connecting, .offline:
             if let sleptAt {
-                return "Went to sleep at \(sleptAt.formatted(date: .omitted, time: .shortened)). Windows pauses Trek while it sleeps on battery. Press a key on it to go on."
+                return "Went to sleep at \(sleptAt.formatted(date: .omitted, time: .shortened)). \(pausesTrek) Press a key on it to go on."
             }
             // Off, asleep and out of reach look the same from here.
             guard case .offline = connection else { return nil }
-            return "No answer. If it’s asleep, press a key on it: Windows pauses Trek while it sleeps on battery."
+            return "No answer. If it’s asleep, press a key on it: \(pausesTrek)"
         default: return nil
         }
     }
