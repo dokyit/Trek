@@ -16,6 +16,7 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::path::{Path, PathBuf};
+use trek_i18n::{Said, t};
 use trek_phone::device::{self, App as PhoneApp};
 use trek_phone::files::{self, Entry};
 
@@ -99,11 +100,11 @@ impl Place {
 pub(super) struct Lists {
     pub(super) tab: Tab,
     /// The phone's apps, with the phone they were read from.
-    apps: Option<(String, Result<Vec<PhoneApp>, String>)>,
+    apps: Option<(String, Result<Vec<PhoneApp>, Said>)>,
     apps_loading: bool,
     place: Place,
     /// The folder last listed, and what was in it.
-    entries: Option<(Place, Result<Vec<Entry>, String>)>,
+    entries: Option<(Place, Result<Vec<Entry>, Said>)>,
     entries_loading: bool,
     /// The file whose Remove was clicked once: the next click removes it.
     removing: Option<String>,
@@ -237,7 +238,7 @@ impl PhonePanel {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Install".into()),
+            prompt: Some(t!("connections-install").into()),
         });
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = rx.await else {
@@ -259,12 +260,11 @@ impl PhonePanel {
             .extension()
             .is_some_and(|e| e.eq_ignore_ascii_case("ipa"))
         {
-            self.notice =
-                Some(format!("{name} isn't an app: pick a .ipa signed for this iPhone.").into());
+            self.notice = Some(t!("iphone-not-an-app", name = &name).into());
             cx.notify();
             return;
         }
-        self.lists.working = Some(format!("Installing {name}…"));
+        self.lists.working = Some(t!("setup-installing", name = &name));
         self.notice = None;
         self.in_background(
             cx,
@@ -272,8 +272,8 @@ impl PhonePanel {
             move |this, done, cx| {
                 this.finished(
                     match done {
-                        Ok(()) => format!("Installed {name}. If it's development-signed, it opens once its developer is trusted on the iPhone (Settings › General › VPN & Device Management)."),
-                        Err(e) => format!("Couldn't install {name}: {e}"),
+                        Ok(()) => t!("iphone-installed", name = &name),
+                        Err(e) => t!("iphone-not-installed", name = &name, e = e.shown()),
                     },
                     cx,
                 );
@@ -290,7 +290,7 @@ impl PhonePanel {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Copy to iPhone".into()),
+            prompt: Some(t!("iphone-copy-to").into()),
         });
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = rx.await else {
@@ -310,7 +310,7 @@ impl PhonePanel {
         let place = self.lists.place.clone();
         let name = shown_name(&local);
         let remote = files::join(&place.path, &name);
-        self.lists.working = Some(format!("Copying {name} to the iPhone…"));
+        self.lists.working = Some(t!("iphone-copying", name = &name));
         self.notice = None;
         self.in_background(
             cx,
@@ -318,8 +318,8 @@ impl PhonePanel {
             move |this, done, cx| {
                 this.finished(
                     match done {
-                        Ok(n) => format!("Copied {name} ({}) to the iPhone.", files::human_size(n)),
-                        Err(e) => format!("Couldn't copy {name}: {e}"),
+                        Ok(n) => t!("iphone-copied", name = &name, size = files::human_size(n)),
+                        Err(e) => t!("iphone-not-copied", name = &name, e = e.shown()),
                     },
                     cx,
                 );
@@ -346,7 +346,7 @@ impl PhonePanel {
             let remote = files::join(&place.path, &name);
             let shown = local.display().to_string();
             let _ = this.update(cx, |this, cx| {
-                this.lists.working = Some(format!("Saving {name}…"));
+                this.lists.working = Some(t!("iphone-saving", name = &name));
                 this.notice = None;
                 this.in_background(
                     cx,
@@ -354,8 +354,8 @@ impl PhonePanel {
                     move |this, done, cx| {
                         this.finished(
                             match done {
-                                Ok(_) => format!("Saved {name} to {shown}."),
-                                Err(e) => format!("Couldn't save {name}: {e}"),
+                                Ok(_) => t!("iphone-saved", name = &name, path = &shown),
+                                Err(e) => t!("iphone-not-saved", name = &name, e = e.shown()),
                             },
                             cx,
                         )
@@ -380,15 +380,15 @@ impl PhonePanel {
         };
         let place = self.lists.place.clone();
         let remote = files::join(&place.path, &name);
-        self.lists.working = Some(format!("Removing {name}…"));
+        self.lists.working = Some(t!("iphone-removing", name = &name));
         self.in_background(
             cx,
             move || device::remove(Some(&udid), &remote, place.app.as_deref()),
             move |this, done, cx| {
                 this.finished(
                     match done {
-                        Ok(()) => format!("Removed {name} from the iPhone."),
-                        Err(e) => format!("Couldn't remove {name}: {e}"),
+                        Ok(()) => t!("iphone-removed", name = &name),
+                        Err(e) => t!("iphone-not-removed", name = &name, e = e.shown()),
                     },
                     cx,
                 );
@@ -407,10 +407,7 @@ impl PhonePanel {
             Tab::Apps => self.install_package(path, cx),
             Tab::Files if self.lists.place.takes_files() => self.copy_in(path, cx),
             Tab::Files => {
-                self.notice = Some(
-                    "Open a folder to copy into first (Downloads, say; not the Camera Roll)."
-                        .into(),
-                );
+                self.notice = Some(t!("iphone-open-folder-first-notice").into());
                 cx.notify();
             }
             Tab::Screen => {}
@@ -421,8 +418,8 @@ impl PhonePanel {
     pub(super) fn tabs(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let count = match &self.lists.apps {
-            Some((_, Ok(apps))) => format!("Apps · {}", apps.len()),
-            _ => "Apps".to_string(),
+            Some((_, Ok(apps))) => t!("iphone-apps-count", count = apps.len()),
+            _ => t!("iphone-apps"),
         };
         let panel = cx.entity().downgrade();
         let pick = move |tab: Tab, _: &mut Window, cx: &mut App| {
@@ -436,7 +433,7 @@ impl PhonePanel {
                 .xsmall()
                 .outline()
                 .icon(Lucide::PackagePlus)
-                .label("Install an app…")
+                .label(t!("iphone-install-app"))
                 .disabled(busy)
                 .on_click(cx.listener(|this, _, _, cx| this.install_app(cx)))
                 .into_any_element(),
@@ -444,15 +441,12 @@ impl PhonePanel {
                 .xsmall()
                 .outline()
                 .icon(Lucide::FilePlus)
-                .label("Add a file…")
+                .label(t!("iphone-add-file"))
                 .disabled(busy || !can_add)
                 .tooltip(if can_add {
-                    SharedString::from(format!(
-                        "Copy a file from {} into this folder",
-                        crate::words::words().this_computer
-                    ))
+                    t!("iphone-add-file-tip")
                 } else {
-                    "Open a folder to copy into first (Downloads, say; not the Camera Roll)".into()
+                    t!("iphone-open-folder-first")
                 })
                 .on_click(cx.listener(|this, _, _, cx| this.add_file(cx)))
                 .into_any_element(),
@@ -468,9 +462,9 @@ impl PhonePanel {
                     .child(crate::ui::segmented(
                         "phone-tab",
                         vec![
-                            (Tab::Screen, "Screen".to_string()),
+                            (Tab::Screen, t!("iphone-screen")),
                             (Tab::Apps, count),
-                            (Tab::Files, "Files".to_string()),
+                            (Tab::Files, t!("palette-files")),
                         ],
                         self.lists.tab,
                         pick,
@@ -512,13 +506,13 @@ impl PhonePanel {
                 .pt_2()
                 .text_size(to_rems(text::META))
                 .text_color(theme.muted_foreground)
-                .child(format!("Couldn't list the apps: {e}")),
+                .child(t!("iphone-apps-failed", e = e.shown())),
             Some((_, Ok(apps))) if apps.is_empty() => list
                 .px_3()
                 .pt_2()
                 .text_size(to_rems(text::META))
                 .text_color(theme.muted_foreground)
-                .child("No apps of yours on this iPhone yet. Install one signed for it with Install an app…, or drop a .ipa here."),
+                .child(t!("iphone-apps-none")),
             Some((_, Ok(apps))) => list.children(apps.iter().map(|a| self.app_row(a, cx))),
         };
         list.drag_over::<ExternalPaths>(|s, _, _, cx| s.bg(cx.theme().foreground.opacity(0.04)))
@@ -581,8 +575,8 @@ impl PhonePanel {
                         .xsmall()
                         .ghost()
                         .icon(IconName::Folder)
-                        .label("Files")
-                        .tooltip("This app takes files: open its Documents")
+                        .label(t!("palette-files"))
+                        .tooltip(t!("iphone-app-files-tip"))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.lists.tab = Tab::Files;
                             this.go_to(Place::documents(docs.clone()), cx);
@@ -627,14 +621,14 @@ impl PhonePanel {
                     }
                 };
                 menu = menu.min_w(px(220.)).item(
-                    PopupMenuItem::new("iPhone (its media folder)")
+                    PopupMenuItem::new(t!("iphone-media-folder"))
                         .icon(Lucide::Smartphone)
                         .checked(chosen.is_none())
                         .on_click(go(Place::media())),
                 );
                 for (bundle, name) in &sharing {
                     menu = menu.item(
-                        PopupMenuItem::new(format!("{name}'s Documents"))
+                        PopupMenuItem::new(t!("iphone-app-documents", name = name))
                             .icon(IconName::Folder)
                             .checked(chosen.as_deref() == Some(bundle.as_str()))
                             .on_click(go(Place::documents(bundle.clone()))),
@@ -652,7 +646,7 @@ impl PhonePanel {
             .border_color(theme.border)
             .child(places)
             .child(
-                crate::ui::icon_button("phone-files-up", IconName::ArrowUp, "Up a folder")
+                crate::ui::icon_button("phone-files-up", IconName::ArrowUp, t!("iphone-up-folder"))
                     .xsmall()
                     .disabled(at_top)
                     .on_click(cx.listener(|this, _, _, cx| this.up(cx))),
@@ -692,13 +686,17 @@ impl PhonePanel {
                 .pt_2()
                 .text_size(to_rems(text::META))
                 .text_color(theme.muted_foreground)
-                .child(format!("Couldn't list {}: {e}", self.lists.place.path)),
+                .child(t!(
+                    "iphone-folder-failed",
+                    path = &self.lists.place.path,
+                    e = e.shown()
+                )),
             Some((_, Ok(entries))) if entries.is_empty() => list
                 .px_3()
                 .pt_2()
                 .text_size(to_rems(text::META))
                 .text_color(theme.muted_foreground)
-                .child("Nothing here yet."),
+                .child(t!("iphone-folder-empty")),
             Some((_, Ok(entries))) => {
                 let place = &self.lists.place;
                 let camera_roll = place.app.is_none()
@@ -764,7 +762,7 @@ impl PhonePanel {
             crate::ui::icon_button(
                 SharedString::from(format!("phone-file-save-{}", e.name)),
                 Lucide::Download,
-                format!("Save to {}…", crate::words::words().this_computer),
+                t!("iphone-save-file"),
             )
             .xsmall()
             .disabled(busy)
@@ -774,12 +772,12 @@ impl PhonePanel {
             row.child(
                 Button::new(SharedString::from(format!("phone-file-remove-{}", e.name)))
                     .xsmall()
-                    .when(asking, |b| b.danger().label("Remove?"))
+                    .when(asking, |b| b.danger().label(t!("iphone-remove-ask")))
                     .when(!asking, |b| b.ghost().icon(Lucide::Trash))
                     .tooltip(if asking {
-                        "Click again to remove it from the iPhone"
+                        t!("iphone-remove-again")
                     } else {
-                        "Remove from the iPhone"
+                        t!("iphone-remove")
                     })
                     .disabled(busy)
                     .on_click(

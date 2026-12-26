@@ -452,7 +452,7 @@ impl Android {
                     "name": d.name,
                     "device": d.serial.clone().or_else(|| d.avd.clone()),
                     "kind": if d.is_emulator() { "emulator" } else { "phone" },
-                    "state": d.state.words(),
+                    "state": d.state.words().as_str(),
                 })
                 .to_string()
             })

@@ -198,6 +198,33 @@ settings-extensions-open = Extensions…
 settings-extensions = Extensions
 settings-keys-removing = Removing…
 
+settings-accounts-rename = Rename
+settings-local-models-start = Start
+
+## Get Set Up
+
+settings-setup-done = Done
+
+## Tools: the iOS Simulator, Android and the iPhone
+
+settings-simulator = iOS Simulator
+settings-simulator-install-axe = Install AXe
+settings-project-name = Name
+
+settings-iphone-tools = iPhone tools
+settings-iphone-tools-note = { -os.kind ->
+    [windows] Agents use your real iPhone on the cable: its screen (screenshots and what's on it read as elements, and taps, swipes, typing, keys and Home, once its developer disk image is mounted in the iPhone tool), its apps (opening one, and installing one signed for it) and its files, through the Apple Mobile Device Service that Apple Devices installs. One agent at a time; installing and changing files follow the thread's access level. Applies to new sessions.
+   *[other] Agents use your real iPhone on the cable: its screen over USB, taps and typing as a Bluetooth keyboard and mouse you pair once, and apps and files over the cable. No Xcode, no Developer Mode. One agent at a time; installing and changing files follow the thread's access level. Applies to new sessions.
+}
+settings-iphone-follow = { -os.kind ->
+    [windows] Show the iPhone tool
+   *[other] Show the iPhone live
+}
+settings-iphone-follow-note = { -os.kind ->
+    [windows] When the agent of the thread you're on starts using the iPhone, the iPhone tool opens beside the chat with what it's doing and a Stop button to take the phone back.
+   *[other] When the agent of the thread you're on starts using the iPhone, the iPhone tool opens beside the chat with its screen live and a Stop button to take the phone back.
+}
+
 ## Agent updates
 
 settings-check-now = Check now

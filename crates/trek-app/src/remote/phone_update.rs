@@ -258,11 +258,10 @@ pub fn setup_of(running: bool, now: Option<&tr::PhoneUpdate>) -> trek_phone::set
             tr::PhoneUpdateState::Building => Setup::Building,
             tr::PhoneUpdateState::Installing => Setup::Installing,
             tr::PhoneUpdateState::Installed => Setup::Installed,
-            tr::PhoneUpdateState::Failed => Setup::Failed(
-                step.message
-                    .clone()
-                    .unwrap_or_else(|| "The install stopped before it finished.".into()),
-            ),
+            tr::PhoneUpdateState::Failed => Setup::Failed(step.message.as_ref().map_or_else(
+                || trek_i18n::said!("iphone-setup-stopped"),
+                trek_i18n::Said::from,
+            )),
         },
         // Started, nothing said yet: it's looking for the phone and what's on it.
         None if running => Setup::Checking,

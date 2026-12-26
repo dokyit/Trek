@@ -18,6 +18,7 @@ use crate::diagnose::Blocker;
 use crate::driver::{Avail, REINSTALL, State as Driver};
 use crate::helper::Status;
 use crate::mirror::State as Mirror;
+use trek_i18n::{Said, said};
 
 /// How long since the last frame over the cable the screen still counts as live: the cable sends
 /// frames only when the picture changes, so a still screen goes quiet without locking.
@@ -76,7 +77,7 @@ pub struct Facts {
     /// The phone on the cable hasn't trusted this Mac (no pairing record, or one it refuses).
     pub untrusted: bool,
     /// Why usbmuxd couldn't be asked for phones, when it couldn't.
-    pub mux_error: Option<String>,
+    pub mux_error: Option<Said>,
     /// The driver's picture has brought nothing for a while (not even its keep-alive): what's
     /// shown is the last frame, not the screen now.
     pub stalled: bool,
@@ -141,20 +142,20 @@ pub enum Fix {
 }
 
 impl Fix {
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> Said {
         match self {
-            Fix::CheckAgain => "Check again",
-            Fix::InstallDriver => "Install driver",
-            Fix::RenewDriver => "Renew",
-            Fix::UpdateDriver => "Update driver",
-            Fix::ReinstallDriver => "Reinstall driver",
-            Fix::TryAgain => "Try again",
-            Fix::GetXcode => "Get Xcode",
-            Fix::OpenXcode => "Open Xcode",
-            Fix::GetSource => "Get the source",
-            Fix::Settings(_) => "Open Settings",
-            Fix::OpenMirroring => "Open iPhone Mirroring",
-            Fix::LookAgain => "Look again",
+            Fix::CheckAgain => said!("iphone-fix-check"),
+            Fix::InstallDriver => said!("iphone-fix-install"),
+            Fix::RenewDriver => said!("iphone-fix-renew"),
+            Fix::UpdateDriver => said!("iphone-fix-update"),
+            Fix::ReinstallDriver => said!("iphone-fix-reinstall"),
+            Fix::TryAgain => said!("connections-try-again"),
+            Fix::GetXcode => said!("iphone-fix-get-xcode"),
+            Fix::OpenXcode => said!("iphone-fix-open-xcode"),
+            Fix::GetSource => said!("iphone-fix-get-source"),
+            Fix::Settings(_) => said!("toast-open-settings"),
+            Fix::OpenMirroring => said!("iphone-fix-open-mirroring"),
+            Fix::LookAgain => said!("bot-look-again"),
         }
     }
 
@@ -181,15 +182,31 @@ pub enum Tone {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Chip {
-    pub label: &'static str,
-    pub word: String,
+    pub label: Said,
+    pub word: Said,
     pub tone: Tone,
 }
 
-fn chip(label: &'static str, tone: Tone, word: impl Into<String>) -> Chip {
+fn screen_chip(tone: Tone, word: Said) -> Chip {
     Chip {
-        label,
-        word: word.into(),
+        label: said!("iphone-screen"),
+        word,
+        tone,
+    }
+}
+
+fn taps_chip(tone: Tone, word: Said) -> Chip {
+    Chip {
+        label: said!("iphone-taps"),
+        word,
+        tone,
+    }
+}
+
+fn assistive_chip(tone: Tone, word: Said) -> Chip {
+    Chip {
+        label: "AssistiveTouch".into(),
+        word,
         tone,
     }
 }
@@ -203,7 +220,7 @@ pub struct Strip {
     pub taps: Chip,
     pub assistive: Option<Chip>,
     /// One short line for the user, only when they must act now.
-    pub action: Option<String>,
+    pub action: Option<Said>,
     /// What an agent should do or tell the user, when taps can't reach the phone.
     pub advice: Option<String>,
     /// The action line's button, when Trek can take the next step (or check again after the
@@ -211,19 +228,10 @@ pub struct Strip {
     pub fix: Option<Fix>,
     /// A quiet line under the strip when nothing must be done now: what the picture is, or how
     /// an install goes.
-    pub note: Option<String>,
+    pub note: Option<Said>,
 }
 
-const LOCK: &str = "Lock the iPhone to let Trek tap it.";
-const VIEW_ONLY: &str =
-    "View only while the iPhone is unlocked. Lock it to tap it here through iPhone Mirroring.";
-const CHOOSE: &str = "Same Apple Account as this Mac? Lock the iPhone and open iPhone Mirroring. Another account? On the iPhone, open Settings › Bluetooth and tap \"Trek\".";
 const CHOOSE_ADVICE: &str = "Taps aren't set up for this iPhone yet. Ask the user: if it's on this Mac's Apple Account, lock it and open iPhone Mirroring (Trek's iPhone tool has a button for it); if it's on another account, pair it once in Settings › Bluetooth (tap \"Trek\" under Other Devices). Screenshots, apps and files work without either.";
-const UNTRUSTED: &str = "Unlock the iPhone and tap Trust when it asks about this Mac.";
-const UNREACHABLE: &str =
-    "Turn Wi-Fi and Bluetooth on for both, on the same network, with the iPhone nearby.";
-const PAIR: &str = "On the iPhone, open Settings › Bluetooth and tap \"Trek\" under Other Devices.";
-const UNLOCK_WIFI: &str = "Unlock the iPhone to let Trek tap it over Wi-Fi.";
 const UNLOCK_WIFI_ADVICE: &str = "The iPhone is locked and has no cable: ask the user to unlock it, so Trek taps over Wi-Fi through Trek Driver.";
 
 impl Facts {
@@ -309,48 +317,48 @@ impl Facts {
         let route = self.route();
         let s = &self.status;
         let screen = if !self.phone {
-            chip("Screen", Tone::Quiet, "No iPhone")
+            screen_chip(Tone::Quiet, said!("iphone-none"))
         } else if self.untrusted {
-            chip("Screen", Tone::Wait, "Not trusted")
+            screen_chip(Tone::Wait, said!("iphone-screen-untrusted"))
         } else if self.mirror_frames {
-            chip("Screen", Tone::Good, "Live in iPhone Mirroring")
+            screen_chip(Tone::Good, said!("iphone-screen-mirrored"))
         } else if self.driver_frames && self.stalled {
             // The last frame stays up, dimmed: it isn't the screen now.
-            chip("Screen", Tone::Wait, "Reconnecting…")
+            screen_chip(Tone::Wait, said!("iphone-screen-reconnecting"))
         } else if self.driver_frames && self.wifi {
-            chip("Screen", Tone::Good, "Live · Wi-Fi")
+            screen_chip(Tone::Good, said!("iphone-screen-live-wifi"))
         } else if self.driver_frames {
             // The header says it's the cable; the picture is the driver's, with the real clock.
-            chip("Screen", Tone::Good, "Live")
+            screen_chip(Tone::Good, said!("iphone-screen-live"))
         } else if self.live_frames {
-            chip("Screen", Tone::Good, "Live")
+            screen_chip(Tone::Good, said!("iphone-screen-live"))
         } else if self.wifi {
             // No cable: the driver's picture is the one there is (and iPhone Mirroring's, above).
             if self.locked() {
-                chip("Screen", Tone::Quiet, "Locked")
+                screen_chip(Tone::Quiet, said!("iphone-screen-locked"))
             } else if route == Route::Driver
                 && self.driver == Avail::Ready
                 && !matches!(self.driver_state, Driver::Failed(_))
             {
-                chip("Screen", Tone::Quiet, "Starting…")
+                screen_chip(Tone::Quiet, said!("connections-starting"))
             } else {
-                chip("Screen", Tone::Quiet, "None over Wi-Fi")
+                screen_chip(Tone::Quiet, said!("iphone-screen-none-wifi"))
             }
         } else if !self.helper || s.camera.is_empty() {
-            chip("Screen", Tone::Quiet, "Starting…")
+            screen_chip(Tone::Quiet, said!("connections-starting"))
         } else if s.camera == "undetermined" {
-            chip("Screen", Tone::Wait, "Allow the camera")
+            screen_chip(Tone::Wait, said!("iphone-camera-allow"))
         } else if s.camera == "denied" {
-            chip("Screen", Tone::Bad, "Camera not allowed")
+            screen_chip(Tone::Bad, said!("iphone-camera-denied"))
         } else if s.screen.is_empty() {
-            chip("Screen", Tone::Wait, "None over this cable")
+            screen_chip(Tone::Wait, said!("iphone-screen-none-cable"))
         } else if self.usb_live() {
             // The header says it's the cable.
-            chip("Screen", Tone::Good, "Live")
+            screen_chip(Tone::Good, said!("iphone-screen-live"))
         } else if self.locked() {
-            chip("Screen", Tone::Quiet, "Locked")
+            screen_chip(Tone::Quiet, said!("iphone-screen-locked"))
         } else {
-            chip("Screen", Tone::Quiet, "Locked or idle")
+            screen_chip(Tone::Quiet, said!("iphone-screen-locked-idle"))
         };
         let Taps {
             mut taps,
@@ -377,9 +385,9 @@ impl Facts {
             };
         if unlock {
             if route == Route::Bluetooth {
-                taps = chip("Taps", Tone::Wait, "Unlock the iPhone to tap");
+                taps = taps_chip(Tone::Wait, said!("iphone-taps-unlock"));
             }
-            action = self.wants_taps.then(|| UNLOCK_WIFI.to_string());
+            action = self.wants_taps.then(|| said!("iphone-unlock-wifi"));
             advice = Some(UNLOCK_WIFI_ADVICE.to_string());
             fix = None;
         }
@@ -391,36 +399,33 @@ impl Facts {
             && self.usb_live()
             && action.is_none()
         {
-            note = Some(VIEW_ONLY.to_string());
+            note = Some(said!("iphone-view-only"));
         }
         // Installing the driver from the tool: how it goes, or what it needs.
         match &self.setup {
             Setup::Idle => {}
             Setup::Checking => {
-                note = Some("Checking what this Mac has to build the driver with…".into());
+                note = Some(said!("iphone-setup-checking"));
             }
             Setup::Building | Setup::Installing => {
                 if route == Route::Driver {
-                    taps = chip("Taps", Tone::Wait, "Installing the driver…");
+                    taps = taps_chip(Tone::Wait, said!("iphone-taps-installing"));
                 }
                 action = None;
                 fix = None;
-                note = Some(
-                    if self.setup == Setup::Building {
-                        "Building Trek's iPhone app with its driver. This takes a few minutes."
-                    } else {
-                        "Installing on the iPhone. Keep it unlocked and nearby."
-                    }
-                    .into(),
-                );
+                note = Some(if self.setup == Setup::Building {
+                    said!("iphone-setup-building")
+                } else {
+                    said!("iphone-setup-installing")
+                });
             }
             Setup::Missing(m) => {
-                action = Some(m.line().into());
+                action = Some(m.line());
                 fix = Some(m.fix());
             }
             Setup::Failed(why) => {
                 if route == Route::Driver {
-                    taps = chip("Taps", Tone::Bad, "The driver didn't install");
+                    taps = taps_chip(Tone::Bad, said!("iphone-taps-install-failed"));
                 }
                 action = Some(why.clone());
                 fix = Some(Fix::TryAgain);
@@ -429,36 +434,30 @@ impl Facts {
             Setup::Installed
                 if route == Route::Driver && matches!(self.driver, Avail::Install(_)) =>
             {
-                action = Some(
-                    "Trek's iPhone app is installed, but its driver didn't build. Try again, or lock the iPhone to tap through iPhone Mirroring."
-                        .into(),
-                );
+                action = Some(said!("iphone-driver-not-built"));
                 fix = Some(Fix::TryAgain);
             }
             Setup::Installed => {}
         }
         let assistive =
             (route == Route::Bluetooth && s.input_ready()).then(|| match self.assistive {
-                Some(true) => chip("AssistiveTouch", Tone::Good, "On"),
-                Some(false) => chip("AssistiveTouch", Tone::Quiet, "Off until a tap"),
-                None => chip("AssistiveTouch", Tone::Quiet, "—"),
+                Some(true) => assistive_chip(Tone::Good, said!("iphone-assistive-on")),
+                Some(false) => assistive_chip(Tone::Quiet, said!("iphone-assistive-waiting")),
+                None => assistive_chip(Tone::Quiet, "—".into()),
             });
         if !self.phone {
             action = Some(match &self.mux_error {
-                Some(e) => format!("Couldn't ask macOS which iPhones are connected: {e}"),
-                None => "Plug the iPhone in with a data cable, unlock it and tap Trust.".into(),
+                Some(e) => said!("iphone-ask-failed", e = e),
+                None => said!("iphone-plug-in"),
             });
             fix = self.mux_error.is_some().then_some(Fix::LookAgain);
             note = None;
         } else if self.untrusted {
-            action = Some(UNTRUSTED.into());
+            action = Some(said!("iphone-untrusted"));
             fix = Some(Fix::LookAgain);
             note = None;
         } else if s.camera == "denied" && !self.wifi {
-            action = Some(
-                "Allow Trek in System Settings › Privacy & Security › Camera to see the screen."
-                    .into(),
-            );
+            action = Some(said!("iphone-camera-settings"));
             fix = Some(Fix::Settings(Pane::Camera));
         }
         let advice = if self.phone && self.untrusted {
@@ -495,15 +494,12 @@ impl Facts {
             (Avail::Install(why), _) => {
                 let (word, line, fix) = install_step(why, link);
                 Taps {
-                    taps: chip("Taps", Tone::Wait, word),
-                    action: Some(format!(
-                        "{line}{}",
-                        if lock_instead {
-                            " Or lock the iPhone to tap through iPhone Mirroring."
-                        } else {
-                            ""
-                        }
-                    )),
+                    taps: taps_chip(Tone::Wait, word),
+                    action: Some(if lock_instead {
+                        line.and(" ", said!("iphone-or-lock"))
+                    } else {
+                        line
+                    }),
                     advice: Some(format!(
                         "Taps over {link} need Trek Driver, and {why}: ask the user to press {} in Trek's iPhone tool (it builds Trek's iPhone app with the driver inside and installs it){}.",
                         fix.label(),
@@ -516,19 +512,21 @@ impl Facts {
                     fix: Some(fix),
                 }
             }
-            (_, Driver::Starting) => Taps::only(chip("Taps", Tone::Wait, "Starting the driver…")),
+            (_, Driver::Starting) => {
+                Taps::only(taps_chip(Tone::Wait, said!("iphone-taps-starting")))
+            }
             (_, Driver::Failed(why)) => {
                 // Not a lock problem (Xcode can't reach the phone, say): iPhone Mirroring, where
                 // it works here, takes the phone once it's locked.
-                let or_lock = if lock_instead && !why.starts_with("Unlock") {
-                    " Or lock the iPhone to tap through iPhone Mirroring."
+                let line = if lock_instead && !why.starts_with("Unlock") {
+                    why.clone().and(" ", said!("iphone-or-lock"))
                 } else {
-                    ""
+                    why.clone()
                 };
                 Taps {
-                    taps: chip("Taps", Tone::Bad, "The driver didn't start"),
-                    action: self.wants_taps.then(|| format!("{why}{or_lock}")),
-                    advice: Some(format!("{why}{or_lock}")),
+                    taps: taps_chip(Tone::Bad, said!("iphone-taps-not-started")),
+                    advice: Some(line.to_string()),
+                    action: self.wants_taps.then_some(line),
                     fix: (self.wants_taps && why.contains(REINSTALL))
                         .then_some(Fix::ReinstallDriver),
                 }
@@ -537,15 +535,15 @@ impl Facts {
             // line says so, with the way to renew it.
             _ => match self.driver_left.filter(|&left| left < RENEW_WARNING) {
                 Some(left) => Taps {
-                    taps: chip("Taps", Tone::Good, format!("Ready · {link}")),
-                    action: Some(format!(
-                        "Trek Driver's free signing runs out {}. Renew it to keep tapping.",
-                        runs_out(left)
-                    )),
+                    taps: taps_chip(Tone::Good, said!("iphone-taps-ready", link = link)),
+                    action: Some(said!("iphone-driver-expiring", left = runs_out(left))),
                     advice: None,
                     fix: Some(Fix::RenewDriver),
                 },
-                None => Taps::only(chip("Taps", Tone::Good, format!("Ready · {link}"))),
+                None => Taps::only(taps_chip(
+                    Tone::Good,
+                    said!("iphone-taps-ready", link = link),
+                )),
             },
         }
     }
@@ -553,20 +551,23 @@ impl Facts {
     fn bluetooth_taps(&self) -> Taps {
         let s = &self.status;
         if s.input_ready() {
-            return Taps::only(chip("Taps", Tone::Good, "Ready · Bluetooth"));
+            return Taps::only(taps_chip(
+                Tone::Good,
+                said!("iphone-taps-ready", link = "Bluetooth"),
+            ));
         }
         match s.bluetooth.as_str() {
-            _ if !self.helper => Taps::only(chip("Taps", Tone::Quiet, "Starting…")),
+            _ if !self.helper => Taps::only(taps_chip(Tone::Quiet, said!("connections-starting"))),
             // iPhone Mirroring is on this Mac but hasn't shown this phone: it may be on the
             // Mac's own Apple Account, which never lists Trek in Bluetooth. Both ways are offered.
             "advertising" | "connected" if self.mirror != Some(Mirror::Missing) => {
                 let allow = self.mirror == Some(Mirror::NotAllowed);
                 Taps {
-                    taps: chip("Taps", Tone::Wait, "Not set up"),
+                    taps: taps_chip(Tone::Wait, said!("iphone-taps-not-set-up")),
                     action: Some(if allow {
-                        "Same Apple Account as this Mac? Allow Trek in Privacy & Security › Accessibility so it can tap through iPhone Mirroring. Another account? On the iPhone, open Settings › Bluetooth and tap \"Trek\".".into()
+                        said!("iphone-choose-allow")
                     } else {
-                        CHOOSE.into()
+                        said!("iphone-choose")
                     }),
                     advice: Some(CHOOSE_ADVICE.into()),
                     fix: Some(if allow {
@@ -577,28 +578,28 @@ impl Facts {
                 }
             }
             "advertising" | "connected" => Taps {
-                taps: chip("Taps", Tone::Wait, "Pair once in Bluetooth"),
-                action: Some(PAIR.into()),
+                taps: taps_chip(Tone::Wait, said!("iphone-taps-pair")),
+                action: Some(said!("iphone-pair")),
                 advice: Some(NOT_PAIRED.into()),
                 fix: None,
             },
-            "" | "starting" => Taps::only(chip("Taps", Tone::Quiet, "Starting…")),
+            "" | "starting" => Taps::only(taps_chip(Tone::Quiet, said!("connections-starting"))),
             "off" => Taps {
-                taps: chip("Taps", Tone::Bad, "Bluetooth is off"),
-                action: Some("Turn Bluetooth on to let Trek tap the iPhone.".into()),
+                taps: taps_chip(Tone::Bad, said!("iphone-bluetooth-off")),
+                action: Some(said!("iphone-bluetooth-on")),
                 advice: Some("Bluetooth is off on the Mac: ask the user to turn it on.".into()),
                 fix: None,
             },
             "not allowed" => Taps {
-                taps: chip("Taps", Tone::Bad, "Bluetooth not allowed"),
+                taps: taps_chip(Tone::Bad, said!("iphone-bluetooth-denied")),
                 action: Some(
-                    "Allow Trek in System Settings › Privacy & Security › Bluetooth.".into(),
+                    said!("iphone-bluetooth-allow"),
                 ),
                 advice: Some("Trek isn't allowed to use Bluetooth: ask the user to allow it in System Settings › Privacy & Security › Bluetooth.".into()),
                 fix: Some(Fix::Settings(Pane::Bluetooth)),
             },
             _ => Taps {
-                taps: chip("Taps", Tone::Bad, "Bluetooth unavailable"),
+                taps: taps_chip(Tone::Bad, said!("iphone-bluetooth-missing")),
                 action: None,
                 advice: Some("Bluetooth isn't available, so taps can't reach the iPhone.".into()),
                 fix: None,
@@ -608,30 +609,30 @@ impl Facts {
 
     fn mirroring_taps(&self) -> Taps {
         let lock = |tone| Taps {
-            taps: chip("Taps", tone, "Lock the iPhone to tap"),
-            action: self.wants_taps.then(|| LOCK.to_string()),
+            taps: taps_chip(tone, said!("iphone-taps-lock")),
+            action: self.wants_taps.then(|| said!("iphone-lock")),
             advice: Some(Mirror::PhoneInUse.advice()),
             fix: None,
         };
         match self.mirror.as_ref() {
-            Some(Mirror::Live) => Taps::only(chip("Taps", Tone::Good, "Ready · iPhone Mirroring")),
+            Some(Mirror::Live) => {
+                Taps::only(taps_chip(Tone::Good, said!("iphone-taps-ready-mirroring")))
+            }
             Some(Mirror::Missing) => Taps {
-                taps: chip("Taps", Tone::Bad, "Needs iPhone Mirroring"),
+                taps: taps_chip(Tone::Bad, said!("iphone-taps-need-mirroring")),
                 action: None,
                 advice: Some(Mirror::Missing.advice()),
                 fix: None,
             },
             Some(Mirror::NotAllowed) => Taps {
-                taps: chip("Taps", Tone::Bad, "Allow Accessibility"),
-                action: Some(
-                    "Allow Trek in System Settings › Privacy & Security › Accessibility.".into(),
-                ),
+                taps: taps_chip(Tone::Bad, said!("iphone-accessibility")),
+                action: Some(said!("iphone-accessibility-allow")),
                 advice: Some(Mirror::NotAllowed.advice()),
                 fix: Some(Fix::Settings(Pane::Accessibility)),
             },
             Some(Mirror::MacLocked) => Taps {
-                taps: chip("Taps", Tone::Wait, "Unlock iPhone Mirroring"),
-                action: Some("iPhone Mirroring wants Touch ID or your password.".into()),
+                taps: taps_chip(Tone::Wait, said!("iphone-mirroring-unlock")),
+                action: Some(said!("iphone-mirroring-password")),
                 advice: Some(Mirror::MacLocked.advice()),
                 fix: None,
             },
@@ -640,35 +641,37 @@ impl Facts {
             // before it's in, the general advice. Either way the line offers to check again.
             Some(Mirror::TimedOut) if self.locked() => match &self.blocker {
                 Some(b) => Taps {
-                    taps: chip("Taps", Tone::Bad, "iPhone Mirroring can't reach it"),
+                    taps: taps_chip(Tone::Bad, said!("iphone-mirroring-unreachable")),
                     action: Some(b.action()),
                     advice: Some(b.advice()),
                     fix: Some(Fix::CheckAgain),
                 },
                 None => Taps {
-                    taps: chip("Taps", Tone::Bad, "iPhone Mirroring can't reach it"),
-                    action: self.wants_taps.then(|| UNREACHABLE.to_string()),
+                    taps: taps_chip(Tone::Bad, said!("iphone-mirroring-unreachable")),
+                    action: self.wants_taps.then(|| said!("iphone-unreachable")),
                     advice: Some(Mirror::unreachable_advice().into()),
                     fix: self.wants_taps.then_some(Fix::CheckAgain),
                 },
             },
             Some(Mirror::PhoneInUse | Mirror::TimedOut) => lock(Tone::Wait),
             _ if self.usb_live() => lock(Tone::Wait),
-            Some(Mirror::Connecting) => Taps::only(chip("Taps", Tone::Wait, "Connecting…")),
+            Some(Mirror::Connecting) => {
+                Taps::only(taps_chip(Tone::Wait, said!("bot-muse-connecting")))
+            }
             // Its first-run setup, or something else it says: not ready until it's dealt with.
             Some(Mirror::Says(said)) => Taps {
-                taps: chip("Taps", Tone::Wait, "Check iPhone Mirroring"),
-                action: Some(format!(
-                    "iPhone Mirroring says \"{said}\". Finish there, then try again."
-                )),
+                taps: taps_chip(Tone::Wait, said!("iphone-mirroring-check")),
+                action: Some(said!("iphone-mirroring-says", said = said)),
                 advice: Some(Mirror::Says(said.clone()).advice()),
                 fix: Some(Fix::OpenMirroring),
             },
             // Its window couldn't be read this time: looked at again in a moment.
-            Some(Mirror::Unread) => Taps::only(chip("Taps", Tone::Quiet, "Checking…")),
+            Some(Mirror::Unread) => {
+                Taps::only(taps_chip(Tone::Quiet, said!("connections-checking")))
+            }
             // Closed (Trek opens it when needed), or not looked at yet.
             Some(Mirror::Closed) | None => {
-                Taps::only(chip("Taps", Tone::Good, "Ready · iPhone Mirroring"))
+                Taps::only(taps_chip(Tone::Good, said!("iphone-taps-ready-mirroring")))
             }
         }
     }
@@ -677,7 +680,7 @@ impl Facts {
 /// A route's chip for taps, its action line and advice, and the line's button.
 struct Taps {
     taps: Chip,
-    action: Option<String>,
+    action: Option<Said>,
     advice: Option<String>,
     fix: Option<Fix>,
 }
@@ -699,35 +702,34 @@ impl Taps {
 pub const RENEW_WARNING: i64 = 24 * 3600;
 
 /// "in 5 hours", for when the driver's signing runs out `left` seconds from now.
-fn runs_out(left: i64) -> String {
+fn runs_out(left: i64) -> Said {
     match left / 3600 {
-        _ if left <= 0 => "now".into(),
-        0 => "within the hour".into(),
-        1 => "in an hour".into(),
-        h => format!("in {h} hours"),
+        _ if left <= 0 => said!("iphone-expires-now"),
+        0 => said!("iphone-expires-hour"),
+        1 => said!("iphone-expires-one-hour"),
+        h => said!("iphone-expires-hours", h = h),
     }
 }
 
 /// The chip's word, the line and the button for a driver that isn't there (`why`, from
 /// [`crate::driver::availability`]).
-fn install_step(why: &str, link: &str) -> (&'static str, String, Fix) {
+fn install_step(why: &str, link: &str) -> (Said, Said, Fix) {
     if why.contains("lapsed") {
         (
-            "Driver expired",
-            "Trek Driver's free signing ran out after 7 days. Renew it to tap the iPhone while it's unlocked.".into(),
+            said!("iphone-taps-expired"),
+            said!("iphone-driver-expired"),
             Fix::RenewDriver,
         )
     } else if why.contains("cable only") {
         (
-            "Driver needs an update",
-            "The driver on the iPhone works over the cable only. Update it to tap over Wi-Fi."
-                .into(),
+            said!("iphone-taps-outdated"),
+            said!("iphone-driver-cable-only"),
             Fix::UpdateDriver,
         )
     } else {
         (
-            "Driver not installed",
-            format!("Install Trek Driver to tap the iPhone over {link} while it's unlocked."),
+            said!("iphone-taps-not-installed"),
+            said!("iphone-driver-install", link = link),
             Fix::InstallDriver,
         )
     }
@@ -759,55 +761,43 @@ pub const NOT_PAIRED: &str = "Ask the user to pair the iPhone once: on the iPhon
 /// and keys, the other ways to tap in a line, the screen, apps and files. How it works with no
 /// cable comes right after the route while the phone is on Wi-Fi only (`wifi`), else last, and
 /// only where Trek Driver is offered (`driver`) or the phone is on Wi-Fi.
-pub fn explainer(route: Route, wifi: bool, driver: bool) -> Vec<(&'static str, &'static str)> {
-    let screen = (
-        "Screen",
-        "While the iPhone is unlocked, its screen comes over the USB cable; iOS then shows 9:41 in its status bar, on the iPhone too, and Trek draws the real time over it. While it's locked and Trek taps through iPhone Mirroring, the picture comes from iPhone Mirroring.",
-    );
+pub fn explainer(route: Route, wifi: bool, driver: bool) -> Vec<(Said, Said)> {
+    let screen = (said!("iphone-screen"), said!("iphone-how-screen"));
     let mirroring = (
-        "Taps through iPhone Mirroring",
-        "An iPhone on this Mac's own Apple Account can't take Trek as a Bluetooth keyboard, so Trek taps through iPhone Mirroring, in the background. It connects only while the iPhone is locked and nearby. Choose Authenticate Automatically in iPhone Mirroring's Settings so it doesn't ask for Touch ID each time.", // words: ok, the iPhone tool is macOS only
+        said!("iphone-how-mirroring-title"),
+        said!("iphone-how-mirroring"), // words: ok, the iPhone tool is macOS only
     );
     let bluetooth = (
-        "Taps over Bluetooth",
-        "An iPhone on another Apple Account pairs once with Trek as a Bluetooth keyboard and mouse: Settings › Bluetooth, \"Trek\" under Other Devices. Trek turns AssistiveTouch on while it taps and off again after.",
+        said!("iphone-how-bluetooth-title"),
+        said!("iphone-how-bluetooth"),
     );
-    let usb = (
-        "Taps over USB",
-        "While the iPhone is unlocked, Trek taps, swipes and types through Trek Driver, a small test runner inside Trek's iPhone app. It starts with the first tap (about 10 seconds) and stops when nobody needs it. Its free signing lasts 7 days; the tool says when to renew it.",
-    );
+    let usb = (said!("iphone-how-usb-title"), said!("iphone-how-usb"));
     let others = (
-        "Other ways",
+        said!("iphone-how-others-title"),
         match (route, driver) {
             (Route::Driver, _) => {
-                "While the iPhone is locked, taps go through iPhone Mirroring (an iPhone on this Mac's Apple Account) or Bluetooth (another account)."
+                said!("iphone-how-others-driver")
             }
             (Route::Mirroring, true) => {
-                "While the iPhone is unlocked, Trek Driver taps it. An iPhone on another Apple Account can pair with Trek over Bluetooth instead."
+                said!("iphone-how-others-mirroring-driver")
             }
             (Route::Mirroring, false) => {
-                "An iPhone on another Apple Account can pair with Trek over Bluetooth instead, and then taps while it's unlocked too."
+                said!("iphone-how-others-mirroring")
             }
             (Route::Bluetooth, true) => {
-                "An iPhone on this Mac's Apple Account taps through iPhone Mirroring instead, and through Trek Driver while it's unlocked."
+                said!("iphone-how-others-bluetooth-driver")
             }
             (Route::Bluetooth, false) => {
-                "An iPhone on this Mac's Apple Account taps through iPhone Mirroring instead, while it's locked."
+                said!("iphone-how-others-bluetooth")
             }
         },
     );
-    let files = (
-        "Apps and files",
-        "Installing apps and copying files go over the cable (or Wi-Fi), with nothing to set up.",
-    );
+    let files = (said!("iphone-how-files-title"), said!("iphone-how-files"));
     let over_wifi = (
-        "Over Wi-Fi",
-        "With no cable, Trek reaches an iPhone that was plugged in and trusted once, when Show this iPhone when on Wi-Fi is on for it in Finder and Xcode connects to it over the network. While it's unlocked, the picture and taps come through Trek Driver, a little slower than over the cable; while it's locked, taps go through iPhone Mirroring.", // words: ok, the iPhone tool is macOS only
+        said!("iphone-how-wifi-title"),
+        said!("iphone-how-wifi"), // words: ok, the iPhone tool is macOS only
     );
-    let hands = (
-        "Your mouse and keys",
-        "Click the picture to tap, or hold to long-press. A drag goes to the iPhone as you made it, pauses included, when you let go (through iPhone Mirroring, as a straight swipe). Scroll with the trackpad or mouse wheel. After a click, typing goes to the iPhone; Esc or a click outside this tool gives the keys back.",
-    );
+    let hands = (said!("iphone-how-hands-title"), said!("iphone-how-hands"));
     let first = match route {
         Route::Driver => usb,
         Route::Mirroring => mirroring,
@@ -907,7 +897,10 @@ mod tests {
         assert!(!advice.contains("Settings › Bluetooth"));
         let mut f = f;
         f.wants_taps = true;
-        assert_eq!(f.strip().action.as_deref(), Some(LOCK));
+        assert_eq!(
+            f.strip().action.as_deref(),
+            Some(said!("iphone-lock").as_str())
+        );
         // Remembered from an earlier look, with iPhone Mirroring closed now.
         let mut f = facts(usb_live(), Some(Mirror::Closed));
         f.mirroring_known = true;
@@ -927,7 +920,10 @@ mod tests {
         assert!(f.locked());
         let strip = f.strip();
         assert_eq!(strip.taps.word, "iPhone Mirroring can't reach it");
-        assert_eq!(strip.action.as_deref(), Some(UNREACHABLE));
+        assert_eq!(
+            strip.action.as_deref(),
+            Some(said!("iphone-unreachable").as_str())
+        );
         assert_eq!(
             strip.fix,
             Some(Fix::CheckAgain),
@@ -987,14 +983,17 @@ mod tests {
         let strip = facts(usb_live(), Some(Mirror::Missing)).strip();
         assert_eq!(strip.route, Route::Bluetooth);
         assert_eq!(strip.taps.word, "Pair once in Bluetooth");
-        assert_eq!(strip.action.as_deref(), Some(PAIR));
+        assert_eq!(strip.action.as_deref(), Some(said!("iphone-pair").as_str()));
         assert!(strip.advice.unwrap().starts_with("Ask the user to pair"));
         // iPhone Mirroring is here but hasn't shown this phone: it may be on the Mac's own Apple
         // Account, which never sees Trek in Bluetooth, so both ways are offered, Mirroring first.
         let strip = facts(usb_live(), Some(Mirror::Closed)).strip();
         assert_eq!(strip.route, Route::Bluetooth);
         assert_eq!(strip.taps.word, "Not set up");
-        assert_eq!(strip.action.as_deref(), Some(CHOOSE));
+        assert_eq!(
+            strip.action.as_deref(),
+            Some(said!("iphone-choose").as_str())
+        );
         assert_eq!(strip.fix, Some(Fix::OpenMirroring));
         assert!(strip.advice.unwrap().contains("this Mac's Apple Account"));
         // Before it's been looked at, the same.
@@ -1118,8 +1117,8 @@ mod tests {
             f.driver = Avail::Install(state.into());
             let strip = f.strip();
             for line in [
-                strip.taps.word,
-                strip.action.unwrap(),
+                strip.taps.word.to_string(),
+                strip.action.unwrap().to_string(),
                 strip.advice.unwrap(),
             ] {
                 assert!(!line.contains("scripts/"), "{line}");
@@ -1135,9 +1134,9 @@ mod tests {
         // The driver's start says to reinstall: the line offers it.
         f.driver = Avail::Ready;
         f.wants_taps = true;
-        f.driver_state = Driver::Failed(format!(
-            "The iPhone has another Trek Driver (version 0): {REINSTALL}."
-        ));
+        f.driver_state = Driver::Failed(
+            format!("The iPhone has another Trek Driver (version 0): {REINSTALL}.").into(),
+        );
         assert_eq!(f.strip().fix, Some(Fix::ReinstallDriver));
     }
 
@@ -1156,7 +1155,7 @@ mod tests {
         ] {
             f.setup = Setup::Missing(missing);
             let strip = f.strip();
-            assert_eq!(strip.action.as_deref(), Some(missing.line()));
+            assert_eq!(strip.action.as_deref(), Some(missing.line().as_str()));
             assert_eq!(strip.fix, Some(fix));
             assert!(!fix.installs());
         }
@@ -1177,7 +1176,7 @@ mod tests {
             Some("Your Mac is busy with another Xcode build")
         );
         assert_eq!(strip.fix, Some(Fix::TryAgain));
-        assert!(Fix::TryAgain.installs() && !Setup::Failed(String::new()).busy());
+        assert!(Fix::TryAgain.installs() && !Setup::Failed(Said::default()).busy());
         // Installed but still no driver (it didn't build): said, with Try again.
         f.setup = Setup::Installed;
         let strip = f.strip();
@@ -1237,12 +1236,18 @@ mod tests {
             (strip.screen.word.as_str(), strip.screen.tone),
             ("Not trusted", Tone::Wait)
         );
-        assert_eq!(strip.action.as_deref(), Some(UNTRUSTED));
+        assert_eq!(
+            strip.action.as_deref(),
+            Some(said!("iphone-untrusted").as_str())
+        );
         assert_eq!(strip.fix, Some(Fix::LookAgain));
         assert!(strip.advice.unwrap().contains("tap Trust"));
         // Trusted, no screen yet: no Trust line.
         f.untrusted = false;
-        assert_ne!(f.strip().action.as_deref(), Some(UNTRUSTED));
+        assert_ne!(
+            f.strip().action.as_deref(),
+            Some(said!("iphone-untrusted").as_str())
+        );
     }
 
     #[test]
@@ -1253,11 +1258,14 @@ mod tests {
         let strip = f.strip();
         assert_eq!(strip.route, Route::Mirroring);
         assert_eq!(strip.taps.word, "Lock the iPhone to tap");
-        assert_eq!(strip.note.as_deref(), Some(VIEW_ONLY));
+        assert_eq!(
+            strip.note.as_deref(),
+            Some(said!("iphone-view-only").as_str())
+        );
         // After a click: the action line instead.
         f.wants_taps = true;
         let strip = f.strip();
-        assert_eq!(strip.action.as_deref(), Some(LOCK));
+        assert_eq!(strip.action.as_deref(), Some(said!("iphone-lock").as_str()));
         assert_eq!(strip.note, None);
         // With the driver offered the route is the driver's: not view-only.
         f.wants_taps = false;
@@ -1365,7 +1373,10 @@ mod tests {
         // Wi-Fi last where the driver is offered; with no cable, right after the route in use.
         assert_eq!(usb.last().unwrap().0, "Over Wi-Fi");
         let wifi = explainer(Route::Driver, true, true);
-        assert_eq!((wifi[0].0, wifi[1].0), ("Taps over USB", "Over Wi-Fi"));
+        assert_eq!(
+            (wifi[0].0.as_str(), wifi[1].0.as_str()),
+            ("Taps over USB", "Over Wi-Fi")
+        );
         assert_eq!(wifi.len(), usb.len());
         assert!(wifi[1].1.contains("Show this iPhone when on Wi-Fi"));
         assert_eq!(explainer(Route::Mirroring, true, false)[1].0, "Over Wi-Fi");
@@ -1522,7 +1533,10 @@ mod tests {
         let strip = f.strip();
         assert_eq!(strip.route, Route::Mirroring);
         assert_eq!(strip.taps.word, "iPhone Mirroring can't reach it");
-        assert_eq!(strip.action.as_deref(), Some(UNLOCK_WIFI));
+        assert_eq!(
+            strip.action.as_deref(),
+            Some(said!("iphone-unlock-wifi").as_str())
+        );
         assert_ne!(strip.fix, Some(Fix::CheckAgain));
         assert!(strip.advice.unwrap().contains("unlock it"));
         // Nobody wants taps: no line, the advice stays for agents.
@@ -1536,7 +1550,10 @@ mod tests {
         let strip = f.strip();
         assert_eq!(strip.route, Route::Bluetooth);
         assert_eq!(strip.taps.word, "Unlock the iPhone to tap");
-        assert_eq!(strip.action.as_deref(), Some(UNLOCK_WIFI));
+        assert_eq!(
+            strip.action.as_deref(),
+            Some(said!("iphone-unlock-wifi").as_str())
+        );
         // Paired over Bluetooth: it taps while locked, nothing to do.
         f.status.hosts = 1;
         f.status.bluetooth = "connected".into();

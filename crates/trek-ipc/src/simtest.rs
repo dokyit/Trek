@@ -6,6 +6,8 @@
 //! then `xcodebuild`'s own lines, then a [`FOOTER`] line with its exit code. The Simulator tool
 //! tails the newest one, so the user watches the tests pass and fail while they run.
 
+use trek_i18n::{Said, said};
+
 /// The folder `sim_test` writes its run logs to.
 pub const ENV_RUNS_DIR: &str = "TREK_SIM_RUNS";
 /// A run log's first line: this, then the run's [`RunHeader`] as JSON.
@@ -70,7 +72,7 @@ pub struct Case {
     pub status: CaseStatus,
     pub seconds: Option<f64>,
     /// Why it failed (its first reported failure).
-    pub message: Option<String>,
+    pub message: Option<Said>,
 }
 
 impl Case {
@@ -194,7 +196,7 @@ impl TestRun {
                     let (suite, name) = case_id(&format!("-[{id}]"));
                     let case = self.upsert(&suite, &name);
                     if case.message.is_none() {
-                        case.message = Some(message.trim().to_string());
+                        case.message = Some(message.trim().into());
                     }
                     return;
                 }
@@ -213,7 +215,8 @@ impl TestRun {
         for case in &mut self.cases {
             if case.status == CaseStatus::Running {
                 case.status = CaseStatus::Failed;
-                case.message.get_or_insert_with(|| "Didn't finish".into());
+                case.message
+                    .get_or_insert_with(|| said!("simulator-test-unfinished"));
             }
         }
     }
@@ -386,7 +389,7 @@ impl TestRun {
                 .map(|(_, m)| m.trim())
                 .unwrap_or(issue.trim());
             if case.message.is_none() && !message.is_empty() {
-                case.message = Some(message.to_string());
+                case.message = Some(message.into());
             }
         } else if outcome.starts_with("failed") {
             case.status = CaseStatus::Failed;
