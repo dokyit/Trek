@@ -19,6 +19,7 @@
 //! instructions, and nothing is ever sent to a bot that the user didn't type.
 
 pub mod access;
+pub mod away;
 pub mod custom;
 pub mod events;
 pub mod fake;

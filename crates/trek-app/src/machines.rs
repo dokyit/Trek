@@ -12,6 +12,7 @@
 //! to the machine as protocol messages (`send`, `interrupt`, `answer`, `set_prefs`, `thread_action`).
 //! Nothing of theirs is ever written to the local store; the machine owns the thread.
 
+pub mod carry_sheet;
 pub mod clone;
 pub mod earlier;
 pub mod files;
@@ -434,6 +435,8 @@ pub struct Machine {
     /// Its projects and agents, as its last snapshot listed them.
     pub projects: Vec<tr::ProjectSummary>,
     pub agents: Vec<tr::AgentOption>,
+    /// They came since it connected: what it has now, not what it had.
+    pub listed: bool,
     /// It lets threads run with Full access (unlocked in its own Permissions settings). Only it
     /// can change that: the lock is there so nothing reaching it over a network can lift it.
     pub full_access: bool,
@@ -1800,6 +1803,7 @@ impl Workspace {
             info: None,
             projects: vec![],
             agents: vec![],
+            listed: false,
             full_access: false,
             rows: vec![],
             threads: vec![],
@@ -1820,6 +1824,9 @@ impl Workspace {
             Err(e) => machine.reach = Reach::Stopped(e.to_string()),
         }
         self.machines.list.push(machine);
+        if connected {
+            self.carry_settle(&host, cx);
+        }
         for tid in reopen {
             self.follow_machine_thread(&local_id(&host, &tid), cx);
         }
@@ -1879,6 +1886,7 @@ impl Workspace {
                 if let Some(client) = client {
                     self.fetch_machine_info(host, client, cx);
                 }
+                self.carry_settle(host, cx);
             }
             Event::Disconnected { .. } => {
                 let Some(m) = self.machines.get_mut(host) else {
@@ -1891,6 +1899,7 @@ impl Workspace {
                 }
                 if let Some(m) = self.machines.get_mut(host) {
                     m.reach = Reach::Connecting;
+                    m.listed = false;
                     m.refresh_threads();
                 }
                 self.machine_threads_changed(host, cx);
@@ -1912,6 +1921,7 @@ impl Workspace {
                 State::Stopped(reason) => Reach::Stopped(reason.to_string()),
                 _ => Reach::Stopped("closed".into()),
             };
+            m.listed = false;
             m.refresh_threads();
             self.machine_threads_changed(host, cx);
             self.machine_agents_lost(host, cx);
@@ -1920,6 +1930,7 @@ impl Workspace {
                 && !matches!(reason, tr::client::StopReason::Closed)
             {
                 self.machine_agents_shut_out(host, &reason.to_string(), cx);
+                self.schedules_shut_out(host, cx);
             }
             cx.notify();
         }
@@ -1956,6 +1967,8 @@ impl Workspace {
         // The rows of threads agents here started, as they were: how they moved is news to those
         // agents (`machine_rows_moved`).
         let snapshot = matches!(msg, tr::ServerMessage::Snapshot(_));
+        // What it has is known from here on.
+        let first = snapshot && !m.listed;
         let before: Option<Vec<(String, Option<tr::ThreadSummary>)>> = match &msg {
             tr::ServerMessage::Snapshot(_) => Some(
                 m.entry
@@ -1994,6 +2007,7 @@ impl Workspace {
                 m.projects = s.projects;
                 m.agents = s.agents;
                 m.full_access = s.full_access;
+                m.listed = true;
                 touched.extend(m.followed.keys().cloned());
             }
             tr::ServerMessage::Thread { thread } | tr::ServerMessage::Unlisted { thread } => {
@@ -2136,6 +2150,9 @@ impl Workspace {
         }
         if snapshot {
             self.machine_sends_settled(host);
+        }
+        if first {
+            self.schedules_settle(host, cx);
         }
         // Calls waiting on a transcript that's come, and turns over whose last words are in.
         self.machine_agents_heard(host, cx);
@@ -3151,6 +3168,7 @@ impl Workspace {
         if let Some(c) = &m.client {
             c.close();
         }
+        self.schedules_shut_out(host, cx);
         let prefix = local_id(host, "");
         self.live.retain(|id, _| !id.starts_with(&prefix));
         media::forget_machine(host, cx);

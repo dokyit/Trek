@@ -1944,7 +1944,10 @@ impl ThreadView {
                         Item::Tool { id, .. } if crate::paper_card::of_row(id).is_some() => {
                             Row::Paper { ix }
                         }
-                        Item::Tool { title, .. } if trek_core::media::is_watch_call(title) => {
+                        Item::Tool { id, title, .. }
+                            if trek_core::media::is_watch_call(title)
+                                || id.starts_with(crate::workspace::carry::ROW) =>
+                        {
                             Row::Tool {
                                 ix,
                                 key: key.clone().into(),
@@ -4239,6 +4242,9 @@ impl ThreadView {
                     (false, Link::StartedBy) if elsewhere => {
                         "An agent on another computer paired with Trek started this one"
                     }
+                    (false, Link::ContinuedFrom) if elsewhere => {
+                        "Another computer paired with Trek sent this thread here"
+                    }
                     (false, _) => "That thread was archived or deleted",
                     (true, Link::Started) => "A thread this one's agent started: open it",
                     (true, Link::ContinuedIn) => "This work went on in a new thread: open it",
@@ -4302,7 +4308,7 @@ impl ThreadView {
                                                         div()
                                                             .flex_none()
                                                             .text_color(muted)
-                                                            .child(link.link.label()),
+                                                            .child(link.label),
                                                     )
                                                     .child(
                                                         div()
@@ -4350,7 +4356,7 @@ impl ThreadView {
                                         .on_click(go)
                                 })
                                 .child(icon.xsmall().text_color(muted))
-                                .child(link.link.label())
+                                .child(link.label)
                                 .child(
                                     div()
                                         .max_w(px(360.))
@@ -6885,7 +6891,7 @@ impl ThreadView {
                     Some(Item::Tool { id, detail, .. }) => match LineageRow::read(ws, id, detail) {
                         Some(l) => format!(
                             "{indent}lineage: {}: {}{}",
-                            l.link.label(),
+                            l.label,
                             l.title,
                             l.state
                                 .map(|s| format!(" ({})", s.label()))

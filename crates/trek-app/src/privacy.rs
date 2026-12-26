@@ -208,6 +208,24 @@ fn ask_when_ready(ws: &Entity<Workspace>, cx: &mut App) {
     if !trek_telemetry::should_ask() {
         return;
     }
+    // Answered in Settings meanwhile, it isn't due.
+    when_quiet(
+        ws,
+        |_, _| trek_telemetry::should_ask(),
+        |_, window, cx| open_card(window, cx),
+        cx,
+    )
+    .detach();
+}
+
+/// `open` a question once, when the main window is in front and nothing goes on in it. Nothing if
+/// it isn't `due` any more by then.
+pub(crate) fn when_quiet(
+    ws: &Entity<Workspace>,
+    due: impl Fn(&Entity<Workspace>, &App) -> bool + 'static,
+    open: impl Fn(&Entity<Workspace>, &mut Window, &mut App) + 'static,
+    cx: &mut App,
+) -> Task<()> {
     let ws = ws.downgrade();
     let typed = Rc::new(Cell::new(Instant::now()));
     let last = typed.clone();
@@ -218,8 +236,7 @@ fn ask_when_ready(ws: &Entity<Workspace>, cx: &mut App) {
         loop {
             cx.background_executor().timer(LOOK).await;
             let done = cx.update(|cx| {
-                // Answered in Settings meanwhile, or the workspace is gone.
-                let Some(ws) = ws.upgrade().filter(|_| trek_telemetry::should_ask()) else {
+                let Some(ws) = ws.upgrade().filter(|ws| due(ws, cx)) else {
                     return true;
                 };
                 let Some(main) = ws.read(cx).main_window else {
@@ -233,7 +250,7 @@ fn ask_when_ready(ws: &Entity<Workspace>, cx: &mut App) {
                     if quiet < QUIET_LOOKS {
                         return false;
                     }
-                    open_card(window, cx);
+                    open(&ws, window, cx);
                     true
                 })
                 .unwrap_or(false)
@@ -243,7 +260,6 @@ fn ask_when_ready(ws: &Entity<Workspace>, cx: &mut App) {
             }
         }
     })
-    .detach();
 }
 
 /// Nothing the card would cover: onboarding's steps, an install or sign-in on the new-thread

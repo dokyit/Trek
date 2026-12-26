@@ -671,6 +671,8 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
          CREATE TABLE IF NOT EXISTS reviews (thread_id TEXT PRIMARY KEY, data TEXT NOT NULL);
          CREATE TABLE IF NOT EXISTS review_notes (thread_id TEXT PRIMARY KEY, data TEXT NOT NULL);
          CREATE TABLE IF NOT EXISTS machine_starts (thread_id TEXT PRIMARY KEY, data TEXT NOT NULL);
+         CREATE TABLE IF NOT EXISTS carried (thread_id TEXT PRIMARY KEY, data TEXT NOT NULL);
+         CREATE TABLE IF NOT EXISTS schedules (key TEXT PRIMARY KEY, data TEXT NOT NULL);
          CREATE TABLE IF NOT EXISTS ide_chats (root TEXT PRIMARY KEY, data TEXT NOT NULL);",
     )?;
     let stop_reasons_added = usage::migrate(conn)?;
@@ -1266,7 +1268,13 @@ impl Store {
             "INSERT OR IGNORE INTO machine_starts (thread_id, data) SELECT ?2, data FROM machine_starts WHERE thread_id = ?1",
             params![gone, into],
         )?;
+        // Which computer has its work is said of the thread, whichever row that is now.
+        c.execute(
+            "INSERT OR IGNORE INTO carried (thread_id, data) SELECT ?2, data FROM carried WHERE thread_id = ?1",
+            params![gone, into],
+        )?;
         for table in [
+            "carried",
             "items",
             "tool_lines",
             "told_notes",
@@ -2100,6 +2108,64 @@ impl Store {
                 )?,
             };
             Ok(())
+        })
+    }
+
+    /// Which computer has a thread's work, by thread, for those carried to another computer or
+    /// from one (the app's own data). One that can't be read comes empty: that thread is still
+    /// not to be worked on as if nothing were known of it.
+    pub fn carried(&self) -> Result<Vec<(String, String)>> {
+        self.with(|c| {
+            let mut st = c.prepare("SELECT thread_id, data FROM carried")?;
+            let rows = st.query_map([], |r| Ok((r.get(0)?, unread::or_empty(r, 1)?)))?;
+            whole(rows, "which computer has a thread")
+        })
+    }
+
+    /// Keep which computer has thread `thread_id`'s work, or forget it with `None`. It's on the
+    /// disk when this returns: another computer acts on it, so losing power mustn't undo it.
+    pub fn set_carried(&self, thread_id: &str, data: Option<&str>) -> Result<()> {
+        self.for_certain(|c| match data {
+            Some(d) => c.execute(
+                "INSERT OR REPLACE INTO carried (thread_id, data) VALUES (?1, ?2)",
+                params![thread_id, d],
+            ),
+            None => c.execute("DELETE FROM carried WHERE thread_id = ?1", [thread_id]),
+        })
+    }
+
+    /// Where bots' schedules are that went to another computer or came from one, by
+    /// `bots::away::Key`. One that can't be read comes empty: its key still says whose it is.
+    pub fn schedules(&self) -> Result<Vec<(String, String)>> {
+        self.with(|c| {
+            let mut st = c.prepare("SELECT key, data FROM schedules")?;
+            let rows = st.query_map([], |r| Ok((r.get(0)?, unread::or_empty(r, 1)?)))?;
+            whole(rows, "where a schedule is")
+        })
+    }
+
+    /// Keep where a schedule is, or forget it with `None`. On the disk when this returns, as for
+    /// `set_carried`: a run that's written down only halfway could happen twice.
+    pub fn set_schedule(&self, key: &str, data: Option<&str>) -> Result<()> {
+        self.for_certain(|c| match data {
+            Some(d) => c.execute(
+                "INSERT OR REPLACE INTO schedules (key, data) VALUES (?1, ?2)",
+                params![key, d],
+            ),
+            None => c.execute("DELETE FROM schedules WHERE key = ?1", [key]),
+        })
+    }
+
+    /// Do `write`, on the disk by the time this returns.
+    fn for_certain(
+        &self,
+        write: impl FnOnce(&Connection) -> rusqlite::Result<usize>,
+    ) -> Result<()> {
+        self.with(|c| {
+            c.execute_batch("PRAGMA synchronous = FULL; PRAGMA fullfsync = ON;")?;
+            let kept = write(c);
+            let _ = c.execute_batch("PRAGMA fullfsync = OFF; PRAGMA synchronous = NORMAL;");
+            kept.map(drop)
         })
     }
 

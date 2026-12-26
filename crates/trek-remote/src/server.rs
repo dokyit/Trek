@@ -30,9 +30,9 @@ use crate::pairing::{
     pairing_url_with_routes, source,
 };
 use crate::protocol::{
-    ClientEnvelope, ClientMessage, ErrorCode, HostInfo, Item, MAX_PAGE, MAX_UPLOADS_IN_FLIGHT,
-    PROTOCOL_VERSION, ServerEnvelope, ServerMessage, Snapshot, ThreadAction, ThreadActionRequest,
-    Transcript, WebPushRequest, WebPushState,
+    CarryMove, ClientEnvelope, ClientMessage, ErrorCode, HostInfo, Item, MAX_PAGE,
+    MAX_UPLOADS_IN_FLIGHT, PROTOCOL_VERSION, ServerEnvelope, ServerMessage, Snapshot, ThreadAction,
+    ThreadActionRequest, Transcript, WebPushRequest, WebPushState,
 };
 use crate::web::{self, WebCerts, WebConfig};
 
@@ -354,6 +354,7 @@ impl RemoteServer {
                 counts: Mutex::new(HashMap::new()),
                 unwatch,
             },
+            backs: WaitingBacks::default(),
             state: Mutex::new(State {
                 registry,
                 pairing: Pairing::default(),
@@ -608,6 +609,7 @@ struct Inner {
     /// must not be ones a phone dialing in over TCP needs.
     web_pre_auth: PreAuthSlots,
     watchers: Watchers,
+    backs: WaitingBacks,
     state: Mutex<State>,
     /// Whether the computer sends phone notifications at all, as `web_push` tells the page.
     push_enabled: AtomicBool,
@@ -659,6 +661,13 @@ impl Inner {
 
     fn notice(&self, notice: ServerNotice) {
         let _ = self.notices.send(notice);
+    }
+
+    /// Whether a paired device said it's a phone, or never said what it is.
+    fn is_phone(&self, device_id: &str) -> bool {
+        (self.lock().registry.list().iter())
+            .find(|d| d.device_id == device_id)
+            .is_none_or(|d| d.is_phone())
     }
 }
 
@@ -1758,6 +1767,39 @@ async fn close(ws: &mut Ws, code: CloseCode, reason: &str) {
 // Authenticated sessions
 // ---------------------------------------------------------------------------------------------
 
+/// The `carry_back`s waiting for their turn, of every connection (what's queued outlives its own):
+/// a `carry_stay` runs at once, and calls off those sent before it.
+#[derive(Clone, Default)]
+struct WaitingBacks(Arc<Mutex<Vec<(CarryMove, Arc<AtomicBool>)>>>);
+
+impl WaitingBacks {
+    fn all(&self) -> MutexGuard<'_, Vec<(CarryMove, Arc<AtomicBool>)>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// `msg` is to wait: what says later whether it was called off.
+    fn wait(&self, msg: &ClientMessage) -> Option<Arc<AtomicBool>> {
+        let ClientMessage::CarryBack(req) = msg else {
+            return None;
+        };
+        let off = Arc::new(AtomicBool::new(false));
+        self.all().push((req.clone(), off.clone()));
+        Some(off)
+    }
+
+    /// Its turn came. Whether it was called off.
+    fn turn(&self, off: &Arc<AtomicBool>) -> bool {
+        self.all().retain(|(_, o)| !Arc::ptr_eq(o, off));
+        off.load(Ordering::SeqCst)
+    }
+
+    fn call_off(&self, stay: &CarryMove) {
+        for (_, off) in self.all().iter().filter(|(req, _)| req == stay) {
+            off.store(true, Ordering::SeqCst);
+        }
+    }
+}
+
 /// Work for a connection's host worker. Host calls run one at a time, in the order the phone sent
 /// them, off the connection's loop (so a slow host never stalls pings or pushes).
 enum Job {
@@ -1799,16 +1841,21 @@ async fn worker<H: RemoteHost>(
     host: Arc<H>,
     mut jobs: mpsc::UnboundedReceiver<Job>,
     done: mpsc::UnboundedSender<Done>,
+    backs: WaitingBacks,
 ) {
     // Changes that may take a while (a commit, a push, a merge, a delete) run off this loop so
     // an approval or an interrupt sent meanwhile isn't held up, but one at a time and in the
     // order they came: a push sent after a commit must not overtake it.
-    let (in_order, mut in_order_rx) = mpsc::unbounded_channel::<(Option<String>, ClientMessage)>();
+    let (in_order, mut in_order_rx) =
+        mpsc::unbounded_channel::<(Option<String>, ClientMessage, Option<Arc<AtomicBool>>)>();
     tokio::spawn({
-        let (host, done) = (host.clone(), done.clone());
+        let (host, done, backs) = (host.clone(), done.clone(), backs.clone());
         async move {
-            while let Some((re, msg)) = in_order_rx.recv().await {
-                let envelope = call(&*host, re, msg, &done).await;
+            while let Some((re, msg, off)) = in_order_rx.recv().await {
+                let envelope = match off.is_some_and(|off| backs.turn(&off)) {
+                    true => error(re, ErrorCode::Conflict, "It was called off"),
+                    false => call(&*host, re, msg, &done).await,
+                };
                 let _ = done.send(Done::Reply {
                     envelope,
                     query: false,
@@ -1850,7 +1897,8 @@ async fn worker<H: RemoteHost>(
                         ClientMessage::CloneProject(_) | ClientMessage::PhoneSignIn(_)
                     ) =>
             {
-                let _ = in_order.send((re, msg));
+                let off = backs.wait(&msg);
+                let _ = in_order.send((re, msg, off));
                 continue;
             }
             Job::Call { re, msg } if msg.is_query() || runs_long(&msg) => {
@@ -1868,7 +1916,12 @@ async fn worker<H: RemoteHost>(
                 continue;
             }
             Job::Call { re, msg } => Done::Reply {
-                envelope: call(&*host, re, msg, &done).await,
+                envelope: {
+                    if let ClientMessage::CarryStay(req) = &msg {
+                        backs.call_off(req);
+                    }
+                    call(&*host, re, msg, &done).await
+                },
                 query: false,
             },
         };
@@ -1882,6 +1935,8 @@ fn runs_long(msg: &ClientMessage) -> bool {
         msg,
         ClientMessage::CloneProject(_)
             | ClientMessage::PhoneSignIn(_)
+            | ClientMessage::CarryTake(_)
+            | ClientMessage::CarryBack(_)
             | ClientMessage::GitCommit(_)
             | ClientMessage::GitPush(_)
             | ClientMessage::WorktreeMerge { .. }
@@ -2113,6 +2168,28 @@ async fn call<H: RemoteHost>(
             .map(ServerMessage::PhoneSignIn),
         ClientMessage::AgentThread(req) => host.agent_thread(req).await.map(|id| ack(Some(id))),
         ClientMessage::AgentSend(req) => host.agent_send(req).await.map(ServerMessage::AgentSent),
+        ClientMessage::CarryAsk(req) => match req.check() {
+            Ok(()) => host
+                .carry_ask(req)
+                .await
+                .map(|known| ServerMessage::CarryReady { known }),
+            Err(why) => Err(HostError::bad_request(why)),
+        },
+        ClientMessage::CarryTake(req) => match req.check() {
+            Ok(()) => host.carry_take(req).await.map(|id| ack(Some(id))),
+            Err(why) => Err(HostError::bad_request(why)),
+        },
+        ClientMessage::CarryState(req) => host.carry_state(req).await.map(|id| ack(Some(id))),
+        ClientMessage::CarryBack(req) => host.carry_back(req).await.map(ServerMessage::CarryPack),
+        ClientMessage::CarryPiece(req) => {
+            host.carry_piece(req).await.map(ServerMessage::CarryBytes)
+        }
+        ClientMessage::CarryDone(req) => host.carry_done(req).await.map(|()| ack(None)),
+        ClientMessage::CarryStay(req) => host.carry_stay(req).await.map(|()| ack(None)),
+        ClientMessage::Schedule(req) => match req.check() {
+            Ok(()) => host.schedule(req).await.map(ServerMessage::Schedule),
+            Err(why) => Err(HostError::bad_request(why)),
+        },
         ClientMessage::AgentSignIn { agent } => host.agent_sign_in(agent).await.map(|()| ack(None)),
         other => Err(HostError::bad_request(format!(
             "Unexpected \"{}\"",
@@ -2492,6 +2569,36 @@ fn signs_in_on_the_phone(inner: &Inner, web: bool) -> bool {
     inner.tls.is_some() && !web
 }
 
+/// Whether `msg` is one of the features `carry` and `schedules`.
+fn moves_work(msg: &ClientMessage) -> bool {
+    matches!(
+        msg,
+        ClientMessage::CarryAsk(_)
+            | ClientMessage::CarryTake(_)
+            | ClientMessage::CarryState(_)
+            | ClientMessage::CarryBack(_)
+            | ClientMessage::CarryPiece(_)
+            | ClientMessage::CarryDone(_)
+            | ClientMessage::CarryStay(_)
+            | ClientMessage::Schedule(_)
+    )
+}
+
+/// `msg` with who asks filled in, where the host has to know.
+fn from_device(mut msg: ClientMessage, device_id: &str) -> ClientMessage {
+    match &mut msg {
+        ClientMessage::CarryTake(req) => req.from = device_id.to_string(),
+        ClientMessage::CarryState(req)
+        | ClientMessage::CarryBack(req)
+        | ClientMessage::CarryDone(req)
+        | ClientMessage::CarryStay(req) => req.from = device_id.to_string(),
+        ClientMessage::CarryPiece(req) => req.from = device_id.to_string(),
+        ClientMessage::Schedule(req) => req.from = device_id.to_string(),
+        _ => {}
+    }
+    msg
+}
+
 async fn run_session<H: RemoteHost>(ws: &mut Ws, inner: &Inner, host: Arc<H>, auth: Authenticated) {
     let mut session = Session::default();
     session_loop(ws, inner, host, auth, &mut session).await;
@@ -2517,7 +2624,7 @@ async fn session_loop<H: RemoteHost>(
     let mut shutdown = inner.shutdown.subscribe();
     let (jobs, jobs_rx) = mpsc::unbounded_channel();
     let (done_tx, mut done) = mpsc::unbounded_channel();
-    tokio::spawn(worker(host, jobs_rx, done_tx));
+    tokio::spawn(worker(host, jobs_rx, done_tx, inner.backs.clone()));
 
     session.request_snapshot(&jobs);
 
@@ -2544,9 +2651,13 @@ async fn session_loop<H: RemoteHost>(
                             };
                             vec![error(re, ErrorCode::BadRequest, why)]
                         }
+                        // Between two computers: the person starts it at the one the work is on.
+                        (re, Ok(msg)) if moves_work(&msg) && inner.is_phone(&device_id) => {
+                            vec![error(re, ErrorCode::BadRequest, "Only a computer can do this.")]
+                        }
                         (re, Ok(msg)) => {
                             tracing::trace!(device_id, kind = msg.kind(), "request");
-                            session.on_request(re, msg, &jobs, watchers)
+                            session.on_request(re, from_device(msg, &device_id), &jobs, watchers)
                         }
                         (re, Err(bad)) => vec![error(re, ErrorCode::BadRequest, bad.message)],
                     },

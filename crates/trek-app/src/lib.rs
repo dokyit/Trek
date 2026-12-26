@@ -536,6 +536,7 @@ pub fn run() {
         perf::phase("window");
         // After the main window: the card asking about usage data goes up in it.
         privacy::start(&ws, cx);
+        bots::runs_on::ask(&ws, cx);
         single_instance::hear(forwarded, own, ws.clone(), forwarded_links, cx);
         #[cfg(feature = "shots")]
         shots::init(ws.clone(), cx);

@@ -547,6 +547,9 @@ impl Workspace {
 
     /// Change bot `id`'s access.
     pub fn bot_set_access(&mut self, id: &str, access: Access, cx: &mut Context<Self>) {
+        if self.schedule_holds(id, cx) {
+            return;
+        }
         let Some(t) = self.bot_mut(id).and_then(|b| b.trek.as_mut()) else {
             return;
         };

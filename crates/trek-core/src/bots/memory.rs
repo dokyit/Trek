@@ -72,24 +72,57 @@ impl Memory {
             at: now,
             thread: thread.map(str::to_string),
         });
-        self.trim();
-        true
-    }
-
-    fn trim(&mut self) {
-        while self.notes.len() > MOST_NOTES {
-            let Some(oldest) = self
-                .notes
-                .iter()
-                .enumerate()
+        // One for one: a list that `come_home` made longer loses no more than that.
+        if self.notes.len() > MOST_NOTES
+            && let Some(oldest) = (self.notes.iter().enumerate())
                 .filter(|(_, n)| !n.pinned)
                 .min_by_key(|(_, n)| n.at)
                 .map(|(i, _)| i)
-            else {
-                break;
-            };
+        {
             self.notes.remove(oldest);
         }
+        true
+    }
+
+    /// The notes' texts, as the screen lists them: what goes along to another computer.
+    pub fn texts(&self) -> Vec<String> {
+        self.ordered().iter().map(|n| n.text.clone()).collect()
+    }
+
+    /// Take in the notes a bot has on the computer that ran its schedule, newest first. `same`:
+    /// those here are still the ones that went there, so these take their place. If not, both are
+    /// kept, those from there below, however many that makes.
+    pub fn come_home(&mut self, theirs: &[String], same: bool) {
+        let mut texts: Vec<String> = vec![];
+        for text in theirs.iter().filter_map(|t| clean(t)) {
+            if !texts.iter().any(|t| t.eq_ignore_ascii_case(&text)) {
+                texts.push(text);
+            }
+        }
+        let now = crate::store::now_ms();
+        let top = match same {
+            true => now,
+            false => (self.notes.iter().map(|n| n.at).min()).unwrap_or(now) - 1,
+        };
+        let mut old = std::mem::take(&mut self.notes);
+        let mut new = vec![];
+        for (n, text) in texts.into_iter().enumerate() {
+            match old.iter().position(|o| o.text.eq_ignore_ascii_case(&text)) {
+                Some(at) => new.push(old.remove(at)),
+                None => new.push(Note {
+                    id: uuid::Uuid::new_v4().simple().to_string(),
+                    text,
+                    pinned: false,
+                    at: top - n as i64,
+                    thread: None,
+                }),
+            }
+        }
+        if !same {
+            old.append(&mut new);
+            new = old;
+        }
+        self.notes = new;
     }
 
     pub fn pin(&mut self, id: &str, pinned: bool) {
@@ -176,6 +209,19 @@ pub const HOW: &str = "To remember something for later threads (a preference of 
                        the work), write a line starting with \"Remember:\" in your answer. Trek keeps it \
                        on this computer and gives it to you next time.";
 
+/// Which notes these are, whatever their order: whether two computers have the same.
+pub fn digest(texts: &[String]) -> String {
+    use sha2::Digest as _;
+    let mut texts: Vec<&[u8]> = texts.iter().map(|t| t.as_bytes()).collect();
+    texts.sort_unstable();
+    let mut all = sha2::Sha256::new();
+    for t in texts {
+        all.update((t.len() as u64).to_le_bytes());
+        all.update(t);
+    }
+    hex::encode(all.finalize())
+}
+
 fn dir() -> PathBuf {
     super::store::dir().join("memory")
 }
@@ -198,14 +244,12 @@ fn load_from(path: &Path) -> Memory {
 }
 
 pub fn save(id: &str, memory: &Memory) -> std::io::Result<()> {
-    let p = path(id);
-    unread_file::may_save(&p)?;
-    if let Some(parent) = p.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let tmp = p.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_vec_pretty(memory)?)?;
-    std::fs::rename(&tmp, p)
+    super::store::write(&path(id), &serde_json::to_vec_pretty(memory)?, false)
+}
+
+/// [`save`], on the disk when this returns: the other computer that has them forgets them then.
+pub fn save_for_certain(id: &str, memory: &Memory) -> std::io::Result<()> {
+    super::store::write(&path(id), &serde_json::to_vec_pretty(memory)?, true)
 }
 
 pub fn remove(id: &str) {
@@ -244,6 +288,54 @@ mod tests {
         }
         assert_eq!(m.notes.len(), MOST_NOTES);
         assert!(m.notes.iter().any(|n| n.id == id));
+    }
+
+    #[test]
+    fn notes_from_the_other_computer_take_their_place_or_go_below() {
+        let list = |t: &[&str]| t.iter().map(|t| t.to_string()).collect::<Vec<_>>();
+        let mut m = Memory::default();
+        m.add("tabs, not spaces", Some("t"));
+        m.add("releases go out on Thursdays", None);
+        m.pin(&m.notes[0].id.clone(), true);
+        let was = m.clone();
+        let went = digest(&m.texts());
+        assert_eq!(
+            went,
+            digest(&list(&["releases go out on Thursdays", "tabs, not spaces"]))
+        );
+
+        // Nothing changed here: what was learned there comes first, what was forgotten there goes.
+        m.come_home(&list(&["the tests are slow", "Tabs, not spaces"]), true);
+        assert_eq!(m.texts(), ["tabs, not spaces", "the tests are slow"]);
+        assert_eq!(
+            m.notes[1], was.notes[0],
+            "still pinned, and from its thread"
+        );
+
+        // Something did: nothing is dropped, and theirs is below, also a second time.
+        let mut m = was.clone();
+        m.add("the owner is on holiday", None);
+        assert_ne!(went, digest(&m.texts()));
+        for _ in 0..2 {
+            m.come_home(&list(&["the tests are slow", "tabs, not spaces"]), false);
+            assert_eq!(m.notes.len(), 4);
+            assert_eq!(m.texts()[3], "the tests are slow");
+        }
+
+        // Two full lists are both kept, and a later note costs one, not all that are over.
+        let full = |of: &str| {
+            (0..MOST_NOTES)
+                .map(|i| format!("{of} {i}"))
+                .collect::<Vec<_>>()
+        };
+        let mut m = Memory::default();
+        for text in full("here") {
+            m.add(&text, None);
+        }
+        m.come_home(&full("there"), false);
+        assert_eq!(m.notes.len(), 2 * MOST_NOTES);
+        m.add("one more", None);
+        assert_eq!(m.notes.len(), 2 * MOST_NOTES);
     }
 
     #[test]

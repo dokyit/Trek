@@ -29,7 +29,7 @@ use trek_remote as tr;
 
 /// What a message from another computer's agent names as the thread that sent it: none of this
 /// computer's threads goes by such an id.
-const SENT_FROM: &str = "machine-agent:";
+pub(crate) const SENT_FROM: &str = "machine-agent:";
 
 /// What came with a thread another computer's agent started here (`Store::machine_starts`).
 /// Kept after the thread is deleted: what it started or handed off to holds to the same rules.
@@ -43,9 +43,20 @@ pub(crate) struct MachineStart {
     pub rules: Vec<PermissionRule>,
 }
 
+impl MachineStart {
+    /// What comes with a thread the person carried here from another computer: that computer's
+    /// `rules`, and no agent's chain. `None` if a rule can't be read.
+    pub(in crate::workspace) fn brought(rules: &[tr::AgentRule]) -> Option<Self> {
+        Some(Self {
+            depth: 0,
+            rules: rules_of(rules)?,
+        })
+    }
+}
+
 /// `rules` as they came: those that ask or refuse (one that allows is left out: another
 /// computer's rules add care here, never leave). `None` if one can't be read.
-fn rules_of(rules: &[tr::AgentRule]) -> Option<Vec<PermissionRule>> {
+pub(in crate::workspace) fn rules_of(rules: &[tr::AgentRule]) -> Option<Vec<PermissionRule>> {
     let word = |s: &str| serde_json::Value::String(s.to_string());
     let mut out = vec![];
     for r in rules {
@@ -135,6 +146,22 @@ impl Workspace {
             let data = self.store.machine_start(id).ok().flatten()?;
             Some(read_start(&data))
         })
+    }
+
+    /// Keep `start` for thread `id`. Says whether it's saved.
+    pub(in crate::workspace) fn keep_machine_start(
+        &mut self,
+        id: &str,
+        start: MachineStart,
+    ) -> bool {
+        let saved = serde_json::to_string(&start)
+            .map_err(anyhow::Error::from)
+            .and_then(|data| self.store.set_machine_start(id, Some(&data)));
+        if let Err(e) = &saved {
+            tracing::warn!("keep what came with a thread another computer started: {e:#}");
+        }
+        (self.machines.agents.from_machines).insert(id.to_string(), start);
+        saved.is_ok()
     }
 
     /// The rules other computers' agents brought for thread `id`: its own start's, or those of
@@ -312,15 +339,7 @@ impl Workspace {
             )
             .map_err(|e| tr::HostError::other(e.to_string()))?;
         let start = MachineStart { depth, rules };
-        match serde_json::to_string(&start) {
-            Ok(data) => {
-                if let Err(e) = self.store.set_machine_start(&id, Some(&data)) {
-                    tracing::warn!("keep what came with a thread another computer started: {e:#}");
-                }
-            }
-            Err(e) => tracing::warn!("keep what came with a thread another computer started: {e}"),
-        }
-        self.machines.agents.from_machines.insert(id.clone(), start);
+        self.keep_machine_start(&id, start);
         // Who sent its first message, as a thread an agent here starts says (`link_rows`).
         let by = sender(&from);
         if let Some(live) = self.live.get_mut(&id) {
@@ -377,6 +396,9 @@ impl Workspace {
             return Err(tr::HostError::conflict(format!(
                 "{WORKTREE_GONE} Start a new thread if there's more to do."
             )));
+        }
+        if let Some(why) = self.carry_closed_why(&t.id) {
+            return Err(tr::HostError::conflict(why));
         }
         if self.asks_for_secret(&t.id) || self.thread_state(&t.id) == ThreadState::NeedsApproval {
             return Err(tr::HostError::conflict(

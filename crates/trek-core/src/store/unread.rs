@@ -238,6 +238,7 @@ mod tests {
         ("reviews", "thread_id"),
         ("review_notes", "thread_id"),
         ("machine_starts", "thread_id"),
+        ("carried", "thread_id"),
         ("wakes", "child_id"),
         ("unsent_messages", "key"),
         ("interrupted_turns", "thread_id"),
@@ -281,6 +282,7 @@ mod tests {
         s.set_review(id, Some("{}")).unwrap();
         s.set_review_notes(id, Some("{}")).unwrap();
         s.set_machine_start(id, Some("{}")).unwrap();
+        s.set_carried(id, Some("{}")).unwrap();
         s.await_report("parent", id).unwrap();
         s.note_interrupted(id, false, None, 5).unwrap();
         s.await_thread(id).unwrap();
@@ -431,6 +433,7 @@ mod tests {
             has("reviews", firsts(s.reviews().unwrap()));
             has("notes", firsts(s.review_notes().unwrap()));
             has("starts", firsts(s.machine_starts().unwrap()));
+            has("carried", firsts(s.carried().unwrap()));
             let held = s.held_reports().unwrap();
             has("reports", held.into_iter().map(|r| r.1).collect());
             let kept = s.unsent_messages().unwrap();

@@ -8,9 +8,13 @@
 //! workspace answering (Trek paired with itself, as the verify driver does it); the clone test
 //! scripts it, to say exactly what B was asked.
 
+#[path = "machines/carrying.rs"]
+mod carrying;
 mod common;
 #[path = "machines/components.rs"]
 mod components;
+#[path = "machines/schedules.rs"]
+mod schedules;
 
 use common::{REAL_TIME_LIMIT, Trek, new_project, open, run};
 use gpui_kit::TestAppContext;

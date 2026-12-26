@@ -451,6 +451,7 @@ impl Workspace {
     pub fn bot_event_switch(&mut self, id: &str, on: On, to: bool, cx: &mut Context<Self>) {
         if self.bot_events(id).watch(on).on == to
             || (to && !self.bot_events_offered(id).contains(&on))
+            || (to && self.schedule_holds(id, cx))
         {
             return;
         }
