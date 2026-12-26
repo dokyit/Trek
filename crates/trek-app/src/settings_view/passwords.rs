@@ -492,7 +492,7 @@ impl SettingsView {
                 div()
                     .id("passwords-keyring")
                     .test_support()
-                    .pt(px(10.))
+                    .pt(px(12.))
                     .child(Self::note(&t!("passwords-keyring-note"), cx))
                     .into_any_element(),
             );
