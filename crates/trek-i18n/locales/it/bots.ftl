@@ -1,2 +1,3 @@
 bot-muse-connecting = Connessione in corso…
 bot-look-again = Cerca di nuovo
+bot-cv-paste = Incolla

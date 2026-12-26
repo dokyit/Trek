@@ -300,3 +300,6 @@ settings-glass-frost = Frost
 settings-glass-frost-note = Clear lets more of your desktop through; frosted keeps more of the theme's colour.
 settings-glass-clear = Clear
 settings-glass-frosted = Frosted
+settings-signed-in = Signed in
+settings-skills-read-only = Read-only
+settings-project-action-run = Run

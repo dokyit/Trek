@@ -1,2 +1,3 @@
 bot-muse-connecting = Connecting…
 bot-look-again = Look again
+bot-cv-paste = Paste

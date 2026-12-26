@@ -5,6 +5,7 @@
 
 use std::path::Path;
 use std::process::Command;
+use trek_i18n::t;
 
 pub fn command(dir: &Path) -> Command {
     let mut c = trek_core::procs::command("git");
@@ -47,7 +48,10 @@ pub fn run(dir: &Path, args: &[&str]) -> Result<String, String> {
     } else {
         let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
         Err(if err.is_empty() {
-            format!("git {} failed", args.first().unwrap_or(&""))
+            t!(
+                "ide-git-failed",
+                command = args.first().copied().unwrap_or_default()
+            )
         } else {
             err
         })

@@ -749,7 +749,7 @@ pub fn file_size(bytes: u64) -> String {
         b if b >= 1_000_000_000 => format!("{:.1} GB", b as f64 / 1e9),
         b if b >= 1_000_000 => format!("{:.1} MB", b as f64 / 1e6),
         b if b >= 1_000 => format!("{} KB", (b as f64 / 1e3).round() as u64),
-        b => format!("{b} bytes"),
+        b => t!("attachment-bytes", count = b),
     }
 }
 

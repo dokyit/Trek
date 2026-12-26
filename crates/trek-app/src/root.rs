@@ -535,7 +535,7 @@ impl TrekWindow {
                                 Some(editor) => editor.update(cx, |e, cx| e.format(window, cx)),
                                 None => this.workspace.update(cx, |_, cx| {
                                     cx.emit(WorkspaceEvent::Toast {
-                                        message: "Open a file to format it".into(),
+                                        message: t!("window-format-nothing"),
                                         undo: None,
                                     })
                                 }),
@@ -947,13 +947,13 @@ fn mode_switch(mode: crate::workspace::Mode, cx: &App) -> impl IntoElement {
             [
                 (
                     Mode::Agents,
-                    "Agents",
+                    t!("settings-group-agents"),
                     Icon::new(crate::assets::Lucide::MessageSquare),
                     "mode-agents",
                 ),
                 (
                     Mode::Editor,
-                    "Editor",
+                    t!("window-editor"),
                     Icon::new(crate::assets::Lucide::CodeXml),
                     "mode-editor",
                 ),
@@ -984,10 +984,10 @@ fn mode_switch(mode: crate::workspace::Mode, cx: &App) -> impl IntoElement {
                     })
                     .child(icon.size(px(13.)))
                     .child(label)
-                    .tip(crate::keys::shared(if m == Mode::Agents {
-                        "Agents (⌥⌘E)" // keys::shared
+                    .tip(crate::keys::shared(&if m == Mode::Agents {
+                        t!("window-agents-tip") // keys::shared
                     } else {
-                        "Editor (⌥⌘E)" // keys::shared
+                        t!("window-editor-tip") // keys::shared
                     }))
                     .on_click(move |_, _, cx| {
                         let ws = crate::workspace::workspace_global(cx);
@@ -1011,15 +1011,12 @@ impl WindowTitle {
                 .unwrap_or_else(|| r.display().to_string())
         });
         let transparent = ws.see_through();
-        let toggle = |id: &'static str,
-                      icon: IconName,
-                      tip: &'static str,
-                      on: bool,
-                      action: Box<dyn Action>| {
-            crate::ui::icon_button(id, icon, tip)
-                .when(on, |b| b.selected(true))
-                .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
-        };
+        let toggle =
+            |id: &'static str, icon: IconName, tip: String, on: bool, action: Box<dyn Action>| {
+                crate::ui::icon_button(id, icon, tip)
+                    .when(on, |b| b.selected(true))
+                    .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
+            };
         crate::chrome::title_bar(transparent, cx)
             .child(
                 h_flex()
@@ -1087,7 +1084,7 @@ impl WindowTitle {
                                                 div()
                                                     .min_w_0()
                                                     .truncate()
-                                                    .child("Go to file, command…"),
+                                                    .child(t!("window-go-to")),
                                             )
                                             .child(
                                                 div()
@@ -1117,21 +1114,21 @@ impl WindowTitle {
                             .child(toggle(
                                 "toggle-primary",
                                 IconName::PanelLeft,
-                                "Primary side bar (⌘B)", // icon_button( localizes
+                                t!("window-primary-bar-tip"), // icon_button( localizes
                                 layout.primary_open,
                                 Box::new(ToggleSidebar),
                             ))
                             .child(toggle(
                                 "toggle-panel",
                                 IconName::PanelBottom,
-                                "Panel (⌘J)", // icon_button( localizes
+                                t!("window-panel-tip"), // icon_button( localizes
                                 layout.panel_open,
                                 Box::new(ToggleRightPanel),
                             ))
                             .child(toggle(
                                 "toggle-ai",
                                 IconName::PanelRight,
-                                "AI side bar (⌥⌘B)", // icon_button( localizes
+                                t!("window-ai-bar-tip"), // icon_button( localizes
                                 layout.ai_open,
                                 Box::new(crate::ToggleAiBar),
                             ))
@@ -1139,7 +1136,7 @@ impl WindowTitle {
                                 crate::ui::icon_button(
                                     "ide-settings",
                                     IconName::Settings,
-                                    "Settings (⌘,)", // icon_button( localizes
+                                    t!("settings-open-tooltip"), // icon_button( localizes
                                 )
                                 .on_click(|_, window, cx| {
                                     window.dispatch_action(Box::new(OpenSettings), cx)
@@ -1810,20 +1807,20 @@ pub fn main_window_should_close(window: &mut Window, cx: &mut App) -> bool {
 
 /// The question a quit asks with edits not saved in `names` (one file's name, or several): the
 /// title and the buttons, as closing an editor tab asks it.
-pub fn unsaved_question(names: &[String]) -> (String, &'static [&'static str]) {
-    match names {
-        [one] => (
-            format!("Do you want to save the changes you made to {one}?"),
-            &["Save", "Don't Save", "Cancel"],
-        ),
+pub fn unsaved_question(names: &[String]) -> (String, [PromptButton; 3]) {
+    let (title, save) = match names {
+        [one] => (t!("window-save-file", file = one), t!("connections-save")),
         many => (
-            format!(
-                "Do you want to save the changes you made to {} files?",
-                many.len()
-            ),
-            &["Save All", "Don't Save", "Cancel"],
+            t!("window-save-files", count = many.len()),
+            t!("window-save-all"),
         ),
-    }
+    };
+    let buttons = [
+        PromptButton::new(save),
+        PromptButton::new(t!("window-save-not")),
+        PromptButton::cancel(t!("connections-cancel")),
+    ];
+    (title, buttons)
 }
 
 /// Before Trek quits or its editor closes with the window: with files that have unsaved edits,
@@ -1851,8 +1848,8 @@ pub fn settle_unsaved(window: &mut Window, cx: &mut App, then: impl FnOnce(&mut 
     let answer = window.prompt(
         PromptLevel::Warning,
         &title,
-        Some("Your changes will be lost if you don't save them."),
-        buttons,
+        Some(&t!("window-save-note")),
+        &buttons,
         cx,
     );
     cx.spawn(async move |cx| {
@@ -3497,9 +3494,9 @@ impl TrekWindow {
                                 crate::ui::icon_button(
                                     "editor-close",
                                     IconName::Close,
-                                    format!(
-                                        "Close ({})",
-                                        crate::keys::hint(crate::keys::Id::CloseTab)
+                                    t!(
+                                        "window-editor-close-tip",
+                                        keys = crate::keys::hint(crate::keys::Id::CloseTab)
                                     ),
                                 )
                                 .on_click(cx.listener(

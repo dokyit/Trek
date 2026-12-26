@@ -25,6 +25,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use trek_i18n::t;
 
 /// What the diff's own keys are bound in: set only while the diff itself has focus (`keys`).
 pub const KEY_CONTEXT: &str = "DiffReview";
@@ -199,16 +200,29 @@ pub fn prompt(drafts: &[Draft]) -> String {
     out.trim_end().to_string()
 }
 
-/// "Line 42", "Lines 42-44", and which side when it's the old one.
-fn lines_label(side: Side, first: u32, last: u32) -> String {
-    let lines = if first == last {
-        format!("Line {first}")
-    } else {
-        format!("Lines {first}-{last}")
-    };
-    match side {
-        Side::Old => format!("{lines}, removed"),
-        Side::New => lines,
+/// "Line 42", "Lines 42-44", and which side when it's the old one; with `within`, as it goes
+/// into a sentence.
+fn lines_label(side: Side, first: u32, last: u32, within: bool) -> String {
+    let count = last.abs_diff(first) + 1;
+    match (side, within) {
+        (Side::New, false) => t!("diff-lines", count = count, first = first, last = last),
+        (Side::Old, false) => {
+            t!(
+                "diff-lines-removed",
+                count = count,
+                first = first,
+                last = last
+            )
+        }
+        (Side::New, true) => t!("diff-on-lines", count = count, first = first, last = last),
+        (Side::Old, true) => {
+            t!(
+                "diff-on-lines-removed",
+                count = count,
+                first = first,
+                last = last
+            )
+        }
     }
 }
 
@@ -866,7 +880,7 @@ fn open_editor<T: ReviewHost>(
         let mut state = TextareaState::new(window, cx)
             .auto_grow(EDITOR_LINES, EDITOR_LINES)
             .submit_on_enter(!on_cmd_enter)
-            .placeholder("Leave a comment");
+            .placeholder(t!("diff-comment-placeholder"));
         state.set_value(text, window, cx);
         state
     });
@@ -1005,7 +1019,7 @@ fn clear_comments<T: ReviewHost>(this: &mut T, cx: &mut Context<T>) {
         if !drafts.is_empty() {
             let n = drafts.len();
             cx.emit(WorkspaceEvent::Toast {
-                message: format!("Cleared {n} comment{}", if n == 1 { "" } else { "s" }),
+                message: t!("diff-comments-cleared", count = n),
                 undo: Some(crate::workspace::UndoAction::RestoreComments { key, drafts }),
             });
         }
@@ -1098,7 +1112,7 @@ pub fn keys<T: ReviewHost>(el: Stateful<Div>, focused: bool, cx: &mut Context<T>
 // ───────────────────────────── drawing ─────────────────────────────
 
 /// A small control on a card or a row, as on a diff's file and hunk rows.
-fn small(id: impl Into<ElementId>, label: &'static str, cx: &App) -> Stateful<Div> {
+fn small(id: impl Into<ElementId>, label: String, cx: &App) -> Stateful<Div> {
     let theme = cx.theme();
     h_flex()
         .id(id)
@@ -1171,10 +1185,10 @@ fn saved_card<T: ReviewHost>(d: &Draft, cx: &mut Context<T>) -> Stateful<Div> {
                 .text_size(px(text::META))
                 .text_color(theme.muted_foreground)
                 .child(Icon::new(crate::assets::Lucide::MessageSquare).size(px(12.)))
-                .child(lines_label(d.side, d.first, d.last))
+                .child(lines_label(d.side, d.first, d.last, false))
                 .child(div().flex_1())
                 .child(
-                    small(("diff-comment-edit", n), "Edit", cx)
+                    small(("diff-comment-edit", n), t!("connections-edit"), cx)
                         .on_click(cx.listener(move |this: &mut T, _, window, cx| {
                             cx.stop_propagation();
                             begin_edit(this, id, window, cx)
@@ -1182,7 +1196,7 @@ fn saved_card<T: ReviewHost>(d: &Draft, cx: &mut Context<T>) -> Stateful<Div> {
                         .test_support(),
                 )
                 .child(
-                    small(("diff-comment-remove", n), "Remove", cx)
+                    small(("diff-comment-remove", n), t!("settings-remove"), cx)
                         .on_click(cx.listener(move |this: &mut T, _, window, cx| {
                             cx.stop_propagation();
                             remove_comment(this, id, window, cx)
@@ -1230,7 +1244,7 @@ fn editor_card<T: ReviewHost>(
                 .mt(px(-6.))
                 .child(
                     Textarea::new(&editing.input)
-                        .aria_label("Comment")
+                        .aria_label(t!("diff-comment"))
                         .appearance(false)
                         .text_size(px(text::LABEL)),
                 ),
@@ -1242,7 +1256,7 @@ fn editor_card<T: ReviewHost>(
                 .items_center()
                 .justify_end()
                 .child(
-                    small("diff-comment-cancel", "Cancel", cx)
+                    small("diff-comment-cancel", t!("connections-cancel"), cx)
                         .on_click(cx.listener(|this: &mut T, _, window, cx| {
                             cx.stop_propagation();
                             cancel_comment(this, window, cx)
@@ -1252,7 +1266,11 @@ fn editor_card<T: ReviewHost>(
                 .child(
                     ember_link("diff-comment-save", cx)
                         .text_size(px(text::META))
-                        .child(if new { "Comment" } else { "Save" })
+                        .child(if new {
+                            t!("diff-comment-save")
+                        } else {
+                            t!("connections-save")
+                        })
                         .on_click(cx.listener(|this: &mut T, _, window, cx| {
                             cx.stop_propagation();
                             commit_comment(this, window, cx)
@@ -1265,9 +1283,9 @@ fn editor_card<T: ReviewHost>(
 /// What the comment box says it's on.
 fn writing_label<T: ReviewHost>(this: &T, what: &Writing, cx: &App) -> String {
     match what {
-        Writing::New(a) => format!(
-            "Comment on {}",
-            lines_label(a.side, a.first, a.last).to_lowercase()
+        Writing::New(a) => t!(
+            "diff-comment-on",
+            lines = lines_label(a.side, a.first, a.last, true)
         ),
         Writing::Draft(id) => this
             .notes_key(cx)
@@ -1276,13 +1294,13 @@ fn writing_label<T: ReviewHost>(this: &T, what: &Writing, cx: &App) -> String {
                 let ws = ws.read(cx);
                 let notes = ws.review_notes.get(&key)?;
                 notes.drafts.iter().find(|d| d.id == *id).map(|d| {
-                    format!(
-                        "Editing {}",
-                        lines_label(d.side, d.first, d.last).to_lowercase()
+                    t!(
+                        "diff-comment-editing-on",
+                        lines = lines_label(d.side, d.first, d.last, true)
                     )
                 })
             })
-            .unwrap_or_else(|| "Editing a comment".into()),
+            .unwrap_or_else(|| t!("diff-comment-editing")),
     }
 }
 
@@ -1362,9 +1380,9 @@ pub fn line_chrome<T: ReviewHost>(
     let theme = cx.theme().clone();
     let accent = palette::accent(cx);
     let plus_size = (row - 5.).min(17.);
-    let plus_tip = format!(
-        "Comment ({})",
-        crate::keys::hint(crate::keys::Id::DiffComment)
+    let plus_tip = t!(
+        "diff-comment-tip",
+        keys = crate::keys::hint(crate::keys::Id::DiffComment)
     );
     el.group("diff-line")
         .relative()
@@ -1552,7 +1570,7 @@ pub fn tray<T: ReviewHost>(this: &T, cx: &mut Context<T>) -> Option<AnyElement> 
                             .invisible()
                             .group_hover("diff-comments-row", |s| s.visible())
                             .child(
-                                small(("diff-comments-edit", i), "Edit", cx)
+                                small(("diff-comments-edit", i), t!("connections-edit"), cx)
                                     .on_click(cx.listener(move |this: &mut T, _, window, cx| {
                                         cx.stop_propagation();
                                         begin_edit(this, id, window, cx)
@@ -1560,7 +1578,7 @@ pub fn tray<T: ReviewHost>(this: &T, cx: &mut Context<T>) -> Option<AnyElement> 
                                     .test_support(),
                             )
                             .child(
-                                small(("diff-comments-remove", i), "Remove", cx)
+                                small(("diff-comments-remove", i), t!("settings-remove"), cx)
                                     .on_click(cx.listener(move |this: &mut T, _, window, cx| {
                                         cx.stop_propagation();
                                         remove_comment(this, id, window, cx)
@@ -1575,9 +1593,9 @@ pub fn tray<T: ReviewHost>(this: &T, cx: &mut Context<T>) -> Option<AnyElement> 
                     }))
             }))
     });
-    let send_tip = format!(
-        "Send to agent ({})",
-        crate::keys::hint(crate::keys::Id::DiffSend)
+    let send_tip = t!(
+        "diff-send-tip",
+        keys = crate::keys::hint(crate::keys::Id::DiffSend)
     );
     let strip = h_flex()
         .id("diff-comments")
@@ -1608,7 +1626,7 @@ pub fn tray<T: ReviewHost>(this: &T, cx: &mut Context<T>) -> Option<AnyElement> 
                 .child(
                     div()
                         .text_color(theme.foreground.opacity(0.85))
-                        .child(format!("{n} comment{}", if n == 1 { "" } else { "s" })),
+                        .child(t!("diff-comments", count = n)),
                 )
                 .on_click(cx.listener(|this: &mut T, _, _, cx| {
                     let review = this.review_mut();
@@ -1625,14 +1643,14 @@ pub fn tray<T: ReviewHost>(this: &T, cx: &mut Context<T>) -> Option<AnyElement> 
                         let (bg, fg) = (theme.foreground.opacity(0.07), theme.foreground);
                         move |s| s.bg(bg).text_color(fg)
                     })
-                    .child("Clear")
+                    .child(t!("composer-consult-clear"))
                     .on_click(cx.listener(|this: &mut T, _, _, cx| clear_comments(this, cx)))
                     .test_support(),
             )
             .child(
                 ember_link("diff-comments-send", cx)
                     .tip(send_tip.clone())
-                    .child("Send to agent")
+                    .child(t!("sidebar-send-to-agent"))
                     .on_click(
                         cx.listener(|this: &mut T, _, window, cx| send_comments(this, window, cx)),
                     )
@@ -1653,7 +1671,7 @@ pub fn tray<T: ReviewHost>(this: &T, cx: &mut Context<T>) -> Option<AnyElement> 
 
 /// `· x of y viewed`, after what comes before it in a header.
 pub fn viewed_label(viewed: usize, of: usize) -> String {
-    format!("· {viewed} of {of} viewed")
+    t!("diff-viewed", viewed = viewed, of = of)
 }
 
 #[cfg(test)]

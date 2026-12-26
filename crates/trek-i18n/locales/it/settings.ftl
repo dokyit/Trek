@@ -295,3 +295,6 @@ settings-glass-frost = Satinatura
 settings-glass-frost-note = «{ settings-glass-clear }» lascia vedere di più il desktop, «{ settings-glass-frosted }» mantiene di più il colore del tema.
 settings-glass-clear = Trasparente
 settings-glass-frosted = Satinato
+settings-signed-in = Accesso effettuato
+settings-skills-read-only = Sola lettura
+settings-project-action-run = Esegui
