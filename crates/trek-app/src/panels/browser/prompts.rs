@@ -3,7 +3,7 @@
 //! that opened it (Google's sign-in window, say).
 
 use super::asks::{self, AskKind, Reply};
-use super::{BrowserPanel, Tab, host_of, tool_button};
+use super::{BrowserPanel, Tab, bar, host_of, tool_button};
 use crate::assets::Lucide;
 use crate::fluent;
 use crate::scale::{radius, text, to_rems};
@@ -22,8 +22,6 @@ impl BrowserPanel {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let ask = self.asks.iter().find(|a| a.tab == self.active)?.clone();
-        let theme = cx.theme().clone();
-        let accent = crate::palette::accent(cx);
         if let AskKind::Prompt { default, .. } = &ask.kind
             && self.prompt.as_ref().is_none_or(|(id, ..)| *id != ask.id)
         {
@@ -59,17 +57,17 @@ impl BrowserPanel {
         let reply_yes = prompt.clone();
         let buttons = h_flex()
             .flex_none()
-            .gap(px(6.))
+            .gap(px(8.))
             .children(no.map(|label| {
                 Button::new("browser-ask-no")
-                    .xsmall()
-                    .outline()
+                    .small()
+                    .ghost()
                     .label(label)
                     .on_click(cx.listener(|this, _, _, cx| this.answer_front_ask(Reply::No, cx)))
             }))
             .child(
                 Button::new("browser-ask-yes")
-                    .xsmall()
+                    .small()
                     .primary()
                     .label(yes)
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -81,19 +79,13 @@ impl BrowserPanel {
                     })),
             );
         Some(
-            v_flex()
-                .id("browser-ask")
-                .px(px(12.))
+            bar::bar("browser-ask", cx)
+                .flex_col()
                 .py(px(8.))
-                .gap(px(6.))
-                .text_size(to_rems(text::META))
-                .bg(accent.opacity(0.08))
-                .border_b_1()
-                .border_color(theme.border)
                 .child(
                     h_flex()
                         .gap(px(8.))
-                        .child(Icon::new(icon).xsmall().text_color(accent))
+                        .child(bar::mark(icon, cx))
                         .child(
                             div()
                                 .flex_1()

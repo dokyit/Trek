@@ -54,7 +54,7 @@ pub enum AskKind {
 /// that a request is on the bar, which the page that made it knows already, and never whether
 /// Trek keeps a passkey for it.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-pub(super) const BAR_HEIGHT: f32 = 96.;
+pub(super) const BAR_HEIGHT: f32 = 104.;
 
 /// How long the bar's buttons ignore clicks after what it asks changes.
 #[cfg(any(target_os = "macos", target_os = "linux"))]

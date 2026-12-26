@@ -18,7 +18,7 @@
 
 use super::asks::{BAR_HEIGHT, BAR_SETTLES};
 use super::owed::Owed;
-use super::{BrowserPanel, Msg, agent_core as core};
+use super::{BrowserPanel, Msg, agent_core as core, bar};
 use crate::scale::{text, to_rems};
 use block2::Block;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -824,11 +824,10 @@ impl BrowserPanel {
     pub(super) fn passkey_bar(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (id, words) = self.passkey_front()?;
         let theme = cx.theme().clone();
-        let accent = crate::palette::accent(cx);
         let several = words.yes.len() > 1;
         let yes = |ix: usize, label: &str, cx: &mut Context<Self>| {
             let button = Button::new(("browser-passkey-yes", ix))
-                .xsmall()
+                .small()
                 .label(label.to_string())
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if !this.passkey_unsettled(id) {
@@ -843,8 +842,8 @@ impl BrowserPanel {
         };
         let no = words.no.map(|label| {
             Button::new("browser-passkey-no")
-                .xsmall()
-                .outline()
+                .small()
+                .ghost()
                 .label(label)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if !this.passkey_unsettled(id) {
@@ -858,7 +857,7 @@ impl BrowserPanel {
             .then(|| words.yes.first().map(|label| yes(0, label, cx)))
             .flatten();
         let accounts = several.then(|| {
-            h_flex().gap(px(6.)).flex_wrap().children(
+            h_flex().gap(px(8.)).flex_wrap().children(
                 words
                     .yes
                     .iter()
@@ -868,28 +867,18 @@ impl BrowserPanel {
             )
         });
         Some(
-            v_flex()
-                .id("browser-passkey")
-                .flex_none()
+            bar::bar("browser-passkey", cx)
+                .flex_col()
                 .h(px(BAR_HEIGHT))
                 .overflow_hidden()
-                .px(px(12.))
                 .py(px(8.))
                 .gap(px(4.))
-                .text_size(to_rems(text::META))
-                .bg(accent.opacity(0.08))
-                .border_b_1()
-                .border_color(theme.border)
                 .child(
                     h_flex()
                         .flex_none()
                         .h(px(24.))
                         .gap(px(8.))
-                        .child(
-                            Icon::new(crate::icons::Mark::Passkeys)
-                                .xsmall()
-                                .text_color(accent),
-                        )
+                        .child(bar::mark(crate::icons::Mark::Passkeys, cx))
                         .child(
                             div()
                                 .id("browser-passkey-headline")
@@ -902,7 +891,7 @@ impl BrowserPanel {
                         .child(
                             h_flex()
                                 .flex_none()
-                                .gap(px(6.))
+                                .gap(px(8.))
                                 .children(no)
                                 .children(beside),
                         ),

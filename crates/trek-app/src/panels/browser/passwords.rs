@@ -49,7 +49,7 @@
 #![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-use super::BrowserPanel;
+use super::{BrowserPanel, bar};
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 use super::asks::{BAR_HEIGHT, BAR_SETTLES};
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -2271,7 +2271,6 @@ impl BrowserPanel {
                 Lucide::KeyRound,
                 t!("browser-password-offer", site = site),
             )
-            .selected(true)
             .on_click(cx.listener(|this, _, _, cx| {
                 let tab = this.active;
                 this.password_open_offer(tab, cx);
@@ -2297,11 +2296,10 @@ impl BrowserPanel {
         }
         let words = words(ask);
         let theme = cx.theme().clone();
-        let accent = crate::palette::accent(cx);
         let several = words.yes.len() > 1;
         let yes = |ix: usize, label: &str, cx: &mut Context<Self>| {
             let button = Button::new(("browser-password-yes", ix))
-                .xsmall()
+                .small()
                 .label(label.to_string())
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if !this.password_unsettled() {
@@ -2316,8 +2314,8 @@ impl BrowserPanel {
         };
         let no = words.no.map(|label| {
             Button::new("browser-password-no")
-                .xsmall()
-                .outline()
+                .small()
+                .ghost()
                 .label(label)
                 .on_click(cx.listener(|this, _, _, cx| {
                     if !this.password_unsettled() {
@@ -2329,7 +2327,7 @@ impl BrowserPanel {
             .then(|| words.yes.first().map(|label| yes(0, label, cx)))
             .flatten();
         let accounts = several.then(|| {
-            h_flex().gap(px(6.)).flex_wrap().children(
+            h_flex().gap(px(8.)).flex_wrap().children(
                 words
                     .yes
                     .iter()
@@ -2339,24 +2337,18 @@ impl BrowserPanel {
             )
         });
         Some(
-            v_flex()
-                .id("browser-password")
-                .flex_none()
+            bar::bar("browser-password", cx)
+                .flex_col()
                 .h(px(BAR_HEIGHT))
                 .overflow_hidden()
-                .px(px(12.))
                 .py(px(8.))
                 .gap(px(4.))
-                .text_size(to_rems(text::META))
-                .bg(accent.opacity(0.08))
-                .border_b_1()
-                .border_color(theme.border)
                 .child(
                     h_flex()
                         .flex_none()
                         .h(px(24.))
                         .gap(px(8.))
-                        .child(Icon::new(Lucide::KeyRound).xsmall().text_color(accent))
+                        .child(bar::mark(Lucide::KeyRound, cx))
                         .child(
                             div()
                                 .id("browser-password-headline")
@@ -2369,7 +2361,7 @@ impl BrowserPanel {
                         .child(
                             h_flex()
                                 .flex_none()
-                                .gap(px(6.))
+                                .gap(px(8.))
                                 .children(no)
                                 .children(beside),
                         ),

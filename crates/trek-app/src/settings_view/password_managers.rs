@@ -1214,6 +1214,7 @@ impl KeySheet {
             )
             .child(
                 Button::new("secrets-sheet-save")
+                    .small()
                     .primary()
                     .label("Save")
                     .loading(self.saving)

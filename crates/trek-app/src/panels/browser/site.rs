@@ -198,7 +198,7 @@ impl BrowserPanel {
                 })
                 .child(
                     Button::new("site-back")
-                        .xsmall()
+                        .small()
                         .outline()
                         .label(t!("browser-site-back", site = site.name))
                         .on_click(cx.listener(|this, _, window, cx| this.site_back(window, cx))),

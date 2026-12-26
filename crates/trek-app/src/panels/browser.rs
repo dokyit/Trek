@@ -32,6 +32,7 @@ use trek_i18n::{Said, said, t};
 // Browser use: agents drive this tool's page (`trek-mcp browser`).
 mod agent;
 mod agent_core;
+pub(crate) mod bar;
 mod checkout;
 mod frames;
 mod isolated;
@@ -5924,7 +5925,7 @@ impl BrowserPanel {
                 div()
                     .id(("browser-tab-close", id as usize))
                     .flex_none()
-                    .size(px(18.))
+                    .size(px(20.))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -5978,7 +5979,6 @@ impl BrowserPanel {
                     crate::icons::Mark::Passkeys,
                     t!("browser-passkey-offer", site = site),
                 )
-                .selected(true)
                 .on_click(cx.listener(|this, _, _, cx| this.passkey_open_offer(cx)))
                 .into_any_element(),
             )
@@ -6012,9 +6012,11 @@ impl BrowserPanel {
                 .border_color(theme.ring)
                 .child(Icon::new(Lucide::Search).xsmall().text_color(muted))
                 .child(
+                    // The field's own side is taken back, so the words stay where they were.
                     div()
                         .flex_1()
                         .min_w_0()
+                        .ml(px(-8.))
                         .child(Input::new(&self.address).small().appearance(false)),
                 )
                 .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
@@ -6057,6 +6059,7 @@ impl BrowserPanel {
             };
             let rest = if rest == "/" { String::new() } else { rest };
             h_flex()
+                .w_full()
                 .min_w_0()
                 .gap(px(6.))
                 .child(
@@ -6075,18 +6078,27 @@ impl BrowserPanel {
                     }),
                 )
                 .child(
+                    // The host first: the path has what the host leaves, and only a host longer
+                    // than the field is cut.
                     h_flex()
+                        .flex_1()
                         .min_w_0()
-                        .overflow_hidden()
-                        .whitespace_nowrap()
                         .child(
                             div()
-                                .flex_none()
+                                .min_w_0()
+                                .truncate()
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(theme.foreground)
                                 .child(host),
                         )
-                        .child(div().min_w_0().truncate().text_color(muted).child(rest)),
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_color(muted)
+                                .child(rest),
+                        ),
                 )
                 .into_any_element()
         };
@@ -7521,15 +7533,10 @@ impl Render for BrowserPanel {
             });
 
         let picking_hint = self.picking.then(|| {
-            h_flex()
-                .h(px(28.))
-                .px(px(12.))
-                .gap(px(8.))
-                .text_size(to_rems(text::META))
-                .bg(accent.opacity(0.1))
-                .border_b_1()
-                .border_color(theme.border)
-                .child(Icon::new(Lucide::Crosshair).xsmall().text_color(accent))
+            bar::bar("browser-picking", cx)
+                .items_center()
+                .h(px(32.))
+                .child(bar::mark(Lucide::Crosshair, cx))
                 .child(div().flex_1().child(t!("browser-pick-hint")))
                 .child(
                     div()
