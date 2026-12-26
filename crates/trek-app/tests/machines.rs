@@ -8,6 +8,8 @@
 //! workspace answering (Trek paired with itself, as the verify driver does it); the clone test
 //! scripts it, to say exactly what B was asked.
 
+#[path = "machines/asleep.rs"]
+mod asleep;
 #[path = "machines/carrying.rs"]
 mod carrying;
 mod common;
@@ -673,6 +675,7 @@ fn machines_json_keeps_what_reconnecting_needs_and_survives_a_bad_entry() {
                 },
             )]
             .into(),
+            power: None,
         };
         machines::save("this-mac", &[entry("a"), entry("b")]).unwrap();
         let (device, read) = machines::load();
@@ -716,6 +719,7 @@ fn trek_opens_with_its_machines_listed_whatever_their_addresses_hold() {
             projects: Default::default(),
             sent: vec![],
             started: Default::default(),
+            power: None,
         };
         // Names of machines in other scripts, with the letter at each place near the start. The
         // port is one nobody answers on.
@@ -1199,7 +1203,20 @@ fn scripted_having(
     features: &[&str],
     projects: Vec<tr::ProjectSummary>,
     rows: Rows,
+    answer: impl FnMut(tr::HostRequest, &tr::RemoteHandle) + Send + 'static,
+) -> (PairLink, tr::RemoteHandle) {
+    scripted_saying(name, features, answer, move |reply| {
+        reply.projects = projects.clone();
+        reply.threads = rows.lock().unwrap().clone();
+    })
+}
+
+/// `scripted_with`, whose snapshots `say` fills in.
+fn scripted_saying(
+    name: &'static str,
+    features: &[&str],
     mut answer: impl FnMut(tr::HostRequest, &tr::RemoteHandle) + Send + 'static,
+    say: impl Fn(&mut tr::Snapshot) + Send + 'static,
 ) -> (PairLink, tr::RemoteHandle) {
     let rt = trek_core::runtime();
     let id = name.to_lowercase().replace(' ', "-");
@@ -1233,12 +1250,12 @@ fn scripted_having(
         while let Ok(req) = requests.recv().await {
             match req {
                 tr::HostRequest::Snapshot { reply } => {
-                    let _ = reply.send(Ok(tr::Snapshot {
+                    let mut snapshot = tr::Snapshot {
                         agents: vec![agent.clone()],
-                        projects: projects.clone(),
-                        threads: rows.lock().unwrap().clone(),
                         ..Default::default()
-                    }));
+                    };
+                    say(&mut snapshot);
+                    let _ = reply.send(Ok(snapshot));
                 }
                 tr::HostRequest::MachineInfo { reply } => {
                     let _ = reply.send(Ok(tr::MachineInfo {

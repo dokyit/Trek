@@ -443,6 +443,18 @@ A listed thread that drops out of the list while a phone has it open gets `threa
 `unlisted`. Older phones ignore `unlisted`. The Mac may send a fresh `snapshot` at any time (it replaces
 everything: projects and agents included).
 
+#### A computer that sleeps
+
+`{"type":"going_to_sleep"}` goes to every connected device as the computer's system is about to
+sleep: the connection goes quiet because of that. It carries `power` as the snapshot does (below), as
+it is at that moment, and comes again if a computer held awake through its sleep is unplugged. A
+computer whose sleep pauses Trek (Windows'
+Modern Standby) also has `"power":{"pauses":true,"on_battery":true}` in its snapshot, sent again as
+it's plugged in or unplugged; others leave it out. The phone keeps it with the pairing, and says
+"Went to sleep at 8:54 PM. Windows pauses Trek while it sleeps on battery. Press a key on it to go
+on." where it would say it can't reach the computer ([MULTI-MACHINE.md](MULTI-MACHINE.md), "Asleep,
+or paused"). Older phones ignore both.
+
 #### The Mac's look
 
 The snapshot's `look` is how the Mac looks, for a phone whose Settings › Appearance says "Match

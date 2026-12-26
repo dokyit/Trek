@@ -39,6 +39,21 @@ $T screenshot machines-thread
 
 **Add to another machine…** (`machine-add-to` in the chip's menu) opens `clone-sheet`: `clone-source`, `clone-url` (or `clone-no-origin`), `clone-scheme#0` SSH / `clone-scheme#1` HTTPS, `clone-target#<n>`, `clone-folder-input`, `clone-files` with `clone-file#<n>` (click to tick), `clone-progress`, `clone-error`, `clone-cancel`, `clone-submit`. Cloning to the isolated app itself really runs `git clone` into the folder shown (default `<home>/<repo>`, the isolated home): pick a throwaway folder, and it needs an origin the machine can fetch (an SSH origin needs a key; HTTPS works for public repos).
 
+### A computer that Windows pauses while it sleeps
+
+`power standby-battery` makes this app one (`power standby`: plugged in; `mains` and `battery`: one with ordinary sleep), `pair-self sleep` lets it say it's going to sleep and stop answering, `pair-self wake` brings it back:
+
+```sh
+$T control power standby-battery
+$T control pair-self
+$T control wait 3000
+$T control pair-self sleep                     # its row and its threads: "Went to sleep at …  Press a key on it to go on."
+$T control pair-self wake                      # reachable again only once it has held for 8 s and answered
+$T control pair-self leave
+```
+
+**Stay reachable while plugged in** is `mobile-stay-reachable` in Settings › Phone & Machines, shown while "Let your phone connect" is on; its words follow the kind of sleep (`power standby`, `power mains`). The log says `stay reachable: true` as it takes hold and `false` as it lets go.
+
 ### Files and pictures to a thread on B
 
 What's attached here (the + menu, a drop, a paste, a screenshot or photo, and files of this computer typed as `@/path` or `@~/path`) goes to B ahead of the message, in a new thread's first message and in a follow-up alike (B on Trek 0.4.61 or later, feature `machine_files`). Send leaves the draft as it is while they go: each tile or thumbnail fills along its foot (`attachment-sending#<n>`, `attachment-file-sending#<n>`), `machine-upload` under the strip says "Sending 2 files to <B> · 1.2 MB of 2.6 MB", and `machine-upload-cancel` stops them (so do taking a file off and moving to another thread). Once all are in, the message goes: B's copy of each file mentioned in place of this computer's path, each picture attached there as an image. B keeps them in its data folder's `uploads/` as `<this computer's name> <date> at <time> <name>`, at most 2 GB a file. Here the transcript shows this computer's own files again (the file chip, a video that plays, the picture).

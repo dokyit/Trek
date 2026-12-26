@@ -1886,6 +1886,36 @@ fn the_snapshot_carries_the_macs_look() {
 }
 
 #[test]
+fn a_computer_says_what_its_sleep_does() {
+    let snapshot = server_round_trip(
+        r#"{"type":"snapshot","threads":[],"projects":[],"agents":[],
+            "power":{"pauses":true,"on_battery":true}}"#,
+    );
+    let ServerMessage::Snapshot(s) = snapshot.msg else {
+        panic!()
+    };
+    let paused = Power {
+        pauses: true,
+        on_battery: true,
+    };
+    assert_eq!(s.power, Some(paused));
+    let env =
+        server_round_trip(r#"{"type":"going_to_sleep","power":{"pauses":true,"on_battery":true}}"#);
+    let sleeps = |power| ServerMessage::GoingToSleep { power };
+    assert_eq!(env.msg, sleeps(Some(paused)));
+    let env = server_round_trip(r#"{"type":"going_to_sleep"}"#);
+    assert_eq!(env.msg, sleeps(None));
+    // One where it doesn't matter, and an older one, say nothing of it.
+    let older: ServerEnvelope =
+        serde_json::from_str(r#"{"type":"snapshot","threads":[],"projects":[],"agents":[]}"#)
+            .unwrap();
+    let ServerMessage::Snapshot(s) = older.msg else {
+        panic!()
+    };
+    assert_eq!(s.power, None);
+}
+
+#[test]
 fn a_release_says_what_changed_in_its_first_line() {
     let first = |notes: &str| TrekRelease::first_note(notes);
     assert_eq!(

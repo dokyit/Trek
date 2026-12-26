@@ -58,6 +58,7 @@ pub mod motion;
 pub mod note_images;
 pub mod notes;
 pub mod onboarding;
+pub mod power;
 pub mod pr_card;
 pub mod presence;
 pub mod privacy;

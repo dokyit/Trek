@@ -12,6 +12,7 @@
 //! to the machine as protocol messages (`send`, `interrupt`, `answer`, `set_prefs`, `thread_action`).
 //! Nothing of theirs is ever written to the local store; the machine owns the thread.
 
+pub mod asleep;
 pub mod carry_sheet;
 pub mod clone;
 pub mod earlier;
@@ -261,6 +262,9 @@ pub struct MachineEntry {
     /// agent follows them as it does the threads it starts here (`workspace::lineage`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub started: BTreeMap<String, StartedHere>,
+    /// What its sleep does to Trek there, as it last said (`asleep`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub power: Option<tr::Power>,
 }
 
 /// A thread on a machine that an agent here started: whose agent, whether it hears how the
@@ -426,6 +430,8 @@ pub struct Machine {
     /// When the connection that was up was lost: its threads show as they last were, none of
     /// them running, until it's back. `None` while connected, and before it ever was.
     pub offline_since: Option<i64>,
+    /// Whether it said it's going to sleep, and hasn't been heard awake since.
+    asleep: asleep::Asleep,
     /// Where this computer's Tailscale says the machine is (`tailnet_routes`), as last given to
     /// the client.
     hints: Vec<String>,
@@ -456,7 +462,7 @@ impl Machine {
     }
 
     pub fn reachable(&self) -> bool {
-        self.reach == Reach::Connected
+        self.reach == Reach::Connected && !self.asleep.is()
     }
 
     /// Its rows as Trek's threads. A machine that can't be reached can't say what its threads
@@ -1624,6 +1630,9 @@ pub fn reach_advice(
 /// connecting), then why and what to do when Trek can tell (`reach_advice`). `None` while it's
 /// connected.
 pub fn offline_note(m: &Machine, here: &crate::remote::Addresses, this: &str) -> Option<String> {
+    if let Some(note) = m.paused_note() {
+        return Some(note);
+    }
     let since = match (&m.reach, m.offline_since.or(m.entry.last_seen)) {
         (Reach::Connected, _) => return None,
         (Reach::Stopped(why), _) => format!("Not connecting: {why}. Forget it and pair again."),
@@ -1804,6 +1813,7 @@ impl Workspace {
             projects: vec![],
             agents: vec![],
             listed: false,
+            asleep: Default::default(),
             full_access: false,
             rows: vec![],
             threads: vec![],
@@ -1886,6 +1896,7 @@ impl Workspace {
                 if let Some(client) = client {
                     self.fetch_machine_info(host, client, cx);
                 }
+                self.machine_back(host, cx);
                 self.carry_settle(host, cx);
             }
             Event::Disconnected { .. } => {
@@ -1903,6 +1914,7 @@ impl Workspace {
                     m.refresh_threads();
                 }
                 self.machine_threads_changed(host, cx);
+                self.machine_not_back(host);
                 // Agents waiting on its threads hear that it went.
                 self.machine_agents_lost(host, cx);
             }
@@ -1922,6 +1934,7 @@ impl Workspace {
                 _ => Reach::Stopped("closed".into()),
             };
             m.listed = false;
+            m.asleep = Default::default();
             m.refresh_threads();
             self.machine_threads_changed(host, cx);
             self.machine_agents_lost(host, cx);
@@ -1951,6 +1964,9 @@ impl Workspace {
     }
 
     fn machine_message(&mut self, host: &str, msg: tr::ServerMessage, cx: &mut Context<Self>) {
+        if let tr::ServerMessage::GoingToSleep { power } = msg {
+            return self.machine_sleeps(host, power, cx);
+        }
         let Some(m) = self.machines.get_mut(host) else {
             return;
         };
@@ -1967,6 +1983,7 @@ impl Workspace {
         // The rows of threads agents here started, as they were: how they moved is news to those
         // agents (`machine_rows_moved`).
         let snapshot = matches!(msg, tr::ServerMessage::Snapshot(_));
+        let mut power_changed = false;
         // What it has is known from here on.
         let first = snapshot && !m.listed;
         let before: Option<Vec<(String, Option<tr::ThreadSummary>)>> = match &msg {
@@ -2008,6 +2025,8 @@ impl Workspace {
                 m.agents = s.agents;
                 m.full_access = s.full_access;
                 m.listed = true;
+                power_changed = m.entry.power != s.power;
+                m.entry.power = s.power;
                 touched.extend(m.followed.keys().cloned());
             }
             tr::ServerMessage::Thread { thread } | tr::ServerMessage::Unlisted { thread } => {
@@ -2151,8 +2170,14 @@ impl Workspace {
         if snapshot {
             self.machine_sends_settled(host);
         }
+        if power_changed {
+            self.machines.save();
+        }
         if first {
             self.schedules_settle(host, cx);
+        }
+        if snapshot {
+            self.machine_back(host, cx);
         }
         // Calls waiting on a transcript that's come, and turns over whose last words are in.
         self.machine_agents_heard(host, cx);
@@ -3127,7 +3152,7 @@ impl Workspace {
                         let sent = ws.machines.get(&paired.host.id).map(|m| m.entry.sent.clone()).unwrap_or_default();
                         // And the threads agents here started there, which they still follow.
                         let started = ws.machines.get(&paired.host.id).map(|m| m.entry.started.clone()).unwrap_or_default();
-                        let entry = MachineEntry { paired, name: name.clone(), last_seen: Some(now_ms()), projects, sent, started };
+                        let entry = MachineEntry { paired, name: name.clone(), last_seen: Some(now_ms()), projects, sent, started, power: None };
                         ws.add_machine(entry, Some((client, events)), cx);
                         ws.machines.save();
                         ws.machines.pairing = Some(Pairing::Done(name.clone()));

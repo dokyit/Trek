@@ -1378,6 +1378,12 @@ pub enum ServerMessage {
     CloneProgress { folder: String, line: String },
     /// How an iPhone update is going (`update_phone`), to every phone. Older phones ignore it.
     PhoneUpdate(PhoneUpdate),
+    /// The system is about to sleep: the connection goes quiet because of that, not a network.
+    /// `power` as in the snapshot, as it is now.
+    GoingToSleep {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        power: Option<Power>,
+    },
     /// The reply to `media`.
     Media(Media),
     /// The reply to `context_card`.
@@ -1530,6 +1536,20 @@ pub struct Snapshot {
     /// from an older Mac: the phone draws Trek's own look.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub look: Option<MacLook>,
+    /// What this computer's sleep does to Trek, from one where it matters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub power: Option<Power>,
+}
+
+/// What a computer's sleep does to Trek there. The others know it from before it sleeps: asleep, it
+/// may say nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+pub struct Power {
+    /// The system pauses Trek until somebody is at the computer (Windows' Modern Standby).
+    #[serde(default)]
+    pub pauses: bool,
+    #[serde(default)]
+    pub on_battery: bool,
 }
 
 /// One thread's row.

@@ -26,7 +26,7 @@
 
 use super::{ThreadState, started_level};
 use crate::ipc::{Call, Reply};
-use crate::machines::{self, Ending, PendingRead, StartedHere, local_id, split_id};
+use crate::machines::{self, Ending, PendingRead, Reach, StartedHere, local_id, split_id};
 use crate::workspace::Workspace;
 use gpui_kit::Context;
 use serde_json::{Value, json};
@@ -1261,12 +1261,13 @@ impl Workspace {
             }
         }
         let now = Instant::now();
-        let reachable = self.machines.get(host).is_some_and(|m| m.reachable());
+        // The connection itself: one just back from a sleep still sends what it said.
+        let connected = (self.machines.get(host)).is_some_and(|m| m.reach == Reach::Connected);
         let due: Vec<(String, Ending)> = (self.machines.agents.ending.iter())
             .filter(|(id, e)| {
                 on_host(id)
                     && e.due <= now
-                    && (self.machine_transcript_here(id) || !reachable || e.due + READ_WAIT <= now)
+                    && (self.machine_transcript_here(id) || !connected || e.due + READ_WAIT <= now)
             })
             .map(|(id, e)| (id.clone(), *e))
             .collect();

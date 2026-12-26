@@ -166,6 +166,9 @@ pub struct Mobile {
     /// messages (`start_thread` with `machine`). Off until the user turns it on, on this
     /// computer: pairing a computer doesn't let its agents in.
     pub agent_threads: bool,
+    /// While plugged in, this computer's sleep is held off for the devices paired with it, screen
+    /// off or not. Off until the user turns it on.
+    pub stay_reachable: bool,
 }
 
 impl Default for Mobile {
@@ -183,6 +186,7 @@ impl Default for Mobile {
             phone_rules: false,
             web: true,
             agent_threads: false,
+            stay_reachable: false,
         }
     }
 }

@@ -409,7 +409,11 @@ sealed interface ServerMessage {
         val look: dev.trek.mobile.model.MacLook? = null,
         /** The newest Trek the computer knows of. */
         val release: dev.trek.mobile.model.TrekRelease? = null,
+        /** What the computer's sleep does to Trek there; none where it doesn't matter, and from an older Trek. */
+        val power: dev.trek.mobile.model.HostPower? = null,
     ) : ServerMessage
+    /** The computer is about to sleep: its connection goes quiet because of that. [power] as in the snapshot, as it is now. */
+    data class GoingToSleep(val power: dev.trek.mobile.model.HostPower? = null) : ServerMessage
     /** How an update the computer runs is going. */
     data class PhoneUpdated(val update: dev.trek.mobile.model.PhoneUpdate) : ServerMessage
     data class Thread(val thread: ThreadSummary) : ServerMessage
@@ -467,7 +471,9 @@ sealed interface ServerMessage {
                 when (type) {
                     "paired" -> Paired(re, o.str("token")!!, o.decode("host")!!, o.strings("routes"), o.strings("features"))
                     "welcome" -> Welcome(re, o.decode("host")!!, o.strings("routes"), o.strings("features"))
-                    "snapshot" -> Snapshot(o.each("threads"), o.each("projects"), o.each("agents"), o.each("unlisted"), o.bool("full_access") ?: false, o.look(), o.decode("release"))
+                    "snapshot" -> Snapshot(o.each("threads"), o.each("projects"), o.each("agents"), o.each("unlisted"), o.bool("full_access") ?: false, o.look(), o.decode("release"),
+                        o.power())
+                    "going_to_sleep" -> GoingToSleep(o.power())
                     "phone_update" -> PhoneUpdated(dev.trek.mobile.model.PhoneUpdate(dev.trek.mobile.model.PhoneUpdate.State.of(o.str("state")), o.str("version"), o.str("message")))
                     "thread" -> Thread(o.decode("thread")!!)
                     "unlisted" -> Unlisted(o.decode("thread")!!)
@@ -510,6 +516,10 @@ private fun JsonObject.look(): dev.trek.mobile.model.MacLook? =
 
 internal inline fun <reified T> JsonObject.decode(key: String): T? =
     this[key]?.let { wireJson.decodeFromJsonElement<T>(it) }
+
+/** What the computer's sleep does; one this app can't read is none. */
+private fun JsonObject.power(): dev.trek.mobile.model.HostPower? =
+    runCatching { decode<dev.trek.mobile.model.HostPower>("power") }.getOrNull()
 
 /** A list read element by element: one that doesn't decode is left out, not the whole message. */
 internal inline fun <reified T> JsonObject.each(key: String): List<T> =

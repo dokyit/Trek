@@ -29,6 +29,10 @@ final class HostLink: Identifiable, Equatable {
     var connectionDetail: String?
     /// Those words send the user to iOS Settings (Local Network is off for Trek).
     var detailOpensSettings = false
+    /// When it said it was going to sleep, until it's known to be awake again (`Asleep`).
+    var sleptAt: Date?
+    /// Counts its returns and drops: what was asked over an earlier connection no longer counts.
+    @ObservationIgnored var returns = 0
     /// The optional requests this host serves (`MacFeature`).
     var features: Set<String> = []
     /// Its projects and agents (bare ids), for the new-thread sheet and this host's pickers.
@@ -239,6 +243,7 @@ final class HostLink: Identifiable, Equatable {
 
     /// The connection is up: what waited goes now. Down for good: it fails, naming the machine.
     private func connectionMoved(from was: ConnectionState) {
+        if was == .connected { returns += 1 }
         guard !held.isEmpty else { return }
         switch connection {
         case .connected:
@@ -308,7 +313,7 @@ final class HostLink: Identifiable, Equatable {
     /// why it stopped.
     var connectionText: String {
         switch connection {
-        case .connecting, .connected, .offline: connectionDetail ?? connection.label
+        case .connecting, .connected, .offline: asleepText ?? connectionDetail ?? connection.label
         case .idle, .unauthorized, .identityChanged: connection.label
         }
     }

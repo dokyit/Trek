@@ -1055,6 +1055,7 @@ impl Workspace {
                             push_changes(cx.weak_entity(), cx),
                             hear_notices(cx.weak_entity(), handle.notices(), cx),
                             follow_addresses(cx.weak_entity(), address_inputs, cx),
+                            crate::power::follow(cx.weak_entity(), cx),
                         ];
                         // After `hear_notices` subscribed: phones that connected before it did
                         // were announced to no one, and are taken from the server instead.
@@ -1224,6 +1225,23 @@ impl Workspace {
         Ok(())
     }
 
+    /// `pair-self sleep`: this Trek's phone server says its computer is going to sleep, and stops.
+    #[cfg(feature = "shots")]
+    pub fn loopback_sleeps(&mut self, cx: &mut Context<Self>) {
+        self.system_sleeps();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(500))
+                .await;
+            let _ = this.update(cx, |ws, cx| {
+                // Off, as its switch would be: the next change of a setting would start the real one.
+                ws.settings.mobile.enabled = false;
+                ws.stop_remote(cx);
+            });
+        })
+        .detach();
+    }
+
     fn stop_remote(&mut self, cx: &mut Context<Self>) {
         if let Some(remote) = self.remote.take() {
             remote.handle.shutdown();
@@ -1366,6 +1384,7 @@ impl Workspace {
                         snapshot.full_access,
                         &snapshot.release,
                         &snapshot.look,
+                        &snapshot.power,
                     )));
                 }
                 let _ = reply.send(Ok(snapshot));
@@ -2801,6 +2820,7 @@ impl Workspace {
             unlisted,
             release: Some(phone_update::release(&self.updater)),
             look: Some(self.remote_look(cx)),
+            power: self.power.and_then(crate::power::Power::told),
         }
     }
 
@@ -3424,7 +3444,8 @@ impl Workspace {
         let choices = self.remote_choices();
         let release = Some(phone_update::release(&self.updater));
         let look = Some(self.remote_look(cx));
-        let choices_key = hash(&(&choices.0, &choices.1, choices.2, &release, &look));
+        let power = self.power.and_then(crate::power::Power::told);
+        let choices_key = hash(&(&choices.0, &choices.1, choices.2, &release, &look, &power));
         let snapshot = (remote.snapshot_key != Some(choices_key)).then(|| {
             let threads: Vec<tr::ThreadSummary> = self
                 .remote_threads()
@@ -3441,6 +3462,7 @@ impl Workspace {
                 unlisted,
                 release,
                 look,
+                power,
             }
         });
         let Some(remote) = self.remote.as_mut() else {

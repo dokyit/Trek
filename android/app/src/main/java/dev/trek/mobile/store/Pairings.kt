@@ -24,6 +24,8 @@ data class Pairing(
     val pairedAt: Long = System.currentTimeMillis(),
     /** What it runs ("macos"), once it said. */
     val platform: String? = null,
+    /** What its sleep does to Trek there, as it last said: asleep, it can't. */
+    val power: dev.trek.mobile.model.HostPower? = null,
 ) {
     /** Every address to dial, each once: where it answered last first. */
     val candidates: List<String> get() = (listOf(address) + routes + known).distinct()
