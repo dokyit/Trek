@@ -166,19 +166,21 @@ fn stand_in(
 
 /// A picture of an answer, linked as `link`: drawn from its copy (or said to be no picture, once
 /// that was read), or its placeholder.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn answer_picture(
     there: &There,
     link: &str,
     alt: &str,
     within: Option<Pixels>,
     size: Pixels,
+    reply: Option<&md::Reply>,
     window: &Window,
     cx: &mut App,
 ) -> AnyElement {
     let key = there.key(What::Picture(link.to_string()));
     let shown = media::shown(&key, cx);
     if let Shown::Ready(path) = &shown {
-        return md::local_image(path, link, alt, within, size, window, cx);
+        return md::local_image(path, link, alt, within, size, reply, window, cx);
     }
     let machine = there.machine(cx);
     let name = match alt.trim() {

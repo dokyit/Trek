@@ -23,6 +23,7 @@ use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex
 use gpui_kit::*;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 /// The transcript column's widest, in multiples of the text size: 870 pt at the default 14.5 pt,
@@ -221,6 +222,7 @@ pub fn view(
         None,
         None,
         None,
+        None,
         cx,
     )
 }
@@ -230,12 +232,14 @@ pub fn view(
 /// code.
 /// `live`: the answer is still streaming in, so a visualization block it hasn't closed yet is
 /// drawn as far as it's written (in a finished answer one left open can't be drawn).
+/// `reply`: all the agent said in this reply, for the viewer to step through its pictures.
 pub fn answer(
     state: &Entity<TextViewState>,
     place: impl Into<Place>,
     folder: Option<Hsla>,
     size: Pixels,
     live: bool,
+    reply: Reply,
     cx: &App,
 ) -> TextView {
     dress(
@@ -247,6 +251,7 @@ pub fn answer(
         Some(live),
         None,
         None,
+        Some(reply),
         cx,
     )
 }
@@ -265,6 +270,7 @@ pub fn thought(
         folder,
         size,
         Tone::Muted,
+        None,
         None,
         None,
         None,
@@ -288,15 +294,18 @@ pub fn keyed(
     images_within: Option<Pixels>,
     cx: &App,
 ) -> TextView {
+    let (text, place) = (text.into(), place.into());
+    let reply = Reply::of(place.clone(), text.clone());
     dress(
         TextView::markdown(id, text),
-        place.into(),
+        place,
         folder,
         size,
         Tone::Prose,
         visualizations.then_some(live),
         None,
         images_within,
+        Some(reply),
         cx,
     )
 }
@@ -310,6 +319,7 @@ pub fn with_images(
     view.plugin(LocalImages {
         place: Place::Here(None),
         within: None,
+        reply: None,
     })
 }
 
@@ -332,6 +342,7 @@ pub fn note(
         None,
         Some(images),
         None,
+        None,
         cx,
     )
 }
@@ -346,7 +357,7 @@ pub fn streaming() -> TextViewMotion {
 
 /// `visualizations`: draw `trek-viz` blocks and run `trek-html` ones, and whether the text is
 /// still streaming in. `note_images`: a note's pictures, instead of an answer's. `images_within`:
-/// as for `keyed`.
+/// as for `keyed`. `reply`: as for `answer`; without one a picture opens by itself.
 #[allow(clippy::too_many_arguments)]
 fn dress(
     view: TextView,
@@ -357,9 +368,11 @@ fn dress(
     visualizations: Option<bool>,
     note_images: Option<crate::note_images::NoteImages>,
     images_within: Option<Pixels>,
+    reply: Option<Reply>,
     cx: &App,
 ) -> TextView {
     let link_place = place.clone();
+    let link_reply = reply.clone();
     let theme = cx.theme();
     let ink = Ink::new(
         theme.foreground,
@@ -386,12 +399,14 @@ fn dress(
         None => view.plugin(LocalImages {
             place: place.clone(),
             within: images_within,
+            reply: reply.clone(),
         }),
     };
     let view = view
         .plugin(PathChips {
             place: place.clone(),
             folder,
+            reply,
         })
         // TeX math: `$…$` and `\(…\)` inline, `$$…$$` and `\[…\]` on their own, typeset.
         .plugin(crate::math::InlineMath)
@@ -422,7 +437,10 @@ fn dress(
                     cx.emit(crate::workspace::WorkspaceEvent::OpenInBrowser(page))
                 });
             }
-            follow(click(url, cwd, Path::exists), url, window, cx)
+            match click(url, cwd, Path::exists) {
+                Click::Preview(path) => open_picture(path, link_reply.as_ref(), window, cx),
+                what => follow(what, url, window, cx),
+            }
         });
     // Liveness is read only when rendering, so the answer finishing doesn't reparse it.
     // Interactive artifacts (`trek-html`) go where visualizations do: answers and the side chat,
@@ -527,6 +545,104 @@ impl PathRef {
             tip,
             waiting: said == Err(WouldBlock),
         }
+    }
+}
+
+/// What an agent said in one reply, and where the files it names are. A long answer is drawn in
+/// parts, and a reply may be several answers with work between them, so a picture's own text
+/// doesn't have them all. It's read when a picture is clicked: more may have come since it was
+/// drawn.
+#[derive(Clone)]
+pub struct Reply(Said);
+
+type Said = Arc<dyn Fn(&App) -> Vec<(Place, SharedString)> + Send + Sync>;
+
+impl Reply {
+    pub fn new(said: impl Fn(&App) -> Vec<(Place, SharedString)> + Send + Sync + 'static) -> Self {
+        Self(Arc::new(said))
+    }
+
+    /// A reply that is `text` alone.
+    pub fn of(place: Place, text: SharedString) -> Self {
+        Self::new(move |_| vec![(place.clone(), text.clone())])
+    }
+
+    /// The pictures it shows, links or names that can be drawn here, each once, as they come.
+    fn pictures(&self, cx: &App) -> Vec<PathBuf> {
+        let mut all: Vec<PathBuf> = vec![];
+        for (place, text) in (self.0)(cx) {
+            for name in pictures_named(&text) {
+                let path = match &place {
+                    Place::Here(cwd) => match &name {
+                        // As it's drawn (`LocalImages`), so it's found by the same path.
+                        Named::Linked(url) => picture_path(url, cwd.as_deref())
+                            .or_else(|| link_path(url, cwd.as_deref())),
+                        Named::Written(raw) => locate(raw, cwd.as_deref()),
+                    },
+                    Place::There(there) => {
+                        use crate::machines::media::{Shown, What, peek};
+                        let (Named::Linked(link) | Named::Written(link)) = name;
+                        match peek(&there.key(What::Picture(link)), cx) {
+                            Some(Shown::Ready(path)) => Some(path),
+                            _ => None,
+                        }
+                    }
+                };
+                if let Some(path) = path
+                    && !all.contains(&path)
+                    && crate::image_preview::showable(&path)
+                {
+                    all.push(path);
+                }
+            }
+        }
+        all
+    }
+}
+
+/// How a text names a picture.
+#[derive(Debug, Clone, PartialEq)]
+enum Named {
+    /// As an image or a link.
+    Linked(String),
+    /// As a path in code.
+    Written(String),
+}
+
+/// The pictures `text` names, in order: its images, links to one and paths of one in code (never
+/// what a code block says).
+fn pictures_named(text: &str) -> Vec<Named> {
+    use markdown_ast::Node;
+    fn walk(node: &Node, out: &mut Vec<Named>) {
+        let is_image = |s: &str| crate::mentions::is_image(Path::new(s.trim()));
+        match node {
+            Node::Image(image) => out.push(Named::Linked(image.url.trim().to_string())),
+            Node::Link(link) if is_image(&link.url) => {
+                out.push(Named::Linked(link.url.trim().to_string()))
+            }
+            Node::InlineCode(code) if looks_like_path(&code.value) && is_image(&code.value) => {
+                out.push(Named::Written(code.value.trim().to_string()))
+            }
+            _ => {}
+        }
+        for child in node.children().into_iter().flatten() {
+            walk(child, out);
+        }
+    }
+    let mut out = vec![];
+    let options = markdown::ParseOptions::gfm();
+    if let Ok(tree) = gpui_kit::base::text::markdown_to_mdast(text, &options) {
+        walk(&tree, &mut out);
+    }
+    out
+}
+
+/// Open the picture at `path` in the viewer, among the others of the `reply` it's in.
+fn open_picture(path: PathBuf, reply: Option<&Reply>, window: &mut Window, cx: &mut App) {
+    let all = reply.map(|r| r.pictures(cx)).unwrap_or_default();
+    match all.iter().position(|p| *p == path) {
+        Some(at) => crate::image_preview::open(all, at, window, cx),
+        None => crate::image_preview::open(vec![path], 0, window, cx),
     }
 }
 
@@ -955,6 +1071,7 @@ struct PathChips {
     place: Place,
     /// Folder icons' tint: the project's colour.
     folder: Option<Hsla>,
+    reply: Option<Reply>,
 }
 
 impl MarkdownPlugin for PathChips {
@@ -1079,6 +1196,7 @@ impl MarkdownPlugin for PathChips {
             None => tip,
         };
         let ask = there.and_then(|there| crate::there::path_click(there, raw));
+        let reply = self.reply.clone();
         let chip = chip
             .tip(tip)
             .when_some(ask, |el, ask| {
@@ -1097,7 +1215,7 @@ impl MarkdownPlugin for PathChips {
                         } else if path.is_dir() {
                             cx.open_with_system(&path)
                         } else if crate::image_preview::showable(&path) {
-                            crate::image_preview::open(vec![path.clone()], 0, window, cx)
+                            open_picture(path.clone(), reply.as_ref(), window, cx)
                         } else {
                             cx.reveal_path(&path)
                         }
@@ -1225,6 +1343,7 @@ struct LocalImages {
     /// its text). The text layer measures an inline image at its own size, before it knows the
     /// line's width, so the bound has to come from the view that knows it.
     within: Option<Pixels>,
+    reply: Option<Reply>,
 }
 
 /// The widest and tallest an answer's image is drawn; the preview shows it whole. A long one
@@ -1317,24 +1436,37 @@ impl MarkdownPlugin for LocalImages {
         }
         if let (Some(data), Place::There(there)) = (node.data::<ThereImage>(), &self.place) {
             let (link, alt) = (&data.link, &data.alt);
-            let el = crate::there::answer_picture(there, link, alt, self.within, size, window, cx);
+            let el = crate::there::answer_picture(
+                there,
+                link,
+                alt,
+                self.within,
+                size,
+                self.reply.as_ref(),
+                window,
+                cx,
+            );
             return Some(InlineElement::new(el));
         }
         let data = node.data::<LocalImage>()?;
         let (path, link, alt) = (&data.path, &data.link, &data.alt);
-        let el = local_image(path, link, alt, self.within, size, window, cx);
+        let reply = self.reply.as_ref();
+        let el = local_image(path, link, alt, self.within, size, reply, window, cx);
         Some(InlineElement::new(el))
     }
 }
 
 /// The picture at `path`, linked as `link`: drawn once its size is known, its place left empty
-/// until then, or a placeholder saying why it isn't. `size`: a placeholder's text.
+/// until then, or a placeholder saying why it isn't. `size`: a placeholder's text. `reply`: what
+/// it's one of the pictures of.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn local_image(
     path: &Path,
     link: &str,
     alt: &str,
     within: Option<Pixels>,
     size: Pixels,
+    reply: Option<&Reply>,
     window: &Window,
     cx: &App,
 ) -> AnyElement {
@@ -1351,7 +1483,7 @@ pub(crate) fn local_image(
     };
     let why = match known {
         Known::Picture(header) => {
-            return drawn_image(path, alt, header.pixels, within, cx).into_any_element();
+            return drawn_image(path, alt, header.pixels, within, reply, cx).into_any_element();
         }
         Known::NotYet => {
             let room = image_size((960, 640), within.map(f32::from));
@@ -1504,16 +1636,19 @@ pub(crate) fn waiting_image(
         )
 }
 
-/// An answer's image, `pixels` big, from the file at `path`: clicked, it opens in the preview.
-pub(crate) fn drawn_image(
+/// An answer's image, `pixels` big, from the file at `path`: clicked, it opens in the preview,
+/// which steps through the reply's others.
+fn drawn_image(
     path: &Path,
     alt: &str,
     pixels: (u32, u32),
     within: Option<Pixels>,
+    reply: Option<&Reply>,
     cx: &App,
 ) -> impl IntoElement + use<> {
     let theme = cx.theme();
     let path = path.to_path_buf();
+    let reply = reply.cloned();
     let shown = image_size(pixels, within.map(f32::from));
     let long = crate::long_picture::is_long(pixels);
     let picture = crate::pictures::picture(&path, crate::pictures::Fit::Answer);
@@ -1538,9 +1673,7 @@ pub(crate) fn drawn_image(
             (picture.size_full().rounded(crate::long_picture::CORNER)).into_any_element()
         })
         .child(crate::image_preview::thumb(path.clone()))
-        .on_click(move |_, window, cx| {
-            crate::image_preview::open(vec![path.clone()], 0, window, cx)
-        })
+        .on_click(move |_, window, cx| open_picture(path.clone(), reply.as_ref(), window, cx))
 }
 
 /// A placeholder where an answer's image would be, saying why it isn't: its alt text and the

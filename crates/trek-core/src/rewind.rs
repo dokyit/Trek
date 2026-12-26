@@ -80,6 +80,16 @@ pub fn turn_start(items: &[Item], end: usize) -> Option<usize> {
         .map(|p| from + p)
 }
 
+/// The items of the reply the one at `ix` is in: those after the message it answers, up to the
+/// next message or the end of the turn.
+pub fn reply_around(items: &[Item], ix: usize) -> std::ops::Range<usize> {
+    let apart = |i: &Item| ends_turn(i) || matches!(i, Item::User { aside: false, .. });
+    let ix = ix.min(items.len());
+    let from = items[..ix].iter().rposition(apart).map_or(0, |b| b + 1);
+    let to = items[ix..].iter().position(apart);
+    from..to.map_or(items.len(), |p| ix + p)
+}
+
 /// Whether `item` ends a turn: its footer, a failure, a usage limit, or an interruption.
 pub fn ends_turn(item: &Item) -> bool {
     match item {
