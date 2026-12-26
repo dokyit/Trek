@@ -1,4 +1,4 @@
-<!doctype html><html><head><meta charset="utf-8"><meta name="trek-bare" content="1"><title>Study</title>
+<!doctype html><html><head><meta charset="utf-8"><meta name="trek-bare" content="1"><title>[[study]]</title>
 <link rel="stylesheet" href="/_trek/katex/katex.min.css">
 <script defer src="/_trek/katex/katex.min.js"></script>
 <script defer src="/_trek/katex/auto-render.min.js"></script>
@@ -82,12 +82,15 @@ kbd{font:inherit;font-size:11px;opacity:.6;margin-left:6px}
 <div id="card"></div>
 <script>
 const DATA = __DATA__;
+// `[[name]]` is a word of the page's, in Trek's language (`card_page` in study.rs). What's sent
+// to the tutor, and read back from what was sent, is in English whatever that is.
 const LABEL = {question: "Question", predict: "Predict", check: "Check", problem: "Problem", quiz: "Quiz"}[DATA.kind] || "Question";
 const problem = DATA.kind === "problem";
 // How it's answered: an option (a choice, or true or false), a box of its own (a blank, a short
 // answer, code), or the thinking box (written).
 const TYPE = problem ? "problem" : ["choice", "truefalse", "fill", "short", "code", "written"].indexOf(DATA.type) >= 0 ? DATA.type : (DATA.options || []).length ? "choice" : "written";
 const tf = TYPE === "truefalse", OPTS = tf ? ["True", "False"] : TYPE === "choice" ? DATA.options || [] : [];
+const SHOWN = tf ? [[[true]], [[false]]] : OPTS;
 const choice = OPTS.length > 0, typed = ["fill", "short", "code"].indexOf(TYPE) >= 0;
 // The key the tutor committed to before the learner answered: an option's place for a choice or
 // true or false (graded here), or the answer to an open question (shown once answered).
@@ -95,7 +98,7 @@ const KEY = String(DATA.answer || "").trim(), lower = KEY.toLowerCase();
 const keyAt = tf ? (lower === "true" ? 0 : lower === "false" ? 1 : -1)
   : TYPE === "choice" && /^[A-Z]$/.test(KEY) && KEY.charCodeAt(0) - 65 < OPTS.length ? KEY.charCodeAt(0) - 65 : -1;
 const graded = keyAt >= 0, keyed = graded || (!problem && KEY !== "");
-const SURE = [["Guessing", 20], ["Unsure", 45], ["Fairly sure", 70], ["Sure", 95]];
+const SURE = [["Guessing", 20, [[guessing]]], ["Unsure", 45, [[unsure]]], ["Fairly sure", 70, [[fairly-sure]]], ["Sure", 95, [[sure]]]];
 const DIFF = DATA.difficulty ? DATA.difficulty.charAt(0).toUpperCase() + DATA.difficulty.slice(1) : "";
 const HEAD = [LABEL, DATA.step, DATA.kind === "quiz" ? DIFF : ""].filter(Boolean).join(" · ") + (DATA.targets.length ? " [" + DATA.targets.join(", ") + "]" : "");
 const mac = /Mac|iPhone|iPad/.test(navigator.platform);
@@ -114,7 +117,7 @@ if (DATA.step || DIFF) {
   const w = el("div", "where"), m = (DATA.step || "").match(/(\d+)\s*of\s*(\d+)/i);
   if (DATA.step) w.append(el("span", null, DATA.step));
   if (!inThread && m && +m[2] > 0) { const b = el("span", "bar"), i = el("i"); i.style.width = Math.min(100, 100 * m[1] / m[2]) + "%"; b.append(i); w.append(b); }
-  if (DIFF) w.append(el("span", "tag", DIFF));
+  if (DIFF) w.append(el("span", "tag", {easy: [[easy]], medium: [[medium]], hard: [[hard]]}[DATA.difficulty] || DIFF));
   card.append(w);
 }
 // The question, and what they wrote as it reads once sent: basic Markdown (paragraphs, lists,
@@ -172,7 +175,7 @@ card.append(md(DATA.prompt, "q"));
 const rows = [];
 if (choice) {
   const box = el("div", "opts");
-  OPTS.forEach((o, i) => {
+  SHOWN.forEach((o, i) => {
     const r = el("button", "opt");
     r.type = "button";
     r.mark = el("span", "mark");
@@ -189,10 +192,10 @@ let ans = null;
 const abox = el("div", "box");
 if (typed) {
   const f = el("div"), l = el("div", "label"), code = TYPE === "code";
-  l.append(el("b", null, code ? "Your code" : "Your answer"), el("span", null, code ? DATA.language || "" : TYPE === "fill" ? "fill in the blank" : "a few lines"));
+  l.append(el("b", null, code ? [[your-code]] : [[your-answer]]), el("span", null, code ? DATA.language || "" : TYPE === "fill" ? [[fill]] : [[few-lines]]));
   ans = el(TYPE === "fill" ? "input" : "textarea", "ans" + (code ? " code" : ""));
   if (TYPE === "fill") ans.type = "text";
-  ans.placeholder = code ? "Write your code here" : "Your answer";
+  ans.placeholder = code ? [[write-code]] : [[your-answer]];
   if (code) {
     ans.spellcheck = false;
     // Tab indents (four spaces), as in an editor.
@@ -211,11 +214,10 @@ const keyBox = el("div"); keyBox.hidden = true; card.append(keyBox);
 
 const field = el("div"), label = el("div", "label"), wrap = el("div", "box"), work = el("textarea");
 const written = TYPE === "written" && DATA.kind === "quiz";
-label.append(el("b", null, problem ? "Your working" : DATA.kind === "predict" ? "Your prediction" : written ? "Your answer" : "Your thinking"),
-  el("span", null, problem ? "send it in pieces as you go" : choice || typed ? "optional · messy is fine" : "messy is fine"));
-work.placeholder = problem ? "What you notice, what you try, where you're stuck…"
-  : DATA.kind === "predict" ? "What do you expect the next move is, and why?"
-  : choice || typed ? "Why this answer? What made you unsure?" : written ? "Write your answer, and how you got there." : "Think out loud: what comes to mind, what you're unsure of.";
+label.append(el("b", null, problem ? [[your-working]] : DATA.kind === "predict" ? [[your-prediction]] : written ? [[your-answer]] : [[your-thinking]]),
+  el("span", null, problem ? [[in-pieces]] : choice || typed ? [[optional]] : [[messy]]));
+work.placeholder = problem ? [[ask-problem]] : DATA.kind === "predict" ? [[ask-predict]]
+  : choice || typed ? [[ask-why]] : written ? [[ask-written]] : [[ask-thinking]];
 wrap.append(work); field.append(label, wrap); card.append(field);
 
 // Say it instead: Trek's own dictation (the composer's), into the box. What's heard so far shows
@@ -224,9 +226,9 @@ let mic = null, before = null, taking = false;
 const joined = (base, said) => { said = (said || "").trim(); return !said ? base : base + (base && !/\s$/.test(base) ? " " : "") + said; };
 if (T.canDictate && typeof T.dictate === "function") {
   field.classList.add("talk");
-  mic = el("button", "mic"); mic.type = "button"; mic.title = "Dictate"; mic.setAttribute("aria-label", "Dictate");
+  mic = el("button", "mic"); mic.type = "button"; mic.title = [[dictate]]; mic.setAttribute("aria-label", [[dictate]]);
   mic.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M19 10v1a7 7 0 0 1-14 0v-1"/><path d="M12 18v4"/></svg>';
-  mic.onclick = () => { if (!closed && !T.dictate(!taking)) note.textContent = "Couldn't start dictation: click the mic again."; };
+  mic.onclick = () => { if (!closed && !T.dictate(!taking)) note.textContent = [[no-dictation]]; };
   wrap.append(mic);
   window.addEventListener("trekdictation", e => {
     const d = (e && e.detail) || {};
@@ -237,12 +239,12 @@ if (T.canDictate && typeof T.dictate === "function") {
       if (d.state !== "asking") work.value = joined(before, d.text);
       mic.classList.toggle("on", d.state === "listening");
       mic.classList.toggle("wait", d.state !== "listening");
-      mic.title = d.state === "listening" ? "Stop dictating" : "Dictate";
+      mic.title = d.state === "listening" ? [[stop-dictating]] : [[dictate]];
       field.classList.toggle("listening", d.state !== "asking");
     } else {
       if (before !== null) work.value = d.state === "done" ? joined(before, d.text) : before;
       before = null; taking = false;
-      mic.classList.remove("on", "wait"); mic.title = "Dictate"; field.classList.remove("listening");
+      mic.classList.remove("on", "wait"); mic.title = [[dictate]]; field.classList.remove("listening");
       if (d.error) note.textContent = d.error;
       keepSoon();
     }
@@ -253,8 +255,8 @@ if (T.canDictate && typeof T.dictate === "function") {
 const sureRow = el("div", "sure");
 if (!problem) {
   const f = el("div"), l = el("div", "label");
-  l.append(el("b", null, "How sure are you?"));
-  SURE.forEach(([name], i) => {
+  l.append(el("b", null, [[how-sure]]));
+  SURE.forEach(([,, name], i) => {
     const b = el("button", null, name); b.type = "button";
     b.onclick = () => { if (!closed) setSure(i); };
     sureRow.append(b);
@@ -286,17 +288,20 @@ function reveal(lines) {
     else if (i === pick) { r.classList.add("wrong"); r.mark.className = "mark no"; r.mark.textContent = "✗"; }
   });
   const why = el("div", "why"), head = (name, mark) => { const h = el("div", "label"); h.append(el("b", null, name), el("span", mark ? "mark ok" : null, mark ? "✓" : "")); return h; };
-  if (keyed && !graded) why.append(head("The answer", TYPE === "fill" && ans && plain(ans.value) === plain(KEY)), kept(TYPE === "code" ? fenced(KEY, DATA.language) : KEY));
-  if (keyed && DATA.explanation) why.append(head("Why"), kept(DATA.explanation));
+  if (keyed && !graded) why.append(head([[the-answer]], TYPE === "fill" && ans && plain(ans.value) === plain(KEY)), kept(TYPE === "code" ? fenced(KEY, DATA.language) : KEY));
+  if (keyed && DATA.explanation) why.append(head([[why]]), kept(DATA.explanation));
   if (why.children.length) { keyBox.append(why); keyBox.hidden = false; typeset(why); }
   if (problem && DATA.solution && lines.some(l => /^Status: (I think I've solved it|gave up)$/.test(l))) {
     const d = el("details", "sol"); d.open = true;
-    d.append(el("summary", null, "Model solution"), kept(DATA.solution));
+    d.append(el("summary", null, [[solution]]), kept(DATA.solution));
     solved.append(d); solved.hidden = false; typeset(d);
   }
 }
-// What a line says, short, for the line under the card.
-const said = l => { const v = l.replace(/^[^:]+: /, ""); return /^\s*\n?`{3}/.test(v) ? "your code" : v.split("\n").filter(Boolean)[0] || v; };
+// What a line says, short, for the line under the card: the card's own words in Trek's language.
+const OWN = new Map([["I don't know", [[dont-know]]], ["(in my thinking)", [[in-thinking]]], ["not given", [[not-given]]],
+  ["I think I've solved it", [[think-solved]]], ["gave up", [[gave-up]]], ...(tf ? OPTS.map((o, i) => [o, SHOWN[i]]) : []),
+  ...SURE.map(([name, n, shown]) => [name + " (" + n + "%)", shown + " (" + n + "%)"])]);
+const said = l => { const v = l.replace(/^[^:]+: /, ""); return /^\s*\n?`{3}/.test(v) ? [[sent-code]] : OWN.get(v) || v.split("\n").filter(Boolean)[0] || v; };
 
 // Answered: what they chose, how sure and what they wrote stay, with what was sent. What they
 // wrote is set as it reads (Markdown and maths typeset), no longer a box to type in. `here`: it
@@ -312,21 +317,22 @@ function close(lines, here) {
   reveal(lines);
   const s = el("div", "sent");
   s.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M20 6 9 17l-5-5"/></svg>';
-  s.append(el("span", null, (here ? inThread ? "Answered here, not sent · " : "Answered · " : "Sent · ") + lines.filter(l => !/^Result: /.test(l)).map(said).join(" · ")));
+  s.append(el("span", null, (here ? inThread ? [[answered-here]] : [[answered]] : [[sent]]) + " · " + lines.filter(l => !/^Result: /.test(l)).map(said).join(" · ")));
   foot.replaceWith(s); typeset(s);
 }
+const goOn = () => { note.textContent = sends === 1 ? [[sent-once]] : [[sent-times]].replace("{n}", sends); };
 function send(lines, done) {
   const text = [HEAD, ...lines, "Working: " + (work.value.trim() || "(none)")].join("\n");
   if (!inThread || !T.send(text)) {
     // Not sent: a keyed question is graded here all the same, and off a thread a problem shows
     // its solution; the rest is answered in a session.
     if (done && (keyed || (problem && !inThread))) { close(lines, true); return; }
-    note.textContent = inThread ? "Couldn't send: copy your working into the composer." : "Answer it in a session";
+    note.textContent = inThread ? [[not-sent]] : [[in-session]];
     return;
   }
   if (done) { close(lines, false); return; }
   sends++; work.value = ""; before = taking ? "" : null; keepSoon();
-  note.textContent = sends === 1 ? "Sent · keep going" : "Sent " + sends + " times · keep going"; sync();
+  goOn(); sync();
 }
 const sureLine = () => "Confidence: " + (sure === null ? "not given" : SURE[sure][0] + " (" + SURE[sure][1] + "%)");
 const result = i => "Result: " + (i === keyAt ? "right" : (i === null ? "don't know" : "wrong") + " (key: " + keyName() + ")");
@@ -339,13 +345,13 @@ function answer() {
 
 let main;
 if (problem) {
-  button("Hint", false, () => send(["Asking for: a hint"], false));
-  button("Send working", false, () => send(["Status: still working"], false));
-  button("Give up", false, () => send(["Status: gave up"], true));
-  main = button("Solved", true, () => send(["Status: I think I've solved it"], true));
+  button([[hint]], false, () => send(["Asking for: a hint"], false));
+  button([[send-working]], false, () => send(["Status: still working"], false));
+  button([[give-up]], false, () => send(["Status: gave up"], true));
+  main = button([[solved]], true, () => send(["Status: I think I've solved it"], true));
 } else {
-  button("I don't know", false, () => send(["Answer: I don't know", ...(graded ? [result(null)] : [])], true));
-  main = button(choice ? "Answer" : "Send", true, () => send([answer(), ...(graded ? [result(pick)] : []), sureLine()], true));
+  button([[dont-know]], false, () => send(["Answer: I don't know", ...(graded ? [result(null)] : [])], true));
+  main = button(choice ? [[answer]] : [[send]], true, () => send([answer(), ...(graded ? [result(pick)] : []), sureLine()], true));
 }
 main.append(el("kbd", null, mac ? "⌘↩" : "Ctrl+Enter"));
 function sync() { if (!closed) main.disabled = choice ? pick === null : typed ? !ans.value.trim() : !problem && !work.value.trim(); }
@@ -365,7 +371,7 @@ work.oninput = () => { sync(); keepSoon(); }; if (ans) ans.oninput = work.oninpu
   const last = sent.find(r => /\nStatus: (I think I've solved it|gave up)\n/.test(r) || /\nAnswer: /.test(r)) || null;
   let d = null;
   if (!last) {
-    if (sent.length) { sends = sent.length; note.textContent = "Sent " + (sends === 1 ? "" : sends + " times ") + "· keep going"; }
+    if (sent.length) { sends = sent.length; goOn(); }
     // Not answered yet: what was chosen and typed before the card was let go (or answered here).
     try { d = typeof T.kept === "string" && T.kept ? JSON.parse(T.kept) : null; } catch (_) {}
     if (!d || typeof d !== "object") return;
@@ -395,13 +401,14 @@ work.oninput = () => { sync(); keepSoon(); }; if (ans) ans.oninput = work.oninpu
   close(lines, false);
 })();
 
-// A–D or 1–4 pick an option, T or F true or false (outside the text boxes); ⌘↩ or Ctrl+Enter sends.
+// A–D or 1–4 pick an option, the key shown (T or F) true or false (outside the text boxes); ⌘↩ or
+// Ctrl+Enter sends.
 document.addEventListener("keydown", e => {
   if (closed) return;
   if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { if (!main.disabled) { e.preventDefault(); main.click(); } return; }
   if (!choice || e.target === work || (ans && e.target === ans) || e.metaKey || e.ctrlKey || e.altKey) return;
   const k = e.key.toUpperCase();
-  const i = tf ? (k === "T" || k === "1" ? 0 : k === "F" || k === "2" ? 1 : -1) : /^[1-9]$/.test(k) ? +k - 1 : k.length === 1 ? k.charCodeAt(0) - 65 : -1;
+  const i = tf ? (k === SHOWN[0].charAt(0) || k === "1" ? 0 : k === SHOWN[1].charAt(0) || k === "2" ? 1 : -1) : /^[1-9]$/.test(k) ? +k - 1 : k.length === 1 ? k.charCodeAt(0) - 65 : -1;
   if (i >= 0 && i < rows.length) { e.preventDefault(); choose(i); rows[i].focus(); }
 });
 window.addEventListener("load", () => typeset(card));

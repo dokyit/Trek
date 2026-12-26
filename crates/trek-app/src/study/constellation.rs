@@ -10,6 +10,7 @@ use crate::visualization::layout::{FlowLayout, flow_layout};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::*;
 use trek_core::study::review::Memory;
+use trek_i18n::t;
 
 /// How a claim is held, as a dot shows it.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -38,13 +39,13 @@ impl Mark {
     }
 
     /// In words, for a tooltip or a legend.
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Mark::New => "New",
-            Mark::Learning => "Learning",
-            Mark::Solid(_) => "Solid",
-            Mark::Due => "Due",
-            Mark::Bare => "No cards",
+            Mark::New => t!("study-mark-new"),
+            Mark::Learning => t!("study-mark-learning"),
+            Mark::Solid(_) => t!("study-mark-solid"),
+            Mark::Due => t!("study-mark-due"),
+            Mark::Bare => t!("study-mark-bare"),
         }
     }
 }
