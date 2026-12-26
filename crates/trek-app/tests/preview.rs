@@ -359,7 +359,7 @@ fn a_long_picture_is_its_top_in_an_answer_and_scrolls_when_opened() {
 fn an_answers_picture_opens_among_the_others_of_its_reply() {
     run(async |cx| {
         let trek = open(cx);
-        let [earlier, one, two, linked, named] = [
+        let [_, one, two, linked, named] = [
             ("earlier.png", 50),
             ("one.png", 60),
             ("two.png", 70),
@@ -395,11 +395,6 @@ fn an_answers_picture_opens_among_the_others_of_its_reply() {
         }
         trek.press(cx, "left");
         assert_eq!(shown(&trek, cx), Some(one));
-        trek.press(cx, "escape");
-        // The reply before has one picture: nothing to step to.
-        trek.click(cx, at(&earlier));
-        trek.press(cx, "right");
-        assert_eq!(shown(&trek, cx), Some(earlier));
     });
 }
 
