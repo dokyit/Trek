@@ -1549,20 +1549,15 @@ fn off_stops_what_it_has_running() {
         let more = ask(&trek, cx, "send_message", send(&told, "More", "request-3")).await;
         assert!(more.unwrap_err().contains("still working"));
         assert!(card(&trek, cx).is_none());
-        // What the person puts in since doesn't make the turn theirs.
+        // What the person puts in since doesn't make the turn theirs. Looked at before the agent
+        // can answer: it reads a message within a quarter of a second, and its row goes then.
         trek.update(cx, |ws, cx| {
-            ws.send_as(
-                &told,
-                "and the docs".into(),
-                vec![],
-                Some(FollowUp::Steer),
-                cx,
-            )
+            let turn = ws.live[&told].turn_started;
+            let steer = Some(FollowUp::Steer);
+            ws.send_as(&told, "and the docs".into(), vec![], steer, cx);
+            assert_eq!(ws.steers(&told)[0].text, "and the docs");
+            assert_eq!(ws.live[&told].turn_started, turn, "the same turn goes on");
         });
-        assert_eq!(
-            trek.read(cx, |ws, _| ws.steers(&told))[0].text,
-            "and the docs"
-        );
 
         trek.update(cx, |ws, cx| ws.muse_off(cx));
         trek.wait(cx, "its work to stop", |ws| {

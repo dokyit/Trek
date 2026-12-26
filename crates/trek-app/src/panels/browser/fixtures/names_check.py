@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Whether the Browser names the page that's on show, and only while it is (macOS), against
+"""Whether the Browser names the page that's on show, and only while it is (macOS, Windows), against
 isolated Trek (browser.md, "Popups, sign-in and asks"). Run from the checkout after `trek-dev start`
 and `trek-dev open tool:browser`:
 
@@ -58,7 +58,7 @@ def popups():
         popup(f"do={act}")
         asks = asked()
         check(f"{what} in it names the opener's site", asks and asks[0]["site"] == HOST, asks)
-    # WebKit has no camera for a pop-up without a page of its own: nothing is asked.
+    # WebKit has no camera for a pop-up without a page of its own: nothing is asked. WebView2 asks.
     popup("do=popup-camera")
     asks = asked(4)
     if asks:

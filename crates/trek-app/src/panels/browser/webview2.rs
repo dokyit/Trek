@@ -8,7 +8,8 @@
 //!   an answer in the profile for good); notifications are refused quietly, as WebKit refuses them.
 //! - A link only another app opens is asked about (`LaunchingExternalUriScheme`), in place of
 //!   WebView2's own dialog; one no app on the PC takes, which WebView2 drops without a word, says
-//!   so (`NavigationStarting`).
+//!   so (`NavigationStarting`). A frame's asks only when the user clicked it, in the frame's name
+//!   (`who_asks`).
 //! - `window.open` and `target=_blank` get a real view (`new_window`): wry asks for it on a thread of
 //!   its own while WebView2 waits, the panel makes it on the opener's environment, and wry hands it
 //!   to WebView2 (`SetNewWindow`), so the popup keeps `window.opener` and a sign-in can post its
@@ -75,6 +76,68 @@ thread_local! {
 
 static NEXT_ASK: AtomicU64 = AtomicU64::new(1);
 
+/// A number for an ask nothing of WebView2's waits on.
+pub fn next_ask() -> u64 {
+    NEXT_ASK.fetch_add(1, Ordering::Relaxed)
+}
+
+thread_local! {
+    /// The app's address each tab itself is on its way to, by its navigation, and whether a
+    /// server's redirect sent it: a frame in the page going to one has no such navigation.
+    static GOING: RefCell<HashMap<u64, (u64, String, bool)>> = RefCell::default();
+    /// Popups a frame opened by itself (`opened_by_itself`), while they're open.
+    static BY_ITSELF: RefCell<HashSet<u64>> = RefCell::default();
+}
+
+/// Tab `tab` is a popup a frame opened with no click or key of the user's: WebView2 says so as it
+/// opens, and not of its load's redirects.
+pub fn opened_by_itself(tab: u64) {
+    BY_ITSELF.with(|t| t.borrow_mut().insert(tab));
+}
+
+/// Whether tab `tab` is one (`opened_by_itself`).
+pub fn by_itself(tab: u64) -> bool {
+    BY_ITSELF.with(|t| t.borrow().contains(&tab))
+}
+
+/// What sent a tab to another app's address.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SentBy {
+    /// The tab's own load or page: a redirect, a link, its script. (WebView2 calls the site that
+    /// redirected its initiator, which needn't be the page's: a sign-in's last step.)
+    Load,
+    /// A link or script that moved the whole tab, of a document at this address: the page's own,
+    /// a frame's in it, or its opener's.
+    Document(String),
+    /// A frame inside the page, at this address (none for one of no site, a sandboxed one): going
+    /// there itself, or in a new window.
+    Frame(String),
+}
+
+/// In whose name the bar asks to open an app.
+#[derive(Debug, PartialEq)]
+pub enum Asks<'a> {
+    Page,
+    /// The site at this address.
+    Site(&'a str),
+    Nobody,
+}
+
+/// Who asks to open an app when `by` sent a tab showing `page` to its address, `user`: by the
+/// user's own click or key. A frame going there by itself doesn't, nor does a popup one opened by
+/// itself (`popup`: it is one, with no page of its own yet). A page that does is the last step of
+/// many a sign-in, and asks.
+pub fn who_asks<'a>(by: &'a SentBy, page: &str, popup: bool, user: bool) -> Asks<'a> {
+    let elsewhere = |from: &str| super::origin_of(from) != super::origin_of(page);
+    match by {
+        SentBy::Frame(_) if !user => Asks::Nobody,
+        SentBy::Load | SentBy::Document(_) if popup && !user => Asks::Nobody,
+        SentBy::Document(from) if from.is_empty() || page.is_empty() => Asks::Page,
+        SentBy::Document(from) | SentBy::Frame(from) if elsewhere(from) => Asks::Site(from),
+        _ => Asks::Page,
+    }
+}
+
 /// Answer ask `id` (a no-op once answered: a deferral is completed exactly once).
 pub fn answer(id: u64, reply: &Reply) {
     let Some((_, waiting)) = WAITING.with(|w| w.borrow_mut().remove(&id)) else {
@@ -114,6 +177,8 @@ pub fn answer(id: u64, reply: &Reply) {
 
 /// Tab `tab` is gone: answer everything it still waits on with "no".
 pub fn unhook(tab: u64) {
+    GOING.with(|g| g.borrow_mut().remove(&tab));
+    BY_ITSELF.with(|t| t.borrow_mut().remove(&tab));
     let ids: Vec<u64> = WAITING.with(|w| {
         w.borrow()
             .iter()
@@ -128,7 +193,7 @@ pub fn unhook(tab: u64) {
 
 /// Keep `waiting` for the user and tell the panel; if the panel's gone, the answer is "no" now.
 fn ask(tab: u64, tx: &async_channel::Sender<Msg>, site: String, kind: AskKind, waiting: Waiting) {
-    let id = NEXT_ASK.fetch_add(1, Ordering::Relaxed);
+    let id = next_ask();
     WAITING.with(|w| w.borrow_mut().insert(id, (tab, waiting)));
     if tx
         .try_send(Msg::Ask {
@@ -310,6 +375,23 @@ fn failed_loads(
             args.NavigationId(&mut navigation)?;
             args.IsSuccess(&mut ok)?;
         }
+        // WebView2 drops an app's address without a word in a popup a frame opened by itself:
+        // the panel closes the empty popup.
+        let dropped = GOING.with(|g| {
+            let mut going = g.borrow_mut();
+            let own = going.get(&tab).is_some_and(|(id, ..)| *id == navigation);
+            own.then(|| going.remove(&tab)).flatten()
+        });
+        if let Some((_, url, _)) = dropped
+            && by_itself(tab)
+        {
+            let _ = tx.try_send(Msg::AppLink {
+                tab,
+                url,
+                by: SentBy::Load,
+                user: false,
+            });
+        }
         let error_page = ERROR_PAGES.with(|pages| pages.borrow_mut().remove(&navigation));
         if ok.as_bool() || !error_page {
             return Ok(());
@@ -358,6 +440,40 @@ fn page_process_ended(kind: COREWEBVIEW2_PROCESS_FAILED_KIND) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_app_is_asked_about_in_the_name_of_who_went_there() {
+        let (shop, sign_in) = ("https://shop.example/pay?1", "https://id.example/");
+        let (load, page, frame) = (
+            SentBy::Load,
+            SentBy::Document("https://shop.example/".into()),
+            SentBy::Frame(sign_in.into()),
+        );
+        // The page, by a click or by itself, or a sign-in that ends in a redirect.
+        for by in [&load, &page] {
+            for user in [true, false] {
+                assert_eq!(who_asks(by, shop, false, user), Asks::Page);
+                // A new tab, before its first page.
+                assert_eq!(who_asks(by, "", false, user), Asks::Page);
+            }
+        }
+        // A frame, only when the user clicked there; WebView2 doesn't say so of its link to the
+        // whole tab, which Chromium lets it follow only then.
+        assert_eq!(who_asks(&frame, shop, false, true), Asks::Site(sign_in));
+        assert_eq!(who_asks(&frame, shop, false, false), Asks::Nobody);
+        let top = SentBy::Document(sign_in.into());
+        assert_eq!(who_asks(&top, shop, false, false), Asks::Site(sign_in));
+        // One of the page's own site is the page, but still not by itself.
+        let own = SentBy::Frame("https://shop.example/frame".into());
+        assert_eq!(who_asks(&own, shop, false, true), Asks::Page);
+        assert_eq!(who_asks(&own, shop, false, false), Asks::Nobody);
+        // One of no site isn't the page either.
+        let sandboxed = SentBy::Frame(String::new());
+        assert_eq!(who_asks(&sandboxed, shop, false, true), Asks::Site(""));
+        // A popup a frame opened by itself, before its page.
+        assert_eq!(who_asks(&load, sign_in, true, false), Asks::Nobody);
+        assert_eq!(who_asks(&load, sign_in, true, true), Asks::Page);
+    }
 
     #[test]
     fn only_the_pages_own_process_ending_is_a_crash() {
@@ -440,7 +556,8 @@ fn this_time_only(args: &ICoreWebView2PermissionRequestedEventArgs) {
     }
 }
 
-/// A link only another app opens: the bar asks (`Msg::External`), and opens it itself.
+/// A link only another app opens, the page's or a frame's in it: the bar asks (`Msg::AppLink`),
+/// and opens it itself.
 fn apps(
     tab: u64,
     tx: async_channel::Sender<Msg>,
@@ -452,7 +569,19 @@ fn apps(
         // SAFETY: the event's own arguments, on the thread it's raised on.
         unsafe { args.SetCancel(true)? };
         let url = text(|p| unsafe { args.Uri(p) });
-        let _ = tx.try_send(Msg::External { tab, url });
+        let from = text(|p| unsafe { args.InitiatingOrigin(p) });
+        let mut user = BOOL::default();
+        unsafe { args.IsUserInitiated(&mut user)? };
+        // The tab itself says so first (`no_app`), a frame doesn't.
+        let by = match GOING.with(|g| g.borrow_mut().remove(&tab)) {
+            Some((_, to, redirected)) if to == url => match redirected {
+                true => SentBy::Load,
+                false => SentBy::Document(from),
+            },
+            _ => SentBy::Frame(from),
+        };
+        let user = user.as_bool();
+        let _ = tx.try_send(Msg::AppLink { tab, url, by, user });
         Ok(())
     }))
 }
@@ -479,20 +608,32 @@ fn no_app(
             let _ = tx.try_send(Msg::LocalFile { tab, url });
             return Ok(());
         }
-        if !view_loads(&url) && app_for(&url).is_none() {
-            unsafe { args.SetCancel(true)? };
-            let _ = tx.try_send(Msg::External { tab, url });
-            return Ok(());
-        }
-        // A link out of a site's page goes to the person's own browser (`site`). WebView2 doesn't
-        // say a link was followed, only that the user started it: a redirect isn't, nor is a
-        // form.
         let mut started = BOOL::default();
         let mut redirected = BOOL::default();
         unsafe {
             args.IsUserInitiated(&mut started)?;
             args.IsRedirected(&mut redirected)?;
         }
+        if !view_loads(&url) {
+            if app_for(&url).is_none() {
+                unsafe { args.SetCancel(true)? };
+                let _ = tx.try_send(Msg::AppLink {
+                    tab,
+                    url,
+                    by: SentBy::Load,
+                    user: started.as_bool(),
+                });
+                return Ok(());
+            }
+            // `LaunchingExternalUriScheme` follows, and says who sent the tab there (`apps`).
+            let mut navigation = 0u64;
+            unsafe { args.NavigationId(&mut navigation)? };
+            let going = (navigation, url.clone(), redirected.as_bool());
+            GOING.with(|g| g.borrow_mut().insert(tab, going));
+        }
+        // A link out of a site's page goes to the person's own browser (`site`). WebView2 doesn't
+        // say a link was followed, only that the user started it: a redirect isn't, nor is a
+        // form.
         if started.as_bool()
             && !redirected.as_bool()
             && !posts(&args)

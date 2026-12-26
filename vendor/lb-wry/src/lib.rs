@@ -509,6 +509,13 @@ pub struct NewWindowOpener {
   /// The target webview environment **MUST** match the environment of the opener webview. See [`WebViewBuilderExtWindows::with_environment`].
   #[cfg(windows)]
   pub environment: ICoreWebView2Environment,
+  /// Trek: the address of the frame inside the page that asked for the window. `None`: the page
+  /// itself, or a runtime that doesn't say.
+  #[cfg(windows)]
+  pub frame: Option<String>,
+  /// Trek: whether the user's own click or key led to the request.
+  #[cfg(windows)]
+  pub user_initiated: bool,
   /// The instance of the webview that initiated the new window request.
   #[cfg(target_os = "macos")]
   pub webview: Retained<objc2_web_kit::WKWebView>,

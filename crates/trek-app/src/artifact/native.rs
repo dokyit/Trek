@@ -1192,9 +1192,29 @@ mod platform {
         }
     }
 
+    /// A click of the user's own at (`x`, `y`) of the page (CSS px from its top left): WebView2
+    /// takes it as the mouse's, in a frame too.
     #[cfg(feature = "shots")]
-    pub fn click_at(_: &wry::WebView, _: f64, _: f64) -> Result<(), String> {
-        Err("click-page: macOS and Linux only".into())
+    pub fn click_at(web: &wry::WebView, x: f64, y: f64) -> Result<(), String> {
+        use webview2_com::CallDevToolsProtocolMethodCompletedHandler;
+        use windows_61::core::{HSTRING, w};
+        use wry::WebViewExtWindows as _;
+        for kind in ["mousePressed", "mouseReleased"] {
+            let click = serde_json::json!({
+                "type": kind, "x": x, "y": y, "button": "left", "clickCount": 1
+            });
+            let done = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(())));
+            // SAFETY: a COM call on the view's own thread.
+            unsafe {
+                web.webview().CallDevToolsProtocolMethod(
+                    w!("Input.dispatchMouseEvent"),
+                    &HSTRING::from(click.to_string()),
+                    &done,
+                )
+            }
+            .map_err(|e| e.message())?;
+        }
+        Ok(())
     }
 
     /// The page as WebView2 draws it (CapturePreview): a PNG.
@@ -1569,7 +1589,7 @@ mod platform {
 
     #[cfg(feature = "shots")]
     pub fn click_at(_: &wry::WebView, _: f64, _: f64) -> Result<(), String> {
-        Err("click-page: macOS and Linux only".into())
+        Err("click-page: not on this system".into())
     }
 
     #[cfg(feature = "shots")]

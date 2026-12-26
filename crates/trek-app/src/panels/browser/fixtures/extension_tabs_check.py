@@ -6,14 +6,15 @@
     python3 crates/trek-app/src/panels/browser/fixtures/extension_tabs_check.py [port]
 
 tabs-ext/ is the extension: it asks for the tabs each way it can and has a made-up login for each of
-two sites, one on 127.0.0.1 and one on localhost. Ends "Extension tabs: all N checks passed." or
-what failed (exit 1).
+two sites, one on 127.0.0.1 and one on localhost. The Install card comes last. Ends "Extension
+tabs: all N checks passed." or what failed (exit 1).
 """
 
 import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
 
 import check as base
@@ -23,13 +24,18 @@ PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 47619
 HOST, OTHER_HOST = f"127.0.0.1:{PORT}", f"localhost:{PORT}"
 SITE, OTHER = f"http://{HOST}", f"http://{OTHER_HOST}"
 OURS, THEIRS = "ada@example.com", "grace@example.com"
-NAME = "Trek tabs check"
+NAME, CARD = "Trek tabs check", "Trek card check"
+
+
+def listed(name):
+    """The installed extension called `name`, as the Extensions page lists it."""
+    control("ext-list")
+    with open(os.path.join(SHOT, "browser-extensions.json")) as f:
+        return next((e for e in json.load(f) if e["name"] == name), None)
 
 
 def extension():
-    control("ext-list")
-    with open(os.path.join(SHOT, "browser-extensions.json")) as f:
-        return next((e["id"] for e in json.load(f) if e["name"] == NAME), None)
+    return (listed(NAME) or {}).get("id")
 
 
 def ext(expr):
@@ -172,6 +178,37 @@ def run():
         check(f"a {how} on an extension's request answers that one", sorted(got) == answered and all(got.values()), got)
 
 
+def card():
+    """The Install card's Cancel, Install and switch take a click once it has been there a moment."""
+    with tempfile.TemporaryDirectory() as folder:
+        with open(os.path.join(folder, "manifest.json"), "w") as f:
+            json.dump({"manifest_version": 3, "name": CARD, "version": "1.0", "permissions": ["scripting"]}, f)
+        buttons = [f"browser-extension-{b}" for b in ("allow-scripting", "cancel", "install")]
+        # One batch: the clicks come as the card does.
+        at_once = [word for b in buttons for word in ("//", "click", b)]
+        dev("control", "--timeout", "240", "browser", "ext-review", folder, *at_once)
+        time.sleep(2)
+        try:
+            dev("control", "--timeout", "60", "count", buttons[2], "1")
+            there = True
+        except RuntimeError:
+            there = False
+        check("a click as the Install card comes cancels and installs nothing", there and not listed(CARD), (there, listed(CARD)))
+        dev("control", "--timeout", "240", "click", buttons[2])
+        got = wait("the extension", lambda: listed(CARD), 20) or {}
+        check("…and a click a moment later installs, the switch as it was", got.get("scripting_withheld") is True, got)
+        if got:
+            control("ext-remove", got["id"])
+        control("ext-review", folder)
+        time.sleep(1)
+        for b in (buttons[0], buttons[2]):
+            dev("control", "--timeout", "240", "click", b)
+        got = wait("the extension", lambda: listed(CARD), 20) or {}
+        check("a click on the switch a moment later counts", got.get("scripting_revocable") is True, got)
+        if got:
+            control("ext-remove", got["id"])
+
+
 def strip(n):
     """Whether request `n` is above the page."""
     try:
@@ -191,6 +228,7 @@ def main():
         control("ext-install", os.path.join(HERE, "tabs-ext"))
         ID = extension()
         run()
+        card()
     finally:
         if ID:
             control("ext-remove", ID)

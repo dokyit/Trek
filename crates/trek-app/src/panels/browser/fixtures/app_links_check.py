@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Whether a sign-in that ends at an app's address asks to open the app (macOS), against
+"""Whether a sign-in that ends at an app's address asks to open the app (macOS, Windows), against
 isolated Trek (browser.md, "Popups, sign-in and asks"). Run from the checkout after
 `trek-dev start` and `trek-dev open tool:browser`:
 

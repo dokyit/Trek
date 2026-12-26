@@ -161,6 +161,8 @@ gpui-pre-windows = { path = "vendor/gpui-pre-windows" }
 # built inside a window that's already there no longer brings Trek to the front on macOS. Upstream
 # activates the app for every web view it builds, so an agent opening a page while the user worked
 # in another app took the keys from them. See "Trek:" in vendor/lb-wry/src/wkwebview/mod.rs.
+# On Windows a request for a new window also says which frame asked and whether the user's click or
+# key led to it (`NewWindowOpener`'s `frame` and `user_initiated`, set in vendor/lb-wry/src/webview2/mod.rs).
 lb-wry = { path = "vendor/lb-wry" }
 # And to whisper-rs-sys (dictation on Windows and Linux, through whisper-rs), whose build script compiles
 # whisper.cpp: it adds only the folders the libraries are installed in to the link path (upstream

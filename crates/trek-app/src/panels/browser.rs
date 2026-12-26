@@ -585,7 +585,10 @@ mod native {
 mod native {
     use super::Msg;
 
-    /// The address the view holds (WebView2's `Source`).
+    /// The address of the page the view shows (WebView2's `Source`), `about:blank` before a tab's
+    /// first. Measured with a site that never answers: while a load waits, and once it's stopped,
+    /// it's the page on show's still, in a popup too, and changes only as the new page comes
+    /// (`SourceChanged`, right before `ContentLoading`).
     pub fn address(wv: &wry::WebView) -> Option<String> {
         wv.url().ok()
     }
@@ -1007,7 +1010,7 @@ enum Msg {
     },
     /// A popup a frame opened by itself went to another app's address: the load is over, nothing
     /// is asked, and a popup with no page yet goes.
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     NotAsked(u64),
     /// The page tried to go to a file of this computer the tab hasn't been allowed
     /// (`file_gate.rs`): the navigation policy stopped it, and the user is asked.
@@ -1082,6 +1085,16 @@ enum Msg {
         from: wry::NewWindowOpener,
         made: std::sync::mpsc::SyncSender<Option<webview2::NewView>>,
     },
+    /// Tab `tab`, or a frame in its page, went to `url`, another app's address: sent there `by`,
+    /// `user`: by the user's own click or key, or with an address Trek loads for them
+    /// (`webview2::who_asks`).
+    #[cfg(windows)]
+    AppLink {
+        tab: u64,
+        url: String,
+        by: webview2::SentBy,
+        user: bool,
+    },
 }
 
 struct Tab {
@@ -1128,9 +1141,9 @@ struct Tab {
 
 impl Tab {
     /// Whether it's a popup that still holds its opener's blank document, and is at the opener's
-    /// address (macOS, Linux).
+    /// address.
     fn on_openers_blank(&self) -> bool {
-        !cfg!(windows) && self.opener.is_some() && self.page.committed_seq == 0
+        self.opener.is_some() && self.page.committed_seq == 0
     }
 }
 
@@ -3143,14 +3156,29 @@ impl BrowserPanel {
         };
         if !webview2::view_loads(&url) {
             let _ = made.send(None);
-            self.handle(Msg::External { tab: opener, url }, window, cx);
+            let by = from
+                .frame
+                .map_or(webview2::SentBy::Load, webview2::SentBy::Frame);
+            let link = Msg::AppLink {
+                tab: opener,
+                url,
+                by,
+                user: from.user_initiated,
+            };
+            self.handle(link, window, cx);
             return;
         }
+        // Opened by a frame in the page: whose, and whether it did so by itself.
+        let by = from.frame.as_deref();
+        let by = by.map(|f| origin_of(f).unwrap_or("about:blank").to_string());
+        let itself = by.is_some() && !from.user_initiated;
         // A file of this computer's opens in no popup: the user is asked in the opener's tab,
         // and a yes opens it there (`file_gate`).
         if file_gate::is_file(&url) {
             let _ = made.send(None);
-            self.handle(Msg::LocalFile { tab: opener, url }, window, cx);
+            if !itself {
+                self.handle(Msg::LocalFile { tab: opener, url }, window, cx);
+            }
             return;
         }
         // A link out of a site's page, in a window of its own: the person's own browser's.
@@ -3199,7 +3227,14 @@ impl BrowserPanel {
                 if this.agent_unseen.contains(&opener) {
                     this.agent_unseen.insert(id);
                 }
+                if itself {
+                    webview2::opened_by_itself(id);
+                }
                 this.add_tab(id, view, &url, dark, popup, window, cx);
+                // A frame's popup is on the frame's site, not the page's around it.
+                if handed && let (Some(by), Some(tab)) = (by, this.tab_mut(id)) {
+                    tab.page.url = by;
+                }
             });
         }));
     }
@@ -3344,15 +3379,13 @@ impl BrowserPanel {
         });
         // A popup holds its opener's blank document until its own page comes, and is on that site
         // meanwhile.
-        #[cfg(target_os = "macos")]
+        #[cfg(not(target_os = "linux"))]
         let shown = popup.map(|(opener, _)| {
             let opener = self.tabs.iter().find(|t| t.id == opener);
             opener.map_or_else(|| "about:blank".to_string(), |t| t.page.url.clone())
         });
         #[cfg(target_os = "linux")]
         let shown = popup.map(|_| from_view(webkitgtk::address(id)));
-        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-        let shown: Option<String> = None;
         let asked = url;
         let url = shown.as_deref().unwrap_or(url);
         self.tabs.insert(
@@ -3841,17 +3874,17 @@ impl BrowserPanel {
     }
 
     /// The address of the page tab `tab`'s view shows, for what Trek says of it in its own words.
-    /// Linux: as WebKitGTK put it there (`webkitgtk::address`); elsewhere the tab's, and on macOS
-    /// none before a new tab's first page.
+    /// Linux: as WebKitGTK put it there (`webkitgtk::address`); elsewhere the tab's, and none before
+    /// a new tab's first page.
     fn shown_address(tab: &Tab) -> String {
         #[cfg(target_os = "linux")]
         return from_view(webkitgtk::address(tab.id));
-        #[cfg(target_os = "macos")]
-        if tab.opener.is_none() && tab.page.committed_seq == 0 {
-            return String::new();
-        }
         #[cfg(not(target_os = "linux"))]
-        tab.page.url.clone()
+        if tab.opener.is_none() && tab.page.committed_seq == 0 {
+            String::new()
+        } else {
+            tab.page.url.clone()
+        }
     }
 
     /// The address in the bar for tab `tab`. Linux: the page on show's, until Trek's error page
@@ -4067,6 +4100,17 @@ impl BrowserPanel {
                 #[cfg(target_os = "linux")]
                 let url = webkitgtk::loaded_address(id, url);
                 let Some(tab) = self.tab_mut(id) else { return };
+                // A popup's first load was stopped, or went to another app: it's still on its
+                // opener's blank document, which WebView2 calls `about:blank`.
+                #[cfg(windows)]
+                let url = if tab.on_openers_blank() && url == "about:blank" {
+                    if !finished {
+                        return;
+                    }
+                    tab.page.url.clone()
+                } else {
+                    url
+                };
                 tab.page.loaded(finished, from_view(url));
                 let at = tab.page.url.clone();
                 if !finished {
@@ -4224,7 +4268,40 @@ impl BrowserPanel {
                     });
                 }
             }
-            #[cfg(target_os = "macos")]
+            #[cfg(windows)]
+            Msg::AppLink {
+                tab: id,
+                url,
+                by,
+                user,
+            } => {
+                let Some(tab) = self.tab_mut(id) else { return };
+                let popup = tab.on_openers_blank() && webview2::by_itself(id);
+                match webview2::who_asks(&by, &Self::shown_address(tab), popup, user) {
+                    webview2::Asks::Page => self.handle(Msg::External { tab: id, url }, window, cx),
+                    webview2::Asks::Site(from) => {
+                        let ask = Msg::Ask {
+                            tab: id,
+                            id: webview2::next_ask(),
+                            site: host_of(from).unwrap_or_default(),
+                            kind: AskKind::OpenApp {
+                                app: webview2::app_for(&url),
+                                url,
+                            },
+                        };
+                        self.handle(ask, window, cx);
+                    }
+                    webview2::Asks::Nobody => {
+                        tracing::info!(
+                            "browser: tab {id}'s frame went to an app's address by itself: not asked"
+                        );
+                        if popup {
+                            self.handle(Msg::NotAsked(id), window, cx);
+                        }
+                    }
+                }
+            }
+            #[cfg(any(target_os = "macos", windows))]
             Msg::NotAsked(id) => {
                 let Some(tab) = self.tab_mut(id) else { return };
                 if tab.page.loading && tab.page.committed_seq < tab.page.nav_seq {
@@ -6304,7 +6381,7 @@ impl BrowserPanel {
             "forward" => self.with_active(cx, native::go_forward),
             "reload" => self.reload_or_stop(cx),
             // A click of the user's own at (x, y) of the page in front (CSS px from its top left),
-            // as AppKit delivers one (macOS): the element picker takes only such clicks.
+            // as the system delivers one: the element picker takes only such clicks.
             "click-page" => {
                 let mut xy = arg.split_whitespace().filter_map(|n| n.parse::<f64>().ok());
                 let (Some(x), Some(y)) = (xy.next(), xy.next()) else {
@@ -8387,8 +8464,8 @@ mod tests {
         }
 
         /// A web server on loopback with `pages` by path (`redirect:<address>` sends the browser
-        /// there), until dropped. `http://127.0.0.1:<port>` and `http://localhost:<port>` are two
-        /// origins of it, as a site and its sign-in are.
+        /// there, `silent` never answers), until dropped. `http://127.0.0.1:<port>` and
+        /// `http://localhost:<port>` are two origins of it, as a site and its sign-in are.
         pub struct Server {
             pub port: u16,
             stop: Arc<AtomicBool>,
@@ -8404,6 +8481,7 @@ mod tests {
                 let stop = Arc::new(AtomicBool::new(false));
                 let stopping = stop.clone();
                 let thread = std::thread::spawn(move || {
+                    let mut unanswered = vec![];
                     while !stopping.load(Ordering::Relaxed) {
                         let Ok((mut stream, _)) = listener.accept() else {
                             std::thread::sleep(Duration::from_millis(5));
@@ -8421,6 +8499,10 @@ mod tests {
                             .find(|(p, _)| *p == path)
                             .map(|(_, body)| body.as_str())
                             .unwrap_or("<!doctype html><title>Other</title>");
+                        if body == "silent" {
+                            unanswered.push(stream);
+                            continue;
+                        }
                         let answer = match body.strip_prefix("redirect:") {
                             Some(to) => format!(
                                 "HTTP/1.1 302 Found\r\nLocation: {to}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
@@ -8889,6 +8971,7 @@ mod tests {
                 "/to-app",
                 "redirect:trek-test-app://signed-in?code=1".into(),
             ),
+            ("/to-mail", "redirect:mailto:someone@example.com".into()),
         ]);
         let parent = parent_window();
         let page = server.url("127.0.0.1", "/");
@@ -8900,7 +8983,14 @@ mod tests {
                 &format!("setTimeout(() => {{ location.href = {to:?} }}, 0); true"),
             );
             let url = view.next(&format!("the ask for {to}"), |m| match m {
-                Msg::External { tab: 1, url } => Some(url),
+                Msg::AppLink {
+                    tab: 1, url, by, ..
+                } => {
+                    // The page itself, or a redirect: never taken for a frame in it.
+                    let page = webview2::who_asks(&by, &page, false, false);
+                    assert_eq!(page, webview2::Asks::Page, "{by:?}");
+                    Some(url)
+                }
                 _ => None,
             });
             let failed = view
@@ -8927,10 +9017,119 @@ mod tests {
             go(&server.url("127.0.0.1", "/to-app")),
             "trek-test-app://signed-in?code=1"
         );
+        // Through another site, as a sign-in's: WebView2 names that one as the sender.
+        assert_eq!(go(&server.url("localhost", "/to-mail")), mail);
         // The browser's own pages aren't another app's.
         assert!(webview2::view_loads("chrome-extension://abc/options.html"));
         assert!(webview2::view_loads("http://localhost:3000/"));
         assert!(!webview2::view_loads("trek-test-app://open"));
+
+        unsafe { DestroyWindow(parent as _) };
+        pump();
+        view.finish();
+    }
+
+    /// What a frame of another site's does by itself is told apart from the page's: going to an
+    /// app's address asks nothing, and a window it opens is said to be the frame's.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "creates a real WebView2 window, which needs a desktop session and the WebView2 runtime (CI runs without one)"]
+    fn a_real_webview2_says_what_a_frame_does_by_itself() {
+        use real::{Server, View, eval, parent_window, pump};
+        use windows_sys::Win32::UI::WindowsAndMessaging::DestroyWindow;
+
+        let server = Server::start(vec![
+            ("/", "<!doctype html><title>Page</title>".into()),
+            (
+                "/link",
+                "<!doctype html><script>location.href = 'mailto:someone@example.com'</script>"
+                    .into(),
+            ),
+            (
+                "/window",
+                "<!doctype html><script>window.open('/to-app')</script>".into(),
+            ),
+        ]);
+        let parent = parent_window();
+        let page = server.url("127.0.0.1", "/");
+        let view = View::build(parent, 1, Some(page.as_str()), None);
+        view.loaded(&page);
+        let frame = |path: &str| {
+            let src = server.url("localhost", path);
+            eval(
+                &view.wv,
+                &format!(
+                    "document.body.append(Object.assign(document.createElement('iframe'), {{ src: {src:?} }})); true"
+                ),
+            );
+        };
+        frame("/link");
+        let (by, user) = view.next("the frame's link", |m| match m {
+            Msg::AppLink { by, user, .. } => Some((by, user)),
+            _ => None,
+        });
+        assert_eq!(
+            by,
+            webview2::SentBy::Frame(server.url("localhost", "/")),
+            "the frame's site"
+        );
+        let asks = webview2::who_asks(&by, &page, false, user);
+        assert_eq!(asks, webview2::Asks::Nobody);
+
+        frame("/window");
+        let (from, made) = view.next("the frame's window", |m| match m {
+            Msg::OpenPopup { from, made, .. } => Some((from, made)),
+            _ => None,
+        });
+        assert_eq!(from.frame, Some(server.url("localhost", "/window")));
+        assert!(!from.user_initiated);
+        let _ = made.send(None);
+
+        eval(&view.wv, "window.open('/to-app'); true");
+        let (from, made) = view.next("the page's window", |m| match m {
+            Msg::OpenPopup { from, made, .. } => Some((from, made)),
+            _ => None,
+        });
+        assert_eq!(from.frame, None, "the page itself");
+        let _ = made.send(None);
+
+        unsafe { DestroyWindow(parent as _) };
+        pump();
+        view.finish();
+    }
+
+    /// While a load waits for a site that never answers, and once it's stopped, the view's address
+    /// is the page on show's (`native::address`), which is what the Browser names.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "creates a real WebView2 window, which needs a desktop session and the WebView2 runtime (CI runs without one)"]
+    fn a_real_webview2_is_at_the_page_on_show_while_another_load_waits() {
+        use real::{Server, View, parent_window, pump};
+        use std::time::Duration;
+        use windows_sys::Win32::UI::WindowsAndMessaging::DestroyWindow;
+
+        let server = Server::start(vec![
+            ("/", "<!doctype html><title>Page</title>".into()),
+            ("/silent", "silent".into()),
+        ]);
+        let parent = parent_window();
+        let page = server.url("127.0.0.1", "/");
+        let view = View::build(parent, 1, Some(page.as_str()), None);
+        view.loaded(&page);
+        view.wv
+            .load_url(&server.url("localhost", "/silent"))
+            .expect("navigate");
+        let named = |msgs: Vec<Msg>| {
+            assert_eq!(native::address(&view.wv), Some(page.clone()));
+            for msg in msgs {
+                if let Msg::Load { url, .. } = msg {
+                    assert_eq!(url, page);
+                }
+            }
+        };
+        named(view.drain(Duration::from_millis(1500)));
+        native::stop(&view.wv);
+        named(view.drain(Duration::from_millis(500)));
 
         unsafe { DestroyWindow(parent as _) };
         pump();
