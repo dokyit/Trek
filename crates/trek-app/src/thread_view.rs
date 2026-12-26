@@ -3289,7 +3289,7 @@ impl ThreadView {
                             Button::new(("restate-no", ix))
                                 .small()
                                 .ghost()
-                                .map(card_button)
+                                .map(control_button)
                                 .label("Not quite…")
                                 .on_click(move |_, _, cx| {
                                     let (scope, thread) = (scope.clone(), thread.clone());
@@ -4796,7 +4796,7 @@ impl ThreadView {
                         Button::new("confirm-cancel")
                             .small()
                             .ghost()
-                            .map(card_button)
+                            .map(control_button)
                             .label("Cancel")
                             .on_click(cx.listener(|this, _, _, cx| this.close_confirm(cx))),
                     )
@@ -5093,7 +5093,7 @@ impl ThreadView {
                         Button::new("q-skip")
                             .small()
                             .ghost()
-                            .map(card_button)
+                            .map(control_button)
                             .label("Skip")
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.clear_secrets(window, cx);
@@ -5536,7 +5536,7 @@ impl ThreadView {
                                         Button::new("deny")
                                             .small()
                                             .ghost()
-                                            .map(card_button)
+                                            .map(control_button)
                                             .label("Deny")
                                             .children(hint(crate::keys::Id::DenyRequest, cx))
                                             .on_click(respond(Decision::Deny)),
@@ -5773,8 +5773,6 @@ const PERMISSION_DETAIL_MAX: f32 = 160.;
 const PERMISSION_DETAIL_LINES: usize = 8;
 /// How strong a row's chevron is: on Windows' opaque window the Mac's falls under 3:1 on Paper.
 const CHEVRON: f32 = fluent::pick(0.8, 0.6);
-/// A button in a card on Windows is this tall; the kit's small one is under Windows' 28 px.
-const CARD_BUTTON: f32 = 28.;
 
 /// A transcript button's corners: the kit draws the theme's radius, which the Mac keeps.
 fn control_button(button: Button) -> Button {
@@ -5785,21 +5783,12 @@ fn control_button(button: Button) -> Button {
     }
 }
 
-/// A button in a card: a Windows control, as tall as one.
-fn card_button(button: Button) -> Button {
-    if fluent::WINDOWS {
-        control_button(button).h(px(CARD_BUTTON))
-    } else {
-        button
-    }
-}
-
 /// A card's second choice: outlined on the Mac, a chip fill and a stroke on Windows.
 fn chip_button(button: Button, cx: &App) -> Button {
     let button = button.outline();
     if fluent::WINDOWS {
         let theme = cx.theme();
-        card_button(button)
+        control_button(button)
             .bg(theme.foreground.opacity(0.06))
             .border_color(fluent::stroke(theme.border, cx))
     } else {

@@ -409,10 +409,10 @@ impl ServerCard {
     }
 }
 
-/// A button in a card is as tall as a Windows control there.
+/// A button in a card has a Windows control's corners there.
 fn card_button(button: Button) -> Button {
     match fluent::WINDOWS {
-        true => button.rounded(px(fluent::CONTROL_RADIUS)).h(px(28.)),
+        true => button.rounded(px(fluent::CONTROL_RADIUS)),
         false => button,
     }
 }
