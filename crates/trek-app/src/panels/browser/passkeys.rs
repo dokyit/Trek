@@ -16,7 +16,7 @@
 //! (`trek_passkeys::Authenticator`). The bar is Trek's, not the page's: no script, and no agent's
 //! browser tool, can press it.
 
-use super::asks::{BAR_HEIGHT, BAR_SETTLES};
+use super::asks::{Above, BAR_HEIGHT, BAR_SETTLES};
 use super::owed::Owed;
 use super::{BrowserPanel, Msg, agent_core as core, bar};
 use crate::scale::to_rems;
@@ -670,6 +670,17 @@ impl BrowserPanel {
         self.passkeys
             .iter()
             .any(|a| a.id == id && a.since.elapsed() < BAR_SETTLES)
+            || !self
+                .passkey_drawn()
+                .is_some_and(|bar| self.above.takes_click(&bar, Instant::now()))
+    }
+
+    /// The front tab's passkey bar, for the wait it shares with the other questions
+    /// (`questions_drawn`).
+    pub(super) fn passkey_drawn(&self) -> Option<Above> {
+        let (id, words) = self.passkey_front()?;
+        let ask = self.passkeys.iter().find(|a| a.id == id)?;
+        Some(Above::Keys(ask.since, words.yes.len()))
     }
 
     /// The bar's yes for request `id`: its button `choice` (the account, when there are several).

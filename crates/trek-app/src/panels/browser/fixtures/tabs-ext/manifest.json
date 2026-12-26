@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Trek tabs check",
+  "version": "1.0",
+  "description": "Says what an extension is told of the Browser's tabs, and which made-up login it would offer there (extension_tabs_check.py).",
+  "permissions": ["tabs", "webNavigation"],
+  "optional_permissions": ["cookies", "storage"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js" },
+  "devtools_page": "devtools.html",
+  "action": { "default_title": "Tabs check", "default_popup": "popup.html" },
+  "content_scripts": [{ "matches": ["<all_urls>"], "js": ["page.js"] }]
+}

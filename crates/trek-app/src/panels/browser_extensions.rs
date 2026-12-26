@@ -32,6 +32,7 @@ pub mod updates;
 #[cfg(target_os = "macos")]
 pub mod webkit;
 
+use super::browser::BrowserPanel;
 #[cfg(target_os = "macos")]
 use super::browser::bar;
 use crate::fluent;
@@ -49,7 +50,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use gpui_wry::WebView;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use trek_i18n::{Said, said, t};
 
 /// The Chrome release extensions are told they run in, and the store's update service is asked
@@ -874,8 +875,8 @@ fn click_action(id: &str, at: Point<Pixels>, window: &Window) {
 }
 
 /// Extensions' requests for more than they were installed with, as strips above the page: what
-/// it asks, Don't allow and Allow (macOS; WebKit waits for the answer).
-pub fn prompt_strips(cx: &mut App) -> Vec<AnyElement> {
+/// it asks, Don't allow and Allow (macOS; WebKit waits for the answer). Each with its request's id.
+pub fn prompt_strips(cx: &mut Context<BrowserPanel>) -> Vec<(u64, AnyElement)> {
     #[cfg(target_os = "macos")]
     {
         if !webkit::supported() {
@@ -885,8 +886,8 @@ pub fn prompt_strips(cx: &mut App) -> Vec<AnyElement> {
         webkit::prompts()
             .into_iter()
             .map(|p| {
-                let (deny, allow) = (p.id, p.id);
-                bar::bar(("browser-extension-prompt", p.id), cx)
+                let id = p.id;
+                let strip = bar::bar(("browser-extension-prompt", p.id), cx)
                     .flex_col()
                     .py(px(8.))
                     .gap(px(4.))
@@ -906,20 +907,18 @@ pub fn prompt_strips(cx: &mut App) -> Vec<AnyElement> {
                                     .small()
                                     .ghost()
                                     .label(t!("browser-extension-deny"))
-                                    .on_click(move |_, _, cx| {
-                                        webkit::answer(deny, false);
-                                        cx.refresh_windows();
-                                    }),
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.answer_extension(id, false, cx)
+                                    })),
                             )
                             .child(
                                 Button::new(("browser-extension-allow", p.id))
                                     .small()
                                     .primary()
                                     .label(t!("rules-allow"))
-                                    .on_click(move |_, _, cx| {
-                                        webkit::answer(allow, true);
-                                        cx.refresh_windows();
-                                    }),
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.answer_extension(id, true, cx)
+                                    })),
                             ),
                     )
                     .children(p.asks.iter().map(|a| {
@@ -928,7 +927,8 @@ pub fn prompt_strips(cx: &mut App) -> Vec<AnyElement> {
                             .text_color(theme.muted_foreground)
                             .child(format!("• {}", a.shown()))
                     }))
-                    .into_any_element()
+                    .into_any_element();
+                (id, strip)
             })
             .collect()
     }
@@ -937,6 +937,18 @@ pub fn prompt_strips(cx: &mut App) -> Vec<AnyElement> {
         let _ = cx;
         vec![]
     }
+}
+
+/// A new page is on show in the Browser's tab `id`: its address is told with its load.
+#[cfg(target_os = "macos")]
+pub fn page_came(id: u64) {
+    webkit::page_came(id);
+}
+
+/// The user's answer to request `id`.
+#[cfg(target_os = "macos")]
+pub fn answer(id: u64, allow: bool) {
+    webkit::answer(id, allow);
 }
 
 /// Answer the first waiting prompt (the shots driver's `ext-allow` / `ext-deny`).
@@ -1191,6 +1203,8 @@ pub struct ExtensionsPage {
     busy: Option<Said>,
     error: Option<String>,
     pending: Option<Pending>,
+    /// The Install card, as drawn: its buttons wait a moment before they take a click.
+    asked: super::browser::Settling<PathBuf>,
     /// The installed extension whose permissions are shown.
     expanded: Option<String>,
     /// Block ads (`block_ads`) once the installed list is in.
@@ -1237,6 +1251,7 @@ impl ExtensionsPage {
             busy: None,
             error: None,
             pending: None,
+            asked: Default::default(),
             expanded: None,
             ads_when_listed: false,
             _tasks: vec![],
@@ -1496,6 +1511,18 @@ impl ExtensionsPage {
         if folder.starts_with(incoming_dir()) {
             let _ = std::fs::remove_dir_all(folder);
         }
+    }
+
+    /// The page moved, or was out of sight: the Install card's wait starts again.
+    pub(super) fn moved(&mut self) {
+        self.asked.restart();
+    }
+
+    /// Whether the Install card has been where it is long enough to take a click.
+    fn takes_click(&self) -> bool {
+        self.pending
+            .as_ref()
+            .is_some_and(|p| self.asked.takes_click(&p.folder, Instant::now()))
     }
 
     fn cancel(&mut self, cx: &mut Context<Self>) {
@@ -1964,7 +1991,9 @@ impl ExtensionsPage {
                                 .checked(p.allow_scripting)
                                 .small()
                                 .on_click(cx.listener(|this, on: &bool, _, cx| {
-                                    if let Some(p) = this.pending.as_mut() {
+                                    if this.takes_click()
+                                        && let Some(p) = this.pending.as_mut()
+                                    {
                                         p.allow_scripting = *on;
                                     }
                                     cx.notify();
@@ -1981,14 +2010,22 @@ impl ExtensionsPage {
                             .small()
                             .ghost()
                             .label(t!("connections-cancel"))
-                            .on_click(cx.listener(|this, _, _, cx| this.cancel(cx))),
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if this.takes_click() {
+                                    this.cancel(cx)
+                                }
+                            })),
                     )
                     .child(
                         Button::new("browser-extension-install")
                             .small()
                             .primary()
                             .label(t!("connections-install"))
-                            .on_click(cx.listener(|this, _, _, cx| this.install(cx))),
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if this.takes_click() {
+                                    this.install(cx)
+                                }
+                            })),
                     ),
             )
             .into_any_element()
@@ -2018,6 +2055,10 @@ impl Render for ExtensionsPage {
             .enumerate()
             .map(|(ix, e)| self.starter_row(e, ix, cx))
             .collect();
+        self.asked.draw(
+            self.pending.iter().map(|p| p.folder.clone()).collect(),
+            Instant::now(),
+        );
         let review = self
             .pending
             .as_ref()

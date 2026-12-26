@@ -44,6 +44,8 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 use trek_i18n::{Said, said, t};
 
+use crate::panels::browser::{shown, shown_url};
+
 /// Whether this macOS has WebKit's extensions (15.4 and later).
 pub fn supported() -> bool {
     objc2::available!(macos = 15.4)
@@ -2458,6 +2460,25 @@ pub fn sync_tabs(
     }
 }
 
+/// The Browser's tab `id` shows a new page: told now, while it loads.
+pub fn page_came(id: u64) {
+    let Some((controller, contexts, tabs)) = with(|s| {
+        let tabs: Vec<Retained<ExtTab>> = s
+            .windows
+            .iter()
+            .filter_map(|w| w.tab(id))
+            .filter(|t| t.ivars().owner.is_none())
+            .collect();
+        (s.controller.clone(), s.contexts.clone(), tabs)
+    }) else {
+        return;
+    };
+    for t in tabs {
+        t.ivars().came.set(true);
+        tell_changes(&controller, &contexts, &t);
+    }
+}
+
 /// Tell WebKit which tabs' address, title or loading changed since last asked (it tells the
 /// extensions: `tabs.onUpdated`). Called as the Browser draws.
 pub fn sync_tab_properties() {
@@ -2472,19 +2493,28 @@ pub fn sync_tab_properties() {
         return;
     };
     for t in tabs {
-        let changed = t.changed_properties();
-        if changed.is_empty() {
-            continue;
-        }
-        let tab = ProtocolObject::from_ref(&*t);
-        // SAFETY: main thread, no state borrowed.
-        unsafe {
-            match &t.ivars().owner {
-                None => controller.didChangeTabProperties_forTab(changed, tab),
-                Some(owner) => {
-                    if let Some(ctx) = contexts.get(owner) {
-                        ctx.didChangeTabProperties_forTab(changed, tab);
-                    }
+        tell_changes(&controller, &contexts, &t);
+    }
+}
+
+/// Tell WebKit what changed in tab `t` since last asked, if anything did.
+fn tell_changes(
+    controller: &WKWebExtensionController,
+    contexts: &HashMap<String, Retained<WKWebExtensionContext>>,
+    t: &ExtTab,
+) {
+    let changed = t.changed_properties();
+    if changed.is_empty() {
+        return;
+    }
+    let tab = ProtocolObject::from_ref(t);
+    // SAFETY: main thread, no state borrowed.
+    unsafe {
+        match &t.ivars().owner {
+            None => controller.didChangeTabProperties_forTab(changed, tab),
+            Some(owner) => {
+                if let Some(ctx) = contexts.get(owner) {
+                    ctx.didChangeTabProperties_forTab(changed, tab);
                 }
             }
         }
@@ -2662,6 +2692,8 @@ struct TabIvars {
     window: Weak<ExtWindow>,
     /// The address, title and loading last told WebKit (`changed_properties`).
     last: RefCell<(String, String, bool)>,
+    /// A new page came since (`page_came`), rather than an address the page gave itself.
+    came: Cell<bool>,
 }
 
 define_class!(
@@ -2715,8 +2747,7 @@ define_class!(
 
         #[unsafe(method_id(urlForWebExtensionContext:))]
         fn url(&self, context: &WKWebExtensionContext) -> Option<Retained<NSURL>> {
-            // SAFETY: main thread, a live view.
-            self.seen_by(context).and_then(|v| unsafe { v.URL() })
+            self.seen_by(context).and_then(|v| shown_url(v))
         }
 
         #[unsafe(method(isLoadingCompleteForWebExtensionContext:))]
@@ -2834,6 +2865,7 @@ impl ExtTab {
             view,
             window: Weak::from_retained(window),
             last: RefCell::default(),
+            came: Cell::default(),
         });
         // SAFETY: NSObject's init.
         let this: Retained<Self> = unsafe { msg_send![super(this), init] };
@@ -2843,9 +2875,7 @@ impl ExtTab {
 
     /// The site it shows (scheme, host and port).
     fn site(&self) -> Option<String> {
-        // SAFETY: main thread, a live view.
-        let url = unsafe { self.ivars().view.URL() }?.absoluteString()?;
-        bridge::site_of(&url.to_string())
+        bridge::site_of(&shown(&self.ivars().view)?)
     }
 
     /// Its view, for an extension that may know of it.
@@ -2853,16 +2883,14 @@ impl ExtTab {
         may_see(&self.ivars().owner, ctx).then_some(&self.ivars().view)
     }
 
-    /// What changed in the view since last asked: its address, title, loading.
+    /// What changed in the view since last asked: its address (of the page it shows), title,
+    /// loading.
     fn changed_properties(&self) -> WKWebExtensionTabChangedProperties {
         let view = &self.ivars().view;
         // SAFETY: main thread, a live view.
         let now = unsafe {
             (
-                view.URL()
-                    .and_then(|u| u.absoluteString())
-                    .map(|s| s.to_string())
-                    .unwrap_or_default(),
+                shown(view).unwrap_or_default(),
                 view.title().map(|t| t.to_string()).unwrap_or_default(),
                 view.isLoading(),
             )
@@ -2875,7 +2903,9 @@ impl ExtTab {
         if last.1 != now.1 {
             changed |= WKWebExtensionTabChangedProperties::Title;
         }
-        if last.2 != now.2 {
+        // A new page's address comes with its load, as in Chrome.
+        let came = self.ivars().came.take();
+        if last.2 != now.2 || (came && last.0 != now.0) {
             changed |= WKWebExtensionTabChangedProperties::Loading;
         }
         changed

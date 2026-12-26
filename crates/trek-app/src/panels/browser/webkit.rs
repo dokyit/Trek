@@ -31,17 +31,20 @@ use objc2_web_kit::{
     WKUIDelegate, WKUserContentController, WKWebView, WKWebViewConfiguration, WKWindowFeatures,
 };
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use wry::WebViewExtMacOS as _;
 
 /// Makes the view a page opens (`window.open`): its URL, WebKit's configuration for it, and the
-/// size the page asked for. `None` refuses it (the page's `window.open` returns `null`).
+/// size the page asked for, the site of the frame in it that asked (`Msg::Popup`), and whether that
+/// frame did so by itself. `None` refuses it (the page's `window.open` returns `null`).
 pub type MakePopup = Box<
     dyn Fn(
         String,
         Retained<WKWebViewConfiguration>,
         Option<(f64, f64)>,
+        Option<String>,
+        bool,
     ) -> Option<Retained<WKWebView>>,
 >;
 
@@ -85,6 +88,8 @@ thread_local! {
     /// Each tab's wrappers: WebKit holds a delegate weakly, so they're kept here while the tab is.
     static HOOKS: RefCell<HashMap<u64, (Retained<TrekUiDelegate>, Retained<TrekNavigationDelegate>)>> =
         RefCell::default();
+    /// Popups a frame opened by itself (`opened_by_itself`), while they're open.
+    static BY_ITSELF: RefCell<HashSet<u64>> = RefCell::default();
 }
 
 static NEXT_ASK: AtomicU64 = AtomicU64::new(1);
@@ -241,10 +246,7 @@ pub fn content_ports(webview: &WKWebView) -> usize {
 
 /// Whether `url` is a form submission to a site other than the page `webview` shows.
 fn foreign_to_page(webview: &WKWebView, url: &str) -> bool {
-    let current = unsafe { webview.URL() }
-        .and_then(|u| u.absoluteString())
-        .map(|s| s.to_string())
-        .unwrap_or_default();
+    let current = page_url(webview);
     match (super::origin_of(url), super::origin_of(&current)) {
         (Some(a), Some(b)) => !a.eq_ignore_ascii_case(b),
         _ => false,
@@ -257,9 +259,10 @@ fn foreign_to_page(webview: &WKWebView, url: &str) -> bool {
 /// It's the document `agent.js` probed: an agent's action in a frame is checked in that frame.
 fn foreign_to_form(action: &WKNavigationAction, webview: &WKWebView, url: &str) -> bool {
     // WebKit's header says there's always a source frame; a navigation without one has been seen.
-    let from: Option<Retained<objc2_web_kit::WKFrameInfo>> =
-        unsafe { msg_send![action, sourceFrame] };
-    let Some(from) = from.filter(|f| !unsafe { f.isMainFrame() }) else {
+    let from: Option<Retained<WKFrameInfo>> = unsafe { msg_send![action, sourceFrame] };
+    // A popup that has shown no page yet has its opener's origin, and no address to go by.
+    let Some(from) = from.filter(|f| !unsafe { f.isMainFrame() } || shown(webview).is_none())
+    else {
         return foreign_to_page(webview, url);
     };
     // A frame with an origin all its own (sandboxed, or made from a `data:` address) names no
@@ -419,7 +422,7 @@ impl TrekUiDelegate {
         let v = self.ivars();
         let url = action_url(action);
         if !url.is_empty() && !view_loads(&url, self.mtm()) {
-            let _ = v.tx.try_send(Msg::External { tab: v.tab, url });
+            open_app(v.tab, &v.tx, webview, action, url);
             return None;
         }
         // A file of this computer's opens in no popup: the user is asked in the opener's tab,
@@ -429,7 +432,9 @@ impl TrekUiDelegate {
                 "browser: tab {}'s page tried to open a local file in a popup",
                 v.tab
             );
-            let _ = v.tx.try_send(Msg::LocalFile { tab: v.tab, url });
+            if !frame_by_itself(v.tab, webview, action) {
+                let _ = v.tx.try_send(Msg::LocalFile { tab: v.tab, url });
+            }
             return None;
         }
         let size = unsafe { features.width().zip(features.height()) }
@@ -446,7 +451,9 @@ impl TrekUiDelegate {
             url
         };
         // WebKit checks the view was made from this very configuration (its opener is in it).
-        (v.popup.as_ref()?)(url, configuration.retain(), size)
+        let by = from_frame(webview, action).map(|f| super::frames::origin_of(&f));
+        let itself = frame_by_itself(v.tab, webview, action);
+        (v.popup.as_ref()?)(url, configuration.retain(), size, by, itself)
     }
 }
 
@@ -494,7 +501,7 @@ define_class!(
             // itself the user is asked (`file_gate`).
             if !super::file_gate::allows(v.tab, &url) {
                 decide.call((POLICY_CANCEL,));
-                if main {
+                if main && !frame_by_itself(v.tab, webview, action) {
                     let _ = v.tx.try_send(Msg::LocalFile { tab: v.tab, url });
                 } else {
                     tracing::info!("browser: tab {}'s frame was kept from a local file", v.tab);
@@ -504,9 +511,9 @@ define_class!(
             if !view_loads(&url, self.mtm()) {
                 decide.call((POLICY_CANCEL,));
                 // A frame inside the page opening an app is how pages spring apps on people:
-                // only the page itself may ask.
+                // one going there itself never asks (`open_app` has the rest).
                 if main {
-                    let _ = v.tx.try_send(Msg::External { tab: v.tab, url });
+                    open_app(v.tab, &v.tx, webview, action, url);
                 }
                 return;
             }
@@ -631,12 +638,103 @@ define_class!(
     }
 );
 
+/// The address of the page `webview` shows: of its last load that committed, or `None` before a
+/// popup's first. (`URL` is that of the load under way.)
+pub fn shown_url(webview: &WKWebView) -> Option<Retained<NSURL>> {
+    let sel = objc2::sel!(_committedURL);
+    // SAFETY: a live view, on the main thread. WebKit's SPI, asked for only where it has it.
+    unsafe {
+        if msg_send![webview, respondsToSelector: sel] {
+            msg_send![webview, _committedURL]
+        } else {
+            webview.URL()
+        }
+    }
+}
+
+/// `shown_url`, as text.
+pub fn shown(webview: &WKWebView) -> Option<String> {
+    let url = shown_url(webview)?.absoluteString()?.to_string();
+    (!url.is_empty()).then_some(url)
+}
+
 /// The address of the page `webview` shows (empty: none yet).
 fn page_url(webview: &WKWebView) -> String {
-    unsafe { webview.URL() }
-        .and_then(|u| u.absoluteString())
-        .map(|s| s.to_string())
-        .unwrap_or_default()
+    shown(webview).unwrap_or_default()
+}
+
+/// The frame inside `webview`'s page that `action` comes from (`None`: the page itself, or, for a
+/// popup's own load, whoever opened it).
+fn from_frame(webview: &WKWebView, action: &WKNavigationAction) -> Option<Retained<WKFrameInfo>> {
+    // WebKit's header says there's always a source frame; a navigation without one has been seen.
+    let from: Option<Retained<WKFrameInfo>> = unsafe { msg_send![action, sourceFrame] };
+    from.filter(|f| unsafe {
+        !f.isMainFrame() && f.webView().is_none_or(|v| std::ptr::eq(&*v, webview))
+    })
+}
+
+/// Whether the user's own click or key led to `action`.
+fn users_own(action: &WKNavigationAction) -> bool {
+    let sel = objc2::sel!(_isUserInitiated);
+    // SAFETY: WebKit's own object, on the main thread; its SPI, asked for only where it has it.
+    unsafe {
+        let has: bool = msg_send![action, respondsToSelector: sel];
+        has && msg_send![action, _isUserInitiated]
+    }
+}
+
+/// Whether a frame inside a page made `action` with no click or key of the user's: in the page of
+/// `webview` (tab `tab`) or, for a popup's own load, in its opener's.
+fn frame_by_itself(tab: u64, webview: &WKWebView, action: &WKNavigationAction) -> bool {
+    if from_frame(webview, action).is_some() {
+        return !users_own(action);
+    }
+    // As in `from_frame`, there may be none.
+    let from: Option<Retained<WKFrameInfo>> = unsafe { msg_send![action, sourceFrame] };
+    from.is_some_and(|f| unsafe { !f.isMainFrame() })
+        && BY_ITSELF.with(|t| t.borrow().contains(&tab))
+        && !users_own(action)
+}
+
+/// Tab `tab` is a popup a frame opened with no click or key of the user's: WebKit says so as it
+/// opens, and not of its load's redirects.
+pub fn opened_by_itself(tab: u64) {
+    BY_ITSELF.with(|t| t.borrow_mut().insert(tab));
+}
+
+/// Tab `tab`'s page, or a window it opens, went to `url`, another app's address: the bar asks.
+/// For a frame inside the page (a link to the whole tab or a new one, a popup of its own) only
+/// when the user led there, and a link in the name of the frame's site.
+fn open_app(
+    tab: u64,
+    tx: &async_channel::Sender<Msg>,
+    webview: &WKWebView,
+    action: &WKNavigationAction,
+    url: String,
+) {
+    let frame = from_frame(webview, action);
+    if frame_by_itself(tab, webview, action) {
+        tracing::info!("browser: tab {tab}'s frame went to an app's address by itself: not asked");
+        // Its popup's own load, which ends here.
+        if frame.is_none() {
+            let _ = tx.try_send(Msg::NotAsked(tab));
+        }
+        return;
+    }
+    let Some(frame) = frame else {
+        let _ = tx.try_send(Msg::External { tab, url });
+        return;
+    };
+    let _ = tx.try_send(Msg::Ask {
+        tab,
+        // Its own number: nothing of WebKit's waits on it.
+        id: NEXT_ASK.fetch_add(1, Ordering::Relaxed),
+        site: site_of(&*unsafe { frame.securityOrigin() }),
+        kind: AskKind::OpenApp {
+            app: app_for(&url),
+            url,
+        },
+    });
 }
 
 /// The address a load failed on, from its error (`NSURLErrorFailingURLErrorKey`, an NSURL; or
@@ -662,6 +760,19 @@ pub fn hook(wv: &wry::WebView, tab: u64, tx: async_channel::Sender<Msg>, popup: 
         return;
     };
     let view = wv.webview();
+    // An isolated capture run uses WebKit's stand-in camera and microphone: a check must not turn on
+    // the real ones, nor wait on macOS's own question.
+    #[cfg(feature = "shots")]
+    if trek_core::paths::isolated() {
+        let sel = objc2::sel!(_setMockCaptureDevicesEnabled:);
+        // SAFETY: main thread, a live view's settings; WebKit's SPI, used only where it has it.
+        unsafe {
+            let settings = view.configuration().preferences();
+            if msg_send![&*settings, respondsToSelector: sel] {
+                let _: () = msg_send![&*settings, _setMockCaptureDevicesEnabled: true];
+            }
+        }
+    }
     let (Some(ui), Some(nav)) = (unsafe { view.UIDelegate() }, unsafe {
         view.navigationDelegate()
     }) else {
@@ -701,6 +812,7 @@ fn into_object<T: objc2::Message>(p: Retained<T>) -> Retained<AnyObject> {
 pub fn unhook(tab: u64) {
     answer_all(tab);
     HOOKS.with(|h| h.borrow_mut().remove(&tab));
+    BY_ITSELF.with(|t| t.borrow_mut().remove(&tab));
 }
 
 /// Give a popup's configuration (WebKit's copy of its opener's) a content controller of its own.

@@ -56,9 +56,63 @@ pub enum AskKind {
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(super) const BAR_HEIGHT: f32 = 104.;
 
-/// How long the bar's buttons ignore clicks after what it asks changes.
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+/// How long a question's buttons ignore clicks after what's asked there changes.
 pub(super) const BAR_SETTLES: std::time::Duration = std::time::Duration::from_millis(400);
+
+/// What stands above the page, top to bottom: each thing moves the buttons under it.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Above {
+    /// A strip that asks nothing (the picker's hint, an agent at work).
+    Strip(&'static str),
+    /// An extension's request (`browser_extensions::prompt_strips`).
+    Extension(u64),
+    Ask(Ask),
+    /// The passkey or password bar: since when it asks what it does, and its buttons.
+    #[cfg_attr(windows, allow(dead_code))]
+    Keys(std::time::Instant, usize),
+}
+
+/// The questions in one place, top to bottom, as last drawn, and since when each has been where it
+/// is. One takes a click once it has been there for `BAR_SETTLES`, so one that has just come, or
+/// taken another's place, isn't answered by a click meant for what was there.
+#[derive(Debug)]
+pub(crate) struct Settling<T>(Vec<(T, std::time::Instant)>);
+
+impl<T> Default for Settling<T> {
+    fn default() -> Self {
+        Self(vec![])
+    }
+}
+
+impl<T: PartialEq> Settling<T> {
+    /// `questions` are drawn at `now`: the wait starts again from the first that isn't what was
+    /// there before (what's above it hasn't moved). Whether any did.
+    pub(crate) fn draw(&mut self, questions: Vec<T>, now: std::time::Instant) -> bool {
+        let same = self
+            .0
+            .iter()
+            .zip(&questions)
+            .take_while(|((was, _), is)| was == *is)
+            .count();
+        let changed = same != self.0.len() || same != questions.len();
+        self.0.truncate(same);
+        self.0
+            .extend(questions.into_iter().skip(same).map(|q| (q, now)));
+        changed
+    }
+
+    /// One was answered, or they were out of sight: the wait starts as they're next drawn.
+    pub(crate) fn restart(&mut self) {
+        self.0.clear();
+    }
+
+    /// Whether a click at `now` answers `question`: it's drawn, and has been there long enough.
+    pub(crate) fn takes_click(&self, question: &T, now: std::time::Instant) -> bool {
+        self.0.iter().any(|(drawn, since)| {
+            drawn == question && now.saturating_duration_since(*since) >= BAR_SETTLES
+        })
+    }
+}
 
 impl AskKind {
     /// An address the page wanted opened elsewhere: Trek stopped it, and the page waits for nothing.
@@ -492,6 +546,68 @@ pub fn file_name(path: &std::path::Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_question_takes_a_click_once_it_has_been_there_a_moment() {
+        use super::{Above, BAR_SETTLES, Settling};
+        use std::time::{Duration, Instant};
+        let ask = |id, kind| {
+            let (tab, site) = (1, "a.dev".to_string());
+            Above::Ask(Ask {
+                id,
+                tab,
+                site,
+                kind,
+            })
+        };
+        let (place, camera) = (ask(1, AskKind::Location), ask(2, AskKind::Camera));
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let moment = BAR_SETTLES.as_millis() as u64;
+        let mut above = Settling::default();
+        // Not drawn yet.
+        assert!(!above.takes_click(&place, at(0)));
+        above.draw(vec![place.clone()], at(0));
+        assert!(!above.takes_click(&place, at(moment - 1)));
+        // Drawn again as it was: the wait goes on.
+        above.draw(vec![place.clone()], at(moment - 1));
+        assert!(above.takes_click(&place, at(moment)));
+        assert!(!above.takes_click(&camera, at(moment)));
+        // Answered: the next click of a double-click does nothing, before the next question is
+        // drawn and after.
+        above.restart();
+        assert!(!above.takes_click(&place, at(moment + 1)));
+        above.draw(vec![camera.clone()], at(moment + 20));
+        assert!(!above.takes_click(&camera, at(moment + 150)));
+        assert!(above.takes_click(&camera, at(2 * moment + 20)));
+        // One that takes another's place waits, whatever kinds they are, and so does one that a
+        // strip above it moved.
+        let mut now = 10 * moment;
+        for drawn in [
+            vec![Above::Extension(1), Above::Extension(2)],
+            vec![Above::Extension(2)],
+            vec![Above::Extension(2), place.clone()],
+            vec![place.clone()],
+            vec![Above::Strip("agent"), place.clone()],
+            vec![Above::Keys(at(0), 1)],
+            vec![Above::Keys(at(5), 1)],
+            vec![Above::Keys(at(5), 2)],
+        ] {
+            let last = drawn.last().unwrap().clone();
+            above.draw(drawn, at(now));
+            assert!(!above.takes_click(&last, at(now + moment - 1)), "{last:?}");
+            assert!(above.takes_click(&last, at(now + moment)), "{last:?}");
+            now += 2 * moment;
+        }
+        // What comes and goes under one leaves its buttons where they are: it goes on settling.
+        above.draw(vec![place.clone()], at(now));
+        for step in 1..8 {
+            let mut drawn = vec![place.clone()];
+            drawn.extend((step % 2 == 0).then_some(Above::Keys(at(step), 1)));
+            above.draw(drawn, at(now + step * moment / 4));
+        }
+        assert!(above.takes_click(&place, at(now + moment)));
+    }
 
     #[test]
     fn web_addresses_load_in_the_view_and_others_go_to_their_app() {

@@ -2,7 +2,7 @@
 //! a link for another app; `asks.rs` words them) and the sheet a popup shows in over the page
 //! that opened it (Google's sign-in window, say).
 
-use super::asks::{self, AskKind, Reply};
+use super::asks::{self, Above, Ask, AskKind, Reply};
 use super::{BrowserPanel, Tab, bar, host_of, tool_button};
 use crate::assets::Lucide;
 use crate::fluent;
@@ -32,12 +32,17 @@ impl BrowserPanel {
                 s.select_all(window, cx);
             });
             // Enter answers, as the dialog's default button would.
-            let sub = cx.subscribe_in(&input, window, |this, input, event: &InputEvent, _, cx| {
-                if let InputEvent::PressEnter { .. } = event {
-                    let text = input.read(cx).value().to_string();
-                    this.answer_front_ask(Reply::Text(text), cx);
-                }
-            });
+            let asked = ask.clone();
+            let sub = cx.subscribe_in(
+                &input,
+                window,
+                move |this, input, event: &InputEvent, _, cx| {
+                    if let InputEvent::PressEnter { .. } = event {
+                        let text = input.read(cx).value().to_string();
+                        this.answer_drawn_ask(&asked, Reply::Text(text), cx);
+                    }
+                },
+            );
             self.prompt = Some((ask.id, input, sub));
         }
         let icon = match &ask.kind {
@@ -55,6 +60,7 @@ impl BrowserPanel {
             .then(|| self.prompt.as_ref().map(|(_, input, _)| input.clone()))
             .flatten();
         let reply_yes = prompt.clone();
+        let (asked_no, asked_yes) = (ask.clone(), ask.clone());
         let buttons = h_flex()
             .flex_none()
             .gap(px(8.))
@@ -63,7 +69,9 @@ impl BrowserPanel {
                     .small()
                     .ghost()
                     .label(label)
-                    .on_click(cx.listener(|this, _, _, cx| this.answer_front_ask(Reply::No, cx)))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.answer_drawn_ask(&asked_no, Reply::No, cx)
+                    }))
             }))
             .child(
                 Button::new("browser-ask-yes")
@@ -75,7 +83,7 @@ impl BrowserPanel {
                             Some(input) => Reply::Text(input.read(cx).value().to_string()),
                             None => Reply::Yes,
                         };
-                        this.answer_front_ask(reply, cx);
+                        this.answer_drawn_ask(&asked_yes, reply, cx);
                     })),
             );
         Some(
@@ -113,7 +121,41 @@ impl BrowserPanel {
         )
     }
 
-    /// Answer the front tab's oldest ask (the one the bar shows).
+    /// The user's click (or Enter) on the bar that shows `ask`: its answer, once the bar has been
+    /// there long enough (`Settling`).
+    fn answer_drawn_ask(&mut self, ask: &Ask, reply: Reply, cx: &mut Context<Self>) {
+        let drawn = Above::Ask(ask.clone());
+        if self.above.takes_click(&drawn, std::time::Instant::now())
+            && let Some(ix) = self.asks.iter().position(|a| a == ask)
+        {
+            self.answer_ask(ix, reply, cx);
+        }
+    }
+
+    /// The questions above the page are drawn now, under `strips`: their wait starts if they
+    /// aren't the ones before.
+    pub(super) fn questions_drawn(&mut self, strips: Vec<Above>, cx: &mut Context<Self>) {
+        let mut above = strips;
+        above.extend(
+            self.asks
+                .iter()
+                .find(|a| a.tab == self.active)
+                .cloned()
+                .map(Above::Ask),
+        );
+        #[cfg(target_os = "macos")]
+        above.extend(self.passkey_drawn().or_else(|| self.password_drawn()));
+        #[cfg(target_os = "linux")]
+        above.extend(self.password_drawn());
+        let changed = self.above.draw(above, std::time::Instant::now());
+        // The Extensions page is under them, and moves with them.
+        if changed && let Some((page, _)) = &self.extensions {
+            page.update(cx, |page, _| page.moved());
+        }
+    }
+
+    /// Answer the front tab's oldest ask (the one the bar shows): the shots driver's.
+    #[cfg(feature = "shots")]
     pub(super) fn answer_front_ask(&mut self, reply: Reply, cx: &mut Context<Self>) {
         if let Some(ix) = self.asks.iter().position(|a| a.tab == self.active) {
             self.answer_ask(ix, reply, cx);

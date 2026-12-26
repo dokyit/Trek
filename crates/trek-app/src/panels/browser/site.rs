@@ -14,6 +14,7 @@
 //! navigation policy). Anything else it goes to, a sign-in most of all, stays, under a bar that
 //! says where it is and goes back.
 
+use super::asks::Above;
 use super::{BrowserPanel, START_URL, Tab, for_log, host_of, tool_button};
 use crate::assets::Lucide;
 use crate::scale::{text, to_rems};
@@ -224,6 +225,8 @@ impl BrowserPanel {
     ) -> AnyElement {
         let theme = cx.theme().clone();
         let bar = self.site_bar(cx);
+        let strips = bar.iter().map(|_| Above::Strip("site")).collect();
+        self.questions_drawn(strips, cx);
         let ask_bar = self.ask_bar(window, cx);
         #[cfg(target_os = "macos")]
         let key_bar = self.passkey_bar(cx).or_else(|| self.password_bar(cx));

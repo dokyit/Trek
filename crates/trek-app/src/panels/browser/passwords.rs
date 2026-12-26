@@ -49,7 +49,7 @@
 #![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-use super::asks::{BAR_HEIGHT, BAR_SETTLES};
+use super::asks::{Above, BAR_HEIGHT, BAR_SETTLES};
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 use super::{BrowserPanel, bar};
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -1986,6 +1986,17 @@ impl BrowserPanel {
             .bar
             .as_ref()
             .is_some_and(|(_, since)| since.elapsed() < BAR_SETTLES)
+            || !self
+                .password_drawn()
+                .is_some_and(|bar| self.above.takes_click(&bar, Instant::now()))
+    }
+
+    /// The front tab's password bar, for the wait it shares with the other questions
+    /// (`questions_drawn`).
+    pub(super) fn password_drawn(&self) -> Option<Above> {
+        let (ask, since) = self.passwords.bar.as_ref()?;
+        (ask.tab() == self.active && !self.passkey_asks())
+            .then(|| Above::Keys(*since, words(ask).yes.len()))
     }
 
     pub(super) fn password_no(&mut self, cx: &mut Context<Self>) {

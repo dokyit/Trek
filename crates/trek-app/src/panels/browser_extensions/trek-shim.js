@@ -829,8 +829,9 @@
     };
     const navigated = event();
     if (api.tabs && api.tabs.onUpdated) {
+      // A new page's address comes with its load; one a page gives itself comes alone.
       api.tabs.onUpdated.addListener((id, change) => {
-        if (id === tabId && change.status === 'loading' && change.url) navigated.dispatch(change.url);
+        if (id === tabId && change.url && change.status) navigated.dispatch(change.url);
       });
     }
     const evaluate = (expression, options, callback) => {

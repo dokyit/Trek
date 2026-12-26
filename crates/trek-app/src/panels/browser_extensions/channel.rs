@@ -8,7 +8,7 @@
 
 use super::bridge::{self, Notice};
 use super::{compat, webkit};
-use crate::panels::browser::owed::Owed;
+use crate::panels::browser::{owed::Owed, shown};
 use block2::{DynBlock, RcBlock};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject};
@@ -929,11 +929,7 @@ define_class!(
             _navigation: Option<&objc2_web_kit::WKNavigation>,
         ) {
             // The address line: where the page is now, as WebKit says, drawn by Trek.
-            let url = unsafe { webview.URL() }
-                .and_then(|u| u.absoluteString())
-                .map(|s| s.to_string())
-                .unwrap_or_default();
-            self.show_origin(&url);
+            self.show_origin(&shown(webview).unwrap_or_default());
         }
     }
 
