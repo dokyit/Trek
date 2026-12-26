@@ -1264,9 +1264,16 @@ impl Workspace {
         match went {
             Went::There { tid, stayed } => {
                 self.carry_arrived(id, &tid, cx);
+                let mut say = vec![];
                 if !stayed.is_empty() {
+                    say.push(format!("Stayed here: {}", named(&stayed, 3)));
+                }
+                if clean(&trip.message) != trip.message {
+                    say.push("A key in your message was left out".into());
+                }
+                if !say.is_empty() {
                     cx.emit(WorkspaceEvent::Toast {
-                        message: format!("Stayed here: {}", named(&stayed, 3)),
+                        message: say.join(". "),
                         undo: None,
                     });
                 }
@@ -1686,22 +1693,22 @@ impl Workspace {
         talk: String,
         cx: &mut Context<Self>,
     ) {
-        let left = left_there(&pack, 3);
-        let mut detail = match left.is_empty() {
-            true => String::new(),
-            false => format!("Stayed there: {left}"),
-        };
+        let mut detail = vec![];
         if let Place::Worktree(wt) = &place {
             let moved = format!("in {}, as the folder here changed meanwhile", wt.branch);
-            detail = match detail.is_empty() {
-                true => moved,
-                false => format!("{moved}. {detail}"),
-            };
+            detail.push(moved);
+        }
+        let left = left_there(&pack, 3);
+        if !left.is_empty() {
+            detail.push(format!("Stayed there: {left}"));
+        }
+        if pack.keys {
+            detail.push("A key in a waiting message was left out".into());
         }
         let row = Item::Tool {
             id: format!("{ROW}{}", away.move_id),
             title: format!("Worked on {}", away.name),
-            detail,
+            detail: detail.join(". "),
             output: talk,
             status: ToolStatus::Done,
         };
@@ -2224,9 +2231,10 @@ async fn come(
                     Came::Lost(format!("It isn't on {} any more", away.name))
                 }
                 Some(tr::ErrorCode::Conflict) => Came::Lost(said_by(&e)),
+                // It may have stopped it already, and not be able to say that it goes on there.
                 _ => Came::Not {
                     why: said_by(&e),
-                    stay: unsure(&e),
+                    stay: true,
                 },
             };
         }

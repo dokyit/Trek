@@ -374,6 +374,8 @@ struct Script {
     take: Option<tr::HostResult<String>>,
     /// Its answers to `carry_back`, to every `carry_piece`, and to `carry_stay`.
     back: Option<tr::CarryPack>,
+    /// What goes wrong there as it's asked back, before that.
+    back_fails: Option<tr::HostError>,
     piece: Vec<u8>,
     stay: bool,
     /// What it says first to `carry_stay`, to `carry_apart` and to `carry_done`, one after the
@@ -445,6 +447,10 @@ fn machine_named(
             }
             tr::HostRequest::CarryBack { reply, .. } => {
                 let mut script = script.lock().unwrap();
+                if let Some(e) = script.back_fails.take() {
+                    let _ = reply.send(Err(e));
+                    return;
+                }
                 match script.back.clone() {
                     Some(pack) => drop(reply.send(Ok(pack))),
                     None => script.held.push(Box::new(reply)),
@@ -1060,6 +1066,7 @@ fn a_computer_that_sends_something_else_than_it_said_isnt_asked_for_ever() {
                     stashes: 0,
                     queued: vec![],
                     pictures: 0,
+                    keys: false,
                     muse: false,
                 }),
                 piece: b"more than four".to_vec(),
@@ -1070,6 +1077,31 @@ fn a_computer_that_sends_something_else_than_it_said_isnt_asked_for_ever() {
         .await;
         trek.update(cx, |ws, cx| ws.carry_bring_back(&id, cx));
         refused(&trek, cx, &id).await;
+        trek.wait(cx, "D to go on with it", |ws| {
+            matches!(
+                ws.carry_bar(&id),
+                Some(CarryBar::There { silent: false, .. })
+            )
+        })
+        .await;
+        assert_eq!(script.lock().unwrap().stayed.len(), 1);
+    });
+}
+
+/// It stopped the thread to pack it, and may not have been able to save that it goes on there.
+#[test]
+fn a_computer_that_couldnt_pack_it_hears_that_it_stays_there() {
+    run(async |cx| {
+        let trek = open(cx);
+        let script = Script {
+            back_fails: Some(tr::HostError::other("Its conversation couldn't be read")),
+            stay: true,
+            ..Default::default()
+        };
+        let (id, script) = on_d(&trek, cx, script).await;
+        trek.update(cx, |ws, cx| ws.carry_bring_back(&id, cx));
+        let why = refused(&trek, cx, &id).await;
+        assert!(why.contains("couldn't be read"), "{why}");
         trek.wait(cx, "D to go on with it", |ws| {
             matches!(
                 ws.carry_bar(&id),
@@ -1658,6 +1690,7 @@ fn a_secret_in_a_message_goes_neither_there_nor_back() {
         }));
         let link = machine_d(folder(&trek), tr::feature::ALL, script.clone());
         pair_scripted(&trek, cx, "machine-d", link).await;
+        let seen = toasts(&trek, cx);
         carry(&trek, cx, &id, "machine-d", &format!("use {secret} for it"));
         trek.wait(cx, "machine D to have it", |ws| {
             matches!(ws.carry_bar(&id), Some(CarryBar::There { .. }))
@@ -1668,6 +1701,12 @@ fn a_secret_in_a_message_goes_neither_there_nor_back() {
             sent.starts_with("use ") && !sent.contains(&secret),
             "{sent}"
         );
+        let told = |n| {
+            let seen = seen.borrow();
+            let said = |m: &str| m == "A key in your message was left out";
+            assert_eq!(seen.iter().filter(|(m, _)| said(m)).count(), n, "{seen:?}");
+        };
+        told(1);
 
         // One that waits on the computer that has it.
         let link = serve_as_machine_b(&trek, cx);
@@ -1686,6 +1725,15 @@ fn a_secret_in_a_message_goes_neither_there_nor_back() {
             ws.carry_bring_back(&id, cx)
         });
         back(&trek, cx, &id).await;
+        told(1);
+        let row = trek.items(cx, &id).into_iter().find_map(|i| match i {
+            Item::Tool { title, detail, .. } if title == "Worked on Machine B" => Some(detail),
+            _ => None,
+        });
+        assert_eq!(
+            row.as_deref(),
+            Some("A key in a waiting message was left out")
+        );
         let home = record(&trek, cx, &id).unwrap().to_string();
         assert!(!home.contains(&secret));
         trek.update(cx, |ws, cx| ws.navigate(Route::Thread(id.clone()), cx));

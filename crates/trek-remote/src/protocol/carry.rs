@@ -135,6 +135,9 @@ pub struct CarryPack {
     pub queued: Vec<String>,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub pictures: usize,
+    /// What read as a key was taken out of one of them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keys: bool,
     /// Muse had a say in it here, so it did there.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub muse: bool,

@@ -130,6 +130,7 @@ impl RemoteHost for Host {
             stashes: 0,
             queued: vec![],
             pictures: 0,
+            keys: false,
             muse: false,
         })
     }

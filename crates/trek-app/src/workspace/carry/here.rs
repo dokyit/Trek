@@ -797,6 +797,7 @@ fn pack_back(
             tr::upload_size_words(tr::MAX_UPLOAD)
         )));
     }
+    let queued: Vec<String> = told.queued.iter().map(|t| clean(t)).collect();
     Ok(tr::CarryPack {
         work: work_out(&pack.work),
         bundle,
@@ -805,7 +806,8 @@ fn pack_back(
         stays: pack.stays,
         branches: made.branches,
         stashes: made.stashes,
-        queued: told.queued.iter().map(|t| clean(t)).collect(),
+        keys: queued != told.queued,
+        queued,
         pictures: told.pictures,
         muse: told.muse,
     })

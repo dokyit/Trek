@@ -215,7 +215,8 @@ The conversation, as a written hand-over and as a file B's agent can read: every
 the output of commands, secrets taken out. The
 agent, model, effort, plan mode and access level (Full access becomes Auto-accept edits when B keeps
 it locked), and A's rules that ask or refuse. Messages queued on A wait there until B has the thread, so
-they're back in the composer if it doesn't go.
+they're back in the composer if it doesn't go. A key in a message is taken out before it leaves, either
+way, and the toast or the "Worked on B" row says so.
 
 **What stays.** What git ignores (`.env`, installed packages, build output); sign-ins, connections,
 and running processes: a turn at work here ends, and the agent starts a new session on B. These stay
@@ -294,8 +295,8 @@ While it's away, the bot's setup on A is fixed: bring it back to change it.
 B's answer), 200 at most, each cut and cleaned as any note of a bot's. If A's didn't change meanwhile,
 B's take their place; if they did, both are kept, B's below. B's bot goes only once A says it has them
 (`notes` in `done`). An A that takes none, or that's unpaired: B's bot stays, with its notes and no
-schedule, and says so in its log. So it does when not all of its notes can be read, and then A keeps its
-own. One that learned nothing goes.
+schedule, and says so in its log. So it does when not all of its notes can be read, or their file is
+lost, and then A keeps its own. One that learned nothing goes.
 
 **Pausing.** Either person can pause it, and the last word at A goes along through every step: on its
 way, out of reach, back home. What B's person paused, only they resume on B. Each word from A has its
