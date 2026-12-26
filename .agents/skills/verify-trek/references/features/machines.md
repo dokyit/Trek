@@ -39,6 +39,21 @@ $T screenshot machines-thread
 
 **Add to another machine…** (`machine-add-to` in the chip's menu) opens `clone-sheet`: `clone-source`, `clone-url` (or `clone-no-origin`), `clone-scheme#0` SSH / `clone-scheme#1` HTTPS, `clone-target#<n>`, `clone-folder-input`, `clone-files` with `clone-file#<n>` (click to tick), `clone-progress`, `clone-error`, `clone-cancel`, `clone-submit`. Cloning to the isolated app itself really runs `git clone` into the folder shown (default `<home>/<repo>`, the isolated home): pick a throwaway folder, and it needs an origin the machine can fetch (an SSH origin needs a key; HTTPS works for public repos).
 
+### A computer that Windows pauses while it sleeps
+
+`power standby-battery` makes this app one (`power standby`: plugged in; `mains` and `battery`: one with ordinary sleep), `pair-self sleep` lets it say it's going to sleep and stop answering, `pair-self wake` brings it back:
+
+```sh
+$T control power standby-battery
+$T control pair-self
+$T control wait 3000
+$T control pair-self sleep                     # its row and its threads: "Went to sleep at …  Press a key on it to go on."
+$T control pair-self wake                      # reachable again only once it has held for 8 s and answered
+$T control pair-self leave
+```
+
+**Stay reachable while plugged in** is `mobile-stay-reachable` in Settings › Phone & Machines, shown while "Let your phone connect" is on. The log says `stay reachable: true` as it takes hold and `false` as it lets go.
+
 ### Files and pictures to a thread on B
 
 What's attached here (the + menu, a drop, a paste, a screenshot or photo, and files of this computer typed as `@/path` or `@~/path`) goes to B ahead of the message, in a new thread's first message and in a follow-up alike (B on Trek 0.4.61 or later, feature `machine_files`). Send leaves the draft as it is while they go: each tile or thumbnail fills along its foot (`attachment-sending#<n>`, `attachment-file-sending#<n>`), `machine-upload` under the strip says "Sending 2 files to <B> · 1.2 MB of 2.6 MB", and `machine-upload-cancel` stops them (so do taking a file off and moving to another thread). Once all are in, the message goes: B's copy of each file mentioned in place of this computer's path, each picture attached there as an image. B keeps them in its data folder's `uploads/` as `<this computer's name> <date> at <time> <name>`, at most 2 GB a file. Here the transcript shows this computer's own files again (the file chip, a video that plays, the picture).
@@ -184,7 +199,7 @@ In a Trek bot's settings, under **Schedule**, once a computer is paired: **Runs 
 
 Bringing it back, or removing the bot on either side of the pairing, starts no new run on B and lets the one under way end there; it stays in the chat on A, and what the bot learned on B comes into its **Memory** on A. A pause holds through every step; one made on B is lifted only there ("Paused on <B>. Resume it there.").
 
-B asks its person once for each computer (again for a bot with more access than was agreed to, and after they remove one of its bots there), naming the agent and the access level, in its main window when that's in front and nothing else is open: "Run schedules from <A> here?", **Allow** (`schedules-allow`) or **Not now** (`schedules-not-now`); Enter does nothing, as it comes up by itself. The isolated app is never in front, so `$T control bots "away ask"` brings it up there. B's bot for it says "From <A>".
+B asks its person once for each computer (again for a bot with more access than was agreed to, and after they remove one of its bots there), naming the agent and the access level, in its main window when that's in front and nothing else is open: "Run schedules from <A> here?", **Allow** (`schedules-allow`) or **Not now** (`schedules-not-now`); Enter does nothing, and neither does a click in the first 0.4 s, as it comes up by itself. The isolated app is never in front, so `$T control bots "away ask"` brings it up there. B's bot for it says "From <A>".
 
 Tests: `crates/trek-app/tests/machines/schedules.rs`, `crates/trek-core/src/bots/away/tests.rs`.
 

@@ -974,6 +974,17 @@ fn what_stays_behind_is_named_on_both_sides() {
             _ => None,
         });
         assert_eq!(row, Some(format!("Stayed there: {left}")));
+        // Its one line may be cut: all of it is under the pointer.
+        trek.window(cx, |window, _| window.activate_a11y());
+        trek.render(cx);
+        let tree = trek
+            .window(cx, |window, _| window.last_a11y_tree())
+            .unwrap();
+        let whole = format!("Worked on Machine B. Stayed there: {left}");
+        assert!(
+            (tree.nodes.iter()).any(|(_, n)| n.tooltip() == Some(whole.as_str())),
+            "{whole}"
+        );
         let told = record(&trek, cx, &id).unwrap()["handover"].to_string();
         assert!(told.contains(left), "{told}");
         trek.render(cx);
@@ -1674,6 +1685,72 @@ fn where_its_files_were_put_is_kept_until_the_thread_is_saved_there() {
             kept.iter().all(|(_, d)| d.contains(r#""landed":null"#))
         })
         .await;
+    });
+}
+
+#[test]
+fn an_archived_thread_comes_back_only_where_its_files_were_put() {
+    run(async |cx| {
+        let (trek, disk) = on_disk(cx);
+        let id = worked(&trek, cx).await;
+        let made = new_project("made-for-it");
+        let home = serde_json::json!({
+            "is": "home",
+            "move_id": "0b9f3a52-6f0e-4c57-9d1c-2f1f4a7f1e11",
+            "host": "machine-d",
+            "name": "Machine D",
+            "handover": "It went well.",
+            "landed": { "dir": made, "worktree": ["trek/it", "main"] },
+        });
+        trek.read(cx, |ws, _| {
+            ws.store.set_carried(&id, Some(&home.to_string())).unwrap();
+            (ws.store.update_thread(&id, |t| t.archived_at = Some(1))).unwrap();
+        });
+        disk.execute_batch(
+            "CREATE TRIGGER t_full BEFORE INSERT ON threads BEGIN SELECT RAISE(ABORT, 'full'); END;
+             CREATE TRIGGER t_full_too BEFORE UPDATE ON threads BEGIN SELECT RAISE(ABORT, 'full'); END;",
+        )
+        .unwrap();
+        let trek = again(&trek, cx);
+        cx.run_until_parked();
+        trek.update(cx, |ws, cx| ws.unarchive(&id, cx));
+        assert!(trek.read(cx, |ws, _| ws.thread(&id).is_none()));
+
+        disk.execute_batch("DROP TRIGGER t_full; DROP TRIGGER t_full_too;")
+            .unwrap();
+        trek.update(cx, |ws, cx| ws.unarchive(&id, cx));
+        assert_eq!(cwd(&trek, cx, &id), made);
+        trek.wait(cx, "nothing to be left to do", |ws| {
+            let kept = ws.store.carried().unwrap();
+            kept.iter().all(|(_, d)| d.contains(r#""landed":null"#))
+        })
+        .await;
+    });
+}
+
+#[test]
+fn a_key_left_out_is_said_when_the_answer_comes_late_too() {
+    run(async |cx| {
+        let secret = ["gh", "p_", &"a1B2".repeat(9)].concat();
+        let trek = open(cx);
+        let id = worked(&trek, cx).await;
+        let away = unanswered(&trek).replace("do the rest", &format!("use {secret} for it"));
+        trek.read(cx, |ws, _| ws.store.set_carried(&id, Some(&away)).unwrap());
+        let trek = again(&trek, cx);
+        let seen = toasts(&trek, cx);
+        let script = Arc::new(Mutex::new(Script {
+            state: Some(Ok("t-9".into())),
+            ..Default::default()
+        }));
+        let link = machine_d(folder(&trek), tr::feature::ALL, script);
+        pair_scripted(&trek, cx, "machine-d", link).await;
+        trek.wait(cx, "the move to be settled", |ws| {
+            matches!(ws.carry_bar(&id), Some(CarryBar::There { .. }))
+        })
+        .await;
+        let seen = seen.borrow();
+        let said = |m: &str| m == "A key in your message was left out";
+        assert_eq!(seen.iter().filter(|(m, _)| said(m)).count(), 1, "{seen:?}");
     });
 }
 

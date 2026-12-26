@@ -155,7 +155,7 @@ impl BookPage {
             .w_full()
             .gap(px(12.))
             .px(px(24.))
-            .pt(px(20.))
+            .pt(px(24.))
             .pb(px(12.))
             .border_b_1()
             .border_color(theme.foreground.opacity(0.06))
@@ -253,19 +253,19 @@ impl BookPage {
                 .test_support()
                 .w_full()
                 .min_h(px(36.))
-                .px(px(10.))
+                .px(px(12.))
                 .py(px(6.))
-                .gap(px(10.))
+                .gap(px(8.))
                 .rounded(px(crate::fluent::control(crate::scale::radius::CONTROL)))
                 .text_size(px(text::BODY))
-                .when(on, |el| el.bg(theme.foreground.opacity(0.06)))
+                .when(on, |el| el.bg(crate::ui::chosen_place(cx)))
                 .when(!exists, |el| {
                     el.opacity(0.45)
                         .tip("Not written yet: ask the book's session to write this chapter")
                 })
                 .when(exists, |el| {
                     el.cursor_pointer()
-                        .hover(|s| s.bg(theme.list_hover))
+                        .when(!on, |el| el.hover(|s| s.bg(theme.list_hover)))
                         .on_click(cx.listener(move |this, _, _, cx| this.open_chapter(i, cx)))
                 })
                 .child(
@@ -279,7 +279,7 @@ impl BookPage {
                         .border_color(if read {
                             theme.foreground.opacity(0.7)
                         } else {
-                            theme.foreground.opacity(0.25)
+                            gpui_kit::component::face::mark(cx).rest.edge
                         })
                         .when(read, |el| el.bg(theme.foreground.opacity(0.7)))
                         .flex()
@@ -323,8 +323,8 @@ impl BookPage {
             .when(!book.description.is_empty(), |el| {
                 el.child(
                     div()
-                        .px(px(10.))
-                        .pb(px(10.))
+                        .px(px(12.))
+                        .pb(px(12.))
                         .text_size(px(text::LABEL))
                         .text_color(theme.muted_foreground)
                         .child(book.description.clone()),
@@ -397,7 +397,7 @@ impl BookPage {
                     .max_w(px(PAGE))
                     .mx_auto()
                     .px(px(32.))
-                    .py(px(28.))
+                    .py(px(24.))
                     .child(crate::md::keyed(
                         SharedString::from(format!("study-book-{i}")),
                         body,

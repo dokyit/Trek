@@ -45,7 +45,7 @@ impl SettingsView {
             .children(hosts.into_iter().enumerate().map(|(i, host)| {
                 let (forget, gone) = (forget.clone(), host.clone());
                 h_flex()
-                    .gap(px(10.))
+                    .gap(px(8.))
                     .items_center()
                     .child(
                         div()
@@ -88,7 +88,7 @@ fn picker<T: Clone + PartialEq + 'static>(
         .outline()
         .child(
             h_flex()
-                .gap(px(7.))
+                .gap(px(6.))
                 .max_w(px(220.))
                 .children(leading)
                 .child(
@@ -120,22 +120,11 @@ fn picker<T: Clone + PartialEq + 'static>(
         .into_any_element()
 }
 
-/// A key cap, e.g. ⌘ or N.
+/// A key, e.g. ⌘ or N.
 pub(super) fn key(label: &str, cx: &App) -> AnyElement {
-    let theme = cx.theme();
     div()
-        .min_w(px(22.))
-        .h(px(22.))
-        .px(px(6.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(crate::fluent::control(radius::CONTROL)))
-        .border_1()
-        .border_color(theme.foreground.opacity(0.1))
-        .bg(theme.foreground.opacity(0.04))
-        .text_size(px(text::LABEL))
-        .text_color(theme.foreground.opacity(0.85))
+        .text_size(px(text::BODY))
+        .text_color(cx.theme().foreground)
         .child(label.to_string())
         .into_any_element()
 }
@@ -235,7 +224,7 @@ impl SettingsView {
             .outline()
             .child(
                 h_flex()
-                    .gap(px(7.))
+                    .gap(px(6.))
                     .max_w(px(260.))
                     .child(
                         div()
@@ -916,7 +905,7 @@ impl SettingsView {
         let theme = cx.theme().clone();
         let set = self.setter(|s, v| s.appearance.app_icon = v);
         h_flex()
-            .gap(px(18.))
+            .gap(px(16.))
             .children(
                 // The signpost on navy, on lavender, and in glass at dusk. The ids keep the
                 // names the settings file stores (`paper` was a cream tile once).
@@ -1008,7 +997,7 @@ impl SettingsView {
                             .id("glass-frost")
                             .test_support()
                             .w(px(280.))
-                            .gap(px(10.))
+                            .gap(px(8.))
                             .when(!glass, |el| el.opacity(0.45))
                             .child(
                                 div()
@@ -1182,7 +1171,7 @@ impl SettingsView {
                     .min_w_0()
                     .child(
                         div()
-                            .text_size(px(text::TITLE))
+                            .text_size(px(text::BODY))
                             .font_medium()
                             .child(name.into()),
                     )
@@ -1460,7 +1449,7 @@ impl SettingsView {
                             .min_w_0()
                             .child(
                                 div()
-                                    .text_size(px(text::TITLE))
+                                    .text_size(px(text::BODY))
                                     .font_medium()
                                     .child(format!("{} more", folded.len())),
                             )
@@ -1742,22 +1731,27 @@ impl SettingsView {
                 let ws = self.workspace.clone();
                 h_flex()
                     .id(SharedString::from(format!("level-{h:?}")))
-                    .py(px(13.))
+                    .py(px(12.))
                     .gap(px(12.))
                     .items_start()
                     .when(!locked, |el| el.cursor_pointer())
-                    .when(locked, |el| el.opacity(0.5))
                     .group("level")
-                    .child(ui::radio_mark(selected, (!locked).then_some("level"), cx).mt(px(2.)))
+                    .child(
+                        ui::radio_mark(selected, (!locked).then_some("level"), cx)
+                            .mt(px(2.))
+                            .when(locked, |el| el.opacity(0.5)),
+                    )
                     .child(
                         v_flex()
                             .flex_1()
                             .min_w_0()
-                            .gap(px(3.))
+                            .gap(px(2.))
                             .child(
                                 div()
-                                    .text_size(px(text::TITLE))
+                                    .text_size(px(text::BODY))
                                     .font_medium()
+                                    // How to turn it on, under it, stays easy to read.
+                                    .when(locked, |el| el.opacity(0.5))
                                     .child(h.label()),
                             )
                             .child(
@@ -1866,14 +1860,14 @@ impl SettingsView {
         let rules = self.rules_sections(&s.permissions.rules, cx);
         let mut page = vec![
             div()
-                .pb(px(10.))
-                .text_size(px(text::BODY))
+                .pb(px(12.))
+                .text_size(px(text::TITLE))
                 .font_semibold()
                 .child("Default for new threads")
                 .into_any_element(),
             ui::group(levels, cx),
             div()
-                .pt(px(10.))
+                .pt(px(12.))
                 .text_size(px(text::BODY))
                 .text_color(theme.muted_foreground)
                 .child("Change it for any thread from the composer.")
@@ -2007,7 +2001,7 @@ impl SettingsView {
             )
         });
         let header = h_flex()
-            .gap(px(14.))
+            .gap(px(12.))
             .pb(px(24.))
             .child(div().flex_none().child(crate::brand::logo_mark(px(36.))))
             .child(
@@ -2078,9 +2072,14 @@ impl SettingsView {
             };
             page.push(
                 h_flex()
-                    .pb(px(10.))
+                    .pb(px(8.))
                     .gap(px(8.))
-                    .child(div().text_size(px(text::BODY)).font_semibold().child(title))
+                    .child(
+                        div()
+                            .text_size(px(text::TITLE))
+                            .font_semibold()
+                            .child(title),
+                    )
                     .child(div().flex_1())
                     .when_some(changes.compare, |el, url| {
                         el.child(ui::web_link("compare-link", "Compare on GitHub", url, cx))
@@ -2089,7 +2088,7 @@ impl SettingsView {
             );
             page.push(
                 div()
-                    .pb(px(28.))
+                    .pb(px(32.))
                     .max_w(px(560.))
                     .child(ui::releases_notes(
                         "update-notes",
@@ -2143,12 +2142,12 @@ impl SettingsView {
         if !history.is_empty() {
             page.push(
                 h_flex()
-                    .pt(px(28.))
-                    .pb(px(10.))
+                    .pt(px(32.))
+                    .pb(px(8.))
                     .gap(px(8.))
                     .child(
                         div()
-                            .text_size(px(text::BODY))
+                            .text_size(px(text::TITLE))
                             .font_semibold()
                             .child("Release history"),
                     )
@@ -2165,7 +2164,7 @@ impl SettingsView {
             );
             page.push(
                 div()
-                    .pb(px(28.))
+                    .pb(px(32.))
                     .max_w(px(560.))
                     .child(ui::releases_notes(
                         "release-history",
@@ -2186,11 +2185,11 @@ impl SettingsView {
         let channel = format!("{:?}", s.updates.channel);
         let header = h_flex()
             .gap(px(16.))
-            .pb(px(28.))
+            .pb(px(32.))
             .child(img("brand/icon.png").size(px(64.)).flex_none())
             .child(
                 v_flex()
-                    .gap(px(3.))
+                    .gap(px(2.))
                     .child(
                         div()
                             .text_size(px(text::DISPLAY_S))
@@ -2284,7 +2283,7 @@ impl SettingsView {
         let trademarks = div()
             .text_size(px(text::LABEL))
             .text_color(theme.muted_foreground)
-            .pt(px(18.))
+            .pt(px(16.))
             .child(LEGAL)
             .into_any_element();
         vec![
@@ -2316,7 +2315,7 @@ impl SettingsView {
                         "Links",
                         "",
                         h_flex()
-                            .gap(px(14.))
+                            .gap(px(12.))
                             .child(ui::web_link(
                                 "about-website",
                                 "Website",
@@ -2664,7 +2663,7 @@ impl SettingsView {
             .on_click(cx.listener(|this, _, window, cx| this.open_new_skill(window, cx)));
         let toolbar = h_flex()
             .gap(px(8.))
-            .pb(px(20.))
+            .pb(px(24.))
             .child(
                 div().flex_1().child(
                     Input::new(&self.skill_filter).small().prefix(
@@ -2791,7 +2790,7 @@ impl SettingsView {
         let editable = skill.source.editable();
         let title = h_flex().gap(px(8.)).child(
             div()
-                .text_size(px(text::TITLE))
+                .text_size(px(text::BODY))
                 .font_medium()
                 .when(!skill.enabled, |el| el.text_color(theme.muted_foreground))
                 .child(skill.name.clone()),
@@ -2877,12 +2876,7 @@ impl SettingsView {
         let theme = cx.theme().clone();
         let title = h_flex()
             .gap(px(8.))
-            .child(
-                div()
-                    .text_size(px(text::TITLE))
-                    .font_medium()
-                    .child(s.title),
-            )
+            .child(div().text_size(px(text::BODY)).font_medium().child(s.title))
             .child(
                 div()
                     .text_size(px(text::LABEL))
@@ -2985,7 +2979,7 @@ impl SettingsView {
                         .child(Input::new(&desc))
                         .child(
                             h_flex()
-                                .gap(px(10.))
+                                .gap(px(8.))
                                 .child(
                                     div()
                                         .text_size(px(text::BODY))
@@ -3010,11 +3004,12 @@ impl SettingsView {
                         .gap_2()
                         .child(
                             gpui_kit::component::dialog::DialogClose::new()
-                                .child(Button::new("skill-cancel").outline().label("Cancel")),
+                                .child(Button::new("skill-cancel").small().ghost().label("Cancel")),
                         )
                         .child(
                             gpui_kit::component::dialog::DialogAction::new().child(
                                 Button::new("skill-create")
+                                    .small()
                                     .primary()
                                     .label("Create and open")
                                     .on_click(move |_, window, cx| {
@@ -3688,7 +3683,7 @@ impl SettingsView {
             .map(|at| format!("last maintained {}", crate::workspace::ago(at, now)))
             .unwrap_or_else(|| "not maintained yet".into());
         let status = h_flex()
-            .gap(px(7.))
+            .gap(px(6.))
             .child(div().size(px(6.)).rounded_full().bg(palette::emerald(cx)))
             .child("Ready")
             .child(
@@ -3746,7 +3741,7 @@ impl SettingsView {
                 .max_w(px(220.))
                 .truncate()
                 .px(px(8.))
-                .py(px(3.))
+                .py(px(4.))
                 .rounded(px(crate::fluent::control(radius::CONTROL)))
                 .bg(theme.foreground.opacity(0.06))
                 .font_family(theme.mono_font_family.clone())
@@ -3958,6 +3953,9 @@ pub(crate) fn theme_tiles(
     cx: &App,
 ) -> AnyElement {
     let theme = cx.theme().clone();
+    const TILE_W: f32 = 132.;
+    /// Inside the tile's edge and mat.
+    const PICTURE_W: f32 = TILE_W - 2. * (crate::themes::MAT + 1.);
     let mock = |bg: u32, side: u32, line: u32, accent: u32| {
         h_flex()
             .size_full()
@@ -3977,7 +3975,7 @@ pub(crate) fn theme_tiles(
                 v_flex()
                     .flex_1()
                     .p(px(8.))
-                    .gap(px(5.))
+                    .gap(px(4.))
                     .child(div().h(px(3.)).w(px(46.)).rounded_full().bg(rgb(line)))
                     .child(div().h(px(3.)).w(px(34.)).rounded_full().bg(rgb(line)))
                     .child(
@@ -3995,7 +3993,8 @@ pub(crate) fn theme_tiles(
                                     .mr(px(2.))
                                     .mt(px(2.))
                                     .size(px(4.))
-                                    .rounded_full()
+                                    // scale: ok, Send in a theme's miniature
+                                    .rounded(px(1.))
                                     .bg(rgb(accent)),
                             ),
                     ),
@@ -4008,7 +4007,7 @@ pub(crate) fn theme_tiles(
         (ThemeChoice::Paper, "Paper".to_string()),
     ];
     h_flex()
-        .gap(px(14.))
+        .gap(px(12.))
         .children(options.into_iter().map(|(choice, label)| {
             let selected = choice == current;
             let set = set.clone();
@@ -4023,18 +4022,22 @@ pub(crate) fn theme_tiles(
                 ThemeChoice::System => h_flex()
                     .size_full()
                     .child(
-                        div()
-                            .w(relative(0.5))
-                            .h_full()
-                            .overflow_hidden()
-                            .child(mock(paper.0, paper.1, paper.2, paper.3)),
+                        div().w(relative(0.5)).h_full().overflow_hidden().child(
+                            div()
+                                .w(px(PICTURE_W))
+                                .h_full()
+                                .child(mock(paper.0, paper.1, paper.2, paper.3)),
+                        ),
                     )
                     .child(
-                        div()
-                            .w(relative(0.5))
-                            .h_full()
-                            .overflow_hidden()
-                            .child(mock(night.0, night.1, night.2, night.3)),
+                        div().w(relative(0.5)).h_full().overflow_hidden().child(
+                            // The same picture's other half, as the theme tiles have it.
+                            div()
+                                .w(px(PICTURE_W))
+                                .h_full()
+                                .ml(px(-PICTURE_W / 2.))
+                                .child(mock(night.0, night.1, night.2, night.3)),
+                        ),
                     )
                     .into_any_element(),
             };
@@ -4044,8 +4047,9 @@ pub(crate) fn theme_tiles(
                 .cursor_pointer()
                 .child(
                     div()
-                        .w(px(132.))
+                        .w(px(TILE_W))
                         .h(px(84.))
+                        .p(px(crate::themes::MAT))
                         .rounded(px(crate::fluent::control(radius::BUTTON)))
                         .overflow_hidden()
                         .border_1()
@@ -4054,13 +4058,14 @@ pub(crate) fn theme_tiles(
                         } else {
                             theme.foreground.opacity(0.1)
                         })
+                        // Inside the edge: an outer one fills the whole frame, mat and all.
                         .when(selected, |el| {
                             el.shadow(vec![BoxShadow {
                                 color: theme.foreground.opacity(0.9),
                                 offset: point(px(0.), px(0.)),
                                 blur_radius: px(0.),
-                                spread_radius: px(1.),
-                                inset: false,
+                                spread_radius: px(2.),
+                                inset: true,
                             }])
                         })
                         .child(preview),

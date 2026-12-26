@@ -962,6 +962,36 @@ fn the_yes_ends_when_the_person_there_removes_the_bot() {
 }
 
 #[test]
+fn the_question_takes_no_click_in_its_first_moment() {
+    run(async |cx| {
+        let trek = paired(cx).await;
+        let id = daily(&trek, cx, "Quill");
+        for button in ["schedules-not-now", "schedules-allow"] {
+            send(&trek, cx, &id);
+            question(&trek, cx).await;
+            let q = trek.read(cx, |ws, _| ws.schedule_question()).unwrap();
+            let ws = trek.ws.clone();
+            trek.window(cx, |window, cx| {
+                trek_app::bots::runs_on::question(&ws, q, window, cx)
+            });
+            assert!(trek.visible(cx, button));
+            trek.click(cx, button);
+            assert!(
+                trek.read(cx, |ws, _| ws.schedule_question()).is_some(),
+                "{button}: a click as it comes up answers nothing"
+            );
+            cx.executor().advance_clock(trek_app::ui::QUESTION_SETTLES);
+            trek.click(cx, button);
+            assert_eq!(trek.read(cx, |ws, _| ws.schedule_question()), None);
+            if button == "schedules-not-now" {
+                until(&trek, cx, &id, "the no", |on| *on == RunsOn::Here).await;
+            }
+        }
+        until(&trek, cx, &id, "B to have it", |on| there(on).is_some()).await;
+    });
+}
+
+#[test]
 fn a_no_holds_until_its_sent_again_and_one_question_comes_at_a_time() {
     run(async |cx| {
         let trek = paired(cx).await;

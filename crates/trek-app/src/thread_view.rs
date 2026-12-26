@@ -2026,7 +2026,7 @@ impl ThreadView {
         let theme = cx.theme();
         let muted = theme.muted_foreground;
         v_flex()
-            .py(px(3.))
+            .py(px(4.))
             .child(
                 h_flex()
                     .id(("tool-group", ix))
@@ -2065,7 +2065,7 @@ impl ThreadView {
             .when(open, |el| {
                 el.child(
                     v_flex()
-                        .ml(px(7.))
+                        .ml(px(7.)) // scale: ok, the rule stands under the mark's middle
                         .pl_4()
                         .border_l_1()
                         .border_color(theme.border)
@@ -2095,6 +2095,7 @@ impl ThreadView {
             lines,
             there,
             elsewhere,
+            note,
             cut,
         } = t;
         let theme = cx.theme();
@@ -2139,7 +2140,7 @@ impl ThreadView {
         let worded = trek_core::paper::label(&title)
             .map(|label| (label, trek_core::paper::about(&title, &detail)))
             .or_else(|| crate::activity::tool_search(&title, &detail));
-        let code = activity.is_none() && worded.is_none();
+        let code = activity.is_none() && worded.is_none() && !note;
         let (label, detail) = match (ours, worded) {
             (Some(l), _) => (l.to_string(), SharedString::default()),
             (None, _) if subagent => (detail.clone(), SharedString::default()),
@@ -2148,8 +2149,9 @@ impl ThreadView {
         };
         let label = SharedString::from(label);
         let detail = activity.unwrap_or(detail);
+        let whole = note.then(|| whole_note(&label, &detail));
         let row = v_flex()
-            .py(px(1.))
+            .py(px(1.)) // scale: ok, rows of one list, close together
             .child(
                 h_flex()
                     .id(("tool", ix))
@@ -2164,6 +2166,7 @@ impl ThreadView {
                             .hover(|s| s.bg(theme.list_hover))
                             .on_click(toggle_row(view.clone(), key.clone(), row_ix))
                     })
+                    .when_some(whole, |el, whole| el.tip(whole))
                     .child(icon.small().text_color(theme.muted_foreground))
                     .child(
                         div()
@@ -2173,22 +2176,17 @@ impl ThreadView {
                             .truncate()
                             .child(label),
                     )
-                    // A file read or changed sits in a chip of its type's colour.
+                    // A file read or changed is in its type's colour, after its badge.
                     .map(|el| match file {
-                        Some(f) => el.child(
-                            div().flex_1().min_w_0().flex().child(
-                                crate::file_icon::chip(
-                                    ("tool-file", ix),
-                                    &f,
-                                    detail.clone(),
-                                    px(11.5),
-                                    cx,
-                                )
-                                // The Mac's corners everywhere, as the rest of the row's are:
-                                // the chip's own share of its text size, not a step of the scale.
-                                .rounded(px(11.5 * crate::file_icon::CHIP_CORNER)), // scale: ok
+                        Some(f) => el.child(div().flex_1().min_w_0().flex().child(
+                            crate::file_icon::chip(
+                                ("tool-file", ix),
+                                &f,
+                                detail.clone(),
+                                px(text::META),
+                                cx,
                             ),
-                        ),
+                        )),
                         None => el.child(
                             div()
                                 .flex_1()
@@ -3023,10 +3021,10 @@ impl ThreadView {
                                                     .when(!whole, |el| el.w_full())
                                                     .px(px(16.))
                                                     .when(first, |el| {
-                                                        el.pt(px(10.)).rounded_t(corner)
+                                                        el.pt(px(12.)).rounded_t(corner)
                                                     })
                                                     .when(last, |el| {
-                                                        el.pb(px(10.)).rounded_b(corner)
+                                                        el.pb(px(12.)).rounded_b(corner)
                                                     })
                                                     .bg(theme.secondary)
                                             }
@@ -3424,7 +3422,7 @@ impl ThreadView {
                         h_flex()
                             .group("turn-end")
                             .pt(px(2.))
-                            .pb(px(10.))
+                            .pb(px(8.))
                             .gap(px(6.))
                             .text_size(to_rems(text::META))
                             .text_color(muted)
@@ -3452,7 +3450,7 @@ impl ThreadView {
                             .when(took_secs >= 1, |el| {
                                 el.child(
                                     div()
-                                        .text_color(muted.opacity(fluent::pick(1., 0.7)))
+                                        .text_color(muted)
                                         .child(format!("· {}", crate::time::took(took_secs))),
                                 )
                             })
@@ -3626,6 +3624,7 @@ impl ThreadView {
                             Some((there, watch))
                         }),
                         elsewhere: crate::machines::is_remote(&at.thread),
+                        note: tool_id.starts_with(crate::workspace::carry::ROW),
                         cut,
                     },
                     view,
@@ -3816,12 +3815,12 @@ impl ThreadView {
                 let preview = (has_result && !open).then(|| orch::plain_preview(&output, 240));
                 column(
                     v_flex()
-                        .py(px(3.))
+                        .py(px(4.))
                         .child(
                             h_flex()
                                 .id(("subagent", ix))
                                 .test_support()
-                                .gap(px(10.))
+                                .gap(px(8.))
                                 .px(px(8.))
                                 .py(px(6.))
                                 .mx(px(-8.))
@@ -3872,7 +3871,7 @@ impl ThreadView {
                                     .id(("subagent-message-field", ix))
                                     .test_support()
                                     .pl(px(32.))
-                                    .pr(px(28.))
+                                    .pr(px(28.)) // scale: ok, clear of the row's button
                                     .pb(px(4.))
                                     .child(Input::new(&f).small().when(fluent::WINDOWS, |i| {
                                         i.rounded(px(fluent::CONTROL_RADIUS))
@@ -3885,7 +3884,7 @@ impl ThreadView {
                                     .id(("subagent-activity", ix))
                                     .test_support()
                                     .pl(px(32.))
-                                    .pr(px(28.))
+                                    .pr(px(28.)) // scale: ok, clear of the row's button
                                     .pb(px(2.))
                                     .child(a),
                             )
@@ -3894,7 +3893,7 @@ impl ThreadView {
                             el.child(
                                 div()
                                     .pl(px(32.))
-                                    .pr(px(28.))
+                                    .pr(px(28.)) // scale: ok, clear of the row's button
                                     .pb(px(2.))
                                     .text_size(px(text::BODY))
                                     .line_height(relative(1.45))
@@ -3909,7 +3908,7 @@ impl ThreadView {
                                     .id(("subagent-cut", ix))
                                     .test_support()
                                     .pl(px(32.))
-                                    .pr(px(28.))
+                                    .pr(px(28.)) // scale: ok, clear of the row's button
                                     .text_size(to_rems(text::META))
                                     .text_color(muted)
                                     .child(cut),
@@ -3918,9 +3917,9 @@ impl ThreadView {
                         .when_some(md.filter(|_| open && has_result), |el, md| {
                             el.child(
                                 div()
-                                    .ml(px(10.))
+                                    .ml(px(10.)) // scale: ok, the rule stands under the mark's middle
                                     .mt_1()
-                                    .pl(px(21.))
+                                    .pl(px(21.)) // scale: ok, under the words, past the mark
                                     .border_l_1()
                                     .border_color(theme.foreground.opacity(0.07))
                                     .child(crate::md::view(
@@ -3966,7 +3965,7 @@ impl ThreadView {
                                 .id(("wake-text", ix))
                                 .mt_1()
                                 .ml(px(6.))
-                                .pl(px(15.))
+                                .pl(px(15.)) // scale: ok, under the words, past the mark
                                 .border_l_1()
                                 .border_color(theme.foreground.opacity(0.07))
                                 .max_h(px(320.))
@@ -4079,7 +4078,7 @@ impl ThreadView {
                                 .overflow_y_scroll()
                                 .px_3()
                                 .py_2()
-                                .rounded(px(fluent::surface(theme.radius.as_f32())))
+                                .rounded(px(fluent::surface(radius::CARD)))
                                 .border_1()
                                 .border_color(fluent::stroke(palette::red(cx).opacity(0.5), cx))
                                 .bg(if fluent::WINDOWS {
@@ -4283,11 +4282,11 @@ impl ThreadView {
                                     .child(state_dot(dot, theme.background, breathes, at.clock)),
                             );
                         column(
-                            v_flex().py(px(3.)).child(
+                            v_flex().py(px(4.)).child(
                                 h_flex()
                                     .id(("lineage", ix))
                                     .test_support()
-                                    .gap(px(10.))
+                                    .gap(px(8.))
                                     .px(px(8.))
                                     .py(px(6.))
                                     .mx(px(-8.))
@@ -4721,7 +4720,7 @@ impl ThreadView {
                 )
                 .child(
                     v_flex()
-                        .pl(px(22.))
+                        .pl(px(22.)) // scale: ok, under the words, past the mark
                         .gap(px(2.))
                         .when(!restore, |el| el.opacity(0.5))
                         .children(changes.iter().take(FILES_SHOWN).map(|f| {
@@ -4773,7 +4772,7 @@ impl ThreadView {
             .test_support()
             .w(px(340.))
             .p(px(12.))
-            .gap(px(10.))
+            .gap(px(8.))
             .child(
                 div()
                     .text_size(px(text::TITLE))
@@ -4784,7 +4783,7 @@ impl ThreadView {
             .child(note(body))
             .child(
                 div()
-                    .pt(px(10.))
+                    .pt(px(12.))
                     .border_t_1()
                     .border_color(theme.foreground.opacity(0.07))
                     .child(files),
@@ -4926,9 +4925,6 @@ impl ThreadView {
             .collect::<Vec<_>>()
             .into_iter();
         let theme = cx.theme().clone();
-        // A chosen answer wears the accent (the ink, or a theme's own); ember is kept for the card's
-        // main button.
-        let accent = palette::accent(cx);
         let complete = self.card_answers(&request_id, &questions, cx).is_some();
         let picks = self
             .workspace
@@ -4945,7 +4941,7 @@ impl ThreadView {
             "Or type your own answer below and send it."
         };
         let body = v_flex()
-            .gap(px(14.))
+            .gap(px(12.))
             .children(questions.iter().enumerate().map(|(qi, q)| {
                 let picked = picks
                     .get(&(request_id.clone(), qi))
@@ -4980,48 +4976,17 @@ impl ThreadView {
                             .id(SharedString::from(format!("q-{request_id}-{qi}-{oi}")))
                             .test_support()
                             .relative()
-                            .px(px(10.))
-                            .py(px(7.))
-                            .gap(px(10.))
+                            .px(px(8.))
+                            .py(px(6.))
+                            .gap(px(8.))
                             .items_start()
-                            .rounded(px(fluent::control(radius::BUTTON)))
-                            .border_1()
-                            .border_color(if on {
-                                accent.opacity(0.7)
-                            } else {
-                                theme.foreground.opacity(0.1)
-                            })
-                            .when(on, |el| el.bg(accent.opacity(0.08)))
-                            .when(!on, |el| el.hover(|s| s.bg(theme.foreground.opacity(0.04))))
+                            .rounded(px(fluent::control(radius::CONTROL)))
+                            // A row of a list, as a menu's are: filled when chosen.
+                            .when(on, |el| el.bg(crate::ui::chosen_place(cx)))
+                            .when(!on, |el| el.hover(|s| s.bg(theme.foreground.opacity(0.05))))
                             .cursor_pointer()
                             .children(fluent::selection_bar(on, cx))
-                            .child(
-                                div()
-                                    .mt(px(3.))
-                                    .size(px(14.))
-                                    .flex_none()
-                                    .when(!multi, |el| el.rounded_full())
-                                    .when(multi, |el| el.rounded(px(radius::TAG)))
-                                    .border_1()
-                                    .border_color(if on {
-                                        accent
-                                    } else {
-                                        theme.foreground.opacity(0.3)
-                                    })
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .when(on, |el| {
-                                        el.child(
-                                            div()
-                                                .size(px(7.))
-                                                .when(!multi, |d| d.rounded_full())
-                                                // scale: ok, the box's mark, a glyph
-                                                .when(multi, |d| d.rounded(px(1.)))
-                                                .bg(accent),
-                                        )
-                                    }),
-                            )
+                            .child(crate::ui::pick_mark(on, multi, cx).mt(px(2.)))
                             .child(
                                 v_flex()
                                     .flex_1()
@@ -5032,7 +4997,7 @@ impl ThreadView {
                                             div()
                                                 .text_size(to_rems(text::META))
                                                 .line_height(relative(1.45))
-                                                .text_color(theme.muted_foreground)
+                                                .text_color(crate::ui::muted_in(on, cx))
                                                 .child(desc.clone()),
                                         )
                                     }),
@@ -5089,25 +5054,19 @@ impl ThreadView {
             .max_w(width)
             .max_h(tall)
             .gap(px(12.))
-            .p(px(14.))
+            .p(px(12.))
             .rounded(px(fluent::surface(radius::CARD)))
-            .border_1()
-            .border_color(fluent::stroke(theme.foreground.opacity(0.12), cx))
-            .bg(theme.secondary)
+            .map(|el| crate::ui::needs_you_card(el, cx))
             .child(
                 h_flex()
                     .gap_2()
                     .text_size(to_rems(text::LABEL))
                     .child(
-                        Icon::new(crate::assets::Lucide::MessageSquare)
+                        Icon::new(crate::assets::Lucide::MessageCircleQuestionMark)
                             .small()
-                            .text_color(theme.muted_foreground),
+                            .text_color(palette::needs_you_text(cx)),
                     )
-                    .child(
-                        div()
-                            .font_semibold()
-                            .child(format!("{agent} has a question")),
-                    ),
+                    .child(crate::ui::card_heading().child(format!("{agent} has a question"))),
             )
             .child(
                 div()
@@ -5192,13 +5151,10 @@ impl ThreadView {
             .w_full()
             .max_w(width)
             .max_h(px(440.))
-            .gap(px(10.))
-            .p(px(14.))
+            .gap(px(8.))
+            .p(px(12.))
             .rounded(px(fluent::surface(radius::CARD)))
-            // The neutral line every card has: the one colour on it is its "Approve and start".
-            .border_1()
-            .border_color(theme.border)
-            .bg(theme.secondary)
+            .map(|el| crate::ui::needs_you_card(el, cx))
             .child(
                 h_flex()
                     .gap_2()
@@ -5206,9 +5162,9 @@ impl ThreadView {
                     .child(
                         Icon::new(crate::assets::Lucide::ListChecks)
                             .small()
-                            .text_color(theme.muted_foreground),
+                            .text_color(palette::needs_you_text(cx)),
                     )
-                    .child(div().font_semibold().child(format!("{agent}'s plan"))),
+                    .child(crate::ui::card_heading().child(format!("{agent}'s plan"))),
             )
             .child(
                 div()
@@ -5464,8 +5420,7 @@ impl ThreadView {
                 }
             };
             // An approval needs the user: ember, on every platform and in every theme.
-            let tone = palette::needs_you(cx);
-            let (ink, tint) = (palette::needs_you_text(cx), tone.opacity(0.07));
+            let ink = palette::needs_you_text(cx);
             return Some(
                 h_flex()
                     .w_full()
@@ -5479,9 +5434,7 @@ impl ThreadView {
                             .gap_2()
                             .p_3()
                             .rounded(px(fluent::surface(theme.radius_lg.as_f32())))
-                            .border_1()
-                            .border_color(fluent::stroke(tone.opacity(0.6), cx))
-                            .bg(tint)
+                            .map(|el| crate::ui::needs_you_card(el, cx))
                             .child(
                                 h_flex()
                                     .gap_2()
@@ -5491,7 +5444,7 @@ impl ThreadView {
                                             .small()
                                             .text_color(ink),
                                     )
-                                    .child(div().font_semibold().child(heading))
+                                    .child(crate::ui::card_heading().child(heading))
                                     .when(waiting > 1, |el| {
                                         el.child(
                                             div()
@@ -5763,8 +5716,21 @@ struct ToolRow {
     /// The thread runs on another machine, and what that said a `watch_video` call saw.
     elsewhere: bool,
     there: Option<(crate::there::There, trek_remote::WatchedVideo)>,
+    /// It says in sentences what became of work done on another computer: no code font, and all of
+    /// it under the pointer.
+    note: bool,
     /// `output` is only the end of what it printed: the line that says so.
     cut: Option<String>,
+}
+
+/// A note's title and what it says, as one text: "Worked on Studio in trek/tides", or a sentence each.
+fn whole_note(title: &str, detail: &str) -> SharedString {
+    match detail {
+        "" => title.to_string(),
+        _ if detail.starts_with(char::is_lowercase) => format!("{title} {detail}"),
+        _ => format!("{title}. {detail}"),
+    }
+    .into()
 }
 
 fn toggle_row(
@@ -6623,7 +6589,7 @@ impl ThreadView {
                         .justify_center()
                         .items_center()
                         .bg(bg)
-                        .pb(px(4. * (1. - shown)))
+                        .pb(px(4. * (1. - shown))) // scale: ok, eased into place
                         .child(button),
                 )
                 .into_any_element(),
@@ -6946,11 +6912,19 @@ impl ThreadView {
 mod tests {
     use super::{
         PART_MIN, Row, SPLIT_FROM, Slot, answer_parts, handoff_name, layout, notice_fix, part_of,
-        row_of, split_long_messages,
+        row_of, split_long_messages, whole_note,
     };
 
     /// Codex's notice that its Windows sandbox needs setting up carries the way to do it: run
     /// codex in Trek's terminal, where it asks. Other notices carry nothing.
+    #[test]
+    fn a_note_reads_as_one_text() {
+        let said = |detail| whole_note("Worked on Studio", detail).to_string();
+        assert_eq!(said(""), "Worked on Studio");
+        assert_eq!(said("in trek/tides"), "Worked on Studio in trek/tides");
+        assert_eq!(said("Stayed there: a"), "Worked on Studio. Stayed there: a");
+    }
+
     #[test]
     fn the_sandbox_notice_offers_to_run_codex() {
         assert_eq!(

@@ -16,6 +16,8 @@ Start with the [README](../README.md) for what Trek is and how to install it.
 | Doc | What's in it |
 | --- | --- |
 | [Decisions](DECISIONS.md) | Why Trek is built the way it is: stack, agents, permissions, import, updater, search, limits, sub-agents |
+| [Controls](CONTROLS.md) | How buttons, fields, tabs, rows and cards look, their sizes and room, and the tests that hold it |
+| [Colour](COLOUR.md) | What each colour means, on the desktop and the phone |
 | [Cross-platform](CROSS_PLATFORM.md) | How the Mac and Windows builds stay one app: the architecture, the parity ledger and its checks, and what to do when changing Trek |
 | [Mobile](MOBILE.md) | The iPhone companion and the phone-browser remote: architecture, pairing, TLS pinning, security model, wire protocol |
 | [iPhone Mirroring](IPHONE-MIRRORING.md) | How macOS's iPhone Mirroring works end to end, what it needs, how Trek drives it, and how to read why it fails |

@@ -495,10 +495,7 @@ fn chip(file: &ParsedFile, size: Pixels, height: Pixels, cx: &App) -> AnyElement
     let theme = cx.theme();
     let name = file.path.to_string_lossy().to_string();
     let tint = crate::file_icon::tint(&name, cx);
-    let hover = Hsla {
-        a: (tint.fill.a * 1.8).min(1.),
-        ..tint.fill
-    };
+    let hover = tint.fill;
     let path = file.path.clone();
     h_flex()
         .id(SharedString::from(format!(
@@ -510,12 +507,9 @@ fn chip(file: &ParsedFile, size: Pixels, height: Pixels, cx: &App) -> AnyElement
         )))
         .test_support()
         .h(height)
-        .px(px(7.))
-        .gap(px(5.))
-        .rounded(px(fluent::control(radius::CONTROL)))
-        .border_1()
-        .border_color(tint.edge)
-        .bg(tint.fill)
+        .px(px(2.))
+        .gap(px(4.))
+        .rounded(px(radius::TAG))
         .text_size(size)
         .text_color(theme.foreground)
         .cursor_pointer()
@@ -612,7 +606,7 @@ pub fn picture(
                 .w(shown.width)
                 .h(shown.height)
                 .my(px(6.))
-                .rounded(px(radius::BUTTON))
+                .rounded(px(fluent::control(radius::BUTTON)))
                 .overflow_hidden()
                 .border_1()
                 .border_color(theme.border)
@@ -697,9 +691,9 @@ fn placeholder(
         .my(px(6.))
         .w(widest.min(px(440.)))
         .px(px(12.))
-        .py(px(10.))
-        .gap(px(10.))
-        .rounded(px(radius::BUTTON))
+        .py(px(8.))
+        .gap(px(8.))
+        .rounded(px(fluent::control(radius::BUTTON)))
         .border_1()
         .border_dashed()
         .border_color(theme.foreground.opacity(0.2))
@@ -816,7 +810,7 @@ fn file_tile(i: usize, file: &trek_core::notes::FileRef, dir: &Path, cx: &App) -
         .flex_none()
         .flex()
         .items_center()
-        .gap(px(10.))
+        .gap(px(8.))
         .w(px(190.))
         .h(px(TILE))
         .px(px(12.))
@@ -1026,8 +1020,8 @@ pub fn strip(body: &str, dir: &Path, cx: &App) -> Option<AnyElement> {
             .test_support()
             .flex_none()
             .w_full()
-            .px(px(28.))
-            .py(px(10.))
+            .px(px(24.))
+            .py(px(8.))
             .gap(px(8.))
             .overflow_x_scroll()
             .border_t_1()

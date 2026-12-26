@@ -13,7 +13,7 @@
 pub(crate) mod look;
 pub mod workers_card;
 
-use crate::fluent::{self, PillExt as _};
+use crate::fluent::{self, ControlExt as _};
 use crate::palette;
 use crate::scale::{radius, text, to_rems};
 use crate::time;
@@ -757,11 +757,7 @@ impl Sidebar {
             )
             .child(
                 ui::menu_row("pf-all", current.is_none(), cx)
-                    .child(
-                        Icon::new(IconName::Folder)
-                            .small()
-                            .text_color(theme.muted_foreground),
-                    )
+                    .child(Icon::new(IconName::Folder).xsmall())
                     .child(t!("sidebar-all-projects"))
                     .on_click(pick(None, cx)),
             )
@@ -771,11 +767,7 @@ impl Sidebar {
                     current.as_deref() == Some(crate::workspace::NO_PROJECT),
                     cx,
                 )
-                .child(
-                    Icon::new(crate::assets::Lucide::MessageSquare)
-                        .small()
-                        .text_color(theme.muted_foreground),
-                )
+                .child(Icon::new(crate::assets::Lucide::MessageSquare).xsmall())
                 .child(t!("sidebar-no-project"))
                 .on_click(pick(Some(crate::workspace::NO_PROJECT.to_string()), cx)),
             )
@@ -1210,7 +1202,7 @@ impl Sidebar {
             .child(look::trailing(
                 Some(format!("inbox-time-{}", t.id)),
                 time::relative(t.updated_at),
-                look::secondary(cx),
+                look::secondary_in(selected, cx),
             ));
         // Why it's here, then where it's from. The project gives way first, down to a few letters
         // ("· FMCET M…"): why is what the row is for.
@@ -1227,7 +1219,7 @@ impl Sidebar {
                     .when(says_why, |el| el.min_w(px(PROJECT_MIN)).flex_shrink(100.))
                     .when(!says_why, |el| el.min_w_0())
                     .truncate()
-                    .text_color(look::secondary(cx))
+                    .text_color(look::secondary_in(selected, cx))
                     .child(if says_why {
                         format!("· {project}")
                     } else {
@@ -1244,13 +1236,13 @@ impl Sidebar {
             .mx(px(look::INBOX_ROW_MX))
             .pl(px(inset))
             .pr(px(inset))
-            .pt(px(5.))
+            .pt(px(4.))
             .pb(px(6.))
-            .gap(px(1.))
+            .gap(px(2.))
             .rounded(px(fluent::control(look::ROW_RADIUS)))
             .cursor_pointer()
             .text_size(px(look::TITLE_SIZE))
-            .when(selected, |el| el.bg(theme.list_active))
+            .when(selected, |el| el.bg(look::chosen_row(cx)))
             .when(!selected, |el| {
                 el.hover(|s| s.bg(theme.list_hover))
                     .active(|s| s.bg(theme.list_active))
@@ -1318,7 +1310,7 @@ impl Sidebar {
             .child(look::trailing(
                 Some(format!("line-time-{}", t.id)),
                 time::relative(t.updated_at),
-                theme.muted_foreground.opacity(0.8),
+                theme.muted_foreground,
             ));
         let row = v_flex()
             .id(SharedString::from(format!("line-{}", t.id)))
@@ -1331,7 +1323,7 @@ impl Sidebar {
             .rounded(px(fluent::control(look::ROW_RADIUS)))
             .cursor_pointer()
             .text_size(px(look::TITLE_SIZE))
-            .when(selected, |el| el.bg(theme.list_active))
+            .when(selected, |el| el.bg(look::chosen_row(cx)))
             .when(!selected, |el| {
                 el.hover(|s| s.bg(theme.list_hover))
                     .active(|s| s.bg(theme.list_active))
@@ -1342,7 +1334,7 @@ impl Sidebar {
                 el.child(
                     Self::hit_line(&h, cx)
                         .pl(px(look::MARK_W + look::MARK_GAP))
-                        .mt(px(-5.))
+                        .mt(px(-5.)) // scale: ok, up against the title
                         .pb(px(6.)),
                 )
             })
@@ -1513,7 +1505,7 @@ impl Sidebar {
             _ => look::trailing(
                 Some(format!("live-line-time-{}", t.id)),
                 time::relative(t.updated_at),
-                look::secondary(cx),
+                look::secondary_in(selected, cx),
             ),
         };
         let strong = selected || unseen || busy;
@@ -1559,9 +1551,9 @@ impl Sidebar {
                         .test_support()
                         .flex_none()
                         .h(px(16.))
-                        .px(px(5.))
-                        .gap(px(3.))
-                        .rounded_pill()
+                        .px(px(6.))
+                        .gap(px(4.))
+                        .rounded_control()
                         .bg(theme.foreground.opacity(0.07))
                         .children(
                             kid_groups(&kids)
@@ -1595,7 +1587,7 @@ impl Sidebar {
             .rounded(px(fluent::control(look::ROW_RADIUS)))
             .cursor_pointer()
             .text_size(px(look::TITLE_SIZE))
-            .when(selected, |el| el.bg(theme.list_active))
+            .when(selected, |el| el.bg(look::chosen_row(cx)))
             .when(!selected, |el| {
                 el.hover(|s| s.bg(theme.list_hover))
                     .active(|s| s.bg(theme.list_active))
@@ -1606,7 +1598,7 @@ impl Sidebar {
                 el.child(
                     Self::hit_line(&h, cx)
                         .pl(px(look::MARK_W + look::MARK_GAP))
-                        .mt(px(-5.))
+                        .mt(px(-5.)) // scale: ok, up against the title
                         .pb(px(6.)),
                 )
             })
@@ -2164,7 +2156,7 @@ impl Sidebar {
                 div()
                     .flex_none()
                     .text_size(px(look::LABEL_SIZE))
-                    .text_color(theme.muted_foreground.opacity(0.8))
+                    .text_color(theme.muted_foreground)
                     .group_hover(group.clone(), |s| s.invisible())
                     .child(time::relative(t.archived_at.unwrap_or(t.updated_at))),
             )
@@ -2244,11 +2236,9 @@ impl Sidebar {
                     _ => theme.foreground.opacity(0.75),
                 };
                 ui::Pill::new("usage")
-                    .ghost(true)
+                    .grows()
                     .small(true)
-                    .selected(usage_open)
-                    // Not over the card it opened, whose last row it would cover.
-                    .when(!usage_open, |p| p.tooltip(tip))
+                    .tooltip(tip)
                     .map(|p| match peak {
                         Some(peak) => p
                             .children(focus.as_ref().map(|(agent, _)| {
@@ -2362,8 +2352,8 @@ impl Sidebar {
                 }))
                 .trigger(
                     ui::Pill::new("updater")
+                        .grows()
                         .flexible()
-                        .selected(updater_open)
                         .child(if busy {
                             Spinner::new()
                                 .xsmall()
@@ -2424,7 +2414,7 @@ impl Sidebar {
                 }))
                 .trigger(
                     ui::Pill::new("agent-updates")
-                        .selected(self.agent_updates_open)
+                        .grows()
                         .tooltip(match count {
                             0 => t!("agent-updates-title"),
                             n => t!("agent-updates-count", n = n),
@@ -2475,7 +2465,7 @@ impl Sidebar {
                     .border_color(theme.border.opacity(0.6))
                     .child(
                         ui::Pill::new("open-settings")
-                            .ghost(!in_settings)
+                            .grows()
                             .small(true)
                             .selected(in_settings)
                             .tooltip(crate::keys::shared(&trek_i18n::t!("settings-open-tooltip")))
@@ -2487,6 +2477,8 @@ impl Sidebar {
                             .child(
                                 div()
                                     .text_size(to_rems(text::META))
+                                    // As the rows above it (`ui::nav_row`).
+                                    .text_color(theme.foreground.opacity(0.82))
                                     .child(trek_i18n::t!("settings-title")),
                             )
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -2561,8 +2553,8 @@ impl Sidebar {
             .id("usage-card")
             .test_support()
             .w(px(380.))
-            .p(px(14.))
-            .gap(px(14.))
+            .p(px(12.))
+            .gap(px(12.))
             .when(many, |el| el.max_h(px(560.)).overflow_y_scroll())
             .child(
                 h_flex()
@@ -2626,7 +2618,7 @@ impl Sidebar {
                     v_flex()
                         .id(SharedString::from(row_id.clone()))
                         .test_support()
-                        .gap(px(if many { 6. } else { 10. }))
+                        .gap(px(if many { 6. } else { 8. }))
                         .child(crate::limit_bar::provider_header(
                             &agent,
                             label,
@@ -2695,7 +2687,7 @@ impl Sidebar {
                                 .map(|at| time::until(at).shown().into_owned())
                                 .unwrap_or_default();
                             v_flex()
-                                .gap(px(5.))
+                                .gap(px(4.))
                                 .child(
                                     h_flex()
                                         .text_size(to_rems(text::META))
@@ -2756,8 +2748,8 @@ impl Sidebar {
                                     .id(SharedString::from(format!("resets-{}", agent.key())))
                                     .test_support()
                                     .gap(px(8.))
-                                    .p(px(10.))
-                                    .rounded(px(radius::CONTROL))
+                                    .p(px(12.))
+                                    .rounded(px(fluent::control(radius::CONTROL)))
                                     .when(fluent::WINDOWS, |el| {
                                         el.rounded(px(fluent::SURFACE_RADIUS))
                                     })
@@ -2958,7 +2950,6 @@ impl Sidebar {
                     .when(picked, |el| {
                         el.child(
                             ui::Pill::new("usage-pick-auto")
-                                .ghost(true)
                                 .small(true)
                                 .child(
                                     div()
@@ -3010,8 +3001,8 @@ impl Sidebar {
         };
         ui::menu_surface(cx)
             .w(px(340.))
-            .p(px(14.))
-            .gap(px(10.))
+            .p(px(12.))
+            .gap(px(8.))
             .child(
                 h_flex()
                     .gap_2()
@@ -3057,7 +3048,7 @@ impl Sidebar {
                 el.child(
                     v_flex()
                         .gap(px(8.))
-                        .pt(px(10.))
+                        .pt(px(12.))
                         .border_t_1()
                         .border_color(theme.foreground.opacity(0.07))
                         .child(
@@ -3150,9 +3141,9 @@ impl Sidebar {
             h_flex()
                 .id("interrupted-notice")
                 .test_support()
-                .pl(px(10.))
+                .pl(px(12.))
                 .pr(px(4.))
-                .py(px(5.))
+                .py(px(6.))
                 .gap(px(6.))
                 .rounded(px(fluent::control(radius::BUTTON)))
                 .bg(tint.opacity(0.08))
@@ -3193,7 +3184,7 @@ impl Sidebar {
                             .test_support()
                             .flex_none()
                             .px(px(6.))
-                            .h(px(22.))
+                            .h(px(24.))
                             .flex()
                             .items_center()
                             .rounded(px(fluent::control(radius::CONTROL)))
@@ -3430,7 +3421,7 @@ impl Render for Sidebar {
                 .unwrap_or_else(|| t!("sidebar-no-project").into())
         };
         let theme = cx.theme().clone();
-        // What a row carries as it goes up past others: the sidebar, or the Inbox's card.
+        // What a row carries as it goes up past others.
         let see_through = ws.see_through();
         let surfaces = [false, true].map(|in_box| look::passing_surface(see_through, in_box, cx));
         let passing = move |in_box: bool| {
@@ -4039,7 +4030,7 @@ impl Render for Sidebar {
                         .pr_3()
                         .pb_1()
                         .text_size(px(look::META_SIZE))
-                        .text_color(theme.muted_foreground.opacity(0.85))
+                        .text_color(theme.muted_foreground)
                         .child(note),
                 );
             }

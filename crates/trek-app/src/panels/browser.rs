@@ -13,8 +13,8 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, Sizable as _, h_flex,
-    v_flex,
+    ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, Sizable as _,
+    ThemeStyled as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -32,6 +32,7 @@ use trek_i18n::{Said, said, t};
 // Browser use: agents drive this tool's page (`trek-mcp browser`).
 mod agent;
 mod agent_core;
+pub(crate) mod bar;
 mod checkout;
 mod frames;
 mod isolated;
@@ -1702,6 +1703,18 @@ fn reply_to_page(id: u64, reply: &Reply) {
     let _ = (id, reply);
 }
 
+/// An address as the field shows it at rest: its host, and the path after it ("" for a site's
+/// first page). A name before the host (`name@host`) isn't the site, so it's left out.
+fn host_and_path(address: &str) -> (String, String) {
+    let Some((_, after)) = split_scheme(address) else {
+        return (address.to_string(), String::new());
+    };
+    let (host, path) = after.split_at(after.find(['/', '?', '#']).unwrap_or(after.len()));
+    let host = host.rsplit_once('@').map_or(host, |(_, host)| host);
+    let path = if path == "/" { "" } else { path };
+    (host.to_string(), path.to_string())
+}
+
 /// `url`'s scheme and what follows its `://`; `None` for an address without a host's place
 /// (`about:blank`, `data:`). A document a page made is at its site's address (`blob:https://…`).
 fn split_scheme(url: &str) -> Option<(&str, &str)> {
@@ -1842,34 +1855,35 @@ fn css_color(c: Hsla) -> String {
     )
 }
 
-/// Trek's theme as CSS variables for the internal pages.
+/// Trek's theme as CSS variables for the internal pages: the colours, corners and type the app's
+/// own controls have (docs/CONTROLS.md).
 fn page_vars(cx: &App) -> String {
+    use gpui_kit::component::face;
     let theme = cx.theme();
     let dark = theme.mode.is_dark();
-    let accent = crate::palette::accent(cx);
-    let ok = crate::palette::emerald(cx);
     let fg = theme.foreground;
+    let (plain, field) = (face::plain(fg, cx), face::field(cx));
+    let quiet = face::quiet(fg, fg, cx);
+    // In the page's `style` attribute, between single quotes.
+    let family = |name: &str| format!("'{}'", name.replace(['\'', '"', '\\', '<', ';'], ""));
+    let corner = |r: f32| format!("{r}px");
     [
         ("--bg", css_color(theme.background)),
         ("--fg", css_color(fg)),
         ("--muted", css_color(theme.muted_foreground)),
         ("--border", css_color(theme.border)),
-        ("--border-strong", css_color(fg.opacity(0.16))),
-        (
-            "--card",
-            css_color(fg.opacity(if dark { 0.035 } else { 0.025 })),
-        ),
-        (
-            "--card-strong",
-            css_color(fg.opacity(if dark { 0.055 } else { 0.035 })),
-        ),
-        ("--chip", css_color(fg.opacity(0.07))),
-        ("--accent", css_color(accent)),
-        ("--on-accent", css_color(crate::palette::on_accent(cx))),
-        ("--accent-soft", css_color(accent.opacity(0.6))),
-        ("--accent-ring", css_color(accent.opacity(0.16))),
-        ("--ok", css_color(ok)),
-        ("--ok-ring", css_color(ok.opacity(0.18))),
+        ("--line", css_color(plain.rest.edge)),
+        ("--field", css_color(field.rest.edge)),
+        ("--field-hover", css_color(field.hover.edge)),
+        ("--ring", css_color(theme.ring)),
+        ("--hover", css_color(quiet.hover.fill)),
+        ("--main", css_color(theme.primary)),
+        ("--main-hover", css_color(theme.primary_hover)),
+        ("--on-main", css_color(theme.primary_foreground)),
+        ("--ok", css_color(crate::palette::emerald(cx))),
+        ("--control", corner(fluent::control(radius::CONTROL))),
+        ("--font", family(&theme.font_family)),
+        ("--mono", family(&theme.mono_font_family)),
         (
             "color-scheme",
             (if dark { "dark" } else { "light" }).to_string(),
@@ -1881,6 +1895,11 @@ fn page_vars(cx: &App) -> String {
 }
 
 fn internal_page(path: &str, vars: &str) -> (&'static str, Cow<'static, [u8]>) {
+    use trek_core::plugins::page::{FONTS_PATH, fonts_css};
+    if let Some(face) = path.strip_prefix(FONTS_PATH) {
+        let bytes = crate::fonts::face(face).unwrap_or_default();
+        return ("font/ttf", Cow::Borrowed(bytes));
+    }
     match path {
         // The mark in the page's theme (`page_vars` says which): Night's post is cream, for a
         // dark page, Paper's near-black.
@@ -1896,6 +1915,7 @@ fn internal_page(path: &str, vars: &str) -> (&'static str, Cow<'static, [u8]>) {
             Cow::Owned(
                 start_page_words()
                     .replace("/*VARS*/", vars)
+                    .replace("/*FONTS*/", &fonts_css())
                     .replace(
                         "src=\"/mark.png\"",
                         &format!("src=\"/{}\"", mark_address(vars)),
@@ -4193,10 +4213,17 @@ impl BrowserPanel {
                 site,
                 kind,
             } => {
+                let shown = self
+                    .tabs
+                    .iter()
+                    .find(|t| t.id == tab)
+                    .and_then(|t| host_of(&Self::shown_address(t)))
+                    .unwrap_or_default();
                 let ask = Ask {
                     id,
                     tab,
                     site,
+                    shown,
                     kind,
                 };
                 // A checkout's dialog is the user's to read and answer, whatever an agent is at.
@@ -4243,6 +4270,7 @@ impl BrowserPanel {
                     self.asks.push(Ask {
                         id: 0,
                         tab: id,
+                        shown: site.clone(),
                         site,
                         kind,
                     });
@@ -4311,6 +4339,7 @@ impl BrowserPanel {
                     self.asks.push(Ask {
                         id: 0,
                         tab: id,
+                        shown: site.clone(),
                         site,
                         kind,
                     });
@@ -4973,8 +5002,8 @@ impl BrowserPanel {
         self.set_extensions_open(true, window, cx);
     }
 
-    /// Open the Extensions page and show the Install card for `folder` (shots driver's
-    /// `ext-review`, to picture the card's warnings without the native folder picker).
+    /// Show the Install card for `folder` on the Extensions page, opened if it isn't, as its
+    /// **Folder…** does (shots driver's `ext-review`, without the native folder picker).
     #[cfg(feature = "shots")]
     pub fn review_extension_for_driver(
         &mut self,
@@ -4982,7 +5011,9 @@ impl BrowserPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.open_extensions(window, cx);
+        if self.extensions.is_none() {
+            self.open_extensions(window, cx);
+        }
         if let Some((page, _)) = &self.extensions {
             page.update(cx, |p, cx| p.review_for_driver(folder, cx));
         }
@@ -5026,9 +5057,12 @@ impl BrowserPanel {
         for tab in &self.tabs {
             let raw = tab.view.read(cx).raw();
             if native::address(raw).is_some_and(|u| from_view(u).starts_with("trek://")) {
+                // The mark is the theme's too: its post is cream on Night, near-black on Paper.
                 let _ = raw.evaluate_script(&format!(
-                    "document.documentElement.style.cssText = {};",
-                    serde_json::Value::String(vars.clone())
+                    "document.documentElement.style.cssText = {}; \
+                     document.querySelectorAll('.brand img').forEach(i => i.src = '/{}');",
+                    serde_json::Value::String(vars.clone()),
+                    mark_address(&vars)
                 ));
             }
         }
@@ -5454,7 +5488,7 @@ impl BrowserPanel {
             rows.push(
                 ui::menu_row("browser-blocker-toggle", false, cx)
                     .test_support()
-                    .child(Icon::new(Lucide::Shield).small().text_color(muted))
+                    .child(Icon::new(Lucide::Shield).xsmall())
                     .child(div().flex_1().child(t!("browser-block-ads-lists")))
                     .children(check(trek_on))
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -5467,7 +5501,7 @@ impl BrowserPanel {
                 rows.push(
                     ui::menu_row("browser-adblock-allow-site", false, cx)
                         .test_support()
-                        .child(Icon::new(Lucide::CircleSlash).small().text_color(muted))
+                        .child(Icon::new(Lucide::CircleSlash).xsmall())
                         .child(
                             div()
                                 .flex_1()
@@ -5485,7 +5519,7 @@ impl BrowserPanel {
                     rows.push(
                         ui::menu_row("browser-blocker-pick", false, cx)
                             .test_support()
-                            .child(Icon::new(Lucide::Crosshair).small().text_color(muted))
+                            .child(Icon::new(Lucide::Crosshair).xsmall())
                             .child(div().flex_1().child(t!("browser-block-element")))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.set_menu_open(false, cx);
@@ -5530,8 +5564,8 @@ impl BrowserPanel {
                     div()
                         .id("browser-blocker-status")
                         .test_support()
-                        .px(px(10.))
-                        .pl(px(36.))
+                        .px(px(12.))
+                        .pl(px(32.))
                         .pb(px(6.))
                         .text_size(to_rems(text::META))
                         .text_color(muted)
@@ -5543,7 +5577,7 @@ impl BrowserPanel {
         let import_row = |label: String, cx: &mut Context<Self>| {
             ui::menu_row("browser-adblock-import", false, cx)
                 .test_support()
-                .child(Icon::new(Lucide::Shield).small().text_color(muted))
+                .child(Icon::new(Lucide::Shield).xsmall())
                 .child(div().flex_1().child(label))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.set_menu_open(false, cx);
@@ -5556,7 +5590,7 @@ impl BrowserPanel {
             rows.push(
                 ui::menu_row("browser-block-ads", false, cx)
                     .test_support()
-                    .child(Icon::new(Lucide::Shield).small().text_color(muted))
+                    .child(Icon::new(Lucide::Shield).xsmall())
                     .child(div().flex_1().child(t!("browser-block-ads-everywhere")))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.set_menu_open(false, cx);
@@ -5577,7 +5611,7 @@ impl BrowserPanel {
                 rows.push(
                     ui::menu_row("browser-adblock-toggle", false, cx)
                         .test_support()
-                        .child(Icon::new(Lucide::Shield).small().text_color(muted))
+                        .child(Icon::new(Lucide::Shield).xsmall())
                         .child(
                             div()
                                 .flex_1()
@@ -5600,7 +5634,7 @@ impl BrowserPanel {
                     rows.push(
                         ui::menu_row("browser-adblock-allow-site", false, cx)
                             .test_support()
-                            .child(Icon::new(Lucide::CircleSlash).small().text_color(muted))
+                            .child(Icon::new(Lucide::CircleSlash).xsmall())
                             .child(
                                 div()
                                     .flex_1()
@@ -5636,8 +5670,8 @@ impl BrowserPanel {
                 div()
                     .id("browser-adblock-status")
                     .test_support()
-                    .px(px(10.))
-                    .pl(px(36.))
+                    .px(px(8.))
+                    .pl(px(24.))
                     .pb(px(6.))
                     .text_size(to_rems(text::META))
                     .text_color(muted)
@@ -5650,7 +5684,6 @@ impl BrowserPanel {
 
     fn more_menu(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
-        let muted = theme.muted_foreground;
         let (is_page, zoom) = self
             .active_tab()
             .map(|t| (!t.page.url.starts_with("trek://"), t.zoom))
@@ -5663,7 +5696,7 @@ impl BrowserPanel {
                    cx: &mut Context<Self>,
                    f: fn(&mut Self, &mut Context<Self>)| {
             ui::menu_row(id, false, cx)
-                .child(icon.small().text_color(muted))
+                .child(icon.xsmall())
                 .child(div().flex_1().child(label))
                 .when(!enabled, |el| el.opacity(0.45).cursor_default())
                 .when(enabled, |el| {
@@ -5691,11 +5724,11 @@ impl BrowserPanel {
                 }))
         };
         let zoom_row = h_flex()
-            .px(px(10.))
-            .h(px(34.))
-            .gap(px(10.))
+            .px(px(8.))
+            .h(px(28.))
+            .gap(px(6.))
             .text_size(to_rems(text::LABEL))
-            .child(Icon::new(Lucide::ZoomIn).small().text_color(muted))
+            .child(Icon::new(Lucide::ZoomIn).xsmall())
             .child(div().flex_1().child(t!("keys-zoom")))
             .child(zoom_button("browser-zoom-out", Lucide::Minus, false, cx))
             .child(
@@ -5718,7 +5751,8 @@ impl BrowserPanel {
         let separator = || {
             div()
                 .my(px(4.))
-                .mx(px(6.))
+                // From edge to edge of the menu, past its own room.
+                .mx(px(-4.))
                 .h(px(1.))
                 .bg(theme.border)
                 .into_any_element()
@@ -5727,69 +5761,35 @@ impl BrowserPanel {
         use trek_core::settings::PageScheme;
         let scheme = self.page_scheme(cx);
         let forcing = self.workspace.read(cx).settings.browser.force_dark;
-        let segment = |id: &'static str, s: PageScheme, label: String, cx: &mut Context<Self>| {
-            let on = s == scheme;
-            h_flex()
-                .id(id)
-                .test_support()
-                .h(px(24.))
-                .px(px(8.))
-                .gap(px(5.))
-                .rounded(px(fluent::pick(fluent::THUMB_RADIUS, radius::CONTROL)))
-                .text_size(to_rems(text::META))
-                .cursor_pointer()
-                .when(on, |el| {
-                    el.bg(theme.popover)
-                        .text_color(theme.foreground)
-                        .when(!fluent::WINDOWS, |el| el.shadow_xs())
-                })
-                .when(!on, |el| {
-                    el.text_color(muted)
-                        .hover(|st| st.text_color(theme.foreground))
-                })
-                .child(Icon::new(scheme_icon(s)).xsmall())
-                .child(label)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    cx.stop_propagation();
-                    this.set_page_scheme(s, cx);
-                }))
-        };
         let scheme_row = h_flex()
-            .px(px(10.))
-            .h(px(36.))
-            .gap(px(10.))
+            .px(px(8.))
+            .h(px(28.))
+            .gap(px(6.))
             .text_size(to_rems(text::LABEL))
-            .child(Icon::new(scheme_icon(scheme)).small().text_color(muted))
+            .child(Icon::new(scheme_icon(scheme)).xsmall())
             .child(div().flex_1().child(t!("browser-scheme")))
-            .child(
-                h_flex()
-                    .p(px(2.))
-                    .gap(px(2.))
-                    .rounded(px(fluent::control(radius::BUTTON)))
-                    .bg(theme.foreground.opacity(0.06))
-                    .child(segment(
-                        "browser-scheme-auto",
-                        PageScheme::Auto,
-                        t!("browser-scheme-auto"),
-                        cx,
-                    ))
-                    .child(segment(
-                        "browser-scheme-light",
-                        PageScheme::Light,
-                        t!("browser-scheme-light"),
-                        cx,
-                    ))
-                    .child(segment(
-                        "browser-scheme-dark",
-                        PageScheme::Dark,
-                        t!("browser-scheme-dark"),
-                        cx,
-                    )),
-            )
+            .child(ui::segmented(
+                "browser-pages",
+                vec![
+                    (PageScheme::Auto, t!("browser-scheme-auto")),
+                    (PageScheme::Light, t!("browser-scheme-light")),
+                    (PageScheme::Dark, t!("browser-scheme-dark")),
+                ],
+                scheme,
+                {
+                    let this = cx.entity().downgrade();
+                    move |scheme, _, cx| {
+                        cx.stop_propagation();
+                        this.update(cx, |this, cx| this.set_page_scheme(scheme, cx))
+                            .ok();
+                    }
+                },
+                cx,
+            ))
             .into_any_element();
         let force_row = ui::menu_row("browser-force-dark", false, cx)
             .test_support()
-            .child(Icon::new(Lucide::Contrast).small().text_color(muted))
+            .child(Icon::new(Lucide::Contrast).xsmall())
             .child(div().flex_1().child(t!("browser-force-dark")))
             .when(forcing, |el| {
                 el.child(
@@ -5803,7 +5803,7 @@ impl BrowserPanel {
         let keeping = keeps_tabs(self.workspace.read(cx));
         let keep_row = ui::menu_row("browser-keep-tabs", false, cx)
             .test_support()
-            .child(Icon::new(Lucide::RotateCcwClock).small().text_color(muted))
+            .child(Icon::new(Lucide::RotateCcwClock).xsmall())
             .child(div().flex_1().child(t!("settings-browser-keep-tabs")))
             .when(keeping, |el| {
                 el.child(
@@ -5826,7 +5826,7 @@ impl BrowserPanel {
             };
             ui::menu_row("browser-block-trackers", false, cx)
                 .test_support()
-                .child(Icon::new(Lucide::Shield).small().text_color(muted))
+                .child(Icon::new(Lucide::Shield).xsmall())
                 .child(div().flex_1().child(label))
                 .when(blocking, |el| {
                     el.child(
@@ -5928,11 +5928,7 @@ impl BrowserPanel {
                 el.child(
                     ui::menu_row("browser-extensions-open", false, cx)
                         .test_support()
-                        .child(
-                            Icon::new(crate::icons::Mark::Extensions)
-                                .small()
-                                .text_color(muted),
-                        )
+                        .child(Icon::new(crate::icons::Mark::Extensions).xsmall())
                         .child(div().flex_1().child(t!("settings-extensions-open")))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.set_menu_open(false, cx);
@@ -5958,7 +5954,7 @@ impl BrowserPanel {
                     .enumerate()
                     .map(|(i, (id, name))| {
                         ui::menu_row(("browser-extension-devtools", i), false, cx)
-                            .child(Icon::new(Lucide::CodeXml).small().text_color(muted))
+                            .child(Icon::new(Lucide::CodeXml).xsmall())
                             .child(
                                 div()
                                     .flex_1()
@@ -6003,7 +5999,7 @@ impl BrowserPanel {
         } else if page.is_start() {
             Icon::new(Lucide::Globe)
                 .xsmall()
-                .text_color(crate::palette::accent(cx))
+                .text_color(muted)
                 .into_any_element()
         } else if let Some(image) = page.favicon.clone() {
             img(image)
@@ -6069,36 +6065,15 @@ impl BrowserPanel {
     ) -> AnyElement {
         let theme = cx.theme().clone();
         let active = id == self.active;
-        let muted = theme.muted_foreground;
-        h_flex()
-            .id(("browser-tab", id as usize))
+        ui::tab(h_flex().id(("browser-tab", id as usize)), active, cx)
             .group("browser-tab")
             .relative()
             .flex_1()
             .min_w(px(72.))
             .max_w(px(220.))
-            .h(px(28.))
-            .pl(px(10.))
+            .pl(px(8.))
             .pr(px(4.))
-            .gap(px(7.))
-            .rounded(px(fluent::control(radius::BUTTON)))
-            .cursor_pointer()
-            .text_size(px(text::BODY))
-            .border_1()
-            .when(active, |el| {
-                el.bg(theme.popover)
-                    .border_color(theme.border)
-                    .text_color(theme.foreground)
-                    .when(!fluent::WINDOWS, |el| el.shadow_xs())
-            })
-            .when(!active, |el| {
-                el.border_color(transparent_black())
-                    .text_color(muted)
-                    .hover(|s| {
-                        s.bg(theme.foreground.opacity(0.05))
-                            .text_color(theme.foreground)
-                    })
-            })
+            .gap(px(6.))
             .child(
                 div()
                     .flex_none()
@@ -6145,7 +6120,7 @@ impl BrowserPanel {
                 div()
                     .id(("browser-tab-close", id as usize))
                     .flex_none()
-                    .size(px(18.))
+                    .size(px(20.))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -6199,7 +6174,6 @@ impl BrowserPanel {
                     crate::icons::Mark::Passkeys,
                     t!("browser-passkey-offer", site = site),
                 )
-                .selected(true)
                 .on_click(cx.listener(|this, _, _, cx| this.passkey_open_offer(cx)))
                 .into_any_element(),
             )
@@ -6211,31 +6185,35 @@ impl BrowserPanel {
         }
     }
 
-    fn render_url_pill(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn render_url_pill(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let muted = theme.muted_foreground;
         let tab = self.active_tab();
         let zoom = tab.map(|t| t.zoom).unwrap_or(1.0);
+        let edge = gpui_kit::component::face::field(cx);
         let pill = h_flex()
             .id("browser-url")
             .test_support()
             .flex_1()
             .min_w_0()
             .h(px(28.))
-            .px(px(12.))
+            .px(px(8.))
             .gap(px(6.))
-            .rounded(px(fluent::control(radius::FULL)))
+            .rounded(px(fluent::control(radius::CONTROL)))
             .text_size(px(text::BODY))
             .border_1();
         if self.editing {
             return pill
-                .bg(theme.foreground.opacity(0.08))
-                .border_color(crate::palette::accent(cx).opacity(0.55))
+                .relative()
+                // The ring every field has.
+                .focus_ring_style(window, cx)
                 .child(Icon::new(Lucide::Search).xsmall().text_color(muted))
                 .child(
+                    // The field's own side is taken back, so the words stay where they were.
                     div()
                         .flex_1()
                         .min_w_0()
+                        .ml(px(-8.))
                         .child(Input::new(&self.address).small().appearance(false)),
                 )
                 .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
@@ -6269,15 +6247,9 @@ impl BrowserPanel {
                     !cfg!(target_os = "linux") || same_origin(&address, &Self::shown_address(t))
                 });
             let failed = tab.is_some_and(|t| t.page.failed.is_some());
-            let (host, rest) = match split_scheme(&address) {
-                Some((_, after)) => match after.find(['/', '?', '#']) {
-                    Some(i) => (after[..i].to_string(), after[i..].to_string()),
-                    None => (after.to_string(), String::new()),
-                },
-                None => (address.clone(), String::new()),
-            };
-            let rest = if rest == "/" { String::new() } else { rest };
+            let (host, rest) = host_and_path(&address);
             h_flex()
+                .w_full()
                 .min_w_0()
                 .gap(px(6.))
                 .child(
@@ -6296,39 +6268,55 @@ impl BrowserPanel {
                     }),
                 )
                 .child(
+                    // The host first: the path has what the host leaves, and goes (to a second
+                    // line, out of sight) where that has no room for its "…". A host longer than
+                    // the field loses its start, never its end, which says whose site it is.
                     h_flex()
+                        .flex_1()
                         .min_w_0()
+                        .flex_wrap()
+                        .h(to_rems(20.))
+                        .line_height(to_rems(20.))
                         .overflow_hidden()
-                        .whitespace_nowrap()
                         .child(
                             div()
-                                .flex_none()
+                                .min_w_0()
+                                .max_w_full()
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_ellipsis_start()
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(theme.foreground)
                                 .child(host),
                         )
-                        .child(div().min_w_0().truncate().text_color(muted).child(rest)),
+                        .when(!rest.is_empty(), |el| {
+                            el.child(
+                                div()
+                                    .flex_1()
+                                    .min_w(to_rems(16.))
+                                    .truncate()
+                                    .text_color(muted)
+                                    .child(rest),
+                            )
+                        }),
                 )
                 .into_any_element()
         };
-        pill.bg(theme.foreground.opacity(0.06))
-            .border_color(transparent_black())
+        pill.bg(edge.rest.fill)
+            .border_color(edge.rest.edge)
             .cursor_text()
-            .hover(|s| s.bg(theme.foreground.opacity(0.09)))
+            .hover(move |s| s.bg(edge.hover.fill).border_color(edge.hover.edge))
             .child(div().flex_1().min_w_0().overflow_hidden().child(content))
             .when((zoom - 1.0).abs() > 0.001, |el| {
                 el.child(
                     div()
                         .id("browser-zoom-chip")
                         .flex_none()
-                        .px(px(6.))
-                        .h(px(18.))
+                        .h_full()
                         .flex()
                         .items_center()
-                        .rounded(px(fluent::control(radius::CONTROL)))
                         .text_size(to_rems(text::META))
                         .text_color(muted)
-                        .bg(theme.foreground.opacity(0.07))
                         .cursor_pointer()
                         .hover(|s| s.text_color(theme.foreground))
                         .child(format!("{:.0}%", zoom * 100.))
@@ -6409,7 +6397,8 @@ impl BrowserPanel {
             // A click of the user's own at (x, y) of the page in front (CSS px from its top left),
             // as the system delivers one: the element picker takes only such clicks.
             "click-page" => {
-                let mut xy = arg.split_whitespace().filter_map(|n| n.parse::<f64>().ok());
+                let mut xy = (arg.split_whitespace().filter_map(|n| n.parse::<f64>().ok()))
+                    .filter(|n| n.is_finite());
                 let (Some(x), Some(y)) = (xy.next(), xy.next()) else {
                     anyhow::bail!("browser click-page <x> <y>: the point in the page, in CSS px");
                 };
@@ -6447,7 +6436,7 @@ impl BrowserPanel {
             }),
             // The bar's answer to what the page in front asks: `yes`, `no`, or `text <words>`
             // (a `prompt`'s answer).
-            // `clear`: every tab's asks answered as their Cancel / Don't Allow does, and none is
+            // `clear`: every tab's asks answered as their Cancel / Don't allow does, and none is
             // no failure (a check that leaves the bar as it found it).
             "ask" if arg == "clear" => {
                 while !self.asks.is_empty() {
@@ -6820,6 +6809,8 @@ impl BrowserPanel {
             "keeper": self.keeper,
             "keeping": keeps_tabs(self.workspace.read(cx)),
             "shown": self.shown,
+            // Extensions' requests for more, by their numbers (`browser-extension-allow#<n>`).
+            "extension_asks": browser_extensions::prompt_ids(),
             // What pages wait on the user for; the front tab's first is on the bar.
             "asks": self.asks.iter().map(|a| serde_json::json!({
                 "tab": a.tab,
@@ -7472,7 +7463,6 @@ impl BrowserPanel {
 
     /// The strip's menu for tab `id` (right-click): Keep awake, and Close.
     fn tab_menu_view(&self, id: u64, at: Point<Pixels>, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme().clone();
         let awake = self
             .tabs
             .iter()
@@ -7485,22 +7475,15 @@ impl BrowserPanel {
                     .map(|w| w.kept.keep_awake)
             })
             .unwrap_or(false);
-        let muted = theme.muted_foreground;
-        let menu = v_flex()
+        let menu = ui::menu_surface(cx)
             .id("browser-tab-menu")
             .occlude()
             .min_w(px(200.))
-            .p(px(4.))
-            .rounded(px(fluent::control(radius::CARD)))
-            .border_1()
-            .border_color(theme.border)
-            .bg(theme.popover)
-            .shadow_md()
             .text_size(to_rems(text::LABEL))
             .on_mouse_down_out(cx.listener(|this, _, _, cx| this.close_tab_menu(cx)))
             .child(
                 ui::menu_row("browser-tab-keep-awake", false, cx)
-                    .child(Icon::new(Lucide::Coffee).small().text_color(muted))
+                    .child(Icon::new(Lucide::Coffee).xsmall())
                     .child(div().flex_1().child(t!("browser-tab-keep-awake")))
                     .when(awake, |el| el.child(Icon::new(IconName::Check).small()))
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -7511,7 +7494,7 @@ impl BrowserPanel {
             )
             .child(
                 ui::menu_row("browser-tab-menu-close", false, cx)
-                    .child(Icon::new(IconName::Close).small().text_color(muted))
+                    .child(Icon::new(IconName::Close).xsmall())
                     .child(div().flex_1().child(t!("browser-tab-close")))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.close_tab_menu(cx);
@@ -7716,7 +7699,7 @@ impl Render for BrowserPanel {
                 .on_click(cx.listener(|this, _, _, cx| this.reload_or_stop(cx))),
             )
             .child(div().w(px(4.)))
-            .child(self.render_url_pill(cx))
+            .child(self.render_url_pill(window, cx))
             .child(div().w(px(4.)))
             // A passkey Trek keeps for the site in front, which its page would take (autofill's
             // quiet request): pressing the key asks. In the toolbar, so the page is the same
@@ -7753,16 +7736,17 @@ impl Render for BrowserPanel {
             });
 
         let picking_hint = self.picking.then(|| {
-            h_flex()
-                .h(px(28.))
-                .px(px(12.))
-                .gap(px(8.))
-                .text_size(to_rems(text::META))
-                .bg(accent.opacity(0.1))
-                .border_b_1()
-                .border_color(theme.border)
-                .child(Icon::new(Lucide::Crosshair).xsmall().text_color(accent))
-                .child(div().flex_1().child(t!("browser-pick-hint")))
+            bar::bar("browser-picking", cx)
+                .items_center()
+                // As high as the bars with a button.
+                .min_h(px(40.))
+                .child(bar::mark(Lucide::Crosshair, cx))
+                .child(
+                    div()
+                        .flex_1()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(t!("browser-pick-hint")),
+                )
                 .child(
                     div()
                         .text_color(theme.muted_foreground)
@@ -7841,6 +7825,28 @@ impl Render for BrowserPanel {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn the_address_field_names_the_host_and_nothing_before_it() {
+        use super::host_and_path;
+        for (address, host, path) in [
+            ("https://example.com/", "example.com", ""),
+            ("https://example.com", "example.com", ""),
+            ("http://localhost:3000/a?b#c", "localhost:3000", "/a?b#c"),
+            ("https://example.com?q=1", "example.com", "?q=1"),
+            ("https://bank.example@shop.test/pay", "shop.test", "/pay"),
+            ("https://a@b@shop.test", "shop.test", ""),
+            // An `@` after the host is the path's.
+            ("https://shop.test/@ada", "shop.test", "/@ada"),
+            ("about:blank", "about:blank", ""),
+        ] {
+            assert_eq!(
+                host_and_path(address),
+                (host.to_string(), path.to_string()),
+                "{address}"
+            );
+        }
+    }
 
     #[test]
     fn the_start_pages_go_asks_about_apps_and_files() {
@@ -8916,7 +8922,7 @@ mod tests {
             assert_eq!(
                 result("__loc"),
                 r#""error 1""#,
-                "Don't Allow reaches the page"
+                "Don't allow reaches the page"
             );
         }
 

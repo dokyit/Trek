@@ -15,7 +15,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use trek_core::carry::{self, Preview};
 
-const PAD: f32 = 20.;
+const PAD: f32 = crate::scale::space::XL;
 /// Files that stay, named before "and 4 more".
 const NAMED: usize = 3;
 
@@ -164,11 +164,11 @@ impl Render for CarrySheet {
         let row = |id: &'static str, label: &'static str, value: AnyElement| {
             h_flex()
                 .items_start()
-                .gap(px(10.))
+                .gap(px(8.))
                 .text_size(px(text::BODY))
                 .child(
                     div()
-                        .w(px(96.))
+                        .w(px(96.)) // scale: ok, a column for the longest label
                         .flex_none()
                         .text_color(theme.muted_foreground)
                         .child(label),
@@ -216,7 +216,7 @@ impl Render for CarrySheet {
             .test_support()
             .w_full()
             .p(px(PAD))
-            .gap(px(14.))
+            .gap(px(12.))
             .child(
                 div()
                     .text_size(px(text::HEADING))
@@ -275,13 +275,15 @@ impl Render for CarrySheet {
                     .pt(px(12.))
                     .child(
                         Button::new("carry-cancel")
-                            .outline()
+                            .small()
+                            .ghost()
                             .label("Cancel")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     )
                     .map(|el| match project.filter(|_| missing) {
                         Some(project) => el.child(
                             Button::new("carry-add-project")
+                                .small()
                                 .primary()
                                 .label(format!("Add it to {name}…"))
                                 .on_click(move |_, window, cx| {
@@ -296,6 +298,7 @@ impl Render for CarrySheet {
                         ),
                         None => el.child(
                             Button::new("carry-go")
+                                .small()
                                 .primary()
                                 .label("Continue there")
                                 .disabled(!can)

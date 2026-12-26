@@ -55,6 +55,17 @@ pub fn init(workspace: Entity<Workspace>, cx: &mut App) {
         language: None,
     };
     follow_reduce_motion(&workspace, cx);
+    // The computers and phones connected hear of a sleep before the connection goes quiet.
+    let sleeps = workspace.downgrade();
+    cx.on_system_sleep(move |cx| {
+        let _ = sleeps.update(cx, |ws, _| ws.system_sleeps());
+    })
+    .detach();
+    let wakes = workspace.downgrade();
+    cx.on_system_wake(move |cx| {
+        let _ = wakes.update(cx, |ws, cx| ws.system_wakes(cx));
+    })
+    .detach();
     sync(&workspace, &mut applied, cx);
     cx.observe(&workspace, move |workspace, cx| {
         sync(&workspace, &mut applied, cx)
@@ -156,6 +167,10 @@ fn sync(workspace: &Entity<Workspace>, applied: &mut Applied, cx: &mut App) {
     let app_icon = ws.settings.appearance.app_icon;
     let main = ws.main_window;
 
+    // Beside it, "Stay reachable while plugged in" (`power`): each lets go by itself.
+    if ws.stays_reachable() != ws.staying.is_some() {
+        workspace.update(cx, |ws, cx| ws.keep_reachable(false, cx));
+    }
     if awake != applied.awake.is_some() {
         applied.awake = awake.then(|| cx.prevent_idle_sleep("Agents are working in Trek"));
         tracing::debug!("keep awake: {awake}");

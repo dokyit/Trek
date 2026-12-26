@@ -3,10 +3,11 @@
 
 use super::{Composer, look};
 use crate::fluent;
-use crate::scale::{radius, text};
-use crate::ui::{KeyboardReachable as _, Tip as _};
+use crate::scale::{height, radius, space, text};
+use crate::ui::Tip as _;
 use crate::workspace::Route;
 use crate::workspace::carry::{CarryBar, Stage};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
 };
@@ -70,37 +71,14 @@ impl Composer {
         let theme = cx.theme().clone();
         let (title, detail) = words(&bar);
         let busy = matches!(bar, CarryBar::Moving { .. });
-        let action = |key: &'static str, label: String, strong: bool| {
-            div()
-                .id(key)
-                .keyboard_reachable(cx)
-                .test_support()
-                .flex_none()
-                .h(px(26.))
-                .px(px(10.))
-                .flex()
-                .items_center()
-                .rounded(px(fluent::control(radius::CONTROL)))
-                .cursor_pointer()
-                .text_color(if strong {
-                    theme.foreground
-                } else {
-                    theme.muted_foreground
-                })
-                .when(strong, |el| {
-                    el.font_medium().bg(theme.foreground.opacity(0.06))
-                })
-                .hover(|s| {
-                    s.bg(theme.foreground.opacity(0.1))
-                        .text_color(theme.foreground)
-                })
-                .child(label)
-        };
+        let action = |key: &'static str, label: &'static str| Button::new(key).small().label(label);
         let ws = self.workspace.clone();
         let mut actions: Vec<AnyElement> = vec![];
+        let mut back = None;
         let without = |name: &str| {
             let (ws, id, name) = (ws.clone(), id.to_string(), name.to_string());
-            action("carry-take-back", "Go on here without it".into(), false)
+            action("carry-take-back", "Go on here without it")
+                .ghost()
                 .on_click(move |_, window, cx| {
                     let (ws, id, name) = (ws.clone(), id.clone(), name.clone());
                     window.open_alert_dialog(cx, move |alert, _, _| {
@@ -127,7 +105,8 @@ impl Composer {
             CarryBar::Moving { cancel: true, .. } => {
                 let (ws, id) = (ws.clone(), id.to_string());
                 actions.push(
-                    action("carry-call-off", "Cancel".into(), false)
+                    action("carry-call-off", "Cancel")
+                        .ghost()
                         .on_click(move |_, _, cx| ws.update(cx, |ws, cx| ws.carry_cancel(&id, cx)))
                         .into_any_element(),
                 );
@@ -145,7 +124,8 @@ impl Composer {
                 if let Some(remote) = open.clone() {
                     let ws = ws.clone();
                     actions.push(
-                        action("carry-open", "Open it there".into(), false)
+                        action("carry-open", "Open it there")
+                            .ghost()
                             .on_click(move |_, _, cx| {
                                 ws.update(cx, |ws, cx| {
                                     ws.navigate(Route::Thread(remote.clone()), cx)
@@ -156,8 +136,9 @@ impl Composer {
                 }
                 if *reachable {
                     let (ws, id) = (ws.clone(), id.to_string());
-                    actions.push(
-                        action("carry-bring-back", "Bring it back".into(), true)
+                    back = Some(
+                        action("carry-bring-back", "Bring it back")
+                            .outline()
                             .on_click(move |_, _, cx| {
                                 ws.update(cx, |ws, cx| ws.carry_bring_back(&id, cx))
                             })
@@ -174,7 +155,8 @@ impl Composer {
                     _ => "Keep it here",
                 };
                 actions.push(
-                    action("carry-keep", label.into(), false)
+                    action("carry-keep", label)
+                        .ghost()
                         .on_click(move |_, _, cx| {
                             ws.update(cx, |ws, cx| ws.carry_keep_here(&id, cx))
                         })
@@ -187,50 +169,70 @@ impl Composer {
             true => title.clone(),
             false => format!("{title}. {detail}"),
         });
+        // Where it is, and the buttons after it: under it once a narrow pane can't hold both.
         h_flex()
             .id("carry-bar")
             .test_support()
             .w_full()
-            .min_h(px(48.))
-            .pl(px(16.))
-            .pr(px(10.))
-            .gap(px(8.))
+            .flex_wrap()
+            .p(px(look::PAD))
+            .gap(px(space::M))
             .rounded(px(fluent::surface(radius::CARD)))
             .border_1()
-            .border_color(theme.foreground.opacity(0.1))
+            .border_color(look::ring(cx))
             .bg(look::card_fill(cx))
             .text_size(px(text::BODY))
-            .child(match busy {
-                true => gpui_kit::component::spinner::Spinner::new()
-                    .xsmall()
-                    .color(theme.muted_foreground)
-                    .into_any_element(),
-                false => Icon::new(crate::assets::Lucide::ArrowLeftRight)
-                    .small()
-                    .text_color(theme.muted_foreground)
-                    .into_any_element(),
-            })
             .child(
-                div()
-                    .id("carry-title")
-                    .test_support()
-                    .flex_none()
-                    .font_medium()
-                    .text_color(theme.foreground)
-                    .child(title),
-            )
-            .child(
-                div()
-                    .id("carry-detail")
-                    .test_support()
+                h_flex()
                     .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_color(theme.muted_foreground)
-                    .when(!compact, |el| el.child(detail))
-                    .tip(whole.clone()),
+                    .min_w(px(180.))
+                    .min_h(px(height::SMALL))
+                    .gap(px(space::M))
+                    .child(match busy {
+                        true => gpui_kit::component::spinner::Spinner::new()
+                            .xsmall()
+                            .color(theme.muted_foreground)
+                            .into_any_element(),
+                        false => Icon::new(crate::assets::Lucide::ArrowLeftRight)
+                            .small()
+                            .text_color(theme.muted_foreground)
+                            .into_any_element(),
+                    })
+                    .child(
+                        div()
+                            .id("carry-title")
+                            .test_support()
+                            .min_w_0()
+                            .truncate()
+                            .font_medium()
+                            .text_color(theme.foreground)
+                            .child(title)
+                            .tip(whole.clone()),
+                    )
+                    .child(
+                        div()
+                            .id("carry-detail")
+                            .test_support()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_color(theme.muted_foreground)
+                            .when(!compact, |el| el.child(detail))
+                            .tip(whole.clone()),
+                    ),
             )
-            .children(actions)
+            .child(
+                h_flex()
+                    .ml_auto()
+                    .max_w_full()
+                    .flex_wrap()
+                    .justify_end()
+                    .gap(px(space::M))
+                    .when(!actions.is_empty(), |el| {
+                        el.child(h_flex().gap(px(space::HAIR)).children(actions))
+                    })
+                    .children(back),
+            )
             .into_any_element()
     }
 }

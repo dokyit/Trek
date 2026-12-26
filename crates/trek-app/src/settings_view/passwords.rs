@@ -492,7 +492,7 @@ impl SettingsView {
                 div()
                     .id("passwords-keyring")
                     .test_support()
-                    .pt(px(10.))
+                    .pt(px(12.))
                     .child(Self::note(&t!("passwords-keyring-note"), cx))
                     .into_any_element(),
             );
@@ -502,7 +502,7 @@ impl SettingsView {
             div()
                 .id("passwords-said")
                 .test_support()
-                .pt(px(10.))
+                .pt(px(12.))
                 .max_w(px(560.))
                 .text_size(px(text::BODY))
                 .text_color(if *bad {
@@ -525,8 +525,8 @@ impl SettingsView {
             .on_click(cx.listener(|this, _, window, cx| this.passwords_export(window, cx)));
         out.push(
             h_flex()
-                .pt(px(14.))
-                .pb(px(10.))
+                .pt(px(12.))
+                .pb(px(8.))
                 .gap(px(8.))
                 .justify_between()
                 .child(
@@ -563,7 +563,7 @@ impl SettingsView {
             {
                 let field = |label: &'static str, input: &Entity<InputState>| {
                     h_flex()
-                        .gap(px(10.))
+                        .gap(px(8.))
                         .child(
                             div()
                                 .w(px(90.))
@@ -590,7 +590,7 @@ impl SettingsView {
                         .child(
                             h_flex()
                                 .gap(px(8.))
-                                .pl(px(100.))
+                                .pl(px(98.)) // scale: ok, under the words, past the mark
                                 .child(
                                     Button::new("password-edit-save")
                                         .small()
@@ -604,7 +604,7 @@ impl SettingsView {
                                 .child(
                                     Button::new("password-edit-cancel")
                                         .small()
-                                        .outline()
+                                        .ghost()
                                         .label("Cancel")
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.passwords.editing = None;
@@ -646,11 +646,11 @@ impl SettingsView {
                 (*entry).clone(),
             );
             let controls = h_flex()
-                .gap(px(6.))
+                .gap(px(2.))
                 .child(
                     Button::new(("password-show", ix))
                         .small()
-                        .outline()
+                        .ghost()
                         .label(if revealed.is_some() { "Hide" } else { "Show" })
                         .disabled(busy)
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -670,7 +670,7 @@ impl SettingsView {
                 .child(
                     Button::new(("password-copy", ix))
                         .small()
-                        .outline()
+                        .ghost()
                         .label("Copy")
                         .disabled(busy)
                         .on_click(cx.listener(move |this, _, _, cx| this.passwords_copy(&e2, cx))),
@@ -678,7 +678,7 @@ impl SettingsView {
                 .child(
                     Button::new(("password-edit", ix))
                         .small()
-                        .outline()
+                        .ghost()
                         .label("Edit")
                         .disabled(busy)
                         .on_click(cx.listener(move |this, _, window, cx| {
@@ -688,7 +688,7 @@ impl SettingsView {
                 .child(
                     Button::new(("password-delete", ix))
                         .small()
-                        .outline()
+                        .ghost()
                         .label("Delete")
                         .on_click(cx.listener(move |this, _, window, cx| {
                             confirm_delete(cx.entity().downgrade(), &e4, window, cx);
@@ -700,7 +700,7 @@ impl SettingsView {
                     .id(("password-shown", ix))
                     .test_support()
                     .pt(px(4.))
-                    .font_family("monospace")
+                    .font_family(theme.mono_font_family.clone())
                     .text_size(px(text::BODY))
                     .text_color(theme.foreground)
                     .child(pw)
@@ -785,13 +785,15 @@ fn confirm_delete(
                     .child(
                         DialogClose::new().child(
                             Button::new("password-delete-cancel")
-                                .outline()
+                                .small()
+                                .ghost()
                                 .label("Cancel"),
                         ),
                     )
                     .child(
                         DialogAction::new().child(
                             Button::new("password-delete-ok")
+                                .small()
                                 .with_variant(gpui_kit::component::button::ButtonVariant::Danger)
                                 .label("Delete")
                                 .on_click(move |_, _, cx| {

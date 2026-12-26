@@ -704,7 +704,7 @@ impl RightPanel {
                 h_flex()
                     .id(SharedString::from(format!("launch-{}", tool.label())))
                     .gap(px(12.))
-                    .px(px(14.))
+                    .px(px(12.))
                     .h(px(34.))
                     .rounded(px(fluent::control(radius::BUTTON)))
                     .cursor_pointer()
@@ -731,9 +731,9 @@ impl RightPanel {
                 .test_support()
                 .min_w_0()
                 .items_start()
-                .gap(px(10.))
-                .px(px(10.))
-                .py(px(9.))
+                .gap(px(8.))
+                .px(px(12.))
+                .py(px(8.))
                 .rounded(px(fluent::control(radius::BUTTON)))
                 .cursor_pointer()
                 .hover(|s| s.bg(theme.foreground.opacity(0.06)))
@@ -751,7 +751,7 @@ impl RightPanel {
                 .child(
                     v_flex()
                         .min_w_0()
-                        .gap(px(1.))
+                        .gap(px(2.))
                         .child(
                             div()
                                 .text_size(to_rems(text::LABEL))
@@ -779,10 +779,10 @@ impl RightPanel {
                 v_flex()
                     .w_full()
                     .max_w(px(if cols == 2 { 520. } else { 300. }))
-                    .gap(px(10.))
+                    .gap(px(8.))
                     .child(
                         div()
-                            .px(px(10.))
+                            .px(px(12.))
                             .text_size(to_rems(text::META))
                             .text_color(theme.muted_foreground)
                             .child("Open a tool"),
@@ -835,23 +835,12 @@ impl Render for RightPanel {
                     View::Plugin(host) => host.read(cx).title().into(),
                     _ => t.tool.label().into(),
                 };
-                h_flex()
-                    .id(("panel-tab", id as usize))
+                crate::ui::tab(h_flex().id(("panel-tab", id as usize)), is_active, cx)
                     .test_support()
                     .group("panel-tab")
-                    .h(px(28.))
-                    .pl(px(if icon_only { 8. } else { 10. }))
+                    .pl(px(8.))
                     .pr(px(if icon_only { 8. } else { 4. }))
                     .gap(px(6.))
-                    .rounded(px(fluent::control(radius::BUTTON)))
-                    .flex_none()
-                    .cursor_pointer()
-                    .text_size(to_rems(text::LABEL))
-                    .when(is_active, |el| el.bg(theme.foreground.opacity(0.08)))
-                    .when(!is_active, |el| {
-                        el.text_color(theme.muted_foreground)
-                            .hover(|s| s.bg(theme.foreground.opacity(0.05)))
-                    })
                     .when(icon_only, {
                         let label = label.clone();
                         move |el| el.tip(label.clone())

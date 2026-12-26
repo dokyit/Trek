@@ -62,15 +62,15 @@ pub fn notice(id: &'static str, ws: &Entity<Workspace>, cx: &App) -> Option<AnyE
             .test_support()
             .flex_none()
             .items_start()
-            .pl(px(10.))
+            .pl(px(12.))
             .pr(px(6.))
-            .py(px(7.))
+            .py(px(8.))
             .gap(px(8.))
             .rounded(px(fluent::control(radius::BUTTON)))
             .bg(tint.opacity(0.08))
             .text_size(to_rems(text::META))
             .child(
-                div().pt(px(1.)).child(
+                div().pt(px(2.)).child(
                     Icon::new(crate::assets::Lucide::Shield)
                         .small()
                         .text_color(tint),
@@ -259,7 +259,7 @@ impl Render for Sheet {
                     .test_support()
                     .items_start()
                     .gap(px(12.))
-                    .py(px(10.))
+                    .py(px(8.))
                     .when(i > 0, |el| {
                         el.border_t_1().border_color(theme.border.opacity(0.6))
                     })

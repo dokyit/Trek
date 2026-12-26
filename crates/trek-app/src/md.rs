@@ -156,7 +156,7 @@ pub fn style(size: Pixels, tone: Tone, cx: &App) -> TextViewStyle {
         .border_1()
         .border_color(line)
         .rounded(px(fluent::surface(radius::CARD)))
-        .px(px(14.))
+        .px(px(12.))
         .py(px(12.))
         .text_size(m.code)
         .line_height(relative(1.55))
@@ -164,7 +164,7 @@ pub fn style(size: Pixels, tone: Tone, cx: &App) -> TextViewStyle {
     let table = StyleRefinement::default()
         .border_1()
         .border_color(line)
-        .rounded(px(radius::BUTTON));
+        .rounded(px(fluent::control(radius::BUTTON)));
     let table_head = StyleRefinement::default()
         .bg(theme.foreground.opacity(0.035))
         .text_color(ink.strong)
@@ -1033,7 +1033,6 @@ impl MarkdownPlugin for PathChips {
         let tint = if !real {
             crate::file_icon::Tint {
                 fill: transparent_black(),
-                edge: transparent_black(),
                 ink: theme.muted_foreground,
             }
         } else if dir {
@@ -1051,22 +1050,15 @@ impl MarkdownPlugin for PathChips {
         } else {
             crate::file_icon::tint(path_part(trimmed), cx)
         };
-        let hover = Hsla {
-            a: (tint.fill.a * 1.8).min(1.),
-            ..tint.fill
-        };
+        let hover = tint.fill;
         let chip = h_flex()
             .id(id)
             .test_support()
             .h(height)
-            // Without a rim to pad from, a dead chip's name sits against the text after it. One
-            // that may be real keeps the room for it.
-            .px(px(if real || waiting { 5. } else { 0. }))
+            // Room for the wash under the pointer; a name that opens nothing has none.
+            .px(px(if real || waiting { 2. } else { 0. }))
             .gap(px(4.))
-            .rounded(px(fluent::control(radius::CONTROL)))
-            .border_1()
-            .border_color(tint.edge)
-            .bg(tint.fill)
+            .rounded(px(radius::TAG))
             .text_size(size)
             .font_family(theme.mono_font_family.clone())
             .text_color(tint.ink)
@@ -1501,7 +1493,7 @@ pub(crate) fn waiting_image(
         .h(room.height)
         .my(px(4.))
         .justify_center()
-        .rounded(px(radius::BUTTON))
+        .rounded(px(fluent::control(radius::BUTTON)))
         .border_1()
         .border_color(theme.border)
         .bg(theme.foreground.opacity(0.03))
@@ -1532,7 +1524,7 @@ pub(crate) fn drawn_image(
         .w(shown.width)
         .h(shown.height)
         .my(px(4.))
-        .rounded(px(radius::BUTTON))
+        .rounded(px(fluent::control(radius::BUTTON)))
         .overflow_hidden()
         .border_1()
         .border_color(theme.border)

@@ -33,6 +33,8 @@ pub mod updates;
 pub mod webkit;
 
 use super::browser::BrowserPanel;
+#[cfg(target_os = "macos")]
+use super::browser::bar;
 use crate::fluent;
 use crate::scale::{radius, text, to_rems};
 use crate::ui;
@@ -800,7 +802,7 @@ pub fn toolbar(
                         .absolute()
                         .bottom(px(1.))
                         .right(px(0.))
-                        .px(px(3.))
+                        .px(px(4.))
                         .rounded(px(radius::TAG))
                         .bg(crate::palette::accent(cx))
                         .text_color(crate::palette::on_accent(cx))
@@ -872,6 +874,16 @@ fn click_action(id: &str, at: Point<Pixels>, window: &Window) {
     webkit::perform_action(id, view, rect);
 }
 
+/// The numbers of the requests [`prompt_strips`] shows.
+#[cfg(any(test, feature = "shots"))]
+pub fn prompt_ids() -> Vec<u64> {
+    #[cfg(target_os = "macos")]
+    if webkit::supported() {
+        return webkit::prompts().into_iter().map(|p| p.id).collect();
+    }
+    vec![]
+}
+
 /// Extensions' requests for more than they were installed with, as strips above the page: what
 /// it asks, Don't allow and Allow (macOS; WebKit waits for the answer). Each with its request's id.
 pub fn prompt_strips(cx: &mut Context<BrowserPanel>) -> Vec<(u64, AnyElement)> {
@@ -880,60 +892,49 @@ pub fn prompt_strips(cx: &mut Context<BrowserPanel>) -> Vec<(u64, AnyElement)> {
         if !webkit::supported() {
             return vec![];
         }
-        let theme = cx.theme().clone();
-        let tone = crate::palette::caution(cx);
         webkit::prompts()
             .into_iter()
             .map(|p| {
                 let id = p.id;
-                let strip = h_flex()
-                    .id(("browser-extension-prompt", p.id))
-                    .min_h(px(36.))
-                    .px(px(12.))
-                    .py(px(6.))
-                    .gap(px(10.))
-                    .text_size(to_rems(text::META))
-                    .bg(tone.opacity(0.1))
-                    .border_b_1()
-                    .border_color(theme.border)
+                let strip = bar::bar(("browser-extension-prompt", p.id), cx)
+                    .flex_col()
+                    .py(px(8.))
+                    .gap(px(4.))
                     .child(
-                        Icon::new(crate::assets::Lucide::ShieldCheck)
-                            .xsmall()
-                            .text_color(tone),
-                    )
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
+                        h_flex()
+                            .gap(px(8.))
+                            .child(bar::mark(crate::assets::Lucide::ShieldCheck, cx))
                             .child(
                                 div()
+                                    .flex_1()
+                                    .min_w_0()
                                     .font_medium()
                                     .child(t!("browser-extension-wants", name = &p.name)),
                             )
-                            .children(p.asks.iter().map(|a| {
-                                div()
-                                    .text_color(theme.muted_foreground)
-                                    .child(format!("• {}", a.shown()))
-                            })),
+                            .child(
+                                Button::new(("browser-extension-deny", p.id))
+                                    .small()
+                                    .ghost()
+                                    .label(t!("browser-extension-deny"))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.answer_extension(id, false, cx)
+                                    })),
+                            )
+                            .child(
+                                Button::new(("browser-extension-allow", p.id))
+                                    .small()
+                                    .primary()
+                                    .label(t!("rules-allow"))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.answer_extension(id, true, cx)
+                                    })),
+                            ),
                     )
-                    .child(
-                        Button::new(("browser-extension-deny", p.id))
-                            .small()
-                            .ghost()
-                            .label(t!("browser-extension-deny"))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.answer_extension(id, false, cx)
-                            })),
-                    )
-                    .child(
-                        Button::new(("browser-extension-allow", p.id))
-                            .small()
-                            .primary()
-                            .label(t!("rules-allow"))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.answer_extension(id, true, cx)
-                            })),
-                    )
+                    .children(p.asks.iter().map(|a| {
+                        div()
+                            .pl(px(20.)) // scale: ok, under the words, past the mark
+                            .child(format!("• {}", a.shown()))
+                    }))
                     .into_any_element();
                 (id, strip)
             })
@@ -1386,11 +1387,10 @@ impl ExtensionsPage {
             h_flex()
                 .id("browser-extensions-ads")
                 .p(px(12.))
-                .gap(px(10.))
-                .rounded(px(radius::BUTTON))
+                .gap(px(8.))
+                .rounded(px(fluent::surface(radius::CARD)))
                 .border_1()
                 .border_color(theme.border)
-                .bg(theme.secondary)
                 .child(
                     Icon::new(crate::assets::Lucide::Shield)
                         .small()
@@ -1402,13 +1402,13 @@ impl ExtensionsPage {
                         .min_w_0()
                         .child(
                             div()
-                                .text_size(to_rems(text::LABEL))
-                                .font_medium()
+                                .text_size(to_rems(text::TITLE))
+                                .font_semibold()
                                 .child(title),
                         )
                         .child(
                             div()
-                                .text_size(to_rems(text::META))
+                                .text_size(to_rems(text::BODY))
                                 .text_color(theme.muted_foreground)
                                 .child(body),
                         ),
@@ -1504,7 +1504,9 @@ impl ExtensionsPage {
                     fit,
                     scripting_warn,
                     allow_scripting: false,
-                })
+                });
+                // Another card, even for the folder the last one was about.
+                self.asked.restart();
             }
             Err(e) => {
                 self.discard(&folder);
@@ -1692,30 +1694,30 @@ impl ExtensionsPage {
             icon
         };
         v_flex()
-            .border_b_1()
-            .border_color(theme.border)
             .child(
                 h_flex()
                     .id(("browser-extension", ix))
-                    .px(px(12.))
                     .py(px(8.))
-                    .gap(px(10.))
+                    .gap(px(8.))
                     .child(icon)
                     .child(
                         v_flex()
                             .flex_1()
                             .min_w_0()
-                            .child(div().text_size(to_rems(text::LABEL)).truncate().child(
-                                if ext.name.is_empty() {
-                                    ext.id.clone()
-                                } else {
-                                    ext.name.clone()
-                                },
-                            ))
+                            .child(
+                                div()
+                                    .text_size(to_rems(text::BODY))
+                                    .font_medium()
+                                    .truncate()
+                                    .child(if ext.name.is_empty() {
+                                        ext.id.clone()
+                                    } else {
+                                        ext.name.clone()
+                                    }),
+                            )
                             .child(detail),
                     )
-                    .children(options)
-                    .when(
+                    .child(h_flex().flex_none().gap(px(2.)).children(options).when(
                         !ext.permissions.is_empty() || !ext.problems.is_empty(),
                         |el| {
                             el.child(
@@ -1738,7 +1740,7 @@ impl ExtensionsPage {
                                 )),
                             )
                         },
-                    )
+                    ))
                     .child(
                         Switch::new(("browser-extension-on", ix))
                             .checked(ext.enabled)
@@ -1765,11 +1767,10 @@ impl ExtensionsPage {
             .when(expanded, |el| {
                 el.child(
                     v_flex()
-                        .pl(px(46.))
-                        .pr(px(12.))
-                        .pb(px(10.))
+                        .pl(px(32.))
+                        .pb(px(12.))
                         .gap(px(2.))
-                        .text_size(to_rems(text::META))
+                        .text_size(to_rems(text::BODY))
                         .text_color(theme.muted_foreground)
                         .when(!ext.permissions.is_empty(), |el| {
                             el.child(
@@ -1799,27 +1800,31 @@ impl ExtensionsPage {
                         .when(ext.scripting_withheld, |el| {
                             el.child(div().pt(px(4.)).child(t!("browser-extension-apart")))
                                 .child(
-                                    Button::new(("browser-extension-allow-scripting", ix))
-                                        .small()
-                                        .ghost()
-                                        .label(t!("browser-extension-let-read"))
-                                        .disabled(busy)
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.allow_scripting(allow_id.clone(), cx)
-                                        })),
+                                    h_flex().pt(px(4.)).child(
+                                        Button::new(("browser-extension-allow-scripting", ix))
+                                            .small()
+                                            .outline()
+                                            .label(t!("browser-extension-let-read"))
+                                            .disabled(busy)
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.allow_scripting(allow_id.clone(), cx)
+                                            })),
+                                    ),
                                 )
                         })
                         .when(ext.scripting_revocable, |el| {
                             el.child(div().pt(px(4.)).child(t!("browser-extension-reads-others")))
                                 .child(
-                                    Button::new(("browser-extension-forbid-scripting", ix))
-                                        .small()
-                                        .ghost()
-                                        .label(t!("browser-extension-stop-reading"))
-                                        .disabled(busy)
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.forbid_scripting(revoke_id.clone(), cx)
-                                        })),
+                                    h_flex().pt(px(4.)).child(
+                                        Button::new(("browser-extension-forbid-scripting", ix))
+                                            .small()
+                                            .outline()
+                                            .label(t!("browser-extension-stop-reading"))
+                                            .disabled(busy)
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.forbid_scripting(revoke_id.clone(), cx)
+                                            })),
+                                    ),
                                 )
                         }),
                 )
@@ -1838,11 +1843,8 @@ impl ExtensionsPage {
         let (color, verdict, why) = Self::fit_label(catalog::fit(e), cx);
         h_flex()
             .id(("browser-extension-starter", ix))
-            .px(px(12.))
             .py(px(8.))
-            .gap(px(10.))
-            .border_b_1()
-            .border_color(theme.border)
+            .gap(px(8.))
             .child(Self::icon(None, e.name, cx))
             .child(
                 v_flex()
@@ -1851,20 +1853,24 @@ impl ExtensionsPage {
                     .child(
                         h_flex()
                             .gap(px(8.))
-                            .child(div().text_size(to_rems(text::LABEL)).child(e.name))
                             .child(
                                 div()
-                                    .px(px(6.))
-                                    .rounded(px(radius::TAG))
-                                    .text_size(px(text::META))
-                                    .bg(color.opacity(0.14))
-                                    .text_color(color)
+                                    .text_size(to_rems(text::BODY))
+                                    .font_medium()
+                                    .child(e.name),
+                            )
+                            .child(
+                                h_flex()
+                                    .gap(px(6.))
+                                    .text_size(to_rems(text::META))
+                                    .text_color(theme.muted_foreground)
+                                    .child(div().size(px(6.)).rounded_full().bg(color))
                                     .child(verdict),
                             ),
                     )
                     .child(
                         div()
-                            .text_size(to_rems(text::META))
+                            .text_size(to_rems(text::BODY))
                             .text_color(theme.muted_foreground)
                             .child(match why {
                                 Some(why) => {
@@ -1905,13 +1911,12 @@ impl ExtensionsPage {
             .id("browser-extension-review")
             .p(px(12.))
             .gap(px(8.))
-            .rounded(px(radius::BUTTON))
+            .rounded(px(fluent::surface(radius::CARD)))
             .border_1()
             .border_color(theme.border)
-            .bg(theme.secondary)
             .child(
                 h_flex()
-                    .gap(px(10.))
+                    .gap(px(8.))
                     .child(Self::icon(m.icon.as_ref(), &m.name, cx))
                     .child(
                         v_flex()
@@ -1919,13 +1924,13 @@ impl ExtensionsPage {
                             .min_w_0()
                             .child(
                                 div()
-                                    .text_size(to_rems(text::LABEL))
-                                    .font_medium()
+                                    .text_size(to_rems(text::TITLE))
+                                    .font_semibold()
                                     .child(t!("browser-extension-install-ask", name = &m.name)),
                             )
                             .child(
                                 div()
-                                    .text_size(to_rems(text::META))
+                                    .text_size(to_rems(text::BODY))
                                     .text_color(theme.muted_foreground)
                                     .truncate()
                                     .child(if m.version.is_empty() {
@@ -1939,7 +1944,7 @@ impl ExtensionsPage {
             .child(
                 v_flex()
                     .gap(px(2.))
-                    .text_size(to_rems(text::META))
+                    .text_size(to_rems(text::BODY))
                     .child(div().child(if asks.is_empty() {
                         t!("browser-extension-asks-nothing")
                     } else {
@@ -1954,7 +1959,7 @@ impl ExtensionsPage {
             .when(ad_blocker, |el| {
                 el.child(
                     div()
-                        .text_size(to_rems(text::META))
+                        .text_size(to_rems(text::BODY))
                         .text_color(theme.muted_foreground)
                         .child(t!("browser-extension-ads-note")),
                 )
@@ -1964,7 +1969,7 @@ impl ExtensionsPage {
                 |el, (color, verdict, why)| {
                     el.child(
                         div()
-                            .text_size(to_rems(text::META))
+                            .text_size(to_rems(text::BODY))
                             .text_color(color)
                             .child(t!("browser-starter-verdict", verdict = verdict, why = why)),
                     )
@@ -1975,6 +1980,23 @@ impl ExtensionsPage {
                     h_flex()
                         .gap(px(8.))
                         .items_start()
+                        .child(
+                            v_flex()
+                                .flex_1()
+                                .min_w_0()
+                                .child(
+                                    div()
+                                        .text_size(to_rems(text::BODY))
+                                        .font_medium()
+                                        .child(t!("browser-extension-let-read-ask")),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(to_rems(text::BODY))
+                                        .text_color(crate::palette::caution(cx))
+                                        .child(t!("browser-extension-let-read-note")),
+                                ),
+                        )
                         .child(
                             Switch::new("browser-extension-allow-scripting")
                                 .checked(p.allow_scripting)
@@ -1987,29 +2009,13 @@ impl ExtensionsPage {
                                     }
                                     cx.notify();
                                 })),
-                        )
-                        .child(
-                            v_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .child(
-                                    div()
-                                        .text_size(to_rems(text::META))
-                                        .child(t!("browser-extension-let-read-ask")),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(to_rems(text::META))
-                                        .text_color(crate::palette::caution(cx))
-                                        .child(t!("browser-extension-let-read-note")),
-                                ),
                         ),
                 )
             })
             .child(
                 h_flex()
                     .justify_end()
-                    .gap(px(6.))
+                    .gap(px(8.))
                     .child(
                         Button::new("browser-extension-cancel")
                             .small()
@@ -2097,10 +2103,9 @@ impl Render for ExtensionsPage {
         let searching_name = !query.is_empty() && store_id(&query).is_none();
         let heading = |text: String| {
             div()
-                .pt(px(6.))
-                .text_size(to_rems(text::META))
-                .font_medium()
-                .text_color(theme.muted_foreground)
+                .pt(px(12.))
+                .text_size(to_rems(text::TITLE))
+                .font_semibold()
                 .child(text)
         };
 
@@ -2117,7 +2122,8 @@ impl Render for ExtensionsPage {
                     .child(
                         div()
                             .flex_1()
-                            .text_size(to_rems(text::TITLE))
+                            .text_size(to_rems(text::DISPLAY_S))
+                            .font_semibold()
                             .child(t!("settings-extensions")),
                     )
                     .child(
@@ -2133,7 +2139,7 @@ impl Render for ExtensionsPage {
             )
             .child(
                 div()
-                    .text_size(to_rems(text::META))
+                    .text_size(to_rems(text::BODY))
                     .text_color(theme.muted_foreground)
                     .child(t!("browser-extensions-about")),
             )
@@ -2144,7 +2150,7 @@ impl Render for ExtensionsPage {
                 let why = String::new();
                 el.child(
                     div()
-                        .text_size(to_rems(text::LABEL))
+                        .text_size(to_rems(text::BODY))
                         .text_color(theme.red)
                         .child(why),
                 )
@@ -2153,11 +2159,12 @@ impl Render for ExtensionsPage {
             .when(supported(), |el| {
                 el.child(
                     h_flex()
-                        .gap(px(6.))
+                        .gap(px(8.))
                         .child(div().flex_1().child(Input::new(&self.search).small()))
                         .child(
                             Button::new("browser-extensions-folder")
                                 .small()
+                                .outline()
                                 .label(t!("browser-extensions-folder"))
                                 .disabled(busy)
                                 .on_click(
@@ -2167,6 +2174,7 @@ impl Render for ExtensionsPage {
                         .child(
                             Button::new("browser-extensions-file")
                                 .small()
+                                .outline()
                                 .label(t!("browser-extensions-file"))
                                 .disabled(busy)
                                 .on_click(
@@ -2178,7 +2186,7 @@ impl Render for ExtensionsPage {
                     el.child(
                         h_flex()
                             .gap(px(8.))
-                            .text_size(to_rems(text::META))
+                            .text_size(to_rems(text::BODY))
                             .text_color(theme.muted_foreground)
                             .child(Spinner::new().small())
                             .child(what.shown().into_owned()),
@@ -2187,7 +2195,7 @@ impl Render for ExtensionsPage {
                 .when_some(self.error.clone(), |el, e| {
                     el.child(
                         div()
-                            .text_size(to_rems(text::META))
+                            .text_size(to_rems(text::BODY))
                             .text_color(theme.red)
                             .child(e),
                     )
@@ -2196,14 +2204,10 @@ impl Render for ExtensionsPage {
                 .child(heading(t!("browser-extensions-installed")))
                 .child(
                     v_flex()
-                        .rounded(px(radius::BUTTON))
-                        .border_1()
-                        .border_color(theme.border)
                         .when(installed.is_empty(), |el| {
                             el.child(
                                 div()
-                                    .p(px(12.))
-                                    .text_size(to_rems(text::LABEL))
+                                    .text_size(to_rems(text::BODY))
                                     .text_color(theme.muted_foreground)
                                     .child(if self.loaded {
                                         t!("browser-extensions-empty")
@@ -2212,24 +2216,22 @@ impl Render for ExtensionsPage {
                                     }),
                             )
                         })
-                        .children(installed),
+                        .when(!installed.is_empty(), |el| {
+                            el.child(ui::group(installed, cx))
+                        }),
                 )
                 .child(heading(t!("browser-extensions-from-store")))
                 .child(
                     v_flex()
-                        .rounded(px(radius::BUTTON))
-                        .border_1()
-                        .border_color(theme.border)
-                        .children(starters)
+                        .when(!starters.is_empty(), |el| el.child(ui::group(starters, cx)))
                         .when(searching_name, |el| {
                             let url = catalog::store_search_url(&query);
                             el.child(
                                 h_flex()
                                     .id("browser-extensions-store-search")
-                                    .px(px(12.))
                                     .py(px(8.))
                                     .gap(px(8.))
-                                    .text_size(to_rems(text::META))
+                                    .text_size(to_rems(text::BODY))
                                     .text_color(crate::palette::link(cx))
                                     .cursor_pointer()
                                     .child(Icon::new(crate::assets::Lucide::Search).xsmall())

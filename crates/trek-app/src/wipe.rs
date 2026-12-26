@@ -25,7 +25,7 @@ use crate::workspace::Workspace;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, v_flex};
 use gpui_kit::*;
 use trek_core::paths;
 use trek_core::wipe::{Keep, Plan, Request, Root, Secrets};
@@ -458,13 +458,15 @@ pub fn confirm(ws: Entity<Workspace>, window: &mut Window, cx: &mut App) {
             .w(px(560.))
             .child(
                 v_flex()
-                    .gap(px(14.))
+                    .gap(px(12.))
+                    // Room for the field's ring.
+                    .pb(px(4.))
                     .text_size(px(crate::scale::text::BODY))
                     .child(
                         v_flex()
                             .id("wipe-confirm")
                             .test_support()
-                            .gap(px(14.))
+                            .gap(px(12.))
                             .max_h(px(400.))
                             .overflow_y_scroll()
                             .child(div().child(lines.intro.clone()))
@@ -472,18 +474,19 @@ pub fn confirm(ws: Entity<Workspace>, window: &mut Window, cx: &mut App) {
                             .child(section("Kept", &lines.stays)),
                     )
                     // Under the list, always in view.
-                    .child(Input::new(&input).id("wipe-word")),
+                    .child(Input::new(&input).id("wipe-word").small()),
             )
             .footer(
                 gpui_kit::component::dialog::DialogFooter::new()
                     .gap_2()
                     .child(
                         gpui_kit::component::dialog::DialogClose::new()
-                            .child(Button::new("wipe-cancel").outline().label("Cancel")),
+                            .child(Button::new("wipe-cancel").small().ghost().label("Cancel")),
                     )
                     .child(
                         gpui_kit::component::dialog::DialogAction::new().child(
                             Button::new("wipe-delete")
+                                .small()
                                 .danger()
                                 .label("Delete and quit")
                                 .disabled(!typed)

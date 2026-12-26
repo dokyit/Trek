@@ -174,7 +174,7 @@ impl BrowserPanel {
                 .test_support()
                 .flex_none()
                 .h(px(36.))
-                .pl(px(20.))
+                .pl(px(12.))
                 .pr(px(12.))
                 .gap(px(8.))
                 .text_size(to_rems(text::META))
@@ -185,7 +185,16 @@ impl BrowserPanel {
                         .xsmall()
                         .text_color(theme.muted_foreground),
                 )
-                .child(div().flex_1().min_w_0().truncate().child(host))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        // The end of a host says whose site it is.
+                        .text_ellipsis_start()
+                        .child(host),
+                )
                 .children(keys.into_iter().flatten())
                 .when(web, |el| {
                     el.child(
@@ -199,7 +208,7 @@ impl BrowserPanel {
                 })
                 .child(
                     Button::new("site-back")
-                        .xsmall()
+                        .small()
                         .outline()
                         .label(t!("browser-site-back", site = site.name))
                         .on_click(cx.listener(|this, _, window, cx| this.site_back(window, cx))),

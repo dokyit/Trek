@@ -31,7 +31,7 @@ use std::time::{Duration, Instant};
 /// How often the catalog is read again while a runtime downloads in the terminal.
 const DOWNLOAD_POLL: Duration = Duration::from_secs(10);
 /// The sheets' padding.
-const PAD: f32 = 20.;
+const PAD: f32 = crate::scale::space::XL;
 
 // ---------------------------------------------------------------------------------------------
 // What Xcode can make: platforms, device types and the runtimes that run them
@@ -970,7 +970,7 @@ impl AddSheet {
             });
         };
         let os: AnyElement = if runtimes.len() > 1 {
-            look::segmented(
+            crate::ui::segmented(
                 "sim-add-runtime",
                 runtimes
                     .iter()
@@ -1029,7 +1029,7 @@ impl AddSheet {
                     div()
                         .id("sim-add-name")
                         .test_support()
-                        .child(Input::new(&self.name)),
+                        .child(Input::new(&self.name).small()),
                 ),
             )
             .into_any_element()
@@ -1046,7 +1046,7 @@ impl AddSheet {
         v_flex()
             .id("sim-add-runtimes")
             .test_support()
-            .p(px(14.))
+            .p(px(12.))
             .gap(px(8.))
             .rounded(px(fluent::surface(radius::CARD)))
             .bg(look::chip_fill(cx))
@@ -1076,7 +1076,7 @@ impl AddSheet {
             .child(
                 div()
                     .px(px(8.))
-                    .py(px(5.))
+                    .py(px(6.))
                     .rounded(px(fluent::control(radius::BUTTON)))
                     .bg(look::card_fill(cx))
                     .border_1()
@@ -1138,6 +1138,7 @@ impl Render for AddSheet {
         };
         let primary: AnyElement = if has_runtime {
             Button::new("sim-add-create")
+                .small()
                 .primary()
                 .label(if self.creating {
                     "Creating…"
@@ -1151,6 +1152,7 @@ impl Render for AddSheet {
         } else if catalog.as_ref().is_some_and(|c| c.is_ok()) && downloading != Some(platform) {
             let panel = self.panel.clone();
             Button::new("sim-add-download")
+                .small()
                 .primary()
                 .icon(Lucide::Download)
                 .label(format!("Download {}", platform.name()))
@@ -1182,13 +1184,13 @@ impl Render for AddSheet {
             }))
             .w_full()
             .p(px(PAD))
-            .gap(px(14.))
+            .gap(px(12.))
             .child(title("Add a simulator"))
             .child(note(
                 "Pick a device and the OS it runs. Trek creates it, boots it and shows it here.",
                 cx,
             ))
-            .child(h_flex().child(look::segmented(
+            .child(h_flex().child(crate::ui::segmented(
                 "sim-add-family",
                 Family::ALL.iter().map(|f| (*f, f.short())).collect(),
                 self.family,
@@ -1212,7 +1214,8 @@ impl Render for AddSheet {
                     .justify_end()
                     .child(
                         Button::new("sim-add-cancel")
-                            .outline()
+                            .small()
+                            .ghost()
                             .label("Cancel")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     )
@@ -1361,7 +1364,7 @@ impl ManageSheet {
             .map(|(_, c)| *c);
         let udid = d.udid.clone();
         let state = h_flex()
-            .gap(px(5.))
+            .gap(px(6.))
             .text_size(px(text::LABEL))
             .text_color(muted)
             .child(d.runtime.clone())
@@ -1523,7 +1526,7 @@ impl ManageSheet {
                 .id(("sim-m-confirm", ix))
                 .test_support()
                 .mt(px(4.))
-                .ml(px(30.))
+                .ml(px(30.)) // scale: ok, under the words, past the mark
                 .gap(px(8.))
                 .child(div().flex_1().min_w_0().child(note(question, cx)))
                 .child(
@@ -1556,20 +1559,20 @@ impl ManageSheet {
         v_flex()
             .id(("sim-m-row", ix))
             .test_support()
-            .px(px(9.))
+            .px(px(8.))
             .py(px(6.))
             .rounded(px(fluent::control(radius::BUTTON)))
             .when(confirming.is_some(), |el| el.bg(fill))
             .hover(move |s| s.bg(fill))
             .child(
                 h_flex()
-                    .gap(px(10.))
+                    .gap(px(8.))
                     .child(d.icon().small().text_color(muted))
                     .child(
                         v_flex()
                             .flex_1()
                             .min_w_0()
-                            .gap(px(1.))
+                            .gap(px(2.))
                             .child(name)
                             .child(state),
                     )
@@ -1608,7 +1611,7 @@ impl Render for ManageSheet {
             }
             list = list.child(
                 div()
-                    .px(px(9.))
+                    .px(px(8.))
                     .pt(px(6.))
                     .pb(px(2.))
                     .text_size(px(text::META))
@@ -1622,7 +1625,7 @@ impl Render for ManageSheet {
             }
         }
         if devices.is_empty() {
-            list = list.child(div().p(px(10.)).child(note("No simulators yet.", cx)));
+            list = list.child(div().p(px(12.)).child(note("No simulators yet.", cx)));
         }
         let panel = self.panel.clone();
         let add = self.panel.clone();
@@ -1638,7 +1641,7 @@ impl Render for ManageSheet {
             }))
             .w_full()
             .p(px(PAD))
-            .gap(px(14.))
+            .gap(px(12.))
             .child(title("Simulators"))
             .child(note(
                 "Every simulator Xcode has, including ones made outside Trek. Changes here act on the simulator itself, as Xcode's Devices window does.",
@@ -1666,7 +1669,7 @@ impl Render for ManageSheet {
                     )
                     .child(div().flex_1())
                     .child(
-                        Button::new("sim-m-add")
+                        Button::new("sim-m-add").small()
                             .outline()
                             .icon(IconName::Plus)
                             .label("Add device…")
@@ -1679,7 +1682,7 @@ impl Render for ManageSheet {
                             }),
                     )
                     .child(
-                        Button::new("sim-m-done")
+                        Button::new("sim-m-done").small()
                             .primary()
                             .label("Done")
                             .on_click(|_, window, cx| window.close_dialog(cx)),

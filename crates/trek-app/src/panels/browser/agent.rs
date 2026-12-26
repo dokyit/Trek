@@ -10,15 +10,14 @@
 //! What needs the user's approval (`agent_core::ask_for`) goes to the thread's approval card
 //! first (`Workspace::browser_ask`).
 
-use super::BrowserPanel;
 use super::agent_core::{self as core, Wait};
 use super::frames::{self, Frame};
 use super::isolated::{self, Untrusted};
+use super::{BrowserPanel, bar};
 use crate::assets::Lucide;
 use crate::ipc::Reply;
-use crate::scale::{text, to_rems};
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex};
+use gpui_kit::component::button::Button;
+use gpui_kit::component::{ActiveTheme as _, Sizable as _};
 use gpui_kit::*;
 use serde_json::{Value, json};
 use std::cell::RefCell;
@@ -328,17 +327,7 @@ impl BrowserPanel {
     /// The strip over the page while an agent uses the browser (or the user took it back).
     pub(super) fn agent_strip(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = cx.theme().clone();
-        let accent = crate::palette::accent(cx);
-        let row = |id: &'static str| {
-            h_flex()
-                .id(id)
-                .h(px(32.))
-                .px(px(12.))
-                .gap(px(8.))
-                .text_size(to_rems(text::META))
-                .border_b_1()
-                .border_color(theme.border)
-        };
+        let row = |bar: Stateful<Div>| bar.items_center().py(px(8.));
         let busy = self.agent.running || !self.agent.queue.is_empty();
         if let Some(a) = self
             .agent
@@ -347,9 +336,8 @@ impl BrowserPanel {
             .filter(|a| busy || a.at.elapsed() < STRIP_LINGER)
         {
             return Some(
-                row("browser-agent-strip")
-                    .bg(accent.opacity(0.1))
-                    .child(Icon::new(Lucide::Sparkles).xsmall().text_color(accent))
+                row(bar::bar("browser-agent-strip", cx))
+                    .child(bar::mark(Lucide::Sparkles, cx))
                     .child(
                         div()
                             .flex_shrink_0()
@@ -372,7 +360,7 @@ impl BrowserPanel {
                     )
                     .child(
                         Button::new("browser-agent-stop")
-                            .xsmall()
+                            .small()
                             .outline()
                             .icon(Lucide::Hand)
                             .label(t!("composer-stop"))
@@ -383,12 +371,13 @@ impl BrowserPanel {
             );
         }
         self.agent.taken_over().then(|| {
-            row("browser-agent-taken")
-                .bg(theme.foreground.opacity(0.04))
+            row(bar::bar("browser-agent-taken", cx))
+                .child(bar::mark(Lucide::Hand, cx).text_color(theme.muted_foreground))
                 .child(
-                    Icon::new(Lucide::Hand)
-                        .xsmall()
-                        .text_color(theme.muted_foreground),
+                    div()
+                        .flex_shrink_0()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(t!("browser-agent-taken")),
                 )
                 .child(
                     div()
@@ -398,12 +387,12 @@ impl BrowserPanel {
                         .text_ellipsis()
                         .whitespace_nowrap()
                         .text_color(theme.muted_foreground)
-                        .child(t!("browser-agent-taken")),
+                        .child(t!("browser-agent-taken-note")),
                 )
                 .child(
                     Button::new("browser-agent-hand-back")
-                        .xsmall()
-                        .ghost()
+                        .small()
+                        .outline()
                         .label(t!("browser-agent-hand-back"))
                         .on_click(cx.listener(|this, _, _, cx| this.agent_hand_back(cx))),
                 )

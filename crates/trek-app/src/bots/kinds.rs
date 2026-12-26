@@ -220,7 +220,7 @@ impl BotsView {
                         .flex_none()
                         .w_full()
                         .px(self.form_margin())
-                        .py(px(10.))
+                        .py(px(8.))
                         .border_t_1()
                         .border_color(line)
                         .child(self.have_a_bot(window, cx)),
@@ -237,7 +237,7 @@ impl BotsView {
             // The form's own column, beside the list of bots.
             false => px(LIST_W + 640.),
         };
-        let connect = Button::new("hire-connect")
+        let connect = Button::new("hire-connect").small()
             .ghost()
             .label(if self.fold.width() >= room {
                 "Connect one from Telegram, MausBot, Manus, OpenAI, xAI, Grok Bot or your own endpoint"
@@ -277,18 +277,18 @@ impl BotsView {
                     .role(Role::Group)
                     .aria_label(when.label().unwrap_or("Your own"))
                     .w_full()
-                    .gap(px(1.))
+                    .gap(px(2.))
                     .map(|el| match when.label() {
                         Some(label) => el.pt(px(12.)).child(
                             div()
-                                .px(px(10.))
+                                .px(px(12.))
                                 .pb(px(4.))
                                 .text_size(px(text::LABEL))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(theme.muted_foreground)
                                 .child(label),
                         ),
-                        None => (el.mt(px(10.)).pt(px(10.)).border_t_1())
+                        None => (el.mt(px(8.)).pt(px(12.)).border_t_1())
                             .border_color(theme.foreground.opacity(0.06)),
                     })
                     .children(rows)
@@ -316,8 +316,8 @@ impl BotsView {
                     .w_full()
                     .flex_none()
                     // A row's fill reaches past the words over it.
-                    .px(side - px(10.))
-                    .pt(px(if none { 24. } else { 14. }))
+                    .px(side - px(12.))
+                    .pt(px(if none { 24. } else { 16. }))
                     .pb(px(16.))
                     .when(!none, |el| {
                         el.child(
@@ -335,7 +335,7 @@ impl BotsView {
                     })
                     .child(
                         v_flex()
-                            .px(px(10.))
+                            .px(px(12.))
                             .gap(px(4.))
                             .child(
                                 div()
@@ -358,9 +358,9 @@ impl BotsView {
                     .when(narrow, |el| {
                         el.child(
                             div()
-                                .mt(px(10.))
+                                .mt(px(8.))
                                 .pt(px(12.))
-                                .px(px(10.))
+                                .px(px(12.))
                                 .border_t_1()
                                 .border_color(theme.foreground.opacity(0.06))
                                 .child(self.have_a_bot(window, cx)),
@@ -402,25 +402,19 @@ impl BotsView {
         let scroll = self.kinds.scroll.clone();
         let title = div()
             .text_size(px(text::BODY))
-            .font_weight(FontWeight::SEMIBOLD)
+            .font_weight(FontWeight::MEDIUM)
             .child(r.title);
         let short = div()
             .text_size(px(text::LABEL))
-            .text_color(theme.muted_foreground)
+            .text_color(ui::muted_in(on, cx))
             .child(r.short);
         let badge = starter.then(|| {
             div()
                 .id("hire-first")
                 .test_support()
                 .flex_none()
-                .px(px(7.))
-                .py(px(2.))
-                .rounded(px(radius::CONTROL))
-                .border_1()
-                .border_color(theme.foreground.opacity(0.1))
-                .bg(theme.background)
                 .text_size(px(text::META))
-                .font_weight(FontWeight::MEDIUM)
+                .text_color(ui::muted_in(on, cx))
                 .child("Good first bot")
         });
         h_flex()
@@ -448,12 +442,12 @@ impl BotsView {
             .relative()
             .w_full()
             .flex_none()
-            .px(px(10.))
+            .px(px(12.))
             .py(px(4.))
-            .gap(px(11.))
-            .rounded(px(radius::BUTTON))
+            .gap(px(12.))
+            .rounded(px(crate::fluent::control(radius::BUTTON)))
             .cursor_pointer()
-            .when(on, |el| el.bg(theme.foreground.opacity(0.07)))
+            .when(on, |el| el.bg(crate::ui::chosen_place(cx)))
             .when(!on, |el| {
                 el.hover(|s| s.bg(theme.foreground.opacity(0.035)))
             })
@@ -542,8 +536,8 @@ impl BotsView {
                     ))
                     .child(
                         div()
-                            .pt(px(if short { 6. } else { 10. }))
-                            .pb(px(if short { 12. } else { 20. }))
+                            .pt(px(if short { 6. } else { 12. }))
+                            .pb(px(if short { 12. } else { 16. }))
                             .text_size(px(text::DISPLAY_S))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_center()
@@ -552,7 +546,7 @@ impl BotsView {
                     .child(part("What it does", r.blurb.into()))
                     .child(part("When it runs", runs.clone().into()).border_b_1())
                     .child(
-                        div().w_full().pt(px(18.)).pb(px(10.)).child(
+                        div().w_full().pt(px(16.)).pb(px(12.)).child(
                             div()
                                 .w_full()
                                 .relative()
@@ -566,12 +560,13 @@ impl BotsView {
                                             .bottom(px(-4.))
                                             .left(px(-4.))
                                             .right(px(-4.))
-                                            .rounded(px(radius::CARD))
+                                            .rounded(px(crate::fluent::surface(radius::CARD)))
                                             .shadow(ui::focus_ring(cx)),
                                     )
                                 })
                                 .child(
                                     Button::new("hire-make")
+                                        .small()
                                         .primary()
                                         .w_full()
                                         .label("Make this bot")
@@ -596,8 +591,8 @@ impl BotsView {
                 el.track_focus(&self.kinds.focus).child(
                     h_flex()
                         .flex_none()
-                        .px(self.form_margin() - px(10.))
-                        .pt(px(14.))
+                        .px(self.form_margin() - px(12.))
+                        .pt(px(12.))
                         .child(
                             Button::new("hire-kinds-back")
                                 .small()

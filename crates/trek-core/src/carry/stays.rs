@@ -54,7 +54,7 @@ pub(super) fn hidden(repo: &Repo) -> Result<Vec<String>> {
 }
 
 /// What `index` has otherwise than the folder.
-fn unlike_the_files(repo: &Repo, index: &TempIndex) -> Result<HashSet<String>> {
+pub(super) fn unlike_the_files(repo: &Repo, index: &TempIndex) -> Result<HashSet<String>> {
     let _ = repo.run(Some(index), &["update-index", "-q", "--refresh"], None);
     let args = [
         "diff-files",

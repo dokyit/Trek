@@ -281,7 +281,7 @@ impl RenderOnce for Checkbox {
             })
             .rounded(cx.theme().radius * 0.5)
             .when(is_focused && self.focus_ring_enabled, |this| {
-                this.focus_ring_style(window, cx)
+                this.control_ring_style(window, cx)
             })
             .refine_style(&self.style)
             .child(

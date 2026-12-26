@@ -15,6 +15,7 @@
 
 use crate::assets::Lucide;
 use crate::composer::look;
+use crate::scale::radius;
 use crate::ui::Tip as _;
 use crate::workspace::{Workspace, WorkspaceEvent};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -511,8 +512,8 @@ fn chip_element(
     let time_el = div()
         .id("focus-length")
         .test_support()
-        .px(px(3.))
-        .rounded(px(trek_palette::scale::radius::TAG))
+        .px(px(4.))
+        .rounded(px(radius::TAG))
         .font_family(theme.mono_font_family.clone())
         .text_color(theme.foreground)
         .font_weight(FontWeight::MEDIUM)
@@ -528,10 +529,10 @@ fn chip_element(
         .id("focus-chip")
         .test_support()
         .h(px(CHIP_H))
-        .pl(px(9.))
+        .pl(px(8.))
         .pr(px(2.))
-        .gap(px(5.))
-        .rounded_full()
+        .gap(px(6.))
+        .rounded(px(crate::fluent::control(radius::CONTROL)))
         .bg(look::card_fill(cx))
         .border_1()
         .border_color(match session {

@@ -228,7 +228,7 @@ def run():
         if ask:
             control("ask", "no")
             media = wait("media", lambda: js("window.__check.media"))
-            check("…and Don't Allow reaches the page", media == "NotAllowedError", media)
+            check("…and Don't allow reaches the page", media == "NotAllowedError", media)
     else:
         print("skip camera and microphone (TREK_CHECK_CAMERA=1 to run it)")
     click("notify")

@@ -613,7 +613,6 @@ impl IdeWorkbench {
         let theme = cx.theme().clone();
         let line = Self::line(glass, cx);
         let chrome = crate::ui::chrome_bg(glass, cx);
-        let editor_bg = crate::ui::panel_bg(glass, cx);
         let accent = crate::palette::accent(cx);
         let root = self.workspace.read(cx).ide_root.clone();
         let me = cx.weak_entity();
@@ -632,6 +631,8 @@ impl IdeWorkbench {
             .bg(chrome)
             .border_b_1()
             .border_color(line)
+            .px(px(4.))
+            .gap(px(2.))
             .overflow_x_scroll()
             .children(self.tabs.iter().enumerate().map(|(ix, tab)| {
                 let path = tab.file(cx);
@@ -646,36 +647,12 @@ impl IdeWorkbench {
                 let group = SharedString::from(format!("ide-tab-{ix}"));
                 let me = me.clone();
                 let root = root.clone();
-                h_flex()
-                    .id(("ide-tab", ix))
+                crate::ui::tab(h_flex().id(("ide-tab", ix)), on, cx)
                     .test_support()
                     .group(group.clone())
-                    .relative()
-                    .h_full()
-                    .flex_none()
-                    .pl(px(12.))
-                    .pr(px(6.))
+                    .pl(px(8.))
+                    .pr(px(4.))
                     .gap(px(6.))
-                    .items_center()
-                    .cursor_pointer()
-                    .text_size(px(text::BODY))
-                    .border_r_1()
-                    .border_color(line)
-                    .when(on, |el| {
-                        el.bg(editor_bg).text_color(theme.foreground).child(
-                            div()
-                                .absolute()
-                                .top_0()
-                                .left_0()
-                                .right_0()
-                                .h(px(2.))
-                                .bg(accent),
-                        )
-                    })
-                    .when(!on, |el| {
-                        el.text_color(theme.muted_foreground)
-                            .hover(|s| s.bg(theme.list_hover))
-                    })
                     .child(if diff {
                         Icon::new(crate::assets::Lucide::FileDiff)
                             .size(px(13.))
@@ -866,15 +843,15 @@ impl IdeWorkbench {
             .test_support()
             .h(px(24.))
             .flex_none()
-            .px(px(14.))
-            .gap(px(5.))
+            .px(px(12.))
+            .gap(px(6.))
             .text_size(px(text::LABEL))
             .text_color(theme.muted_foreground)
             .overflow_hidden()
             .children(parts.into_iter().enumerate().map(move |(ix, part)| {
                 h_flex()
                     .flex_none()
-                    .gap(px(5.))
+                    .gap(px(6.))
                     .when(ix > 0, |el| {
                         el.child(
                             Icon::new(IconName::ChevronRight)
@@ -945,12 +922,12 @@ impl IdeWorkbench {
         let theme = cx.theme().clone();
         let row = |label: &'static str, keys: String| {
             h_flex()
-                .gap(px(18.))
+                .gap(px(16.))
                 .child(div().w(px(150.)).text_right().child(label))
                 .child(
                     div()
                         .min_w(px(110.))
-                        .text_color(theme.muted_foreground.opacity(0.75))
+                        .text_color(theme.muted_foreground)
                         .child(keys),
                 )
         };
@@ -960,12 +937,12 @@ impl IdeWorkbench {
             .size_full()
             .items_center()
             .justify_center()
-            .gap(px(10.))
+            .gap(px(8.))
             .text_size(px(text::BODY))
             .text_color(theme.muted_foreground)
             .child(
                 div()
-                    .pb(px(14.))
+                    .pb(px(12.))
                     .child(crate::brand::logo_mark_muted(px(56.))),
             )
             .child(row("Go to File", keys::hint(Id::QuickOpen)))
@@ -1111,7 +1088,7 @@ impl IdeWorkbench {
                     .min_h(relative(1.))
                     .items_center()
                     .justify_center()
-                    .py(px(40.))
+                    .py(px(32.))
                     .gap_4()
                     .child(crate::brand::logo_mark(px(52.)))
                     .child(

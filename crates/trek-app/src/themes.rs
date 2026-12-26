@@ -309,6 +309,11 @@ fn theme_colours(theme: &Theme, dark: bool) -> Map<String, Value> {
     for (key, c) in theme.kit(dark) {
         out.insert(key.clone(), Value::String(c.hex()));
     }
+    // Trek's red words are for Trek's red: a theme with a red of its own has its words from it.
+    let sets = |k: &str| theme.kit(dark).contains_key(k);
+    if sets("danger.background") && !sets("button.danger.foreground") {
+        out.remove("button.danger.foreground");
+    }
     out
 }
 
@@ -1102,6 +1107,8 @@ fn swatch(theme: &Theme, dark: bool) -> Swatch {
 /// A theme tile's size in Settings: two to a row in the page's column.
 const TILE_W: f32 = 272.;
 const TILE_H: f32 = 148.;
+/// Between a picture of a look and its frame, whose round corners don't clip it.
+pub const MAT: f32 = crate::scale::space::XS;
 
 /// A miniature of the window in `theme`: the sidebar, a message and an answer in its fonts, the
 /// composer with its send button, over its art when it has art everywhere.
@@ -1169,11 +1176,11 @@ fn miniature(theme: &Theme, dark: bool, corner_scale_now: f32) -> Div {
                         .border_r_1()
                         .border_color(s.border)
                         .pt(px(16.))
-                        .px(px(10.))
-                        .gap(px(9.))
+                        .px(px(12.))
+                        .gap(px(8.))
                         .child(
                             h_flex()
-                                .gap(px(5.))
+                                .gap(px(6.))
                                 .child(div().size(px(5.)).rounded_full().bg(s.accent))
                                 .child(line(30., s.text.opacity(0.75))),
                         )
@@ -1197,17 +1204,17 @@ fn miniature(theme: &Theme, dark: bool, corner_scale_now: f32) -> Div {
                                 dark,
                             ))
                         })
-                        .pt(px(14.))
+                        .pt(px(12.))
                         .px(px(16.))
                         .pb(px(12.))
-                        .gap(px(7.))
+                        .gap(px(6.))
                         .child(
                             h_flex().justify_end().child(
                                 div()
                                     .h(px(14.))
                                     .w(px(78.))
                                     // scale: ok, a message bubble in a theme's miniature
-                                    .rounded(px(own(radius::CONTROL)))
+                                    .rounded(px(own(radius::TAG)))
                                     .bg(s.surface),
                             ),
                         )
@@ -1228,14 +1235,21 @@ fn miniature(theme: &Theme, dark: bool, corner_scale_now: f32) -> Div {
                                 .mt_auto()
                                 .h(px(24.))
                                 .w_full()
-                                .px(px(7.))
+                                .px(px(8.))
                                 // scale: ok, the composer in a theme's miniature
-                                .rounded(px(own(radius::CARD)))
+                                .rounded(px(own(radius::TAG)))
                                 .border_1()
                                 .border_color(s.border)
                                 .bg(s.surface)
                                 .child(line(54., s.muted.opacity(0.5)))
-                                .child(div().ml_auto().size(px(12.)).rounded_full().bg(s.accent)),
+                                .child(
+                                    div()
+                                        .ml_auto()
+                                        .size(px(12.))
+                                        // scale: ok, Send in a theme's miniature
+                                        .rounded(px(own(3.)))
+                                        .bg(s.accent),
+                                ),
                         ),
                 ),
         )
@@ -1303,13 +1317,14 @@ pub fn gallery(ws: &Entity<Workspace>, cx: &App) -> AnyElement {
         v_flex()
             .id(SharedString::from(format!("trek-theme-{}", t.id)))
             .test_support()
-            .w(px(TILE_W))
-            .gap(px(9.))
+            .w(px(TILE_W + 2. * (MAT + 1.)))
+            .gap(px(crate::scale::space::M))
             .cursor_pointer()
             .child(
                 div()
-                    .w(px(TILE_W))
-                    .h(px(TILE_H))
+                    .w(px(TILE_W + 2. * (MAT + 1.)))
+                    .h(px(TILE_H + 2. * (MAT + 1.)))
+                    .p(px(MAT))
                     .rounded(px(crate::fluent::control(radius::BUTTON)))
                     .overflow_hidden()
                     .border_1()
@@ -1318,13 +1333,14 @@ pub fn gallery(ws: &Entity<Workspace>, cx: &App) -> AnyElement {
                     } else {
                         theme.foreground.opacity(0.1)
                     })
+                    // Inside the edge: an outer one fills the whole frame, mat and all.
                     .when(selected, |el| {
                         el.shadow(vec![BoxShadow {
                             color: theme.foreground.opacity(0.9),
                             offset: point(px(0.), px(0.)),
                             blur_radius: px(0.),
-                            spread_radius: px(1.),
-                            inset: false,
+                            spread_radius: px(2.),
+                            inset: true,
                         }])
                     })
                     .child(preview),
@@ -1363,8 +1379,8 @@ pub fn gallery(ws: &Entity<Workspace>, cx: &App) -> AnyElement {
             .id(SharedString::from(format!("trek-theme-problem-{name}")))
             .test_support()
             .items_start()
-            .gap(px(10.))
-            .py(px(10.))
+            .gap(px(8.))
+            .py(px(8.))
             .child(
                 div().pt(px(2.)).child(
                     Icon::new(IconName::TriangleAlert)
@@ -1398,7 +1414,7 @@ pub fn gallery(ws: &Entity<Workspace>, cx: &App) -> AnyElement {
         .map(|t| t.dir.clone())
         .unwrap_or_else(core::dir);
     v_flex()
-        .gap(px(14.))
+        .gap(px(12.))
         .child(
             h_flex()
                 .items_start()
@@ -1666,6 +1682,88 @@ mod tests {
             }
         }
         out
+    }
+
+    /// A switch's knob shows on its track, on and off, and the track on the page (3:1), in every
+    /// look: Night's accent is pale and its knob white, so the track is the one to give.
+    #[test]
+    fn a_switch_shows_on_and_off_in_every_look() {
+        use gpui_kit::component::face::{contrast, switch_tracks};
+        for t in every_look() {
+            for dark in [true, false] {
+                let c = super::theme_colours(&t, dark);
+                let get = |k: &str| -> gpui_kit::Hsla {
+                    let over = c.get("background").and_then(rgba).unwrap() | 0xFF;
+                    let v = c.get(k).and_then(rgba).unwrap_or_else(|| panic!("{k}"));
+                    gpui_kit::rgba(mix(over, v | 0xFF, (v & 0xFF) as f32 / 255.)).into()
+                };
+                let (page, knob) = (get("background"), get("switch.thumb.background"));
+                let (off, on) =
+                    switch_tracks(page, get("foreground"), get("primary.background"), knob);
+                let who = format!("{} {}", t.id, if dark { "dark" } else { "light" });
+                assert!(contrast(knob, off) >= 3., "{who}: the knob, off");
+                assert!(contrast(knob, on) >= 3., "{who}: the knob, on");
+                assert!(contrast(page, off) >= 3., "{who}: the track, off");
+                assert!(contrast(page, on) >= 3., "{who}: the track, on");
+            }
+        }
+    }
+
+    /// A theme of the user's own may pick an accent its page swallows, or one as light as the
+    /// knob: the switch still shows, on and off.
+    #[test]
+    fn a_switch_shows_whatever_a_theme_s_accent_is() {
+        use gpui_kit::component::face::{contrast, switch_tracks};
+        let c = |hex: u32| -> gpui_kit::Hsla { gpui_kit::rgb(hex).into() };
+        let knob = gpui_kit::white();
+        for (page, ink) in [
+            (0x0A101C, 0xE3E8F2),
+            (0xFFFFFF, 0x171B24),
+            (0xFAF6EA, 0x2A2A20),
+        ] {
+            for accent in [0x10182A, 0xFAFAFA, 0xFFE94D, 0x000000, 0x3B82F6, 0x7F7F7F] {
+                let (off, on) = switch_tracks(c(page), c(ink), c(accent), knob);
+                for (name, track) in [("off", off), ("on", on)] {
+                    let who = format!("{name}, accent {accent:06X} on {page:06X}");
+                    assert!(contrast(track, knob) >= 3., "the knob: {who}");
+                    assert!(contrast(track, c(page)) >= 3., "the track: {who}");
+                }
+            }
+        }
+    }
+
+    /// A Danger button's words read on its own tint (the kit mixes a fifth of the red into what's
+    /// under it), on the page and in a dialog.
+    #[test]
+    fn a_danger_button_s_words_read_in_every_look() {
+        for t in every_look() {
+            for dark in [true, false] {
+                let c = super::theme_colours(&t, dark);
+                let get = |k: &str| c.get(k).and_then(rgba).unwrap_or_else(|| panic!("{k}"));
+                for under in ["background", "popover.background"] {
+                    let tint = mix(get(under) | 0xFF, get("danger.background") | 0xFF, 0.2);
+                    let ratio = contrast(get("button.danger.foreground"), tint);
+                    assert!(ratio >= 4.5, "{} dark {dark}, {under}: {ratio:.2}", t.id);
+                }
+            }
+        }
+    }
+
+    /// A row's name and what's beside it (a time, a count) read on the fill of the chosen row.
+    #[test]
+    fn a_chosen_row_s_words_read_in_every_look() {
+        use gpui_kit::component::face::CHOSEN;
+        for t in every_look() {
+            for dark in [true, false] {
+                let c = super::theme_colours(&t, dark);
+                let get = |k: &str| c.get(k).and_then(rgba).unwrap_or_else(|| panic!("{k}"));
+                let (page, ink) = (get("background") | 0xFF, get("foreground") | 0xFF);
+                let row = mix(page, ink, if dark { CHOSEN.1 } else { CHOSEN.0 });
+                let quiet = mix(row, ink, crate::ui::MUTED_ON_CHOSEN);
+                let ratio = contrast(quiet, row);
+                assert!(ratio >= 4.5, "{} dark {dark}: {ratio:.2}", t.id);
+            }
+        }
     }
 
     /// The text every theme sets on its fills and surfaces reads as small text (4.5:1): a

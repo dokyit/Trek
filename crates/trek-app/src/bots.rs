@@ -34,7 +34,7 @@ mod muse_settings;
 mod now;
 mod phone;
 mod portrait;
-pub(crate) mod runs_on;
+pub mod runs_on;
 mod scene;
 pub(crate) mod staff;
 mod upkeep;
@@ -42,7 +42,7 @@ pub(crate) use cast::Character;
 pub(crate) use phone::{look, preview, starts, step, wants};
 use portrait::{Mood, portrait};
 
-use crate::scale::{radius, text, to_rems};
+use crate::scale::{radius, space, text, to_rems};
 use crate::ui::{self, KeyboardReachable as _};
 use crate::workspace::bots::{MausBotSignIn, NewTrekBot};
 use crate::workspace::schedules::RunsOn;
@@ -784,6 +784,11 @@ impl BotsView {
         cx.notify();
     }
 
+    /// Nothing is written in the message box yet.
+    fn wrote_nothing(&self, cx: &App) -> bool {
+        self.fields.message.read(cx).value().trim().is_empty()
+    }
+
     fn clear_message(&self, window: &mut Window, cx: &mut Context<Self>) {
         self.fields
             .message
@@ -1387,7 +1392,7 @@ impl BotsView {
                     _ => None,
                 };
                 let failed = status == Status::NeedsYou && now::failed(bot, ws);
-                let line = row_line(bot, status, doing, failed, said, cx);
+                let line = row_line(bot, status, doing, failed, said, active, cx);
                 let row = v_flex()
                     .id(SharedString::from(format!("bot-row-{}", bot.id)))
                     .test_support()
@@ -1404,12 +1409,12 @@ impl BotsView {
                     ))
                     .child(
                         h_flex()
-                            .px(px(10.))
-                            .py(px(9.))
-                            .gap(px(11.))
-                            .rounded(px(radius::CARD))
+                            .px(px(12.))
+                            .py(px(8.))
+                            .gap(px(12.))
+                            .rounded(px(crate::fluent::control(radius::BUTTON)))
                             .cursor_pointer()
-                            .when(active, |el| el.bg(theme.foreground.opacity(0.07)))
+                            .when(active, |el| el.bg(crate::ui::chosen_place(cx)))
                             .when(!active, |el| {
                                 el.hover(|s| s.bg(theme.foreground.opacity(0.035)))
                             })
@@ -1433,7 +1438,7 @@ impl BotsView {
                                                     .max_w(px(130.))
                                                     .truncate()
                                                     .text_size(px(text::BODY))
-                                                    .font_weight(FontWeight::SEMIBOLD)
+                                                    .font_weight(FontWeight::MEDIUM)
                                                     .child(bot.name.clone()),
                                             )
                                             .child(
@@ -1442,7 +1447,7 @@ impl BotsView {
                                                     .min_w_0()
                                                     .truncate()
                                                     .text_size(to_rems(text::META))
-                                                    .text_color(theme.muted_foreground)
+                                                    .text_color(crate::ui::muted_in(active, cx))
                                                     .child(bot.role()),
                                             )
                                             .when_some(last.as_ref(), |el, (at, _)| {
@@ -1450,7 +1455,7 @@ impl BotsView {
                                                     div()
                                                         .flex_none()
                                                         .text_size(to_rems(text::META))
-                                                        .text_color(theme.muted_foreground)
+                                                        .text_color(crate::ui::muted_in(active, cx))
                                                         .child(clock(*at)),
                                                 )
                                             }),
@@ -1504,8 +1509,8 @@ impl BotsView {
             .child(
                 h_flex()
                     .flex_none()
-                    .px(px(10.))
-                    .pt(px(10.))
+                    .px(px(12.))
+                    .pt(px(8.))
                     .pb(px(6.))
                     .gap(px(4.))
                     .child(
@@ -1555,7 +1560,7 @@ impl BotsView {
                     .overflow_y_scroll()
                     .px(px(6.))
                     .pb(px(6.))
-                    .gap(px(1.))
+                    .gap(px(2.))
                     .children(crate::seal_review::notice(
                         "bots-seal-notice",
                         &self.workspace,
@@ -1581,7 +1586,7 @@ impl BotsView {
                     })
                     .child(crate::motion::flip_scope(
                         &self.list_flip,
-                        v_flex().w_full().gap(px(1.)).children(rows),
+                        v_flex().w_full().gap(px(2.)).children(rows),
                     )),
             )
             .into_any_element()
@@ -1621,8 +1626,8 @@ impl BotsView {
         h_flex()
             .flex_none()
             .h(px(60.))
-            .px(px(if narrow { 14. } else { 20. }))
-            .gap(px(if narrow { 6. } else { 10. }))
+            .px(px(if narrow { 12. } else { 16. }))
+            .gap(px(if narrow { 6. } else { 8. }))
             .border_b_1()
             .border_color(theme.foreground.opacity(0.06))
             .children(self.list_button(cx))
@@ -1634,7 +1639,7 @@ impl BotsView {
                     .aria_label(format!("{}: settings", bot.name))
                     .flex_1()
                     .min_w_0()
-                    .gap(px(11.))
+                    .gap(px(12.))
                     .cursor_pointer()
                     .child(
                         v_flex()
@@ -2043,7 +2048,7 @@ impl BotsView {
                         .pl(px(6.))
                         .pr(px(8.))
                         .py(px(2.))
-                        .rounded(px(radius::BUTTON))
+                        .rounded(px(crate::fluent::control(radius::BUTTON)))
                         .cursor_pointer()
                         .text_size(to_rems(text::META))
                         .text_color(theme.muted_foreground)
@@ -2121,7 +2126,6 @@ impl BotsView {
     }
 
     fn chat(&mut self, bot: &Bot, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme().clone();
         let (conflict, error, log, offline) = {
             let ws = self.workspace.read(cx);
             (
@@ -2166,8 +2170,8 @@ impl BotsView {
                 .id("bot-conversations")
                 .test_support()
                 .flex_none()
-                .px(px(20.))
-                .pt(px(10.))
+                .px(px(16.))
+                .pt(px(8.))
                 .gap(px(6.))
                 .flex_wrap()
                 .children(conversations.iter().enumerate().map(|(i, (c, title, _))| {
@@ -2182,22 +2186,14 @@ impl BotsView {
                     } else {
                         title.clone()
                     };
-                    h_flex()
-                        .id(("bot-conversation", i))
+                    crate::ui::tab(h_flex().id(("bot-conversation", i)), on, cx)
                         .test_support()
+                        .h(px(crate::scale::height::SMALL))
+                        .max_w_full()
                         .gap(px(6.))
-                        .px(px(10.))
-                        .py(px(4.))
-                        .rounded_full()
-                        .cursor_pointer()
+                        .px(px(8.))
                         .text_size(px(text::LABEL))
-                        .when(on, |el| el.bg(theme.foreground.opacity(0.09)))
-                        .when(!on, |el| {
-                            el.border_1()
-                                .border_color(theme.foreground.opacity(0.1))
-                                .hover(|s| s.bg(theme.foreground.opacity(0.04)))
-                        })
-                        .child(title)
+                        .child(div().min_w_0().truncate().child(title))
                         .when(waits, |el| el.child(dot(crate::palette::needs_you(cx))))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.conversation = Some((bid.clone(), cid.clone()));
@@ -2306,7 +2302,7 @@ impl BotsView {
             .overflow_y_scroll()
             .track_scroll(&self.chat_scroll)
             .items_center()
-            .px(px(20.))
+            .px(px(16.))
             .py(px(16.))
             .child(
                 // A short chat stands by the composer, next to who answers.
@@ -2332,9 +2328,9 @@ impl BotsView {
                 h_flex()
                     .flex_none()
                     .justify_center()
-                    .px(px(20.))
+                    .px(px(16.))
                     // Its feet are on the composer's edge.
-                    .mb(px(-3.))
+                    .mb(px(-3.)) // scale: ok, its feet touch the box
                     .child(line)
             }))
             .child(composer)
@@ -2381,9 +2377,9 @@ impl BotsView {
             .id("bot-hello")
             .test_support()
             .w_full()
-            .pt(px(60.))
+            .pt(px(space::SECTION * 2.))
             .items_center()
-            .gap(px(10.))
+            .gap(px(8.))
             .child(portrait(&bot.avatar(), 126., Mood::Idle, 0))
             .child(
                 div()
@@ -2402,7 +2398,7 @@ impl BotsView {
             .when(!asks.is_empty(), |el| {
                 el.child(
                     v_flex()
-                        .pt(px(10.))
+                        .pt(px(12.))
                         .w_full()
                         .max_w(px(420.))
                         .gap(px(6.))
@@ -2415,10 +2411,10 @@ impl BotsView {
                                 .role(Role::Button)
                                 .aria_label(ask)
                                 .w_full()
-                                .gap(px(10.))
-                                .px(px(14.))
-                                .py(px(9.))
-                                .rounded(px(radius::CARD))
+                                .gap(px(8.))
+                                .px(px(12.))
+                                .py(px(8.))
+                                .rounded(px(crate::fluent::surface(radius::CARD)))
                                 .border_1()
                                 .border_color(theme.foreground.opacity(0.1))
                                 .cursor_pointer()
@@ -2493,6 +2489,7 @@ impl BotsView {
             return div().into_any_element();
         }
         let blocked = paused;
+        let nothing = self.wrote_nothing(cx) && self.files.is_empty();
         let picker = match bot.platform {
             Platform::Trek => self.model_picker(bot, cx),
             _ => platform_chip(bot, cx),
@@ -2505,21 +2502,13 @@ impl BotsView {
         v_flex()
             .flex_none()
             .items_center()
-            .px(px(20.))
+            .px(px(16.))
             .pb(px(16.))
             .child(
-                v_flex()
+                crate::composer::look::message_box(cx)
                     .id("bot-composer")
                     .test_support()
-                    .w_full()
                     .max_w(px(CHAT_W))
-                    .p(px(10.))
-                    .gap(px(8.))
-                    .rounded(px(radius::CARD))
-                    .border_1()
-                    .border_color(theme.foreground.opacity(0.09))
-                    .bg(theme.background)
-                    .shadow_sm()
                     .when(paused, |el| {
                         el.child(
                             h_flex()
@@ -2574,11 +2563,9 @@ impl BotsView {
                         ))
                     })
                     .child(
-                        div()
+                        crate::composer::look::message_field()
                             .id("bot-message-input")
                             .test_support()
-                            .px(px(4.))
-                            .text_size(px(text::BODY))
                             .child(
                                 Textarea::new(&self.fields.message)
                                     .aria_label(ask_words(bot))
@@ -2593,9 +2580,12 @@ impl BotsView {
                                 el.child(
                                     ui::icon_button(
                                         "bot-attach",
-                                        crate::assets::Lucide::Paperclip,
+                                        Icon::new(gpui_kit::component::IconName::Plus)
+                                            .text_color(theme.muted_foreground),
                                         "Attach files",
                                     )
+                                    .with_size(px(crate::composer::look::CONTROL))
+                                    .with_icon_size(px(crate::composer::look::CONTROL_GLYPH))
                                     .on_click(cx.listener(
                                         |this, _, window, cx| this.pick_files(window, cx),
                                     )),
@@ -2605,10 +2595,13 @@ impl BotsView {
                             .child(div().flex_1())
                             .child(
                                 Button::new("bot-send")
-                                    .small()
-                                    // Send is ember everywhere (docs/COLOUR.md).
-                                    .map(|b| crate::ui::ember_button(b, cx))
-                                    .icon(Icon::new(gpui_kit::component::IconName::ArrowUp))
+                                    .with_size(px(crate::composer::look::CONTROL))
+                                    .with_icon_size(px(crate::composer::look::CONTROL_GLYPH))
+                                    .map(|b| ui::send_button(b, nothing, cx))
+                                    .icon(
+                                        Icon::new(gpui_kit::component::IconName::ArrowUp)
+                                            .size(px(16.)),
+                                    )
                                     .accessibility_label(send_words)
                                     .tooltip(send_words)
                                     .loading(busy)
@@ -2692,7 +2685,7 @@ impl BotsView {
                     .when(has_effort, |el| {
                         el.child(
                             h_flex()
-                                .gap(px(5.))
+                                .gap(px(6.))
                                 .child(crate::composer::look::effort_bars(effort, cx))
                                 .child(
                                     div()
@@ -2793,6 +2786,7 @@ impl BotsView {
                 .collect();
             let empty = messages.is_empty();
             let input = self.columns.get(&bot.id).cloned();
+            let nothing = (input.as_ref()).is_none_or(|i| i.read(cx).value().trim().is_empty());
             let (pick, send) = (bot.id.clone(), bot.id.clone());
             let paused = bot.paused && bot.platform != Platform::Trek;
             columns.push(
@@ -2804,7 +2798,7 @@ impl BotsView {
                     .min_w(px(200.))
                     .overflow_hidden()
                     .h_full()
-                    .rounded(px(radius::CARD))
+                    .rounded(px(crate::fluent::surface(radius::CARD)))
                     .border_1()
                     .border_color(theme.foreground.opacity(0.07))
                     .bg(theme.background)
@@ -2814,8 +2808,8 @@ impl BotsView {
                             .test_support()
                             .flex_none()
                             .px(px(12.))
-                            .py(px(10.))
-                            .gap(px(9.))
+                            .py(px(8.))
+                            .gap(px(8.))
                             .cursor_pointer()
                             .border_b_1()
                             .border_color(theme.foreground.opacity(0.05))
@@ -2856,12 +2850,12 @@ impl BotsView {
                             .min_h_0()
                             .overflow_y_scroll()
                             .px(px(12.))
-                            .py(px(10.))
-                            .gap(px(9.))
+                            .py(px(8.))
+                            .gap(px(8.))
                             .when(empty, |el| {
                                 el.child(
                                     div()
-                                        .pt(px(20.))
+                                        .pt(px(24.))
                                         .text_center()
                                         .text_size(px(text::LABEL))
                                         .text_color(theme.muted_foreground)
@@ -2878,9 +2872,11 @@ impl BotsView {
                             .m(px(8.))
                             .pl(px(4.))
                             .gap(px(4.))
-                            .rounded(px(radius::CARD))
+                            .rounded(px(crate::fluent::surface(radius::CARD)))
                             .border_1()
-                            .border_color(theme.foreground.opacity(0.09))
+                            .border_color(crate::composer::look::ring(cx))
+                            .bg(crate::composer::look::card_fill(cx))
+                            .shadow(crate::composer::look::card_shadow(cx))
                             .children(input.map(|s| {
                                 div().flex_1().min_w_0().overflow_hidden().child(
                                     Input::new(&s).appearance(false).small().disabled(paused),
@@ -2888,10 +2884,11 @@ impl BotsView {
                             }))
                             .child(
                                 Button::new(("bot-column-send", i))
-                                    .xsmall()
-                                    .ghost()
+                                    .small()
+                                    .map(|b| ui::send_button(b, nothing, cx))
                                     .icon(Icon::new(gpui_kit::component::IconName::ArrowUp))
                                     .accessibility_label(format!("Send to {}", bot.name))
+                                    .tooltip(format!("Send to {}", bot.name))
                                     .disabled(paused)
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         this.send_column(&send, window, cx)
@@ -2912,7 +2909,7 @@ impl BotsView {
                 h_flex()
                     .flex_none()
                     .h(px(44.))
-                    .px(px(14.))
+                    .px(px(12.))
                     .gap(px(8.))
                     .child(
                         ui::icon_button(
@@ -2947,8 +2944,8 @@ impl BotsView {
                     .flex_1()
                     .min_h_0()
                     .overflow_x_scroll()
-                    .px(px(14.))
-                    .pb(px(14.))
+                    .px(px(12.))
+                    .pb(px(12.))
                     .gap(px(12.))
                     .children(columns),
             )
@@ -3012,7 +3009,7 @@ impl BotsView {
                     h_flex()
                         .w_full()
                         .items_start()
-                        .gap(px(10.))
+                        .gap(px(8.))
                         .child(
                             Button::new("bot-replies-on")
                                 .small()
@@ -3048,7 +3045,7 @@ impl BotsView {
             h_flex()
                 .w_full()
                 .flex_none()
-                .gap(px(10.))
+                .gap(px(8.))
                 .child(
                     div()
                         .flex_1()
@@ -3076,8 +3073,8 @@ impl BotsView {
                 .test_support()
                 .flex_none()
                 .w_full()
-                .p(px(10.))
-                .rounded(px(radius::CARD))
+                .p(px(12.))
+                .rounded(px(crate::fluent::surface(radius::CARD)))
                 .bg(theme.foreground.opacity(0.04))
                 .text_size(to_rems(text::META))
                 .font_family(theme.mono_font_family.clone())
@@ -3107,10 +3104,10 @@ impl BotsView {
         let picker = self.avatar_picker(Some(bot.id.clone()), &bot.avatar(), cx);
         body.push(
             v_flex()
-                .gap(px(10.))
+                .gap(px(8.))
                 .child(
                     h_flex()
-                        .gap(px(14.))
+                        .gap(px(12.))
                         .child(portrait(&bot.avatar(), 88., Mood::Idle, 0))
                         .child(
                             v_flex()
@@ -3493,7 +3490,7 @@ impl BotsView {
                         h_flex()
                             .flex_none()
                             .h(px(48.))
-                            .px(px(18.))
+                            .px(px(16.))
                             .border_b_1()
                             .border_color(theme.foreground.opacity(0.06))
                             .child(
@@ -3523,9 +3520,9 @@ impl BotsView {
                             .flex_1()
                             .min_h_0()
                             .overflow_y_scroll()
-                            .px(px(18.))
+                            .px(px(16.))
                             .py(px(16.))
-                            .gap(px(14.))
+                            .gap(px(12.))
                             .children(body),
                     ),
             )
@@ -3572,9 +3569,9 @@ impl BotsView {
                     .role(Role::Button)
                     .aria_label(cast::CAST[n as usize - 1].name)
                     .p(px(2.))
-                    .rounded(px(radius::CARD))
+                    .rounded(px(crate::fluent::control(radius::CONTROL)))
                     .cursor_pointer()
-                    .border_2()
+                    .border_1()
                     .border_color(ring(current == Some(n)))
                     .hover(|s| s.bg(theme.foreground.opacity(0.05)))
                     .child(portrait(
@@ -3604,12 +3601,12 @@ impl BotsView {
                         .role(Role::Button)
                         .aria_label(label)
                         .pl(px(6.))
-                        .pr(px(10.))
-                        .py(px(3.))
+                        .pr(px(12.))
+                        .py(px(4.))
                         .gap(px(6.))
-                        .rounded(px(radius::CARD))
+                        .rounded(px(crate::fluent::control(radius::CONTROL)))
                         .cursor_pointer()
-                        .border_2()
+                        .border_1()
                         .border_color(ring(on == dressed))
                         .hover(|s| s.bg(theme.foreground.opacity(0.05)))
                         .child(avatar_of(&choice, 30.))
@@ -3730,7 +3727,7 @@ impl BotsView {
                     let on = access.has(ws.conn(&name));
                     let others = all.clone();
                     div()
-                        .px(px(10.))
+                        .px(px(12.))
                         .py(px(8.))
                         .when(i > 0, |el| {
                             el.border_t_1().border_color(theme.foreground.opacity(0.06))
@@ -3762,7 +3759,7 @@ impl BotsView {
                 v_flex()
                     .id("hire-uses")
                     .test_support()
-                    .rounded(px(radius::CARD))
+                    .rounded(px(crate::fluent::surface(radius::CARD)))
                     .border_1()
                     .border_color(theme.foreground.opacity(0.08))
                     .children(rows)
@@ -3843,7 +3840,7 @@ impl BotsView {
             h_flex()
                 .when(narrow, |el| el.flex_wrap())
                 .items_center()
-                .gap(px(18.))
+                .gap(px(16.))
                 .py(px(6.))
                 .child(portrait(&now, 112., Mood::Idle, 0))
                 .child(
@@ -3851,7 +3848,7 @@ impl BotsView {
                         .flex_1()
                         .min_w_0()
                         .when(narrow, |el| el.min_w_full())
-                        .gap(px(10.))
+                        .gap(px(8.))
                         .child(field_row("Name", self.fields.name.view("Name"), cx))
                         .child(picker),
                 )
@@ -3968,6 +3965,7 @@ impl BotsView {
             h_flex()
                 .child(
                     Button::new("hire-go")
+                        .small()
                         .primary()
                         .label(format!("Make {name}"))
                         .on_click(cx.listener(|this, _, window, cx| this.hire(window, cx))),
@@ -4014,7 +4012,7 @@ impl BotsView {
                             .w_full()
                             .max_w(px(640.))
                             .px(self.form_margin())
-                            .py(px(26.))
+                            .py(px(24.))
                             .gap(px(12.))
                             .children(body),
                     ),
@@ -4051,7 +4049,7 @@ impl BotsView {
         let Some(sign_in) = &adding.signing else {
             let mut note = h_flex()
                 .flex_wrap()
-                .gap_x(px(10.))
+                .gap_x(px(8.))
                 .child(div().max_w_full().child(caption(
                     "Chat only. Kept in your system keychain, never in a file or a log.",
                     cx,
@@ -4082,9 +4080,9 @@ impl BotsView {
         v_flex()
             .id("add-mausbot-allow")
             .test_support()
-            .gap(px(7.))
+            .gap(px(6.))
             .p(px(16.))
-            .rounded(px(radius::CARD))
+            .rounded(px(crate::fluent::surface(radius::CARD)))
             .border_1()
             .border_color(theme.foreground.opacity(0.09))
             .child(
@@ -4160,9 +4158,9 @@ impl BotsView {
                             .role(Role::Button)
                             .aria_label(format!("{}: {}", p.label(), p.blurb()))
                             .gap(px(12.))
-                            .px(px(14.))
-                            .py(px(10.))
-                            .rounded(px(radius::CARD))
+                            .px(px(12.))
+                            .py(px(8.))
+                            .rounded(px(crate::fluent::surface(radius::CARD)))
                             .border_1()
                             .border_color(theme.foreground.opacity(0.08))
                             .cursor_pointer()
@@ -4242,7 +4240,7 @@ impl BotsView {
                     let mut note =
                         h_flex()
                             .flex_wrap()
-                            .gap_x(px(10.))
+                            .gap_x(px(8.))
                             .child(div().max_w_full().child(caption(
                                 "Kept in your system keychain only. Never in a file or a log.",
                                 cx,
@@ -4378,7 +4376,7 @@ impl BotsView {
                     .max_w(px(640.))
                     .px(self.form_margin())
                     .py(px(24.))
-                    .gap(px(10.))
+                    .gap(px(8.))
                     .children(body),
             )
             .into_any_element()
@@ -4473,7 +4471,7 @@ impl BotsView {
         h_flex()
             .id("bots-starters")
             .test_support()
-            .pt(px(14.))
+            .pt(px(12.))
             .w_full()
             .max_w(px(560.))
             .flex_wrap()
@@ -4492,9 +4490,9 @@ impl BotsView {
                             false => el.w(px(276.)),
                         })
                         .items_start()
-                        .gap(px(10.))
+                        .gap(px(8.))
                         .p(px(12.))
-                        .rounded(px(radius::CARD))
+                        .rounded(px(crate::fluent::surface(radius::CARD)))
                         .border_1()
                         .border_color(theme.foreground.opacity(0.1))
                         .cursor_pointer()
@@ -4917,9 +4915,10 @@ fn row_line(
     doing: Option<String>,
     failed: bool,
     last: Option<&str>,
+    open: bool,
     cx: &App,
 ) -> AnyElement {
-    let theme = cx.theme();
+    let quiet = crate::ui::muted_in(open, cx);
     let said = last.map(|l| one_line(&plain(l), 80)).unwrap_or_default();
     let (words, color) = match status {
         // The step it's at, or what it asks for, as its chat has it. Of another platform's bot
@@ -4948,16 +4947,15 @@ fn row_line(
             },
             crate::palette::needs_you_text(cx),
         ),
-        Status::Paused => ("Paused".to_string(), theme.muted_foreground),
-        Status::Scheduled if said.is_empty() => (
-            doing.unwrap_or_else(|| "Scheduled".into()),
-            theme.muted_foreground,
-        ),
-        _ if bot.platform == Platform::Muse && said.is_empty() => {
-            ("Meta's assistant".to_string(), theme.muted_foreground)
+        Status::Paused => ("Paused".to_string(), quiet),
+        Status::Scheduled if said.is_empty() => {
+            (doing.unwrap_or_else(|| "Scheduled".into()), quiet)
         }
-        _ if said.is_empty() => ("Nothing yet".to_string(), theme.muted_foreground),
-        _ => (said, theme.muted_foreground),
+        _ if bot.platform == Platform::Muse && said.is_empty() => {
+            ("Meta's assistant".to_string(), quiet)
+        }
+        _ if said.is_empty() => ("Nothing yet".to_string(), quiet),
+        _ => (said, quiet),
     };
     div()
         .truncate()
@@ -5011,7 +5009,7 @@ fn count_badge(n: usize, status: Status, failed: bool, cx: &App) -> AnyElement {
         .flex_none()
         .min_w(px(18.))
         .h(px(18.))
-        .px(px(5.))
+        .px(px(6.))
         .rounded_full()
         .bg(bg)
         .flex()
@@ -5066,10 +5064,10 @@ fn state_chip(bot: &Bot, status: Status, mood: Mood, cx: &App) -> AnyElement {
         .id(state_id(status))
         .test_support()
         .flex_none()
-        .gap(px(5.))
+        .gap(px(6.))
         .px(px(8.))
         .py(px(2.))
-        .rounded_full()
+        .rounded(px(radius::TAG))
         .bg(theme.foreground.opacity(0.06))
         .child(mark)
         .child(
@@ -5093,21 +5091,20 @@ fn state_chip(bot: &Bot, status: Status, mood: Mood, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// The user's message: on the right, in the ink.
+/// The user's message: on the right, on the ground a thread's has.
 fn mine(text_: &str, compact: bool, cx: &App) -> AnyElement {
     let theme = cx.theme();
     h_flex()
         .w_full()
         .justify_end()
-        .pl(px(if compact { 24. } else { 80. }))
+        .pl(px(if compact { 24. } else { 64. })) // scale: ok, what's left free beside a message
         .child(
             div()
                 .min_w_0()
-                .px(px(if compact { 10. } else { 14. }))
+                .px(px(if compact { 8. } else { 12. }))
                 .py(px(if compact { 6. } else { 8. }))
-                .rounded(px(radius::CARD))
-                .bg(theme.foreground.opacity(0.88))
-                .text_color(theme.background)
+                .rounded(px(crate::fluent::surface(radius::CARD)))
+                .bg(theme.secondary)
                 .text_size(px(if compact { text::LABEL } else { text::BODY }))
                 .line_height(relative(1.45))
                 .child(SharedString::from(text_.to_string())),
@@ -5129,13 +5126,13 @@ fn reply(
     let theme = cx.theme();
     v_flex()
         .w_full()
-        .pr(px(if compact { 0. } else { 60. }))
+        .pr(px(if compact { 0. } else { 64. })) // scale: ok, what's left free beside a message
         .child(
             v_flex()
-                .gap(px(5.))
-                .px(px(if compact { 10. } else { 14. }))
-                .py(px(if compact { 8. } else { 10. }))
-                .rounded(px(radius::CARD))
+                .gap(px(4.))
+                .px(px(if compact { 8. } else { 12. }))
+                .py(px(if compact { 6. } else { 8. }))
+                .rounded(px(crate::fluent::surface(radius::CARD)))
                 .bg(portrait::tint(bot, theme.foreground).opacity(0.11))
                 .when(named, |el| {
                     el.child(
@@ -5190,13 +5187,13 @@ fn person(name: &str, text_: &str, compact: bool, cx: &App) -> AnyElement {
     let theme = cx.theme();
     v_flex()
         .w_full()
-        .pr(px(if compact { 0. } else { 60. }))
+        .pr(px(if compact { 0. } else { 64. })) // scale: ok, what's left free beside a message
         .child(
             v_flex()
                 .gap(px(4.))
-                .px(px(if compact { 10. } else { 14. }))
-                .py(px(if compact { 8. } else { 10. }))
-                .rounded(px(radius::CARD))
+                .px(px(if compact { 8. } else { 12. }))
+                .py(px(if compact { 6. } else { 8. }))
+                .rounded(px(crate::fluent::surface(radius::CARD)))
                 .border_1()
                 .border_color(theme.foreground.opacity(0.09))
                 .child(
@@ -5222,7 +5219,7 @@ fn steps(steps: &[Step], waits: bool, compact: bool, cx: &App) -> AnyElement {
     let hidden = steps.len().saturating_sub(STEPS_SHOWN);
     v_flex()
         .pl(px(if compact { 2. } else { 6. }))
-        .gap(px(3.))
+        .gap(px(2.))
         .when(hidden > 0, |el| {
             el.child(
                 div()
@@ -5237,7 +5234,7 @@ fn steps(steps: &[Step], waits: bool, compact: bool, cx: &App) -> AnyElement {
         .children(steps.iter().skip(hidden).map(|(title, status)| {
             let Some(status) = status else {
                 return div()
-                    .pl(px(22.))
+                    .pl(px(22.)) // scale: ok, under the words, past the mark
                     .text_size(to_rems(text::META))
                     .text_color(theme.muted_foreground)
                     .child(title.clone())
@@ -5265,7 +5262,7 @@ fn steps(steps: &[Step], waits: bool, compact: bool, cx: &App) -> AnyElement {
                 }
             };
             h_flex()
-                .gap(px(7.))
+                .gap(px(6.))
                 .child(
                     div()
                         .size(px(15.))
@@ -5390,6 +5387,7 @@ fn result_card(
         ),
         _ => return None,
     };
+    let sub = (sub, theme.muted_foreground);
     Some(thread_card(bot, thread, icon, head, sub, main, compact, cx))
 }
 
@@ -5403,6 +5401,7 @@ fn run_card(
     cx: &mut Context<BotsView>,
 ) -> AnyElement {
     let muted = cx.theme().muted_foreground;
+    let working = crate::palette::working(cx);
     let icon = |i, color| {
         Icon::new(i)
             .size(px(14.))
@@ -5412,7 +5411,11 @@ fn run_card(
     use crate::assets::Lucide;
     let (icon, sub, main) = match state {
         ThreadState::NeedsApproval => (dot(crate::palette::needs_you(cx)), "Needs you", true),
-        ThreadState::Working => (icon(Lucide::Play, muted), "Working", false),
+        ThreadState::Working => (
+            Spinner::new().xsmall().color(working).into_any_element(),
+            "Working",
+            false,
+        ),
         ThreadState::Finished => {
             let done = crate::palette::emerald(cx);
             (icon(Lucide::CircleCheck, done), "Finished", false)
@@ -5428,7 +5431,12 @@ fn run_card(
             false,
         ),
     };
-    thread_card(bot, thread, icon, title, sub.into(), main, compact, cx)
+    let ink = match state {
+        ThreadState::Working => working,
+        _ => muted,
+    };
+    let sub = (sub.to_string(), ink);
+    thread_card(bot, thread, icon, title, sub, main, compact, cx)
 }
 
 /// `main`: it needs the person, so Review rather than Open.
@@ -5438,7 +5446,7 @@ fn thread_card(
     thread: &str,
     icon: AnyElement,
     head: String,
-    sub: String,
+    sub: (String, Hsla),
     main: bool,
     compact: bool,
     cx: &mut Context<BotsView>,
@@ -5450,10 +5458,10 @@ fn thread_card(
         .test_support()
         .w_full()
         .when(!compact, |el| el.max_w(px(420.)))
-        .gap(px(10.))
+        .gap(px(8.))
         .px(px(if compact { 8. } else { 12. }))
-        .py(px(if compact { 7. } else { 9. }))
-        .rounded(px(radius::CARD))
+        .py(px(if compact { 6. } else { 8. }))
+        .rounded(px(crate::fluent::surface(radius::CARD)))
         .border_1()
         .border_color(theme.foreground.opacity(0.09))
         .bg(portrait::tint(bot, theme.foreground).opacity(0.08))
@@ -5483,8 +5491,8 @@ fn thread_card(
                     div()
                         .truncate()
                         .text_size(to_rems(text::META))
-                        .text_color(theme.muted_foreground)
-                        .child(sub),
+                        .text_color(sub.1)
+                        .child(sub.0),
                 ),
         )
         .child(
@@ -5510,8 +5518,8 @@ fn platform_chip(bot: &Bot, cx: &App) -> AnyElement {
         .test_support()
         .gap(px(6.))
         .px(px(8.))
-        .py(px(3.))
-        .rounded_full()
+        .py(px(4.))
+        .rounded(px(radius::TAG))
         .bg(theme.foreground.opacity(0.05))
         .text_size(px(text::LABEL))
         .text_color(theme.foreground.opacity(0.75))
@@ -5560,12 +5568,12 @@ fn banner(
         .id(id)
         .test_support()
         .flex_none()
-        .mx(px(20.))
-        .mt(px(10.))
+        .mx(px(16.))
+        .mt(px(8.))
         .px(px(12.))
-        .py(px(7.))
-        .gap(px(10.))
-        .rounded(px(radius::BUTTON))
+        .py(px(8.))
+        .gap(px(8.))
+        .rounded(px(crate::fluent::control(radius::BUTTON)))
         .bg(if failed {
             crate::palette::failed(cx).opacity(0.08)
         } else {
@@ -5702,16 +5710,16 @@ fn caption(s: impl Into<SharedString>, cx: &App) -> AnyElement {
 fn section(s: impl Into<SharedString>, cx: &App) -> AnyElement {
     div()
         .pt(px(8.))
-        .text_size(px(text::LABEL))
+        .text_size(px(text::TITLE))
         .font_weight(FontWeight::SEMIBOLD)
-        .text_color(cx.theme().foreground.opacity(0.8))
+        .text_color(cx.theme().foreground)
         .child(s.into())
         .into_any_element()
 }
 
 fn field_row(label: &'static str, field: AnyElement, cx: &App) -> AnyElement {
     v_flex()
-        .gap(px(5.))
+        .gap(px(4.))
         .child(
             div()
                 .text_size(px(text::LABEL))

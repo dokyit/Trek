@@ -168,7 +168,7 @@ def run():
 
     # 4. Two requests of the extension's at once: each has its own click.
     ext("(window.got = {}, ['cookies', 'storage'].forEach(p => chrome.permissions.request({ permissions: [p] }).then(r => { got[p] = r; })), 1)")
-    strips = wait("two requests", lambda: (lambda s: s if len(s) == 2 else None)([n for n in range(1, 9) if strip(n)]), 20) or []
+    strips = sorted(wait("two requests", lambda: (lambda s: s if len(s) == 2 else None)(state()["extension_asks"]), 20) or [])
     time.sleep(1)
     for how, answered in (("dclick", ["cookies"]), ("click", ["cookies", "storage"])):
         if strips:
@@ -181,41 +181,40 @@ def run():
 def card():
     """The Install card's Cancel, Install and switch take a click once it has been there a moment."""
     with tempfile.TemporaryDirectory() as folder:
-        with open(os.path.join(folder, "manifest.json"), "w") as f:
-            json.dump({"manifest_version": 3, "name": CARD, "version": "1.0", "permissions": ["scripting"]}, f)
-        buttons = [f"browser-extension-{b}" for b in ("allow-scripting", "cancel", "install")]
-        # One batch: the clicks come as the card does.
-        at_once = [word for b in buttons for word in ("//", "click", b)]
-        dev("control", "--timeout", "240", "browser", "ext-review", folder, *at_once)
-        time.sleep(2)
-        try:
-            dev("control", "--timeout", "60", "count", buttons[2], "1")
-            there = True
-        except RuntimeError:
-            there = False
-        check("a click as the Install card comes cancels and installs nothing", there and not listed(CARD), (there, listed(CARD)))
-        dev("control", "--timeout", "240", "click", buttons[2])
-        got = wait("the extension", lambda: listed(CARD), 20) or {}
-        check("…and a click a moment later installs, the switch as it was", got.get("scripting_withheld") is True, got)
-        if got:
-            control("ext-remove", got["id"])
+        def manifest(*permissions):
+            with open(os.path.join(folder, "manifest.json"), "w") as f:
+                json.dump({"manifest_version": 3, "name": CARD, "version": "1.0", "permissions": ["scripting", *permissions]}, f)
+
+        # The switch last: what's installed then says whether its click counted.
+        buttons = [f"browser-extension-{b}" for b in ("cancel", "install", "allow-scripting")]
+        for when, permissions in (("comes", []), ("is drawn anew, for the same folder,", ["tabs"])):
+            manifest(*permissions)
+            there = []
+            for b in buttons:
+                if when == "comes":
+                    control("ext-page")
+                try:
+                    # One batch, and one click in it: a second would come too late to be early.
+                    dev("control", "--timeout", "240", "browser", "ext-review", folder, "//", "click", b)
+                    time.sleep(1)
+                    dev("control", "--timeout", "60", "count", buttons[1], "1")
+                    there.append(b)
+                except RuntimeError:
+                    pass
+            check(f"a click as the Install card {when} cancels and installs nothing", there == buttons and not listed(CARD), (there, listed(CARD)))
+            dev("control", "--timeout", "240", "click", buttons[1])
+            got = wait("the extension", lambda: listed(CARD), 20) or {}
+            check("…and a click a moment later installs, the switch as it was", got.get("scripting_withheld") is True, got)
+            if got:
+                control("ext-remove", got["id"])
         control("ext-review", folder)
         time.sleep(1)
-        for b in (buttons[0], buttons[2]):
+        for b in (buttons[2], buttons[1]):
             dev("control", "--timeout", "240", "click", b)
         got = wait("the extension", lambda: listed(CARD), 20) or {}
         check("a click on the switch a moment later counts", got.get("scripting_revocable") is True, got)
         if got:
             control("ext-remove", got["id"])
-
-
-def strip(n):
-    """Whether request `n` is above the page."""
-    try:
-        dev("control", "--timeout", "60", "count", f"browser-extension-allow#{n}", "1")
-        return True
-    except RuntimeError:
-        return False
 
 
 def main():

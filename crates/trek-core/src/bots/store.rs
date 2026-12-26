@@ -709,7 +709,10 @@ pub fn remove(bots: &mut Vec<Bot>, id: &str) {
 pub(super) fn write(path: &std::path::Path, bytes: &[u8], certain: bool) -> std::io::Result<()> {
     unread_file::may_save(path)?;
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
+        match certain {
+            true => crate::durable::make_folder(parent)?,
+            false => std::fs::create_dir_all(parent)?,
+        }
     }
     let tmp = path.with_extension("json.tmp");
     let mut file = std::fs::File::create(&tmp)?;
@@ -745,6 +748,8 @@ mod tests {
         if std::fs::File::open(&dir).is_err() {
             assert!(write(&path, b"2", true).is_err());
             write(&path, b"3", false).unwrap();
+            // Nor by that of a folder made for it.
+            assert!(write(&dir.join("new/b.json"), b"4", true).is_err());
         }
         mode(0o700);
         let _ = std::fs::remove_dir_all(&dir);

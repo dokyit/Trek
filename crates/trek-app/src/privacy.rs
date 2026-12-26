@@ -374,6 +374,7 @@ pub fn open_card_for(earlier: Consent, window: &mut Window, cx: &mut App) {
         let choice = |id: &'static str, label: &'static str, yes: bool| {
             div().flex_1().child(
                 Button::new(id)
+                    .small()
                     .outline()
                     .w_full()
                     .label(label)
@@ -393,7 +394,7 @@ pub fn open_card_for(earlier: Consent, window: &mut Window, cx: &mut App) {
                     .id("consent-card")
                     .test_support()
                     .relative()
-                    .gap(px(14.))
+                    .gap(px(12.))
                     .child(
                         v_flex()
                             .gap(px(4.))
@@ -430,7 +431,7 @@ pub fn open_card_for(earlier: Consent, window: &mut Window, cx: &mut App) {
             // Outside what scrolls: in a small window the choice stays in sight.
             .footer(
                 v_flex()
-                    .gap(px(14.))
+                    .gap(px(12.))
                     // Beside the choice, in plain words: one answer for both.
                     .child(
                         div()

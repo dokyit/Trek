@@ -84,7 +84,7 @@ pub fn plan_phrase(plan: &Option<String>) -> Said {
     }
 }
 
-/// How a session is billed, in words: the tooltip over the agent's name under the composer.
+/// How a session is billed, in words: in the tooltip of the composer's model.
 pub fn billing_note(billing: Option<&Billing>) -> Option<String> {
     match billing? {
         Billing::Plan(plan) => Some(format!("Included in {}", plan_phrase(plan))),

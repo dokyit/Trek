@@ -176,7 +176,7 @@ impl BotsView {
                 v_flex()
                     .id(("bot-day-row", i))
                     .test_support()
-                    .px(px(10.))
+                    .px(px(12.))
                     .py(px(8.))
                     .gap(px(8.))
                     .when(!rows.is_empty(), |el| {
@@ -204,7 +204,7 @@ impl BotsView {
             v_flex()
                 .id("bot-day-list")
                 .test_support()
-                .rounded(px(radius::CARD))
+                .rounded(px(crate::fluent::surface(radius::CARD)))
                 .border_1()
                 .border_color(theme.foreground.opacity(0.08))
                 .children(rows)
@@ -366,25 +366,19 @@ impl BotsView {
                 )
                 .into_any_element();
         }
-        let mut kinds = h_flex().flex_wrap().gap(px(6.));
-        for (key, due, label) in [
-            ("bot-feed-due", true, "Things that are due"),
-            ("bot-feed-classes", false, "Events"),
-        ] {
-            kinds = kinds.child(
-                Button::new(key)
-                    .xsmall()
-                    .map(|b| match self.feed.due == due {
-                        true => b.primary(),
-                        false => b.outline(),
-                    })
-                    .label(label)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.feed.due = due;
-                        cx.notify();
-                    })),
-            );
-        }
+        let me = cx.entity().downgrade();
+        let kinds = h_flex().child(crate::ui::segmented(
+            "bot-feed-kind",
+            vec![(true, "Things that are due"), (false, "Events")],
+            self.feed.due,
+            move |due, _, cx| {
+                let _ = me.update(cx, |this, cx| {
+                    this.feed.due = due;
+                    cx.notify();
+                });
+            },
+            cx,
+        ));
         let bid = bot.id.clone();
         out.child(caption(
             format!("Where the calendar is shown, look for “Calendar feed”, “Subscribe” or “iCal” and copy the address. It stays in {} and the bot never sees it.", crate::words::words().your_credential_store),

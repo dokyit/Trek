@@ -243,7 +243,7 @@ pub fn chip(
         .border_1()
         .border_color(theme.border)
         .pl(px(8.))
-        .pr(px(if remove.is_some() { 2. } else { 9. }))
+        .pr(px(if remove.is_some() { 2. } else { 8. }))
         .gap(px(6.))
         .text_size(px(text::LABEL))
         .text_color(theme.foreground)

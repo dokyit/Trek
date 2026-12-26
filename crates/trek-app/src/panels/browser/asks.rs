@@ -19,8 +19,10 @@ pub struct Ask {
     /// WebKit's handler waiting for the answer (`webkit::answer`); 0 for asks only Trek acts on.
     pub id: u64,
     pub tab: u64,
-    /// The site asking (its host), as the bar names it.
+    /// The site asking (its host), as the bar names it: a frame's, when one asks.
     pub site: String,
+    /// The site its tab showed as it asked, which says when the question ends (`ends_on`).
+    pub shown: String,
     pub kind: AskKind,
 }
 
@@ -54,10 +56,10 @@ pub enum AskKind {
 /// that a request is on the bar, which the page that made it knows already, and never whether
 /// Trek keeps a passkey for it.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-pub(super) const BAR_HEIGHT: f32 = 96.;
+pub(super) const BAR_HEIGHT: f32 = 104.;
 
 /// How long a question's buttons ignore clicks after what's asked there changes.
-pub(super) const BAR_SETTLES: std::time::Duration = std::time::Duration::from_millis(400);
+pub(super) const BAR_SETTLES: std::time::Duration = crate::ui::QUESTION_SETTLES;
 
 /// What stands above the page, top to bottom: each thing moves the buttons under it.
 #[derive(Clone, Debug, PartialEq)]
@@ -132,13 +134,13 @@ pub enum Reply {
 
 impl Ask {
     /// Whether the question is over once its tab shows another page, on `site`. An address
-    /// handed elsewhere stays the user's to answer while the tab is on the site that asked (a page
-    /// often goes on by itself behind that question).
+    /// handed elsewhere stays the user's to answer while the tab is on the site it was on then (a
+    /// page often goes on by itself behind that question, or behind its frame's).
     pub fn ends_on(&self, site: &str) -> bool {
         // `app.example.com` and `example.com` are one site here.
         let within = |a: &str, b: &str| a.strip_suffix(b).is_some_and(|sub| sub.ends_with('.'));
-        let same = self.site == site || within(&self.site, site) || within(site, &self.site);
-        !self.kind.is_link() || site.is_empty() || self.site.is_empty() || !same
+        let same = self.shown == site || within(&self.shown, site) || within(site, &self.shown);
+        !self.kind.is_link() || site.is_empty() || self.shown.is_empty() || !same
     }
 
     /// The bar's line.
@@ -556,6 +558,7 @@ mod tests {
             Above::Ask(Ask {
                 id,
                 tab,
+                shown: site.clone(),
                 site,
                 kind,
             })
@@ -650,6 +653,7 @@ mod tests {
             id: 1,
             tab: 1,
             site: "example.com".into(),
+            shown: "example.com".into(),
             kind,
         };
         let page = asked(AskKind::Microphone);
@@ -662,7 +666,11 @@ mod tests {
         assert!(!app.ends_on("example.com") && !app.ends_on("www2.example.com"));
         assert!(app.ends_on("notexample.com"));
         assert!(app.ends_on("example.org") && app.ends_on(""));
-        app.site.clear();
+        // A frame's question names the frame's site, and ends with the page's.
+        app.site = "frame.example.org".into();
+        assert!(!app.ends_on("example.com"));
+        assert!(app.ends_on("frame.example.org") && app.ends_on("example.org"));
+        app.shown.clear();
         assert!(app.ends_on(""), "a page without a site is any page");
     }
 
@@ -835,6 +843,7 @@ mod tests {
             id: 1,
             tab: 1,
             site: "meet.example".into(),
+            shown: "meet.example".into(),
             kind,
         };
         let buttons = |no: Option<&str>, yes: &str| (no.map(String::from), yes.to_string());
@@ -844,7 +853,7 @@ mod tests {
         );
         assert_eq!(
             ask(AskKind::Camera).buttons(),
-            buttons(Some("Don’t Allow"), "Allow")
+            buttons(Some("Don’t allow"), "Allow")
         );
         assert_eq!(
             ask(AskKind::Alert("Hi".into())).buttons(),
@@ -898,6 +907,7 @@ mod tests {
             id: 7,
             tab: 1,
             site: "shop.example".into(),
+            shown: "shop.example".into(),
             kind,
         };
         // OK to an alert (the page goes on as if read), Cancel to the rest: the safe answer.

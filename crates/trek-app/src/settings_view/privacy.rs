@@ -155,7 +155,7 @@ impl SettingsView {
             let copied = body.clone();
             out.push(
                 div()
-                    .pt(px(10.))
+                    .pt(px(12.))
                     .child(
                         div()
                             .id("privacy-sent-body")
@@ -206,11 +206,11 @@ impl SettingsView {
 
         out.push(
             h_flex()
-                .pt(px(14.))
+                .pt(px(12.))
                 .child(
                     Button::new("privacy-details")
                         .small()
-                        .ghost()
+                        .outline()
                         .icon(IconName::ExternalLink)
                         .label("Every event and what it carries")
                         .on_click(|_, _, cx| cx.open_url(crate::privacy::DETAILS)),

@@ -2487,6 +2487,7 @@ impl Session {
                 None => return Vec::new(),
             },
             HostEvent::PhoneUpdate(update) => ServerMessage::PhoneUpdate(update),
+            HostEvent::GoingToSleep { power } => ServerMessage::GoingToSleep { power },
         };
         vec![ServerEnvelope::push(msg)]
     }

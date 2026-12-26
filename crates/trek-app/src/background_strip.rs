@@ -430,9 +430,15 @@ impl BackgroundStrip {
                 .rounded(px(fluent::control(radius::BUTTON)))
                 .text_size(px(text::BODY))
                 .cursor_pointer()
-                .when(open, |el| el.bg(theme.foreground.opacity(0.07)))
-                .hover(|s| s.bg(theme.foreground.opacity(0.05)))
-                .child(kind_icon(r.kind).size(px(14.)).text_color(muted))
+                .when(open, |el| el.bg(crate::ui::chosen_place(cx)))
+                .when(!open, |el| {
+                    el.hover(|s| s.bg(theme.foreground.opacity(0.05)))
+                })
+                .child(
+                    kind_icon(r.kind)
+                        .size(px(14.))
+                        .text_color(crate::ui::muted_in(open, cx)),
+                )
                 .child(
                     crate::ui::cut_text(("bg-name", ix), r.title.clone())
                         .test_support()
@@ -448,14 +454,14 @@ impl BackgroundStrip {
                         .truncate()
                         .font_family(theme.mono_font_family.clone())
                         .text_size(to_rems(text::META))
-                        .text_color(muted)
+                        .text_color(crate::ui::muted_in(open, cx))
                         .child(line),
                 )
                 .child(
                     div()
                         .flex_none()
                         .text_size(to_rems(text::META))
-                        .text_color(muted)
+                        .text_color(crate::ui::muted_in(open, cx))
                         .child(crate::time::elapsed(r.started.elapsed())),
                 )
                 .child(div().flex_none().w(px(STOP_W)).children(stop))
@@ -548,7 +554,7 @@ impl BackgroundStrip {
             .test_support()
             .w(px(560.))
             .p(px(12.))
-            .gap(px(10.))
+            .gap(px(8.))
             .child(
                 h_flex()
                     .gap(px(8.))
@@ -580,8 +586,8 @@ impl BackgroundStrip {
                         .test_support()
                         .max_h(px(300.))
                         .overflow_y_scroll()
-                        .p(px(10.))
-                        .rounded(px(radius::BUTTON))
+                        .p(px(12.))
+                        .rounded(px(fluent::control(radius::BUTTON)))
                         .bg(theme.foreground.opacity(0.045))
                         .font_family(theme.mono_font_family.clone())
                         .text_size(to_rems(text::META))

@@ -377,7 +377,7 @@ pub fn card(args: GraphArgs, cx: &App) -> AnyElement {
                             div()
                                 .pt(px(8.))
                                 .text_size(to_rems(text::META))
-                                .text_color(muted.opacity(0.9))
+                                .text_color(muted)
                                 .child(args.base.to_string()),
                         )
                         .child(

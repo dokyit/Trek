@@ -200,6 +200,48 @@ Settings › Machines say why when Trek can tell: every route known for B is on 
 ("install Tailscale on it and on this Mac, signed in to the same account"), Tailscale is off here, or B
 is offline in the tailnet.
 
+## Asleep, or paused
+
+Many Windows laptops have no sleep in which only the memory stays powered: they use Modern Standby,
+and Windows pauses Trek there until somebody is at the computer: on battery at once, with the network
+down too; plugged in, after somebody picks Sleep, at once or not at all, while Windows itself still
+takes connections. No other computer can end that, so Trek says what helps instead.
+
+**Said beforehand.** Such a computer has `power` in its snapshot: `{"pauses":true,"on_battery":…}`,
+sent again as it's plugged in or unplugged. A Mac, a PC with ordinary sleep and an older Trek have
+none, and nothing changes for them. As the system goes to sleep, every connected device gets
+`going_to_sleep`. Both are kept with the pairing's record (`power`) or in memory (when it slept).
+
+**Shown** (`machines/asleep.rs`, and on the phones `Asleep.swift` and `Asleep.kt`), for one that
+`pauses`; "on battery" is left out where it's plugged in:
+
+- It said it was going to sleep: "Went to sleep at 8:54 PM. Windows pauses Trek while it sleeps on
+  battery. Press a key on it to go on." One that's plugged in may go on answering, so it stays
+  reachable until it doesn't: it's asked after 8 seconds and again within a minute.
+- It only went quiet: "Offline since 8:54 PM. If it's asleep, press a key on it: …". Off, asleep and
+  out of reach look the same from outside.
+
+**Awake for a moment.** Windows may run Trek for some seconds in the middle of a sleep. A computer
+that said it was going to sleep counts as reachable again once its connection has held for 8 seconds
+and it then answers; until then nothing is started on it, and what waits for it goes on waiting. A
+phone keeps the connection it has, asks after the same 8 seconds, and says the line again if it
+drops.
+
+**Stay reachable while plugged in** (Settings › Phone & Machines, off by default; `power.rs`). While
+devices can connect and the computer is plugged in, Trek asks the system not to sleep, beside what
+"Keep awake while agents work" asks: each lets go by itself. The screen still turns off. It's let go
+within 5 seconds of being unplugged, when it's switched off, when no device can connect any more,
+and when Trek quits.
+
+| | What it holds off |
+|---|---|
+| Windows with Modern Standby | The sleep that comes by itself. Once somebody picks Sleep, Windows drops the request and may pause Trek, plugged in too |
+| macOS, Windows with ordinary sleep, Linux | The sleep that comes by itself. Choosing Sleep or closing the lid still works |
+
+A system may not let it (on Linux the desktop's portal decides). The row then says so, and Trek asks
+again every 3 minutes for as long as it should hold. It also asks anew when the computer wakes and
+when it's plugged in again.
+
 ## Continuing a thread on another computer
 
 "Continue on Studio…" in a thread's menu moves the work itself, so this computer can be closed. A is
@@ -225,7 +267,8 @@ the project (submodules too) with commits or changes that are only here; changed
 not to look at (`assume-unchanged`, `skip-worktree`); and a staged version that's unlike the file. One
 that came to be after the sheet was read is named in a toast. B's agent is told all of them. On the way
 back the thread's "Worked on B" row names what stayed on B, with branches and stashes made there and
-messages with pictures that weren't sent, and the agent on A is told.
+messages with pictures that weren't sent, and the agent on A is told. A new file that went along, and
+that B ignores or that grew over 8 MB there, comes back as it went.
 
 **Which threads.** The person's own, in a git repository, with the project and the agent on B too.
 Not a bot's, a sub-agent, a study session, or one Muse had a say in. One that came from another

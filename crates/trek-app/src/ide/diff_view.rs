@@ -1273,8 +1273,8 @@ impl DiffView {
                 .id(id)
                 .test_support()
                 .flex_none()
-                .h(px(22.))
-                .px(px(7.))
+                .h(px(24.))
+                .px(px(8.))
                 .gap(px(4.))
                 .items_center()
                 .rounded(px(fluent::control(radius::CONTROL)))
@@ -1425,7 +1425,7 @@ impl DiffView {
                 .flex_none()
                 .pr(px(8.))
                 .text_right()
-                .text_color(muted.opacity(0.7))
+                .text_color(muted)
                 .child(n.map(|n| n.to_string()).unwrap_or_default())
         };
         let tint = |kind: Kind| match kind {
@@ -1479,7 +1479,7 @@ impl DiffView {
                     ),
                     Row::Space => base.into_any_element(),
                     Row::Note(text) => base
-                        .pl(px(108.))
+                        .pl(px(108.)) // scale: ok, under the words, past the mark
                         .text_color(muted)
                         .italic()
                         .font_family(theme.font_family.clone())
@@ -1636,7 +1636,7 @@ impl DiffView {
                             .bg(theme.info.opacity(0.07))
                             .text_color(muted)
                             .gap(px(4.))
-                            .pl(px(92.))
+                            .pl(px(92.)) // scale: ok, under the words, past the mark
                             .child(head)
                             .when_some(git_diff, |el, staged| {
                                 el.child(div().w(px(10.))).child(
@@ -1761,7 +1761,7 @@ impl DiffView {
                     Row::Fold { file, at, lines } => base
                         .id(("diff-fold", ix))
                         .test_support()
-                        .pl(px(92.))
+                        .pl(px(92.)) // scale: ok, under the words, past the mark
                         .gap(px(6.))
                         .bg(theme.foreground.opacity(0.025))
                         .cursor_pointer()

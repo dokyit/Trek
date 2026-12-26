@@ -2515,36 +2515,35 @@ impl SimulatorPanel {
         };
         h_flex()
             .id(SharedString::from(format!("sim-card-{udid}")))
-            .px_3()
-            .h(px(52.))
-            .gap_3()
-            .rounded(px(fluent::surface(radius::CARD)))
-            .border_1()
-            .border_color(if selected {
-                theme.ring.opacity(0.5)
-            } else {
-                theme.border
+            .px_2()
+            .h(px(44.))
+            .gap_2()
+            .rounded(px(fluent::control(radius::BUTTON)))
+            .when(selected, |el| el.bg(crate::ui::chosen_place(cx)))
+            .when(!selected, |el| {
+                el.hover(|s| s.bg(theme.foreground.opacity(0.04)))
             })
-            .bg(theme
-                .foreground
-                .opacity(if selected { 0.06 } else { 0.025 }))
-            .hover(|s| s.bg(theme.foreground.opacity(0.06)))
             .cursor_pointer()
-            .child(d.icon().small().text_color(theme.muted_foreground))
+            .child(
+                d.icon()
+                    .small()
+                    .text_color(crate::ui::muted_in(selected, cx)),
+            )
             .child(
                 v_flex()
                     .flex_1()
                     .min_w_0()
                     .child(
                         div()
-                            .text_size(to_rems(text::LABEL))
+                            .text_size(to_rems(text::BODY))
+                            .font_medium()
                             .truncate()
                             .child(d.name.clone()),
                     )
                     .child(
                         div()
                             .text_size(to_rems(text::META))
-                            .text_color(theme.muted_foreground)
+                            .text_color(crate::ui::muted_in(selected, cx))
                             .child(d.runtime.clone()),
                     ),
             )
@@ -2555,10 +2554,10 @@ impl SimulatorPanel {
 
     fn device_list(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
-        let mut col = v_flex().id("sim-devices").size_full().overflow_y_scroll().px_3().py_4().gap_2().child(
-            v_flex().px_1().pb_2().gap_1().child(div().text_size(to_rems(text::LABEL)).font_medium().child("iOS Simulator")).child(
+        let mut col = v_flex().id("sim-devices").size_full().overflow_y_scroll().px_2().py_4().gap(px(2.)).child(
+            v_flex().px_2().pb_2().gap_1().child(crate::ui::card_heading().child("iOS Simulator")).child(
                 div()
-                    .text_size(to_rems(text::META))
+                    .text_size(to_rems(text::BODY))
                     .text_color(theme.muted_foreground)
                     .child("Boot a device to mirror it here. Click to tap, drag to swipe, and type straight into the app."),
             ),
@@ -2578,8 +2577,9 @@ impl SimulatorPanel {
             for (runtime, devices) in by_runtime(&list) {
                 col = col.child(
                     div()
-                        .px_1()
-                        .pt_2()
+                        .px_2()
+                        .pt(px(12.))
+                        .pb(px(4.))
                         .text_size(to_rems(text::META))
                         .font_medium()
                         .text_color(theme.muted_foreground)
@@ -2774,7 +2774,7 @@ impl SimulatorPanel {
         };
         let count = |n: usize, icon: Lucide, color: Hsla| {
             h_flex()
-                .gap(px(3.))
+                .gap(px(4.))
                 .text_color(color)
                 .child(Icon::new(icon).xsmall())
                 .child(n.to_string())
@@ -2806,7 +2806,7 @@ impl SimulatorPanel {
             };
             v_flex()
                 .id(("sim-test-case", ix))
-                .py(px(3.))
+                .py(px(4.))
                 .gap(px(2.))
                 .child(
                     h_flex()
@@ -2842,7 +2842,7 @@ impl SimulatorPanel {
                         .filter(|_| c.status == CaseStatus::Failed)
                         .map(|m| {
                             div()
-                                .pl(px(22.))
+                                .pl(px(22.)) // scale: ok, under the words, past the mark
                                 .text_size(to_rems(text::META))
                                 .text_color(red.opacity(0.9))
                                 .line_clamp(2)
@@ -2876,7 +2876,7 @@ impl SimulatorPanel {
                         .child(div().flex_1())
                         .child(
                             h_flex()
-                                .gap(px(10.))
+                                .gap(px(8.))
                                 .text_size(to_rems(text::META))
                                 .child(count(passed, Lucide::Check, green))
                                 .when(failed > 0, |el| el.child(count(failed, Lucide::X, red)))

@@ -358,7 +358,7 @@ pub fn checklist_here(ws: &Workspace) -> Vec<Item> {
     checklist(&Facts::of(ws), cfg!(target_os = "macos"))
 }
 
-/// A card's surface: the composer card's fill, hairline and shadow.
+/// A card's surface: the composer card's fill and hairline, flat on the page.
 fn surface(cx: &App) -> Div {
     v_flex()
         .w_full()
@@ -366,7 +366,6 @@ fn surface(cx: &App) -> Div {
         .bg(look::card_fill(cx))
         .border_1()
         .border_color(look::ring(cx))
-        .shadow(look::card_shadow(cx))
 }
 
 /// The leading mark of a card: an icon on a soft square.
@@ -418,7 +417,7 @@ pub fn ask_card(ws: &Entity<Workspace>, cx: &App) -> Option<AnyElement> {
             .w_full()
             .justify_center()
             .px_6()
-            .pb(px(10.))
+            .pb(px(8.))
             .child(
                 surface(cx)
                     .id("permission-ask")
@@ -428,14 +427,14 @@ pub fn ask_card(ws: &Entity<Workspace>, cx: &App) -> Option<AnyElement> {
                         h_flex()
                             .items_start()
                             .gap(px(12.))
-                            .px(px(14.))
+                            .px(px(12.))
                             .py(px(12.))
                             .child(mark(feature.icon(), cx))
                             .child(
                                 v_flex()
                                     .flex_1()
                                     .min_w_0()
-                                    .gap(px(3.))
+                                    .gap(px(2.))
                                     .child(
                                         div()
                                             .text_size(px(text::TITLE))
@@ -764,6 +763,7 @@ fn choices_card(ws: &Entity<Workspace>, cx: &App) -> AnyElement {
         let button = c.action.map(|label| {
             let (ws, agent) = (ws.clone(), c.agent.clone());
             Button::new(c.go)
+                .small()
                 // One main button: the way that needs nothing.
                 .map(|b| if is_free { b.primary() } else { b.outline() })
                 .label(label)
@@ -807,8 +807,8 @@ fn choices_card(ws: &Entity<Workspace>, cx: &App) -> AnyElement {
             h_flex()
                 .items_stretch()
                 .flex_wrap()
-                .mt(px(-1.))
-                .ml(px(-1.))
+                .mt(px(-1.)) // scale: ok, the first rules lie under the edge
+                .ml(px(-1.)) // scale: ok, the first rules lie under the edge
                 .children(plans),
         )
         .into_any_element();
@@ -829,7 +829,7 @@ fn beside(words: Div, button: Option<impl IntoElement>) -> Div {
         .min_w_0()
         .flex_wrap()
         .gap_x(px(16.))
-        .gap_y(px(10.))
+        .gap_y(px(8.))
         .child(words.flex_1().min_w(rems(WORDS_LEAST)))
         .children(button)
 }
@@ -895,7 +895,7 @@ fn footer(
     h_flex()
         .flex_wrap()
         // The buttons' own padding makes up the rest: their words start where the title does.
-        .px(px(PANEL_PAD - 7.))
+        .px(px(PANEL_PAD - 8.))
         .py(px(8.))
         .gap(px(2.))
         .when(others, |el| el.child(toggle))
@@ -1092,7 +1092,7 @@ fn step_body(
                     .into_any_element(),
                 ),
                 Some(
-                    Button::new("connect-sign-in")
+                    Button::new("connect-sign-in").small()
                         .primary()
                         .label(format!("Sign in to {plan}"))
                         .on_click(move |_, _, cx| {
@@ -1117,7 +1117,7 @@ fn step_body(
                 .into_any_element(),
             ),
             c.url.clone().map(|url| {
-                Button::new("connect-open-page")
+                Button::new("connect-open-page").small()
                     .outline()
                     .label("Open the sign-in page")
                     .on_click(move |_, _, cx| cx.open_url(&url))
@@ -1142,7 +1142,7 @@ fn choose_body(ws: &Entity<Workspace>, models: &[FreeModel], cx: &App) -> AnyEle
             h_flex()
                 .flex_wrap()
                 .items_center()
-                .gap_x(px(10.))
+                .gap_x(px(8.))
                 .gap_y(px(2.))
                 .child(
                     Button::new(("connect-free-model", i))
@@ -1180,6 +1180,7 @@ fn failed_body(ws: &Entity<Workspace>, c: &Connect, why: &str, plan: &str, cx: &
     let again = {
         let (ws, agent) = (ws.clone(), c.agent.clone());
         Button::new("connect-retry")
+            .small()
             .primary()
             .label("Try again")
             .on_click(move |_, _, cx| ws.update(cx, |ws, cx| ws.connect_agent(agent.clone(), cx)))
@@ -1187,6 +1188,7 @@ fn failed_body(ws: &Entity<Workspace>, c: &Connect, why: &str, plan: &str, cx: &
     let (instead, needs) = if c.agent == free_agent() {
         let ws = ws.clone();
         let button = Button::new("connect-openrouter-instead")
+            .small()
             .outline()
             .label("Use OpenRouter instead")
             .on_click(move |_, _, cx| ws.update(cx, |ws, cx| ws.start_openrouter(cx)));
@@ -1195,6 +1197,7 @@ fn failed_body(ws: &Entity<Workspace>, c: &Connect, why: &str, plan: &str, cx: &
         // A key pasted in Settings is the other way to the provider.
         let ws = ws.clone();
         let button = Button::new("connect-key-instead")
+            .small()
             .outline()
             .label("Use a key instead")
             .on_click(move |_, _, cx| {
@@ -1208,6 +1211,7 @@ fn failed_body(ws: &Entity<Workspace>, c: &Connect, why: &str, plan: &str, cx: &
     } else {
         let ws = ws.clone();
         let button = Button::new("connect-free-instead")
+            .small()
             .outline()
             .label("Start free instead")
             .on_click(move |_, _, cx| ws.update(cx, |ws, cx| ws.start_free(cx)));
@@ -1221,7 +1225,7 @@ fn failed_body(ws: &Entity<Workspace>, c: &Connect, why: &str, plan: &str, cx: &
             h_flex()
                 .flex_wrap()
                 .items_center()
-                .pt(px(10.))
+                .pt(px(8.))
                 .gap(px(8.))
                 .child(again)
                 .child(instead)
@@ -1434,7 +1438,7 @@ pub fn setup_card(ws: &Entity<Workspace>, cx: &App) -> Option<AnyElement> {
             .test_support()
             .flex_row()
             .items_center()
-            .gap(px(10.))
+            .gap(px(8.))
             .pl(px(12.))
             .pr(px(6.))
             .py(px(6.))

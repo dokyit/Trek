@@ -6,7 +6,7 @@ use crate::scale::{text, to_rems};
 use crate::workspace::{Workspace, WorkspaceEvent};
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::dialog::{DialogAction, DialogClose, DialogFooter};
-use gpui_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, WindowExt as _, v_flex};
 use gpui_kit::*;
 use std::ops::Range;
 use trek_core::settings::OpenLinks;
@@ -142,7 +142,7 @@ fn ask(ws: Entity<Workspace>, url: String, window: &mut Window, cx: &mut App) {
             let (ws, url) = (ws.clone(), url.clone());
             // The dialog goes first (Cancel is how the dialog's own close parts dismiss it), then
             // the link opens where the user just said.
-            DialogAction::new().child(Button::new(id).with_variant(variant).label(label).on_click(move |_, window, cx| {
+            DialogAction::new().child(Button::new(id).small().with_variant(variant).label(label).on_click(move |_, window, cx| {
                 window.dispatch_action(Box::new(gpui_kit::base::actions::Cancel), cx);
                 choose(&ws, choice, url.clone(), window, cx);
             }))
@@ -159,7 +159,7 @@ fn ask(ws: Entity<Workspace>, url: String, window: &mut Window, cx: &mut App) {
             )
             .footer(
                 DialogFooter::new()
-                    .child(DialogClose::new().child(Button::new("terminal-links-cancel").outline().label("Cancel")))
+                    .child(DialogClose::new().child(Button::new("terminal-links-cancel").small().ghost().label("Cancel")))
                     .child(pick("terminal-links-default", "Default browser", OpenLinks::Default, ButtonVariant::Secondary))
                     .child(pick("terminal-links-builtin", "Built-in browser", OpenLinks::BuiltIn, ButtonVariant::Primary)),
             )

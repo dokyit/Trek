@@ -39,24 +39,26 @@ pub const SMALL_SIZE: f32 = text::META;
 pub const QUIET: f32 = 0.75;
 /// A settled title: history, never work.
 pub const SETTLED: f32 = 0.6;
-/// What only adds to a title (a time, where an Inbox row is from), a step under the muted ink so
-/// the titles lead.
-pub const SECONDARY: f32 = 0.8;
-/// The ink of [`SECONDARY`] text.
-pub fn secondary(cx: &App) -> Hsla {
-    cx.theme().muted_foreground.opacity(SECONDARY)
+/// The ink of what only adds to a title (a time, where an Inbox row is from): the muted one
+/// whole, as anything fainter falls under 4.5:1 on Paper, and a step firmer on the open row's fill.
+pub fn secondary_in(open: bool, cx: &App) -> Hsla {
+    crate::ui::muted_in(open, cx)
 }
-/// The Inbox's wash: the one filled block in the sidebar.
-pub const INBOX_WASH: f32 = 0.06;
+/// The row that's open, a thread's as a page's: one fill for both.
+pub fn chosen_row(cx: &App) -> Hsla {
+    crate::ui::chosen_place(cx)
+}
+/// The Inbox has no fill of its own: a row in it that's open is the filled one, as anywhere else.
+pub const INBOX_WASH: f32 = 0.;
 /// The Inbox's corners.
 pub const INBOX_RADIUS: f32 = radius::BUTTON;
 /// Between the nav rows and the Inbox (with the nav's and the list's own padding, 14).
 pub const INBOX_TOP: f32 = 6.;
 /// An Inbox row's hover box sits this far in from the Inbox's border; its text then starts (and
 /// ends) where every other row's does.
-pub const INBOX_ROW_MX: f32 = 2.;
+pub const INBOX_ROW_MX: f32 = 0.;
 /// The Inbox's border.
-pub const INBOX_BORDER: f32 = 1.;
+pub const INBOX_BORDER: f32 = 0.;
 /// Between one group (a project, a device, the Inbox) and the next.
 pub const GROUP_GAP: f32 = 4.;
 /// Between what's above a section label and the label: the group's own gap, and this.
@@ -254,16 +256,16 @@ pub fn section_label(
                     el.child(
                         div()
                             .font_weight(FontWeight::NORMAL)
-                            .text_color(theme.muted_foreground.opacity(0.6))
+                            .text_color(theme.muted_foreground)
                             .child(n.to_string()),
                     )
                 }),
         )
 }
 
-/// The Inbox: what needs the user and what finished unread, on one soft card under the nav. The
-/// box its rows are laid out in, its border's room inside it; the card itself (`inbox_card_look`)
-/// is painted by `motion::flip_frame`, which moves its edges with the rows.
+/// The Inbox: what needs the user and what finished unread, under the nav. The box its rows are
+/// laid out in; its frame (`inbox_card_look`) is painted by `motion::flip_frame`, which moves its
+/// edges with the rows.
 pub fn inbox_card() -> Div {
     v_flex()
         .mx_2()
@@ -273,19 +275,19 @@ pub fn inbox_card() -> Div {
         .pb(px(4. + INBOX_BORDER))
 }
 
-/// The Inbox's card as painted: a soft wash with a hairline border, rounded.
+/// The Inbox's frame as painted: nothing, at rest or as its rows move.
 pub fn inbox_card_look(cx: &App) -> crate::motion::FrameLook {
     let theme = cx.theme();
     crate::motion::FrameLook {
         fill: theme.foreground.opacity(INBOX_WASH),
-        border: theme.border,
+        border: gpui_kit::transparent_black(),
         border_width: px(INBOX_BORDER),
         radius: px(crate::fluent::surface(INBOX_RADIUS)),
     }
 }
 
 /// What a row carries under it while it goes up past others (`FlipRow::surface`): what it sits on,
-/// as one opaque colour, the sidebar's or, in the Inbox, its card over the sidebar. Nothing where
+/// as one opaque colour. Nothing where
 /// the sidebar is see-through (glass, a picture): the rows it passes aren't painted under it
 /// anyway, and a fill there would be a patch over what shows through.
 pub fn passing_surface(see_through: bool, in_inbox: bool, cx: &App) -> Option<Hsla> {
@@ -398,9 +400,9 @@ pub fn empty_note(
         .test_support()
         .mx_2()
         .pl(px(TEXT_INSET))
-        .pr(px(14.))
-        .py(px(14.))
-        .gap(px(3.))
+        .pr(px(12.))
+        .py(px(12.))
+        .gap(px(2.))
         .child(
             div()
                 .text_size(px(TITLE_SIZE))

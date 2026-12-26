@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use tokio::sync::oneshot;
 
+use crate::protocol::Power;
 use crate::protocol::{
     AddNoteImageRequest, NoteAsset, NoteAssetRequest, NoteFileChunk, NoteFileRequest, NoteImage,
 };
@@ -743,6 +744,8 @@ pub enum HostEvent {
     TranscriptReset(String),
     /// How an iPhone update is going, as `phone_update` (to every authenticated phone).
     PhoneUpdate(PhoneUpdate),
+    /// The system is about to sleep, as `going_to_sleep` (to every authenticated phone).
+    GoingToSleep { power: Option<Power> },
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -18,11 +18,11 @@
 
 use super::asks::{Above, BAR_HEIGHT, BAR_SETTLES};
 use super::owed::Owed;
-use super::{BrowserPanel, Msg, agent_core as core};
-use crate::scale::{text, to_rems};
+use super::{BrowserPanel, Msg, agent_core as core, bar};
+use crate::scale::to_rems;
 use block2::Block;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::*;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject};
@@ -650,7 +650,7 @@ impl BrowserPanel {
             .map(|a| a.site())
     }
 
-    /// The bar's no for request `id`: Cancel, or Not Now for one that waits quietly, which goes
+    /// The bar's no for request `id`: Cancel, or Not now for one that waits quietly, which goes
     /// back to the toolbar's key and leaves the page waiting (as an ignored autofill does).
     pub(super) fn passkey_no(&mut self, id: u64, cx: &mut Context<Self>) {
         let Some(ask) = self.passkeys.iter_mut().find(|a| a.id == id) else {
@@ -702,7 +702,7 @@ impl BrowserPanel {
             let (tab, empty) = (ask.tab, matches!(ask.request, Request::Get(_)));
             self.passkey_end(id, &error, cx);
             if empty && choice == 0 {
-                // Use Saved Password, the bar's one button (nothing opens when none is kept).
+                // Use saved password, the bar's one button (nothing opens when none is kept).
                 self.password_open_offer(tab, cx);
             }
             return;
@@ -815,7 +815,7 @@ impl BrowserPanel {
     }
 
     /// What the bar says for `ask`, as drawn: with no passkey to use and a password Trek keeps
-    /// for the page, Use Saved Password too.
+    /// for the page, Use saved password too.
     fn bar_words(&self, ask: &PasskeyAsk) -> Option<BarWords> {
         let mut words = ask.words()?;
         if self.no_passkey_bar(ask) && self.password_fillable(ask.tab) {
@@ -835,11 +835,10 @@ impl BrowserPanel {
     pub(super) fn passkey_bar(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (id, words) = self.passkey_front()?;
         let theme = cx.theme().clone();
-        let accent = crate::palette::accent(cx);
         let several = words.yes.len() > 1;
         let yes = |ix: usize, label: &str, cx: &mut Context<Self>| {
             let button = Button::new(("browser-passkey-yes", ix))
-                .xsmall()
+                .small()
                 .label(label.to_string())
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if !this.passkey_unsettled(id) {
@@ -854,8 +853,8 @@ impl BrowserPanel {
         };
         let no = words.no.map(|label| {
             Button::new("browser-passkey-no")
-                .xsmall()
-                .outline()
+                .small()
+                .ghost()
                 .label(label)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if !this.passkey_unsettled(id) {
@@ -869,7 +868,7 @@ impl BrowserPanel {
             .then(|| words.yes.first().map(|label| yes(0, label, cx)))
             .flatten();
         let accounts = several.then(|| {
-            h_flex().gap(px(6.)).flex_wrap().children(
+            h_flex().gap(px(8.)).flex_wrap().children(
                 words
                     .yes
                     .iter()
@@ -879,41 +878,36 @@ impl BrowserPanel {
             )
         });
         Some(
-            v_flex()
-                .id("browser-passkey")
-                .flex_none()
-                .h(px(BAR_HEIGHT))
+            bar::bar("browser-passkey", cx)
+                .flex_col()
+                .h(to_rems(BAR_HEIGHT))
+                // Two lines of headline and three of note fit.
+                .line_height(to_rems(16.))
                 .overflow_hidden()
-                .px(px(12.))
-                .py(px(7.))
+                .py(px(8.))
                 .gap(px(4.))
-                .text_size(to_rems(text::META))
-                .bg(accent.opacity(0.08))
-                .border_b_1()
-                .border_color(theme.border)
                 .child(
                     h_flex()
                         .flex_none()
-                        .h(px(24.))
+                        .min_h(to_rems(24.))
                         .gap(px(8.))
-                        .child(
-                            Icon::new(crate::icons::Mark::Passkeys)
-                                .xsmall()
-                                .text_color(accent),
-                        )
+                        .child(bar::mark(crate::icons::Mark::Passkeys, cx))
                         .child(
                             div()
                                 .id("browser-passkey-headline")
                                 .flex_1()
                                 .min_w_0()
-                                .truncate()
+                                // Two lines before it's cut: it names the site and the account.
+                                .whitespace_normal()
+                                .line_clamp(2)
+                                .text_ellipsis()
                                 .font_weight(FontWeight::MEDIUM)
                                 .child(words.headline.clone()),
                         )
                         .child(
                             h_flex()
                                 .flex_none()
-                                .gap(px(6.))
+                                .gap(px(8.))
                                 .children(no)
                                 .children(beside),
                         ),
@@ -924,7 +918,7 @@ impl BrowserPanel {
                         .flex_1()
                         .min_h_0()
                         .overflow_y_scroll()
-                        .pl(px(20.))
+                        .pl(px(20.)) // scale: ok, under the words, past the mark
                         .gap(px(4.))
                         .children(accounts)
                         .child(
@@ -1126,7 +1120,7 @@ mod tests {
         // Opened by the user: put off, not refused.
         quiet.stage = Stage::Bar;
         let words = quiet.words().unwrap();
-        assert_eq!(buttons(&words), (Some("Not Now"), vec!["Sign In"]));
+        assert_eq!(buttons(&words), (Some("Not now"), vec!["Sign in"]));
     }
 
     #[test]

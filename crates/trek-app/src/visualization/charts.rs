@@ -594,8 +594,8 @@ pub(super) fn line(
                 .absolute()
                 .top(px(6.))
                 .min_w(px(120.))
-                .when(frac <= 0.55, |el| el.left(relative(frac)).ml(px(14.)))
-                .when(frac > 0.55, |el| el.right(relative(1. - frac)).mr(px(14.)))
+                .when(frac <= 0.55, |el| el.left(relative(frac)).ml(px(12.)))
+                .when(frac > 0.55, |el| el.right(relative(1. - frac)).mr(px(12.)))
                 .child(
                     div()
                         .text_size(px(text::META))
@@ -635,7 +635,7 @@ pub(super) fn line(
                 .absolute()
                 .right(px(10.))
                 .top(relative(1. - scale.frac(*t)))
-                .mt(px(-7.))
+                .mt(px(-7.)) // scale: ok, centres the mark on its point
                 .font_features(figures())
                 .text_size(px(text::META))
                 .text_color(look.muted)
@@ -673,7 +673,7 @@ pub(super) fn line(
                     .absolute()
                     .left(px(10.))
                     .top(relative(1. - scale.frac(v)))
-                    .mt(px(-9.))
+                    .mt(px(-9.)) // scale: ok, centres the mark on its point
                     .text_size(px(text::LABEL))
                     .font_semibold()
                     .font_features(figures())
@@ -746,7 +746,7 @@ pub(super) fn line(
         .id(frame.id("line", 0))
         .test_support()
         .w_full()
-        .gap(px(10.))
+        .gap(px(8.))
         .when(keyed, |el| {
             el.child(legend(
                 &series
@@ -950,7 +950,7 @@ pub(super) fn donut(
                 .inset_0()
                 .items_center()
                 .justify_center()
-                .gap(px(1.))
+                .gap(px(2.))
                 .child(
                     div()
                         .text_size(px(figure_size(&center.0, text::LABEL)))
@@ -990,7 +990,7 @@ pub(super) fn donut(
         .flex_1()
         .min_w(px(200.))
         .max_w(px(widest))
-        .gap(px(1.))
+        .gap(px(2.))
         .children(parts.iter().enumerate().map(|(ix, part)| {
             let off = frame.hidden.contains(&ix);
             let share = if off {
@@ -1001,7 +1001,7 @@ pub(super) fn donut(
             h_flex()
                 .id(frame.id("part", ix))
                 .test_support()
-                .gap(px(10.))
+                .gap(px(8.))
                 .h(px(26.))
                 .px(px(8.))
                 .rounded(px(fluent::control(radius::CONTROL)))
@@ -1234,7 +1234,7 @@ pub(super) fn stats(tiles: &[StatTile], frame: &Frame, cx: &App) -> AnyElement {
                 .child(
                     v_flex()
                         .gap(px(4.))
-                        .px(px(14.))
+                        .px(px(12.))
                         .pt(px(12.))
                         .pb(px(12.))
                         .child(
@@ -1280,7 +1280,7 @@ pub(super) fn stats(tiles: &[StatTile], frame: &Frame, cx: &App) -> AnyElement {
                                             .max_w_full()
                                             .text_color(status)
                                             .when(dir != 0, |el| {
-                                                el.pl(px(14.)).child(
+                                                el.pl(px(12.)).child(
                                                     Icon::new(if dir > 0 {
                                                         Lucide::ArrowUpRight
                                                     } else {
@@ -1313,7 +1313,7 @@ pub(super) fn stats(tiles: &[StatTile], frame: &Frame, cx: &App) -> AnyElement {
                 )
                 // Every tile in a row with a trend in it keeps the room, so the figures line up.
                 .when(trends, |el| {
-                    el.child(div().h(px(44.)).px(px(11.)).pb(px(10.)).when_some(
+                    el.child(div().h(px(44.)).px(px(12.)).pb(px(12.)).when_some(
                         tile.trend.clone(),
                         |el, trend| {
                             el.child(sparkline(trend, line, line, look.gap, arrive).size_full())
@@ -1362,7 +1362,7 @@ pub(super) fn table_view(
         let el = el
             .min_w_0()
             .px(px(EDGE))
-            .when(after_figures, |el| el.pl(px(EDGE * 2.4)));
+            .when(after_figures, |el| el.pl(px(EDGE * 2.4))); // scale: ok, figures stand clear of the words after them
         let el = el
             .flex_grow(widths[c])
             .flex_shrink(1.)
@@ -1371,7 +1371,7 @@ pub(super) fn table_view(
     };
     let header = h_flex()
         .w_full()
-        .pb(px(7.))
+        .pb(px(8.))
         .items_end()
         .border_b_1()
         .border_color(look.hairline)
@@ -1489,6 +1489,10 @@ pub(super) fn ink_on(ground: Hsla) -> Hsla {
     }
 }
 
+/// Between two cells of a heatmap, and the narrowest a cell gets.
+const CELL_GAP: f32 = 4.;
+const CELL_MIN: f32 = 14.;
+
 pub(super) fn heatmap(
     x_labels: &[String],
     y_labels: &[String],
@@ -1528,12 +1532,12 @@ pub(super) fn heatmap(
         .clamp(28., if frame.narrow() { 76. } else { 150. });
     let cols = x_labels.len().max(1);
     // Cells keep a size that can be told apart and pointed at: past it the grid scrolls sideways.
-    let cell_w = ((frame.width - label_w) / cols as f32 - 3.).max(14.);
-    let every = (40. / (cell_w + 3.)).ceil().max(1.) as usize;
+    let cell_w = ((frame.width - label_w) / cols as f32 - CELL_GAP).max(CELL_MIN);
+    let every = (40. / (cell_w + CELL_GAP)).ceil().max(1.) as usize;
     let numbers = cell_w >= 40.;
     let hovered = frame.hover.map(|h| (h / cols, h % cols));
     let header = h_flex()
-        .gap(px(3.))
+        .gap(px(CELL_GAP))
         .child(div().w(px(label_w)).flex_none())
         // Where not every column has room for its name, each takes the columns it skips.
         .children(
@@ -1544,9 +1548,11 @@ pub(super) fn heatmap(
                 .map(|(c, label)| {
                     let el = if every > 1 {
                         let over = every.min(cols - c) as f32;
-                        div().flex_none().w(px(over * (cell_w + 3.) - 3.))
+                        div()
+                            .flex_none()
+                            .w(px(over * (cell_w + CELL_GAP) - CELL_GAP))
                     } else {
-                        div().flex_1().min_w(px(14.)).text_center()
+                        div().flex_1().min_w(px(CELL_MIN)).text_center()
                     };
                     let el = el.truncate().text_size(px(text::META)).text_color(
                         if hovered.is_some_and(|h| h.1 == c) {
@@ -1561,7 +1567,7 @@ pub(super) fn heatmap(
     let rows = values.iter().enumerate().map(|(r, row)| {
         let label = y_labels.get(r).cloned().unwrap_or_default();
         h_flex()
-            .gap(px(3.))
+            .gap(px(CELL_GAP))
             .child(
                 frame.named(
                     div()
@@ -1609,7 +1615,7 @@ pub(super) fn heatmap(
                     .test_support()
                     .relative()
                     .flex_1()
-                    .min_w(px(14.))
+                    .min_w(px(CELL_MIN))
                     .h(px(28.))
                     .rounded(px(radius::TAG))
                     // A cell with no value is a gap, not the palest colour.
@@ -1641,7 +1647,7 @@ pub(super) fn heatmap(
     let (faint, full) = (0.07, 0.92);
     let scale = h_flex()
         .gap(px(8.))
-        .pl(px(label_w + 3.))
+        .pl(px(label_w + CELL_GAP))
         .font_features(figures())
         .text_size(px(text::META))
         .text_color(look.muted)
@@ -1670,13 +1676,13 @@ pub(super) fn heatmap(
                 .overflow_x_scroll()
                 .child(
                     v_flex()
-                        .min_w(px(label_w + cols as f32 * 17.))
-                        .gap(px(3.))
+                        .min_w(px(label_w + cols as f32 * (CELL_MIN + CELL_GAP)))
+                        .gap(px(CELL_GAP))
                         .child(header)
                         .child(
                             v_flex()
                                 .id(frame.id("heatrows", 0))
-                                .gap(px(3.))
+                                .gap(px(CELL_GAP))
                                 .when(values.len() > 60, |el| el.h(px(TALL)).overflow_y_scroll())
                                 .children(rows),
                         ),
@@ -1775,7 +1781,7 @@ pub(super) fn treemap(
                             el.child(
                                 v_flex()
                                     .px(px(8.))
-                                    .py(px(if th > 40. { 7. } else { 4. }))
+                                    .py(px(if th > 40. { 6. } else { 4. })) // scale: ok, by the tile's height
                                     .opacity(arrive)
                                     .child(
                                         div()
@@ -1810,7 +1816,7 @@ pub(super) fn treemap(
         .id(frame.id("treemap", 0))
         .test_support()
         .w_full()
-        .gap(px(10.))
+        .gap(px(8.))
         .child(picture)
         .when(!rest.is_empty(), |el| {
             const SAID: usize = 8;
@@ -1818,8 +1824,8 @@ pub(super) fn treemap(
             el.child(
                 h_flex()
                     .flex_wrap()
-                    .gap_x(px(14.))
-                    .gap_y(px(3.))
+                    .gap_x(px(12.))
+                    .gap_y(px(4.))
                     .text_size(px(text::META))
                     .text_color(look.muted)
                     .children(rest.iter().take(SAID).map(|ix| {
@@ -1827,7 +1833,7 @@ pub(super) fn treemap(
                             .id(frame.id("tilekey", *ix))
                             .test_support()
                             .max_w_full()
-                            .gap(px(5.))
+                            .gap(px(6.))
                             .on_hover(frame.on_hover(*ix))
                             .child(
                                 div()

@@ -6,12 +6,13 @@
 use super::{BotsView, caption, field_row, next_words};
 use crate::machines::sheets::capitalized;
 use crate::scale::text;
+use crate::ui;
 use crate::workspace::Workspace;
 use crate::workspace::schedules::{RunsOn, There, there::Question};
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::{Sizable as _, WindowExt as _};
+use gpui_kit::component::{Sizable as _, WindowExt as _, h_flex};
 use gpui_kit::*;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -152,11 +153,16 @@ impl BotsView {
         if let Some(name) = without {
             let (ws, id) = (self.workspace.clone(), bot.id.clone());
             rows.push(
-                h_button("bot-runs-on-without")
-                    .label("Run it here now")
-                    .on_click(move |_, window, cx| {
-                        without_it(&ws, &id, name.as_deref(), window, cx)
-                    })
+                h_flex()
+                    .child(
+                        Button::new("bot-runs-on-without")
+                            .small()
+                            .outline()
+                            .label("Run it here now")
+                            .on_click(move |_, window, cx| {
+                                without_it(&ws, &id, name.as_deref(), window, cx)
+                            }),
+                    )
                     .into_any_element(),
             );
         }
@@ -230,10 +236,6 @@ impl BotsView {
             })
             .into_any_element()
     }
-}
-
-fn h_button(id: &'static str) -> Button {
-    Button::new(id).xsmall().outline()
 }
 
 fn plain(s: String) -> AnyElement {
@@ -330,6 +332,7 @@ pub(crate) fn forget(ws: &Entity<Workspace>, host: &str, window: &mut Window, cx
             ))
             .confirm()
             .ok_text("Forget")
+            .ok_variant(ButtonVariant::Danger)
             .on_ok(move |_, _, cx| {
                 ws.update(cx, |ws, cx| ws.forget_machine(&host, cx));
                 true
@@ -370,9 +373,15 @@ pub(crate) fn ask(ws: &Entity<Workspace>, cx: &mut App) {
 }
 
 /// The question itself. Closing it is a no, to that schedule only. Enter does nothing: a yes is
-/// for all that computer sends from now on, and it comes up by itself.
-pub(crate) fn question(ws: &Entity<Workspace>, q: Question, window: &mut Window, cx: &mut App) {
+/// for all that computer sends from now on, and it comes up by itself. For the same reason its
+/// buttons take no click until it has been there a moment.
+pub fn question(ws: &Entity<Workspace>, q: Question, window: &mut Window, cx: &mut App) {
     let ws = ws.clone();
+    let since = cx.background_executor().now();
+    let settled = move |cx: &App| {
+        let up = cx.background_executor().now() - since;
+        up >= ui::QUESTION_SETTLES
+    };
     window.open_alert_dialog(cx, move |alert, _, _| {
         let (yes, no, closed) = (
             (ws.clone(), q.clone()),
@@ -395,9 +404,13 @@ pub(crate) fn question(ws: &Entity<Workspace>, q: Question, window: &mut Window,
                 DialogFooter::new()
                     .child(
                         Button::new("schedules-not-now")
-                            .outline()
+                            .small()
+                            .ghost()
                             .label("Not now")
                             .on_click(move |_, window, cx| {
+                                if !settled(cx) {
+                                    return;
+                                }
                                 let (ws, q) = &no;
                                 ws.update(cx, |ws, cx| ws.schedule_question_closed(q, cx));
                                 window.close_dialog(cx);
@@ -405,9 +418,13 @@ pub(crate) fn question(ws: &Entity<Workspace>, q: Question, window: &mut Window,
                     )
                     .child(
                         Button::new("schedules-allow")
-                            .with_variant(ButtonVariant::Primary)
+                            .small()
+                            .primary()
                             .label("Allow")
                             .on_click(move |_, window, cx| {
+                                if !settled(cx) {
+                                    return;
+                                }
                                 let (ws, q) = &yes;
                                 if ws.update(cx, |ws, cx| ws.schedule_answer(q, true, cx)) {
                                     window.close_dialog(cx);

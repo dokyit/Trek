@@ -16,7 +16,7 @@
 //! a strip: it's fitted to the width instead, starts at its top and scrolls, by the wheel, a drag
 //! or the keys.
 
-use crate::fluent::{self, PillExt as _};
+use crate::fluent::{self, ControlExt as _};
 use crate::picture_size::{expect, known};
 use crate::scale::{radius, text};
 use crate::ui;
@@ -955,7 +955,7 @@ impl ImagePreview {
             .invisible()
             .group_hover("preview", |s| s.visible())
             .size(px(36.))
-            .rounded_pill()
+            .rounded_control()
             .flex()
             .items_center()
             .justify_center()
@@ -987,14 +987,14 @@ impl ImagePreview {
             .flex_none()
             // Clear of the traffic lights, and of the caption buttons.
             .pl(px(crate::chrome::left_inset() + 6.))
-            .pr(px(10. + crate::chrome::RIGHT_RESERVE))
+            .pr(px(8. + crate::chrome::RIGHT_RESERVE))
             .gap(px(12.))
             .items_center()
             .child(
                 v_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap(px(1.))
+                    .gap(px(2.))
                     .child(
                         div()
                             .id("preview-name")

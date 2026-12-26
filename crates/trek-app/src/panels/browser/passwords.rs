@@ -49,17 +49,17 @@
 #![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-use super::BrowserPanel;
-#[cfg(any(target_os = "macos", target_os = "linux"))]
 use super::asks::{Above, BAR_HEIGHT, BAR_SETTLES};
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+use super::{BrowserPanel, bar};
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 use crate::assets::Lucide;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-use crate::scale::{text, to_rems};
+use crate::scale::to_rems;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-use gpui_kit::component::{ActiveTheme as _, Icon, Selectable as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 use gpui_kit::*;
 use serde_json::Value;
@@ -2282,7 +2282,6 @@ impl BrowserPanel {
                 Lucide::KeyRound,
                 t!("browser-password-offer", site = site),
             )
-            .selected(true)
             .on_click(cx.listener(|this, _, _, cx| {
                 let tab = this.active;
                 this.password_open_offer(tab, cx);
@@ -2308,11 +2307,10 @@ impl BrowserPanel {
         }
         let words = words(ask);
         let theme = cx.theme().clone();
-        let accent = crate::palette::accent(cx);
         let several = words.yes.len() > 1;
         let yes = |ix: usize, label: &str, cx: &mut Context<Self>| {
             let button = Button::new(("browser-password-yes", ix))
-                .xsmall()
+                .small()
                 .label(label.to_string())
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if !this.password_unsettled() {
@@ -2327,8 +2325,8 @@ impl BrowserPanel {
         };
         let no = words.no.map(|label| {
             Button::new("browser-password-no")
-                .xsmall()
-                .outline()
+                .small()
+                .ghost()
                 .label(label)
                 .on_click(cx.listener(|this, _, _, cx| {
                     if !this.password_unsettled() {
@@ -2340,7 +2338,7 @@ impl BrowserPanel {
             .then(|| words.yes.first().map(|label| yes(0, label, cx)))
             .flatten();
         let accounts = several.then(|| {
-            h_flex().gap(px(6.)).flex_wrap().children(
+            h_flex().gap(px(8.)).flex_wrap().children(
                 words
                     .yes
                     .iter()
@@ -2350,37 +2348,36 @@ impl BrowserPanel {
             )
         });
         Some(
-            v_flex()
-                .id("browser-password")
-                .flex_none()
-                .h(px(BAR_HEIGHT))
+            bar::bar("browser-password", cx)
+                .flex_col()
+                .h(to_rems(BAR_HEIGHT))
+                // Two lines of headline and three of note fit.
+                .line_height(to_rems(16.))
                 .overflow_hidden()
-                .px(px(12.))
-                .py(px(7.))
+                .py(px(8.))
                 .gap(px(4.))
-                .text_size(to_rems(text::META))
-                .bg(accent.opacity(0.08))
-                .border_b_1()
-                .border_color(theme.border)
                 .child(
                     h_flex()
                         .flex_none()
-                        .h(px(24.))
+                        .min_h(to_rems(24.))
                         .gap(px(8.))
-                        .child(Icon::new(Lucide::KeyRound).xsmall().text_color(accent))
+                        .child(bar::mark(Lucide::KeyRound, cx))
                         .child(
                             div()
                                 .id("browser-password-headline")
                                 .flex_1()
                                 .min_w_0()
-                                .truncate()
+                                // Two lines before it's cut: it names the site and the account.
+                                .whitespace_normal()
+                                .line_clamp(2)
+                                .text_ellipsis()
                                 .font_weight(FontWeight::MEDIUM)
                                 .child(words.headline.clone()),
                         )
                         .child(
                             h_flex()
                                 .flex_none()
-                                .gap(px(6.))
+                                .gap(px(8.))
                                 .children(no)
                                 .children(beside),
                         ),
@@ -2391,7 +2388,7 @@ impl BrowserPanel {
                         .flex_1()
                         .min_h_0()
                         .overflow_y_scroll()
-                        .pl(px(20.))
+                        .pl(px(20.)) // scale: ok, under the words, past the mark
                         .gap(px(4.))
                         .children(accounts)
                         .child(

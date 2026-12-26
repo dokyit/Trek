@@ -634,12 +634,33 @@ impl Workspace {
         }
     }
 
-    /// `id` comes back from the archive: while nobody can say which threads are away, it may be.
-    pub(super) fn carry_unarchived(&mut self, id: &str) {
+    /// `id` comes back from the archive: while nobody can say which threads are away, it may be. One
+    /// that isn't saved yet where its files were put is now; whether it can come back.
+    pub(super) fn carry_unarchived(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
         if self.carries.unread && !crate::machines::is_remote(id) {
             let records = &mut self.carries.records;
             records.entry(id.to_string()).or_insert(Carried::Unknown);
         }
+        let Some(Carried::Home(home)) = self.carried(id).cloned() else {
+            return true;
+        };
+        let at = home.landed.as_ref().and_then(Landed::worktree);
+        if let Some(wt) = at.filter(|wt| wt.path.is_dir())
+            && !self.carry_moved_into(id, wt, cx)
+        {
+            cx.emit(WorkspaceEvent::Failure {
+                message: format!(
+                    "Trek couldn't save where the work from {} is, so the thread stays archived. Try again",
+                    home.name
+                ),
+            });
+            return false;
+        }
+        // With messages still to be saved, the next start sees to the rest.
+        if home.queued.is_empty() {
+            self.carry_landed(id, &home, cx);
+        }
+        true
     }
 
     /// Trek stopped while work was being put in place: with the thread saved as back, that's
@@ -1263,20 +1284,7 @@ impl Workspace {
         self.carries.busy.remove(id);
         match went {
             Went::There { tid, stayed } => {
-                self.carry_arrived(id, &tid, cx);
-                let mut say = vec![];
-                if !stayed.is_empty() {
-                    say.push(format!("Stayed here: {}", named(&stayed, 3)));
-                }
-                if clean(&trip.message) != trip.message {
-                    say.push("A key in your message was left out".into());
-                }
-                if !say.is_empty() {
-                    cx.emit(WorkspaceEvent::Toast {
-                        message: say.join(". "),
-                        undo: None,
-                    });
-                }
+                self.carry_arrived(id, &tid, &stayed, cx);
             }
             Went::Not(why) => self.carry_never_went(id, &trip.name, &why, cx),
             Went::Unsure => {
@@ -1287,8 +1295,8 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The other computer has `id`, as its thread `tid`.
-    fn carry_arrived(&mut self, id: &str, tid: &str, cx: &mut Context<Self>) {
+    /// The other computer has `id`, as its thread `tid`, and not what `stayed`.
+    fn carry_arrived(&mut self, id: &str, tid: &str, stayed: &[String], cx: &mut Context<Self>) {
         let Some(mut away) = self.away(id).cloned() else {
             return;
         };
@@ -1298,6 +1306,19 @@ impl Workspace {
         let move_id = away.move_id.clone();
         let went = std::mem::take(&mut away.went);
         self.carry_unqueue(id, &went);
+        let mut say = vec![];
+        if !stayed.is_empty() {
+            say.push(format!("Stayed here: {}", named(stayed, 3)));
+        }
+        if went.iter().any(|t| clean(t) != *t) {
+            say.push("A key in your message was left out".into());
+        }
+        if !say.is_empty() {
+            cx.emit(WorkspaceEvent::Toast {
+                message: say.join(". "),
+                undo: None,
+            });
+        }
         self.keep_carried(id, Some(Carried::Away(away)));
         self.carry_say(id, row, cx);
         remove(&files_of(&move_id).join("out.bundle"));
@@ -1441,7 +1462,7 @@ impl Workspace {
             let _ = this.update(cx, |ws, cx| {
                 ws.carries.busy.remove(&thread);
                 match said {
-                    Ok(tid) => ws.carry_arrived(&thread, &tid, cx),
+                    Ok(tid) => ws.carry_arrived(&thread, &tid, &[], cx),
                     Err(e) if code_of(&e) == Some(tr::ErrorCode::NotFound) => ws.carry_never_went(
                         &thread,
                         &name,

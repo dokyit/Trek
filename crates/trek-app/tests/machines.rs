@@ -8,6 +8,8 @@
 //! workspace answering (Trek paired with itself, as the verify driver does it); the clone test
 //! scripts it, to say exactly what B was asked.
 
+#[path = "machines/asleep.rs"]
+mod asleep;
 #[path = "machines/carrying.rs"]
 mod carrying;
 mod common;
@@ -141,6 +143,8 @@ impl Road {
         let (open, under_way) = (road.open.clone(), road.under_way.clone());
         std::thread::spawn(move || {
             for near in door.incoming().flatten() {
+                // Held until it's among them: cut meanwhile, it goes with the others.
+                let mut under_way = under_way.lock().unwrap();
                 if !open.load(std::sync::atomic::Ordering::SeqCst) {
                     continue;
                 }
@@ -153,7 +157,7 @@ impl Road {
                         let _ = onto.shutdown(Shutdown::Both);
                     });
                 }
-                under_way.lock().unwrap().extend([near, far]);
+                under_way.extend([near, far]);
             }
         });
         road
@@ -723,6 +727,7 @@ fn machines_json_keeps_what_reconnecting_needs_and_survives_a_bad_entry() {
                 },
             )]
             .into(),
+            power: None,
         };
         machines::save("this-mac", &[entry("a"), entry("b")]).unwrap();
         let (device, read) = machines::load();
@@ -766,6 +771,7 @@ fn trek_opens_with_its_machines_listed_whatever_their_addresses_hold() {
             projects: Default::default(),
             sent: vec![],
             started: Default::default(),
+            power: None,
         };
         // Names of machines in other scripts, with the letter at each place near the start. The
         // port is one nobody answers on.
@@ -1249,7 +1255,20 @@ fn scripted_having(
     features: &[&str],
     projects: Vec<tr::ProjectSummary>,
     rows: Rows,
+    answer: impl FnMut(tr::HostRequest, &tr::RemoteHandle) + Send + 'static,
+) -> (PairLink, tr::RemoteHandle) {
+    scripted_saying(name, features, answer, move |reply| {
+        reply.projects = projects.clone();
+        reply.threads = rows.lock().unwrap().clone();
+    })
+}
+
+/// `scripted_with`, whose snapshots `say` fills in.
+fn scripted_saying(
+    name: &'static str,
+    features: &[&str],
     mut answer: impl FnMut(tr::HostRequest, &tr::RemoteHandle) + Send + 'static,
+    say: impl Fn(&mut tr::Snapshot) + Send + 'static,
 ) -> (PairLink, tr::RemoteHandle) {
     let rt = trek_core::runtime();
     let id = name.to_lowercase().replace(' ', "-");
@@ -1283,12 +1302,12 @@ fn scripted_having(
         while let Ok(req) = requests.recv().await {
             match req {
                 tr::HostRequest::Snapshot { reply } => {
-                    let _ = reply.send(Ok(tr::Snapshot {
+                    let mut snapshot = tr::Snapshot {
                         agents: vec![agent.clone()],
-                        projects: projects.clone(),
-                        threads: rows.lock().unwrap().clone(),
                         ..Default::default()
-                    }));
+                    };
+                    say(&mut snapshot);
+                    let _ = reply.send(Ok(snapshot));
                 }
                 tr::HostRequest::MachineInfo { reply } => {
                     let _ = reply.send(Ok(tr::MachineInfo {

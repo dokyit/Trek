@@ -3,7 +3,7 @@
 //! that opened it (Google's sign-in window, say).
 
 use super::asks::{self, Above, Ask, AskKind, Reply};
-use super::{BrowserPanel, Tab, host_of, tool_button};
+use super::{BrowserPanel, Tab, bar, host_of, tool_button};
 use crate::assets::Lucide;
 use crate::fluent;
 use crate::scale::{radius, text, to_rems};
@@ -22,8 +22,6 @@ impl BrowserPanel {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let ask = self.asks.iter().find(|a| a.tab == self.active)?.clone();
-        let theme = cx.theme().clone();
-        let accent = crate::palette::accent(cx);
         if let AskKind::Prompt { default, .. } = &ask.kind
             && self.prompt.as_ref().is_none_or(|(id, ..)| *id != ask.id)
         {
@@ -65,11 +63,11 @@ impl BrowserPanel {
         let (asked_no, asked_yes) = (ask.clone(), ask.clone());
         let buttons = h_flex()
             .flex_none()
-            .gap(px(6.))
+            .gap(px(8.))
             .children(no.map(|label| {
                 Button::new("browser-ask-no")
-                    .xsmall()
-                    .outline()
+                    .small()
+                    .ghost()
                     .label(label)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.answer_drawn_ask(&asked_no, Reply::No, cx)
@@ -77,7 +75,7 @@ impl BrowserPanel {
             }))
             .child(
                 Button::new("browser-ask-yes")
-                    .xsmall()
+                    .small()
                     .primary()
                     .label(yes)
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -89,19 +87,13 @@ impl BrowserPanel {
                     })),
             );
         Some(
-            v_flex()
-                .id("browser-ask")
-                .px(px(12.))
-                .py(px(7.))
-                .gap(px(6.))
-                .text_size(to_rems(text::META))
-                .bg(accent.opacity(0.08))
-                .border_b_1()
-                .border_color(theme.border)
+            bar::bar("browser-ask", cx)
+                .flex_col()
+                .py(px(8.))
                 .child(
                     h_flex()
                         .gap(px(8.))
-                        .child(Icon::new(icon).xsmall().text_color(accent))
+                        .child(bar::mark(icon, cx))
                         .child(
                             div()
                                 .flex_1()
@@ -114,13 +106,17 @@ impl BrowserPanel {
                 .children(ask.message().filter(|m| !m.trim().is_empty()).map(|m| {
                     div()
                         .id("browser-ask-message")
-                        .pl(px(20.))
+                        .pl(px(20.)) // scale: ok, under the words, past the mark
                         .max_h(px(96.))
                         .overflow_y_scroll()
                         .whitespace_normal()
                         .child(m.to_string())
                 }))
-                .children(prompt.map(|input| div().pl(px(20.)).child(Input::new(&input).small())))
+                .children(prompt.map(|input| {
+                    div()
+                        .pl(px(20.)) // scale: ok, under the words, past the mark
+                        .child(Input::new(&input).small())
+                }))
                 .into_any_element(),
         )
     }
@@ -241,36 +237,53 @@ impl BrowserPanel {
                                     .child(div().min_w_0().truncate().child(title))
                                     .when(!site.is_empty(), |el| {
                                         el.child(
+                                            // Whole as long as it fits: the title gives way first.
+                                            // Then it loses its start, as in the address field.
                                             div()
                                                 .flex_none()
+                                                .max_w_full()
+                                                .overflow_hidden()
+                                                .whitespace_nowrap()
+                                                .text_ellipsis_start()
                                                 .text_color(theme.muted_foreground)
                                                 .child(site),
                                         )
                                     }),
                             )
-                            // A site's panel has no tabs to show it among.
-                            .when(self.site.is_none(), |el| {
-                                el.child(
-                                    tool_button(
-                                        "browser-sheet-tab",
-                                        Lucide::Maximize2,
-                                        t!("browser-sheet-tab"),
-                                    )
-                                    .on_click(cx.listener(
-                                        move |this, _, _, cx| {
-                                            if let Some(tab) = this.tab_mut(id) {
-                                                tab.sheet = None;
-                                            }
-                                            cx.notify();
-                                        },
-                                    )),
-                                )
-                            })
                             .child(
-                                tool_button("browser-sheet-close", Lucide::X, t!("palette-close"))
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        this.close_tab(id, window, cx)
-                                    })),
+                                h_flex()
+                                    .flex_none()
+                                    .gap(px(2.))
+                                    // A site's panel has no tabs to show it among.
+                                    .when(self.site.is_none(), |el| {
+                                        el.child(
+                                            tool_button(
+                                                "browser-sheet-tab",
+                                                Lucide::Maximize2,
+                                                t!("browser-sheet-tab"),
+                                            )
+                                            .on_click(
+                                                cx.listener(move |this, _, _, cx| {
+                                                    if let Some(tab) = this.tab_mut(id) {
+                                                        tab.sheet = None;
+                                                    }
+                                                    cx.notify();
+                                                }),
+                                            ),
+                                        )
+                                    })
+                                    .child(
+                                        tool_button(
+                                            "browser-sheet-close",
+                                            Lucide::X,
+                                            t!("palette-close"),
+                                        )
+                                        .on_click(
+                                            cx.listener(move |this, _, window, cx| {
+                                                this.close_tab(id, window, cx)
+                                            }),
+                                        ),
+                                    ),
                             ),
                     )
                     .child(div().flex_1().min_h_0().child(Self::page_view(tab, cx))),

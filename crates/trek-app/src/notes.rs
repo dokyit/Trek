@@ -11,10 +11,11 @@
 //! them as tiles under the text, and a click opens the image viewer or Quick Look (see
 //! `note_images`).
 
-use crate::fluent::{self, PillExt as _};
-use crate::scale::{radius, text, to_rems};
+use crate::fluent;
+use crate::scale::{height, radius, space, text, to_rems};
 use crate::ui::Tip as _;
 use crate::workspace::Workspace;
+use gpui_kit::component::face;
 use gpui_kit::component::input::{
     Input, InputEvent, InputState, Redo, Textarea, TextareaState, Undo,
 };
@@ -924,7 +925,7 @@ impl NotesView {
             div()
                 .id(SharedString::from(format!("swatch-{row}-{i}")))
                 .size(px(22.))
-                .rounded_pill()
+                .rounded_full()
                 .cursor_pointer()
                 .border_1()
                 .border_color(theme.foreground.opacity(0.15))
@@ -953,7 +954,7 @@ impl NotesView {
         };
         crate::ui::menu_surface(cx)
             .w(px(250.))
-            .p(px(10.))
+            .p(px(12.))
             .gap(px(8.))
             .child(
                 div()
@@ -1024,8 +1025,8 @@ impl NotesView {
             .overflow_hidden()
             .flex_none()
             .h(px(44.))
-            .px(px(10.))
-            .gap(px(1.))
+            .px(px(12.))
+            .gap(px(2.))
             .border_b_1()
             .border_color(theme.foreground.opacity(0.06))
             .child(
@@ -1166,6 +1167,7 @@ impl NotesView {
             );
         }
         let theme = cx.theme().clone();
+        let (track, thumb) = (face::track(cx), face::thumb(theme.foreground, cx));
         let options: [(Mode, Icon, &'static str); 3] = [
             (
                 Mode::Write,
@@ -1185,13 +1187,12 @@ impl NotesView {
         ];
         h_flex()
             .flex_none()
-            .h(px(30.))
-            .p(px(2.))
-            .gap(px(2.))
-            .rounded(px(fluent::control(radius::BUTTON)))
-            .bg(theme.foreground.opacity(0.05))
-            .border_1()
-            .border_color(theme.foreground.opacity(0.06))
+            .h(px(height::SMALL))
+            .p(px(space::HAIR))
+            .gap(px(space::HAIR))
+            .rounded(px(fluent::control(radius::CONTROL)))
+            .bg(track.fill)
+            .shadow(track.ring())
             .children(
                 options
                     .into_iter()
@@ -1207,9 +1208,9 @@ impl NotesView {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .rounded(px(fluent::pick(fluent::THUMB_RADIUS, radius::CONTROL)))
+                            .rounded(px(radius::TAG))
                             .cursor_pointer()
-                            .when(selected, |el| el.bg(theme.foreground.opacity(0.12)))
+                            .when(selected, |el| el.bg(thumb.fill))
                             .child(icon.small().text_color(if selected {
                                 theme.foreground
                             } else {
@@ -1278,20 +1279,13 @@ impl NotesView {
                     .id("note-search")
                     .test_support()
                     .flex_none()
-                    .px(px(10.))
-                    .py(px(4.))
-                    .border_b_1()
-                    .border_color(theme.foreground.opacity(0.06))
+                    .p(px(8.))
                     .child(
-                        Input::new(&self.filter)
-                            .small()
-                            .appearance(false)
-                            .cleanable(true)
-                            .prefix(
-                                Icon::new(IconName::Search)
-                                    .small()
-                                    .text_color(theme.muted_foreground),
-                            ),
+                        Input::new(&self.filter).small().cleanable(true).prefix(
+                            Icon::new(IconName::Search)
+                                .small()
+                                .text_color(theme.muted_foreground),
+                        ),
                     ),
             )
             .child(
@@ -1333,12 +1327,12 @@ impl NotesView {
                             .id(SharedString::from(format!("note-{}", n.id)))
                             .test_support()
                             .relative()
-                            .px(px(10.))
+                            .px(px(12.))
                             .py(px(8.))
                             .gap(px(2.))
                             .rounded(px(fluent::control(radius::BUTTON)))
                             .cursor_pointer()
-                            .when(active, |el| el.bg(theme.foreground.opacity(0.075)))
+                            .when(active, |el| el.bg(crate::ui::chosen_place(cx)))
                             .when(!active, |el| {
                                 el.hover(|s| s.bg(theme.foreground.opacity(0.04)))
                             })
@@ -1359,7 +1353,7 @@ impl NotesView {
                                         div()
                                             .flex_none()
                                             .text_size(to_rems(text::META))
-                                            .text_color(theme.muted_foreground)
+                                            .text_color(crate::ui::muted_in(active, cx))
                                             .child(crate::time::relative(n.modified)),
                                     ),
                             )
@@ -1368,7 +1362,7 @@ impl NotesView {
                                     div()
                                         .truncate()
                                         .text_size(to_rems(text::META))
-                                        .text_color(theme.muted_foreground)
+                                        .text_color(crate::ui::muted_in(active, cx))
                                         .child(preview),
                                 )
                             })
@@ -1420,8 +1414,8 @@ impl Render for NotesView {
                 div()
                     .flex_1()
                     .min_h_0()
-                    .px(px(28.))
-                    .py(px(20.))
+                    .px(px(24.))
+                    .py(px(16.))
                     .child(textarea),
             )
             .children(strip);
@@ -1447,7 +1441,7 @@ impl Render for NotesView {
             .h_full()
             .overflow_y_scroll()
             .px(px(PAD))
-            .py(px(22.))
+            .py(px(24.))
             .child(if body.trim().is_empty() {
                 div()
                     .text_color(theme.muted_foreground)

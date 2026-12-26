@@ -57,7 +57,10 @@ fn place(repo: &Repo, at: &Path, says: &str) -> std::io::Result<bool> {
             .write(true)
             .create_new(true)
             .open(at)
-            .and_then(|mut f| f.write_all(says.as_bytes())),
+            .and_then(|mut f| {
+                // One that doesn't say whose it is would never be taken away.
+                (f.write_all(says.as_bytes())).inspect_err(|_| _ = std::fs::remove_file(at))
+            }),
         linked => linked,
     };
     match made {

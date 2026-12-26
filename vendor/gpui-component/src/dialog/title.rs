@@ -39,7 +39,8 @@ impl Styled for DialogTitle {
 impl RenderOnce for DialogTitle {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         self.base
-            .text_base()
+            // 16 px at the default text size, a dialog's title everywhere in Trek.
+            .text_size(gpui::rems(16. / 14.))
             .font_semibold()
             .line_height(relative(1.25))
             .refine_style(&self.style)

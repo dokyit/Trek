@@ -2059,7 +2059,7 @@ impl PhonePanel {
         let chip = |c: &route::Chip| {
             h_flex()
                 .flex_shrink_0()
-                .gap(px(5.))
+                .gap(px(6.))
                 .child(div().size(px(6.)).rounded_full().bg(color(c.tone)))
                 .child(div().text_color(theme.muted_foreground).child(c.label))
                 .child(div().child(c.word.clone()))

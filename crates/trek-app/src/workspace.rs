@@ -2618,6 +2618,14 @@ pub struct Workspace {
     pub tabs: Vec<String>,
     /// The phone server, while Settings › Phone has it on (see `remote`).
     pub remote: Option<crate::remote::Remote>,
+    /// This computer's power, followed while the phone server runs (`power`).
+    pub power: Option<crate::power::Power>,
+    /// The system said it was going to sleep, and hasn't said it woke.
+    pub asleep: bool,
+    /// Holds this computer's sleep off for its paired devices, let go when dropped (`power`).
+    pub staying: Option<crate::power::Staying>,
+    /// When the system last wouldn't, though it should.
+    pub stay_refused: Option<Instant>,
     /// Other machines running Trek that this one drives, and their threads (`machines`).
     pub machines: crate::machines::Machines,
     pub remote_starting: bool,
@@ -3314,6 +3322,10 @@ impl Workspace {
                 tabs::load_tabs()
             },
             remote: None,
+            power: None,
+            asleep: false,
+            staying: None,
+            stay_refused: None,
             machines: Default::default(),
             remote_starting: false,
             saved_devices: Default::default(),
@@ -11500,7 +11512,9 @@ impl Workspace {
     /// Bring an archived thread back into the lists (with its sub-agents), and its project when
     /// that was taken out of Trek since.
     pub fn unarchive(&mut self, id: &str, cx: &mut Context<Self>) {
-        self.carry_unarchived(id);
+        if !self.carry_unarchived(id, cx) {
+            return;
+        }
         let _ = self.store.update_thread(id, |t| t.archived_at = None);
         self.unarchive_children(id);
         let project = self

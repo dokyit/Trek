@@ -101,15 +101,15 @@ def frames():
         mine = [a for a in asks if f" trek-test-{go}: " in a["headline"]]
         check(f"a frame asks to open no app by itself ({go})", not mine, mine)
     check("…nor any other", not asks, asks)
-    tried = js("JSON.stringify(window.__check.tried)")
+    tried = js("window.__check.tried") or {}
     check("…and each of them tried to", all(go in tried for go in ways), tried)
 
     page("do=frame&go=popup-app")
     time.sleep(4)
     s = state()
     check("…nor through a pop-up of its own", not s["asks"] and not s["failed"] and len(s["all_tabs"]) == 1, (s["asks"], s["failed"], len(s["all_tabs"])))
-    tried = js("JSON.stringify(window.__check.tried)")
-    check("…which did open", '"popup-app":true' in tried.replace("\\", ""), tried)
+    tried = js("window.__check.tried") or {}
+    check("…which did open", tried.get("popup-app") is True, tried)
     # …but the user's own click on a link in one does, in the frame's name.
     page("do=frame&go=wait")
     time.sleep(2)
@@ -120,6 +120,13 @@ def frames():
     control("click-page", "100", "200")
     time.sleep(1)
     check("…once, however often it's clicked", len(state()["asks"]) == 1, state()["asks"])
+    # It's in the frame's name, and ends as the page's own does: with the page's site.
+    for to, stays in ((f"{SITE}/names.html?again", True), (f"{OTHER}/names.html", False)):
+        js(f"setTimeout(() => {{ location.href = '{to}' }}, 0), 1")
+        gone = wait("the next page", lambda: state()["url"] == to)
+        time.sleep(0.5)
+        left = state()["asks"]
+        check("…and it stays while the page's site is on show" if stays else "…and goes with it", gone and bool(left) == stays, left)
     # A link to a new tab that ends at an app's address asks there, and that isn't a failed load.
     for query, what in (("do=redirect", "the page's"), ("do=frame&go=redirect", "a frame's")):
         page(query)

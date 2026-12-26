@@ -19,7 +19,7 @@ pub use system::ASKED as SHARE_ASKED;
 
 use crate::composer::look;
 use crate::fluent;
-use crate::scale::{radius, text};
+use crate::scale::{height, radius, text};
 use crate::workspace::{Workspace, WorkspaceEvent};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::spinner::Spinner;
@@ -33,7 +33,7 @@ use gpui_kit::*;
 use trek_i18n::t;
 
 const WIDTH: f32 = 430.;
-const PAD: f32 = 20.;
+const PAD: f32 = crate::scale::space::XL;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
@@ -416,7 +416,7 @@ fn switch_row(
     h_flex()
         .w_full()
         .gap(px(12.))
-        .py(px(7.))
+        .py(px(8.))
         .items_start()
         .child(
             v_flex()
@@ -451,8 +451,8 @@ fn choice(
     on_pick: impl Fn(&mut ShareSheet, &mut Window, &mut Context<ShareSheet>) + 'static,
     cx: &mut Context<ShareSheet>,
 ) -> AnyElement {
-    let fill = look::chip_fill(cx);
-    let hover = look::chip_hover(cx);
+    let fill = crate::ui::chosen_place(cx);
+    let hover = look::chip_fill(cx);
     let theme = cx.theme().clone();
     h_flex()
         .id(id)
@@ -460,13 +460,13 @@ fn choice(
         .relative()
         .w_full()
         .min_h(px(44.))
-        .px(px(10.))
-        .py(px(7.))
-        .gap(px(10.))
+        .px(px(12.))
+        .py(px(8.))
+        .gap(px(8.))
         .rounded(px(fluent::control(radius::BUTTON)))
         .cursor_pointer()
         .when(chosen, |el| el.bg(fill))
-        .hover(move |s| s.bg(if chosen { fill } else { hover.opacity(0.6) }))
+        .hover(move |s| s.bg(if chosen { fill } else { hover }))
         .children(fluent::selection_bar(chosen, cx))
         .child(
             div()
@@ -491,7 +491,7 @@ fn choice(
                         .font_weight(FontWeight::MEDIUM)
                         .child(label.into()),
                 )
-                .child(note(detail, cx)),
+                .child(note(detail, cx).text_color(crate::ui::muted_in(chosen, cx))),
         )
         .when(chosen, |el| {
             el.child(
@@ -572,7 +572,7 @@ impl ShareSheet {
                 let (copy_url, open_url) = (g.url.clone(), g.url.clone());
                 el.child(
                     v_flex()
-                        .pt(px(10.))
+                        .pt(px(12.))
                         .gap(px(8.))
                         .child(
                             h_flex()
@@ -583,15 +583,14 @@ impl ShareSheet {
                                         .test_support()
                                         .flex_1()
                                         .min_w_0()
-                                        .h(px(30.))
-                                        .px(px(10.))
+                                        .h(px(height::SMALL))
+                                        .px(px(8.))
                                         .flex()
                                         .items_center()
                                         .rounded(px(fluent::control(radius::BUTTON)))
                                         .border_1()
                                         .border_color(look::hairline(cx))
-                                        .bg(look::chip_fill(cx))
-                                        .text_size(px(text::BODY))
+                                        .text_size(px(text::LABEL))
                                         .child(div().truncate().child(g.url.clone())),
                                 )
                                 .child(
@@ -706,7 +705,7 @@ impl ShareSheet {
                 cx,
             ));
         }
-        v_flex().gap(px(10.)).child(list).child(
+        v_flex().gap(px(8.)).child(list).child(
             v_flex()
                 .pt(px(4.))
                 .border_t_1()
@@ -822,7 +821,7 @@ impl Render for ShareSheet {
             .test_support()
             .w_full()
             .p(px(PAD))
-            .gap(px(14.))
+            .gap(px(12.))
             .child(
                 v_flex()
                     .gap(px(4.))
@@ -841,7 +840,7 @@ impl Render for ShareSheet {
                         cx,
                     )),
             )
-            .child(h_flex().child(look::segmented(
+            .child(h_flex().child(crate::ui::segmented(
                 "share-tab",
                 vec![
                     (Tab::Link, "Link"),
@@ -862,12 +861,14 @@ impl Render for ShareSheet {
                     .pt(px(12.))
                     .child(
                         Button::new("share-done")
-                            .outline()
+                            .small()
+                            .ghost()
                             .label("Done")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     )
                     .child(
                         Button::new("share-primary")
+                            .small()
                             .primary()
                             .label(primary)
                             .disabled(primary_off)

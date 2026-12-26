@@ -332,7 +332,7 @@ fn the_editor_and_the_other_screens_hold_together_at_every_scale() {
                 .bounds(cx, "command-center")
                 .unwrap_or_else(|| panic!("at {scale}: the command pill"));
             assert!(
-                (pill.size.height.as_f32() - 26.).abs() <= 1. / scale + 0.01,
+                (pill.size.height.as_f32() - 24.).abs() <= 1. / scale + 0.01,
                 "at {scale}: {:?}",
                 pill.size.height
             );

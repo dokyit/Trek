@@ -638,13 +638,7 @@ impl Basecamp {
                 .h(px(24.))
                 .px(px(8.))
                 .gap(px(6.))
-                .rounded(px(radius::FULL))
-                .border_1()
-                .border_color(if needs {
-                    palette::needs_you(cx).opacity(0.5)
-                } else {
-                    theme.foreground.opacity(0.12)
-                })
+                .rounded(px(crate::fluent::control(radius::CONTROL)))
                 .text_size(px(text::LABEL))
                 .cursor_pointer()
                 .hover(|s| s.bg(theme.list_hover))
@@ -679,11 +673,7 @@ impl Basecamp {
             .test_support()
             .w_full()
             .flex_wrap()
-            .gap(px(8.))
-            .py(px(10.))
-            .px(px(12.))
-            .rounded(px(radius::CARD))
-            .bg(theme.foreground.opacity(0.03));
+            .gap(px(4.));
         row = row.child(label(
             match running.len() {
                 0 => "Nothing running".to_string(),
@@ -700,7 +690,7 @@ impl Basecamp {
                 theme.muted_foreground,
             ));
         }
-        row = row.child(div().w(px(8.)));
+        row = row.child(div().w(px(12.)));
         row = row.child(label(
             match needs.len() {
                 0 => "Nothing needs you".to_string(),
@@ -770,7 +760,7 @@ impl Basecamp {
         v_flex()
             .id("basecamp-needs")
             .test_support()
-            .gap(px(20.))
+            .gap(px(24.))
             .child(
                 v_flex()
                     .child(section_title("Needs you", Some(needs.len()), cx))
@@ -841,7 +831,7 @@ impl Basecamp {
             .test_support()
             .size_full()
             .py(px(12.))
-            .px(px(14.))
+            .px(px(12.))
             .gap(px(4.))
             .when_some(tip, |el, tip| el.tip(tip))
             .when(click.is_some(), |el| {
@@ -1167,12 +1157,17 @@ impl Basecamp {
         v_flex()
             .id("basecamp-trend")
             .test_support()
-            .gap(px(10.))
+            .gap(px(8.))
             .child(
                 h_flex()
                     .gap(px(12.))
                     .flex_wrap()
-                    .child(section_title("Over time", None, cx))
+                    .child(
+                        div()
+                            .text_size(px(text::TITLE))
+                            .font_semibold()
+                            .child("Over time"),
+                    )
                     .child(div().flex_1())
                     .child(ui::segmented(
                         "basecamp-metric",
@@ -1220,7 +1215,7 @@ impl Basecamp {
             .child(
                 h_flex()
                     .flex_wrap()
-                    .gap(px(14.))
+                    .gap(px(12.))
                     .text_size(px(text::LABEL))
                     .text_color(theme.muted_foreground)
                     .children(legend),
@@ -1420,7 +1415,7 @@ impl Basecamp {
                 .test_support()
                 .h(px(32.))
                 .px(px(8.))
-                .gap(px(10.))
+                .gap(px(8.))
                 .text_size(px(text::BODY))
                 .border_b_1()
                 .border_color(line)
@@ -1537,7 +1532,7 @@ impl Basecamp {
             .w_full()
             .flex_wrap()
             .items_start()
-            .gap(px(28.))
+            .gap(px(24.))
             .child(list(
                 "basecamp-top-time",
                 "Longest running threads",
@@ -1684,7 +1679,7 @@ impl Basecamp {
                 .id(("basecamp-tool", n))
                 .test_support()
                 .h(px(24.))
-                .gap(px(10.))
+                .gap(px(8.))
                 .text_size(px(text::BODY))
                 .cursor_pointer()
                 .hover(|s| s.bg(theme.list_hover))
@@ -1721,7 +1716,7 @@ impl Basecamp {
         v_flex()
             .id("basecamp-work")
             .test_support()
-            .gap(px(14.))
+            .gap(px(12.))
             .child(section_title("How the work went", None, cx))
             .child(bar)
             .child(legend)
@@ -1826,7 +1821,7 @@ impl Basecamp {
         v_flex()
             .id("basecamp-together")
             .test_support()
-            .gap(px(14.))
+            .gap(px(12.))
             .child(section_title("You and your agents", None, cx))
             .child(self.tiles("basecamp-you-tiles", tiles, cx))
             .child(self.heatmap(i, cx))
@@ -1945,7 +1940,7 @@ impl Basecamp {
                 .min_w(px(260.))
                 .p(px(12.))
                 .gap(px(8.))
-                .rounded(px(radius::CARD))
+                .rounded(px(crate::fluent::surface(radius::CARD)))
                 .border_1()
                 .border_color(line)
                 .child(
@@ -2012,7 +2007,7 @@ impl Basecamp {
         let cache = div()
             .flex_none()
             .min_w(px(180.))
-            .rounded(px(radius::CARD))
+            .rounded(px(crate::fluent::surface(radius::CARD)))
             .border_1()
             .border_color(line)
             .child(cache);
@@ -2020,7 +2015,7 @@ impl Basecamp {
         v_flex()
             .id("basecamp-plans")
             .test_support()
-            .gap(px(10.))
+            .gap(px(8.))
             .child(section_title("Plans and limits", None, cx))
             .child(
                 h_flex()
@@ -2068,7 +2063,7 @@ impl Basecamp {
                         .test_support()
                         .px(px(16.))
                         .py(px(8.))
-                        .gap(px(10.))
+                        .gap(px(8.))
                         .border_b_1()
                         .border_color(line)
                         .cursor_pointer()
@@ -2225,7 +2220,7 @@ impl Basecamp {
             .id("basecamp-load-failed")
             .test_support()
             .gap(px(16.))
-            .py(px(14.))
+            .py(px(12.))
             .border_t_1()
             .border_b_1()
             .border_color(theme.foreground.opacity(0.07))
@@ -2263,7 +2258,7 @@ impl Basecamp {
             .id("basecamp-empty")
             .test_support()
             .gap(px(16.))
-            .py(px(14.))
+            .py(px(12.))
             .border_t_1()
             .border_b_1()
             .border_color(theme.foreground.opacity(0.07))
@@ -2364,10 +2359,10 @@ impl Render for Basecamp {
                             .w_full()
                             .max_w(px(1040.))
                             .mx_auto()
-                            .px(px(40.))
-                            .pt(px(28.))
-                            .pb(px(48.))
-                            .gap(px(28.))
+                            .px(px(32.))
+                            .pt(px(32.))
+                            .pb(px(32.))
+                            .gap(px(24.))
                             .child(self.header(unread, cx))
                             .children(custom)
                             .child(live)
@@ -2438,8 +2433,8 @@ fn section_title(title: &'static str, count: Option<usize>, cx: &App) -> AnyElem
     h_flex()
         .pb(px(6.))
         .gap(px(6.))
-        .text_size(px(text::BODY))
-        .child(div().font_medium().child(title))
+        .text_size(px(text::TITLE))
+        .child(div().font_semibold().child(title))
         .when_some(count.filter(|n| *n > 0), |el, n| {
             el.child(
                 div()
@@ -2523,11 +2518,17 @@ fn needs_row(
             ),
         };
     let id = t.id.clone();
+    // Ember as words is its darker ink, as in the sidebar.
+    let words = if key == "needs" {
+        palette::needs_you_text(cx)
+    } else {
+        color
+    };
     h_flex()
         .id(SharedString::from(format!("review-{}", t.id)))
         .test_support()
         .h(px(34.))
-        .gap(px(10.))
+        .gap(px(8.))
         .px(px(8.))
         .text_size(px(text::BODY))
         .cursor_pointer()
@@ -2572,7 +2573,7 @@ fn needs_row(
                 .text_right()
                 .text_size(px(text::LABEL))
                 .map(|el| match status {
-                    Some(s) => el.font_medium().text_color(color).child(s),
+                    Some(s) => el.font_medium().text_color(words).child(s),
                     None => el
                         .text_color(theme.muted_foreground)
                         .child(crate::time::relative(t.updated_at)),

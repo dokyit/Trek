@@ -786,8 +786,8 @@ fn a_path_named_before_its_file_is_written_is_looked_for_again() {
             assert_eq!(wide(cx, name), muted);
             muted
         };
-        // One that's there has a rim, and room for it: 5 points on either side.
-        let rim = px(8.);
+        // One that's there has room for the wash under the pointer: 2 points on either side.
+        let rim = px(3.);
 
         let muted = write(cx, "one.txt");
         turn(cx, RunState::Idle);
@@ -829,7 +829,7 @@ fn a_disk_that_does_not_answer_holds_nothing_up() {
         // The first is being asked about, and each of the others is in line once.
         assert_eq!(held_up(Path::new(&gone[0])), (1, 2));
 
-        // It answers: there are no such files, and the room kept for a rim goes.
+        // It answers: there are no such files, and the room kept for its wash goes.
         let settle = |cx: &mut TestAppContext| {
             for _ in 0..30 {
                 std::thread::sleep(std::time::Duration::from_millis(10));
@@ -839,7 +839,7 @@ fn a_disk_that_does_not_answer_holds_nothing_up() {
         release();
         settle(cx);
         for (path, waiting) in gone.iter().zip(waiting) {
-            assert!(wide(cx, path) < waiting - px(8.), "{path}");
+            assert!(wide(cx, path) < waiting - px(3.), "{path}");
         }
 
         // Asked again, it says the same.
