@@ -21,6 +21,7 @@ mod parity;
 mod phone_sign_in;
 mod phone_update;
 mod rules;
+mod schedules;
 mod side_chat;
 mod sub_agent_view;
 mod thread_parity;
@@ -41,6 +42,7 @@ pub use parity::*;
 pub use phone_sign_in::*;
 pub use phone_update::*;
 pub use rules::*;
+pub use schedules::*;
 pub use side_chat::*;
 pub use sub_agent_view::*;
 pub use thread_parity::*;
@@ -365,6 +367,9 @@ pub enum ClientMessage {
     CarryDone(CarryMove),
     /// It couldn't be put in place there: the thread goes on here (answered with `ack`).
     CarryStay(CarryMove),
+    /// A bot's schedule from another of the user's computers (answered with `schedule`;
+    /// `schedules.rs`, feature `schedules`).
+    Schedule(ScheduleRequest),
     /// Start an agent's own sign-in on this computer, where its page or terminal opens and where
     /// what it gives stays (answered with `ack`; feature `agent_sign_in`).
     AgentSignIn {
@@ -485,6 +490,7 @@ impl ClientMessage {
             Self::CarryPiece(_) => "carry_piece",
             Self::CarryDone(_) => "carry_done",
             Self::CarryStay(_) => "carry_stay",
+            Self::Schedule(_) => "schedule",
             Self::AgentSignIn { .. } => "agent_sign_in",
         }
     }
@@ -920,6 +926,8 @@ pub mod feature {
     /// `carry_ask`, `carry_take`, `carry_state`, `carry_back`, `carry_piece`, `carry_done` and
     /// `carry_stay`: another Trek's thread goes on here, files and all, and back (`carry.rs`).
     pub const CARRY: &str = "carry";
+    /// `schedule`: another Trek's bot runs on its schedule here (`schedules.rs`).
+    pub const SCHEDULES: &str = "schedules";
 
     /// Every feature above, for a Mac that serves them all.
     pub const ALL: &[&str] = &[
@@ -970,6 +978,7 @@ pub mod feature {
         TURN_DIFF,
         TOOL_OUTPUT,
         CARRY,
+        SCHEDULES,
     ];
 }
 
@@ -1411,6 +1420,8 @@ pub enum ServerMessage {
     CarryPack(CarryPack),
     /// The reply to `carry_piece`.
     CarryBytes(CarryBytes),
+    /// The reply to `schedule`.
+    Schedule(ScheduleReply),
 }
 
 /// The reply to `search`: title matches first (best first), then message matches.

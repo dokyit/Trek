@@ -56,7 +56,7 @@ impl MachineStart {
 
 /// `rules` as they came: those that ask or refuse (one that allows is left out: another
 /// computer's rules add care here, never leave). `None` if one can't be read.
-fn rules_of(rules: &[tr::AgentRule]) -> Option<Vec<PermissionRule>> {
+pub(in crate::workspace) fn rules_of(rules: &[tr::AgentRule]) -> Option<Vec<PermissionRule>> {
     let word = |s: &str| serde_json::Value::String(s.to_string());
     let mut out = vec![];
     for r in rules {

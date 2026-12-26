@@ -393,7 +393,7 @@ fn system_offset(zone: Option<&str>, at: i64) -> Option<i32> {
 
 /// The machine's zone name ("Europe/Berlin"): where /etc/localtime points on a Mac, the registry
 /// on Windows.
-fn local_zone_name() -> Option<String> {
+pub fn local_zone_name() -> Option<String> {
     iana_time_zone::get_timezone().ok()
 }
 

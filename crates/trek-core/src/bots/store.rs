@@ -249,6 +249,13 @@ pub struct TrekBot {
     pub worktree: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schedule: Option<Schedule>,
+    /// Its schedule while another computer runs it (`schedule` is none then).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub away: Option<super::away::Was>,
+    /// Its newest runs on other computers, for its chat: threads there, by their ids here. Those
+    /// where its schedule is now aren't in it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ran_there: Vec<String>,
     /// What a scheduled (or Run now) run is asked.
     #[serde(default)]
     pub routine: String,
@@ -615,11 +622,21 @@ fn read(bytes: &[u8]) -> (Vec<Bot>, bool) {
 }
 
 pub fn save(bots: &[Bot]) -> std::io::Result<()> {
+    save_as(bots, false)
+}
+
+/// [`save`], on the disk when this returns: another computer acts on it.
+pub fn save_for_certain(bots: &[Bot]) -> std::io::Result<()> {
+    save_as(bots, true)
+}
+
+fn save_as(bots: &[Bot], certain: bool) -> std::io::Result<()> {
     write(
         &list_path(),
         &serde_json::to_vec_pretty(&File {
             bots: bots.to_vec(),
         })?,
+        certain,
     )
 }
 
@@ -673,7 +690,7 @@ fn read_log(bytes: &[u8]) -> (Log, bool) {
 }
 
 pub fn save_log(id: &str, log: &Log) -> std::io::Result<()> {
-    write(&log_path(id), &serde_json::to_vec(log)?)
+    write(&log_path(id), &serde_json::to_vec(log)?, false)
 }
 
 /// Forget a bot: its record, its log, and its credential, which is out of the keychain once
@@ -687,13 +704,20 @@ pub fn remove(bots: &mut Vec<Bot>, id: &str) {
     crate::desk::store::remove(id);
 }
 
-fn write(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+/// `certain`: on the disk before it takes the old one's place, so losing power leaves one or the
+/// other.
+pub(super) fn write(path: &std::path::Path, bytes: &[u8], certain: bool) -> std::io::Result<()> {
     unread_file::may_save(path)?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
     let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, bytes)?;
+    let mut file = std::fs::File::create(&tmp)?;
+    std::io::Write::write_all(&mut file, bytes)?;
+    if certain {
+        file.sync_all()?;
+    }
+    drop(file);
     std::fs::rename(&tmp, path)
 }
 

@@ -252,6 +252,15 @@ impl Workspace {
         )
     }
 
+    /// The rules that ask or refuse which go with a bot whose own are `own`, to a computer that
+    /// runs its schedule: everything here holds for it there too.
+    pub(in crate::workspace) fn bot_rules_to_carry(
+        &self,
+        own: &[trek_core::permission_rules::PermissionRule],
+    ) -> Vec<tr::AgentRule> {
+        rules_to_send(own, self.settings.permissions.rules.clone())
+    }
+
     /// Where machine thread `id` stands: as its row last said (also while its machine is out of
     /// reach), and waiting on the user while a card of its is up here.
     pub(super) fn machine_thread_state(&self, id: &str) -> ThreadState {

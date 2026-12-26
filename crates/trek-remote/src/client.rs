@@ -58,7 +58,8 @@ use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use crate::protocol::{
     CarryAsk, CarryFile, CarryMove, CarryPack, CarryPiece, CarryTake, ClientEnvelope,
     ClientMessage, CloneProjectRequest, ErrorCode, FileUpload, HostInfo, MachineInfo,
-    PROTOCOL_VERSION, PutFile, PutFilesRequest, ServerEnvelope, ServerMessage,
+    PROTOCOL_VERSION, PutFile, PutFilesRequest, ScheduleReply, ScheduleRequest, ScheduleWhat,
+    ServerEnvelope, ServerMessage,
 };
 
 /// The largest message taken from the machine (above anything it sends; one over it ends the
@@ -470,6 +471,19 @@ impl Client {
     pub async fn machine_info(&self) -> Result<MachineInfo, ClientError> {
         match self.request(ClientMessage::MachineInfo).await? {
             ServerMessage::MachineInfo(info) => Ok(info),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Ask the machine about a bot's schedule (feature `schedules`). Any error but
+    /// [`ClientError::Server`] leaves open what it did: ask again.
+    pub async fn schedule(&self, what: ScheduleWhat) -> Result<ScheduleReply, ClientError> {
+        let from = String::new();
+        match self
+            .request(ClientMessage::Schedule(ScheduleRequest { what, from }))
+            .await?
+        {
+            ServerMessage::Schedule(reply) => Ok(reply),
             other => Err(unexpected(&other)),
         }
     }

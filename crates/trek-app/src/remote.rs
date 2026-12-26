@@ -1250,6 +1250,7 @@ impl Workspace {
     /// its token's hash goes, and the server turns it away the next time it starts and the device
     /// connects. A server starting just then takes it off too, once it's up.
     pub fn revoke_device(&mut self, device_id: &str, cx: &mut Context<Self>) {
+        self.schedules_device_gone(device_id, cx);
         if let Some(remote) = self.remote.as_mut() {
             remote.handle.revoke(device_id);
             remote.read_devices();
@@ -1413,6 +1414,11 @@ impl Workspace {
             }
             tr::HostRequest::CarryStay { req, reply } => {
                 let _ = reply.send(self.remote_carry_stay(req, cx));
+            }
+            // A bot's schedule from another of the user's computers (feature `schedules`,
+            // `workspace::schedules::there`).
+            tr::HostRequest::Schedule { req, reply } => {
+                let _ = reply.send(self.remote_schedule(req, cx));
             }
             tr::HostRequest::Answer { req, reply } => {
                 let _ = reply.send(self.remote_answer(req, cx));

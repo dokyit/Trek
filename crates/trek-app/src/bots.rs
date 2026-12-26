@@ -34,6 +34,7 @@ mod muse_settings;
 mod now;
 mod phone;
 mod portrait;
+pub(crate) mod runs_on;
 mod scene;
 pub(crate) mod staff;
 mod upkeep;
@@ -44,6 +45,7 @@ use portrait::{Mood, portrait};
 use crate::scale::{radius, text, to_rems};
 use crate::ui::{self, KeyboardReachable as _};
 use crate::workspace::bots::{MausBotSignIn, NewTrekBot};
+use crate::workspace::schedules::RunsOn;
 use crate::workspace::{Route, SettingsPage, ThreadState, Workspace};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
@@ -268,6 +270,8 @@ pub struct BotsView {
     columns: HashMap<String, Entity<InputState>>,
     /// The bot the settings fields were filled from.
     filled_for: Option<String>,
+    /// They were read while another computer had its schedule.
+    filled_away: bool,
     /// The bot the composer's placeholder names.
     named_for: Option<String>,
     saving: bool,
@@ -460,6 +464,7 @@ impl BotsView {
             fields,
             columns: HashMap::new(),
             filled_for: None,
+            filled_away: false,
             named_for: None,
             saving: false,
             note: None,
@@ -681,10 +686,13 @@ impl BotsView {
 
     /// The settings fields, filled from `bot` (once per bot, so typing isn't undone).
     fn fill(&mut self, bot: &Bot, window: &mut Window, cx: &mut Context<Self>) {
-        if self.filled_for.as_deref() == Some(&bot.id) {
+        // Its schedule is out of its record while another computer has it.
+        let away = self.workspace.read(cx).schedule_fixed(&bot.id).is_some();
+        if self.filled_for.as_deref() == Some(&bot.id) && self.filled_away == away {
             return;
         }
         self.filled_for = Some(bot.id.clone());
+        self.filled_away = away;
         self.feed = Default::default();
         // The owner may have been to System Settings since.
         if bot.trek.is_some() {
@@ -1373,6 +1381,7 @@ impl BotsView {
                 let doing = match status {
                     Status::Working => self.row_doing(bot, ws),
                     Status::NeedsYou => now::wants(bot, ws),
+                    Status::Scheduled => ws.schedule_line(bot),
                     _ => None,
                 };
                 let failed = status == Status::NeedsYou && now::failed(bot, ws);
@@ -1731,15 +1740,49 @@ impl BotsView {
             }
         };
         if let Some(t) = bot.trek.clone() {
-            let threads: Vec<String> = {
+            let threads = {
                 let ws = self.workspace.read(cx);
-                t.threads
-                    .iter()
+                let mut threads: Vec<String> = (t.threads.iter())
                     .filter(|id| ws.thread(id).is_some())
                     .cloned()
-                    .collect()
+                    .collect();
+                // Those on another computer, while its threads are listed here.
+                let mut there: Vec<String> = (t.ran_there.iter())
+                    .filter(|id| ws.thread(id).is_some())
+                    .cloned()
+                    .collect();
+                there.extend(ws.schedule_runs(&bot.id));
+                if !there.is_empty() {
+                    threads.extend(there);
+                    threads.sort_by_key(|id| (ws.thread(id).map(|t| t.created_at), id.clone()));
+                    threads.dedup();
+                }
+                threads
             };
             for thread in threads {
+                // A run on the computer that has its schedule, or had it: it's read there.
+                if let Some((host, _)) = crate::machines::split_id(&thread) {
+                    let (name, at, title, state) = {
+                        let ws = self.workspace.read(cx);
+                        let t = ws.thread(&thread);
+                        let host = ws.machines.get(host);
+                        (
+                            host.map(|m| m.entry.name.clone()).unwrap_or_default(),
+                            t.map(|t| t.created_at),
+                            t.map(|t| task_title(&bot.name, &t.title))
+                                .unwrap_or_default(),
+                            ws.thread_state(&thread),
+                        )
+                    };
+                    divider(at, &mut out, cx);
+                    let key = |part: &str| SharedString::from(format!("{thread} {part}"));
+                    out.push((key("from"), aside_right(format!("On {name}"), cx)));
+                    out.push((
+                        key("card"),
+                        run_card(bot, &thread, title, state, compact, cx),
+                    ));
+                    continue;
+                }
                 let (tasks, state, asks, model, title, from, cwd) = {
                     let ws = self.workspace.read(cx);
                     let state = ws.thread_state(&thread);
@@ -2307,11 +2350,10 @@ impl BotsView {
             _ => &[],
         };
         let line = match bot.platform {
-            Platform::Trek => match bot.trek.as_ref().and_then(|t| t.schedule) {
+            Platform::Trek => match self.workspace.read(cx).schedule_times(bot).0 {
                 Some(when) => format!(
-                    "{} runs by itself, {}. Ask it something now, too.",
+                    "{} runs by itself, {when}. Ask it something now, too.",
                     bot.name,
-                    when.said()
                 ),
                 None => "Ask it something, and the answer comes back here.".to_string(),
             },
@@ -3156,27 +3198,42 @@ impl BotsView {
                 (Some(s), None, false) => s.text(),
             };
             body.push(section("Schedule", cx));
-            body.push(field_row("When", self.fields.schedule.view("Schedule"), cx));
-            body.push(caption(when, cx));
+            let away = self.runs_on_away(bot, cx);
+            if away.is_empty() {
+                body.push(field_row("When", self.fields.schedule.view("Schedule"), cx));
+                body.push(caption(when, cx));
+                body.extend(self.runs_on_here(bot, cx));
+            } else {
+                body.extend(away);
+            }
             body.push(field_row(
                 "What it does each time",
                 self.fields.routine.view("Routine"),
                 cx,
             ));
         }
-        let editable = [
-            caps.edit_name,
-            caps.edit_instructions,
-            caps.edit_model,
-            caps.edit_profile,
-        ]
-        .iter()
-        .any(|c| c.yes());
+        let fixed = self.workspace.read(cx).schedule_fixed(&bot.id);
+        let editable = fixed.is_none()
+            && [
+                caps.edit_name,
+                caps.edit_instructions,
+                caps.edit_model,
+                caps.edit_profile,
+            ]
+            .iter()
+            .any(|c| c.yes());
         let remote = matches!(
             bot.platform,
             Platform::Telegram | Platform::Manus | Platform::MausBot
         );
         let rid = bot.id.clone();
+        body.extend(fixed.clone().map(|why| {
+            div()
+                .id("bot-fixed")
+                .test_support()
+                .child(caption(why, cx))
+                .into_any_element()
+        }));
         body.push(
             h_flex()
                 .w_full()
@@ -3242,10 +3299,20 @@ impl BotsView {
         }
         // Controls.
         if trek {
-            let access = self.access_section(bot, cx);
-            body.extend(access);
-            let events = self.events_section(bot, cx);
-            body.extend(events);
+            // What it may do went along with its schedule; one from another computer is this
+            // one's to limit.
+            let from = matches!(
+                self.workspace.read(cx).runs_on(&bot.id),
+                RunsOn::From { .. }
+            );
+            if fixed.is_none() || from {
+                let access = self.access_section(bot, cx);
+                body.extend(access);
+            }
+            if fixed.is_none() {
+                let events = self.events_section(bot, cx);
+                body.extend(events);
+            }
             let memory = self.memory_section(bot, cx);
             body.extend(memory);
             let reached = self.reached_section(bot, cx);
@@ -3350,14 +3417,17 @@ impl BotsView {
             ));
         }
         let id = bot.id.clone();
+        let told = self.workspace.read(cx).schedule_remove_note(&id);
         body.push(control_row(
             "Remove",
-            if trek {
-                "Trek forgets this bot. Its threads stay, as any thread."
+            if let Some(told) = told {
+                SharedString::from(format!("Trek forgets this bot. {told}"))
+            } else if trek {
+                "Trek forgets this bot. Its threads stay, as any thread.".into()
             } else if bot.platform == Platform::Muse {
-                "Trek forgets this bot and signs it out here. Muse itself stays as it is."
+                "Trek forgets this bot and signs it out here. Muse itself stays as it is.".into()
             } else {
-                "Trek forgets this bot and deletes its credential from the keychain. The bot itself stays on its platform."
+                "Trek forgets this bot and deletes its credential from the keychain. The bot itself stays on its platform.".into()
             },
             {
                 let asking = self.confirm_remove.as_deref() == Some(bot.id.as_str());
@@ -4878,11 +4948,7 @@ fn row_line(
         ),
         Status::Paused => ("Paused".to_string(), theme.muted_foreground),
         Status::Scheduled if said.is_empty() => (
-            bot.trek
-                .as_ref()
-                .and_then(|t| t.schedule)
-                .map(|s| format!("Runs {}", s.said()))
-                .unwrap_or_else(|| "Scheduled".into()),
+            doing.unwrap_or_else(|| "Scheduled".into()),
             theme.muted_foreground,
         ),
         _ if bot.platform == Platform::Muse && said.is_empty() => {
@@ -5322,65 +5388,115 @@ fn result_card(
         ),
         _ => return None,
     };
+    Some(thread_card(bot, thread, icon, head, sub, main, compact, cx))
+}
+
+/// A run on another computer: what it was and how it stands, and Open, which shows it.
+fn run_card(
+    bot: &Bot,
+    thread: &str,
+    title: String,
+    state: ThreadState,
+    compact: bool,
+    cx: &mut Context<BotsView>,
+) -> AnyElement {
+    let muted = cx.theme().muted_foreground;
+    let icon = |i, color| {
+        Icon::new(i)
+            .size(px(14.))
+            .text_color(color)
+            .into_any_element()
+    };
+    use crate::assets::Lucide;
+    let (icon, sub, main) = match state {
+        ThreadState::NeedsApproval => (dot(crate::palette::needs_you(cx)), "Needs you", true),
+        ThreadState::Working => (icon(Lucide::Play, muted), "Working", false),
+        ThreadState::Finished => {
+            let done = crate::palette::emerald(cx);
+            (icon(Lucide::CircleCheck, done), "Finished", false)
+        }
+        ThreadState::Failed => {
+            let failed = crate::palette::failed(cx);
+            (icon(Lucide::CircleX, failed), "Failed", false)
+        }
+        ThreadState::Paused => (icon(Lucide::Pause, muted), "Paused at a usage limit", false),
+        ThreadState::Interrupted => (
+            icon(Lucide::Pause, muted),
+            "Interrupted when Trek closed",
+            false,
+        ),
+    };
+    thread_card(bot, thread, icon, title, sub.into(), main, compact, cx)
+}
+
+/// `main`: it needs the person, so Review rather than Open.
+#[allow(clippy::too_many_arguments)]
+fn thread_card(
+    bot: &Bot,
+    thread: &str,
+    icon: AnyElement,
+    head: String,
+    sub: String,
+    main: bool,
+    compact: bool,
+    cx: &mut Context<BotsView>,
+) -> AnyElement {
+    let theme = cx.theme().clone();
     let open = thread.to_string();
-    Some(
-        h_flex()
-            .id(SharedString::from(format!("bot-result-{thread}")))
-            .test_support()
-            .w_full()
-            .when(!compact, |el| el.max_w(px(420.)))
-            .gap(px(10.))
-            .px(px(if compact { 8. } else { 12. }))
-            .py(px(if compact { 7. } else { 9. }))
-            .rounded(px(radius::CARD))
-            .border_1()
-            .border_color(theme.foreground.opacity(0.09))
-            .bg(portrait::tint(bot, theme.foreground).opacity(0.08))
-            .child(
-                div()
-                    .size(px(26.))
-                    .flex_none()
-                    .rounded_full()
-                    .bg(theme.foreground.opacity(0.05))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(icon),
-            )
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .child(
-                        div()
-                            .line_clamp(2)
-                            .text_size(px(text::LABEL))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(head),
-                    )
-                    .child(
-                        div()
-                            .truncate()
-                            .text_size(to_rems(text::META))
-                            .text_color(theme.muted_foreground)
-                            .child(sub),
-                    ),
-            )
-            .child(
-                Button::new(SharedString::from(format!("bot-open-{open}")))
-                    .xsmall()
-                    // Review is for what needs you: ember, as Allow is.
-                    .map(|b| match main {
-                        true => crate::ui::ember_button(b, cx),
-                        false => b.ghost(),
-                    })
-                    .label(if main { "Review" } else { "Open" })
-                    .on_click(
-                        cx.listener(move |this, _, _, cx| this.open_thread(open.clone(), cx)),
-                    ),
-            )
-            .into_any_element(),
-    )
+    h_flex()
+        .id(SharedString::from(format!("bot-result-{thread}")))
+        .test_support()
+        .w_full()
+        .when(!compact, |el| el.max_w(px(420.)))
+        .gap(px(10.))
+        .px(px(if compact { 8. } else { 12. }))
+        .py(px(if compact { 7. } else { 9. }))
+        .rounded(px(radius::CARD))
+        .border_1()
+        .border_color(theme.foreground.opacity(0.09))
+        .bg(portrait::tint(bot, theme.foreground).opacity(0.08))
+        .child(
+            div()
+                .size(px(26.))
+                .flex_none()
+                .rounded_full()
+                .bg(theme.foreground.opacity(0.05))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icon),
+        )
+        .child(
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .child(
+                    div()
+                        .line_clamp(2)
+                        .text_size(px(text::LABEL))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(head),
+                )
+                .child(
+                    div()
+                        .truncate()
+                        .text_size(to_rems(text::META))
+                        .text_color(theme.muted_foreground)
+                        .child(sub),
+                ),
+        )
+        .child(
+            Button::new(SharedString::from(format!("bot-open-{open}")))
+                .xsmall()
+                // Review is for what needs you: ember, as Allow is.
+                .map(|b| match main {
+                    true => crate::ui::ember_button(b, cx),
+                    false => b.ghost(),
+                })
+                .label(if main { "Review" } else { "Open" })
+                .on_click(cx.listener(move |this, _, _, cx| this.open_thread(open.clone(), cx))),
+        )
+        .into_any_element()
 }
 
 /// The composer's chip for another platform's bot: the platform and its model.

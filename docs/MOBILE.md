@@ -287,6 +287,7 @@ listed, so an older Mac (no list) simply doesn't show them. The protocol version
 | `turn_diff` | `turn_diff`: what a turn did to one of its files (0.4.84; see "The rest of a turn") |
 | `tool_output` | `tool_output`: a call's output whole, when its row has only the end of it (0.4.84; see "The rest of a turn") |
 | `carry` | `carry_ask`, `carry_take`, `carry_state`, `carry_back`, `carry_piece`, `carry_done`, `carry_stay`: a thread's work moved from another Trek to this one, and back (see "Carrying a thread"). Not for phones |
+| `schedules` | `schedule`: a bot's schedule run by another Trek (see "A bot's schedule on another computer"). Not for phones |
 | `agent_sign_in` | `agent_sign_in`: an agent's own sign-in opened on this computer, asked for from a phone (see "Signing in to an agent from the phone") |
 | `bot_chats` | `bot_chat`, `bot_send`, `bot_seen`, `bot_page`, and what each bot of `bots` says beside its state: Bots as chats (0.4.84; see "Bots as chats") |
 | `study` | `new_thread.study` (`learn`, `practice`, `quiz`, `solve`…): a study session started as the Mac's Study screen starts one, in the learner's study folder (`project_id`, `worktree`, `access` and `plan` don't apply). Its question cards arrive in answers as `trek-html` pages (`<meta name="trek-bare">`) whose `trek.send` posts the answer as the user's next message; the phone hands each the replies sent after it (`trek.replies`) so an answered card shows its answer again |
@@ -1563,6 +1564,39 @@ thread on another computer".
 - `carry_stay` in place of `carry_done` says it couldn't be put in place, and the thread goes on.
   `carry_done` answers `conflict` when the person had it kept there meanwhile.
 
+#### A bot's schedule on another computer
+
+Feature `schedules`, between two computers; how it works is in docs/MULTI-MACHINE.md, "A bot's schedule
+on another computer". One request, `schedule`, whose `do` says what for, and one answer, whose `is` says
+what it is.
+
+```json
+{"type":"schedule","id":"1","do":"ask","move_id":"<uuid>","computer":"Laptop","name":"Dead code",
+ "bot":"<id>","schedule":"mondays 09:00","project_id":"p","agent":"claude-code","access":"supervised","now":1766700000000}
+  → {"type":"schedule","re":"1","is":"leave","allowed":true}
+{"type":"schedule","id":"2","do":"take",…as ask…,"zone":"Europe/Berlin","last_run":1766000000000,
+ "routine":"Look for dead code","instructions":"…","memory":["…"],"worktree":true,"rules":[…]}
+  → {"type":"schedule","re":"2","is":"held","move_id":"<uuid>","bot":"<id>","here":true,"last_run":1766000000000}
+{"type":"schedule","id":"3","do":"list"} → {"type":"schedule","re":"3","is":"list","schedules":[{…as held…,"runs":["t"]}]}
+{"type":"schedule","id":"4","do":"pause","move_id":"<uuid>","paused":true,"at":1766700000000} → …"is":"held"…
+{"type":"schedule","id":"5","do":"back","move_id":"<uuid>"} → …"is":"held","here":false,"memory":["…"]…
+{"type":"schedule","id":"6","do":"done","move_id":"<uuid>","notes":"<digest>"} → {"type":"schedule","re":"6","is":"done"}
+```
+
+- `leave` without `allowed` means the person hasn't said yet: ask again. `ask` changes nothing but that
+  question.
+- `bad_request` and `conflict` are refusals, with the reason as the message. `not_found` (of `pause`,
+  `back`) means it isn't there and won't be. Any other error says nothing about the schedule.
+- `take` again with the same `move_id` answers with the same schedule. Each request is answered only for
+  the device that sent that schedule.
+- `held` in the answer: the person there paused it, and `pause` can't resume it. `at` is when the person
+  asking said so; one that isn't newer than the last changes nothing.
+- `memory` is the bot's notes, newest first, once it's on its way back and learned something. `notes` in
+  `done` is the digest of those that are in place (`memory::digest`, or empty for none). While a run goes
+  on, or with notes that aren't in place, `done` is answered with `held`: ask again. Without `notes`
+  it's `done` at once.
+- From a device paired as a phone, or that never said what it is, it's `bad_request`.
+
 **`bots`**: the Mac's sidebar › Bots. `bots` lists each bot with how it stands (`state`
 `connected` · `working` · `needs_you` · `paused` · `needs_key` · `signed_out` · `error`, and the
 Mac's `words`), where it lives (`platform`), its picture (`avatar`, an `icon` hash), and what can be
@@ -1751,7 +1785,7 @@ pub trait RemoteHost: Send + Sync + 'static {
        git_status, git_diff, git_commit, git_push, git_branches, git_switch, worktree_merge,
        worktree_remove, commands, settings, set_settings, turn_action, …, media, context_card,
        turn_preview, turn_diff, tool_output, upload_part, side_chat,
-       carry_ask, carry_take, carry_state, carry_back, carry_piece, carry_done, carry_stay
+       carry_ask, carry_take, carry_state, carry_back, carry_piece, carry_done, carry_stay, schedule
     // Defaults built on `transcript`:
     fn transcript_for(&self, thread_id, after_seq, limit)   // what `subscribe` calls
     fn transcript_before(&self, thread_id, before, limit)   // a page, cut from the whole transcript

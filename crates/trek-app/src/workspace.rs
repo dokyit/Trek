@@ -39,6 +39,7 @@ pub mod permission_requests;
 pub mod phone_use;
 pub mod pr_checks;
 pub mod predicting;
+pub mod schedules;
 mod secret_queue;
 pub(crate) mod server_asks;
 mod setup;
@@ -2917,6 +2918,7 @@ pub struct Workspace {
     pub delegations: HashMap<String, orchestrate::Delegation>,
     /// The threads another of the user's computers has, or that are here from one (`carry`).
     carries: carry::Carries,
+    schedules: schedules::Schedules,
     /// Sub-agents' reports for parents that haven't heard them yet (kept in the store too).
     wakes: HashMap<String, Vec<trek_core::orchestrate::Report>>,
     /// Reports that wait for the user: for parents whose own turn the last quit cut off, and news
@@ -3452,6 +3454,7 @@ impl Workspace {
             server_stops: HashMap::new(),
             delegations: HashMap::new(),
             carries: Default::default(),
+            schedules: Default::default(),
             wakes: HashMap::new(),
             parked: HashMap::new(),
             gathering: HashMap::new(),
@@ -3477,6 +3480,8 @@ impl Workspace {
         this.load_machine_starts();
         // And which threads another computer has.
         this.load_carried(alone, cx);
+        // And which bots' schedules.
+        this.load_schedules();
         // The machines paired before connect again.
         this.start_machines(cx);
         // Agents the user added are known before any thread of theirs is shown or resumed.

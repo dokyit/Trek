@@ -2186,6 +2186,10 @@ async fn call<H: RemoteHost>(
         }
         ClientMessage::CarryDone(req) => host.carry_done(req).await.map(|()| ack(None)),
         ClientMessage::CarryStay(req) => host.carry_stay(req).await.map(|()| ack(None)),
+        ClientMessage::Schedule(req) => match req.check() {
+            Ok(()) => host.schedule(req).await.map(ServerMessage::Schedule),
+            Err(why) => Err(HostError::bad_request(why)),
+        },
         ClientMessage::AgentSignIn { agent } => host.agent_sign_in(agent).await.map(|()| ack(None)),
         other => Err(HostError::bad_request(format!(
             "Unexpected \"{}\"",
@@ -2565,8 +2569,8 @@ fn signs_in_on_the_phone(inner: &Inner, web: bool) -> bool {
     inner.tls.is_some() && !web
 }
 
-/// Whether `msg` is one of the feature `carry`.
-fn moves_a_thread(msg: &ClientMessage) -> bool {
+/// Whether `msg` is one of the features `carry` and `schedules`.
+fn moves_work(msg: &ClientMessage) -> bool {
     matches!(
         msg,
         ClientMessage::CarryAsk(_)
@@ -2576,6 +2580,7 @@ fn moves_a_thread(msg: &ClientMessage) -> bool {
             | ClientMessage::CarryPiece(_)
             | ClientMessage::CarryDone(_)
             | ClientMessage::CarryStay(_)
+            | ClientMessage::Schedule(_)
     )
 }
 
@@ -2588,6 +2593,7 @@ fn from_device(mut msg: ClientMessage, device_id: &str) -> ClientMessage {
         | ClientMessage::CarryDone(req)
         | ClientMessage::CarryStay(req) => req.from = device_id.to_string(),
         ClientMessage::CarryPiece(req) => req.from = device_id.to_string(),
+        ClientMessage::Schedule(req) => req.from = device_id.to_string(),
         _ => {}
     }
     msg
@@ -2645,8 +2651,8 @@ async fn session_loop<H: RemoteHost>(
                             };
                             vec![error(re, ErrorCode::BadRequest, why)]
                         }
-                        // Between two computers: the person starts it at the one the thread is on.
-                        (re, Ok(msg)) if moves_a_thread(&msg) && inner.is_phone(&device_id) => {
+                        // Between two computers: the person starts it at the one the work is on.
+                        (re, Ok(msg)) if moves_work(&msg) && inner.is_phone(&device_id) => {
                             vec![error(re, ErrorCode::BadRequest, "Only a computer can do this.")]
                         }
                         (re, Ok(msg)) => {

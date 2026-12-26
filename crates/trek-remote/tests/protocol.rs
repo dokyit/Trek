@@ -1623,7 +1623,7 @@ fn parity_requests_and_replies() {
         r#"{"type":"background_output","re":"5","thread_id":"t","task_id":"b1"}"#,
         r#"{"type":"icon","re":"7","agent":"acp:mistral-vibe","hash":"0f3a","png":"iVBORw0K","template":true}"#,
         r#"{"type":"ack","re":"2","text":"and open a PR"}"#,
-        r#"{"type":"welcome","re":"1","protocol":1,"host":{"id":"h","name":"Mac","version":"0.4.0"},"features":["search","sub_agents","snooze","mark_unread","delete","regenerate_title","use_reset","queue_action","attachment","background","icon","basecamp_v2","note_images","machines","note_files","card_actions","update_phone","media","limit_actions","context_card","turn_preview","consult","resume_interrupted","uploads","side_chat","sub_agent_view","failed_checks","rules","continue_on_account","compact_offer","switch_preview","diff_viewed","machine_files","secret_answer","bots","connections","phone_sign_in","study","server_answer","queue_send","long_pictures","agent_threads","agent_sign_in","bot_chats","turn_diff","tool_output","carry"]}"#,
+        r#"{"type":"welcome","re":"1","protocol":1,"host":{"id":"h","name":"Mac","version":"0.4.0"},"features":["search","sub_agents","snooze","mark_unread","delete","regenerate_title","use_reset","queue_action","attachment","background","icon","basecamp_v2","note_images","machines","note_files","card_actions","update_phone","media","limit_actions","context_card","turn_preview","consult","resume_interrupted","uploads","side_chat","sub_agent_view","failed_checks","rules","continue_on_account","compact_offer","switch_preview","diff_viewed","machine_files","secret_answer","bots","connections","phone_sign_in","study","server_answer","queue_send","long_pictures","agent_threads","agent_sign_in","bot_chats","turn_diff","tool_output","carry","schedules"]}"#,
         r#"{"type":"usage","re":"9","providers":[{"agent":{"key":"codex","name":"Codex","logo":"codex"},"plan":"ChatGPT Pro","limits":[],
             "resets":[{"id":"rc-1","title":"Full reset (Weekly + 5 hr)","expires_at":1791030000000}]},
             {"agent":{"key":"acp:devin","name":"Devin"},"limits":[],"no_limits":true,"as_of":1791020000000,"today":"Today in Trek: 12K tokens"}],"picked":true}"#,
@@ -2903,6 +2903,52 @@ fn an_answered_request_is_part_of_the_page_it_was_asked_on() {
         ["i1", "ra", "i2"]
     );
     assert_eq!(ids(transcript.page_before("i3", 1).unwrap()), ["i2"]);
+}
+
+#[test]
+fn a_bots_schedule_goes_to_another_computer_and_back() {
+    let id = "0b9d4c1e-5a51-4a0e-9d86-0c7f1a2b3c4d";
+    let ask = format!(
+        r#""move_id":"{id}","computer":"Laptop","name":"Dead code","bot":"quill","schedule":"mondays 09:00","project_id":"p","agent":"claude-code","access":"supervised","now":5"#
+    );
+    client_round_trip(&format!(
+        r#"{{"type":"schedule","id":"1","do":"ask",{ask}}}"#
+    ));
+    server_round_trip(r#"{"type":"schedule","re":"1","is":"leave"}"#);
+    server_round_trip(r#"{"type":"schedule","re":"1","is":"leave","allowed":true}"#);
+    let take = client_round_trip(&format!(
+        r#"{{"type":"schedule","id":"2","do":"take",{ask},"zone":"Europe/Berlin","last_run":1,"routine":"Look","role":"","instructions":"","memory":["Tabs"],"look":3,"worktree":true,"rules":[{{"kind":"command","pattern":"rm *","action":"deny"}}]}}"#
+    ));
+    let ClientMessage::Schedule(req) = take.msg else {
+        panic!("{take:?}");
+    };
+    assert_eq!(req.check(), Ok(()));
+    let held = format!(
+        r#""move_id":"{id}","bot":"quill","here":true,"last_run":7,"paused":true,"held":true,"problem":"Signed out","runs":["t"]"#
+    );
+    server_round_trip(&format!(
+        r#"{{"type":"schedule","re":"2","is":"held",{held}}}"#
+    ));
+    client_round_trip(r#"{"type":"schedule","id":"3","do":"list"}"#);
+    server_round_trip(&format!(
+        r#"{{"type":"schedule","re":"3","is":"list","schedules":[{{{held}}}]}}"#
+    ));
+    client_round_trip(&format!(
+        r#"{{"type":"schedule","id":"4","do":"pause","move_id":"{id}","paused":true,"at":9}}"#
+    ));
+    client_round_trip(&format!(
+        r#"{{"type":"schedule","id":"5","do":"back","move_id":"{id}"}}"#
+    ));
+    client_round_trip(&format!(
+        r#"{{"type":"schedule","id":"6","do":"done","move_id":"{id}"}}"#
+    ));
+    client_round_trip(&format!(
+        r#"{{"type":"schedule","id":"7","do":"done","move_id":"{id}","notes":"5e"}}"#
+    ));
+    server_round_trip(&format!(
+        r#"{{"type":"schedule","re":"7","is":"held","move_id":"{id}","bot":"quill","here":false,"last_run":7,"memory":["Tabs"]}}"#
+    ));
+    server_round_trip(r#"{"type":"schedule","re":"6","is":"done"}"#);
 }
 
 #[test]

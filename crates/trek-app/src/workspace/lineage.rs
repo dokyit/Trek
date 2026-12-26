@@ -9,7 +9,7 @@
 //! thread runs with its starter's access level at most, and chains of them are capped
 //! (`lineage::MAX_DEPTH`, `MAX_RUNNING`, `MAX_PER_REQUEST`, `MAX_HANDOFFS_IN_A_ROW`).
 
-mod from_machines;
+pub(super) mod from_machines;
 mod on_machines;
 
 pub(crate) use from_machines::{MachineStart, SENT_FROM, sent_from_another_computer};

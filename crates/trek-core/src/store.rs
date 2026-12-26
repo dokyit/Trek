@@ -672,6 +672,7 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
          CREATE TABLE IF NOT EXISTS review_notes (thread_id TEXT PRIMARY KEY, data TEXT NOT NULL);
          CREATE TABLE IF NOT EXISTS machine_starts (thread_id TEXT PRIMARY KEY, data TEXT NOT NULL);
          CREATE TABLE IF NOT EXISTS carried (thread_id TEXT PRIMARY KEY, data TEXT NOT NULL);
+         CREATE TABLE IF NOT EXISTS schedules (key TEXT PRIMARY KEY, data TEXT NOT NULL);
          CREATE TABLE IF NOT EXISTS ide_chats (root TEXT PRIMARY KEY, data TEXT NOT NULL);",
     )?;
     let stop_reasons_added = usage::migrate(conn)?;
@@ -2124,15 +2125,45 @@ impl Store {
     /// Keep which computer has thread `thread_id`'s work, or forget it with `None`. It's on the
     /// disk when this returns: another computer acts on it, so losing power mustn't undo it.
     pub fn set_carried(&self, thread_id: &str, data: Option<&str>) -> Result<()> {
+        self.for_certain(|c| match data {
+            Some(d) => c.execute(
+                "INSERT OR REPLACE INTO carried (thread_id, data) VALUES (?1, ?2)",
+                params![thread_id, d],
+            ),
+            None => c.execute("DELETE FROM carried WHERE thread_id = ?1", [thread_id]),
+        })
+    }
+
+    /// Where bots' schedules are that went to another computer or came from one, by
+    /// `bots::away::Key`. One that can't be read comes empty: its key still says whose it is.
+    pub fn schedules(&self) -> Result<Vec<(String, String)>> {
+        self.with(|c| {
+            let mut st = c.prepare("SELECT key, data FROM schedules")?;
+            let rows = st.query_map([], |r| Ok((r.get(0)?, unread::or_empty(r, 1)?)))?;
+            whole(rows, "where a schedule is")
+        })
+    }
+
+    /// Keep where a schedule is, or forget it with `None`. On the disk when this returns, as for
+    /// `set_carried`: a run that's written down only halfway could happen twice.
+    pub fn set_schedule(&self, key: &str, data: Option<&str>) -> Result<()> {
+        self.for_certain(|c| match data {
+            Some(d) => c.execute(
+                "INSERT OR REPLACE INTO schedules (key, data) VALUES (?1, ?2)",
+                params![key, d],
+            ),
+            None => c.execute("DELETE FROM schedules WHERE key = ?1", [key]),
+        })
+    }
+
+    /// Do `write`, on the disk by the time this returns.
+    fn for_certain(
+        &self,
+        write: impl FnOnce(&Connection) -> rusqlite::Result<usize>,
+    ) -> Result<()> {
         self.with(|c| {
             c.execute_batch("PRAGMA synchronous = FULL; PRAGMA fullfsync = ON;")?;
-            let kept = match data {
-                Some(d) => c.execute(
-                    "INSERT OR REPLACE INTO carried (thread_id, data) VALUES (?1, ?2)",
-                    params![thread_id, d],
-                ),
-                None => c.execute("DELETE FROM carried WHERE thread_id = ?1", [thread_id]),
-            };
+            let kept = write(c);
             let _ = c.execute_batch("PRAGMA fullfsync = OFF; PRAGMA synchronous = NORMAL;");
             kept.map(drop)
         })

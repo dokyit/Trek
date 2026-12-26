@@ -34,6 +34,7 @@ use crate::protocol::{
 };
 use crate::protocol::{CarryAsk, CarryBytes, CarryMove, CarryPack, CarryPiece, CarryTake};
 use crate::protocol::{ContextCard, Media, MediaRequest, TurnPreview, TurnPreviewRequest};
+use crate::protocol::{ScheduleReply, ScheduleRequest};
 use crate::protocol::{SideChat, SideChatRequest, UploadPart, UploadProgress};
 use crate::protocol::{SubAgentActionRequest, SubAgentRequest, SubAgentView};
 use crate::protocol::{ToolOutput, ToolOutputRequest, TurnDiffRequest};
@@ -694,6 +695,15 @@ pub trait RemoteHost: Send + Sync + 'static {
         unsupported("carry threads on")
     }
 
+    /// A schedule of another computer's bot (feature `schedules`).
+    fn schedule(
+        &self,
+        req: ScheduleRequest,
+    ) -> impl Future<Output = HostResult<ScheduleReply>> + Send {
+        let _ = req;
+        unsupported("run other computers' schedules")
+    }
+
     /// No phone has `thread_id` open any more (its last subscriber unsubscribed or went away):
     /// the host can stop following its transcript. A `transcript` call for it after this starts
     /// following it again. Called as it happens, in order with the calls that follow.
@@ -1093,6 +1103,11 @@ pub enum HostRequest {
     CarryStay {
         req: CarryMove,
         reply: Reply<()>,
+    },
+    /// See [`RemoteHost::schedule`].
+    Schedule {
+        req: ScheduleRequest,
+        reply: Reply<ScheduleReply>,
     },
     /// No phone's: see [`crate::staff`].
     Staff {
@@ -1590,6 +1605,11 @@ impl RemoteHost for ChannelHost {
 
     async fn carry_stay(&self, req: CarryMove) -> HostResult<()> {
         self.call(|reply| HostRequest::CarryStay { req, reply })
+            .await
+    }
+
+    async fn schedule(&self, req: ScheduleRequest) -> HostResult<ScheduleReply> {
+        self.call(|reply| HostRequest::Schedule { req, reply })
             .await
     }
 

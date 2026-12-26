@@ -269,6 +269,63 @@ Code: `trek-core/src/carry.rs` (git; `carry/before.rs`: the folder as it was, `c
 doesn't go), `trek-app/src/workspace/carry.rs` (A) and `carry/here.rs` (B),
 `machines/carry_sheet.rs`, `composer/carry_bar.rs`; wire: docs/MOBILE.md, "Carrying a thread".
 
+## A bot's schedule on another computer
+
+"Runs on" in a bot's schedule gives its runs to a paired computer that stays on. A is the computer the
+bot is on, B the one that runs its schedule. Only the person moves one, from the bot's settings on A;
+B refuses the requests from a phone, and Muse can't make them.
+
+**The yes on B.** B asks its person the first time a computer sends one ("Run schedules from Laptop
+here?"), naming the agent and the access level its runs would have. A yes holds for that computer's
+later schedules with that access or less: one with more asks again. It ends when B's person removes a
+bot that came from there, or unpairs A. Until the yes the schedule runs on A as before. A no leaves it
+there until the person at A sends it again. One question at a time for each computer.
+
+**What goes.** The bot's name, role, instructions, notes and look, what it does each time, its agent,
+model, effort and access level, and its rules with A's that ask or refuse. B makes a bot of its own for
+it ("From Laptop" in its settings), whose runs are threads on B; A lists the newest in the bot's chat.
+While it's away, the bot's setup on A is fixed: bring it back to change it.
+
+**What it learned comes home.** The bot's notes go along, and come back with the schedule (`memory` in
+B's answer), 200 at most, each cut and cleaned as any note of a bot's. If A's didn't change meanwhile,
+B's take their place; if they did, both are kept, B's below. B's bot goes only once A says it has them
+(`notes` in `done`). An A that takes none, or that's unpaired: B's bot stays, with its notes and no
+schedule, and says so in its log. One that learned nothing goes.
+
+**Pausing.** Either person can pause it, and the last word at A goes along through every step: on its
+way, out of reach, back home. What B's person paused, only they resume on B. Each word from A has its
+time, so an older one that comes late changes nothing.
+
+**Which bots.** One of Trek's own that works in a project B has too, with an agent that's set up there.
+Not one on the staff, in a group, in a chat app, with connections, or that starts when something
+happens: those use what's only on A.
+
+**One computer decides each run.** Both keep a record on disk (`schedules` in the store), saved before
+anything is asked or run on the strength of it. A run's time is saved before the run starts, too, so
+one that can't be saved waits.
+
+- Going: A runs it until B's person has said yes. Then A saves that B may have it, stops, and asks B to
+  take it. If the answer is lost, neither runs it until B says which it was; a move B says it hasn't got
+  is one it will never take later.
+- When B is off, a run waits and happens there once it's back: once, however many were missed. A never
+  runs it instead.
+- Back: B starts no new run, and says when it last ran; A goes on from there. A run under way ends on B
+  as it would, and B's bot goes after it; the run stays in the bot's chat on A. When B can't be reached, A waits for
+  it. "Run it here now", offered then or after a minute without an answer, doesn't wait, and says that B
+  may still run it too until it hears.
+- The time zone goes along: "Mondays at 09:00" stays 09:00 where the schedule was made. Clocks more than
+  ten minutes apart are refused. Within that a last run may lie a little ahead of the other's clock, and
+  is kept so: cut to now, the same run would be due again.
+- Removed on B, or not there any more: it runs nowhere, and A asks where it should.
+- Removed on A: B starts no new run, and its bot goes once the one under way is over. Unpaired on B: the
+  same, and the yes goes.
+  Forgotten on A: A says first which schedules go on there. Once the two can't connect any more, A
+  can't tell whether B runs it, and says so before it runs it itself.
+- If the records can't be read, no schedule runs until they can. If one can't, its bot waits: it's made
+  again from what B says it has, or the person says it runs on A. A bot's own file keeps when it ran
+  (`away`) for that.
+- Nothing is decided before A has read its bots and B's snapshot is in.
+
 ## The same components (0.4.84)
 
 Until 0.4.82 a thread on B read as text on A: a pull request, workflow run or release was one

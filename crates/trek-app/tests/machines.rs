@@ -13,6 +13,8 @@ mod carrying;
 mod common;
 #[path = "machines/components.rs"]
 mod components;
+#[path = "machines/schedules.rs"]
+mod schedules;
 
 use common::{REAL_TIME_LIMIT, Trek, new_project, open, run};
 use gpui_kit::TestAppContext;

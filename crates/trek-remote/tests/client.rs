@@ -133,6 +133,13 @@ impl RemoteHost for Host {
             muse: false,
         })
     }
+    async fn schedule(&self, req: ScheduleRequest) -> HostResult<ScheduleReply> {
+        let ScheduleWhat::Back { move_id } = &req.what else {
+            return Ok(ScheduleReply::List { schedules: vec![] });
+        };
+        self.record(format!("schedule {move_id} back from {}", req.from));
+        Ok(ScheduleReply::Done)
+    }
     async fn carry_stay(&self, req: CarryMove) -> HostResult<()> {
         self.record(format!("stay {} from {}", req.move_id, req.from));
         if req.move_id == SLOW {
@@ -1373,9 +1380,9 @@ async fn a_thread_left_there_isnt_fetched_by_an_older_request() {
     );
 }
 
-/// Moving a thread is between computers: a phone's word for it goes nowhere.
+/// Moving work is between computers: a phone's word for it goes nowhere.
 #[tokio::test]
-async fn a_phone_cant_move_a_thread() {
+async fn a_phone_cant_move_work() {
     let b = machine().await;
     let id = "0b9d4c1e-5a51-4a0e-9d86-0c7f1a2b3c4d";
     for platform in [Some("ios"), Some("android"), Some("web"), None] {
@@ -1396,6 +1403,7 @@ async fn a_phone_cant_move_a_thread() {
         assert!(phone.carry_state(id).await.is_err());
         assert!(phone.carry_done(id).await.is_err());
         assert!(phone.carry_stay(id).await.is_err());
+        assert!(phone.schedule(ScheduleWhat::List).await.is_err());
     }
     assert_eq!(b.host.calls(), Vec::<String>::new());
 }
