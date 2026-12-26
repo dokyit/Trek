@@ -1877,7 +1877,7 @@ macos = "yes"
 windows = "yes"
 linux = "partial"
 live = ["count title-text 1", "count toggle-sidebar 1", "count mode-switch 1"]
-how = { macos = "macOS styling.", windows = "Windows 11 styling (fluent.rs): 4 and 8 px corners, flat cards with a stroke, flyout shadows, selection bars, accent buttons, caption buttons.", linux = "The Mac's styling, in a window the desktop frames (Trek runs under Xwayland, where the desktop draws the title bar)." }
+how = { macos = "One look for the whole app (docs/CONTROLS.md): flat controls with small corners and thin lines, shadows only under what floats.", windows = "The same look with Windows 11's own (fluent.rs): 4 and 8 px corners, a stroke round its cards, flyout shadows, selection bars, caption buttons.", linux = "The Mac's styling, in a window the desktop frames (Trek runs under Xwayland, where the desktop draws the title bar)." }
 note = "Linux: no styling of its own: the Mac's, with the desktop's title bar above Trek's own row."
 code = ["crates/trek-app/src/fluent.rs", "crates/trek-core/src/artifact.rs", "crates/trek-assets/src/assets.rs", "crates/trek-assets/src/file_icon.rs", "crates/trek-app/src/panels/browser/prompts.rs", "crates/trek-app/src/ui.rs", "crates/trek-app/src/editor.rs", "crates/trek-app/src/toast.rs", "crates/trek-app/src/command_palette.rs", "crates/trek-app/src/notes.rs", "crates/trek-app/src/visualization/mod.rs", "crates/trek-app/src/panels/branch_graph.rs", "crates/trek-app/src/thread_view/permission_cards.rs"]
 tests = ["crates/trek-app/tests/scaling.rs"]
