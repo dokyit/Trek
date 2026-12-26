@@ -1767,8 +1767,8 @@ async fn close(ws: &mut Ws, code: CloseCode, reason: &str) {
 // Authenticated sessions
 // ---------------------------------------------------------------------------------------------
 
-/// The `carry_back`s waiting for their turn, of every connection (what's queued outlives its own):
-/// a `carry_stay` runs at once, and calls off those sent before it.
+/// The `carry_back`s waiting for their turn, of every connection (what's queued outlives its own),
+/// from the moment they come in: a `carry_stay` calls off those that came in before it.
 #[derive(Clone, Default)]
 struct WaitingBacks(Arc<Mutex<Vec<(CarryMove, Arc<AtomicBool>)>>>);
 
@@ -1814,6 +1814,8 @@ enum Job {
     Call {
         re: Option<String>,
         msg: ClientMessage,
+        /// What says whether it was called off while it waited ([`WaitingBacks`]).
+        off: Option<Arc<AtomicBool>>,
     },
 }
 
@@ -1889,7 +1891,7 @@ async fn worker<H: RemoteHost>(
             // time, git) don't hold up what the phone does next; nor does a clone, which may take
             // minutes (the machine that asked waits for its `ack` before it sends files), or a
             // sign-in on the phone, whose answers wait for the vendor's servers.
-            Job::Call { re, msg }
+            Job::Call { re, msg, off }
                 if runs_long(&msg)
                     && !msg.is_query()
                     && !matches!(
@@ -1897,11 +1899,10 @@ async fn worker<H: RemoteHost>(
                         ClientMessage::CloneProject(_) | ClientMessage::PhoneSignIn(_)
                     ) =>
             {
-                let off = backs.wait(&msg);
                 let _ = in_order.send((re, msg, off));
                 continue;
             }
-            Job::Call { re, msg } if msg.is_query() || runs_long(&msg) => {
+            Job::Call { re, msg, .. } if msg.is_query() || runs_long(&msg) => {
                 let (host, done) = (host.clone(), done.clone());
                 tokio::spawn(async move {
                     let query = msg.is_query();
@@ -1915,13 +1916,8 @@ async fn worker<H: RemoteHost>(
                 });
                 continue;
             }
-            Job::Call { re, msg } => Done::Reply {
-                envelope: {
-                    if let ClientMessage::CarryStay(req) = &msg {
-                        backs.call_off(req);
-                    }
-                    call(&*host, re, msg, &done).await
-                },
+            Job::Call { re, msg, .. } => Done::Reply {
+                envelope: call(&*host, re, msg, &done).await,
                 query: false,
             },
         };
@@ -2186,6 +2182,7 @@ async fn call<H: RemoteHost>(
         }
         ClientMessage::CarryDone(req) => host.carry_done(req).await.map(|()| ack(None)),
         ClientMessage::CarryStay(req) => host.carry_stay(req).await.map(|()| ack(None)),
+        ClientMessage::CarryApart(req) => host.carry_apart(req).await.map(|()| ack(None)),
         ClientMessage::Schedule(req) => match req.check() {
             Ok(()) => host.schedule(req).await.map(ServerMessage::Schedule),
             Err(why) => Err(HostError::bad_request(why)),
@@ -2250,6 +2247,7 @@ impl Session {
         msg: ClientMessage,
         jobs: &mpsc::UnboundedSender<Job>,
         watchers: &Watchers,
+        backs: &WaitingBacks,
     ) -> Vec<ServerEnvelope> {
         match msg {
             ClientMessage::Pair { .. } | ClientMessage::Hello { .. } => {
@@ -2326,6 +2324,7 @@ impl Session {
                 let _ = jobs.send(Job::Call {
                     re: Some(re),
                     msg: ClientMessage::UploadPart(part),
+                    off: None,
                 });
                 Vec::new()
             }
@@ -2347,7 +2346,11 @@ impl Session {
                 if msg.is_query() {
                     self.queries_in_flight += 1;
                 }
-                let _ = jobs.send(Job::Call { re, msg });
+                if let ClientMessage::CarryStay(req) = &msg {
+                    backs.call_off(req);
+                }
+                let off = backs.wait(&msg);
+                let _ = jobs.send(Job::Call { re, msg, off });
                 Vec::new()
             }
         }
@@ -2377,7 +2380,7 @@ impl Session {
                     self.queries_in_flight = self.queries_in_flight.saturating_sub(1);
                     if let Some((re, msg)) = self.queries_waiting.pop_front() {
                         self.queries_in_flight += 1;
-                        let _ = jobs.send(Job::Call { re, msg });
+                        let _ = jobs.send(Job::Call { re, msg, off: None });
                     }
                 }
                 // A file whose last piece is in, or whose piece was refused, is up no more.
@@ -2580,6 +2583,7 @@ fn moves_work(msg: &ClientMessage) -> bool {
             | ClientMessage::CarryPiece(_)
             | ClientMessage::CarryDone(_)
             | ClientMessage::CarryStay(_)
+            | ClientMessage::CarryApart(_)
             | ClientMessage::Schedule(_)
     )
 }
@@ -2591,7 +2595,8 @@ fn from_device(mut msg: ClientMessage, device_id: &str) -> ClientMessage {
         ClientMessage::CarryState(req)
         | ClientMessage::CarryBack(req)
         | ClientMessage::CarryDone(req)
-        | ClientMessage::CarryStay(req) => req.from = device_id.to_string(),
+        | ClientMessage::CarryStay(req)
+        | ClientMessage::CarryApart(req) => req.from = device_id.to_string(),
         ClientMessage::CarryPiece(req) => req.from = device_id.to_string(),
         ClientMessage::Schedule(req) => req.from = device_id.to_string(),
         _ => {}
@@ -2657,7 +2662,7 @@ async fn session_loop<H: RemoteHost>(
                         }
                         (re, Ok(msg)) => {
                             tracing::trace!(device_id, kind = msg.kind(), "request");
-                            session.on_request(re, from_device(msg, &device_id), &jobs, watchers)
+                            session.on_request(re, from_device(msg, &device_id), &jobs, watchers, &inner.backs)
                         }
                         (re, Err(bad)) => vec![error(re, ErrorCode::BadRequest, bad.message)],
                     },

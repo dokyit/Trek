@@ -2968,9 +2968,15 @@ fn carrying_a_thread_to_another_computer_and_back() {
         panic!("{take:?}");
     };
     assert_eq!(req.check(), Ok(()));
-    for (n, kind) in ["carry_state", "carry_back", "carry_done", "carry_stay"]
-        .iter()
-        .enumerate()
+    for (n, kind) in [
+        "carry_state",
+        "carry_back",
+        "carry_done",
+        "carry_stay",
+        "carry_apart",
+    ]
+    .iter()
+    .enumerate()
     {
         client_round_trip(&format!(
             r#"{{"type":"{kind}","id":"{n}","move_id":"{id}"}}"#

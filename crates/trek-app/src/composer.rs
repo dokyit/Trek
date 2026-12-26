@@ -445,6 +445,7 @@ impl Composer {
                 }
                 // Another thread or draft on screen: what was typed stays with the one it was typed for.
                 this.follow_route(window, cx);
+                this.end_take_when_closed(window, cx);
                 // Mid-turn the prompt says where a message goes; on Study, what to learn or
                 // practise; in a study session, that thinking out loud is welcome.
                 let placeholder = {
@@ -2519,7 +2520,7 @@ impl Composer {
             }
         }
         if effect.count_down {
-            if self.may_send_said(window) {
+            if self.may_send_said(window, cx) {
                 self.count_down(window, cx);
             } else {
                 self.voice.step(voice::Event::Cancel);
@@ -2548,12 +2549,34 @@ impl Composer {
         cx.notify();
     }
 
-    /// "Send it" may send here: someone is looking, and it isn't an older message being changed,
-    /// which would take the conversation back to it.
-    fn may_send_said(&self, window: &Window) -> bool {
+    /// "Send it" may send here: someone is looking, it isn't an older message being changed,
+    /// which would take the conversation back to it, and no other computer has the thread.
+    fn may_send_said(&self, window: &Window, cx: &App) -> bool {
         (window.is_window_active() || crate::mascot::force_active())
             && self.editing.is_none()
             && self.queue_edit.is_none()
+            && !self.carried_away(cx)
+    }
+
+    /// Whether another computer has the thread on screen: a bar stands where this is.
+    fn carried_away(&self, cx: &App) -> bool {
+        let ws = self.workspace.read(cx);
+        ws.thread_id_in(&self.scope)
+            .is_some_and(|id| ws.carry_closed(id))
+    }
+
+    /// The thread went to another computer while it was being spoken to: the microphone closes,
+    /// as nothing on screen would. What was said so far stays with what's typed.
+    fn end_take_when_closed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use voice::{Event, Phase};
+        let event = match self.voice.phase {
+            Phase::Idle | Phase::Finishing => return,
+            Phase::Listening => Event::Confirm,
+            _ => Event::Cancel,
+        };
+        if self.carried_away(cx) {
+            self.voice_step(event, window, cx);
+        }
     }
 
     /// "Send it" was said: the message goes in a moment (`voice::SENDING`), unless it's stopped
@@ -2581,7 +2604,7 @@ impl Composer {
                     if c.voice.take != take || c.voice.phase != voice::Phase::Sending {
                         return;
                     }
-                    let same = now(c, cx) == before && c.may_send_said(window);
+                    let same = now(c, cx) == before && c.may_send_said(window, cx);
                     c.voice_step(
                         if same {
                             voice::Event::SendingOver

@@ -44,6 +44,11 @@ fn unknown() -> tr::HostError {
     tr::HostError::not_found("That thread isn't here")
 }
 
+/// Nobody can say now whether it is. Not a refusal: the other computer asks again.
+fn unread() -> tr::HostError {
+    tr::HostError::other("Trek can't read which threads are here yet")
+}
+
 /// Why nothing here can say more of a folder than git did.
 fn failed(e: anyhow::Error) -> tr::HostError {
     tr::HostError::other(format!("{e:#}"))
@@ -62,11 +67,18 @@ impl Workspace {
 
     /// `visit_of`, for a thread that's still here.
     fn visiting(&self, req: &tr::CarryMove) -> tr::HostResult<(String, Visit)> {
-        self.visit_of(req)
-            .filter(|(id, _)| {
-                self.thread(id).is_some() || matches!(self.store.thread(id), Ok(Some(_)))
-            })
-            .ok_or_else(unknown)
+        if self.carries.unread {
+            return Err(unread());
+        }
+        let (id, visit) = self.visit_of(req).ok_or_else(unknown)?;
+        if self.thread(&id).is_some() {
+            return Ok((id, visit));
+        }
+        match self.store.thread(&id) {
+            Ok(Some(_)) => Ok((id, visit)),
+            Ok(None) => Err(unknown()),
+            Err(_) => Err(unread()),
+        }
     }
 
     fn carry_project(&self, id: &str) -> tr::HostResult<PathBuf> {
@@ -147,8 +159,13 @@ impl Workspace {
                     let done = carry::receive(&project, &move_id, Way::Out, &into, &work)
                         .and_then(|()| carry::check_out(&project, &wt, &work, &copy))
                         .and_then(|()| {
-                            let refs = carry::refs_now(&project)?;
-                            Ok(trek_private::write(&files.join(REFS), refs.as_bytes())?)
+                            let kept = carry::refs_now(&project).and_then(|refs| {
+                                Ok(trek_private::write(&files.join(REFS), refs.as_bytes())?)
+                            });
+                            if kept.is_err() {
+                                remove_worktree(&project, &wt);
+                            }
+                            kept
                         })
                         .map_err(failed);
                     remove(&into);
@@ -176,6 +193,9 @@ impl Workspace {
         access: HandHolding,
         key: &(String, String),
     ) -> tr::HostResult<Plan> {
+        if self.carries.unread {
+            return Err(unread());
+        }
         let here = crate::machines::this_name();
         if self.carries.here.refused.contains(key) {
             return Err(tr::HostError::conflict("That move was given up"));
@@ -341,6 +361,9 @@ impl Workspace {
         if let Some((id, _)) = self.visit_of(&req) {
             return Ok(id);
         }
+        if self.carries.unread {
+            return Err(tr::HostError::conflict(unread().message));
+        }
         let key = (req.from, req.move_id);
         if self.carries.here.now.contains(&key) {
             return Err(tr::HostError::conflict("It's being taken now"));
@@ -403,6 +426,7 @@ impl Workspace {
             Step::Here | Step::Packed => None,
             Step::Gone => Some("It's back already".to_string()),
             Step::Kept => Some(format!("It was kept on {here}")),
+            Step::Left => Some("It was gone on without".to_string()),
         };
         if let Some(why) = refuse {
             let _ = reply.send(Err(tr::HostError::conflict(why)));
@@ -471,7 +495,9 @@ impl Workspace {
             })
             .await
             .flatten();
-            let packed = match told {
+            // As they wait here, whatever is taken out of what's sent.
+            let waited = (told.as_ref()).map_or_else(Vec::new, |t| t.queued.clone());
+            let mut packed = match told {
                 None => Err(tr::HostError::other("Its conversation couldn't be read")),
                 Some(told) => {
                     cx.background_executor()
@@ -484,14 +510,19 @@ impl Workspace {
                 let still = (ws.visit_of(&req)).filter(|(_, v)| v.step == Step::Packed);
                 match (&packed, still) {
                     // What waited in its queue is kept until it's in place there.
-                    (Ok(pack), Some((_, mut v))) => {
-                        v.went = pack.queued.clone();
+                    (Ok(_), Some((_, mut v))) => {
+                        v.went = waited;
                         ws.keep_carried(&id, Some(Carried::Visit(v)));
                     }
                     // It stays here: worked on again when the person says so.
-                    (Err(_), Some(_)) => ws.carry_goes_on(&id, Step::Here, cx),
+                    (Err(_), Some(_)) => {
+                        ws.carry_goes_on(&id, Step::Here, cx);
+                    }
                     // Called off while it was being packed.
-                    (_, None) => remove_packed(&req.move_id),
+                    (_, None) => {
+                        remove_packed(&req.move_id);
+                        packed = called_off();
+                    }
                 }
             });
             let _ = reply.send(packed);
@@ -541,7 +572,7 @@ impl Workspace {
         let (id, mut visit) = self.visiting(&req)?;
         match visit.step {
             Step::Gone => return Ok(()),
-            Step::Kept | Step::Here => {
+            Step::Kept | Step::Here | Step::Left => {
                 return Err(tr::HostError::conflict(format!(
                     "It was kept on {}",
                     crate::machines::this_name()
@@ -575,24 +606,68 @@ impl Workspace {
     ) -> tr::HostResult<()> {
         let (id, visit) = self.visiting(&req)?;
         self.carry_asked(&req.move_id);
-        if visit.step == Step::Packed {
-            self.carry_goes_on(&id, Step::Here, cx);
+        if visit.step == Step::Packed && !self.carry_goes_on(&id, Step::Here, cx) {
+            return Err(tr::HostError::other("Trek couldn't save"));
         }
         Ok(())
     }
 
-    /// Thread `id` is worked on here again, at `step` (`Here`, or `Kept` for good).
-    fn carry_goes_on(&mut self, id: &str, step: Step, cx: &mut Context<Self>) {
+    /// `carry_apart`: the person had it go on at the other computer without what was done here.
+    /// Its agent stops and it's closed, so that nobody works on the wrong one unawares. All of it
+    /// stays, for the person to go on with here too.
+    pub(crate) fn remote_carry_apart(
+        &mut self,
+        req: tr::CarryMove,
+        cx: &mut Context<Self>,
+    ) -> tr::HostResult<()> {
+        let Some((id, mut visit)) = self.visit_of(&req) else {
+            return self.remote_carry_state(req).map(drop);
+        };
+        match visit.step {
+            Step::Here | Step::Packed => {}
+            Step::Gone | Step::Kept | Step::Left => return Ok(()),
+        }
+        visit.step = Step::Left;
+        visit.went.clear();
+        if !self.keep_carried(&id, Some(Carried::Visit(visit))) {
+            return Err(tr::HostError::other("Trek couldn't save"));
+        }
+        // What's being packed for it is for nobody now.
+        self.carry_asked(&req.move_id);
+        remove_packed(&req.move_id);
+        let ended = self.carry_stop(&id, cx);
+        let task = cx.spawn(async move |this, cx| {
+            for e in ended {
+                e.await;
+            }
+            let _ = this.update(cx, |ws, cx| {
+                // Unless it goes on here by now.
+                if ws.carry_closed(&id) {
+                    ws.carry_stopped(&id, cx);
+                }
+            });
+        });
+        self.keep(task);
+        cx.notify();
+        Ok(())
+    }
+
+    /// Thread `id` is worked on here again, at `step` (`Here`, or `Kept` for good). False: that
+    /// couldn't be saved, so it stays closed, with what was packed of it.
+    pub(super) fn carry_goes_on(&mut self, id: &str, step: Step, cx: &mut Context<Self>) -> bool {
         let Some(Carried::Visit(v)) = self.carried(id) else {
-            return;
+            return false;
         };
         let mut v = v.clone();
         v.step = step;
         v.went.clear();
         let move_id = v.move_id.clone();
-        self.keep_carried(id, Some(Carried::Visit(v)));
+        if !self.keep_carried(id, Some(Carried::Visit(v))) {
+            return false;
+        }
         remove_packed(&move_id);
         self.carry_open_again(id, cx);
+        true
     }
 
     /// The person's messages that wait in `id`, and how many more do that have pictures, which
@@ -611,13 +686,21 @@ impl Workspace {
     }
 
     /// "Keep it here": the thread was on its way back, and the person has it go on here instead
-    /// (the other computer never came for it, say).
+    /// (the other computer never came for it, say). Or "Go on here too": that one went on without
+    /// it.
     pub fn carry_keep_here(&mut self, id: &str, cx: &mut Context<Self>) {
-        if let Some(Carried::Visit(v)) = self.carried(id)
-            && v.step == Step::Packed
-        {
-            let name = v.name.clone();
-            self.carry_goes_on(id, Step::Kept, cx);
+        let Some(Carried::Visit(v)) = self.carried(id) else {
+            return;
+        };
+        let (left, name) = (v.step == Step::Left, v.name.clone());
+        if !left && v.step != Step::Packed {
+            return;
+        }
+        if !self.carry_goes_on(id, Step::Kept, cx) {
+            cx.emit(WorkspaceEvent::Failure {
+                message: "Couldn't open it here: Trek couldn't save.".into(),
+            });
+        } else if !left {
             cx.emit(WorkspaceEvent::Toast {
                 message: format!("Goes on here. {name} can't bring it back any more."),
                 undo: None,
@@ -644,14 +727,19 @@ fn drop_worktree(
 ) {
     cx.background_executor()
         .spawn(async move {
-            let changed = trek_core::worktree::removal(&project, &wt).uncommitted;
-            if let Err(e) = trek_core::worktree::remove(&project, &wt, changed, true) {
-                tracing::warn!("take away a worktree nothing came of: {e:#}");
-            }
+            remove_worktree(&project, &wt);
             let _ = carry::forget(&project, &move_id);
             let _ = std::fs::remove_dir_all(files_of(&move_id));
         })
         .detach();
+}
+
+/// Take away `wt`, made for a thread that nothing came of.
+fn remove_worktree(project: &Path, wt: &trek_core::worktree::Worktree) {
+    let changed = trek_core::worktree::removal(project, wt).uncommitted;
+    if let Err(e) = trek_core::worktree::remove(project, wt, changed, true) {
+        tracing::warn!("take away a worktree nothing came of: {e:#}");
+    }
 }
 
 /// It's back: the packed files go. The conversation that came with it stays, for its thread here.
@@ -717,7 +805,7 @@ fn pack_back(
         stays: pack.stays,
         branches: made.branches,
         stashes: made.stashes,
-        queued: told.queued,
+        queued: told.queued.iter().map(|t| clean(t)).collect(),
         pictures: told.pictures,
         muse: told.muse,
     })

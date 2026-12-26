@@ -11500,6 +11500,7 @@ impl Workspace {
     /// Bring an archived thread back into the lists (with its sub-agents), and its project when
     /// that was taken out of Trek since.
     pub fn unarchive(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.carry_unarchived(id);
         let _ = self.store.update_thread(id, |t| t.archived_at = None);
         self.unarchive_children(id);
         let project = self

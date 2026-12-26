@@ -286,7 +286,7 @@ listed, so an older Mac (no list) simply doesn't show them. The protocol version
 | `agent_threads` | `agent_thread` and `agent_send`: threads another Trek's agents start and message here (0.4.84; see "Threads another computer's agents start") |
 | `turn_diff` | `turn_diff`: what a turn did to one of its files (0.4.84; see "The rest of a turn") |
 | `tool_output` | `tool_output`: a call's output whole, when its row has only the end of it (0.4.84; see "The rest of a turn") |
-| `carry` | `carry_ask`, `carry_take`, `carry_state`, `carry_back`, `carry_piece`, `carry_done`, `carry_stay`: a thread's work moved from another Trek to this one, and back (see "Carrying a thread"). Not for phones |
+| `carry` | `carry_ask`, `carry_take`, `carry_state`, `carry_back`, `carry_piece`, `carry_done`, `carry_stay`, `carry_apart`: a thread's work moved from another Trek to this one, and back (see "Carrying a thread"). Not for phones |
 | `schedules` | `schedule`: a bot's schedule run by another Trek (see "A bot's schedule on another computer"). Not for phones |
 | `agent_sign_in` | `agent_sign_in`: an agent's own sign-in opened on this computer, asked for from a phone (see "Signing in to an agent from the phone") |
 | `bot_chats` | `bot_chat`, `bot_send`, `bot_seen`, `bot_page`, and what each bot of `bots` says beside its state: Bots as chats (0.4.84; see "Bots as chats") |
@@ -1563,6 +1563,8 @@ thread on another computer".
 - `carry_state`: `not_found` means it wasn't taken and never will be, `conflict` that it's being taken.
 - `carry_stay` in place of `carry_done` says it couldn't be put in place, and the thread goes on.
   `carry_done` answers `conflict` when the person had it kept there meanwhile.
+- `carry_apart` says the thread went on at the sender without this one, whose thread closes until the person
+  has it go on there too. Told again, it's an ack and changes nothing.
 
 #### A bot's schedule on another computer
 
@@ -1785,7 +1787,7 @@ pub trait RemoteHost: Send + Sync + 'static {
        git_status, git_diff, git_commit, git_push, git_branches, git_switch, worktree_merge,
        worktree_remove, commands, settings, set_settings, turn_action, …, media, context_card,
        turn_preview, turn_diff, tool_output, upload_part, side_chat,
-       carry_ask, carry_take, carry_state, carry_back, carry_piece, carry_done, carry_stay, schedule
+       carry_ask, carry_take, carry_state, carry_back, carry_piece, carry_done, carry_stay, carry_apart, schedule
     // Defaults built on `transcript`:
     fn transcript_for(&self, thread_id, after_seq, limit)   // what `subscribe` calls
     fn transcript_before(&self, thread_id, before, limit)   // a page, cut from the whole transcript

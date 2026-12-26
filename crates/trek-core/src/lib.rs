@@ -18,6 +18,7 @@ pub mod checkpoint;
 pub mod custom_endpoint;
 pub mod desk;
 pub mod detect;
+mod durable;
 pub mod elevated;
 pub mod feeds;
 pub mod file_kind;

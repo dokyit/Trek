@@ -2125,12 +2125,24 @@ impl Store {
     /// Keep which computer has thread `thread_id`'s work, or forget it with `None`. It's on the
     /// disk when this returns: another computer acts on it, so losing power mustn't undo it.
     pub fn set_carried(&self, thread_id: &str, data: Option<&str>) -> Result<()> {
-        self.for_certain(|c| match data {
-            Some(d) => c.execute(
-                "INSERT OR REPLACE INTO carried (thread_id, data) VALUES (?1, ?2)",
-                params![thread_id, d],
-            ),
-            None => c.execute("DELETE FROM carried WHERE thread_id = ?1", [thread_id]),
+        self.set_carried_all(&[(thread_id, data)])
+    }
+
+    /// `set_carried` of several: all of them, or none.
+    pub fn set_carried_all(&self, rows: &[(&str, Option<&str>)]) -> Result<()> {
+        self.for_certain(|c| {
+            let all = c.unchecked_transaction()?;
+            for (id, data) in rows {
+                match data {
+                    Some(d) => all.execute(
+                        "INSERT OR REPLACE INTO carried (thread_id, data) VALUES (?1, ?2)",
+                        params![id, d],
+                    )?,
+                    None => all.execute("DELETE FROM carried WHERE thread_id = ?1", [id])?,
+                };
+            }
+            all.commit()?;
+            Ok(rows.len())
         })
     }
 

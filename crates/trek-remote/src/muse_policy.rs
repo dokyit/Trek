@@ -648,7 +648,8 @@ pub fn ruling<'a>(req: &'a HostRequest, facts: Facts) -> Ruling<'a> {
         | HostRequest::CarryBack { req: _, reply: _ }
         | HostRequest::CarryPiece { req: _, reply: _ }
         | HostRequest::CarryDone { req: _, reply: _ }
-        | HostRequest::CarryStay { req: _, reply: _ } => trek(Never),
+        | HostRequest::CarryStay { req: _, reply: _ }
+        | HostRequest::CarryApart { req: _, reply: _ } => trek(Never),
         // So is where a bot runs.
         HostRequest::Schedule { req: _, reply: _ } => trek(Never),
         // Whose account the computer's agents run on is the person's to say.

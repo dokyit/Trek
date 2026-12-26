@@ -209,7 +209,8 @@ start it, B refuses the requests from a phone, and nothing moves by itself.
 **What goes.** The branch's commits that B lacks and the files as they are, changed and new ones still
 uncommitted, as a git bundle over the paired connection; nothing is pushed anywhere. Commits go whole:
 the sheet says how many no remote has, and names files in them that look made to hold keys. In a
-project that shows only some of its folders (a sparse checkout), changed files outside those go too.
+project that shows only some of its folders (a sparse checkout), changed files outside those go too. A new
+file git doesn't track yet gets the line ends git writes on the computer it arrives on.
 The conversation, as a written hand-over and as a file B's agent can read: everything said, without
 the output of commands, secrets taken out. The
 agent, model, effort, plan mode and access level (Full access becomes Auto-accept edits when B keeps
@@ -253,7 +254,10 @@ doesn't have the thread takes no message for it, whoever sends it.
   as it left. If the folder can't be put back as it was, the thread stays closed and says which file is in
   the way. Once somebody has committed on work that was being put in place, or put it on another branch,
   the folder is theirs as it is: the thread opens, and says where the files as they left are kept. When A
-  never comes for it, "Keep it here" opens it on B. Either way the two go on apart from then on.
+  never comes for it, "Keep it here" opens it on B, and the two go on apart from then on.
+- Gone on without: B hears it (`carry_apart`) at once, or when the two connect again. Its agent stops and its
+  thread closes with "<A> goes on without it". What was done there stays there, and "Go on here too" opens
+  it again.
 - If the records can't be read as Trek starts, no thread opens by itself until they can, on a computer a
   thread was ever moved from or to.
 
@@ -290,7 +294,8 @@ While it's away, the bot's setup on A is fixed: bring it back to change it.
 B's answer), 200 at most, each cut and cleaned as any note of a bot's. If A's didn't change meanwhile,
 B's take their place; if they did, both are kept, B's below. B's bot goes only once A says it has them
 (`notes` in `done`). An A that takes none, or that's unpaired: B's bot stays, with its notes and no
-schedule, and says so in its log. One that learned nothing goes.
+schedule, and says so in its log. So it does when not all of its notes can be read, and then A keeps its
+own. One that learned nothing goes.
 
 **Pausing.** Either person can pause it, and the last word at A goes along through every step: on its
 way, out of reach, back home. What B's person paused, only they resume on B. Each word from A has its
@@ -308,7 +313,7 @@ one that can't be saved waits.
   take it. If the answer is lost, neither runs it until B says which it was; a move B says it hasn't got
   is one it will never take later.
 - When B is off, a run waits and happens there once it's back: once, however many were missed. A never
-  runs it instead.
+  runs it instead. "Run now" on B counts as the run that was due.
 - Back: B starts no new run, and says when it last ran; A goes on from there. A run under way ends on B
   as it would, and B's bot goes after it; the run stays in the bot's chat on A. When B can't be reached, A waits for
   it. "Run it here now", offered then or after a minute without an answer, doesn't wait, and says that B

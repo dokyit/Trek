@@ -16,7 +16,7 @@ pub(crate) use here::is_leftover;
 use super::{Workspace, WorkspaceEvent};
 use gpui_kit::{AsyncApp, Context, Task, WeakEntity};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -58,6 +58,9 @@ pub(crate) enum Carried {
     Home(Home),
     /// It came here from another computer.
     Visit(Visit),
+    /// Not a thread's: a computer that's still to hear that the thread of a move goes on here
+    /// without it. Under [`apart_key`].
+    Apart(Untold),
     /// Written by a later Trek, or damaged: another computer may have it.
     #[serde(other)]
     Unknown,
@@ -102,7 +105,7 @@ pub(crate) struct Away {
     pub at: i64,
 }
 
-/// A computer that's still to hear that a move's thread is back here.
+/// A computer that's still to hear that a move's thread is back here, or went on without it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Untold {
     pub move_id: String,
@@ -182,8 +185,10 @@ pub(crate) enum Step {
     Packed,
     /// It's back there.
     Gone,
-    /// The person kept it here while it was on its way back.
+    /// The person kept it here while it was on its way back, or had it go on here too.
     Kept,
+    /// It went on there without what was done here.
+    Left,
 }
 
 /// A move under way here, in memory: Trek quitting now leaves the thread as it was.
@@ -222,6 +227,8 @@ pub(crate) struct Carries {
     here: here::Taking,
     /// The records couldn't be read, so what there is of them isn't written over.
     unread: bool,
+    /// The computers that are asked again in a moment (`carry_settle_soon`).
+    soon: HashSet<String>,
 }
 
 /// What the bar in a closed thread's composer says and offers.
@@ -256,6 +263,10 @@ pub enum CarryBar {
     BackThere {
         name: String,
     },
+    /// Here, and the computer it came from went on without it.
+    Left {
+        name: String,
+    },
     /// Nothing readable says where it is.
     Unknown,
 }
@@ -272,6 +283,11 @@ pub enum CarryReady {
     /// That computer hasn't got the project.
     NoProject(String),
     Not(String),
+}
+
+/// What says that move `move_id` was gone on without, among the records.
+fn apart_key(move_id: &str) -> String {
+    format!("apart:{move_id}")
 }
 
 /// The folder of a move's files.
@@ -432,6 +448,15 @@ fn cut_off(e: &ClientError) -> bool {
     matches!(e, ClientError::Disconnected | ClientError::Stopped(_))
 }
 
+/// Whether the other computer won't say anything else to that, however often it's told: it hasn't
+/// got the thread, or doesn't know the request.
+fn settles(e: &ClientError) -> bool {
+    matches!(
+        code_of(e),
+        Some(tr::ErrorCode::NotFound | tr::ErrorCode::BadRequest)
+    )
+}
+
 fn code_of(e: &ClientError) -> Option<tr::ErrorCode> {
     match e {
         ClientError::Server { code, .. } => Some(*code),
@@ -551,10 +576,27 @@ impl Workspace {
                             *c = serde_json::from_str(&data).unwrap_or(Carried::Unknown);
                         }
                     }
+                    // The rest are of no thread that's listed, as an archived one's, or of one
+                    // the person opened meanwhile.
+                    let mut opened = vec![];
+                    for (id, data) in rows {
+                        let c = serde_json::from_str(&data).unwrap_or(Carried::Unknown);
+                        match c {
+                            _ if ws.thread(&id).is_none() => {
+                                ws.carries.records.entry(id).or_insert(c);
+                            }
+                            // Nothing says more of it than the person did.
+                            Carried::Unknown => {}
+                            c => opened.push((id, c)),
+                        }
+                    }
                     ws.carries.unread = false;
                     ws.threads_gen += 1;
                     if alone {
                         ws.carry_after_a_stop(cx);
+                    }
+                    for (id, c) in opened {
+                        ws.carry_was_opened(&id, c, cx);
                     }
                     let hosts: Vec<String> = ws
                         .machines
@@ -574,6 +616,30 @@ impl Workspace {
             }
         })
         .detach();
+    }
+
+    /// The person had `id` go on here while nobody could say where it was, and it was as `record`
+    /// says: that's kept as if they'd known.
+    fn carry_was_opened(&mut self, id: &str, record: Carried, cx: &mut Context<Self>) {
+        let step = match &record {
+            Carried::Visit(v) => Some(v.step),
+            _ => None,
+        };
+        let away = matches!(record, Carried::Away(_));
+        self.carries.records.insert(id.to_string(), record);
+        if away {
+            self.carry_take_back(id, cx);
+        } else if matches!(step, Some(Step::Packed | Step::Gone | Step::Left)) {
+            self.carry_goes_on(id, Step::Kept, cx);
+        }
+    }
+
+    /// `id` comes back from the archive: while nobody can say which threads are away, it may be.
+    pub(super) fn carry_unarchived(&mut self, id: &str) {
+        if self.carries.unread && !crate::machines::is_remote(id) {
+            let records = &mut self.carries.records;
+            records.entry(id.to_string()).or_insert(Carried::Unknown);
+        }
     }
 
     /// Trek stopped while work was being put in place: with the thread saved as back, that's
@@ -629,6 +695,25 @@ impl Workspace {
     pub(super) fn carry_placing(&self, id: &str) -> bool {
         (self.carries.busy.get(id))
             .is_some_and(|b| matches!(b.stage, Stage::Placing | Stage::Opening))
+    }
+
+    /// Why the worktree at `path`, which `id` has, can't go now: files are being put in it, or
+    /// taken out of it, for any of the threads that share it.
+    pub(super) fn carry_placing_in(&self, id: &str, path: &Path) -> Option<String> {
+        let within = |t: &str| {
+            let of = self.thread(t).and_then(|t| t.worktree.as_ref());
+            of.is_some_and(|w| w.path == path)
+                || self.away(t).is_some_and(|a| a.dir.starts_with(path))
+        };
+        if self.carry_placing(id) {
+            return self.carry_closed_why(id);
+        }
+        let placing =
+            (self.carries.busy.keys()).find(|t| self.carry_placing(t) && within(t.as_str()))?;
+        let title = self
+            .thread(placing)
+            .map_or("Another thread", |t| t.title.as_str());
+        Some(format!("“{title}” is being put in this worktree."))
     }
 
     /// `id` is deleted: a move of its that's under way is called off, and what's kept of it here
@@ -692,26 +777,36 @@ impl Workspace {
     /// Keep `record` for thread `id` (`None`: it's an ordinary thread). Says whether it's saved:
     /// nothing is asked of another computer on the strength of one that isn't.
     fn keep_carried(&mut self, id: &str, record: Option<Carried>) -> bool {
-        let data = match &record {
-            Some(r) => match serde_json::to_string(r) {
-                Ok(d) => Some(d),
-                Err(e) => {
-                    tracing::warn!("write which computer has {id}: {e}");
-                    return false;
-                }
-            },
-            None => None,
+        self.keep_carried_all(vec![(id.to_string(), record)])
+    }
+
+    /// `keep_carried` of several: all of them are saved, or none.
+    fn keep_carried_all(&mut self, records: Vec<(String, Option<Carried>)>) -> bool {
+        let data: Result<Vec<Option<String>>, _> = (records.iter())
+            .map(|(_, r)| r.as_ref().map(serde_json::to_string).transpose())
+            .collect();
+        let data = match data {
+            Ok(d) => d,
+            Err(e) => {
+                tracing::warn!("write which computer has a thread: {e}");
+                return false;
+            }
         };
-        if let Err(e) = self.store.set_carried(id, data.as_deref()) {
-            tracing::warn!("keep which computer has {id}: {e:#}");
+        let rows: Vec<(&str, Option<&str>)> = (records.iter().zip(&data))
+            .map(|((id, _), d)| (id.as_str(), d.as_deref()))
+            .collect();
+        if let Err(e) = self.store.set_carried_all(&rows) {
+            tracing::warn!("keep which computer has a thread: {e:#}");
             return false;
         }
-        match record {
-            Some(r) => self.carries.records.insert(id.to_string(), r),
-            None => self.carries.records.remove(id),
-        };
-        if let Some(l) = self.live.get_mut(id) {
-            l.revision += 1;
+        for (id, record) in records {
+            if let Some(l) = self.live.get_mut(&id) {
+                l.revision += 1;
+            }
+            match record {
+                Some(r) => self.carries.records.insert(id, r),
+                None => self.carries.records.remove(&id),
+            };
         }
         self.threads_gen += 1;
         true
@@ -729,8 +824,10 @@ impl Workspace {
         self.carries.busy.contains_key(id)
             || match self.carried(id) {
                 Some(Carried::Away(_) | Carried::Unknown) => true,
-                Some(Carried::Visit(v)) => matches!(v.step, Step::Packed | Step::Gone),
-                Some(Carried::Home(_)) | None => false,
+                Some(Carried::Visit(v)) => {
+                    matches!(v.step, Step::Packed | Step::Gone | Step::Left)
+                }
+                Some(Carried::Home(_) | Carried::Apart(_)) | None => false,
             }
     }
 
@@ -752,6 +849,12 @@ impl Workspace {
             Some(Carried::Away(a)) => format!("This thread is on {} now.", a.name),
             Some(Carried::Visit(v)) if v.step == Step::Gone => {
                 format!("This thread is back on {}.", v.name)
+            }
+            Some(Carried::Visit(v)) if v.step == Step::Left => {
+                format!(
+                    "{} goes on with this thread, without what was done here.",
+                    v.name
+                )
             }
             Some(Carried::Visit(v)) => format!("This thread is going back to {}.", v.name),
             _ => "This thread is on another computer.".into(),
@@ -814,9 +917,12 @@ impl Workspace {
                 Step::Gone => CarryBar::BackThere {
                     name: v.name.clone(),
                 },
+                Step::Left => CarryBar::Left {
+                    name: v.name.clone(),
+                },
                 Step::Here | Step::Kept => return None,
             },
-            Carried::Home(_) => return None,
+            Carried::Home(_) | Carried::Apart(_) => return None,
             Carried::Unknown => CarryBar::Unknown,
         })
     }
@@ -1145,6 +1251,10 @@ impl Workspace {
         self.threads_gen += 1;
         self.hand_back_queued(id, cx);
         self.deliver_wakes(id, cx);
+        // Its files may have changed since they were last looked at.
+        if let Some(cwd) = self.thread(id).and_then(|t| t.cwd.clone()) {
+            self.refresh_git_at(cwd, cx);
+        }
         cx.notify();
     }
 
@@ -1263,6 +1373,12 @@ impl Workspace {
             let (mut done, away) = match record {
                 Carried::Home(h) => (h.untold_now(), None),
                 Carried::Away(a) => (a.others.clone(), Some(a).filter(|a| a.host == host)),
+                Carried::Apart(told) => {
+                    if told.host == host {
+                        self.carry_tell_apart(told, client.clone(), cx);
+                    }
+                    continue;
+                }
                 _ => continue,
             };
             done.retain(|u| u.host == host);
@@ -1280,6 +1396,23 @@ impl Workspace {
                 self.carry_say_stay(&id, cx);
             }
         }
+    }
+
+    /// `carry_settle` in a moment, once however many ask for it: machine `host` couldn't do what it
+    /// was asked.
+    fn carry_settle_soon(&mut self, host: &str, cx: &mut Context<Self>) {
+        if !self.carries.soon.insert(host.to_string()) {
+            return;
+        }
+        let host = host.to_string();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(ASK_AGAIN).await;
+            let _ = this.update(cx, |ws, cx| {
+                ws.carries.soon.remove(&host);
+                ws.carry_settle(&host, cx);
+            });
+        })
+        .detach();
     }
 
     /// Ask the other computer whether it took `id`, until it says.
@@ -1330,6 +1463,13 @@ impl Workspace {
         let id = id.to_string();
         cx.spawn(async move |this, cx| {
             let said = client.carry_done(&told.move_id).await;
+            // It couldn't save that, or read what it has: its copy may still be opened there.
+            if (said.as_ref().err())
+                .is_some_and(|e| !unsure(e) && code_of(e) == Some(tr::ErrorCode::HostError))
+            {
+                let _ = this.update(cx, |ws, cx| ws.carry_settle_soon(&told.host, cx));
+                return;
+            }
             let _ = this.update(cx, |ws, cx| {
                 let kept = match said {
                     Ok(()) => false,
@@ -1365,6 +1505,30 @@ impl Workspace {
         .detach();
     }
 
+    /// Tell the computer that had a move's thread that it goes on here without it.
+    fn carry_tell_apart(&mut self, told: Untold, client: Arc<Client>, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let said = client.carry_apart(&told.move_id).await;
+            let _ = this.update(cx, |ws, cx| {
+                if !ws.carry_heard(&told, &said) {
+                    ws.carry_settle_soon(&told.host, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// `told`'s computer said `said` to that. False: it's to be told again.
+    fn carry_heard(&mut self, told: &Untold, said: &Result<(), ClientError>) -> bool {
+        match said {
+            Err(e) if unsure(e) => return true,
+            Err(e) if !settles(e) => return false,
+            _ => {}
+        }
+        self.keep_carried(&apart_key(&told.move_id), None);
+        true
+    }
+
     /// `id` isn't coming back now: it's still on the other computer. `lost`: why, when it was
     /// tried. `stay`: that computer stopped it for the way back, and is to go on with it.
     fn carry_still(
@@ -1395,10 +1559,15 @@ impl Workspace {
         let Some(client) = (self.machines.get(&away.host)).and_then(|m| m.client.clone()) else {
             return;
         };
-        let (id, move_id) = (id.to_string(), away.move_id.clone());
+        let (id, move_id, host) = (id.to_string(), away.move_id.clone(), away.host.clone());
         cx.spawn(async move |this, cx| {
             let said = client.carry_stay(&move_id).await;
             if said.as_ref().is_err_and(unsure) {
+                return;
+            }
+            // It has it closed still.
+            if said.is_err_and(|e| !settles(&e) && code_of(&e) != Some(tr::ErrorCode::Conflict)) {
+                let _ = this.update(cx, |ws, cx| ws.carry_settle_soon(&host, cx));
                 return;
             }
             let _ = this.update(cx, |ws, cx| {
@@ -1557,19 +1726,11 @@ impl Workspace {
         let Some(landed) = home.landed.clone() else {
             return;
         };
-        if let Some(wt) = landed.worktree() {
-            // Agents keep their sessions by folder, and rewinds go by the one it had.
-            self.mutate_thread(id, cx, |t| {
-                t.cwd = Some(wt.path.clone());
-                t.worktree = Some(wt);
-                t.native_id = None;
-                t.native_at = None;
-                t.reopen = None;
-            });
-            if let Some(l) = self.live.get_mut(id) {
-                l.mark = None;
-            }
-        }
+        // Removed since, there's nowhere left to put it.
+        let placed = match landed.worktree().filter(|wt| wt.path.is_dir()) {
+            Some(wt) => self.carry_moved_into(id, wt, cx),
+            None => true,
+        };
         if !home.queued.is_empty() {
             let live = self.live.entry(id.to_string()).or_default();
             (live.left_over).extend(
@@ -1581,13 +1742,15 @@ impl Workspace {
         let bg = cx.background_executor().clone();
         cx.spawn(async move |this, cx| {
             let of = move_id.clone();
-            bg.spawn(async move {
-                for dir in landed.left.iter().chain([&landed.dir]) {
-                    carry::settled(dir, &of);
-                }
-                put_away(&of, &landed.dir);
-            })
-            .await;
+            if placed {
+                bg.spawn(async move {
+                    for dir in landed.left.iter().chain([&landed.dir]) {
+                        carry::settled(dir, &of);
+                    }
+                    put_away(&of, &landed.dir);
+                })
+                .await;
+            }
             let _ = this.update(cx, |ws, _| {
                 if let Some(Carried::Home(h)) = ws.carried(&id)
                     && h.move_id == move_id
@@ -1598,12 +1761,47 @@ impl Workspace {
                         return;
                     }
                     h.queued.clear();
-                    h.landed = None;
+                    // The thread isn't saved there yet: again at the next start.
+                    if placed {
+                        h.landed = None;
+                    }
                     ws.keep_carried(&id, Some(Carried::Home(h)));
                 }
             });
         })
         .detach();
+    }
+
+    /// Have `id` work in `wt`, where its files were put. Whether that's saved.
+    fn carry_moved_into(&mut self, id: &str, wt: Worktree, cx: &mut Context<Self>) -> bool {
+        let path = wt.path.clone();
+        let there = |t: &Thread| t.cwd.as_ref() == Some(&path);
+        if !self.thread(id).is_some_and(there) {
+            // Agents keep their sessions by folder, and rewinds go by the one it had.
+            let moves = |t: &mut Thread| {
+                t.cwd = Some(wt.path.clone());
+                t.worktree = Some(wt);
+                t.native_id = None;
+                t.native_at = None;
+                t.reopen = None;
+            };
+            match self.thread(id).is_some() {
+                true => self.mutate_thread(id, cx, moves),
+                // Archived meanwhile.
+                false => {
+                    if let Err(e) = self.store.update_thread(id, moves) {
+                        tracing::warn!("save where {id} works: {e:#}");
+                    }
+                }
+            }
+            if let Some(l) = self.live.get_mut(id) {
+                l.mark = None;
+            }
+        }
+        match self.store.thread(id) {
+            Ok(t) => t.is_none_or(|t| there(&t)),
+            Err(_) => false,
+        }
     }
 
     /// Open `id` here as it left, without the work done there: the person's choice when that
@@ -1638,7 +1836,9 @@ impl Workspace {
                     // Nothing that's kept of how it was goes, either.
                     Ok(Undone::TheirsNow) => {
                         let kept = carry::ref_name(&away.move_id, Way::Out);
-                        if ws.keep_carried(&thread, away.before.map(|b| *b)) {
+                        let host = away.host.clone();
+                        if ws.keep_carried_all(apart(&thread, away)) {
+                            ws.carry_settle(&host, cx);
                             cx.emit(WorkspaceEvent::Toast {
                                 message: format!(
                                     "Its folder was changed since, so it stays as it is. The files as they left are in {kept}."
@@ -1668,8 +1868,9 @@ impl Workspace {
             self.carries.records.remove(id);
             return self.carry_open_again(id, cx);
         }
-        let at = away.as_ref().map(|a| (a.move_id.clone(), a.dir.clone()));
-        if !self.keep_carried(id, away.and_then(|a| a.before).map(|b| *b)) {
+        let at = (away.as_ref()).map(|a| (a.move_id.clone(), a.dir.clone(), a.host.clone()));
+        let records = away.map_or_else(|| vec![(id.to_string(), None)], |a| apart(id, a));
+        if !self.keep_carried_all(records) {
             // What nobody can read can't be kept closed for ever either.
             if at.is_some() {
                 cx.emit(WorkspaceEvent::Failure {
@@ -1680,11 +1881,27 @@ impl Workspace {
             }
             self.carries.records.remove(id);
         }
-        if let Some((move_id, dir)) = at {
+        if let Some((move_id, dir, host)) = at {
             self.carry_put_away(&move_id, &dir, cx);
+            // That computer has it closed, now or once it's back.
+            self.carry_settle(&host, cx);
         }
         self.carry_open_again(id, cx);
     }
+}
+
+/// The records once thread `id` goes on here without the computer it's `away` on: what was known
+/// of it before, and that that computer is to hear so.
+fn apart(id: &str, away: Away) -> Vec<(String, Option<Carried>)> {
+    let told = Untold {
+        move_id: away.move_id,
+        host: away.host,
+        name: away.name,
+    };
+    vec![
+        (id.to_string(), away.before.map(|b| *b)),
+        (apart_key(&told.move_id), Some(Carried::Apart(told))),
+    ]
 }
 
 impl Home {
@@ -2047,7 +2264,9 @@ async fn come(
         (
             ws.worktrees_taken(),
             ws.project_prefs(project).worktree_copy,
-            ws.working_in_checkout(&away.dir, id).is_some(),
+            // Or it's just being removed.
+            ws.working_in_checkout(&away.dir, id).is_some()
+                || ws.live.get(id).is_some_and(|l| l.removing),
         )
     }) else {
         return Came::Unsure;
@@ -2181,7 +2400,7 @@ impl Workspace {
             effort: Some(t.effort.as_str().to_string()),
             access: crate::machines::access_of(trip.access),
             handover,
-            message: trip.message.clone(),
+            message: clean(&trip.message),
             rules: self.rules_to_carry(&trip.id),
             plan: self.live.get(&trip.id).is_some_and(|l| l.plan),
             kept_from_muse: t.kept_from_muse,

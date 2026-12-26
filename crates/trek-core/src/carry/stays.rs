@@ -11,20 +11,29 @@ const LOOKED: &str = "--max-count=1000";
 
 /// Files git was told not to look at (`update-index --assume-unchanged`, `--skip-worktree`).
 pub(super) fn marked(repo: &Repo) -> Result<HashSet<String>> {
+    Ok(marks(repo)?.into_iter().map(|(path, _)| path).collect())
+}
+
+/// Those files, and whether each may be left out of the folder (`--skip-worktree`).
+fn marks(repo: &Repo) -> Result<HashMap<String, bool>> {
     let out = repo.run_raw(None, &["ls-files", "-v", "-z"], None)?;
     Ok(out
         .split('\0')
         .filter_map(|l| l.split_once(' '))
         .filter(|(tag, _)| *tag == "S" || tag.bytes().all(|b| b.is_ascii_lowercase()))
-        .map(|(_, path)| path.to_string())
+        .map(|(tag, path)| (path.to_string(), tag.eq_ignore_ascii_case("s")))
         .collect())
 }
 
 /// Those of them that are changed.
 pub(super) fn hidden(repo: &Repo) -> Result<Vec<String>> {
-    let there = |p: &&String| std::fs::symlink_metadata(repo.top.join(p)).is_ok();
-    let marked = marked(repo)?;
-    let marked: Vec<&str> = marked.iter().filter(there).map(String::as_str).collect();
+    let there = |p: &str| std::fs::symlink_metadata(repo.top.join(p)).is_ok();
+    let marks = marks(repo)?;
+    // Deleted is a change too, but not of one git leaves out of the folder.
+    let marked: Vec<&str> = (marks.iter())
+        .filter(|(path, left_out)| !**left_out || there(path))
+        .map(|(path, _)| path.as_str())
+        .collect();
     if marked.is_empty() {
         return Ok(vec![]);
     }
@@ -149,6 +158,8 @@ pub(super) fn unpushed(repo: &Repo) -> Result<(usize, Vec<String>)> {
         None,
         &[
             "log",
+            // What a merge has that neither side did, too.
+            "-c",
             LOOKED,
             "--format=",
             "--name-only",
