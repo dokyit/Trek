@@ -213,10 +213,18 @@ impl Composer {
                             .tip(whole.clone()),
                     ),
             )
-            .when(!actions.is_empty(), |el| {
-                el.child(h_flex().flex_none().gap(px(space::HAIR)).children(actions))
-            })
-            .children(back)
+            .child(
+                h_flex()
+                    .ml_auto()
+                    .max_w_full()
+                    .flex_wrap()
+                    .justify_end()
+                    .gap(px(space::M))
+                    .when(!actions.is_empty(), |el| {
+                        el.child(h_flex().gap(px(space::HAIR)).children(actions))
+                    })
+                    .children(back),
+            )
             .into_any_element()
     }
 }
