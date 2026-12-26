@@ -93,6 +93,30 @@ class RowActionsTest {
         )
     }
 
+    @Test fun aWaitingMessageIsReadByItsFullTextAndNeverItsQueuePosition() {
+        val thread = (ServerMessage.decode(
+            """{"type":"thread","thread":{"id":"t","steers":[
+                {"text":"First line\nSecond line","says":"Waiting for tests to finish","send_now":true},
+                {"text":"","images":2,"says":"Read at its next step"},
+                {"text":"Earlier","says":"Read","read":true}
+            ]}}""",
+        ) as ServerMessage.Thread).thread
+        val (waiting, images, read) = thread.steers
+        assertTrue(waiting.send_now)
+        assertFalse(waiting.read)
+        assertEquals("Waiting for tests to finish", waiting.says)
+        assertEquals("First line", QueueRows.preview(waiting.text, waiting.images))
+        assertEquals("2 images", QueueRows.preview(images.text, images.images))
+        assertTrue(read.read)
+        assertFalse(read.send_now)
+        assertEquals(
+            obj("""{"type":"queue_action","id":"1","thread_id":"t","index":0,"text":"First line\nSecond line","action":{"kind":"read_now"}}"""),
+            obj(waiting.readNow(thread.id).encode("1")),
+        )
+        val next = ServerMessage.decode("""{"type":"thread","thread":{"id":"t"}}""") as ServerMessage.Thread
+        assertTrue(next.thread.steers.isEmpty())
+    }
+
     @Test fun previewsTasksAndAsidesDecode() {
         val preview = ServerMessage.decode(
             """{"type":"turn_preview","re":"5","thread_id":"t","item_id":"i","recap":true,"files":[{"path":"a.rs","change":"bring_back"},{"path":"b.rs","change":"new_kind"}]}""",
