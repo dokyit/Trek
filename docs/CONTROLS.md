@@ -63,6 +63,8 @@ over the page casts a shadow: a menu, a dialog, the composer.
 - **The Browser's questions** (`browser::bar`): a site's, an extension's, a passkey's or a
   password's, and an agent at work there, all in one bar under the toolbar. A web page and an
   extension's own page are not Trek's to style.
+- **A question that comes up by itself** takes no click in its first 0.4 s
+  (`ui::QUESTION_SETTLES`): it may have been meant for what stood there before.
 - **An address** too long for its place loses its start, never its end: the end says whose site it is.
 - **A heading** is in sentence case, never in capitals. A Settings page's name is a name ("Keyboard
   Shortcuts") and keeps the capitals it has wherever a sentence points to it.

@@ -9,7 +9,7 @@ use crate::scale::text;
 use crate::ui;
 use crate::workspace::Workspace;
 use crate::workspace::schedules::{RunsOn, There, there::Question};
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::{Sizable as _, WindowExt as _, h_flex};
@@ -332,6 +332,7 @@ pub(crate) fn forget(ws: &Entity<Workspace>, host: &str, window: &mut Window, cx
             ))
             .confirm()
             .ok_text("Forget")
+            .ok_variant(ButtonVariant::Danger)
             .on_ok(move |_, _, cx| {
                 ws.update(cx, |ws, cx| ws.forget_machine(&host, cx));
                 true
@@ -374,10 +375,13 @@ pub(crate) fn ask(ws: &Entity<Workspace>, cx: &mut App) {
 /// The question itself. Closing it is a no, to that schedule only. Enter does nothing: a yes is
 /// for all that computer sends from now on, and it comes up by itself. For the same reason its
 /// buttons take no click until it has been there a moment.
-pub(crate) fn question(ws: &Entity<Workspace>, q: Question, window: &mut Window, cx: &mut App) {
+pub fn question(ws: &Entity<Workspace>, q: Question, window: &mut Window, cx: &mut App) {
     let ws = ws.clone();
-    let since = std::time::Instant::now();
-    let settled = move || since.elapsed() >= ui::QUESTION_SETTLES;
+    let since = cx.background_executor().now();
+    let settled = move |cx: &App| {
+        let up = cx.background_executor().now() - since;
+        up >= ui::QUESTION_SETTLES
+    };
     window.open_alert_dialog(cx, move |alert, _, _| {
         let (yes, no, closed) = (
             (ws.clone(), q.clone()),
@@ -404,7 +408,7 @@ pub(crate) fn question(ws: &Entity<Workspace>, q: Question, window: &mut Window,
                             .ghost()
                             .label("Not now")
                             .on_click(move |_, window, cx| {
-                                if !settled() {
+                                if !settled(cx) {
                                     return;
                                 }
                                 let (ws, q) = &no;
@@ -418,7 +422,7 @@ pub(crate) fn question(ws: &Entity<Workspace>, q: Question, window: &mut Window,
                             .primary()
                             .label("Allow")
                             .on_click(move |_, window, cx| {
-                                if !settled() {
+                                if !settled(cx) {
                                     return;
                                 }
                                 let (ws, q) = &yes;

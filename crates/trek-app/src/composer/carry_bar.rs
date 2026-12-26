@@ -3,7 +3,7 @@
 
 use super::{Composer, look};
 use crate::fluent;
-use crate::scale::{radius, space, text};
+use crate::scale::{height, radius, space, text};
 use crate::ui::Tip as _;
 use crate::workspace::Route;
 use crate::workspace::carry::{CarryBar, Stage};
@@ -161,49 +161,57 @@ impl Composer {
             true => title.clone(),
             false => format!("{title}. {detail}"),
         });
+        // Where it is, and the buttons after it: under it once a narrow pane can't hold both.
         h_flex()
             .id("carry-bar")
             .test_support()
             .w_full()
-            .min_h(px(48.))
-            .px(px(look::PAD))
-            .gap(px(8.))
+            .flex_wrap()
+            .p(px(look::PAD))
+            .gap(px(space::M))
             .rounded(px(fluent::surface(radius::CARD)))
             .border_1()
             .border_color(look::ring(cx))
             .bg(look::card_fill(cx))
             .text_size(px(text::BODY))
-            .child(match busy {
-                true => gpui_kit::component::spinner::Spinner::new()
-                    .xsmall()
-                    .color(theme.muted_foreground)
-                    .into_any_element(),
-                false => Icon::new(crate::assets::Lucide::ArrowLeftRight)
-                    .small()
-                    .text_color(theme.muted_foreground)
-                    .into_any_element(),
-            })
             .child(
-                div()
-                    .id("carry-title")
-                    .test_support()
-                    .min_w_0()
-                    .truncate()
-                    .font_medium()
-                    .text_color(theme.foreground)
-                    .child(title)
-                    .tip(whole.clone()),
-            )
-            .child(
-                div()
-                    .id("carry-detail")
-                    .test_support()
+                h_flex()
                     .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_color(theme.muted_foreground)
-                    .when(!compact, |el| el.child(detail))
-                    .tip(whole.clone()),
+                    .min_w(px(180.))
+                    .min_h(px(height::SMALL))
+                    .gap(px(space::M))
+                    .child(match busy {
+                        true => gpui_kit::component::spinner::Spinner::new()
+                            .xsmall()
+                            .color(theme.muted_foreground)
+                            .into_any_element(),
+                        false => Icon::new(crate::assets::Lucide::ArrowLeftRight)
+                            .small()
+                            .text_color(theme.muted_foreground)
+                            .into_any_element(),
+                    })
+                    .child(
+                        div()
+                            .id("carry-title")
+                            .test_support()
+                            .min_w_0()
+                            .truncate()
+                            .font_medium()
+                            .text_color(theme.foreground)
+                            .child(title)
+                            .tip(whole.clone()),
+                    )
+                    .child(
+                        div()
+                            .id("carry-detail")
+                            .test_support()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_color(theme.muted_foreground)
+                            .when(!compact, |el| el.child(detail))
+                            .tip(whole.clone()),
+                    ),
             )
             .when(!actions.is_empty(), |el| {
                 el.child(h_flex().flex_none().gap(px(space::HAIR)).children(actions))

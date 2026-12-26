@@ -199,7 +199,7 @@ In a Trek bot's settings, under **Schedule**, once a computer is paired: **Runs 
 
 Bringing it back, or removing the bot on either side of the pairing, starts no new run on B and lets the one under way end there; it stays in the chat on A, and what the bot learned on B comes into its **Memory** on A. A pause holds through every step; one made on B is lifted only there ("Paused on <B>. Resume it there.").
 
-B asks its person once for each computer (again for a bot with more access than was agreed to, and after they remove one of its bots there), naming the agent and the access level, in its main window when that's in front and nothing else is open: "Run schedules from <A> here?", **Allow** (`schedules-allow`) or **Not now** (`schedules-not-now`); Enter does nothing, as it comes up by itself. The isolated app is never in front, so `$T control bots "away ask"` brings it up there. B's bot for it says "From <A>".
+B asks its person once for each computer (again for a bot with more access than was agreed to, and after they remove one of its bots there), naming the agent and the access level, in its main window when that's in front and nothing else is open: "Run schedules from <A> here?", **Allow** (`schedules-allow`) or **Not now** (`schedules-not-now`); Enter does nothing, and neither does a click in the first 0.4 s, as it comes up by itself. The isolated app is never in front, so `$T control bots "away ask"` brings it up there. B's bot for it says "From <A>".
 
 Tests: `crates/trek-app/tests/machines/schedules.rs`, `crates/trek-core/src/bots/away/tests.rs`.
 

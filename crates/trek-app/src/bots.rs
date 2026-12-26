@@ -34,7 +34,7 @@ mod muse_settings;
 mod now;
 mod phone;
 mod portrait;
-pub(crate) mod runs_on;
+pub mod runs_on;
 mod scene;
 pub(crate) mod staff;
 mod upkeep;
@@ -5385,6 +5385,7 @@ fn result_card(
         ),
         _ => return None,
     };
+    let sub = (sub, theme.muted_foreground);
     Some(thread_card(bot, thread, icon, head, sub, main, compact, cx))
 }
 
@@ -5398,6 +5399,7 @@ fn run_card(
     cx: &mut Context<BotsView>,
 ) -> AnyElement {
     let muted = cx.theme().muted_foreground;
+    let working = crate::palette::working(cx);
     let icon = |i, color| {
         Icon::new(i)
             .size(px(14.))
@@ -5407,7 +5409,11 @@ fn run_card(
     use crate::assets::Lucide;
     let (icon, sub, main) = match state {
         ThreadState::NeedsApproval => (dot(crate::palette::needs_you(cx)), "Needs you", true),
-        ThreadState::Working => (icon(Lucide::Play, muted), "Working", false),
+        ThreadState::Working => (
+            Spinner::new().xsmall().color(working).into_any_element(),
+            "Working",
+            false,
+        ),
         ThreadState::Finished => {
             let done = crate::palette::emerald(cx);
             (icon(Lucide::CircleCheck, done), "Finished", false)
@@ -5423,7 +5429,12 @@ fn run_card(
             false,
         ),
     };
-    thread_card(bot, thread, icon, title, sub.into(), main, compact, cx)
+    let ink = match state {
+        ThreadState::Working => working,
+        _ => muted,
+    };
+    let sub = (sub.to_string(), ink);
+    thread_card(bot, thread, icon, title, sub, main, compact, cx)
 }
 
 /// `main`: it needs the person, so Review rather than Open.
@@ -5433,7 +5444,7 @@ fn thread_card(
     thread: &str,
     icon: AnyElement,
     head: String,
-    sub: String,
+    sub: (String, Hsla),
     main: bool,
     compact: bool,
     cx: &mut Context<BotsView>,
@@ -5478,8 +5489,8 @@ fn thread_card(
                     div()
                         .truncate()
                         .text_size(to_rems(text::META))
-                        .text_color(theme.muted_foreground)
-                        .child(sub),
+                        .text_color(sub.1)
+                        .child(sub.0),
                 ),
         )
         .child(
