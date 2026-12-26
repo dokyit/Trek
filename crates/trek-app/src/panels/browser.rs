@@ -1669,6 +1669,18 @@ fn reply_to_page(id: u64, reply: &Reply) {
     let _ = (id, reply);
 }
 
+/// An address as the field shows it at rest: its host, and the path after it ("" for a site's
+/// first page). A name before the host (`name@host`) isn't the site, so it's left out.
+fn host_and_path(address: &str) -> (String, String) {
+    let Some((_, after)) = split_scheme(address) else {
+        return (address.to_string(), String::new());
+    };
+    let (host, path) = after.split_at(after.find(['/', '?', '#']).unwrap_or(after.len()));
+    let host = host.rsplit_once('@').map_or(host, |(_, host)| host);
+    let path = if path == "/" { "" } else { path };
+    (host.to_string(), path.to_string())
+}
+
 /// `url`'s scheme and what follows its `://`; `None` for an address without a host's place
 /// (`about:blank`, `data:`). A document a page made is at its site's address (`blob:https://…`).
 fn split_scheme(url: &str) -> Option<(&str, &str)> {
@@ -6044,19 +6056,7 @@ impl BrowserPanel {
                     !cfg!(target_os = "linux") || same_origin(&address, &Self::shown_address(t))
                 });
             let failed = tab.is_some_and(|t| t.page.failed.is_some());
-            let (host, rest) = match split_scheme(&address) {
-                Some((_, after)) => match after.find(['/', '?', '#']) {
-                    Some(i) => (after[..i].to_string(), after[i..].to_string()),
-                    None => (after.to_string(), String::new()),
-                },
-                None => (address.clone(), String::new()),
-            };
-            let rest = if rest == "/" { String::new() } else { rest };
-            // A name before the host (`name@host`) isn't the site: only the host shows.
-            let host = match host.rsplit_once('@') {
-                Some((_, host)) => host.to_string(),
-                None => host,
-            };
+            let (host, rest) = host_and_path(&address);
             h_flex()
                 .w_full()
                 .min_w_0()
@@ -7611,6 +7611,28 @@ impl Render for BrowserPanel {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn the_address_field_names_the_host_and_nothing_before_it() {
+        use super::host_and_path;
+        for (address, host, path) in [
+            ("https://example.com/", "example.com", ""),
+            ("https://example.com", "example.com", ""),
+            ("http://localhost:3000/a?b#c", "localhost:3000", "/a?b#c"),
+            ("https://example.com?q=1", "example.com", "?q=1"),
+            ("https://bank.example@shop.test/pay", "shop.test", "/pay"),
+            ("https://a@b@shop.test", "shop.test", ""),
+            // An `@` after the host is the path's.
+            ("https://shop.test/@ada", "shop.test", "/@ada"),
+            ("about:blank", "about:blank", ""),
+        ] {
+            assert_eq!(
+                host_and_path(address),
+                (host.to_string(), path.to_string()),
+                "{address}"
+            );
+        }
+    }
 
     #[test]
     fn the_start_pages_go_asks_about_apps_and_files() {
