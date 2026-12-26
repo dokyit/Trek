@@ -204,9 +204,7 @@ impl Workspace {
                     {
                         return self.schedule_leaves(&from, &move_id, &had);
                     }
-                    Some(_) if self.bot_memory_whole(&t.bot).is_some() => {
-                        self.schedule_forget(t, cx)
-                    }
+                    Some(_) if self.schedule_nothing_lost(&t) => self.schedule_forget(t, cx),
                     // Its notes can't all be read, or that Trek takes none and doesn't ask again:
                     // what it learned here stays here.
                     _ => self.schedule_ends(t, cx),
@@ -237,12 +235,25 @@ impl Workspace {
         }))
     }
 
+    /// The notes of `t`'s bot. None: some of them can't be read, or are lost. Saving always leaves
+    /// a file, also when the last one is forgotten, so without one nobody can say.
+    fn schedule_notes(&self, t: &Taken) -> Option<Vec<String>> {
+        let texts = self.bot_memory_whole(&t.bot)?.texts();
+        let came_with_none = t.notes == Some(memory::digest(&[]));
+        (!texts.is_empty() || came_with_none || memory::is_kept(&t.bot)).then_some(texts)
+    }
+
+    /// Whether `t`'s bot can go: it's gone already, or all it remembers is known.
+    fn schedule_nothing_lost(&self, t: &Taken) -> bool {
+        self.bot(&t.bot).is_none() || self.schedule_notes(t).is_some()
+    }
+
     /// The notes of `t`'s bot, if they aren't those it came with, or those the other computer
     /// `had` from here. None at all is that too: they were forgotten. Not when some couldn't be
     /// read: that computer would take them for forgotten.
     fn schedule_taught(&self, t: &Taken, had: &str) -> Option<Vec<String>> {
         self.bot(&t.bot)?;
-        let texts = self.bot_memory_whole(&t.bot)?.texts();
+        let texts = self.schedule_notes(t)?;
         let now = memory::digest(&texts);
         (t.notes.as_ref() != Some(&now) && now != had).then_some(texts)
     }
@@ -488,7 +499,7 @@ impl Workspace {
         self.keep_schedule(row.key(), Some(Row::Taken(row.clone())))
             .map_err(failed)?;
         self.bots.bots.push(bot);
-        let made = memory::save_for_certain(&bot_id, &memory)
+        let made = memory::save(&bot_id, &memory)
             .and_then(|()| self.bots_saved_for_certain())
             .map_err(|e| e.to_string())
             .and_then(|()| {
@@ -558,8 +569,7 @@ impl Workspace {
             }
             // Forgotten notes are nothing to keep a bot for.
             let taught = |texts: Vec<String>| !texts.is_empty();
-            let whole = self.bot_memory_whole(&t.bot).is_some();
-            if whole && !self.schedule_taught(&t, "").is_some_and(taught) {
+            if self.schedule_nothing_lost(&t) && !self.schedule_taught(&t, "").is_some_and(taught) {
                 let _ = self.schedule_forget(t, cx);
             } else if self.keep_schedule(t.key(), None).is_ok() {
                 let note = format!(
@@ -603,6 +613,9 @@ impl Workspace {
         }
         // With its row gone first, nothing would clear up a bot that came back with a restart.
         self.bots_saved_for_certain().map_err(|e| e.to_string())?;
+        if self.schedule_bot_gone(&bot) {
+            memory::remove(&bot);
+        }
         self.keep_schedule(key, None)
     }
 

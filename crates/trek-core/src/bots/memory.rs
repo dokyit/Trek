@@ -247,17 +247,18 @@ pub fn load(id: &str) -> Memory {
 }
 
 fn load_from(path: &Path) -> Memory {
+    // No save leaves an empty file, whatever was forgotten: what was in it is lost.
+    if std::fs::metadata(path).is_ok_and(|m| m.len() == 0) {
+        unread_file::keep(path, &[], super::store::YOURS);
+    }
     Memory {
         notes: unread_file::read_list(path, Some("notes"), super::store::YOURS),
     }
 }
 
+/// Keep it, on the disk when this returns: another computer that has the bot's notes too goes by
+/// what's here.
 pub fn save(id: &str, memory: &Memory) -> std::io::Result<()> {
-    super::store::write(&path(id), &serde_json::to_vec_pretty(memory)?, false)
-}
-
-/// [`save`], on the disk when this returns: the other computer that has them forgets them then.
-pub fn save_for_certain(id: &str, memory: &Memory) -> std::io::Result<()> {
     super::store::write(&path(id), &serde_json::to_vec_pretty(memory)?, true)
 }
 
@@ -267,6 +268,14 @@ pub fn whole(id: &str) -> bool {
     unread_file::whole(&path(id))
 }
 
+/// Whether there's a file of what bot `id` learned, if only of nothing: forgetting the last note
+/// leaves one.
+pub fn is_kept(id: &str) -> bool {
+    path(id).exists()
+}
+
+/// Forget all bot `id` learned. Only once the bot is gone for certain: one that's back after Trek
+/// stopped has its notes.
 pub fn remove(id: &str) {
     let _ = std::fs::remove_file(path(id));
     unread_file::forget(&path(id));
@@ -437,6 +446,35 @@ mod tests {
             assert_eq!(kept, damaged);
             assert!(!unread_file::whole(&path), "still not all of them");
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Losing power can leave a file with nothing in it. That isn't what forgetting leaves, also
+    /// once the bot has learned something more.
+    #[test]
+    fn an_empty_file_isnt_one_whose_notes_were_forgotten() {
+        let dir = std::env::temp_dir().join(format!("trek-memory-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("b.json");
+        let write = |m: &Memory| {
+            super::super::store::write(&path, &serde_json::to_vec(m).unwrap(), true).unwrap()
+        };
+        let mut m = Memory::default();
+        m.add("one", None);
+        let id = m.notes[0].id.clone();
+        m.forget(&id);
+        write(&m);
+        assert_eq!(load_from(&path), m);
+        assert!(unread_file::whole(&path), "forgotten, and known to be");
+
+        std::fs::write(&path, "").unwrap();
+        let mut read = load_from(&path);
+        assert!(read.notes.is_empty());
+        assert!(!unread_file::whole(&path));
+        read.add("two", None);
+        write(&read);
+        assert_eq!(load_from(&path), read);
+        assert!(!unread_file::whole(&path), "still not all of them");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

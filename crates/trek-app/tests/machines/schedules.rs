@@ -495,26 +495,30 @@ fn opened_again_trek_knows_whose_run_it_is_and_runs_none_it_cant_tell() {
 #[test]
 fn a_damaged_record_is_made_again_from_what_the_other_computer_has() {
     run(async |cx| {
-        let trek = paired(cx).await;
+        let trek = open(cx);
+        let mut link = serve_as_machine_b(&trek, cx);
+        let road = Road::to(&mut link);
+        pair(&trek, cx, link).await;
         let id = daily(&trek, cx, "Quill");
         gone(&trek, cx, &id).await;
+        // B is off meanwhile, so nothing it says can come before the look at what's known here.
+        road.cut();
+        offline(&trek, cx).await;
         damage(&trek, cx, &id);
         let opened = again(&trek, cx);
-        opened.update(cx, |ws, cx| ws.bots_ensure(cx));
+        tick(&opened, cx);
         assert_eq!(
             opened.read(cx, |ws, _| ws.runs_on(&id)),
             RunsOn::Unknown { mine: true }
         );
-        opened
-            .wait(cx, "machine B again", |ws| {
-                (ws.machines.get(B)).is_some_and(|m| m.reachable())
-            })
-            .await;
-        tick(&opened, cx);
+        assert_eq!(threads(&opened, cx, &id), 0);
+
+        road.mend();
         until(&opened, cx, &id, "B to say it has it", |on| {
             there(on).is_some()
         })
         .await;
+        tick(&opened, cx);
         assert_eq!(threads(&opened, cx, &id), 0);
     });
 }
@@ -1103,20 +1107,32 @@ fn what_was_all_forgotten_there_is_forgotten_here_too() {
     });
 }
 
-#[test]
-fn notes_that_cant_be_read_there_are_not_taken_for_forgotten() {
+/// Where bot `id`'s notes are kept.
+fn notes_file(id: &str) -> std::path::PathBuf {
+    let of: String = id.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+    (trek_core::bots::store::dir().join("memory")).join(format!("{of}.json"))
+}
+
+/// The bot comes home from B, where Trek was opened again with `file` where its notes were (none at
+/// all: no file), and it has learned `since` then.
+fn comes_home_from_where_its_notes_are_lost(file: Option<&'static str>, since: &'static [&str]) {
     run(async |cx| {
         let trek = paired(cx).await;
         let id = daily(&trek, cx, "Quill");
         remember(&trek, cx, &id, "tabs, not spaces");
         let b = gone(&trek, cx, &id).await;
-        let of_b: String = b.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
-        let file = (trek_core::bots::store::dir().join("memory")).join(format!("{of_b}.json"));
-        assert!(file.is_file());
-        std::fs::write(&file, "{half a no").unwrap();
+        let at = notes_file(&b);
+        assert!(at.is_file());
+        match file {
+            Some(text) => std::fs::write(&at, text).unwrap(),
+            None => std::fs::remove_file(&at).unwrap(),
+        }
         // B, opened again.
         let trek = again(&trek, cx);
         trek.update(cx, |ws, cx| ws.bots_ensure(cx));
+        for text in since {
+            remember(&trek, cx, &b, text);
+        }
         let link = serve_as_machine_b(&trek, cx);
         pair(&trek, cx, link).await;
         trek.update(cx, |ws, cx| ws.schedule_home(&id, cx));
@@ -1130,6 +1146,78 @@ fn notes_that_cant_be_read_there_are_not_taken_for_forgotten() {
             trek.read(cx, |ws, _| ws.bot(&b).is_some()),
             "what it learned there is nowhere else"
         );
+        assert_eq!(notes(&trek, cx, &b), since);
+    });
+}
+
+#[test]
+fn notes_that_cant_be_read_there_are_not_taken_for_forgotten() {
+    comes_home_from_where_its_notes_are_lost(Some("{half a no"), &[]);
+}
+
+#[test]
+fn notes_in_a_file_with_nothing_in_it_are_not_taken_for_forgotten() {
+    comes_home_from_where_its_notes_are_lost(Some(""), &["the tests are slow"]);
+}
+
+#[test]
+fn notes_whose_file_is_gone_are_not_taken_for_forgotten() {
+    comes_home_from_where_its_notes_are_lost(None, &[]);
+}
+
+#[test]
+fn stopped_as_it_forgets_the_bot_the_other_computer_still_has_its_notes() {
+    run(async |cx| {
+        let trek = open(cx);
+        let mut link = serve_as_machine_b(&trek, cx);
+        let road = Road::to(&mut link);
+        pair(&trek, cx, link).await;
+        let id = daily(&trek, cx, "Quill");
+        remember(&trek, cx, &id, "tabs, not spaces");
+        let b = gone(&trek, cx, &id).await;
+        // What the other computer asks is asked here, one by one.
+        road.cut();
+        offline(&trek, cx).await;
+        let rows = trek.read(cx, |ws, _| ws.store.schedules().unwrap());
+        let find = |start: &str| {
+            (rows.iter())
+                .find_map(|(k, _)| k.strip_prefix(start))
+                .unwrap()
+                .to_string()
+        };
+        let (move_id, device) = (find(&format!("sent:{id}:")), find("allowed:"));
+        let done = |trek: &Trek, cx: &mut TestAppContext| {
+            let (reply, mut said) = tokio::sync::oneshot::channel();
+            let what = tr::ScheduleWhat::Done {
+                move_id: move_id.clone(),
+                notes: Some(String::new()),
+            };
+            let from = device.clone();
+            let req = tr::ScheduleRequest { what, from };
+            trek.update(cx, |ws, cx| {
+                ws.remote_request(tr::HostRequest::Schedule { req, reply }, cx)
+            });
+            said.try_recv().unwrap()
+        };
+        // Its list of bots can't be saved without the bot, and Trek stops there.
+        let list = trek_core::bots::store::dir().join("bots.json");
+        let kept = list.with_extension("kept");
+        std::fs::rename(&list, &kept).unwrap();
+        std::fs::create_dir_all(list.join("in the way")).unwrap();
+        assert!(done(&trek, cx).is_err());
+        assert!(notes_file(&b).is_file(), "the bot may be back");
+        std::fs::remove_dir_all(&list).unwrap();
+        std::fs::rename(&kept, &list).unwrap();
+
+        // Asked again: it has nothing new to say of the notes, and is done with the bot.
+        let trek = again(&trek, cx);
+        trek.update(cx, |ws, cx| ws.bots_ensure(cx));
+        assert_eq!(notes(&trek, cx, &b), ["tabs, not spaces"]);
+        let said = done(&trek, cx);
+        assert!(matches!(said, Ok(tr::ScheduleReply::Done)), "{said:?}");
+        assert!(trek.read(cx, |ws, _| ws.bot(&b).is_none()));
+        assert!(!notes_file(&b).exists());
+        assert_eq!(notes(&trek, cx, &id), ["tabs, not spaces"]);
     });
 }
 

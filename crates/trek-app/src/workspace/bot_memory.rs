@@ -48,7 +48,7 @@ impl Workspace {
     ) -> std::io::Result<()> {
         let mut m = self.bot_memory(id);
         m.come_home(theirs, same);
-        memory::save_for_certain(id, &m)?;
+        memory::save(id, &m)?;
         self.bots.memories.borrow_mut().insert(id.to_string(), m);
         Ok(())
     }

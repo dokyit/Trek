@@ -694,12 +694,12 @@ pub fn save_log(id: &str, log: &Log) -> std::io::Result<()> {
 }
 
 /// Forget a bot: its record, its log, and its credential, which is out of the keychain once
-/// `super::store_keys` has run. The caller saves the list ([`save`]).
+/// `super::store_keys` has run. The caller saves the list, and then forgets what it learned
+/// (`super::memory::remove`).
 pub fn remove(bots: &mut Vec<Bot>, id: &str) {
     bots.retain(|b| b.id != id);
     let _ = std::fs::remove_file(log_path(id));
     unread_file::forget(&log_path(id));
-    super::memory::remove(id);
     super::forget_keys(id);
     crate::desk::store::remove(id);
 }

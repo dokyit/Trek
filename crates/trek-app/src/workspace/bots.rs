@@ -972,7 +972,11 @@ impl Workspace {
             self.bot_profiles_go(cx);
         }
         self.gateway_forget(id);
-        self.bots_save();
+        // Not while the bot could be back at the next start: it would have forgotten everything.
+        match self.bots_saved_for_certain() {
+            Ok(()) => bots::memory::remove(id),
+            Err(e) => tracing::warn!("couldn't save bots: {e}"),
+        }
         self.bots.logs.remove(id);
         self.bots.errors.remove(id);
         self.bots.waits.remove(id);
