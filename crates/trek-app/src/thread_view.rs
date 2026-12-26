@@ -2095,6 +2095,7 @@ impl ThreadView {
             lines,
             there,
             elsewhere,
+            note,
             cut,
         } = t;
         let theme = cx.theme();
@@ -2139,7 +2140,7 @@ impl ThreadView {
         let worded = trek_core::paper::label(&title)
             .map(|label| (label, trek_core::paper::about(&title, &detail)))
             .or_else(|| crate::activity::tool_search(&title, &detail));
-        let code = activity.is_none() && worded.is_none();
+        let code = activity.is_none() && worded.is_none() && !note;
         let (label, detail) = match (ours, worded) {
             (Some(l), _) => (l.to_string(), SharedString::default()),
             (None, _) if subagent => (detail.clone(), SharedString::default()),
@@ -2148,6 +2149,7 @@ impl ThreadView {
         };
         let label = SharedString::from(label);
         let detail = activity.unwrap_or(detail);
+        let whole = note.then(|| whole_note(&label, &detail));
         let row = v_flex()
             .py(px(1.)) // scale: ok, rows of one list, close together
             .child(
@@ -2164,6 +2166,7 @@ impl ThreadView {
                             .hover(|s| s.bg(theme.list_hover))
                             .on_click(toggle_row(view.clone(), key.clone(), row_ix))
                     })
+                    .when_some(whole, |el, whole| el.tip(whole))
                     .child(icon.small().text_color(theme.muted_foreground))
                     .child(
                         div()
@@ -3621,6 +3624,7 @@ impl ThreadView {
                             Some((there, watch))
                         }),
                         elsewhere: crate::machines::is_remote(&at.thread),
+                        note: tool_id.starts_with(crate::workspace::carry::ROW),
                         cut,
                     },
                     view,
@@ -5712,8 +5716,21 @@ struct ToolRow {
     /// The thread runs on another machine, and what that said a `watch_video` call saw.
     elsewhere: bool,
     there: Option<(crate::there::There, trek_remote::WatchedVideo)>,
+    /// It says in sentences what became of work done on another computer: no code font, and all of
+    /// it under the pointer.
+    note: bool,
     /// `output` is only the end of what it printed: the line that says so.
     cut: Option<String>,
+}
+
+/// A note's title and what it says, as one text: "Worked on Studio in trek/tides", or a sentence each.
+fn whole_note(title: &str, detail: &str) -> SharedString {
+    match detail {
+        "" => title.to_string(),
+        _ if detail.starts_with(char::is_lowercase) => format!("{title} {detail}"),
+        _ => format!("{title}. {detail}"),
+    }
+    .into()
 }
 
 fn toggle_row(
@@ -6895,11 +6912,19 @@ impl ThreadView {
 mod tests {
     use super::{
         PART_MIN, Row, SPLIT_FROM, Slot, answer_parts, handoff_name, layout, notice_fix, part_of,
-        row_of, split_long_messages,
+        row_of, split_long_messages, whole_note,
     };
 
     /// Codex's notice that its Windows sandbox needs setting up carries the way to do it: run
     /// codex in Trek's terminal, where it asks. Other notices carry nothing.
+    #[test]
+    fn a_note_reads_as_one_text() {
+        let said = |detail| whole_note("Worked on Studio", detail).to_string();
+        assert_eq!(said(""), "Worked on Studio");
+        assert_eq!(said("in trek/tides"), "Worked on Studio in trek/tides");
+        assert_eq!(said("Stayed there: a"), "Worked on Studio. Stayed there: a");
+    }
+
     #[test]
     fn the_sandbox_notice_offers_to_run_codex() {
         assert_eq!(

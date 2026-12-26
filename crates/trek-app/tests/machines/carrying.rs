@@ -974,6 +974,17 @@ fn what_stays_behind_is_named_on_both_sides() {
             _ => None,
         });
         assert_eq!(row, Some(format!("Stayed there: {left}")));
+        // Its one line may be cut: all of it is under the pointer.
+        trek.window(cx, |window, _| window.activate_a11y());
+        trek.render(cx);
+        let tree = trek
+            .window(cx, |window, _| window.last_a11y_tree())
+            .unwrap();
+        let whole = format!("Worked on Machine B. Stayed there: {left}");
+        assert!(
+            (tree.nodes.iter()).any(|(_, n)| n.tooltip() == Some(whole.as_str())),
+            "{whole}"
+        );
         let told = record(&trek, cx, &id).unwrap()["handover"].to_string();
         assert!(told.contains(left), "{told}");
         trek.render(cx);
