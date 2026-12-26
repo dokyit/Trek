@@ -325,6 +325,7 @@ enum View {
     },
     /// `live`: still streaming in.
     Assistant {
+        ix: usize,
         key: String,
         text: String,
         live: bool,
@@ -820,6 +821,7 @@ impl AiTranscript {
                     }
                     Block::Assistant(ix) => match &live.items[*ix] {
                         Item::Assistant { text } => View::Assistant {
+                            ix: *ix,
                             key,
                             text: text.clone(),
                             live: live.streaming == Some(*ix),
@@ -2318,13 +2320,20 @@ impl Render for AiTranscript {
                         })
                         .into_any_element()
                 }
-                View::Assistant { key, text, live } => {
+                View::Assistant {
+                    ix,
+                    key,
+                    text,
+                    live,
+                } => {
                     let doc = self.doc(&key, &text, cx);
+                    let reply =
+                        crate::thread_view::reply_at(&self.workspace, &thread, cwd.clone(), ix);
                     div()
                         .id(("ai-answer", n))
                         .test_support()
                         .child(
-                            crate::md::answer(&doc, cwd.clone(), folder, ui, live, cx)
+                            crate::md::answer(&doc, cwd.clone(), folder, ui, live, reply, cx)
                                 .motion(crate::md::streaming()),
                         )
                         .into_any_element()

@@ -356,6 +356,49 @@ fn a_long_picture_is_its_top_in_an_answer_and_scrolls_when_opened() {
 }
 
 #[test]
+fn an_answers_picture_opens_among_the_others_of_its_reply() {
+    run(async |cx| {
+        let trek = open(cx);
+        let [_, one, two, linked, named] = [
+            ("earlier.png", 50),
+            ("one.png", 60),
+            ("two.png", 70),
+            ("linked.png", 80),
+            ("named.png", 90),
+        ]
+        .map(|(name, w)| png(&trek, name, w, 40));
+        let id = trek.send(cx, "show me them");
+        trek.wait_done(cx, &id, RunState::Idle).await;
+        let say = |text: &str| Item::Assistant { text: text.into() };
+        trek.update(cx, |ws, cx| {
+            let live = ws.live.get_mut(&id).unwrap();
+            // A picture of the reply before: its turn ended, so it isn't one of these.
+            live.items.insert(1, say("![Earlier](earlier.png)"));
+            // Two answers of one reply, with a picture twice, one that isn't there, one that's
+            // only code, a link to one and the path of one.
+            live.items
+                .push(say("![One](one.png)\n\n```\n![no](earlier.png)\n```"));
+            live.items.push(say(
+                "![Two](two.png)\n\n![Gone](gone.png)\n\n![One again](one.png)\n\n\
+                 [the third](linked.png) and `named.png`",
+            ));
+            live.revision += 1;
+            cx.notify();
+        });
+        trek.render(cx);
+        let at = |path: &Path| gpui_kit::SharedString::from(format!("md-image-{}", path.display()));
+        trek.click(cx, at(&two));
+        assert_eq!(shown(&trek, cx), Some(two.clone()));
+        for next in [&linked, &named, &one, &two] {
+            trek.press(cx, "right");
+            assert_eq!(shown(&trek, cx).as_ref(), Some(next));
+        }
+        trek.press(cx, "left");
+        assert_eq!(shown(&trek, cx), Some(one));
+    });
+}
+
+#[test]
 fn stepping_to_a_long_picture_starts_at_its_top() {
     run(async |cx| {
         let trek = open(cx);

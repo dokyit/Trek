@@ -166,19 +166,21 @@ fn stand_in(
 
 /// A picture of an answer, linked as `link`: drawn from its copy (or said to be no picture, once
 /// that was read), or its placeholder.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn answer_picture(
     there: &There,
     link: &str,
     alt: &str,
     within: Option<Pixels>,
     size: Pixels,
+    reply: Option<&md::Reply>,
     window: &Window,
     cx: &mut App,
 ) -> AnyElement {
     let key = there.key(What::Picture(link.to_string()));
     let shown = media::shown(&key, cx);
     if let Shown::Ready(path) = &shown {
-        return md::local_image(path, link, alt, within, size, window, cx);
+        return md::local_image(path, link, alt, within, size, reply, window, cx);
     }
     let machine = there.machine(cx);
     let name = match alt.trim() {
@@ -199,17 +201,20 @@ pub(crate) fn answer_picture(
 }
 
 /// What a click on a path an answer names in code does: a picture's is fetched and opened (the
-/// machine sends those it names). Any other only says where it is.
+/// machine sends those it names), among the others of its `reply` that are here. Any other only says
+/// where it is.
 pub(crate) fn path_click(
     there: &There,
     raw: &str,
+    reply: Option<md::Reply>,
 ) -> Option<impl Fn(&mut Window, &mut App) + use<>> {
     crate::mentions::is_image(Path::new(raw)).then(|| {
         let (there, raw) = (there.clone(), raw.to_string());
         move |window: &mut Window, cx: &mut App| {
             let key = there.key(What::Picture(raw.clone()));
-            when_here(&there, key, window, cx, |path, window, cx| {
-                crate::image_preview::open(vec![path], 0, window, cx)
+            let reply = reply.clone();
+            when_here(&there, key, window, cx, move |path, window, cx| {
+                md::open_picture(path, reply.as_ref(), window, cx)
             });
         }
     })
@@ -261,7 +266,13 @@ pub(crate) fn is_path(url: &str) -> bool {
 /// Open what a link in the thread's text names. A web address, a mail address or another app's
 /// link goes the way it does here, asked about where it is here; a thread is the machine's, and
 /// so is a file, which is fetched and then opened as one here would be.
-pub(crate) fn follow_link(there: &There, url: &str, window: &mut Window, cx: &mut App) {
+pub(crate) fn follow_link(
+    there: &There,
+    url: &str,
+    reply: Option<&md::Reply>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     if let Some(rest) = url.strip_prefix("trek://") {
         let thread = rest
             .strip_prefix("thread/")
@@ -292,7 +303,7 @@ pub(crate) fn follow_link(there: &There, url: &str, window: &mut Window, cx: &mu
         true => What::Picture(file.to_string()),
         false => What::File(file.to_string()),
     };
-    let url = url.to_string();
+    let (url, reply) = (url.to_string(), reply.cloned());
     when_here(
         there,
         there.key(what),
@@ -308,7 +319,10 @@ pub(crate) fn follow_link(there: &There, url: &str, window: &mut Window, cx: &mu
                     cx.emit(crate::workspace::WorkspaceEvent::OpenInBrowser(at))
                 });
             }
-            md::follow(Click::of_file(path), &url, window, cx)
+            match Click::of_file(path) {
+                Click::Preview(path) => md::open_picture(path, reply.as_ref(), window, cx),
+                what => md::follow(what, &url, window, cx),
+            }
         },
     );
 }

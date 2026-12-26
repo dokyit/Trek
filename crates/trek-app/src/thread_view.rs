@@ -3475,6 +3475,7 @@ impl ThreadView {
                                 at.folder,
                                 text_size,
                                 last && at.streaming == Some(ix),
+                                reply_at(&at.workspace, &at.thread, at.cwd.clone(), ix),
                                 cx,
                             )
                             .motion(crate::md::streaming()),
@@ -3502,6 +3503,7 @@ impl ThreadView {
                                 at.folder,
                                 text_size,
                                 last && at.streaming == Some(ix),
+                                reply_at(&at.workspace, &at.thread, at.cwd.clone(), ix),
                                 cx,
                             )
                             .motion(crate::md::streaming()),
@@ -6215,6 +6217,43 @@ impl SentThere<'_> {
         }
         out
     }
+}
+
+/// All the agent says in the reply the item at `ix` of `thread` is part of: from the message it
+/// answers to the next one, or the end of its turn.
+pub(crate) fn reply_at(
+    workspace: &Entity<Workspace>,
+    thread: &str,
+    cwd: Option<std::path::PathBuf>,
+    ix: usize,
+) -> crate::md::Reply {
+    let (workspace, thread) = (workspace.downgrade(), thread.to_string());
+    crate::md::Reply::new(move |cx| {
+        let Some(ws) = workspace.upgrade() else {
+            return vec![];
+        };
+        let ws = ws.read(cx);
+        let Some(live) = ws.live.get(&thread) else {
+            return vec![];
+        };
+        let remote = crate::machines::is_remote(&thread);
+        trek_core::rewind::reply_around(&live.items, ix)
+            .filter_map(|at| match &live.items[at] {
+                Item::Assistant { text } => Some((at, SharedString::from(text.clone()))),
+                _ => None,
+            })
+            .map(|(at, text)| {
+                let place = match remote {
+                    true => crate::there::Place::There(crate::there::There {
+                        thread: thread.clone(),
+                        item: live.items.id_at(at).unwrap_or_default().to_string(),
+                    }),
+                    false => crate::there::Place::Here(cwd.clone()),
+                };
+                (place, text)
+            })
+            .collect()
+    })
 }
 
 impl RowContext {
