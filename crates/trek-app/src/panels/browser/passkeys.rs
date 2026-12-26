@@ -19,10 +19,9 @@
 use super::asks::{BAR_HEIGHT, BAR_SETTLES};
 use super::owed::Owed;
 use super::{BrowserPanel, Msg, agent_core as core, bar};
-use crate::scale::{text, to_rems};
 use block2::Block;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::*;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject};

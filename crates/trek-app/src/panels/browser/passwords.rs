@@ -59,7 +59,7 @@ use crate::scale::{text, to_rems};
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-use gpui_kit::component::{ActiveTheme as _, Icon, Selectable as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 use gpui_kit::*;
 use serde_json::Value;
