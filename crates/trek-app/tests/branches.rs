@@ -279,3 +279,65 @@ fn a_long_branch_name_shortens_before_the_terminal() {
         );
     });
 }
+
+/// A new thread says where it runs under its message box at every width, on one line: short of
+/// room its words go to their icons, and nothing runs past the card.
+#[test]
+fn where_a_new_thread_runs_stays_under_its_box_in_a_narrow_window() {
+    run(async |cx| {
+        let trek = open(cx);
+        two_branches(&trek.project);
+        std::fs::write(trek.project.join("new.txt"), "new").unwrap();
+        trek.update(cx, |ws, cx| ws.refresh_git_at(trek.project.clone(), cx));
+        on_branch(&trek, cx, "main").await;
+        let mut place = vec![];
+        for wide in [1400f32, 900., 760., 700.] {
+            cx.simulate_window_resize(trek.window, gpui_kit::size(wide.into(), 800f32.into()));
+            // The composer hears of its width as it's drawn, and draws again.
+            trek.render(cx);
+            trek.render(cx);
+            let card = trek.bounds(cx, "composer-card").expect("the box");
+            for id in [
+                "project-picker",
+                "machine-chip",
+                "env-place",
+                "branch-chip",
+                "open-terminal",
+            ] {
+                let chip = trek
+                    .bounds(cx, id)
+                    .unwrap_or_else(|| panic!("{id} at {wide}"));
+                assert!(chip.top() >= card.bottom(), "{id} at {wide}: {chip:?}");
+                assert!(
+                    chip.left() >= card.left() && chip.right() <= card.right(),
+                    "{id} at {wide}: {chip:?} past {card:?}"
+                );
+            }
+            let branch = trek.bounds(cx, "branch-chip").unwrap();
+            let terminal = trek.bounds(cx, "open-terminal").unwrap();
+            assert!(branch.right() <= terminal.left(), "{branch:?} {terminal:?}");
+            place.push((
+                card.size.width,
+                trek.bounds(cx, "env-place").unwrap().size.width,
+            ));
+        }
+        assert!(
+            place[3].1 < place[0].1,
+            "Local is its icon in a narrow window: {place:?}"
+        );
+        // A long branch name is cut short; the short name beside it is not.
+        let project =
+            |cx: &mut TestAppContext| trek.bounds(cx, "project-picker").unwrap().size.width;
+        let whole = project(cx);
+        let long = "a-very-long-name-".repeat(12);
+        let long = long.trim_end_matches('-');
+        git(&trek.project, &["switch", "-qc", long]);
+        trek.update(cx, |ws, cx| ws.refresh_git_at(trek.project.clone(), cx));
+        on_branch(&trek, cx, long).await;
+        trek.render(cx);
+        assert_eq!(project(cx), whole, "the project's name is cut");
+        let branch = trek.bounds(cx, "branch-chip").unwrap();
+        let terminal = trek.bounds(cx, "open-terminal").unwrap();
+        assert!(branch.right() <= terminal.left(), "{branch:?} {terminal:?}");
+    });
+}

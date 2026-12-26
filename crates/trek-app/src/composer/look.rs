@@ -126,6 +126,9 @@ pub fn ground<E: Styled>(el: E, cx: &App) -> E {
     el.rounded_control().bg(card_fill(cx))
 }
 
+/// What [`ground_line`] takes beside its text: its padding and its ring.
+pub const GROUND_LINE: f32 = 2. * space::M + 2.;
+
 /// [`ground`] for bare text, with room round it and the card's ring.
 pub fn ground_line<E: Styled + FluentBuilder>(el: E, on_art: bool, cx: &App) -> E {
     el.when(on_art, |el| {

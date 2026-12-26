@@ -7,6 +7,7 @@ use super::Composer;
 use crate::fluent::ControlExt as _;
 use crate::palette;
 use crate::scale::{text, to_rems};
+use crate::ui::Tip as _;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme as _, Icon, IconName, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -34,10 +35,11 @@ impl Composer {
     }
 
     /// Where the draft in `project` (none: no project) starts its thread, with the menu that
-    /// changes it.
+    /// changes it. Short of room this Mac is its icon; a machine picked is always named.
     pub(super) fn machine_chip(
         &self,
         project: Option<PathBuf>,
+        fit: super::FooterFit,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let ws = self.workspace.read(cx);
@@ -61,20 +63,26 @@ impl Composer {
         let composer = cx.entity();
         // The design's Local / Remote place, as Trek has it: this Mac or a paired machine, from
         // a menu (there can be several).
-        super::look::chip_button(
+        let picker = super::look::chip_button(
             gpui_kit::component::button::Button::new("machine-chip"),
-            vec![
-                match dot {
-                    Some(reachable) => reach_dot(reachable, cx).into_any_element(),
-                    None => Icon::new(crate::assets::Lucide::Laptop)
-                        .size(px(super::look::ICON))
-                        .text_color(theme.muted_foreground)
-                        .into_any_element(),
-                },
-                div().child(label).into_any_element(),
-            ],
+            vec![match dot {
+                Some(reachable) => reach_dot(reachable, cx).into_any_element(),
+                None => Icon::new(crate::assets::Lucide::Laptop)
+                    .size(px(super::look::ICON))
+                    .text_color(theme.muted_foreground)
+                    .into_any_element(),
+            }]
+            .into_iter()
+            .chain(match dot {
+                Some(_) => Some(fit.name(label.clone()).into_any_element()),
+                None => (fit.words).then(|| div().child(label.clone()).into_any_element()),
+            })
+            .collect(),
             cx,
         )
+        .when(!fit.words || fit.cuts(), |b| b.tooltip(label))
+        .min_w_0()
+        .flex_shrink(1.)
         .dropdown_menu_with_anchor(Anchor::TopLeft, move |menu, _, _| {
             let pick = |host: Option<String>| {
                 let (ws, project) = (ws_entity.clone(), project.clone());
@@ -143,37 +151,56 @@ impl Composer {
                     })
                 }),
             )
-        })
-        .into_any_element()
+        });
+        match dot {
+            Some(_) => super::look::gives_way(picker),
+            None => picker.into_any_element(),
+        }
     }
 
-    /// In a thread on another machine: which, where the worktree chip would be.
-    pub(super) fn on_machine_chip(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// The other machine this thread runs on: its name, whether it answers, and what it does if not.
+    pub(super) fn on_machine(&self, cx: &App) -> Option<(String, bool, Option<&'static str>)> {
         let ws = self.workspace.read(cx);
-        let id = ws.thread_id_in(&self.scope)?;
-        let (host, _) = crate::machines::split_id(id)?;
+        let (host, _) = crate::machines::split_id(ws.thread_id_in(&self.scope)?)?;
         let m = ws.machines.get(host)?;
-        let (name, reachable) = (m.entry.name.clone(), m.reachable());
         let doing = match m.is_asleep() {
             true => "asleep",
             false => "reconnecting…",
         };
+        let reachable = m.reachable();
+        Some((
+            m.entry.name.clone(),
+            reachable,
+            (!reachable).then_some(doing),
+        ))
+    }
+
+    /// In a thread on another machine: which, where the worktree chip would be.
+    pub(super) fn on_machine_chip(
+        &self,
+        fit: super::FooterFit,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let (name, reachable, doing) = self.on_machine(cx)?;
         let theme = cx.theme().clone();
         Some(
             h_flex()
                 .id("env-machine")
                 .test_support()
+                .min_w_0()
                 .h(px(super::look::CONTROL))
                 .px(px(8.))
                 .gap(px(6.))
                 .rounded_control()
-                .text_size(px(super::look::LABEL))
+                .text_size(to_rems(super::look::LABEL))
                 .text_color(theme.muted_foreground)
                 .child(reach_dot(reachable, cx))
-                .child(format!("On {name}"))
-                .when(!reachable, |el| {
+                .child(fit.name(format!("On {name}")))
+                .when(fit.cuts(), |el| el.tip(format!("On {name}")))
+                .when_some(doing, |el, doing| {
                     el.child(
                         div()
+                            .flex_none()
                             .text_size(to_rems(text::META))
                             .text_color(theme.muted_foreground)
                             .child(doing),

@@ -10,6 +10,7 @@ mod common;
 
 use common::{Trek, open_with, run};
 use gpui_kit::TestAppContext;
+use gpui_kit::test::TestWindowExt as _;
 use serde_json::json;
 use trek_agents::{Decision, McpTransport};
 use trek_app::workspace::bot_access::EVERY_CALL_REASON;
@@ -539,6 +540,11 @@ fn a_held_bots_other_levels_take_no_click() {
         for level in 0..3usize {
             assert!(trek.visible(cx, ("bot-level", level)), "{level}");
         }
+        // A screen reader hears which can't be chosen; the level it runs at is no such thing.
+        let off = trek.window(cx, |window, _| {
+            [0usize, 1, 2].map(|i| window.find(("bot-level", i)).disabled() == Some(true))
+        });
+        assert_eq!(off, [false, true, true]);
         trek.click(cx, ("bot-level", 1usize));
         assert_eq!(kept(cx).level, HandHolding::Auto, "its own level is kept");
     });

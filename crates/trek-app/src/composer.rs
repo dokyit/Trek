@@ -1,6 +1,6 @@
 //! The composer (MonoCode-style): a card with context on top, the prompt, then pills for
 //! model (Fast · Effort › · Model ›) and access level, plus attach and send.
-//! On a new thread it floats over the background hero with Capy-style context chips above it.
+//! On a new thread it floats over the background hero. Where the thread runs is on the line under it.
 
 use crate::TogglePlan;
 use crate::attachments::{self, Attaching, Outbox};
@@ -76,8 +76,6 @@ pub struct Composer {
     cmd_enter: bool,
     /// Width of the composer card at last layout; narrow cards get compact pills.
     width: std::rc::Rc<std::cell::Cell<Pixels>>,
-    /// How wide what leads the line under the card is, as last laid out.
-    lead: std::rc::Rc<std::cell::Cell<Pixels>>,
     /// Height of the whole composer at last layout. The window caches this view at that height
     /// (cached views need a definite size) on frames where the composer didn't change.
     height: std::rc::Rc<std::cell::Cell<Pixels>>,
@@ -522,7 +520,6 @@ impl Composer {
             cmd_enter,
             card: None,
             width: std::rc::Rc::new(std::cell::Cell::new(px(760.))),
-            lead: std::rc::Rc::new(std::cell::Cell::new(px(0.))),
             height: std::rc::Rc::new(std::cell::Cell::new(px(0.))),
             editing: None,
             queue_edit: None,
@@ -4609,14 +4606,18 @@ impl Composer {
 
     // ---------- project + clone ----------
 
-    fn project_chip(&self, cx: &mut Context<Self>) -> AnyElement {
-        let ws = self.workspace.read(cx);
-        let project = ws.draft_project_in(&self.scope);
-        let label = project
+    fn project_label(&self, cx: &App) -> String {
+        (self.workspace.read(cx).draft_project_in(&self.scope))
             .as_ref()
             .and_then(|p| p.file_name())
             .map(|n| n.to_string_lossy().to_string())
-            .unwrap_or_else(|| "No project".into());
+            .unwrap_or_else(|| "No project".into())
+    }
+
+    fn project_chip(&self, fit: FooterFit, cx: &mut Context<Self>) -> AnyElement {
+        let label = self.project_label(cx);
+        let ws = self.workspace.read(cx);
+        let project = ws.draft_project_in(&self.scope);
         // The project's colour on its folder, as on its badge in the sidebar.
         let tint = project.as_ref().and_then(|p| ws.project_tint_at(p, cx));
         let projects: Vec<(String, std::path::PathBuf)> = ws
@@ -4641,10 +4642,11 @@ impl Composer {
                     .size(px(look::ICON))
                     .when_some(tint, |i, c| i.text_color(c))
                     .into_any_element(),
-                div().min_w_0().truncate().child(label).into_any_element(),
+                fit.name(label.clone()).into_any_element(),
             ],
             cx,
         )
+        .when(fit.cuts(), |b| b.tooltip(label))
         .min_w_0()
         .flex_shrink(1.)
         .dropdown_menu_with_anchor(Anchor::TopLeft, move |menu, _, _| {
@@ -4714,15 +4716,17 @@ impl Composer {
         &self,
         worktree: bool,
         blocked: Option<&'static str>,
+        words: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme().clone();
         let ws = self.workspace.clone();
         let scope = self.scope.clone();
-        let (icon, label) = if worktree {
-            (crate::assets::Lucide::GitBranchPlus, "New worktree")
+        let label = place_words(worktree);
+        let icon = if worktree {
+            crate::assets::Lucide::GitBranchPlus
         } else {
-            (crate::assets::Lucide::FolderGit2, "Local")
+            crate::assets::Lucide::FolderGit2
         };
         look::chip_button(
             gpui_kit::component::button::Button::new("env-place"),
@@ -4735,10 +4739,13 @@ impl Composer {
                         theme.muted_foreground
                     })
                     .into_any_element(),
-                div().child(label).into_any_element(),
-            ],
+            ]
+            .into_iter()
+            .chain(words.then(|| div().child(label).into_any_element()))
+            .collect(),
             cx,
         )
+        .when(!words, |b| b.tooltip(label))
         .dropdown_menu_with_anchor(Anchor::TopLeft, move |menu, _, _| {
             let pick = |label: &'static str, on: bool| {
                 let (ws, scope) = (ws.clone(), scope.clone());
@@ -4774,9 +4781,67 @@ impl Composer {
         .into_any_element()
     }
 
+    /// What [`Self::env_chips`] would say, each word and name as wide as `wide` finds it.
+    fn lead(&self, with_project: bool, wide: impl Fn(&str) -> f32, cx: &App) -> Lead {
+        let ws = self.workspace.read(cx);
+        let is_draft = ws.is_draft_in(&self.scope);
+        let main_draft = is_draft && with_project && self.scope == Scope::Main;
+        let project = ws.draft_project_in(&self.scope).filter(|_| main_draft);
+        let chosen = (ws.draft_machine(project.as_deref())).filter(|_| main_draft);
+        let elsewhere = chosen.is_some();
+        let on = |name: &str| wide(&format!("On {name}"));
+        let mut lead = Lead::default();
+        if with_project {
+            lead.name(wide(&self.project_label(cx)));
+        }
+        if main_draft && (project.is_some() || !ws.machines.list.is_empty()) {
+            match chosen.as_deref().and_then(|id| ws.machines.get(id)) {
+                Some(m) => lead.name(on(&m.entry.name)),
+                None => lead.word(on(crate::words::words().this_computer)),
+            }
+        }
+        if let Some((name, _, doing)) = self.on_machine(cx) {
+            lead.name(on(&name));
+            lead.fixed += doing.map_or(0., |d| space::S + wide(d));
+        }
+        let worktree = (ws.thread_in(&self.scope)).and_then(|t| t.worktree.as_ref());
+        let draft_worktree = is_draft && ws.prefs_in(&self.scope).worktree;
+        if worktree.is_some() {
+            lead.word(wide("Worktree"));
+        } else if is_draft && !(elsewhere && project.is_none()) {
+            lead.word(wide(place_words(draft_worktree)));
+        }
+        match ws.git_in(&self.scope) {
+            _ if elsewhere => {}
+            _ if worktree.is_some() => {
+                let wt = worktree.unwrap();
+                lead.name(wide(&wt.branch));
+                lead.words += space::S + wide(&format!("off {}", wt.base));
+            }
+            Some(g) if g.is_repo => {
+                let name = g.branch.as_deref().unwrap_or(DETACHED);
+                if draft_worktree {
+                    lead.name(wide(name));
+                    lead.fixed += space::S + wide("off");
+                } else {
+                    lead.name(wide(name));
+                    lead.changes = changes_words(g).map(|(whole, short)| {
+                        let chip = LEAD_CHIP + space::S;
+                        (chip + wide(&whole), chip + wide(&short))
+                    });
+                }
+            }
+            Some(_) if ws.cwd_in(&self.scope).is_some() => lead.word(wide("Not a git repo")),
+            _ => {}
+        }
+        lead
+    }
+
     /// Where the agent runs (this Mac: the project folder or the thread's worktree) and on which
     /// branch, with a branch switcher (not for worktrees: their branch is the thread's).
-    fn env_chips(&self, with_project: bool, cx: &mut Context<Self>) -> AnyElement {
+    /// What gives way in a narrow pane is `fit`'s to say ([`footer_fit`], from [`Self::lead`]).
+    fn env_chips(&self, with_project: bool, fit: FooterFit, cx: &mut Context<Self>) -> AnyElement {
+        let words = fit.words;
         let ws = self.workspace.read(cx);
         let git = ws.git_in(&self.scope).cloned();
         let cwd = ws.cwd_in(&self.scope);
@@ -4817,39 +4882,43 @@ impl Composer {
             _ => None,
         };
         let place = if is_draft && (is_repo || draft_worktree) {
-            self.place_chip(draft_worktree, blocked, cx)
+            Some(self.place_chip(draft_worktree, blocked, words, cx))
         } else if let Some(wt) = worktree.clone() {
             let tip = format!(
                 "Runs in a worktree of its own: {}",
                 trek_core::paths::tildify(&wt.path)
             );
-            chip("env-worktree")
-                .test_support()
-                .child(
-                    Icon::new(crate::assets::Lucide::GitBranchPlus)
-                        .small()
-                        .text_color(theme.muted_foreground),
-                )
-                .child("Worktree")
-                .tip(tip.clone())
-                .into_any_element()
+            Some(
+                chip("env-worktree")
+                    .test_support()
+                    .child(
+                        Icon::new(crate::assets::Lucide::GitBranchPlus)
+                            .size(px(look::ICON))
+                            .text_color(theme.muted_foreground),
+                    )
+                    .when(words, |el| el.child("Worktree"))
+                    .tip(tip.clone())
+                    .into_any_element(),
+            )
         } else if is_draft {
-            chip("env-local")
-                .test_support()
-                .child(
-                    Icon::new(crate::assets::Lucide::FolderGit2)
-                        .small()
-                        .text_color(theme.muted_foreground),
-                )
-                .child("Local")
-                .tip(format!(
-                    "Runs on {}, in the project folder",
-                    crate::words::words().this_computer
-                ))
-                .into_any_element()
+            Some(
+                chip("env-local")
+                    .test_support()
+                    .child(
+                        Icon::new(crate::assets::Lucide::FolderGit2)
+                            .size(px(look::ICON))
+                            .text_color(theme.muted_foreground),
+                    )
+                    .when(words, |el| el.child(place_words(false)))
+                    .tip(format!(
+                        "Runs on {}, in the project folder",
+                        crate::words::words().this_computer
+                    ))
+                    .into_any_element(),
+            )
         } else {
             // A thread in the project folder is the usual case: only a worktree is worth a chip.
-            div().into_any_element()
+            None
         };
         let branch: Option<AnyElement> = match git {
             // The thread's own branch, off its base.
@@ -4859,25 +4928,22 @@ impl Composer {
                     .min_w_0()
                     .tip(format!("{} off {}", wt.branch, wt.base))
                     .child(
-                        Icon::new(crate::assets::Lucide::GitBranch)
-                            .small()
+                        Icon::new(crate::assets::Lucide::GitBranch).size(px(look::ICON))
                             .text_color(theme.muted_foreground),
                     )
                     .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_color(theme.foreground.opacity(0.9))
-                            .child(wt.branch.clone()),
+                        fit.name(wt.branch.clone()),
                     )
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_size(to_rems(text::META))
-                            .text_color(theme.muted_foreground)
-                            .child(format!("off {}", wt.base)),
-                    )
+                    .when(words, |el| {
+                        el.child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(to_rems(text::META))
+                                .text_color(theme.muted_foreground)
+                                .child(format!("off {}", wt.base)),
+                        )
+                    })
                     .into_any_element()
             }),
             // A draft headed for a worktree: the branch it starts from, with no switcher (switching
@@ -4887,8 +4953,7 @@ impl Composer {
                     .test_support()
                     .min_w_0()
                     .child(
-                        Icon::new(crate::assets::Lucide::GitBranch)
-                            .small()
+                        Icon::new(crate::assets::Lucide::GitBranch).size(px(look::ICON))
                             .text_color(theme.muted_foreground),
                     )
                     .when_some(g.branch.clone(), |el, b| {
@@ -4899,15 +4964,11 @@ impl Composer {
                                 .child("off"),
                         )
                         .child(
-                            div()
-                                .min_w_0()
-                                .truncate()
-                                .text_color(theme.foreground.opacity(0.9))
-                                .child(b),
+                            fit.name(b),
                         )
                     })
                     .when(g.branch.is_none(), |el| {
-                        el.text_color(palette::caution(cx)).child("detached HEAD")
+                        el.text_color(palette::caution(cx)).child(DETACHED)
                     })
                     .tip(match &g.branch {
                         Some(b) => format!("The worktree's branch starts from {b}, the branch the project folder is on"),
@@ -4916,18 +4977,13 @@ impl Composer {
                     .into_any_element(),
             ),
             Some(g) if g.is_repo => {
-                let name = g.branch.clone().unwrap_or_else(|| "detached HEAD".into());
+                let name = g.branch.clone().unwrap_or_else(|| DETACHED.into());
                 let ws_entity = self.workspace.clone();
                 let branches = g.branches.clone();
                 let elsewhere = g.elsewhere.clone();
                 let current = g.branch.clone();
                 let default = g.default_branch.clone();
-                let status = match (g.changed, g.ahead) {
-                    (0, 0) => None,
-                    (c, 0) => Some(format!("{c} changed")),
-                    (0, a) => Some(format!("↑{a}")),
-                    (c, a) => Some(format!("{c} changed · ↑{a}")),
-                };
+                let status = changes_words(&g);
                 Some(look::gives_way(
                     look::chip_button(
                         gpui_kit::component::button::Button::new("branch-chip"),
@@ -4938,10 +4994,11 @@ impl Composer {
                                 // kept for what needs the user.
                                 .text_color(theme.muted_foreground)
                                 .into_any_element(),
-                            div().min_w_0().truncate().child(name).into_any_element(),
+                            fit.name(name.clone()).into_any_element(),
                         ],
                         cx,
                     )
+                    .when(fit.cuts(), |b| b.tooltip(name))
                     .min_w_0()
                     .flex_shrink(1.)
                     .dropdown_menu_with_anchor(
@@ -5003,7 +5060,13 @@ impl Composer {
                 .map(|branch| {
                     // What's changed, beside the branch: it opens Source control, where they are.
                     // Uncommitted work is normal, not a warning: quiet, like the branch's details.
-                    let Some(s) = status else { return branch };
+                    let (s, tip) = match (status, fit.changes) {
+                        (Some((whole, _)), Changes::Whole) => (whole, "Source control".into()),
+                        (Some((whole, short)), Changes::Short) => {
+                            (short, format!("Source control: {whole}"))
+                        }
+                        _ => return branch,
+                    };
                     let ws = self.workspace.clone();
                     let muted = theme.muted_foreground;
                     h_flex()
@@ -5014,6 +5077,7 @@ impl Composer {
                             gpui_kit::component::button::Button::new("changes-to-git")
                                 .ghost()
                                 .small()
+                                .flex_none()
                                 .h(px(look::CONTROL))
                                 .rounded(px(fluent::control(radius::CONTROL)))
                                 .child(
@@ -5022,11 +5086,11 @@ impl Composer {
                                         .text_size(to_rems(look::LABEL))
                                         .text_color(muted)
                                         .child(
-                                            Icon::new(crate::assets::Lucide::GitCompare).xsmall(),
+                                            Icon::new(crate::assets::Lucide::GitCompare).size(px(look::ICON)),
                                         )
                                         .child(s),
                                 )
-                                .tooltip("Source control")
+                                .tooltip(tip)
                                 .on_click(move |_, _, cx| {
                                     ws.update(cx, |_, cx| {
                                         cx.emit(crate::workspace::WorkspaceEvent::OpenTool(
@@ -5041,19 +5105,20 @@ impl Composer {
             Some(_) if has_cwd => Some(
                 chip("env-nogit")
                     .text_color(theme.muted_foreground)
-                    .child(Icon::new(crate::assets::Lucide::GitBranch).small())
-                    .child("Not a git repo")
+                    .child(Icon::new(crate::assets::Lucide::GitBranch).size(px(look::ICON)))
+                    .when(words, |el| el.child("Not a git repo"))
+                    .when(!words, |el| el.tip("Not a git repo"))
                     .into_any_element(),
             ),
             _ => None,
         };
         // No project and no machine paired: nowhere else to start, so no chip for it.
         let machine = (main_draft && (draft_project.is_some() || has_machines))
-            .then(|| self.machine_chip(draft_project.clone(), cx));
-        let on_machine = self.on_machine_chip(cx);
+            .then(|| self.machine_chip(draft_project.clone(), fit, cx));
+        let on_machine = self.on_machine_chip(fit, cx);
         // A thread in no project on another machine runs in its home folder there, not "Local".
-        let place = (!(elsewhere && draft_project.is_none())).then_some(place);
-        let project = with_project.then(|| self.project_chip(cx));
+        let place = place.filter(|_| !elsewhere || draft_project.is_some());
+        let project = with_project.then(|| self.project_chip(fit, cx));
         // Over the user's art each chip sits on the card's own ground, as it does in the card.
         let on_art = self.workspace.read(cx).draft_on_art(&self.scope);
         let grounded = |id: &'static str, chip: Option<AnyElement>| {
@@ -5277,11 +5342,6 @@ const MODEL_ROOM: f32 = 100.;
 /// A pill down to its icon, and the context ring in its place.
 const ICON_PILL: f32 = 30.;
 const RING: f32 = 40.;
-/// From this card width the line under the card has room for where a new thread runs too, and one
-/// under way, which has less to say.
-const WHERE_UNDER: f32 = 560.;
-const WHERE_UNDER_WAY: f32 = 380.;
-
 /// What stands in the composer's row of controls beside the model pill.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct RowAsk {
@@ -5349,23 +5409,158 @@ pub(crate) fn row_fit(width: f32, ask: RowAsk) -> RowFit {
     }
 }
 
+/// A branch's name when there is none.
+const DETACHED: &str = "detached HEAD";
+
+/// Where a new thread runs: the project's folder, or a worktree of its own.
+fn place_words(worktree: bool) -> &'static str {
+    if worktree { "New worktree" } else { "Local" }
+}
+
+/// What's changed on a branch, whole ("2 changed · ↑1") and short ("2 ↑1").
+fn changes_words(g: &crate::workspace::GitInfo) -> Option<(String, String)> {
+    match (g.changed, g.ahead) {
+        (0, 0) => None,
+        (c, 0) => Some((format!("{c} changed"), c.to_string())),
+        (0, a) => Some((format!("↑{a}"), format!("↑{a}"))),
+        (c, a) => Some((format!("{c} changed · ↑{a}"), format!("{c} ↑{a}"))),
+    }
+}
+
+/// Where the thread runs, as the strip under the card says it.
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub(crate) struct Lead {
+    /// How many it says it in, what's changed aside.
+    pub chips: usize,
+    /// The names, each cut short when all else has given way: the project, another computer,
+    /// the branch.
+    pub names: [f32; 3],
+    /// The words an icon can stand for ("On this Mac", "Local"), all together.
+    pub words: f32,
+    /// The words no icon can stand for ("asleep").
+    pub fixed: f32,
+    /// What's changed on the branch, whole and short.
+    pub changes: Option<(f32, f32)>,
+}
+
+/// A chip down to its icon.
+const LEAD_CHIP: f32 = look::ICON + 2. * space::M;
+/// What of a name stays while the words beside it do, and while the count of changes does.
+const NAME_ROOM: f32 = 120.;
+const NAME_LEAST: f32 = 48.;
+
+impl Lead {
+    fn name(&mut self, width: f32) {
+        self.chips += 1;
+        if let Some(free) = self.names.iter_mut().find(|n| **n == 0.) {
+            *free = width;
+        }
+    }
+
+    fn word(&mut self, width: f32) {
+        self.chips += 1;
+        self.words += space::S + width;
+    }
+
+    /// How wide it is with what `fit` keeps, no name wider than `most`.
+    fn width(&self, fit: FooterFit, most: f32) -> f32 {
+        let names = (self.names.iter().filter(|n| **n > 0.)).map(|n| space::S + n.min(most));
+        let changes = match (self.changes, fit.changes) {
+            (Some((whole, _)), Changes::Whole) => look::GAP + whole,
+            (Some((_, short)), Changes::Short) => look::GAP + short,
+            _ => 0.,
+        };
+        self.chips as f32 * LEAD_CHIP
+            + look::GAP * self.chips.saturating_sub(1) as f32
+            + names.sum::<f32>()
+            + if fit.words { self.words } else { 0. }
+            + self.fixed
+            + changes
+    }
+
+    /// The widest a name can be with what `fit` keeps in `room`: a short one is whole, and the
+    /// long ones share what that leaves.
+    fn most(&self, fit: FooterFit, room: f32) -> f32 {
+        let mut left = (room - self.width(fit, 0.)).max(0.);
+        let mut names = self.names.to_vec();
+        names.retain(|n| *n > 0.);
+        names.sort_by(f32::total_cmp);
+        for (i, name) in names.iter().enumerate() {
+            let share = (left / (names.len() - i) as f32).floor();
+            if *name > share {
+                return share;
+            }
+            left -= name;
+        }
+        f32::INFINITY
+    }
+}
+
 /// What the strip under the card says, each as wide as it's drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub(crate) struct FooterAsk {
-    /// Where the thread runs.
-    pub lead: f32,
+    pub lead: Lead,
     pub cost: Option<f32>,
     pub cache: Option<f32>,
     /// The note that another thread edits the folder (it cuts its own words short).
     pub crowded: bool,
-    pub terminal: Option<f32>,
+    /// Terminal, whole and down to its icon.
+    pub terminal: Option<(f32, f32)>,
 }
 
-/// Which notes the strip keeps.
+/// How the strip says what's changed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Changes {
+    Whole,
+    Short,
+    Gone,
+}
+
+/// What the strip keeps.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct FooterFit {
     pub cost: bool,
     pub cache: bool,
+    /// The words an icon can stand for, Terminal's too.
+    pub words: bool,
+    pub changes: Changes,
+    /// The widest a name may be: infinite with every name whole.
+    pub most: f32,
+}
+
+impl FooterFit {
+    const ALL: Self = Self {
+        cost: true,
+        cache: true,
+        words: true,
+        changes: Changes::Whole,
+        most: f32::INFINITY,
+    };
+
+    /// Whether a name is cut short.
+    fn cuts(self) -> bool {
+        self.most.is_finite()
+    }
+
+    /// A name, no wider than it may be.
+    fn name(self, name: impl Into<SharedString>) -> Div {
+        div()
+            .min_w_0()
+            .when(self.cuts(), |el| el.max_w(px(self.most)))
+            .truncate()
+            .child(name.into())
+    }
+
+    /// The lead's share of the strip: less beside a note, and less again beside a warning.
+    fn share(self, ask: FooterAsk) -> f32 {
+        if ask.crowded {
+            0.45
+        } else if self.cost && ask.cost.is_some() || self.cache && ask.cache.is_some() {
+            0.7
+        } else {
+            1.
+        }
+    }
 }
 
 /// The strip's gap, its padding each side (its words stand under the message's), and the least of the folder note worth drawing.
@@ -5373,41 +5568,74 @@ const FOOTER_GAP: f32 = 12.;
 const FOOTER_PAD: f32 = look::PAD + 1.;
 const CROWDED_LEAST: f32 = 120.;
 
-/// What a strip `width` wide (the card's) keeps: where it runs and Terminal always; the cache note
-/// goes first, then the cost, each whole rather than cut or drawn over its neighbour.
+/// What a strip `width` wide (the card's) keeps, on its one line. The cache note goes first, then
+/// the cost, each whole rather than cut or drawn over its neighbour; then the words an icon can
+/// stand for; then the word in what's changed, and all of it. The names are the last to be cut.
 pub(crate) fn footer_fit(width: f32, ask: FooterAsk) -> FooterFit {
-    let fits = |cost: bool, cache: bool| {
+    // What the lead has with `fit` beside it.
+    let room = |fit: FooterFit| {
         // The lead and the spacer, then whatever else is there.
         let mut items = 2;
-        let mut taken = ask.lead;
-        let mut add = |w: f32| {
-            items += 1;
-            taken += w;
+        let mut taken = 0.;
+        let mut add = |w: Option<f32>| {
+            if let Some(w) = w {
+                items += 1;
+                taken += w;
+            }
         };
-        if let Some(w) = ask.cost.filter(|_| cost) {
-            add(w);
-        }
-        if let Some(w) = ask.cache.filter(|_| cache) {
-            add(w);
-        }
-        if ask.crowded {
-            add(CROWDED_LEAST);
-        }
-        if let Some(w) = ask.terminal {
-            add(w);
-        }
-        taken + FOOTER_GAP * (items - 1) as f32 <= width - 2. * FOOTER_PAD
+        add(ask.cost.filter(|_| fit.cost));
+        add(ask.cache.filter(|_| fit.cache));
+        add(ask.crowded.then_some(CROWDED_LEAST));
+        add(ask
+            .terminal
+            .map(|(whole, icon)| if fit.words { whole } else { icon }));
+        width - 2. * FOOTER_PAD - taken - FOOTER_GAP * (items - 1) as f32
     };
-    if fits(true, true) {
-        FooterFit {
-            cost: true,
-            cache: true,
-        }
+    let fits = |fit: FooterFit, most: f32| {
+        ask.lead.width(fit, most) <= room(fit).min(width * fit.share(ask))
+    };
+    // A note stays while the lead has its share of the strip.
+    let beside = |fit: FooterFit| {
+        let lead = ask.lead.width(fit, f32::INFINITY);
+        fits(fit, NAME_ROOM) && lead.min(width * fit.share(ask)) <= room(fit)
+    };
+    let all = FooterFit::ALL;
+    let no_cache = FooterFit {
+        cache: false,
+        ..all
+    };
+    let no_notes = FooterFit {
+        cost: false,
+        ..no_cache
+    };
+    let icons = FooterFit {
+        words: false,
+        ..no_notes
+    };
+    let short = FooterFit {
+        changes: Changes::Short,
+        ..icons
+    };
+    let fit = if beside(all) {
+        all
+    } else if beside(no_cache) {
+        no_cache
+    } else if fits(no_notes, NAME_ROOM) {
+        no_notes
+    } else if fits(icons, NAME_ROOM) {
+        icons
+    } else if fits(short, NAME_LEAST) {
+        short
     } else {
         FooterFit {
-            cost: fits(true, false),
-            cache: false,
+            changes: Changes::Gone,
+            ..short
         }
+    };
+    let lead_room = room(fit).min(width * fit.share(ask));
+    FooterFit {
+        most: ask.lead.most(fit, lead_room),
+        ..fit
     }
 }
 
@@ -5550,16 +5778,14 @@ impl Render for Composer {
             RowFit::ALL
         };
         // The strip under the card: what it would say, measured, and what there's room for.
-        // Where it runs is said on the line under the card, for a new thread and one under way
-        // alike; in a narrow pane, over the card's text (over the card, on a new thread).
+        // Where it runs is said there at every width, for a new thread and one under way alike.
+        // With no agent here it would only be in the way, unless a paired machine's could answer.
         let preparing = live.is_some_and(|l| l.preparing);
-        let where_room = if is_draft {
-            WHERE_UNDER
-        } else {
-            WHERE_UNDER_WAY
-        };
-        let where_under =
-            !study && !session && !no_agent && !preparing && self.width.get() >= px(where_room);
+        let where_under = !study && !session && (!no_agent || has_machines);
+        // The AI side bar's new chat works in the IDE folder: it has no project to pick.
+        let with_project = is_draft && self.scope != Scope::Ide;
+        let on_art = ws.draft_on_art(&self.scope);
+        let terminal = main && !study && !session && !no_agent;
         let footer_ask = {
             let size = to_rems(look::LABEL).to_pixels(window.rem_size());
             let font = window.text_style().font();
@@ -5580,12 +5806,17 @@ impl Render for Composer {
                     .ceil()
             };
             FooterAsk {
-                lead: self.lead.get().as_f32(),
+                lead: match where_under {
+                    true => self.lead(with_project, &wide, cx),
+                    false => Lead::default(),
+                },
                 cost: cost_label.as_deref().map(&wide),
                 cache: cache_hits.as_ref().map(|c| wide(&c.label())),
                 crowded: thread.as_ref().is_some_and(|t| ws.sharing_folder(&t.id)),
-                terminal: (main && !study && !session)
-                    .then(|| look::ICON + space::S + wide("Terminal")),
+                terminal: terminal.then(|| {
+                    let icon = look::ICON + if on_art { look::GROUND_LINE } else { 0. };
+                    (icon + space::S + wide("Terminal"), icon)
+                }),
             }
         };
         let footer = footer_fit(self.width.get().as_f32(), footer_ask);
@@ -6029,11 +6260,7 @@ impl Render for Composer {
                         footer_fit(w.as_f32(), footer_ask),
                     )
                 };
-                if crossed(compact_below)
-                    || crossed(narrow_below)
-                    || crossed(where_room)
-                    || kept(before) != kept(after)
-                {
+                if crossed(compact_below) || crossed(narrow_below) || kept(before) != kept(after) {
                     let me = me.clone();
                     cx.defer(move |cx| {
                         let _ = me.update(cx, |_, cx| cx.notify());
@@ -6123,8 +6350,8 @@ impl Render for Composer {
                     .on_click(cx.listener(|this, _, window, cx| this.send_aside(window, cx))),
             ));
         // The message is the card's first line, with no row over it.
-        let text_first =
-            is_draft || session || where_under || !self.outbox.is_empty() || self.editing.is_some();
+        let waits = !is_draft && (preparing || updating.is_some());
+        let text_first = !waits || session || !self.outbox.is_empty() || self.editing.is_some();
         // Under liquid glass the card is a frosted pane too, a touch firmer than the panel it sits on.
         let glass = self.workspace.read(cx).glass().is_some();
         let card = v_flex()
@@ -6147,54 +6374,48 @@ impl Render for Composer {
                 look::ring(cx)
             })
             .shadow(look::card_shadow(cx))
-            // Context row (threads): checkout, branch, activity (a study session has no branch to speak of).
-            .when(
-                !is_draft && (!session && !where_under || preparing || updating.is_some()),
-                |el| {
-                    el.child(
-                        h_flex()
-                            .h(px(40.))
-                            .pt(px(4.))
-                            .px(px(look::PAD - space::M))
-                            .gap(px(8.))
-                            .text_size(px(look::LABEL))
-                            .text_color(theme.muted_foreground)
-                            .when(!session && !where_under, |el| {
-                                el.child(self.env_chips(false, cx))
-                            })
-                            .when(preparing, |el| {
-                                el.child(
-                                    h_flex()
-                                        .gap(px(6.))
-                                        .child(
-                                            gpui_kit::component::spinner::Spinner::new()
-                                                .xsmall()
-                                                .color(theme.muted_foreground),
-                                        )
-                                        .child("Creating the worktree…"),
-                                )
-                            })
-                            .when_some(updating, |el, name| {
-                                el.child(
-                                    h_flex()
-                                        .id("composer-agent-updating")
-                                        .test_support()
-                                        .min_w_0()
-                                        .gap(px(6.))
-                                        .child(
-                                            gpui_kit::component::spinner::Spinner::new()
-                                                .xsmall()
-                                                .color(theme.muted_foreground),
-                                        )
-                                        .child(div().min_w_0().truncate().child(format!(
-                                            "Updating {name}. Messages go when it's done."
-                                        ))),
-                                )
-                            })
-                            .child(div().flex_1()),
-                    )
-                },
-            )
+            // What the thread waits for before its agent can start.
+            .when(waits, |el| {
+                el.child(
+                    h_flex()
+                        .h(px(40.))
+                        .pt(px(4.))
+                        .px(px(look::PAD - space::M))
+                        .gap(px(8.))
+                        .text_size(px(look::LABEL))
+                        .text_color(theme.muted_foreground)
+                        .when(preparing, |el| {
+                            el.child(
+                                h_flex()
+                                    .gap(px(6.))
+                                    .child(
+                                        gpui_kit::component::spinner::Spinner::new()
+                                            .xsmall()
+                                            .color(theme.muted_foreground),
+                                    )
+                                    .child("Creating the worktree…"),
+                            )
+                        })
+                        .when_some(updating, |el, name| {
+                            el.child(
+                                h_flex()
+                                    .id("composer-agent-updating")
+                                    .test_support()
+                                    .min_w_0()
+                                    .gap(px(6.))
+                                    .child(
+                                        gpui_kit::component::spinner::Spinner::new()
+                                            .xsmall()
+                                            .color(theme.muted_foreground),
+                                    )
+                                    .child(div().min_w_0().truncate().child(format!(
+                                        "Updating {name}. Messages go when it's done."
+                                    ))),
+                            )
+                        })
+                        .child(div().flex_1()),
+                )
+            })
             .when(!plugin_banners.is_empty(), |el| {
                 el.child(
                     v_flex()
@@ -6361,16 +6582,6 @@ impl Render for Composer {
         let queue_bar = thread
             .as_ref()
             .and_then(|t| self.queue_bar(&t.id, compact, cx));
-        // Capy-style context chips above the card on a new thread.
-        // The AI side bar's new chat works in the IDE folder: it has no project to pick.
-        // With no agent here they'd only be in the way, unless a paired machine's could answer.
-        let chips =
-            (is_draft && !study && !where_under && (!no_agent || has_machines)).then(|| {
-                div()
-                    .pb(px(space::XS))
-                    .pl(px(look::ROW_START))
-                    .child(self.env_chips(self.scope != Scope::Ide, cx))
-            });
         let status_chips = self.chip_row(running, window, cx);
         let picker = pickers::picker(self, cx);
         let drop_tint = palette::accent(cx);
@@ -6427,27 +6638,9 @@ impl Render for Composer {
             None => card.into_any_element(),
         };
 
-        let lead_cell = self.lead.clone();
-        let me = cx.entity().downgrade();
-        let measure_lead = canvas(
-            move |bounds, _, cx| {
-                if lead_cell.replace(bounds.size.width) != bounds.size.width {
-                    let me = me.clone();
-                    cx.defer(move |cx| {
-                        let _ = me.update(cx, |_, cx| cx.notify());
-                    });
-                }
-            },
-            |_, _, _, _| {},
-        )
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full();
         // Status strip under the card (threads and drafts). Over the user's art, each end of it on
         // the card's own ground.
-        let on_art = self.workspace.read(cx).draft_on_art(&self.scope);
-        let status = (!no_agent).then(|| {
+        let status = (!no_agent || where_under).then(|| {
             h_flex()
                 .id("composer-status")
                 .test_support()
@@ -6469,14 +6662,13 @@ impl Render for Composer {
                     h_flex()
                         .id("composer-lead")
                         .test_support()
-                        .relative()
-                        .flex_none()
-                        // Its share of the line, less beside a warning: past it a branch's name is
-                        // cut short.
-                        .max_w(self.width.get() * if crowded.is_some() { 0.45 } else { 0.7 })
-                        .child(measure_lead)
+                        .min_w_0()
+                        // Its share of the line: past it a name is cut short. A warning beside it
+                        // gives way first.
+                        .when(crowded.is_some(), |el| el.flex_none())
+                        .max_w(self.width.get() * footer.share(footer_ask))
                         .when(where_under, |el| {
-                            el.child(self.env_chips(is_draft && self.scope != Scope::Ide, cx))
+                            el.child(self.env_chips(with_project, footer, cx))
                         }),
                 )
                 .when_some(cost_label.filter(|_| footer.cost), |el, label| {
@@ -6542,7 +6734,7 @@ impl Render for Composer {
                 .child(div().flex_1())
                 // The terminal docks under the chat in the main window (⌃` too); lit while it's
                 // out. Study has no dock under it.
-                .when(main && !study && !session, |el| {
+                .when(terminal, |el| {
                     let open = self.workspace.read(cx).settings.layout.terminal_open;
                     let tip = crate::keys::shared(if open {
                         "Hide the terminal (⌃`)" // keys::shared
@@ -6561,7 +6753,7 @@ impl Render for Composer {
                             .when(open, |el| el.text_color(theme.foreground))
                             .hover(|s| s.text_color(theme.foreground))
                             .child(Icon::new(IconName::SquareTerminal).size(px(look::ICON)))
-                            .child("Terminal")
+                            .when(footer.words, |el| el.child("Terminal"))
                             .tip(tip.clone())
                             .on_click(|_, window, cx| {
                                 window.dispatch_action(Box::new(crate::ToggleTerminal), cx)
@@ -6726,7 +6918,6 @@ impl Render for Composer {
                 v_flex()
                     .w_full()
                     .max_w(self.workspace.read(cx).column())
-                    .children(chips)
                     // Room for the hiker to walk the card's edge, above it and below.
                     .when(ringed, |el| {
                         el.child(div().h(px(crate::plugins::focus::CLEARANCE)).flex_none())
@@ -6996,8 +7187,8 @@ fn cost_breakdown(b: &crate::cost::Breakdown, cx: &App) -> AnyElement {
 #[cfg(test)]
 mod tests {
     use super::{
-        FooterAsk, FooterFit, RowAsk, RowFit, consult_split, footer_fit, model_name,
-        restate_command, row_fit,
+        Changes, FOOTER_GAP, FOOTER_PAD, FooterAsk, FooterFit, Lead, RowAsk, RowFit, consult_split,
+        footer_fit, model_name, restate_command, row_fit,
     };
 
     /// A split's pane at its narrowest leaves the card this wide.
@@ -7040,17 +7231,20 @@ mod tests {
 
     #[test]
     fn the_strip_drops_the_cache_note_then_the_cost_and_never_the_terminal() {
+        // One chip, 70 wide: 30 of it the icon and its padding, 6 the gap.
+        let lead = Lead {
+            chips: 1,
+            names: [34., 0., 0.],
+            ..Lead::default()
+        };
         let ask = FooterAsk {
-            lead: 70.,
+            lead,
             cost: Some(201.),
             cache: Some(66.),
             crowded: false,
-            terminal: Some(62.),
+            terminal: Some((62., 14.)),
         };
-        let all = FooterFit {
-            cost: true,
-            cache: true,
-        };
+        let all = FooterFit::ALL;
         assert_eq!(footer_fit(700., ask), all);
         // 70 + 201 + 66 + 62 and four gaps of 12 between the five (the spacer is one), in a
         // strip padded 13 each side: 473.
@@ -7067,6 +7261,59 @@ mod tests {
             ..ask
         };
         assert_eq!(footer_fit(PANE_CARD, short), all);
+    }
+
+    #[test]
+    fn where_it_runs_shortens_on_its_one_line_and_its_names_last() {
+        // "trek-site", "On this Mac", "Local", "main", "2 changed".
+        let lead = Lead {
+            chips: 4,
+            names: [52., 28., 0.],
+            words: 66. + 30. + 12.,
+            fixed: 0.,
+            changes: Some((36. + 56., 36. + 7.)),
+        };
+        let ask = FooterAsk {
+            lead,
+            terminal: Some((68., 14.)),
+            ..FooterAsk::default()
+        };
+        assert_eq!(footer_fit(600., ask), FooterFit::ALL);
+        // The words go to their icons first, then the one in what's changed, then all of it.
+        let mut before = 600.;
+        for (words, changes) in [
+            (false, Changes::Whole),
+            (false, Changes::Short),
+            (false, Changes::Gone),
+        ] {
+            let at = (200..600)
+                .rev()
+                .map(|w| w as f32)
+                .find(|w| {
+                    let fit = footer_fit(*w, ask);
+                    (fit.words, fit.changes) == (words, changes)
+                })
+                .unwrap_or_else(|| panic!("never {changes:?}"));
+            assert!(at < before, "{changes:?} at {at}, after {before}");
+            before = at;
+        }
+        // In a pane at its narrowest every name is still whole.
+        let fit = footer_fit(PANE_CARD, ask);
+        let room = PANE_CARD - 2. * FOOTER_PAD - 14. - 2. * FOOTER_GAP;
+        assert!(lead.width(fit, f32::INFINITY) <= room, "{fit:?}");
+        // A name of any length costs the words nothing where there's room for its start.
+        let long = FooterAsk {
+            lead: Lead {
+                names: [52., 900., 0.],
+                ..lead
+            },
+            ..ask
+        };
+        let fit = footer_fit(760., long);
+        assert!(fit.words && fit.most > 52. && fit.most < 900., "{fit:?}");
+        // At the narrowest the two share what room there is.
+        assert!(footer_fit(PANE_CARD, long).most >= 48.);
+        assert_eq!(footer_fit(392., long).changes, Changes::Short);
     }
 
     #[test]

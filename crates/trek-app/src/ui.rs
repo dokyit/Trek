@@ -1017,6 +1017,7 @@ impl RenderOnce for Segment {
             } else {
                 gpui_kit::accesskit::Toggled::False
             })
+            .aria_disabled(off)
             .when(!off, |el| el.reachable_with(self.ring))
             .test_support()
             // The track is a small control's height: this and its padding.

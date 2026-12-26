@@ -55,7 +55,7 @@ over the page casts a shadow: a menu, a dialog, the composer.
   page: off has to be seen too. The line round a button or a field is softer, as its words say
   what it is.
 - **Grey words** are the muted ink whole (`muted_foreground`), 4.5:1 or more on the page. Only an
-  icon or a rule may be fainter.
+  icon, a rule or the words of a control that's off may be fainter.
 - **Grey words on a chosen row** (`ui::muted_in`) are a step firmer than on the page.
 - **A file's name:** its type's badge and its name, with no box round it.
 - **A key** ("⌘K") is its letters, with no cap drawn round them.
@@ -96,7 +96,9 @@ A number that isn't a step says why on its line, `// scale: ok, under the words,
 Every control is an icon and its words, with no shape at rest. When room runs out, Consult and
 Plan lose their words first and the access level last. **How** a message runs is in the box (+,
 model, consult, access, plan); **where** it runs is the line under it (project, computer, Local or
-Worktree, branch). A pane too narrow for that line has it over the box.
+Worktree, branch, changes), in one place at every width. When that line runs out of room its notes
+go first, then the words an icon can stand for, then the count of changes; the names are the last
+to be cut short, and are whole under the pointer.
 
 A box to write to a bot in is the same box: `composer::look::message_box`. The side chat's and the
 editor's is that box a step smaller, its controls 24.
