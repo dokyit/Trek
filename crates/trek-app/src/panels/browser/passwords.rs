@@ -49,9 +49,9 @@
 #![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-use super::{BrowserPanel, bar};
-#[cfg(any(target_os = "macos", target_os = "linux"))]
 use super::asks::{BAR_HEIGHT, BAR_SETTLES};
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+use super::{BrowserPanel, bar};
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 use crate::assets::Lucide;
 #[cfg(any(target_os = "macos", target_os = "linux"))]

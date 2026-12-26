@@ -6092,14 +6092,17 @@ impl BrowserPanel {
                                 .text_color(theme.foreground)
                                 .child(host),
                         )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .text_color(muted)
-                                .child(rest),
-                        ),
+                        .when(!rest.is_empty(), |el| {
+                            el.child(
+                                div()
+                                    .flex_1()
+                                    // Room for its "…", which would be cut to a dot in less.
+                                    .min_w(to_rems(16.))
+                                    .truncate()
+                                    .text_color(muted)
+                                    .child(rest),
+                            )
+                        }),
                 )
                 .into_any_element()
         };

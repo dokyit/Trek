@@ -1763,27 +1763,31 @@ impl ExtensionsPage {
                         .when(ext.scripting_withheld, |el| {
                             el.child(div().pt(px(4.)).child(t!("browser-extension-apart")))
                                 .child(
-                                    Button::new(("browser-extension-allow-scripting", ix))
-                                        .small()
-                                        .outline()
-                                        .label(t!("browser-extension-let-read"))
-                                        .disabled(busy)
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.allow_scripting(allow_id.clone(), cx)
-                                        })),
+                                    h_flex().pt(px(4.)).child(
+                                        Button::new(("browser-extension-allow-scripting", ix))
+                                            .small()
+                                            .outline()
+                                            .label(t!("browser-extension-let-read"))
+                                            .disabled(busy)
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.allow_scripting(allow_id.clone(), cx)
+                                            })),
+                                    ),
                                 )
                         })
                         .when(ext.scripting_revocable, |el| {
                             el.child(div().pt(px(4.)).child(t!("browser-extension-reads-others")))
                                 .child(
-                                    Button::new(("browser-extension-forbid-scripting", ix))
-                                        .small()
-                                        .outline()
-                                        .label(t!("browser-extension-stop-reading"))
-                                        .disabled(busy)
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.forbid_scripting(revoke_id.clone(), cx)
-                                        })),
+                                    h_flex().pt(px(4.)).child(
+                                        Button::new(("browser-extension-forbid-scripting", ix))
+                                            .small()
+                                            .outline()
+                                            .label(t!("browser-extension-stop-reading"))
+                                            .disabled(busy)
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.forbid_scripting(revoke_id.clone(), cx)
+                                            })),
+                                    ),
                                 )
                         }),
                 )
