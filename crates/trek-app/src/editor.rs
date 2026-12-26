@@ -1526,10 +1526,7 @@ impl EditorView {
                                 .text_color(theme.foreground)
                         })
                         .child("Undo")
-                        .child(kbd(
-                            keys::hint(Id::UndoHunk),
-                            theme.muted_foreground.opacity(0.7),
-                        ))
+                        .child(kbd(keys::hint(Id::UndoHunk), theme.muted_foreground))
                         .on_click(cx.listener(|this, _, _, cx| this.act_on_hunk(false, cx))),
                 )
                 .child(

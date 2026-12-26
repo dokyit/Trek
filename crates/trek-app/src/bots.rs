@@ -1427,7 +1427,7 @@ impl BotsView {
                                                     .max_w(px(130.))
                                                     .truncate()
                                                     .text_size(px(text::BODY))
-                                                    .font_weight(FontWeight::SEMIBOLD)
+                                                    .font_weight(FontWeight::MEDIUM)
                                                     .child(bot.name.clone()),
                                             )
                                             .child(
@@ -2144,10 +2144,11 @@ impl BotsView {
                     crate::ui::tab(h_flex().id(("bot-conversation", i)), on, cx)
                         .test_support()
                         .h(px(crate::scale::height::SMALL))
+                        .max_w_full()
                         .gap(px(6.))
                         .px(px(8.))
                         .text_size(px(text::LABEL))
-                        .child(title)
+                        .child(div().min_w_0().truncate().child(title))
                         .when(waits, |el| el.child(dot(crate::palette::needs_you(cx))))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.conversation = Some((bid.clone(), cid.clone()));
@@ -2535,10 +2536,11 @@ impl BotsView {
                                 el.child(
                                     ui::icon_button(
                                         "bot-attach",
-                                        Icon::new(crate::assets::Lucide::Paperclip)
+                                        Icon::new(gpui_kit::component::IconName::Plus)
                                             .text_color(theme.muted_foreground),
                                         "Attach files",
                                     )
+                                    .with_size(px(crate::composer::look::CONTROL))
                                     .on_click(cx.listener(
                                         |this, _, window, cx| this.pick_files(window, cx),
                                     )),
@@ -2548,9 +2550,12 @@ impl BotsView {
                             .child(div().flex_1())
                             .child(
                                 Button::new("bot-send")
-                                    .small()
+                                    .with_size(px(crate::composer::look::CONTROL))
                                     .map(|b| ui::send_button(b, nothing, cx))
-                                    .icon(Icon::new(gpui_kit::component::IconName::ArrowUp))
+                                    .icon(
+                                        Icon::new(gpui_kit::component::IconName::ArrowUp)
+                                            .size(px(16.)),
+                                    )
                                     .accessibility_label(send_words)
                                     .tooltip(send_words)
                                     .loading(busy)
@@ -3882,6 +3887,7 @@ impl BotsView {
             h_flex()
                 .child(
                     Button::new("hire-go")
+                        .small()
                         .primary()
                         .label(format!("Make {name}"))
                         .on_click(cx.listener(|this, _, window, cx| this.hire(window, cx))),
@@ -5570,9 +5576,9 @@ fn caption(s: impl Into<SharedString>, cx: &App) -> AnyElement {
 fn section(s: impl Into<SharedString>, cx: &App) -> AnyElement {
     div()
         .pt(px(8.))
-        .text_size(px(text::LABEL))
+        .text_size(px(text::TITLE))
         .font_weight(FontWeight::SEMIBOLD)
-        .text_color(cx.theme().foreground.opacity(0.8))
+        .text_color(cx.theme().foreground)
         .child(s.into())
         .into_any_element()
 }

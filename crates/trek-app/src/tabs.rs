@@ -25,7 +25,7 @@ thread_local! {
     static SCROLL: ScrollHandle = ScrollHandle::new();
     /// The tab last brought into view, with its title (a thread is named after its first message,
     /// which makes its tab wider), so the front tab is scrolled to once, not every frame.
-    static SHOWN_FRONT: RefCell<Option<(String, SharedString, usize, bool)>> = const { RefCell::new(None) };
+    static SHOWN_FRONT: RefCell<Option<(String, SharedString, usize, bool, i32)>> = const { RefCell::new(None) };
     /// What the strip was last drawn with: whether it overflowed, and was scrolled off its start
     /// or its end. Measured after layout; a change draws it again (`watch_overflow`).
     static DRAWN: Cell<(bool, bool, bool)> = const { Cell::new((false, false, false)) };
@@ -215,15 +215,16 @@ pub fn strip(workspace: &Entity<Workspace>, cx: &App) -> Option<AnyElement> {
     let count = items.len();
     let scroll = SCROLL.with(|s| s.clone());
     let (over, cut_start, cut_end) = overflow(&scroll);
-    // A tab newly in front (or the draft's) is scrolled into view, once, and again when the menu
-    // of them all comes or goes: it takes room from the strip.
+    // A tab newly in front (or the draft's) is scrolled into view, once, and again when the strip
+    // gets wider or narrower or the menu of them all comes or goes.
     let front_ix = match &front {
         Some(id) => items.iter().position(|t| &t.0 == id),
         None => draft.then_some(count),
     };
     if let Some(ix) = front_ix {
         let title = items.get(ix).map(|t| t.1.clone()).unwrap_or_default();
-        let key = (front.clone().unwrap_or_default(), title, count, over);
+        let wide = scroll.bounds().size.width.as_f32().round() as i32;
+        let key = (front.clone().unwrap_or_default(), title, count, over, wide);
         if SHOWN_FRONT.with(|s| s.borrow().as_ref() != Some(&key)) {
             SHOWN_FRONT.with(|s| *s.borrow_mut() = Some(key));
             scroll.scroll_to_item(ix);

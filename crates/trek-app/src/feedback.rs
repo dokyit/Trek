@@ -324,6 +324,7 @@ impl FeedbackSheet {
             .child(
                 h_flex().justify_end().child(
                     Button::new("feedback-done")
+                        .small()
                         .primary()
                         .label("Done")
                         .on_click(|_, window, cx| window.close_dialog(cx)),

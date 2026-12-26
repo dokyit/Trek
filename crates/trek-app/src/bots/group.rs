@@ -823,9 +823,12 @@ impl BotsView {
                             )
                             .child(
                                 Button::new("group-send")
-                                    .small()
+                                    .with_size(px(crate::composer::look::CONTROL))
                                     .map(|b| crate::ui::send_button(b, self.wrote_nothing(cx), cx))
-                                    .icon(Icon::new(gpui_kit::component::IconName::ArrowUp))
+                                    .icon(
+                                        Icon::new(gpui_kit::component::IconName::ArrowUp)
+                                            .size(px(16.)),
+                                    )
                                     .accessibility_label("Send")
                                     .tooltip("Send")
                                     .on_click(
@@ -950,10 +953,16 @@ impl BotsView {
                         el.cursor_pointer()
                             .hover(|s| s.bg(theme.foreground.opacity(0.035)))
                     })
-                    .when(!on, |el| el.opacity(if blocked { 0.45 } else { 0.7 }))
-                    .child(avatar(b, 30.))
+                    .when(!on && blocked, |el| el.opacity(0.45))
+                    // Not its check box, whose edge has to be seen.
+                    .child(
+                        div()
+                            .when(!on && !blocked, |el| el.opacity(0.7))
+                            .child(avatar(b, 30.)),
+                    )
                     .child(
                         v_flex()
+                            .when(!on && !blocked, |el| el.opacity(0.7))
                             .flex_1()
                             .min_w_0()
                             .child(
@@ -1052,6 +1061,7 @@ impl BotsView {
                 .child(
                     // Ink, not ember: ember is only "needs you" and Send (docs/COLOUR.md).
                     Button::new("group-go")
+                        .small()
                         .outline()
                         .label(if editing.is_some() {
                             "Save"
@@ -1062,6 +1072,7 @@ impl BotsView {
                 )
                 .child(
                     Button::new("group-cancel")
+                        .small()
                         .ghost()
                         .label("Cancel")
                         .on_click(cx.listener(|this, _, _, cx| {

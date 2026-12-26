@@ -515,7 +515,7 @@ pub fn cut_text(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Stat
 
 /// A [`nav_row`]'s sides, and between its icon and its words: with the 15 px icon its words start
 /// where a thread's title does (`sidebar::look::TEXT_INSET`).
-const NAV_INSET: f32 = 10.;
+pub const NAV_INSET: f32 = 10.;
 
 /// A plain sidebar row: icon, label, optional shortcut hint.
 pub fn nav_row(
@@ -561,11 +561,7 @@ pub fn nav_row(
             el.child(
                 div()
                     .text_size(to_rems(text::META))
-                    .text_color(if active {
-                        muted_in(true, cx)
-                    } else {
-                        theme.muted_foreground.opacity(0.7)
-                    })
+                    .text_color(muted_in(active, cx))
                     .child(h),
             )
         })
@@ -1485,17 +1481,7 @@ impl RenderOnce for Pill {
 
 /// A floating menu surface (popover body) drawn by Trek rather than the default chrome.
 pub fn menu_surface(cx: &App) -> Div {
-    let theme = cx.theme();
-    gpui_kit::component::v_flex()
-        .p(px(6.))
-        .rounded(px(fluent::surface(radius::CARD)))
-        .bg(theme.popover)
-        .border_1()
-        .border_color(fluent::stroke(theme.border, cx))
-        .shadow_lg()
-        .when(fluent::WINDOWS, |el| {
-            el.shadow(fluent::flyout_shadow(Vec::new(), cx))
-        })
+    crate::composer::look::surface(cx)
 }
 
 /// A checkbox and its label, as the question card draws its multiple-choice boxes.
@@ -1582,6 +1568,23 @@ pub fn radio_mark(on: bool, hover_group: Option<&'static str>, cx: &App) -> Div 
         })
 }
 
+/// What a card that waits on the user wears, whatever it asks (an approval, a question, a plan, a
+/// secret): ember's line and a breath of it as its ground.
+pub fn needs_you_card<E: Styled>(card: E, cx: &App) -> E {
+    let tone = crate::palette::needs_you(cx);
+    card.border_1()
+        .border_color(fluent::stroke(tone.opacity(0.6), cx))
+        .bg(tone.opacity(0.07))
+}
+
+/// A card's heading, the one size every card has.
+pub fn card_heading() -> Div {
+    div()
+        .min_w_0()
+        .text_size(to_rems(text::TITLE))
+        .font_weight(FontWeight::SEMIBOLD)
+}
+
 /// `button` as an action on what needs the user (Allow, "Approve and start", Review) or a first
 /// run's main step: ember, as Send is. Every other main action is `.primary()`, the theme's
 /// accent (docs/COLOUR.md).
@@ -1611,7 +1614,17 @@ pub fn send_button(
         return ember_button(button, cx);
     }
     let theme = cx.theme();
-    let ground = theme.foreground.opacity(0.08);
+    let ground = gpui_kit::component::face::mix(
+        Hsla {
+            a: 1.,
+            ..theme.popover
+        },
+        Hsla {
+            a: 1.,
+            ..theme.foreground
+        },
+        0.08,
+    );
     button.custom(
         ButtonCustomVariant::new(cx)
             .color(ground)
@@ -1631,7 +1644,7 @@ pub fn menu_row(id: impl Into<ElementId>, active: bool, cx: &App) -> Stateful<Di
         .min_h(px(28.))
         .gap(px(6.))
         .rounded(px(fluent::control(radius::BUTTON)))
-        .text_size(to_rems(text::LABEL))
+        .text_size(to_rems(text::BODY))
         .cursor_pointer()
         .when(active, |el| el.bg(theme.list_active))
         // A list answers the pointer at once (`trek_motion`'s table: no travel in a menu), and

@@ -237,7 +237,7 @@ impl BotsView {
             // The form's own column, beside the list of bots.
             false => px(LIST_W + 640.),
         };
-        let connect = Button::new("hire-connect")
+        let connect = Button::new("hire-connect").small()
             .ghost()
             .label(if self.fold.width() >= room {
                 "Connect one from Telegram, MausBot, Manus, OpenAI, xAI, Grok Bot or your own endpoint"
@@ -402,7 +402,7 @@ impl BotsView {
         let scroll = self.kinds.scroll.clone();
         let title = div()
             .text_size(px(text::BODY))
-            .font_weight(FontWeight::SEMIBOLD)
+            .font_weight(FontWeight::MEDIUM)
             .child(r.title);
         let short = div()
             .text_size(px(text::LABEL))
@@ -413,14 +413,8 @@ impl BotsView {
                 .id("hire-first")
                 .test_support()
                 .flex_none()
-                .px(px(8.))
-                .py(px(2.))
-                .rounded(px(crate::fluent::control(radius::CONTROL)))
-                .border_1()
-                .border_color(theme.foreground.opacity(0.1))
-                .bg(theme.background)
                 .text_size(px(text::META))
-                .font_weight(FontWeight::MEDIUM)
+                .text_color(ui::muted_in(on, cx))
                 .child("Good first bot")
         });
         h_flex()
@@ -572,6 +566,7 @@ impl BotsView {
                                 })
                                 .child(
                                     Button::new("hire-make")
+                                        .small()
                                         .primary()
                                         .w_full()
                                         .label("Make this bot")

@@ -338,21 +338,10 @@ fn footer_keys(jump: bool) -> Vec<(String, String)> {
 
 /// A key as the footer and the rows show it: small, in a hairline box.
 fn keycap(text: impl Into<SharedString>, cx: &App) -> Div {
-    let theme = cx.theme();
     div()
         .flex_none()
-        .h(px(18.))
-        .min_w(px(18.))
-        .px(px(6.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(radius::TAG))
-        .border_1()
-        .border_color(theme.foreground.opacity(0.1))
-        .bg(theme.foreground.opacity(0.03))
-        .text_size(px(text::META))
-        .text_color(theme.muted_foreground)
+        .text_size(px(text::LABEL))
+        .text_color(cx.theme().foreground)
         .child(text.into())
 }
 
@@ -1839,7 +1828,7 @@ impl CommandPalette {
                         div()
                             .flex_none()
                             .text_size(px(text::LABEL))
-                            .text_color(theme.muted_foreground.opacity(0.8))
+                            .text_color(theme.muted_foreground)
                             .child(age),
                     )
                 })
@@ -1860,7 +1849,7 @@ impl CommandPalette {
                         div()
                             .min_w_0()
                             .truncate()
-                            .text_color(theme.muted_foreground.opacity(0.7))
+                            .text_color(theme.muted_foreground)
                             .child(format!("· {b}")),
                     )
                 })
@@ -1907,7 +1896,7 @@ impl CommandPalette {
                     div()
                         .flex_none()
                         .text_size(px(text::LABEL))
-                        .text_color(theme.muted_foreground.opacity(0.8))
+                        .text_color(theme.muted_foreground)
                         .child(age),
                 )
             })
@@ -1969,7 +1958,7 @@ impl Render for CommandPalette {
                         .pb(px(4.))
                         .text_size(px(text::LABEL))
                         .font_medium()
-                        .text_color(theme.muted_foreground.opacity(0.8))
+                        .text_color(theme.muted_foreground)
                         .child(e.group.label(searching)),
                 );
             }
@@ -2088,7 +2077,7 @@ impl Render for CommandPalette {
                                 .border_t_1()
                                 .border_color(theme.foreground.opacity(0.07))
                                 .text_size(px(text::LABEL))
-                                .text_color(theme.muted_foreground.opacity(0.8))
+                                .text_color(theme.muted_foreground)
                                 .children(footer_keys(jump).into_iter().map(|(key, what)| {
                                     h_flex().gap(px(6.)).child(keycap(key, cx)).child(what)
                                 })),

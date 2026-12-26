@@ -943,7 +943,7 @@ impl Render for ScmView {
         } else {
             self.state.branch.clone()
         };
-        let commit_label = if staged { "Commit" } else { "Commit All" };
+        let commit_label = if staged { "Commit" } else { "Commit all" };
         let head = h_flex()
             .h(px(28.))
             .px(px(12.))

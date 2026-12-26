@@ -717,6 +717,21 @@ fn threads_editing_one_folder_are_warned_and_offered_a_worktree() {
         assert!(trek.read(cx, |ws, _| ws.sharing_folder(&first)
             && ws.sharing_folder(&second)));
         assert!(trek.visible(cx, "next-in-worktree"));
+        // In a narrow window the warning is cut short before what ends the line.
+        let wide = trek.window(cx, |window, _| window.viewport_size());
+        cx.simulate_window_resize(trek.window, gpui_kit::size(gpui_kit::px(700.), wide.height));
+        // The composer hears of its width as it's drawn, and draws again.
+        trek.render(cx);
+        trek.render(cx);
+        let note = trek.bounds(cx, "folder-shared").expect("the warning");
+        let link = trek.bounds(cx, "next-in-worktree").expect("its link");
+        let terminal = trek.bounds(cx, "open-terminal").expect("Terminal");
+        assert!(
+            link.right() <= note.right() && note.right() <= terminal.left(),
+            "{link:?} in {note:?}, before {terminal:?}"
+        );
+        cx.simulate_window_resize(trek.window, wide);
+        trek.render(cx);
         // The link opens a new thread for the project, in a worktree.
         trek.click(cx, "next-in-worktree");
         assert_eq!(

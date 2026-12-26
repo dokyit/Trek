@@ -383,7 +383,7 @@ impl SettingsView {
             lines = lines.child(
                 div()
                     .text_size(px(text::LABEL))
-                    .text_color(theme.muted_foreground.opacity(0.85))
+                    .text_color(theme.muted_foreground)
                     .child(bits.join(" · ")),
             );
         }
@@ -398,7 +398,7 @@ impl SettingsView {
                     .id(SharedString::from(format!("plugin-added-{}", m.id)))
                     .test_support()
                     .text_size(px(text::LABEL))
-                    .text_color(theme.muted_foreground.opacity(0.85))
+                    .text_color(theme.muted_foreground)
                     .child(added),
             );
         }
@@ -708,7 +708,7 @@ impl SettingsView {
                             .child(
                                 div()
                                     .text_size(px(text::LABEL))
-                                    .text_color(theme.muted_foreground.opacity(0.85))
+                                    .text_color(theme.muted_foreground)
                                     .child(format!(
                                         "A look · {}",
                                         if in_use { "in use" } else { "not in use" }
@@ -720,7 +720,7 @@ impl SettingsView {
                                         .id(SharedString::from(format!("look-added-{id}")))
                                         .test_support()
                                         .text_size(px(text::LABEL))
-                                        .text_color(theme.muted_foreground.opacity(0.85))
+                                        .text_color(theme.muted_foreground)
                                         .child(added.clone()),
                                 )
                             }),
@@ -853,7 +853,7 @@ impl SettingsView {
                             .text_size(px(text::LABEL))
                             .line_height(relative(1.45))
                             .italic()
-                            .text_color(theme.muted_foreground.opacity(0.85))
+                            .text_color(theme.muted_foreground)
                             .child(format!("Made from “{sentence}”"))
                     })),
             )

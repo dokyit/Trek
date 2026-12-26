@@ -1727,6 +1727,23 @@ mod tests {
         }
     }
 
+    /// A Danger button's words read on its own tint (the kit mixes a fifth of the red into what's
+    /// under it), on the page and in a dialog.
+    #[test]
+    fn a_danger_button_s_words_read_in_every_look() {
+        for t in every_look() {
+            for dark in [true, false] {
+                let c = super::theme_colours(&t, dark);
+                let get = |k: &str| c.get(k).and_then(rgba).unwrap_or_else(|| panic!("{k}"));
+                for under in ["background", "popover.background"] {
+                    let tint = mix(get(under) | 0xFF, get("danger.background") | 0xFF, 0.2);
+                    let ratio = contrast(get("button.danger.foreground"), tint);
+                    assert!(ratio >= 4.5, "{} dark {dark}, {under}: {ratio:.2}", t.id);
+                }
+            }
+        }
+    }
+
     /// A row's name and what's beside it (a time, a count) read on the fill of the chosen row.
     #[test]
     fn a_chosen_row_s_words_read_in_every_look() {

@@ -81,7 +81,7 @@ browser-ask-location = { $site } wants to know your location
 browser-ask-app = { $site } wants to open { $app }
 browser-ask-no-app = { $site } tried to open a { $scheme }: link, which no app on { -this-computer } opens
 browser-ask-file = { $site } wants to open { $file }, a file on { -this-computer }
-browser-ask-deny = Don’t Allow
+browser-ask-deny = Don’t allow
 
 ## The page shown when a load fails: its heading, the heading on its tab, and why
 
@@ -134,7 +134,8 @@ browser-start-links = Quick links
 browser-agent-using = Agent is using the browser
 browser-agent-used = Agent used the browser
 browser-agent-stop-tip = Take the browser back: the agent's browser tools stop for this turn
-browser-agent-taken = You have the browser. The agent can use it again in its next turn.
+browser-agent-taken = You have the browser
+browser-agent-taken-note = The agent can use it again in its next turn
 browser-agent-hand-back = Hand back
 browser-agent-waiting = Waiting for your approval…
 browser-agent-opening = Opening a page…
@@ -196,9 +197,9 @@ browser-allow-filled-tab = Another tab of this site holds a password Trek filled
 ## A site's request for a passkey, on the bar above its page
 
 browser-passkey-offer = Sign in to { $site } with a passkey Trek keeps
-browser-not-now = Not Now
-browser-passkey-use-password = Use Saved Password
-browser-passkey-sign-in = Sign In
+browser-not-now = Not now
+browser-passkey-use-password = Use saved password
+browser-passkey-sign-in = Sign in
 browser-passkey-confirm-create = On { $site }: confirm it’s you to create the passkey
 browser-passkey-confirm-use = On { $site }: confirm it’s you to use your passkey
 browser-system-prompt = Touch ID or your Mac’s password, in the system’s own prompt.
@@ -417,7 +418,7 @@ browser-extensions-summary = Chrome Web Store extensions in the Browser: find, i
 browser-extensions-count = { $count } installed, { $on } on.
 browser-extensions-hidden = { $count } more extensions
 browser-extension-wants = { $name } wants to:
-browser-extension-deny = Don't allow
+browser-extension-deny = Don’t allow
 browser-extensions-search = Search, or paste a Chrome Web Store link or extension id
 browser-extensions-silent = The Browser didn't answer.
 browser-extensions-loading = Loading…

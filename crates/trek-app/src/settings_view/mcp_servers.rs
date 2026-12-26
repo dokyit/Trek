@@ -725,7 +725,7 @@ impl SettingsView {
             .id(id("details-panel"))
             .test_support()
             .w_full()
-            .pl(px(32.))
+            .pl(px(40.)) // scale: ok, under the words, past the mark
             .pb(px(16.))
             .gap(px(12.))
             .map(|el| {

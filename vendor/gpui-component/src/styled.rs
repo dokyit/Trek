@@ -68,12 +68,9 @@ pub(crate) fn popover_shadow(ring: Hsla, strength: f32) -> Vec<BoxShadow> {
         BoxShadow::new(px(0.), px(0.), ring.alpha(ring.a * strength))
             .blur_radius(px(0.))
             .spread_radius(px(1.)),
-        BoxShadow::new(px(0.), px(4.), ink)
-            .blur_radius(px(3.))
-            .spread_radius(px(-1.)),
-        BoxShadow::new(px(0.), px(2.), ink)
-            .blur_radius(px(2.))
-            .spread_radius(px(-2.)),
+        // Trek: soft and wide, as the menus over the composer cast it.
+        BoxShadow::new(px(0.), px(4.), ink).blur_radius(px(16.)),
+        BoxShadow::new(px(0.), px(1.), ink.alpha(ink.a * 0.5)).blur_radius(px(3.)),
     ]
 }
 

@@ -1091,7 +1091,7 @@ impl WindowTitle {
                                             )
                                             .child(
                                                 div()
-                                                    .text_color(theme.muted_foreground.opacity(0.7))
+                                                    .text_color(theme.muted_foreground)
                                                     .child(crate::keys::shared("⌘P")),
                                             )
                                             .on_click(|_, window, cx| {
@@ -3411,7 +3411,6 @@ impl TrekWindow {
                             v_flex()
                                 .w_full()
                                 .max_w(column)
-                                .px(px(4.))
                                 .when(below, |el| el.pt(px(12.)))
                                 .when(!below, |el| el.pb(px(16.)))
                                 .child(el),

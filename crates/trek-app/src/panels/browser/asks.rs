@@ -853,7 +853,7 @@ mod tests {
         );
         assert_eq!(
             ask(AskKind::Camera).buttons(),
-            buttons(Some("Don’t Allow"), "Allow")
+            buttons(Some("Don’t allow"), "Allow")
         );
         assert_eq!(
             ask(AskKind::Alert("Hi".into())).buttons(),

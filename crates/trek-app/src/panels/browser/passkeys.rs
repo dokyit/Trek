@@ -650,7 +650,7 @@ impl BrowserPanel {
             .map(|a| a.site())
     }
 
-    /// The bar's no for request `id`: Cancel, or Not Now for one that waits quietly, which goes
+    /// The bar's no for request `id`: Cancel, or Not now for one that waits quietly, which goes
     /// back to the toolbar's key and leaves the page waiting (as an ignored autofill does).
     pub(super) fn passkey_no(&mut self, id: u64, cx: &mut Context<Self>) {
         let Some(ask) = self.passkeys.iter_mut().find(|a| a.id == id) else {
@@ -702,7 +702,7 @@ impl BrowserPanel {
             let (tab, empty) = (ask.tab, matches!(ask.request, Request::Get(_)));
             self.passkey_end(id, &error, cx);
             if empty && choice == 0 {
-                // Use Saved Password, the bar's one button (nothing opens when none is kept).
+                // Use saved password, the bar's one button (nothing opens when none is kept).
                 self.password_open_offer(tab, cx);
             }
             return;
@@ -815,7 +815,7 @@ impl BrowserPanel {
     }
 
     /// What the bar says for `ask`, as drawn: with no passkey to use and a password Trek keeps
-    /// for the page, Use Saved Password too.
+    /// for the page, Use saved password too.
     fn bar_words(&self, ask: &PasskeyAsk) -> Option<BarWords> {
         let mut words = ask.words()?;
         if self.no_passkey_bar(ask) && self.password_fillable(ask.tab) {
@@ -900,6 +900,7 @@ impl BrowserPanel {
                                 // Two lines before it's cut: it names the site and the account.
                                 .whitespace_normal()
                                 .line_clamp(2)
+                                .text_ellipsis()
                                 .font_weight(FontWeight::MEDIUM)
                                 .child(words.headline.clone()),
                         )
@@ -1119,7 +1120,7 @@ mod tests {
         // Opened by the user: put off, not refused.
         quiet.stage = Stage::Bar;
         let words = quiet.words().unwrap();
-        assert_eq!(buttons(&words), (Some("Not Now"), vec!["Sign In"]));
+        assert_eq!(buttons(&words), (Some("Not now"), vec!["Sign in"]));
     }
 
     #[test]

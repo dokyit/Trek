@@ -501,6 +501,7 @@ impl Render for FamilyPage {
                     .child(div().flex_1())
                     .child(
                         Button::new("mkt-detail-add")
+                            .small()
                             .map(|b| if some { b.outline() } else { b.primary() })
                             .label(match some {
                                 true => "Add account".to_string(),

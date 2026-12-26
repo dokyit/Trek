@@ -82,9 +82,8 @@ pub fn card(
         .py(px(8.))
         .text_size(px(text::BODY))
         .child(
-            div()
-                .font_semibold()
-                .text_color(theme.foreground.opacity(0.92))
+            crate::ui::card_heading()
+                .text_color(theme.foreground)
                 .child(format!(
                     "Edited {n} {}",
                     if n == 1 { "file" } else { "files" }

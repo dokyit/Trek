@@ -763,6 +763,7 @@ fn choices_card(ws: &Entity<Workspace>, cx: &App) -> AnyElement {
         let button = c.action.map(|label| {
             let (ws, agent) = (ws.clone(), c.agent.clone());
             Button::new(c.go)
+                .small()
                 // One main button: the way that needs nothing.
                 .map(|b| if is_free { b.primary() } else { b.outline() })
                 .label(label)
@@ -1091,7 +1092,7 @@ fn step_body(
                     .into_any_element(),
                 ),
                 Some(
-                    Button::new("connect-sign-in")
+                    Button::new("connect-sign-in").small()
                         .primary()
                         .label(format!("Sign in to {plan}"))
                         .on_click(move |_, _, cx| {
@@ -1116,7 +1117,7 @@ fn step_body(
                 .into_any_element(),
             ),
             c.url.clone().map(|url| {
-                Button::new("connect-open-page")
+                Button::new("connect-open-page").small()
                     .outline()
                     .label("Open the sign-in page")
                     .on_click(move |_, _, cx| cx.open_url(&url))
@@ -1179,6 +1180,7 @@ fn failed_body(ws: &Entity<Workspace>, c: &Connect, why: &str, plan: &str, cx: &
     let again = {
         let (ws, agent) = (ws.clone(), c.agent.clone());
         Button::new("connect-retry")
+            .small()
             .primary()
             .label("Try again")
             .on_click(move |_, _, cx| ws.update(cx, |ws, cx| ws.connect_agent(agent.clone(), cx)))
@@ -1186,6 +1188,7 @@ fn failed_body(ws: &Entity<Workspace>, c: &Connect, why: &str, plan: &str, cx: &
     let (instead, needs) = if c.agent == free_agent() {
         let ws = ws.clone();
         let button = Button::new("connect-openrouter-instead")
+            .small()
             .outline()
             .label("Use OpenRouter instead")
             .on_click(move |_, _, cx| ws.update(cx, |ws, cx| ws.start_openrouter(cx)));
@@ -1194,6 +1197,7 @@ fn failed_body(ws: &Entity<Workspace>, c: &Connect, why: &str, plan: &str, cx: &
         // A key pasted in Settings is the other way to the provider.
         let ws = ws.clone();
         let button = Button::new("connect-key-instead")
+            .small()
             .outline()
             .label("Use a key instead")
             .on_click(move |_, _, cx| {
@@ -1207,6 +1211,7 @@ fn failed_body(ws: &Entity<Workspace>, c: &Connect, why: &str, plan: &str, cx: &
     } else {
         let ws = ws.clone();
         let button = Button::new("connect-free-instead")
+            .small()
             .outline()
             .label("Start free instead")
             .on_click(move |_, _, cx| ws.update(cx, |ws, cx| ws.start_free(cx)));

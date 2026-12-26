@@ -13,8 +13,8 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, Sizable as _, h_flex,
-    v_flex,
+    ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, Sizable as _,
+    ThemeStyled as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -6184,7 +6184,7 @@ impl BrowserPanel {
         }
     }
 
-    fn render_url_pill(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn render_url_pill(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let muted = theme.muted_foreground;
         let tab = self.active_tab();
@@ -6203,7 +6203,9 @@ impl BrowserPanel {
             .border_1();
         if self.editing {
             return pill
-                .border_color(theme.ring)
+                .relative()
+                // The ring every field has.
+                .focus_ring_style(window, cx)
                 .child(Icon::new(Lucide::Search).xsmall().text_color(muted))
                 .child(
                     // The field's own side is taken back, so the words stay where they were.
@@ -7696,7 +7698,7 @@ impl Render for BrowserPanel {
                 .on_click(cx.listener(|this, _, _, cx| this.reload_or_stop(cx))),
             )
             .child(div().w(px(4.)))
-            .child(self.render_url_pill(cx))
+            .child(self.render_url_pill(window, cx))
             .child(div().w(px(4.)))
             // A passkey Trek keeps for the site in front, which its page would take (autofill's
             // quiet request): pressing the key asks. In the toolbar, so the page is the same
@@ -7735,9 +7737,15 @@ impl Render for BrowserPanel {
         let picking_hint = self.picking.then(|| {
             bar::bar("browser-picking", cx)
                 .items_center()
-                .h(px(32.))
+                // As high as the bars with a button.
+                .min_h(px(40.))
                 .child(bar::mark(Lucide::Crosshair, cx))
-                .child(div().flex_1().child(t!("browser-pick-hint")))
+                .child(
+                    div()
+                        .flex_1()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(t!("browser-pick-hint")),
+                )
                 .child(
                     div()
                         .text_color(theme.muted_foreground)

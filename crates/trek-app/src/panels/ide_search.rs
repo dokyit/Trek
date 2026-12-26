@@ -448,7 +448,7 @@ impl Render for IdeSearch {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .child(Input::new(&self.input).h(px(28.))),
+                            .child(Input::new(&self.input).small()),
                     )
                     .child(self.option_button(
                         "ide-search-case",

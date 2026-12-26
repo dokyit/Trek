@@ -1622,10 +1622,13 @@ fn card(
                             .justify_center()
                             .child(crate::ui::agent_logo(&agent, px(12.), cx)),
                     )
-                    .child(label("Usage"))
+                    // The value gives way before its name does.
+                    .child(div().flex_none().child("Usage"))
+                    .child(div().flex_1())
                     .child(
                         div()
-                            .flex_none()
+                            .min_w_0()
+                            .truncate()
                             .text_size(px(text::LABEL))
                             .text_color(tint)
                             .child(format!("{left:.0}% left{resets}")),

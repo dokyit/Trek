@@ -1824,7 +1824,7 @@ impl StudyView {
             .test_support()
             .gap(px(4.))
             .children(weeks.into_iter().map(|w| {
-                v_flex().gap(px(2.)).children(w.iter().map(|d| {
+                v_flex().gap(px(4.)).children(w.iter().map(|d| {
                     let n = d.total();
                     let a = if n == 0 {
                         0.06
@@ -2405,7 +2405,7 @@ pub fn options_row(
     )
 }
 
-/// An option with several values: a quiet pill naming the current one, a menu of the rest.
+/// An option with several values: a quiet button naming the current one, a menu of the rest.
 fn option_menu<T: Clone + 'static>(
     id: &'static str,
     label: String,
@@ -2667,7 +2667,7 @@ fn size_label(bytes: u64) -> String {
 /// A chip the page lays out, findable by its id in tests and the shots harness.
 type Chip = gpui_kit::base::ObservedElement<Stateful<Div>>;
 
-/// A quiet pill that adds something to the session: an icon and what it adds.
+/// A quiet button that adds something to the session: an icon and what it adds.
 fn action_chip(id: &'static str, icon: L, label: &'static str, cx: &App) -> Chip {
     let theme = cx.theme();
     h_flex()

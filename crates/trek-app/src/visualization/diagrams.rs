@@ -924,7 +924,7 @@ pub(super) fn flow(nodes: &[FlowNode], edges: &[FlowEdge], frame: &Frame, cx: &A
                     .max_w(px(max_node))
                     .h_full()
                     .px(px(inner))
-                    .rounded(px(radius::BUTTON))
+                    .rounded(px(fluent::surface(radius::BUTTON)))
                     .border_1()
                     .border_color(if hovered {
                         color.opacity(0.9)
@@ -1284,7 +1284,7 @@ pub(super) fn layers(layers: &[Layer], frame: &Frame, cx: &App) -> AnyElement {
             .gap(px(4.))
             .px(px(12.))
             .py(px(8.))
-            .rounded(px(radius::BUTTON))
+            .rounded(px(fluent::surface(radius::BUTTON)))
             .border_1()
             .border_color(if hovered {
                 colors[ix].opacity(0.45)

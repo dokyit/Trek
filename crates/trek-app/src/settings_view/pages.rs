@@ -122,20 +122,9 @@ fn picker<T: Clone + PartialEq + 'static>(
 
 /// A key cap, e.g. ⌘ or N.
 pub(super) fn key(label: &str, cx: &App) -> AnyElement {
-    let theme = cx.theme();
     div()
-        .min_w(px(22.))
-        .h(px(22.))
-        .px(px(6.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(crate::fluent::control(radius::CONTROL)))
-        .border_1()
-        .border_color(theme.foreground.opacity(0.1))
-        .bg(theme.foreground.opacity(0.04))
-        .text_size(px(text::LABEL))
-        .text_color(theme.foreground.opacity(0.85))
+        .text_size(px(text::BODY))
+        .text_color(cx.theme().foreground)
         .child(label.to_string())
         .into_any_element()
 }
@@ -2085,7 +2074,12 @@ impl SettingsView {
                 h_flex()
                     .pb(px(8.))
                     .gap(px(8.))
-                    .child(div().text_size(px(text::BODY)).font_semibold().child(title))
+                    .child(
+                        div()
+                            .text_size(px(text::TITLE))
+                            .font_semibold()
+                            .child(title),
+                    )
                     .child(div().flex_1())
                     .when_some(changes.compare, |el, url| {
                         el.child(ui::web_link("compare-link", "Compare on GitHub", url, cx))
@@ -2153,7 +2147,7 @@ impl SettingsView {
                     .gap(px(8.))
                     .child(
                         div()
-                            .text_size(px(text::BODY))
+                            .text_size(px(text::TITLE))
                             .font_semibold()
                             .child("Release history"),
                     )

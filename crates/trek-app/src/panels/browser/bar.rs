@@ -5,7 +5,8 @@ use crate::scale::{text, to_rems};
 use gpui_kit::component::{ActiveTheme as _, Icon};
 use gpui_kit::*;
 
-/// A bar's ground, its line under it and its words' size: what it says and its keys go in it.
+/// A bar's ground, its line under it and its words' size, its buttons' own: what it says and its
+/// keys go in it.
 pub(crate) fn bar(id: impl Into<ElementId>, cx: &App) -> Stateful<Div> {
     div()
         .id(id)
@@ -13,7 +14,7 @@ pub(crate) fn bar(id: impl Into<ElementId>, cx: &App) -> Stateful<Div> {
         .flex_none()
         .px(px(12.))
         .gap(px(8.))
-        .text_size(to_rems(text::META))
+        .text_size(to_rems(text::LABEL))
         .bg(crate::palette::accent(cx).opacity(0.05))
         .border_b_1()
         .border_color(cx.theme().border)

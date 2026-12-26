@@ -29,7 +29,9 @@ Windows keeps its own: 4 for controls, 8 for cards (`crates/trek-app/src/fluent.
 | Link | Goes somewhere, inside a sentence | `.link()` |
 
 Two heights: 24 beside other things (a settings row, a card's or a dialog's foot, the title bar),
-28 for the composer's row, a menu's rows and tabs. An icon alone inside a row or a field takes 20. No gradient, no light edge, no shadow. Only what floats
+28 for the composer's row, a menu's rows, tabs, and the one step of a page with nothing else on
+it (an empty page, the welcome's steps, a Study card). An icon alone inside a row or a field takes
+20, and the welcome's "Get started" is 44. No gradient, no light edge, no shadow. Only what floats
 over the page casts a shadow: a menu, a dialog, the composer.
 
 ## The rest of the family
@@ -51,13 +53,19 @@ over the page casts a shadow: a menu, a dialog, the composer.
 - An empty check box, radio button or switch and the keyboard's ring are 3:1 or more against the
   page: off has to be seen too. The line round a button or a field is softer, as its words say
   what it is.
+- **Grey words** are the muted ink whole (`muted_foreground`), 4.5:1 or more on the page. Only an
+  icon or a rule may be fainter.
 - **Grey words on a chosen row** (`ui::muted_in`) are a step firmer than on the page.
 - **A file's name:** its type's badge and its name, with no box round it.
+- **A key** ("⌘K") is its letters, with no cap drawn round them.
+- **A card that waits on the user** (`ui::needs_you_card`), an approval, a question, a plan or a
+  secret, in a thread or in the editor: ember's line and a breath of it as its ground.
 - **The Browser's questions** (`browser::bar`): a site's, an extension's, a passkey's or a
   password's, and an agent at work there, all in one bar under the toolbar. A web page and an
   extension's own page are not Trek's to style.
 - **An address** too long for its place loses its start, never its end: the end says whose site it is.
-- **A heading** is in sentence case, never in capitals.
+- **A heading** is in sentence case, never in capitals. A Settings page's name is a name ("Keyboard
+  Shortcuts") and keeps the capitals it has wherever a sentence points to it.
 
 ## Type
 
@@ -65,9 +73,9 @@ over the page casts a shadow: a menu, a dialog, the composer.
 | --- | --- |
 | 20 | A page's title |
 | 16 semibold | A dialog's title |
-| 14 semibold | A section's or a card's heading |
+| 14 semibold | A section's or a card's heading (`ui::card_heading`) |
 | 13 | A row's title (medium), and in grey what the row does |
-| 13 / 12 | Words on a 28 / 24 control |
+| 13 / 12 | Words on a 28 / 24 control; 12 in the composer's row, so the message leads |
 | 11 | Times, counts, captions |
 
 28 is for the welcome and a bot's page.
@@ -87,7 +95,8 @@ Plan lose their words first and the access level last. **How** a message runs is
 model, consult, access, plan); **where** it runs is the line under it (project, computer, Local or
 Worktree, branch). A pane too narrow for that line has it over the box.
 
-A box to write to a bot in is the same box: `composer::look::message_box`.
+A box to write to a bot in is the same box: `composer::look::message_box`. The side chat's and the
+editor's is that box a step smaller, its controls 24.
 
 ## Tests
 
@@ -96,5 +105,5 @@ A box to write to a bot in is the same box: `composer::look::message_box`.
   control heights.
 - `vendor/gpui-component/src/face.rs`: every control takes its look from one `Face`, a fill, an
   edge and an ink. There is nowhere to put a gradient or a shadow.
-- `crates/trek-app/src/themes.rs`: a switch's knob and track show, on and off, in every built-in
-  look.
+- `crates/trek-app/src/themes.rs`: a switch's knob and track show, on and off, and a Danger
+  button's words are 4.5:1, in every built-in look.

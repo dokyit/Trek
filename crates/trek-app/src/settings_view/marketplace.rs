@@ -1642,6 +1642,7 @@ impl IntegrationsSheet {
             Standing::Available => {
                 let ws = self.workspace.clone();
                 Button::new("mkt-detail-add")
+                    .small()
                     .primary()
                     .icon(IconName::Plus)
                     .label(format!("Add {}", entry.name))
@@ -1651,6 +1652,7 @@ impl IntegrationsSheet {
             Standing::Failed { .. } => {
                 let ws = self.workspace.clone();
                 Button::new("mkt-detail-retry")
+                    .small()
                     .outline()
                     .icon(IconName::RefreshCw)
                     .label("Try again")
@@ -1666,6 +1668,7 @@ impl IntegrationsSheet {
                         NextStep::SignIn => {
                             controls = controls.child(
                                 Button::new("mkt-detail-sign-in")
+                                    .small()
                                     .outline()
                                     .label("Sign in")
                                     .on_click(move |_, _, cx| {
@@ -1676,6 +1679,7 @@ impl IntegrationsSheet {
                         NextStep::Cancel => {
                             controls = controls.child(
                                 Button::new("mkt-detail-cancel")
+                                    .small()
                                     .ghost()
                                     .label("Cancel")
                                     .on_click(move |_, _, cx| {
@@ -1686,6 +1690,7 @@ impl IntegrationsSheet {
                         NextStep::AddToken { from } => {
                             controls = controls.child(
                                 Button::new("mkt-detail-token")
+                                    .small()
                                     .outline()
                                     .label("Get a token")
                                     .on_click(move |_, _, cx| cx.open_url(from)),

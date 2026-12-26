@@ -1222,8 +1222,7 @@ impl Render for WorkingBar {
             return div().into_any_element();
         };
         let theme = cx.theme();
-        // Fainter over the Mac's glass; on an opaque window that falls under 4.5:1 on Paper.
-        let muted = theme.muted_foreground.opacity(fluent::pick(1., 0.85));
+        let muted = theme.muted_foreground;
         let elapsed = shown
             .header
             .as_ref()

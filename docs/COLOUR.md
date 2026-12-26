@@ -5,8 +5,8 @@ phone's web remote. The site keeps its own page (`site/DESIGN.md`) and shares em
 
 **Ember means "needs you".** A thread waiting on the user (an approval, a question, a plan to
 review, a secret asked for, a turn a quit cut off) wears ember wherever it shows: its dot in the
-sidebar and the Inbox, the composer's waiting pill, its tab's glyph, the approval and question
-cards, the menu bar or tray icon's dot, the phone's Needs you block, badges and Live Activity.
+sidebar and the Inbox, the composer's waiting pill, its tab's glyph, the cards that ask
+(an approval, a question, a plan, a secret), the menu bar or tray icon's dot, the phone's Needs you block, badges and Live Activity.
 Ember also fills **Send** and the actions on what needs you: Allow, "Approve and start", Keep all,
 and the first button of the card over the composer that asks for a system permission a feature
 needs ("Allow Screen Recording"): an agent's work waits on it. The rest of a first run's main

@@ -653,6 +653,7 @@ impl SettingsView {
                 div()
                     .flex_1()
                     .text_size(px(text::BODY))
+                    .font_weight(FontWeight::MEDIUM)
                     .child(title.to_string()),
             )
             .child(chips_row(chips, cx))
@@ -674,7 +675,9 @@ impl SettingsView {
             .test_support()
             .min_w(px(96.))
             .h(px(28.))
-            .px(px(6.))
+            // Its words end where every row's control does; the fill is past them.
+            .mr(px(-8.))
+            .px(px(8.))
             .flex()
             .items_center()
             .justify_end()
@@ -725,7 +728,7 @@ impl SettingsView {
             .child(
                 v_flex()
                     .flex_1()
-                    .child(div().text_size(px(text::BODY)).child(c.title.clone()))
+                    .child(div().text_size(px(text::BODY)).font_weight(FontWeight::MEDIUM).child(c.title.clone()))
                     .when(c.changed() || taken_by_trek, |el| {
                         let default = c
                             .default

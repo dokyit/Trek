@@ -892,7 +892,6 @@ pub fn prompt_strips(cx: &mut Context<BrowserPanel>) -> Vec<(u64, AnyElement)> {
         if !webkit::supported() {
             return vec![];
         }
-        let theme = cx.theme().clone();
         webkit::prompts()
             .into_iter()
             .map(|p| {
@@ -934,7 +933,6 @@ pub fn prompt_strips(cx: &mut Context<BrowserPanel>) -> Vec<(u64, AnyElement)> {
                     .children(p.asks.iter().map(|a| {
                         div()
                             .pl(px(20.)) // scale: ok, under the words, past the mark
-                            .text_color(theme.muted_foreground)
                             .child(format!("• {}", a.shown()))
                     }))
                     .into_any_element();
@@ -1410,7 +1408,7 @@ impl ExtensionsPage {
                         )
                         .child(
                             div()
-                                .text_size(to_rems(text::META))
+                                .text_size(to_rems(text::BODY))
                                 .text_color(theme.muted_foreground)
                                 .child(body),
                         ),
@@ -1772,7 +1770,7 @@ impl ExtensionsPage {
                         .pl(px(32.))
                         .pb(px(12.))
                         .gap(px(2.))
-                        .text_size(to_rems(text::META))
+                        .text_size(to_rems(text::BODY))
                         .text_color(theme.muted_foreground)
                         .when(!ext.permissions.is_empty(), |el| {
                             el.child(
@@ -1872,7 +1870,7 @@ impl ExtensionsPage {
                     )
                     .child(
                         div()
-                            .text_size(to_rems(text::META))
+                            .text_size(to_rems(text::BODY))
                             .text_color(theme.muted_foreground)
                             .child(match why {
                                 Some(why) => {
@@ -1932,7 +1930,7 @@ impl ExtensionsPage {
                             )
                             .child(
                                 div()
-                                    .text_size(to_rems(text::META))
+                                    .text_size(to_rems(text::BODY))
                                     .text_color(theme.muted_foreground)
                                     .truncate()
                                     .child(if m.version.is_empty() {
@@ -1946,7 +1944,7 @@ impl ExtensionsPage {
             .child(
                 v_flex()
                     .gap(px(2.))
-                    .text_size(to_rems(text::META))
+                    .text_size(to_rems(text::BODY))
                     .child(div().child(if asks.is_empty() {
                         t!("browser-extension-asks-nothing")
                     } else {
@@ -1961,7 +1959,7 @@ impl ExtensionsPage {
             .when(ad_blocker, |el| {
                 el.child(
                     div()
-                        .text_size(to_rems(text::META))
+                        .text_size(to_rems(text::BODY))
                         .text_color(theme.muted_foreground)
                         .child(t!("browser-extension-ads-note")),
                 )
@@ -1971,7 +1969,7 @@ impl ExtensionsPage {
                 |el, (color, verdict, why)| {
                     el.child(
                         div()
-                            .text_size(to_rems(text::META))
+                            .text_size(to_rems(text::BODY))
                             .text_color(color)
                             .child(t!("browser-starter-verdict", verdict = verdict, why = why)),
                     )
@@ -1988,12 +1986,13 @@ impl ExtensionsPage {
                                 .min_w_0()
                                 .child(
                                     div()
-                                        .text_size(to_rems(text::META))
+                                        .text_size(to_rems(text::BODY))
+                                        .font_medium()
                                         .child(t!("browser-extension-let-read-ask")),
                                 )
                                 .child(
                                     div()
-                                        .text_size(to_rems(text::META))
+                                        .text_size(to_rems(text::BODY))
                                         .text_color(crate::palette::caution(cx))
                                         .child(t!("browser-extension-let-read-note")),
                                 ),
@@ -2123,7 +2122,7 @@ impl Render for ExtensionsPage {
                     .child(
                         div()
                             .flex_1()
-                            .text_size(to_rems(text::HEADING))
+                            .text_size(to_rems(text::DISPLAY_S))
                             .font_semibold()
                             .child(t!("settings-extensions")),
                     )
@@ -2140,7 +2139,7 @@ impl Render for ExtensionsPage {
             )
             .child(
                 div()
-                    .text_size(to_rems(text::META))
+                    .text_size(to_rems(text::BODY))
                     .text_color(theme.muted_foreground)
                     .child(t!("browser-extensions-about")),
             )
@@ -2151,7 +2150,7 @@ impl Render for ExtensionsPage {
                 let why = String::new();
                 el.child(
                     div()
-                        .text_size(to_rems(text::LABEL))
+                        .text_size(to_rems(text::BODY))
                         .text_color(theme.red)
                         .child(why),
                 )
@@ -2187,7 +2186,7 @@ impl Render for ExtensionsPage {
                     el.child(
                         h_flex()
                             .gap(px(8.))
-                            .text_size(to_rems(text::META))
+                            .text_size(to_rems(text::BODY))
                             .text_color(theme.muted_foreground)
                             .child(Spinner::new().small())
                             .child(what.shown().into_owned()),
@@ -2196,7 +2195,7 @@ impl Render for ExtensionsPage {
                 .when_some(self.error.clone(), |el, e| {
                     el.child(
                         div()
-                            .text_size(to_rems(text::META))
+                            .text_size(to_rems(text::BODY))
                             .text_color(theme.red)
                             .child(e),
                     )
@@ -2232,7 +2231,7 @@ impl Render for ExtensionsPage {
                                     .id("browser-extensions-store-search")
                                     .py(px(8.))
                                     .gap(px(8.))
-                                    .text_size(to_rems(text::META))
+                                    .text_size(to_rems(text::BODY))
                                     .text_color(crate::palette::link(cx))
                                     .cursor_pointer()
                                     .child(Icon::new(crate::assets::Lucide::Search).xsmall())

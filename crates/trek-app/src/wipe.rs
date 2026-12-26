@@ -474,7 +474,7 @@ pub fn confirm(ws: Entity<Workspace>, window: &mut Window, cx: &mut App) {
                             .child(section("Kept", &lines.stays)),
                     )
                     // Under the list, always in view.
-                    .child(Input::new(&input).id("wipe-word")),
+                    .child(Input::new(&input).id("wipe-word").small()),
             )
             .footer(
                 gpui_kit::component::dialog::DialogFooter::new()

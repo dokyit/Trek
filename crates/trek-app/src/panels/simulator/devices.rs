@@ -1029,7 +1029,7 @@ impl AddSheet {
                     div()
                         .id("sim-add-name")
                         .test_support()
-                        .child(Input::new(&self.name)),
+                        .child(Input::new(&self.name).small()),
                 ),
             )
             .into_any_element()
@@ -1669,7 +1669,7 @@ impl Render for ManageSheet {
                     )
                     .child(div().flex_1())
                     .child(
-                        Button::new("sim-m-add")
+                        Button::new("sim-m-add").small()
                             .outline()
                             .icon(IconName::Plus)
                             .label("Add device…")
@@ -1682,7 +1682,7 @@ impl Render for ManageSheet {
                             }),
                     )
                     .child(
-                        Button::new("sim-m-done")
+                        Button::new("sim-m-done").small()
                             .primary()
                             .label("Done")
                             .on_click(|_, window, cx| window.close_dialog(cx)),

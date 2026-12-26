@@ -328,9 +328,9 @@ impl Render for SettingsNav {
                 h_flex()
                     .id("settings-back")
                     .keyboard_reachable(cx)
-                    .px(px(8.))
+                    .px(px(ui::NAV_INSET))
                     .h(px(28.))
-                    .gap(px(8.))
+                    .gap(px(ui::NAV_INSET))
                     .rounded(px(fluent::control(radius::BUTTON)))
                     .cursor_pointer()
                     .text_size(px(text::BODY))
@@ -362,11 +362,11 @@ impl Render for SettingsNav {
                             .gap(px(2.))
                             .child(
                                 div()
-                                    .px(px(12.))
+                                    .px(px(ui::NAV_INSET))
                                     .pb(px(6.))
                                     .text_size(px(text::LABEL))
                                     .font_medium()
-                                    .text_color(theme.muted_foreground.opacity(0.8))
+                                    .text_color(theme.muted_foreground)
                                     .child(group_title(group)),
                             )
                             .children(pages.into_iter().map(|p| {
@@ -1585,7 +1585,7 @@ impl SettingsView {
         about: &str,
         cx: &App,
     ) -> AnyElement {
-        self.section_below(px(36.), place, title, about, cx)
+        self.section_below(px(32.), place, title, about, cx)
     }
 
     /// A page's first section: no room above it for a section before.
@@ -1617,7 +1617,7 @@ impl SettingsView {
         div()
             .relative()
             .pt(above)
-            .pb(px(if about.is_empty() { 8. } else { 12. }))
+            .pb(px(12.))
             .text_size(px(text::BODY))
             .child(
                 div()
@@ -2278,12 +2278,7 @@ impl SettingsView {
         )];
         rows.extend(crate::agent_updates::rows(&self.workspace, cx));
         let heading = if first {
-            div()
-                .pb(px(12.))
-                .text_size(px(text::BODY))
-                .font_semibold()
-                .child("Agent updates")
-                .into_any_element()
+            Self::first_heading("Agent updates", cx)
         } else {
             Self::heading("Agent updates", cx)
         };

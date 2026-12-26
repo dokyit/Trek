@@ -3558,14 +3558,14 @@ fn header(
         .min_w_0()
         .gap(px(6.))
         .items_baseline()
-        .text_size(px(text::HEADING))
+        .text_size(px(text::TITLE))
         .line_height(px(20.))
         .overflow_hidden()
         .child(
             div()
                 .min_w_0()
                 .truncate()
-                .font_medium()
+                .font_semibold()
                 .text_color(ink.fg)
                 .child(name),
         )
@@ -5306,7 +5306,7 @@ fn footer(
                                             .truncate()
                                             .text_size(px(text::TITLE))
                                             .line_height(px(18.))
-                                            .font_medium()
+                                            .font_semibold()
                                             .text_color(theme.foreground)
                                             .child(title),
                                     )

@@ -1348,7 +1348,7 @@ pub(super) fn readout(look: &Look, cx: &App) -> Div {
         .gap(px(2.))
         .px(px(12.))
         .py(px(8.))
-        .rounded(px(radius::BUTTON))
+        .rounded(px(fluent::surface(radius::BUTTON)))
         .border_1()
         .border_color(look.fg.opacity(if look.dark { 0.14 } else { 0.10 }))
         .bg(look.popover)

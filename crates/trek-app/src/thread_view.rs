@@ -4911,7 +4911,6 @@ impl ThreadView {
             .collect::<Vec<_>>()
             .into_iter();
         let theme = cx.theme().clone();
-        let tone = palette::needs_you(cx);
         let complete = self.card_answers(&request_id, &questions, cx).is_some();
         let picks = self
             .workspace
@@ -5043,10 +5042,7 @@ impl ThreadView {
             .gap(px(12.))
             .p(px(12.))
             .rounded(px(fluent::surface(radius::CARD)))
-            .border_1()
-            // It needs the user, as an approval does: the same edge and ground.
-            .border_color(fluent::stroke(tone.opacity(0.6), cx))
-            .bg(tone.opacity(0.05))
+            .map(|el| crate::ui::needs_you_card(el, cx))
             .child(
                 h_flex()
                     .gap_2()
@@ -5056,11 +5052,7 @@ impl ThreadView {
                             .small()
                             .text_color(palette::needs_you_text(cx)),
                     )
-                    .child(
-                        div()
-                            .font_semibold()
-                            .child(format!("{agent} has a question")),
-                    ),
+                    .child(crate::ui::card_heading().child(format!("{agent} has a question"))),
             )
             .child(
                 div()
@@ -5148,10 +5140,7 @@ impl ThreadView {
             .gap(px(8.))
             .p(px(12.))
             .rounded(px(fluent::surface(radius::CARD)))
-            // The neutral line every card has: the one colour on it is its "Approve and start".
-            .border_1()
-            .border_color(theme.border)
-            .bg(theme.secondary)
+            .map(|el| crate::ui::needs_you_card(el, cx))
             .child(
                 h_flex()
                     .gap_2()
@@ -5159,9 +5148,9 @@ impl ThreadView {
                     .child(
                         Icon::new(crate::assets::Lucide::ListChecks)
                             .small()
-                            .text_color(theme.muted_foreground),
+                            .text_color(palette::needs_you_text(cx)),
                     )
-                    .child(div().font_semibold().child(format!("{agent}'s plan"))),
+                    .child(crate::ui::card_heading().child(format!("{agent}'s plan"))),
             )
             .child(
                 div()
@@ -5417,8 +5406,7 @@ impl ThreadView {
                 }
             };
             // An approval needs the user: ember, on every platform and in every theme.
-            let tone = palette::needs_you(cx);
-            let (ink, tint) = (palette::needs_you_text(cx), tone.opacity(0.07));
+            let ink = palette::needs_you_text(cx);
             return Some(
                 h_flex()
                     .w_full()
@@ -5432,9 +5420,7 @@ impl ThreadView {
                             .gap_2()
                             .p_3()
                             .rounded(px(fluent::surface(theme.radius_lg.as_f32())))
-                            .border_1()
-                            .border_color(fluent::stroke(tone.opacity(0.6), cx))
-                            .bg(tint)
+                            .map(|el| crate::ui::needs_you_card(el, cx))
                             .child(
                                 h_flex()
                                     .gap_2()
@@ -5444,7 +5430,7 @@ impl ThreadView {
                                             .small()
                                             .text_color(ink),
                                     )
-                                    .child(div().font_semibold().child(heading))
+                                    .child(crate::ui::card_heading().child(heading))
                                     .when(waiting > 1, |el| {
                                         el.child(
                                             div()

@@ -237,8 +237,14 @@ impl BrowserPanel {
                                     .child(div().min_w_0().truncate().child(title))
                                     .when(!site.is_empty(), |el| {
                                         el.child(
+                                            // Whole as long as it fits: the title gives way first.
+                                            // Then it loses its start, as in the address field.
                                             div()
                                                 .flex_none()
+                                                .max_w_full()
+                                                .overflow_hidden()
+                                                .whitespace_nowrap()
+                                                .text_ellipsis_start()
                                                 .text_color(theme.muted_foreground)
                                                 .child(site),
                                         )

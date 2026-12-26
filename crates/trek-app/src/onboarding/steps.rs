@@ -177,7 +177,7 @@ fn state_label(id: impl Into<ElementId>, text: &str, color: Hsla, check: bool) -
         .into_any_element()
 }
 
-/// A small pill (an agent's plan, a model).
+/// A small tag (an agent's plan, a model).
 fn pill(text: impl Into<SharedString>, cx: &App) -> AnyElement {
     div()
         .flex_none()

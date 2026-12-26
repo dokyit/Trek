@@ -1677,12 +1677,12 @@ pub(super) fn heatmap(
                 .child(
                     v_flex()
                         .min_w(px(label_w + cols as f32 * (CELL_MIN + CELL_GAP)))
-                        .gap(px(2.))
+                        .gap(px(CELL_GAP))
                         .child(header)
                         .child(
                             v_flex()
                                 .id(frame.id("heatrows", 0))
-                                .gap(px(2.))
+                                .gap(px(CELL_GAP))
                                 .when(values.len() > 60, |el| el.h(px(TALL)).overflow_y_scroll())
                                 .children(rows),
                         ),

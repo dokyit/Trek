@@ -202,11 +202,11 @@ def card():
                 except RuntimeError:
                     pass
             check(f"a click as the Install card {when} cancels and installs nothing", there == buttons and not listed(CARD), (there, listed(CARD)))
-        dev("control", "--timeout", "240", "click", buttons[1])
-        got = wait("the extension", lambda: listed(CARD), 20) or {}
-        check("…and a click a moment later installs, the switch as it was", got.get("scripting_withheld") is True, got)
-        if got:
-            control("ext-remove", got["id"])
+            dev("control", "--timeout", "240", "click", buttons[1])
+            got = wait("the extension", lambda: listed(CARD), 20) or {}
+            check("…and a click a moment later installs, the switch as it was", got.get("scripting_withheld") is True, got)
+            if got:
+                control("ext-remove", got["id"])
         control("ext-review", folder)
         time.sleep(1)
         for b in (buttons[2], buttons[1]):

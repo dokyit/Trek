@@ -17,7 +17,7 @@ use super::{BrowserPanel, bar};
 use crate::assets::Lucide;
 use crate::ipc::Reply;
 use gpui_kit::component::button::Button;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _};
 use gpui_kit::*;
 use serde_json::{Value, json};
 use std::cell::RefCell;
@@ -327,7 +327,7 @@ impl BrowserPanel {
     /// The strip over the page while an agent uses the browser (or the user took it back).
     pub(super) fn agent_strip(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = cx.theme().clone();
-        let row = |bar: Stateful<Div>| bar.items_center().min_h(px(32.));
+        let row = |bar: Stateful<Div>| bar.items_center().py(px(8.));
         let busy = self.agent.running || !self.agent.queue.is_empty();
         if let Some(a) = self
             .agent
@@ -372,10 +372,12 @@ impl BrowserPanel {
         }
         self.agent.taken_over().then(|| {
             row(bar::bar("browser-agent-taken", cx))
+                .child(bar::mark(Lucide::Hand, cx).text_color(theme.muted_foreground))
                 .child(
-                    Icon::new(Lucide::Hand)
-                        .xsmall()
-                        .text_color(theme.muted_foreground),
+                    div()
+                        .flex_shrink_0()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(t!("browser-agent-taken")),
                 )
                 .child(
                     div()
@@ -385,7 +387,7 @@ impl BrowserPanel {
                         .text_ellipsis()
                         .whitespace_nowrap()
                         .text_color(theme.muted_foreground)
-                        .child(t!("browser-agent-taken")),
+                        .child(t!("browser-agent-taken-note")),
                 )
                 .child(
                     Button::new("browser-agent-hand-back")

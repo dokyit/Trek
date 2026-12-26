@@ -2535,7 +2535,8 @@ impl SimulatorPanel {
                     .min_w_0()
                     .child(
                         div()
-                            .text_size(to_rems(text::LABEL))
+                            .text_size(to_rems(text::BODY))
+                            .font_medium()
                             .truncate()
                             .child(d.name.clone()),
                     )
@@ -2554,9 +2555,9 @@ impl SimulatorPanel {
     fn device_list(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let mut col = v_flex().id("sim-devices").size_full().overflow_y_scroll().px_2().py_4().gap(px(2.)).child(
-            v_flex().px_2().pb_2().gap_1().child(div().text_size(to_rems(text::LABEL)).font_medium().child("iOS Simulator")).child(
+            v_flex().px_2().pb_2().gap_1().child(crate::ui::card_heading().child("iOS Simulator")).child(
                 div()
-                    .text_size(to_rems(text::META))
+                    .text_size(to_rems(text::BODY))
                     .text_color(theme.muted_foreground)
                     .child("Boot a device to mirror it here. Click to tap, drag to swipe, and type straight into the app."),
             ),

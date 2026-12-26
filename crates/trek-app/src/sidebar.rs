@@ -1310,7 +1310,7 @@ impl Sidebar {
             .child(look::trailing(
                 Some(format!("line-time-{}", t.id)),
                 time::relative(t.updated_at),
-                theme.muted_foreground.opacity(0.8),
+                theme.muted_foreground,
             ));
         let row = v_flex()
             .id(SharedString::from(format!("line-{}", t.id)))
@@ -2156,7 +2156,7 @@ impl Sidebar {
                 div()
                     .flex_none()
                     .text_size(px(look::LABEL_SIZE))
-                    .text_color(theme.muted_foreground.opacity(0.8))
+                    .text_color(theme.muted_foreground)
                     .group_hover(group.clone(), |s| s.invisible())
                     .child(time::relative(t.archived_at.unwrap_or(t.updated_at))),
             )
@@ -2238,9 +2238,7 @@ impl Sidebar {
                 ui::Pill::new("usage")
                     .grows()
                     .small(true)
-                    .selected(usage_open)
-                    // Not over the card it opened, whose last row it would cover.
-                    .when(!usage_open, |p| p.tooltip(tip))
+                    .tooltip(tip)
                     .map(|p| match peak {
                         Some(peak) => p
                             .children(focus.as_ref().map(|(agent, _)| {
@@ -2256,7 +2254,7 @@ impl Sidebar {
                                     .id("usage-left")
                                     .test_support()
                                     .text_size(to_rems(text::META))
-                                    .text_color(ui::muted_in(usage_open, cx))
+                                    .text_color(theme.muted_foreground)
                                     .child(t!(
                                         "usage-left",
                                         left = format!("{:.0}", (100. - peak).clamp(0., 100.))
@@ -2356,7 +2354,6 @@ impl Sidebar {
                     ui::Pill::new("updater")
                         .grows()
                         .flexible()
-                        .selected(updater_open)
                         .child(if busy {
                             Spinner::new()
                                 .xsmall()
@@ -2418,7 +2415,6 @@ impl Sidebar {
                 .trigger(
                     ui::Pill::new("agent-updates")
                         .grows()
-                        .selected(self.agent_updates_open)
                         .tooltip(match count {
                             0 => t!("agent-updates-title"),
                             n => t!("agent-updates-count", n = n),
@@ -3425,7 +3421,7 @@ impl Render for Sidebar {
                 .unwrap_or_else(|| t!("sidebar-no-project").into())
         };
         let theme = cx.theme().clone();
-        // What a row carries as it goes up past others: the sidebar, or the Inbox's card.
+        // What a row carries as it goes up past others.
         let see_through = ws.see_through();
         let surfaces = [false, true].map(|in_box| look::passing_surface(see_through, in_box, cx));
         let passing = move |in_box: bool| {
@@ -4034,7 +4030,7 @@ impl Render for Sidebar {
                         .pr_3()
                         .pb_1()
                         .text_size(px(look::META_SIZE))
-                        .text_color(theme.muted_foreground.opacity(0.85))
+                        .text_color(theme.muted_foreground)
                         .child(note),
                 );
             }

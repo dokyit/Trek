@@ -1155,12 +1155,15 @@ impl PopupMenu {
         checked: bool,
         icon: Option<Icon>,
         _: &mut Window,
-        _: &mut Context<Self>,
+        cx: &mut Context<Self>,
     ) -> Option<impl IntoElement> {
         if !has_icon {
             return None;
         }
 
+        // Trek: a menu's icons are 14 and grey beside its words, as in the menus Trek draws itself;
+        // a tick is ink.
+        let own = icon.is_some();
         let icon = if let Some(icon) = icon {
             icon.clone()
         } else if checked {
@@ -1169,7 +1172,12 @@ impl PopupMenu {
             Icon::empty()
         };
 
-        Some(icon.xsmall())
+        Some(
+            div()
+                .flex_none()
+                .when(own, |this| this.text_color(cx.theme().muted_foreground))
+                .child(icon.size(rems(1.))),
+        )
     }
 
     #[inline]
@@ -1225,7 +1233,8 @@ impl PopupMenu {
 
         let this = MenuItemElement::new(ix, &group_name)
             .relative()
-            .text_sm()
+            // Trek: a menu row's words are BODY, on 28 like a composer control's.
+            .text_size(rems(13. / 14.))
             .py_0()
             .px(INNER_PADDING)
             .rounded(radius)

@@ -329,8 +329,8 @@ impl<T: Styled> StyleSized<T> for T {
         // Trek: one size of words per height of control, a button's and a field's alike
         // (trek-palette's `scale::text`: META, LABEL, BODY, TITLE), growing with the UI size.
         match size {
-            Size::XSmall => self.text_size(rems(11. / 14.)),
-            Size::Small => self.text_size(rems(12. / 14.)),
+            // Words on either sit on a control 24 high.
+            Size::XSmall | Size::Small => self.text_size(rems(12. / 14.)),
             Size::Medium => self.text_size(rems(13. / 14.)),
             Size::Large => self.text_size(rems(1.)),
             Size::Size(size) => self.text_size(size * 0.875),

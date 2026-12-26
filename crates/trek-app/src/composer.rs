@@ -1740,13 +1740,13 @@ impl Composer {
             )
         });
         let action: Option<AnyElement> = if creating {
-            Some(dark_chip("create-pr", true, "Creating PR", None, cx))
+            Some(main_chip("create-pr", true, "Creating PR", None, cx))
         } else if let Some((_, card)) = status.as_ref() {
             Some(pr_card::status_chip(card, opacity, cx))
         } else if can_open_pr && !has_pr && !running {
             let ws = self.workspace.clone();
             let me = cx.entity().downgrade();
-            Some(dark_chip(
+            Some(main_chip(
                 "create-pr",
                 false,
                 "Create PR",
@@ -4854,7 +4854,9 @@ impl Composer {
             // The thread's own branch, off its base.
             _ if worktree.is_some() => worktree.map(|wt| {
                 chip("env-branch")
+                    .test_support()
                     .min_w_0()
+                    .tip(format!("{} off {}", wt.branch, wt.base))
                     .child(
                         Icon::new(crate::assets::Lucide::GitBranch)
                             .small()
@@ -4869,6 +4871,8 @@ impl Composer {
                     )
                     .child(
                         div()
+                            .min_w_0()
+                            .truncate()
                             .text_size(to_rems(text::META))
                             .text_color(theme.muted_foreground)
                             .child(format!("off {}", wt.base)),
@@ -4904,7 +4908,10 @@ impl Composer {
                     .when(g.branch.is_none(), |el| {
                         el.text_color(palette::caution(cx)).child("detached HEAD")
                     })
-                    .tip("The worktree's branch starts from the branch the project folder is on")
+                    .tip(match &g.branch {
+                        Some(b) => format!("The worktree's branch starts from {b}, the branch the project folder is on"),
+                        None => "The worktree's branch starts from the branch the project folder is on".into(),
+                    })
                     .into_any_element(),
             ),
             Some(g) if g.is_repo => {
@@ -5584,6 +5591,11 @@ impl Render for Composer {
         let plan = prefs.plan;
         // An agent that has no plan mode: the pill says so, and can only turn the mode off.
         let no_plan = ws.plan_unavailable(&prefs.agent);
+        let plan_ink = match (plan, &no_plan) {
+            (true, _) => cx.theme().foreground,
+            (false, None) => cx.theme().muted_foreground,
+            (false, Some(_)) => cx.theme().muted_foreground.opacity(0.5),
+        };
         // Its agent's CLI is being updated: messages wait for the new version.
         let updating = thread
             .as_ref()
@@ -5807,18 +5819,10 @@ impl Render for Composer {
             if !still && !finishing && offering.is_none() {
                 window.request_animation_frame();
             }
-            // `#EDEDED`, a shade darker under the pointer. Night's rest is already firmer than 0.12,
-            // so there the hover needs to go past it to be seen.
-            let hover = if fluent::WINDOWS && theme.mode.is_dark() {
-                0.18
-            } else {
-                0.12
-            };
-            let (rest, hover) = (look::pressed(cx), theme.foreground.opacity(hover));
+            let hover = look::chip_fill(cx);
             let cancel = square("voice-cancel")
                 .test_support()
                 .cursor_pointer()
-                .bg(rest)
                 .hover(move |s| s.bg(hover))
                 .tip(crate::keys::shared(if sending {
                     "Keep editing (esc)" // keys::shared
@@ -6101,8 +6105,8 @@ impl Render for Composer {
                         Some(why) => SharedString::from(if plan { format!("{why} Turn Plan off to send.") } else { why.clone() }),
                         None => crate::keys::shared(if plan { "Plan mode is on: the agent plans before it changes anything (⇧⇥)" } else { "Plan mode: the agent plans before it changes anything (⇧⇥)" }),
                     })
-                    .child(Icon::new(crate::assets::Lucide::ListChecks).size(px(look::ICON)).text_color(if plan { theme.foreground } else { theme.muted_foreground }))
-                    .when(!compact, |p| p.child(div().id("plan-pill-label").test_support().when(plan, |el| el.text_color(theme.foreground).font_medium()).child("Plan")))
+                    .child(Icon::new(crate::assets::Lucide::ListChecks).size(px(look::ICON)).text_color(plan_ink))
+                    .when(!compact, |p| p.child(div().id("plan-pill-label").test_support().text_color(plan_ink).when(plan, |el| el.font_medium()).child("Plan")))
                     .on_click({
                         let unavailable = no_plan.is_some();
                         cx.listener(move |this, _, _, cx| pickers::update_prefs(this, cx, |p| p.plan = !p.plan && !unavailable))
@@ -6445,6 +6449,8 @@ impl Render for Composer {
                 .px(px(if on_art { space::XS } else { look::ROW_START }))
                 .pr(px(if on_art { space::XS } else { FOOTER_PAD }))
                 .pt(px(space::XS))
+                // Room for the keyboard's ring round what's on it.
+                .pb(px(space::HAIR))
                 .gap(px(FOOTER_GAP))
                 .text_size(to_rems(look::LABEL))
                 .text_color(theme.muted_foreground)
@@ -6454,8 +6460,9 @@ impl Render for Composer {
                         .test_support()
                         .relative()
                         .flex_none()
-                        // Its share of the line: past it a branch's name is cut short.
-                        .max_w(self.width.get() * 0.7)
+                        // Its share of the line, less beside a warning: past it a branch's name is
+                        // cut short.
+                        .max_w(self.width.get() * if crowded.is_some() { 0.45 } else { 0.7 })
                         .child(measure_lead)
                         .when(where_under, |el| {
                             el.child(self.env_chips(is_draft && self.scope != Scope::Ide, cx))
@@ -6482,15 +6489,19 @@ impl Render for Composer {
                             .id("folder-shared")
                             .test_support()
                             .min_w_0()
+                            .overflow_hidden()
                             .gap(px(6.))
                             .child(
                                 Icon::new(IconName::TriangleAlert)
                                     .size(px(look::ICON))
                                     .text_color(palette::caution(cx)),
                             )
+                            // The words give way before the link does; whole under the pointer.
+                            .tip("Another thread is also editing this folder")
                             .child(
                                 div()
                                     .min_w_0()
+                                    .flex_shrink(20.)
                                     .truncate()
                                     .child("Another thread is also editing this folder"),
                             )
@@ -6499,7 +6510,8 @@ impl Render for Composer {
                                     div()
                                         .id("next-in-worktree")
                                         .test_support()
-                                        .flex_none()
+                                        .min_w_0()
+                                        .truncate()
                                         .cursor_pointer()
                                         .text_color(theme.foreground.opacity(0.85))
                                         .hover(|s| s.text_color(theme.foreground).underline())
@@ -7167,9 +7179,9 @@ fn changes_chip(
         .into_any_element()
 }
 
-/// The main action over the card ("Create PR"): the page's ink as its fill; with a white
+/// The main action over the card ("Create PR"), in the accent as every main button is; with a
 /// spinner while what it started is under way.
-fn dark_chip(
+fn main_chip(
     id: &'static str,
     busy: bool,
     label: &'static str,
@@ -7177,8 +7189,7 @@ fn dark_chip(
     cx: &App,
 ) -> AnyElement {
     let theme = cx.theme();
-    // The page's ink, on every platform.
-    let (fg, bg) = (theme.background, theme.foreground);
+    let (fg, bg, over) = (theme.primary_foreground, theme.primary, theme.primary_hover);
     h_flex()
         .id(id)
         .test_support()
@@ -7189,11 +7200,8 @@ fn dark_chip(
         .gap(px(space::S))
         .items_center()
         .rounded_control()
-        .bg(bg.opacity(fluent::pick(1., 0.92)))
-        .when(!busy, |el| {
-            el.hover(move |s| s.bg(bg.opacity(fluent::pick(0.9, 0.8))))
-                .cursor_pointer()
-        })
+        .bg(bg)
+        .when(!busy, |el| el.hover(move |s| s.bg(over)).cursor_pointer())
         .text_size(px(text::LABEL))
         .font_medium()
         .text_color(fg)

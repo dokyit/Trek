@@ -169,7 +169,7 @@ pub fn open_new_branch_dialog(
         dialog
             .title("New branch")
             .w(px(440.))
-            .child(Input::new(&input))
+            .child(Input::new(&input).small())
             .footer(
                 DialogFooter::new()
                     .gap_2()

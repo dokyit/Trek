@@ -1229,7 +1229,7 @@ impl SettingsView {
                 div()
                     .pt(px(16.))
                     .pb(px(4.))
-                    .text_size(px(text::BODY))
+                    .text_size(px(text::TITLE))
                     .font_semibold()
                     .child(words)
             };

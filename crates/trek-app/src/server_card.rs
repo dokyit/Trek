@@ -450,7 +450,6 @@ impl Render for ServerCard {
                 .text_color(theme.muted_foreground)
                 .child(words)
         };
-        let tone = palette::needs_you(cx);
         let tall = self.tall(window);
         let tight = tall < px(TIGHT);
         let buttons = self.buttons(lasting, cx);
@@ -588,9 +587,7 @@ impl Render for ServerCard {
             .gap(gap)
             .p(px(if self.compact() { 8. } else { 12. }))
             .rounded(px(fluent::surface(theme.radius_lg.as_f32())))
-            .border_1()
-            .border_color(fluent::stroke(tone.opacity(0.6), cx))
-            .bg(tone.opacity(0.07))
+            .map(|el| crate::ui::needs_you_card(el, cx))
             .child(
                 h_flex()
                     .gap_2()
@@ -613,10 +610,8 @@ impl Render for ServerCard {
                                     .child({
                                         // The tool by its own name, for who wants to know.
                                         let tool = SharedString::from(form.tool.clone());
-                                        div()
+                                        crate::ui::card_heading()
                                             .id("server-title")
-                                            .min_w_0()
-                                            .font_semibold()
                                             .child(form.title())
                                             .tooltip(move |window, cx| {
                                                 Tooltip::new(tool.clone()).build(window, cx)

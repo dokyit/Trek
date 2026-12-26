@@ -775,8 +775,8 @@ fn a_narrow_composer_keeps_send_in_view_with_the_ring_out() {
         trek.render(cx);
         trek.render(cx);
         let send = trek.bounds(cx, "send").expect("the send button");
-        // The strip under the card ends 6 px short of the card's edge.
-        let edge = trek.bounds(cx, "open-terminal").expect("the strip").right() + gpui_kit::px(6.);
+        // The strip under the card ends 13 px short of the card's edge.
+        let edge = trek.bounds(cx, "open-terminal").expect("the strip").right() + gpui_kit::px(13.);
         assert!(trek.visible(cx, "context-ring"));
         assert!(
             send.right() <= edge,

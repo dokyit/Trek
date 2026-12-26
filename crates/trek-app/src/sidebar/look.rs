@@ -39,20 +39,10 @@ pub const SMALL_SIZE: f32 = text::META;
 pub const QUIET: f32 = 0.75;
 /// A settled title: history, never work.
 pub const SETTLED: f32 = 0.6;
-/// What only adds to a title (a time, where an Inbox row is from), a step under the muted ink so
-/// the titles lead.
-pub const SECONDARY: f32 = 0.8;
-/// The ink of [`SECONDARY`] text.
-pub fn secondary(cx: &App) -> Hsla {
-    cx.theme().muted_foreground.opacity(SECONDARY)
-}
-/// [`secondary`] in a row, a step firmer on the open one's fill.
+/// The ink of what only adds to a title (a time, where an Inbox row is from): the muted one
+/// whole, as anything fainter falls under 4.5:1 on Paper, and a step firmer on the open row's fill.
 pub fn secondary_in(open: bool, cx: &App) -> Hsla {
-    if open {
-        crate::ui::muted_in(true, cx)
-    } else {
-        secondary(cx)
-    }
+    crate::ui::muted_in(open, cx)
 }
 /// The row that's open, a thread's as a page's: one fill for both.
 pub fn chosen_row(cx: &App) -> Hsla {
@@ -266,7 +256,7 @@ pub fn section_label(
                     el.child(
                         div()
                             .font_weight(FontWeight::NORMAL)
-                            .text_color(theme.muted_foreground.opacity(0.6))
+                            .text_color(theme.muted_foreground)
                             .child(n.to_string()),
                     )
                 }),
@@ -297,7 +287,7 @@ pub fn inbox_card_look(cx: &App) -> crate::motion::FrameLook {
 }
 
 /// What a row carries under it while it goes up past others (`FlipRow::surface`): what it sits on,
-/// as one opaque colour, the sidebar's or, in the Inbox, its card over the sidebar. Nothing where
+/// as one opaque colour. Nothing where
 /// the sidebar is see-through (glass, a picture): the rows it passes aren't painted under it
 /// anyway, and a fill there would be a patch over what shows through.
 pub fn passing_surface(see_through: bool, in_inbox: bool, cx: &App) -> Option<Hsla> {

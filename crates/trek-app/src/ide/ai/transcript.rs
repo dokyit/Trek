@@ -1124,7 +1124,7 @@ impl AiTranscript {
                 .w_full()
                 .p(px(12.))
                 .gap(px(8.))
-                .rounded(px(fluent::control(radius::BUTTON)))
+                .rounded(px(fluent::surface(radius::CARD)))
                 .border_1()
                 .border_color(theme.foreground.opacity(0.12))
                 .bg(theme.foreground.opacity(0.03))

@@ -415,9 +415,7 @@ impl ThreadView {
             .gap(px(8.))
             .p(px(12.))
             .rounded(px(fluent::surface(radius::CARD)))
-            .border_1()
-            .border_color(fluent::stroke(theme.foreground.opacity(0.12), cx))
-            .bg(theme.secondary)
+            .map(|el| crate::ui::needs_you_card(el, cx))
             .child(
                 h_flex()
                     .gap_2()
@@ -425,9 +423,9 @@ impl ThreadView {
                     .child(
                         Icon::new(crate::assets::Lucide::ShieldCheck)
                             .small()
-                            .text_color(theme.muted_foreground),
+                            .text_color(palette::needs_you_text(cx)),
                     )
-                    .child(div().font_semibold().child(format!("{agent} needs a secret"))),
+                    .child(crate::ui::card_heading().child(format!("{agent} needs a secret"))),
             )
             .child(
                 v_flex()

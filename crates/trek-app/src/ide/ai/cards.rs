@@ -23,28 +23,26 @@ use std::rc::Rc;
 use trek_agents::{Decision, Question};
 use trek_core::changes::{Counted, FileStatus, TurnChanges};
 
-/// The frame every card shares: a hairline box with a tinted rule on the left.
-fn frame(id: &'static str, tint: Hsla, cx: &App) -> Stateful<Div> {
+/// The frame of a card that waits on the user, as the thread's own are.
+fn frame(id: &'static str, cx: &App) -> Stateful<Div> {
     let theme = cx.theme();
-    v_flex()
+    crate::ui::needs_you_card(v_flex(), cx)
         .id(id)
         .w_full()
         .p(px(12.))
         .gap(px(8.))
-        .rounded(px(fluent::control(radius::BUTTON)))
-        .border_1()
-        .border_color(tint.opacity(0.45))
-        .bg(tint.opacity(0.05))
+        .rounded(px(fluent::surface(radius::CARD)))
         .text_size(px(text::BODY))
         .text_color(theme.foreground)
 }
 
-fn heading(icon: Icon, tint: Hsla, text: String) -> Div {
+fn heading(icon: Icon, text: String, cx: &App) -> Div {
+    let ink = palette::needs_you_text(cx);
     h_flex()
         .gap(px(6.))
         .items_start()
-        .child(div().pt(px(2.)).child(icon.size(px(13.)).text_color(tint)))
-        .child(div().flex_1().min_w_0().font_semibold().child(text))
+        .child(div().pt(px(2.)).child(icon.size(px(14.)).text_color(ink)))
+        .child(crate::ui::card_heading().flex_1().child(text))
 }
 
 /// The agent wants to do something it needs a yes for: Deny, Allow for session, Allow. No
@@ -65,23 +63,21 @@ pub fn approval(
 ) -> AnyElement {
     let theme = cx.theme();
     let unread = crate::workspace::muse_control::is_card(request_id) && !seen.to_the_end;
-    // An approval needs the user: ember.
-    let ember = palette::needs_you(cx);
     let respond = |decision: Decision| {
         let (ws, id, rid) = (ws.clone(), thread.to_string(), request_id.to_string());
         move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
             ws.update(cx, |ws, cx| ws.respond(&id, &rid, decision, cx))
         }
     };
-    frame("ai-approval", ember, cx)
+    frame("ai-approval", cx)
         .child(heading(
             Icon::new(crate::assets::Lucide::ShieldCheck),
-            ember,
             crate::workspace::permission_requests::card_heading(
                 agent,
                 request_id,
                 &trek_core::approval_text::shown(title),
             ),
+            cx,
         ))
         .when(!detail.is_empty(), |el| {
             el.child(
@@ -185,8 +181,6 @@ pub fn questions(
     cx: &App,
 ) -> AnyElement {
     let theme = cx.theme();
-    // A question needs the user: its frame is ember; a chosen answer wears the accent.
-    let (ember, accent) = (palette::needs_you(cx), palette::accent(cx));
     let mut fields = fields.iter();
     let body = v_flex()
         .gap(px(8.))
@@ -223,13 +217,7 @@ pub fn questions(
                         .gap(px(8.))
                         .items_start()
                         .rounded(px(fluent::control(radius::CONTROL)))
-                        .border_1()
-                        .border_color(if on {
-                            accent.opacity(0.7)
-                        } else {
-                            theme.foreground.opacity(0.1)
-                        })
-                        .when(on, |el| el.bg(accent.opacity(0.08)))
+                        .when(on, |el| el.bg(crate::ui::chosen_place(cx)))
                         .when(!on, |el| el.hover(|s| s.bg(theme.foreground.opacity(0.04))))
                         .cursor_pointer()
                         .child(crate::ui::pick_mark(on, multi, cx).mt(px(2.)))
@@ -242,7 +230,7 @@ pub fn questions(
                                     el.child(
                                         div()
                                             .text_size(px(text::LABEL))
-                                            .text_color(theme.muted_foreground)
+                                            .text_color(crate::ui::muted_in(on, cx))
                                             .child(desc.clone()),
                                     )
                                 }),
@@ -270,12 +258,12 @@ pub fn questions(
                 })
         }));
     let (ws, id, rid) = (ws.clone(), thread.to_string(), request_id.to_string());
-    frame("ai-question", ember, cx)
+    frame("ai-question", cx)
         .max_h(px(420.))
         .child(heading(
-            Icon::new(crate::assets::Lucide::MessageSquare),
-            ember,
+            Icon::new(crate::assets::Lucide::MessageCircleQuestionMark),
             format!("{agent} has a question"),
+            cx,
         ))
         .child(
             div()
@@ -328,16 +316,14 @@ pub fn plan(
     cx: &App,
 ) -> AnyElement {
     let theme = cx.theme();
-    // Neutral, as the thread's plan card: the one colour on it is "Approve and start".
-    let indigo = theme.muted_foreground;
     let (ws2, id2, rid2) = (ws.clone(), thread.to_string(), request_id.to_string());
     let (ws3, id3, rid3) = (ws.clone(), thread.to_string(), request_id.to_string());
-    frame("ai-plan", indigo, cx)
+    frame("ai-plan", cx)
         .max_h(px(420.))
         .child(heading(
             Icon::new(crate::assets::Lucide::ListChecks),
-            indigo,
             format!("{agent}'s plan"),
+            cx,
         ))
         .child(
             div()
@@ -544,7 +530,7 @@ pub fn changes(
         .id(("ai-turn-changes", ix))
         .test_support()
         .w_full()
-        .rounded(px(fluent::control(radius::BUTTON)))
+        .rounded(px(fluent::surface(radius::CARD)))
         .border_1()
         .border_color(theme.foreground.opacity(0.09))
         .overflow_hidden()

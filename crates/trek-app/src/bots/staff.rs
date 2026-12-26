@@ -410,7 +410,7 @@ impl BotsView {
             .child(
                 h_flex().pt(px(6.)).child(
                     Button::new("staff-choose")
-                        .outline()
+                        .primary()
                         .label("Choose the staff")
                         .on_click(cx.listener(|this, _, _, cx| this.staff_choose(cx))),
                 ),
@@ -1213,9 +1213,12 @@ impl BotsView {
                             )
                             .child(
                                 Button::new("staff-send")
-                                    .small()
+                                    .with_size(px(crate::composer::look::CONTROL))
                                     .map(|b| ui::send_button(b, self.wrote_nothing(cx), cx))
-                                    .icon(Icon::new(gpui_kit::component::IconName::ArrowUp))
+                                    .icon(
+                                        Icon::new(gpui_kit::component::IconName::ArrowUp)
+                                            .size(px(16.)),
+                                    )
                                     .accessibility_label("Send")
                                     .tooltip("Send")
                                     .disabled(paused)
@@ -1742,12 +1745,14 @@ impl BotsView {
                 .pt(px(6.))
                 .child(
                     Button::new("staff-save")
+                        .small()
                         .outline()
                         .label(if editing { "Save" } else { "Start the staff" })
                         .on_click(cx.listener(|this, _, _, cx| this.staff_save_form(cx))),
                 )
                 .child(
                     Button::new("staff-cancel")
+                        .small()
                         .ghost()
                         .label("Cancel")
                         .on_click(cx.listener(|this, _, _, cx| {

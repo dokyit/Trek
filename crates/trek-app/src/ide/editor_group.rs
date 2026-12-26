@@ -927,7 +927,7 @@ impl IdeWorkbench {
                 .child(
                     div()
                         .min_w(px(110.))
-                        .text_color(theme.muted_foreground.opacity(0.75))
+                        .text_color(theme.muted_foreground)
                         .child(keys),
                 )
         };

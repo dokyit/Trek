@@ -1059,10 +1059,10 @@ impl AndroidPanel {
                     .px_1()
                     .pb_2()
                     .gap_1()
-                    .child(div().text_size(to_rems(text::LABEL)).font_medium().child("Android"))
+                    .child(crate::ui::card_heading().child("Android"))
                     .child(
                         div()
-                            .text_size(to_rems(text::META))
+                            .text_size(to_rems(text::BODY))
                             .text_color(theme.muted_foreground)
                             .child("Start a virtual device, or plug in a phone with USB debugging on. Click to tap, drag to swipe, type straight into the app, and drop an .apk to install it."),
                     ),
@@ -1105,12 +1105,7 @@ impl AndroidPanel {
             .rounded(px(fluent::surface(radius::CARD)))
             .border_1()
             .border_color(theme.border)
-            .child(
-                div()
-                    .text_size(to_rems(text::LABEL))
-                    .font_medium()
-                    .child(title),
-            );
+            .child(crate::ui::card_heading().child(title));
         match &self.setup {
             Setup::Installing(label) => {
                 body = body.child(

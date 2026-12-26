@@ -217,7 +217,7 @@ pub(super) fn small_trek(cx: &App) -> AnyElement {
                 .flex_none()
                 .justify_center()
                 .size(to_rems(28.))
-                .rounded(corner(radius::CONTROL))
+                .rounded(to_rems(crate::fluent::control(radius::CONTROL)))
                 .bg(look::chip_fill(cx))
                 .child(
                     Icon::new(IconName::ArrowUp)

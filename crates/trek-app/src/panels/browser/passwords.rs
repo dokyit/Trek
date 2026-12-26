@@ -2370,6 +2370,7 @@ impl BrowserPanel {
                                 // Two lines before it's cut: it names the site and the account.
                                 .whitespace_normal()
                                 .line_clamp(2)
+                                .text_ellipsis()
                                 .font_weight(FontWeight::MEDIUM)
                                 .child(words.headline.clone()),
                         )
