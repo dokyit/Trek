@@ -308,7 +308,7 @@ val ClientMessage.sharedWith: SharedWith?
         // Asked again: the conversation goes to the agent once more.
         is ClientMessage.TurnAction -> if (action == "retry") SharedWith.Thread(threadId) else null
         is HomeMessage.Act -> if (action == ThreadAction.TryAgain || action is ThreadAction.ContinueOnAccount) SharedWith.Thread(threadId) else null
-        is ClientMessage.QueueAction -> if (edit != null || kind == "send") SharedWith.Thread(threadId) else null
+        is ClientMessage.QueueAction -> if (edit != null || kind == "send" || kind == "read_now") SharedWith.Thread(threadId) else null
         is OpenSideChat -> if (text != null) SharedWith.Thread(threadId) else null
         is ClientMessage.SubAgentAction -> if (text.isNullOrEmpty()) null else SharedWith.Thread(threadId)
         else -> null

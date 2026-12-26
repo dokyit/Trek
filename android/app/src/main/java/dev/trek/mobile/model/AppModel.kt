@@ -1100,6 +1100,8 @@ class AppModel(
     fun queueSend(key: String, index: Int, q: dev.trek.mobile.proto.Queued) =
         fire(key) { ClientMessage.QueueAction(it, index, false, q.text, "send") }
 
+    fun readNow(key: String, message: dev.trek.mobile.proto.Steer) = fire(key, message::readNow)
+
     /** Stop a background task its agent can stop. */
     fun stopBackground(key: String, taskId: String) = fire(key) { ClientMessage.StopBackground(it, taskId) }
 

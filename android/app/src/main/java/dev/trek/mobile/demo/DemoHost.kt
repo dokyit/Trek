@@ -389,8 +389,15 @@ class DemoHost(
      * where the phone saw it any more (sent meanwhile) is refused.
      */
     private fun queueAction(m: ClientMessage.QueueAction): ServerMessage {
-        if (m.kind == "read_now") throw RequestFailed("It's been read already.", "conflict")
         val t = thread(m.threadId) ?: throw RequestFailed("That thread isn't here any more.", "not_found")
+        if (m.kind == "read_now") {
+            val at = t.steers.indexOfFirst { it.send_now && it.text == m.text }
+            if (at < 0) throw RequestFailed("It's been read already.", "conflict")
+            val s = t.steers[at]
+            update(t.id) { it.copy(steers = t.steers.filterIndexed { i, _ -> i != at }) }
+            append(t.id, data.user(s.text, System.currentTimeMillis(), images = s.images))
+            return ServerMessage.Ack(null, null, null, JsonObject(emptyMap()))
+        }
         val queued = t.queued.toMutableList()
         val places = queued.indices.filter { queued[it].reset == (m.reset && m.kind != "send") }
         val at = places.getOrNull(m.index)?.takeIf { queued[it].text == m.text }

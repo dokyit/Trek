@@ -570,6 +570,7 @@ fun ThreadScreen(model: AppModel, key: String, onBack: () -> Unit, onOpen: (Stri
                         CompactChip(offer, onCompact = { model.actions.compact(row) }, onDismiss = { compactDismissed = offer.last_active })
                     }
                 }
+                SteersStrip(row?.thread?.steers.orEmpty()) { model.readNow(key, it) }
                 if (serves("queue_action")) QueuedStrip(
                     row?.thread?.queued.orEmpty(), canSendNow = serves("queue_send"),
                     onSendNow = { i, q -> model.queueSend(key, i, q) },
