@@ -1292,7 +1292,7 @@ impl AiTranscript {
                     .test_support()
                     .gap(px(2.))
                     .text_size(px(text::META))
-                    .text_color(muted.opacity(0.85))
+                    .text_color(muted)
                     .when(!shown, |el| {
                         el.invisible().group_hover(group.clone(), |s| s.visible())
                     })
@@ -1879,7 +1879,7 @@ impl Render for AiTranscript {
                                     (_, true) => "You (aside)",
                                     _ => "You",
                                 }))
-                                .children(at.map(|at| div().text_size(px(text::META)).text_color(muted.opacity(0.7)).child(crate::time::clock(at)))),
+                                .children(at.map(|at| div().text_size(px(text::META)).text_color(muted).child(crate::time::clock(at)))),
                         )
                         // Cut by height, as the thread view cuts a long message (a line clamp left the
                         // paragraphs past its lines on show, unwrapped).
@@ -1924,7 +1924,7 @@ impl Render for AiTranscript {
                                 .child(
                                     h_flex()
                                         .gap(px(8.))
-                                        .text_color(muted.opacity(0.85))
+                                        .text_color(muted)
                                         .invisible()
                                         .group_hover(group, |s| s.visible())
                                         .when(!aside && !busy, |el| {
@@ -2226,7 +2226,7 @@ impl Render for AiTranscript {
                                             .gap(px(4.))
                                             .font_family(theme.font_family.clone())
                                             .text_size(px(text::META))
-                                            .text_color(muted.opacity(0.8))
+                                            .text_color(muted)
                                             .cursor_pointer()
                                             .hover(|s| s.text_color(theme.foreground))
                                             .child("Open in Terminal")

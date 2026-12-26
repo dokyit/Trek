@@ -5751,7 +5751,8 @@ impl BrowserPanel {
         let separator = || {
             div()
                 .my(px(4.))
-                .mx(px(-6.))
+                // From edge to edge of the menu, past its own room.
+                .mx(px(-4.))
                 .h(px(1.))
                 .bg(theme.border)
                 .into_any_element()
@@ -6435,7 +6436,7 @@ impl BrowserPanel {
             }),
             // The bar's answer to what the page in front asks: `yes`, `no`, or `text <words>`
             // (a `prompt`'s answer).
-            // `clear`: every tab's asks answered as their Cancel / Don't Allow does, and none is
+            // `clear`: every tab's asks answered as their Cancel / Don't allow does, and none is
             // no failure (a check that leaves the bar as it found it).
             "ask" if arg == "clear" => {
                 while !self.asks.is_empty() {
@@ -8921,7 +8922,7 @@ mod tests {
             assert_eq!(
                 result("__loc"),
                 r#""error 1""#,
-                "Don't Allow reaches the page"
+                "Don't allow reaches the page"
             );
         }
 

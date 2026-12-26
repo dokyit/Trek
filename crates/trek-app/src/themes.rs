@@ -309,6 +309,11 @@ fn theme_colours(theme: &Theme, dark: bool) -> Map<String, Value> {
     for (key, c) in theme.kit(dark) {
         out.insert(key.clone(), Value::String(c.hex()));
     }
+    // Trek's red words are for Trek's red: a theme with a red of its own has its words from it.
+    let sets = |k: &str| theme.kit(dark).contains_key(k);
+    if sets("danger.background") && !sets("button.danger.foreground") {
+        out.remove("button.danger.foreground");
+    }
     out
 }
 

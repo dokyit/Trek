@@ -513,7 +513,7 @@ impl AddAgentSheet {
                                 div()
                                     .flex_none()
                                     .text_size(px(text::LABEL))
-                                    .text_color(muted.opacity(0.8))
+                                    .text_color(muted)
                                     .child(a.version.clone()),
                             )
                             .when_some(runner, |el, r| {

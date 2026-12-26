@@ -3444,7 +3444,7 @@ impl ThreadView {
                             .when(took_secs >= 1, |el| {
                                 el.child(
                                     div()
-                                        .text_color(muted.opacity(fluent::pick(1., 0.7)))
+                                        .text_color(muted)
                                         .child(format!("· {}", crate::time::took(took_secs))),
                                 )
                             })

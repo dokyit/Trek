@@ -1425,7 +1425,7 @@ impl DiffView {
                 .flex_none()
                 .pr(px(8.))
                 .text_right()
-                .text_color(muted.opacity(0.7))
+                .text_color(muted)
                 .child(n.map(|n| n.to_string()).unwrap_or_default())
         };
         let tint = |kind: Kind| match kind {

@@ -120,7 +120,7 @@ fn picker<T: Clone + PartialEq + 'static>(
         .into_any_element()
 }
 
-/// A key cap, e.g. ⌘ or N.
+/// A key, e.g. ⌘ or N.
 pub(super) fn key(label: &str, cx: &App) -> AnyElement {
     div()
         .text_size(px(text::BODY))

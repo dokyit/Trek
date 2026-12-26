@@ -2541,6 +2541,7 @@ impl BotsView {
                                         "Attach files",
                                     )
                                     .with_size(px(crate::composer::look::CONTROL))
+                                    .with_icon_size(px(crate::composer::look::CONTROL_GLYPH))
                                     .on_click(cx.listener(
                                         |this, _, window, cx| this.pick_files(window, cx),
                                     )),
@@ -2551,6 +2552,7 @@ impl BotsView {
                             .child(
                                 Button::new("bot-send")
                                     .with_size(px(crate::composer::look::CONTROL))
+                                    .with_icon_size(px(crate::composer::look::CONTROL_GLYPH))
                                     .map(|b| ui::send_button(b, nothing, cx))
                                     .icon(
                                         Icon::new(gpui_kit::component::IconName::ArrowUp)
@@ -2740,6 +2742,7 @@ impl BotsView {
                 .collect();
             let empty = messages.is_empty();
             let input = self.columns.get(&bot.id).cloned();
+            let nothing = (input.as_ref()).is_none_or(|i| i.read(cx).value().trim().is_empty());
             let (pick, send) = (bot.id.clone(), bot.id.clone());
             let paused = bot.paused && bot.platform != Platform::Trek;
             columns.push(
@@ -2827,7 +2830,9 @@ impl BotsView {
                             .gap(px(4.))
                             .rounded(px(crate::fluent::surface(radius::CARD)))
                             .border_1()
-                            .border_color(theme.foreground.opacity(0.09))
+                            .border_color(crate::composer::look::ring(cx))
+                            .bg(crate::composer::look::card_fill(cx))
+                            .shadow(crate::composer::look::card_shadow(cx))
                             .children(input.map(|s| {
                                 div().flex_1().min_w_0().overflow_hidden().child(
                                     Input::new(&s).appearance(false).small().disabled(paused),
@@ -2835,10 +2840,11 @@ impl BotsView {
                             }))
                             .child(
                                 Button::new(("bot-column-send", i))
-                                    .xsmall()
-                                    .ghost()
+                                    .small()
+                                    .map(|b| ui::send_button(b, nothing, cx))
                                     .icon(Icon::new(gpui_kit::component::IconName::ArrowUp))
                                     .accessibility_label(format!("Send to {}", bot.name))
+                                    .tooltip(format!("Send to {}", bot.name))
                                     .disabled(paused)
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         this.send_column(&send, window, cx)

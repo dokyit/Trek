@@ -24,6 +24,8 @@ pub const ROW_START: f32 = PAD - (CONTROL - ICON) / 2.;
 pub const LABEL: f32 = text::LABEL;
 /// A chip's icon, in px.
 pub const ICON: f32 = 14.;
+/// The glyph alone on a square of the row: Send's arrow.
+pub const CONTROL_GLYPH: f32 = 16.;
 /// The kit's multi-line input pads its text by this much on each side; the composer takes it
 /// off its own padding, so the text lines up with the `+` under it.
 pub const INPUT_INSET: f32 = 10.;

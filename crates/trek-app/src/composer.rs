@@ -6515,6 +6515,8 @@ impl Render for Composer {
                                         .cursor_pointer()
                                         .text_color(theme.foreground.opacity(0.85))
                                         .hover(|s| s.text_color(theme.foreground).underline())
+                                        // Cut short in a narrow pane.
+                                        .tip("Use a worktree next time")
                                         .child("Use a worktree next time")
                                         .on_click(move |_, _, cx| {
                                             let project = project.clone();

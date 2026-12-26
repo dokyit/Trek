@@ -336,7 +336,7 @@ fn footer_keys(jump: bool) -> Vec<(String, String)> {
     out
 }
 
-/// A key as the footer and the rows show it: small, in a hairline box.
+/// A key as the footer and the rows show it: its letters, in ink beside grey words.
 fn keycap(text: impl Into<SharedString>, cx: &App) -> Div {
     div()
         .flex_none()
@@ -1790,7 +1790,7 @@ impl CommandPalette {
             Glyph::Project(name, look) => ui::project_badge(&name, &look, cx),
             Glyph::Icon(i) => i
                 .size(px(14.))
-                .text_color(theme.muted_foreground)
+                .text_color(ui::muted_in(selected, cx))
                 .into_any_element(),
         };
         // Matched words in full colour against a quieter rest, so they read at a glance.
@@ -1814,7 +1814,7 @@ impl CommandPalette {
                         .min_w_0()
                         .truncate()
                         .text_size(px(text::LABEL))
-                        .text_color(theme.muted_foreground)
+                        .text_color(ui::muted_in(selected, cx))
                         .child(ui::match_text(&snippet, &ranges, cx)),
                 )
                 .into_any_element(),
@@ -1828,7 +1828,7 @@ impl CommandPalette {
                         div()
                             .flex_none()
                             .text_size(px(text::LABEL))
-                            .text_color(theme.muted_foreground)
+                            .text_color(ui::muted_in(selected, cx))
                             .child(age),
                     )
                 })
@@ -1841,7 +1841,7 @@ impl CommandPalette {
                 .max_w(px(200.))
                 .gap(px(6.))
                 .text_size(px(text::LABEL))
-                .text_color(theme.muted_foreground)
+                .text_color(ui::muted_in(selected, cx))
                 .child(ui::project_badge(&name, &look, cx))
                 .child(div().min_w_0().truncate().child(name))
                 .when_some(branch, |el, b| {
@@ -1849,7 +1849,7 @@ impl CommandPalette {
                         div()
                             .min_w_0()
                             .truncate()
-                            .text_color(theme.muted_foreground)
+                            .text_color(ui::muted_in(selected, cx))
                             .child(format!("· {b}")),
                     )
                 })
@@ -1885,7 +1885,7 @@ impl CommandPalette {
                         .max_w(px(200.))
                         .truncate()
                         .text_size(px(text::LABEL))
-                        .text_color(theme.muted_foreground)
+                        .text_color(ui::muted_in(selected, cx))
                         .child(h),
                 )
             })
@@ -1896,7 +1896,7 @@ impl CommandPalette {
                     div()
                         .flex_none()
                         .text_size(px(text::LABEL))
-                        .text_color(theme.muted_foreground)
+                        .text_color(ui::muted_in(selected, cx))
                         .child(age),
                 )
             })

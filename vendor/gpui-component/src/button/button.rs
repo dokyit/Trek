@@ -294,6 +294,12 @@ impl Button {
         self.compact
     }
 
+    /// Trek: the icon's own size, where three quarters of a button of a set size isn't it.
+    pub fn with_icon_size(mut self, size: impl Into<Size>) -> Self {
+        self.icon_size = Some(size.into());
+        self
+    }
+
     /// Presentation supplied by a styled compound control. Standalone buttons
     /// retain their normal size-derived content style.
     pub(crate) fn content_style(mut self, style: StyleRefinement, icon_size: Size) -> Self {
