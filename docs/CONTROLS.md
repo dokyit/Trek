@@ -39,7 +39,8 @@ over the page casts a shadow: a menu, a dialog, the composer.
 - **Text field:** the height and corner of the button beside it, and a thin line. A blue ring when
   it has the keyboard.
 - **Segmented control** (`ui::segmented`): one, 24 high. A thin line round it, the chosen part
-  filled.
+  filled. For one of a few, never a row of buttons with a blue one. Parts that can't be chosen now
+  are dim (`ui::segmented_held`).
 - **Tabs** (`ui::tab`): threads, the Browser's pages, open files, chats, terminals. Words, and the
   chosen one filled.
 - **Row in a list** (`ui::chosen_place`): a soft fill under the pointer, a firmer one when it's

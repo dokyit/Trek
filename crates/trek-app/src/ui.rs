@@ -934,6 +934,18 @@ pub fn segmented<T: Copy + PartialEq + 'static, L: Into<SharedString>>(
     on_pick: impl Fn(T, &mut Window, &mut App) + Clone + 'static,
     cx: &App,
 ) -> AnyElement {
+    segmented_held(id, options, current, false, on_pick, cx)
+}
+
+/// [`segmented`], which `held` keeps where it is: the other options are dim and take no click.
+pub fn segmented_held<T: Copy + PartialEq + 'static, L: Into<SharedString>>(
+    id: &'static str,
+    options: Vec<(T, L)>,
+    current: T,
+    held: bool,
+    on_pick: impl Fn(T, &mut Window, &mut App) + Clone + 'static,
+    cx: &App,
+) -> AnyElement {
     let ring = focus_ring(cx);
     let track = face::track(cx);
     h_flex()
@@ -958,6 +970,7 @@ pub fn segmented<T: Copy + PartialEq + 'static, L: Into<SharedString>>(
                         id: (id, i).into(),
                         label: label.into(),
                         selected: value == current,
+                        off: held && value != current,
                         ring: ring.clone(),
                         on_pick: std::rc::Rc::new(move |window, cx| on_pick(value, window, cx)),
                     }
@@ -974,6 +987,8 @@ pub(crate) struct Segment {
     pub id: ElementId,
     pub label: SharedString,
     pub selected: bool,
+    /// It can't be chosen now.
+    pub off: bool,
     /// The keyboard focus ring.
     pub ring: Vec<BoxShadow>,
     pub on_pick: std::rc::Rc<dyn Fn(&mut Window, &mut App)>,
@@ -982,7 +997,8 @@ pub(crate) struct Segment {
 impl RenderOnce for Segment {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let (hovered, set_hover) = face::hover(&self.id, window, cx);
-        let t = face::eased(&self.id, hovered && !self.selected, window, cx);
+        let off = self.off;
+        let t = face::eased(&self.id, hovered && !self.selected && !off, window, cx);
         let theme = cx.theme();
         let quiet = face::quiet(theme.muted_foreground, theme.foreground, cx);
         let worn = if self.selected {
@@ -1001,7 +1017,7 @@ impl RenderOnce for Segment {
             } else {
                 gpui_kit::accesskit::Toggled::False
             })
-            .reachable_with(self.ring)
+            .when(!off, |el| el.reachable_with(self.ring))
             .test_support()
             // The track is a small control's height: this and its padding.
             .h(px(height::SMALL - 2. * space::HAIR))
@@ -1012,11 +1028,14 @@ impl RenderOnce for Segment {
             .items_center()
             .rounded(px(radius::TAG))
             .text_size(px(text::LABEL))
-            .cursor_pointer()
+            .when(!off, |el| el.cursor_pointer())
+            .when(off, |el| el.opacity(0.55))
             .bg(worn.fill)
             .text_color(worn.fg)
             .when(selected, |el| el.font_weight(FontWeight::MEDIUM))
-            .when(!selected, |el| el.active(move |s| s.bg(pressed.fill)))
+            .when(!selected && !off, |el| {
+                el.active(move |s| s.bg(pressed.fill))
+            })
             .on_hover(move |hovered, _, cx| set_hover(*hovered, cx))
             // A label longer than the whole track ends in an ellipsis.
             .child(
@@ -1026,7 +1045,9 @@ impl RenderOnce for Segment {
                     .text_ellipsis()
                     .child(self.label),
             )
-            .on_click(move |_, window, cx| on_pick(window, cx))
+            .when(!off, |el| {
+                el.on_click(move |_, window, cx| on_pick(window, cx))
+            })
     }
 }
 

@@ -93,26 +93,23 @@ impl BotsView {
             );
         }
         // Its level.
-        let mut levels = h_flex().id("bot-level").test_support().gap(px(6.));
-        for (i, level) in access::LEVELS.into_iter().enumerate() {
-            let bid = bot.id.clone();
-            levels = levels.child(
-                Button::new(("bot-level", i))
-                    .small()
-                    .map(|b| {
-                        if level_now == level {
-                            b.primary()
-                        } else {
-                            b.outline()
-                        }
-                    })
-                    .label(level.label())
-                    .disabled(held && level != level_now)
-                    .on_click(cx.listener(move |this, _, _, cx| {
+        let bid = bot.id.clone();
+        let me = cx.entity().downgrade();
+        let levels = h_flex()
+            .id("bot-level")
+            .test_support()
+            .child(crate::ui::segmented_held(
+                "bot-level",
+                access::LEVELS.map(|l| (l, l.label())).to_vec(),
+                level_now,
+                held,
+                move |level, _, cx| {
+                    let _ = me.update(cx, |this, cx| {
                         this.change_access(&bid, cx, |a| a.level = level);
-                    })),
-            );
-        }
+                    });
+                },
+                cx,
+            ));
         out.push(
             v_flex()
                 .gap(px(4.))

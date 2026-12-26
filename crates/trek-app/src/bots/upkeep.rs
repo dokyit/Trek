@@ -3,7 +3,7 @@
 
 use super::{BotsView, caption, field_row};
 use crate::workspace::Workspace;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -183,28 +183,24 @@ impl BotsView {
     }
 
     fn may_do(&self, now: trek_core::HandHolding, cx: &mut Context<Self>) -> AnyElement {
-        let mut levels = h_flex()
+        let me = cx.entity().downgrade();
+        let levels = h_flex()
             .id("hire-level")
             .test_support()
-            .flex_wrap()
-            .gap(px(6.));
-        for (i, level) in LEVELS.into_iter().enumerate() {
-            levels = levels.child(
-                Button::new(("hire-level", i))
-                    .small()
-                    .map(|b| match level == now {
-                        true => b.primary(),
-                        false => b.outline(),
-                    })
-                    .label(level.label())
-                    .on_click(cx.listener(move |this, _, _, cx| {
+            .child(crate::ui::segmented(
+                "hire-level",
+                LEVELS.map(|l| (l, l.label())).to_vec(),
+                now,
+                move |level, _, cx| {
+                    let _ = me.update(cx, |this, cx| {
                         if let Some(h) = this.hiring.as_mut() {
                             h.access.level = level;
                         }
                         cx.notify();
-                    })),
-            );
-        }
+                    });
+                },
+                cx,
+            ));
         v_flex()
             .gap(px(4.))
             .child(levels)

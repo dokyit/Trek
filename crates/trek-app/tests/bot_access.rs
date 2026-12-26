@@ -502,3 +502,44 @@ fn a_removed_connections_name_doesnt_carry_its_grants_to_the_next_account() {
         assert!(a.has(Conn::named("notes-cli")), "the other stays");
     });
 }
+
+/// A bot's level is picked in its settings. One that is held to asking keeps the others in sight,
+/// and a click on them changes nothing.
+#[test]
+fn a_held_bots_other_levels_take_no_click() {
+    use trek_core::bots::access::Grant;
+    run(async |cx| {
+        let trek = open_with(cx, |_| {});
+        let (bot, _) = bot_thread(&trek, cx).await;
+        trek.update(cx, |ws, cx| {
+            ws.open_bots(cx);
+            ws.select_bot(Some(bot.clone()), cx);
+        });
+        // Tall enough that Access is on screen without scrolling.
+        cx.simulate_window_resize(trek.window, gpui_kit::size(1280f32.into(), 2400f32.into()));
+        trek.render(cx);
+        trek.click(cx, "bot-header");
+        trek.render(cx);
+        let kept = |cx: &mut TestAppContext| {
+            trek.read(cx, |ws, _| {
+                let t = ws.bot(&bot).unwrap().trek.as_ref().unwrap();
+                t.access.clone().unwrap_or_default()
+            })
+        };
+        trek.click(cx, ("bot-level", 2usize));
+        assert_eq!(kept(cx).level, HandHolding::Auto);
+
+        let mut access = kept(cx);
+        access.connections = vec![Grant::Connection(trek_core::desk::CV.into())];
+        trek.update(cx, |ws, cx| {
+            assert!(ws.bot_held(&access));
+            ws.bot_set_access(&bot, access, cx);
+        });
+        trek.render(cx);
+        for level in 0..3usize {
+            assert!(trek.visible(cx, ("bot-level", level)), "{level}");
+        }
+        trek.click(cx, ("bot-level", 1usize));
+        assert_eq!(kept(cx).level, HandHolding::Auto, "its own level is kept");
+    });
+}
