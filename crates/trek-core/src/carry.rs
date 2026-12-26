@@ -175,7 +175,7 @@ fn head(repo: &Repo) -> Result<String> {
 fn files_now(repo: &Repo, seed: Option<&str>) -> Result<(String, Vec<String>)> {
     let secret = crate::bots::muse_control::is_secret_file;
     let index = TempIndex::new();
-    let mut tree = repo.tree_into(&index, seed, secret)?;
+    let (mut tree, mut held) = repo.tree_into(&index, seed, secret)?;
     // Added to the index already, and in no commit yet: as new as an untracked one.
     let staged = repo.run_raw(
         Some(&index),
@@ -203,6 +203,16 @@ fn files_now(repo: &Repo, seed: Option<&str>) -> Result<(String, Vec<String>)> {
         )?;
         tree = repo.run(Some(&index), &["write-tree"], None)?;
     }
+    // Those go back as they came: what became of them here stays.
+    if !held.is_empty() {
+        let unlike = stays::unlike_the_files(repo, &index)?;
+        repo.run(
+            Some(&index),
+            &["update-index", "--force-remove", "-z", "--stdin"],
+            Some(&listed(held.iter().map(String::as_str))),
+        )?;
+        held.retain(|p| unlike.contains(p));
+    }
     // What git couldn't read is still changed against the index it was to go into: the work
     // isn't whole without it.
     let differs = |more: &[&str]| -> Result<Vec<String>> {
@@ -218,6 +228,7 @@ fn files_now(repo: &Repo, seed: Option<&str>) -> Result<(String, Vec<String>)> {
     // What isn't committed inside a submodule is another repository's.
     let mut stays = differs(&[])?;
     stays.retain(|p| !unread.contains(p));
+    stays.extend(held);
     let left = repo.run_raw(
         Some(&index),
         &["ls-files", "-z", "--others", "--exclude-standard"],
@@ -1055,6 +1066,45 @@ mod tests {
         put_back(&t.a, at, &pack.work, &back).unwrap();
         assert_eq!(read(&t.a, "config/.env.local").as_deref(), Some("KEY=1\n"));
         assert_eq!(read(&t.a, "deploy.pem").as_deref(), Some("key\n"));
+    }
+
+    #[test]
+    fn a_new_file_that_is_ignored_there_or_too_big_stays_as_it_was_here() {
+        let t = Two::new();
+        for path in ["notes.txt", "local/same.txt", "draft.txt", "grown.txt"] {
+            write(&t.a, path, "from here\n");
+        }
+        let sent = t.go().work;
+        let there = t.wt().path;
+        write(&t.b, ".git/info/exclude", "notes.txt\nlocal/\ndraft.txt\n");
+        write(&there, "notes.txt", "only for there\n");
+        write(&there, "local/more.txt", "only for there\n");
+        std::fs::remove_file(there.join("draft.txt")).unwrap();
+        let big = vec![b'x'; crate::checkpoint::UNTRACKED_MAX as usize + 1];
+        std::fs::write(there.join("grown.txt"), big).unwrap();
+        write(&there, "dir/new.txt", "changed there\n");
+
+        let bundle = t.root.join("back.bundle");
+        let known = std::slice::from_ref(&sent.files);
+        let pack = pack(&there, ID, Way::Back, known, &bundle).unwrap();
+        assert_eq!(pack.stays, ["grown.txt", "notes.txt"]);
+        let back = pack.work;
+        let had = git(&there, &["ls-tree", "-r", "--name-only", &back.files]);
+        assert!(!had.contains("more.txt"), "{had}");
+        let blob = git(&there, &["show", &format!("{}:notes.txt", back.files)]);
+        assert_eq!(blob, "from here", "what's in it now never leaves");
+        receive(&t.a, ID, Way::Back, &bundle, &back).unwrap();
+        let at = landing(&t.a, &sent, &back).unwrap();
+        assert_eq!(at, Landing::Same);
+        put_back(&t.a, at, &sent, &back).unwrap();
+        for path in ["notes.txt", "local/same.txt", "grown.txt"] {
+            assert_eq!(read(&t.a, path).as_deref(), Some("from here\n"), "{path}");
+        }
+        assert_eq!(read(&t.a, "draft.txt"), None, "deleted there");
+        assert_eq!(
+            read(&t.a, "dir/new.txt").as_deref(),
+            Some("changed there\n")
+        );
     }
 
     #[test]
